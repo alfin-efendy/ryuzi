@@ -1,0 +1,30 @@
+# C15: Characterize Distribution and support
+
+ID: C15
+
+Status: ready-for-human
+
+Milestone: M0
+
+Families: F15
+
+Seams: S6
+
+Requires gates: D0
+
+Predecessors: none
+
+Clearance: characterization only
+
+Integrated: pending
+
+Blocked by: [D0 approval](../../../plans/README.md).
+
+## Measurement
+
+Exercise one clean install, failed update and scoped data operation in a disposable install target.
+
+- [ ] Compare runnable version, target paths and retained data. No installation changes to the developer's working profile.
+- [ ] For each entry, record invocation, mode, preconditions, observable result, negative path and an opaque evidence ID or a specific blocker. Keep raw captures and pins external. A measured reference is not an implementation.
+
+See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).

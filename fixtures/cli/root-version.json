@@ -1,0 +1,18 @@
+{
+  "case": "root-version",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "58d91749-2246-4403-a8b1-f81c9f95326d",
+  "platform": "Windows",
+  "host": "Windows Terminal",
+  "conditions": ["fresh profile and workspace", "no provider keys supplied", "color disabled", "piped stdin, stdout and stderr"],
+  "argv": ["--version"],
+  "stdinUtf8": "",
+  "expected": {
+    "stdoutUtf8Template": "{packageVersion} (Ryuzi)\n",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "stillEmptyAfterExit": ["workspace", "home", "configuration", "local app data", "roaming app data", "temporary directory"]
+  },
+  "normalizations": ["Substitute the Ryuzi package version and display name only; preserve punctuation, spacing and the final LF."]
+}

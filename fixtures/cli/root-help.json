@@ -1,0 +1,50 @@
+{
+  "case": "root-help",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "c44c2a5b-9b8d-46d2-aaab-3b30be8eaf3a",
+  "platform": "Windows",
+  "host": "Windows Terminal",
+  "conditions": ["fresh profile and workspace", "no provider keys supplied", "color disabled", "piped stdin, stdout and stderr"],
+  "argv": ["--help"],
+  "stdinUtf8": "",
+  "expected": {
+    "stdoutStructure": {
+      "usageLine": "Usage: ryuzi [options] [command] [prompt]",
+      "sectionsInOrder": ["Arguments:", "Options:", "Commands:"],
+      "positionalArgument": "prompt",
+      "optionRows": 66,
+      "optionSignaturesInOrder": [
+        "--add-dir <directories...>", "--agent <agent>", "--agents <json-or-file>", "--allow-dangerously-skip-permissions",
+        "--allowedTools, --allowed-tools <tools...>", "--append-system-prompt <prompt>", "--autocompact <auto|tokens>",
+        "--ax-screen-reader", "--bg, --background", "--bare", "--betas <betas...>", "--brief", "--chrome",
+        "--cloud [description|session_id|url]", "-c, --continue", "--dangerously-skip-permissions", "-d, --debug [filter]",
+        "--debug-file <path>", "--desktop", "--disable-slash-commands", "--disallowedTools, --disallowed-tools <tools...>",
+        "--effort <level>", "--environment <environment_id>", "--exclude-dynamic-system-prompt-sections",
+        "--fallback-model <model>", "--file <specs...>", "--fork-session", "--forward-subagent-text", "--from-pr [value]",
+        "-h, --help", "--ide", "--include-hook-events", "--include-partial-messages", "--input-format <format>",
+        "--json-schema <schema>", "--max-budget-usd <amount>", "--mcp-config <configs...>", "--model <model>",
+        "-n, --name <name>", "--no-chrome", "--no-session-persistence", "--output-format <format>", "--permission-mode <mode>",
+        "--permission-prompts <target>", "--plugin-dir <path>", "--plugin-url <url>", "-p, --print", "--prompt-suggestions [value]",
+        "--remote-control [name]", "--remote-control-session-name-prefix <prefix>", "--replay-user-messages", "--restricted",
+        "-r, --resume [value]", "--safe-mode", "--session-id <uuid>", "--setting-sources <sources>", "--settings <file-or-json>",
+        "--strict-mcp-config", "--system-prompt <prompt>", "--system-prompt-snapshot <on|off>", "--teleport [session]", "--tmux",
+        "--tools <tools...>", "--verbose", "-v, --version", "-w, --worktree [name]"
+      ],
+      "commandRows": 19,
+      "commandSignaturesInOrder": [
+        "accept-program [path]", "agents [options]", "attach <id|name>", "auth", "auto-mode", "doctor", "gateway [options]",
+        "import [options] [source]", "install [options] [target]", "logs <id|name>", "mcp", "plugin|plugins", "purge [options] [path]",
+        "respawn [options] [id]", "rm <id>", "setup-token", "stop|kill <id>", "ultrareview [options] [target]", "update|upgrade"
+      ],
+      "lineEndings": "LF",
+      "endsWithLf": true,
+      "containsAnsiEscapes": false
+    },
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "stillEmptyAfterExit": ["workspace", "home", "configuration", "local app data", "roaming app data", "temporary directory"]
+  },
+  "normalizations": ["Use the Ryuzi executable name in the usage line."],
+  "coverage": "Structural projection only. The full repeated byte streams are retained externally. Matching this projection does not prove description text, wrapping, alias execution or any advertised capability."
+}

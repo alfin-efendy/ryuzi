@@ -1,0 +1,32 @@
+# P42: Inspect account, quota and organizational policy
+
+ID: P42
+
+Status: ready-for-human
+
+Milestone: M6
+
+Families: F09, F14
+
+Seams: S1, S4, S6
+
+Requires gates: D0, M3
+
+Predecessors: none
+
+Clearance: pending
+
+Integrated: pending
+
+Blocked by: [Milestone entry](../../../plans/README.md); accepted M0 contracts for this entry.
+
+## Delivery
+
+- [ ] Per service operation, compare actual account-scoped response with unauthorized, unavailable or rate-limited states. A local preference cannot widen the service-side scope.
+- [ ] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
+
+Contract tracks: [C09](09-characterize-settings-and-policy.md), [C14](14-characterize-hosted-capabilities.md). A track being open or partially measured is not clearance for this slice.
+
+Additional prerequisites: M3; authorized service, scoped account and policy.
+
+See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).

@@ -1,0 +1,17 @@
+{
+  "case": "missing-model-value",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "179601f6-2024-4623-af1a-b357166de3cb",
+  "platform": "Windows",
+  "host": "Windows Terminal",
+  "conditions": ["fresh profile and workspace", "no provider keys supplied", "color disabled", "piped stdin, stdout and stderr"],
+  "argv": ["--model"],
+  "stdinUtf8": "",
+  "expected": {
+    "stdoutUtf8": "",
+    "stderrUtf8": "error: option '--model <model>' argument missing\n",
+    "exitCode": 1
+  },
+  "normalizations": []
+}

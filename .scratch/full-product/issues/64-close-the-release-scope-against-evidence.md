@@ -1,0 +1,32 @@
+# P50: Close the release scope against evidence
+
+ID: P50
+
+Status: ready-for-human
+
+Milestone: M7
+
+Families: F01, F02, F03, F04, F05, F06, F07, F08, F09, F10, F11, F12, F13, F14, F15
+
+Seams: S1, S2, S3, S4, S5, S6
+
+Requires gates: D0
+
+Predecessors: P48
+
+Clearance: pending
+
+Integrated: pending
+
+Blocked by: [Milestone entry](../../../plans/README.md); [P48: Certify Windows terminal access and presentation](62-certify-windows-terminal-access-and-presentation.md); accepted M0 contracts for this entry.
+
+## Delivery
+
+- [ ] Reconcile every candidate against platform/mode/capability and cross-check fixture links. Only verified entries and owner-accepted differences satisfy applicable scope; a blocked applicable entry prevents a full-parity claim.
+- [ ] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
+
+Contract tracks: [C01](01-characterize-cli-arguments-and-pipes.md), [C02](02-characterize-terminal-input-and-restoration.md), [C03](03-characterize-command-and-mention-discovery.md), [C04](04-characterize-provider-access-and-selection.md), [C05](05-characterize-turn-streaming-and-interruption.md), [C06](06-characterize-session-lifecycle.md), [C07](07-characterize-workspace-context.md), [C08](08-characterize-action-authorization.md), [C09](09-characterize-settings-and-policy.md), [C10](10-characterize-extension-lifecycle.md), [C11](11-characterize-peer-and-control-protocols.md), [C12](12-characterize-background-task-ownership.md), [C13](13-characterize-host-handoff.md), [C14](14-characterize-hosted-capabilities.md), [C15](15-characterize-distribution-and-support.md). A track being open or partially measured is not clearance for this slice.
+
+Additional prerequisites: All applicable entry tickets and gates, including [P48](62-certify-windows-terminal-access-and-presentation.md) and [P49](63-certify-an-additional-claimed-platform.md) for every additional claimed platform.
+
+See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
