@@ -5,7 +5,6 @@ mod common;
 
 use std::env;
 use std::fs;
-use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
@@ -194,6 +193,7 @@ fn near_miss_options_in_a_fresh_pipe() {
 #[cfg(windows)]
 #[test]
 fn help_reader_closes_early_in_a_fresh_pipe() {
+    use std::io::Read;
     use std::thread;
     use std::time::{Duration, Instant};
 

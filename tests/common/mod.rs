@@ -7,7 +7,7 @@ pub mod json;
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{self, Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -30,7 +30,9 @@ impl FreshDirs {
             .unwrap()
             .as_nanos();
         let run = RUNS.fetch_add(1, Ordering::Relaxed);
-        let root = env::temp_dir().join(format!("ryuzi-cli-{}-{run}-{nonce}", process::id()));
+        let parent = fresh_root();
+        fs::create_dir_all(&parent).unwrap();
+        let root = parent.join(format!("ryuzi-cli-{}-{run}-{nonce}", process::id()));
         fs::create_dir(&root).unwrap();
         let observed = ["workspace", "home", "config", "local", "roaming", "temp"].map(|name| {
             let path = root.join(name);
@@ -100,6 +102,26 @@ impl Drop for FreshDirs {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.root);
     }
+}
+
+/// Where fresh directories are made: the system temporary directory, unless it lies inside the
+/// user's home, as it does on Windows, where a product that looks for files in the directories
+/// above its workspace would reach the real profile's. Then a `ryuzi-tests` directory at the root
+/// of the temporary directory's volume.
+fn fresh_root() -> PathBuf {
+    let temp = env::temp_dir();
+    let inside_home = ["USERPROFILE", "HOME"]
+        .into_iter()
+        .filter_map(env::var_os)
+        .any(|home| !home.is_empty() && temp.starts_with(home));
+    if !inside_home {
+        return temp;
+    }
+    let volume: PathBuf = temp
+        .components()
+        .take_while(|part| matches!(part, Component::Prefix(_) | Component::RootDir))
+        .collect();
+    volume.join("ryuzi-tests")
 }
 
 /// Runs the packaged binary as the S1 fixtures were measured: piped stdin at EOF, a scrubbed
