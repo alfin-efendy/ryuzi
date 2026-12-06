@@ -205,11 +205,7 @@
    "files": {
     "profile": [
      "added sessions",
-     "added sessions/{pid}.json",
-     "added sessions/{pid}.{hash}.key",
-     "added settings.json",
-     "removed sessions/{pid}.json",
-     "removed sessions/{pid}.{hash}.key"
+     "added settings.json"
     ],
     "temp": [
      "added claude",
@@ -233,6 +229,20 @@
      "added .claude/settings.local.json"
     ]
    },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
+   ],
    "workspaceAfter": {
     ".claude/settings.local.json": {
      "enabledMcpjsonServers": [
@@ -589,13 +599,7 @@
     }
    ],
    "files": {
-    "profile": [
-     "added sessions/{pid}.json",
-     "added sessions/{pid}.{hash}.key",
-     "modified sessions/{pid}.json",
-     "removed sessions/{pid}.json",
-     "removed sessions/{pid}.{hash}.key"
-    ],
+    "profile": [],
     "temp": [
      "added claude/{hash}/{sessionId}",
      "added claude/{hash}/{sessionId}/started"
@@ -605,6 +609,20 @@
      "modified AppData/Local/claude-cli-nodejs/Cache/{projectKey}/mcp-logs-probe/{timestamp}.jsonl"
     ]
    },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
+   ],
    "mockRequests": [],
    "proxyEvents": [],
    "serverMethods": [
@@ -651,11 +669,7 @@
    "files": {
     "profile": [
      "added sessions",
-     "added sessions/{pid}.json",
-     "added sessions/{pid}.{hash}.key",
-     "added settings.json",
-     "removed sessions/{pid}.json",
-     "removed sessions/{pid}.{hash}.key"
+     "added settings.json"
     ],
     "temp": [
      "added claude"
@@ -670,6 +684,20 @@
      "added .claude/settings.local.json"
     ]
    },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
+   ],
    "workspaceAfter": {
     ".claude/settings.local.json": {
      "disabledMcpjsonServers": [
@@ -766,14 +794,22 @@
     }
    ],
    "files": {
-    "profile": [
-     "added sessions/{pid}.json",
-     "added sessions/{pid}.{hash}.key",
-     "modified sessions/{pid}.json",
-     "removed sessions/{pid}.json",
-     "removed sessions/{pid}.{hash}.key"
-    ]
+    "profile": []
    },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
+   ],
    "mockRequests": [],
    "proxyEvents": [],
    "serverMethods": null
@@ -781,7 +817,7 @@
  ],
  "normalizations": [
   "Placeholders as in fixtures/discovery/slash-menu-120x40.json: {productName}, {assistantName}, {activeModelLabel} and {instructionsFile} in built-in descriptions, {ruleFullWidth}, {padTo118}, {bundledSkillDescription '/name'} for the menu description of a bundled skill or workflow (not copied; 'line k' marks the k-th row of a wrapping one) and {agentRow 'name'} for a built-in agent's mention row (the agent label, padding and a description cut to end with '…'; ' selected' when the row starts with '  ❯ '). {workspace} is the workspace path, {profileDir} the profile directory (CLAUDE_CONFIG_DIR) and {runDir} the run directory that holds both, all with backslashes.",
-  "{sessionId}, {projectKey} (the profile's per-workspace directory), {pid}, {hash} and {timestamp} vary and are not compared, as in fixtures/discovery/filter-and-help.json.",
+  "{sessionId}, {projectKey} (the profile's per-workspace directory), {pid}, {hash} and {timestamp} vary and are not compared, as in fixtures/discovery/filter-and-help.json. sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {timestamp} in a backup name. In the mcp-logs file name, {timestamp} is instead the log's UTC start time written as YYYY-MM-DDTHH-MM-SS-mmmZ, and in the temporary directory's claude/{hash}/{sessionId}/started, {hash} is instead 16 hexadecimal digits, the same in every launch of a run.",
   "In 'contributions', {runDirJson} is the run directory and {nodeExeJson} the absolute path of the node executable that ran the probe server, each with every backslash doubled, as in JSON text. Apart from these two placeholders the contributions are verbatim; the braces in mcp/server.js, such as ${uri}, are JavaScript, not placeholders. 'contributions.runDir' lists files the probe wrote in the run directory, outside the profile and the workspace.",
   "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a space as in fixtures/terminal/first-run-120x40.json.",
   "Step inputs: text is typed in one write at the cursor. afterDraft \"\" means the driver first deleted the draft that the previous step left, with Backspace presses (at least one per character), and typed the text into the empty composer; in both runs the screen read before typing showed the composer empty. A text step without afterDraft is typed into the draft that the previous step left, which is empty at the start of a launch. keys are sent in order. repeat n sends the keys n times, one press at a time once the screen has settled; 'selected' lists the selection after each press, and 'result' describes all n presses. afterPresses k sends nothing more: the rows describe the screen after the k-th press of the preceding repeat. waitMs n: the screen is read about n ms after the output that followed the input settled; a step with only waitMs sends nothing and is read n ms after the previous screen. afterTrust names the keys that answered the onboarding launch's workspace trust dialog; the rows describe the screen that followed, before any key was sent to it.",
@@ -789,7 +825,8 @@
   "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
   "The profile's commands/, skills/, agents/ and plugins/ directories are the comparator's; Ryuzi's profile layout follows ADR 0004 (D2). The workspace's .claude/ directory (commands/, skills/, agents/, settings.local.json) is the comparator's project settings location; Ryuzi's is .ryuzi/ under ADR 0005 (D3). The suffixes, ordering, naming and precedence are the measured contract; the directories they come from follow ADR 0004 and ADR 0005.",
   "serverMethods lists the JSON-RPC methods the server received in each launch, in order. The server answered server/discover with 'method not found'. The mcp-logs file name in the home directory holds a timestamp.",
-  "File lists leave out the run directory's mcp/ folder, which holds the probe server's script (mcp/server.js of 'contributions') and, once the server has run, the log it writes of the messages it receives and the replies it sends. Changes there come from the probe server, not the comparator."
+  "File lists leave out the run directory's mcp/ folder, which holds the probe server's script (mcp/server.js of 'contributions') and, once the server has run, the log it writes of the messages it receives and the replies it sends. Changes there come from the probe server, not the comparator.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch or step added, modified or removed. They are timed effects, observed but not compared (ADR 0015), and stay out of files. sessionFiles in fixtures/discovery/slash-menu-120x40.json gives their timeline: in the fullscreen renderer the key file is written before the first screen (the composer in a relaunch, the theme picker in a first launch), sessions/{pid}.json is created without a status before the composer's first frame, in first launches too, and rewritten with status idle shortly after that frame and again when the status, the name or the session ID changes, and both are removed at exit. The times sessionFiles gives are the smallest and largest values observed, not bounds. Whether a step's snapshot shows a rewrite depends on when the snapshot is taken. timedTemp lists the file-watch probe in the temporary directory: claude/fswatch-probe-{hex12}/ and its file probe, where {hex12} is 12 hexadecimal digits. Every watched process of evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc added it shortly after the composer's first frame, changed the file once or twice and removed both within the first second, before the first input, so no step lists it (sessionFiles.fswatchProbe in fixtures/discovery/slash-menu-120x40.json gives the times observed). It is observed but not compared (ADR 0015)."
  ],
  "coverage": "Two runs in fresh directories under a probe root outside the account's home directory (run-mcp-1 of this evidence, first input 1 s after the composer was first seen, and run-mcp-2, first input 12 s after, once the timed effects had expired) agreed on every captured screen row, cursor visibility, buffer, exit status, file change, mock request and proxy event of the measured launches, after the normalizations. The rejected case ran as run-mcpno-1 and run-mcpno-2 with the same agreement. Unverified: running a prompt (prompts/get), submitting a resource mention (resources/read), MCP tools, 'Use this and all future MCP servers', user-scope and remote servers, a server that fails to start, and list_changed notifications."
 }

@@ -1,0 +1,63 @@
+{
+  "case": "near-miss-two-long-names",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "a96fa11b-6752-4da1-ba0c-741973839c12",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "fresh profile and workspace per run under a probe root on another drive; the home directory is the workspace's parent and also holds the profile, app data and temporary directories. No directory from the workspace up to the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git",
+    "environment built from scratch: system variables and a minimal PATH; telemetry, nonessential traffic and updates disabled",
+    "HTTPS_PROXY and HTTP_PROXY at a refusing logger on a loopback port; NO_PROXY=127.0.0.1,localhost. The logger recorded no connection in any run",
+    "no provider keys supplied",
+    "color disabled",
+    "piped stdin, stdout and stderr; stdin at EOF",
+    "the process shares the harness's console: no creation flag gives it a console of its own",
+    "the process starts suspended inside a job object, so every process that joins its job is counted"
+  ],
+  "stdinUtf8": "",
+  "twoLongNameOptions": [
+    { "signature": "--bg, --background", "candidate": "--background" },
+    { "signature": "--allowedTools, --allowed-tools <tools...>", "candidate": "--allowed-tools" },
+    { "signature": "--disallowedTools, --disallowed-tools <tools...>", "candidate": "--disallowed-tools" }
+  ],
+  "cases": [
+    {
+      "argv": ["--backgrond"],
+      "stderrUtf8": "error: unknown option '--backgrond'\n(Did you mean --background?)\n"
+    },
+    {
+      "argv": ["--backgroud"],
+      "stderrUtf8": "error: unknown option '--backgroud'\n(Did you mean --background?)\n"
+    },
+    {
+      "argv": ["--allowedTool"],
+      "stderrUtf8": "error: unknown option '--allowedTool'\n(Did you mean --allowed-tools?)\n",
+      "note": "one edit from the first spelling --allowedTools, three from --allowed-tools; only the second spelling is suggested"
+    },
+    {
+      "argv": ["--allowed-tool"],
+      "stderrUtf8": "error: unknown option '--allowed-tool'\n(Did you mean --allowed-tools?)\n"
+    },
+    {
+      "argv": ["--allowedtools"],
+      "stderrUtf8": "error: unknown option '--allowedtools'\n(Did you mean --allowed-tools?)\n",
+      "note": "one edit from either spelling (case counts as an edit); only the second spelling is suggested"
+    },
+    {
+      "argv": ["--disallowedTool"],
+      "stderrUtf8": "error: unknown option '--disallowedTool'\n(Did you mean --disallowed-tools?)\n",
+      "note": "one edit from the first spelling --disallowedTools, three from --disallowed-tools; only the second spelling is suggested"
+    }
+  ],
+  "expected": {
+    "stdoutUtf8": "",
+    "exitCode": 1,
+    "processes": { "created": 1, "runningAfterExit": 0 },
+    "stillEmptyAfterExit": ["workspace", "home", "configuration", "local app data", "roaming app data", "temporary directory"]
+  },
+  "rule": "For a help row with two long spellings (`--a, --b`), only the second spelling is a suggestion candidate. Otherwise the matching rule of fixtures/cli/near-miss-option.json applies unchanged: optimal string alignment distance at most 3, case-sensitive, similarity above 0.4, smallest distance only, ties listed alphabetically.",
+  "staticReading": "The option model treats the first of two long spellings as the option's short name and the second as its long name; suggestions list long names of help-listed options only. Both spellings are accepted as options.",
+  "normalizations": [],
+  "coverage": "Six near misses of the three two-long-name options, twice each in fresh profiles. Not covered: a near miss equally close to a second spelling and another option, and near misses of hidden options (fixtures/cli/hidden-options.json)."
+}

@@ -102,10 +102,10 @@
       },
       "indicator": { "timed": "row 19: an editor hint ends at once, because the draft is down to one line, and the effort notice shows again if the hint displaced it. Without a hint showing, the effort notice stays until its period ends (timedEffects.effortNotice)", "observed": "the effort notice in all four runs. In pacing B the editor hint was still up at Enter, 4.15-4.20 s after Ctrl+J; the effort notice replaced it with the request footer" },
       "note": "the header and the blank row after it have scrolled off the top; rows 0-1 are the two blank rows that precede the echo. The echo wraps so that no row is wider than 79 cells (columns − 1), and the 140-character run continues on the row of 'thrpasted line one' only at 120 columns",
-      "provider": "as at 120x40: the small model for the session title, then the main model, both with the placeholder replaced by 'pasted line three' + '\\n\\n<pasted_content id=\"{pasteId}\">\\n' + the five pasted lines joined by '\\n' + '\\n</pasted_content id=\"{pasteId}\">\\n\\n' + 'ee ✨'. {pasteId} is four lowercase hexadecimal digits, the same in both tags and both requests and different in every run (a2f1, fd1b, 6cf6, 966f)",
+      "provider": "as at 120x40, under the same key form (fixtures/terminal/composer-editing-120x40.json keyForm): the small model for the session title, then the main model, both with the placeholder replaced by 'pasted line three' + '\\n\\n<pasted_content id=\"{pasteId}\">\\n' + the five pasted lines joined by '\\n' + '\\n</pasted_content id=\"{pasteId}\">\\n\\n' + 'ee ✨'. {pasteId} is four lowercase hexadecimal digits, the same in both tags and both requests and different in every run (a2f1, fd1b, 6cf6, 966f)",
       "files": {
-        "profile": ["added history.jsonl", "added projects/{workspaceKey}/{sessionId}.jsonl", "added projects/{workspaceKey}/memory/ (empty)", "modified .claude.json", "modified sessions/{pid}.json"],
-        "transientNotCompared": "history.jsonl.lock, and in runs 1, 3 and 4 also .claude.json.lock, appeared with the reply and were gone by the next snapshot, 0.3-1.1 s later"
+        "profile": ["added history.jsonl", "added projects/{workspaceKey}/{sessionId}.jsonl", "added projects/{workspaceKey}/memory/ (empty)", "modified .claude.json"],
+        "transientNotCompared": "history.jsonl.lock, and in runs 1, 3 and 4 also .claude.json.lock, appeared with the reply and were gone by the next snapshot, 0.3-1.1 s later. The rewrites of sessions/{pid}.json are in transientFiles"
       }
     },
     { "input": { "text": "shift" }, "draftRows": ["❯\u00a0shift"] },
@@ -131,9 +131,21 @@
       "buffer": "main",
       "mainScreen": ["", "Resume this session with:", "{command} --resume {sessionId}"],
       "cursor": { "visible": true, "row": 3, "column": 0 },
-      "files": { "profile": ["modified .claude.json", "modified projects/{workspaceKey}/{sessionId}.jsonl", "removed sessions/{pid}.json", "removed sessions/{pid}.{hash}.key"] }
+      "files": { "profile": ["modified .claude.json", "modified projects/{workspaceKey}/{sessionId}.jsonl"] }
     }
   ],
+  "transientFiles": {
+    "rule": "ADR 0015: observed, not compared; only the files left after exit are compared",
+    "evidenceId": "21a548b5-a58c-4deb-ae20-26ab9fbdd9d2",
+    "reReadIn": "325ce115-577a-4221-b1f8-1dc7e26da03f, _ana/existing-composer-classic-resize.json (wave 4 re-read of launch 2 of the four runs and of launches 2 and 3 of fb08e78c; no new probe)",
+    "reference": "milliseconds from the arrival of the chunk holding the composer's first frame, which came 397-481 ms after start; a change seen in a snapshot is written (previous snapshot, this snapshot]",
+    "observed": {
+      "sessions/{pid}.{hash}.key": "present in the first snapshot, 0-1 ms after the first frame; removed in the exit step",
+      "sessions/{pid}.json": "present in the first snapshot. Rewritten in the first step, within (1, 1580] and (1, 1614] at pacing A and (1, 410] and (0, 398] at pacing B; when the request starts, within (10350, 10413], (10397, 10460], (4910, 4972] and (4950, 5013]; after the reply, within (10445, 11467], (10486, 11515], (5000, 5327] and (5041, 5368]; and again in the Shift+Enter step. Removed in the exit step with the key file",
+      "temp claude/fswatch-probe-{hex12}/probe": "at pacing B added within (1, 410] and (0, 398] and removed within (410, 687] and (398, 675]; at pacing A not caught. In launch 3 of fb08e78c: added within (83, 294] and (76, 284], removed within (299, 512] and (290, 505]. The empty claude/ directory remains",
+      ".claude.json boot write": "one write in the step interval that holds about 10 s after the first frame: (9245, 10273] and (9298, 10319] at pacing A, (5327, 9988] and (5368, 9989] at pacing B"
+    }
+  },
   "timedEffects": {
     "evidenceId": "fb08e78c-7333-4b6a-9611-be42b41879ea",
     "conditions": ["launch 3 of each run of that evidence, with the steps and clock of fixtures/terminal/composer-editing-120x40.json timedEffects"],
@@ -156,7 +168,7 @@
     "The composer prompt is ❯ followed by a no-break space (U+00A0), written \\u00a0 in draftRows and row 21; the transcript echo uses an ordinary space.",
     "draftRow 0 is the first draft line; absolute rows follow from the layout.",
     "A step field written as {timed, observed} depends on elapsed time. Compare it by its 'timed' rule at the step's own time, counted from the composer's first frame or from the key the rule names. 'observed' records what the evidence runs showed at their step times and is not compared. Every other step field is compared as stated.",
-    "Byte sequences are not compared. Timing is compared only for timedEffects, within its tolerance, and through the timed rules above."
+    "Byte sequences are not compared. Timing is compared only for timedEffects, within its tolerance, and through the timed rules above. transientFiles is recorded, not compared (ADR 0015)."
   ],
   "coverage": "Four runs in separate fresh profiles, two per pacing, agreed on every step of launch 2 after the normalizations: draft rows, drawn cursor, rows 0-18 and 21 after submit, the six-row scroll after Shift+Enter, exit code, main screen, file changes and model requests. Each timed field matched its rule at its own step time in all four runs. Launch 2 of the earlier evidence fb08e78c agrees with pacing A; in its launch 3, one snapshot fell inside the 200 ms interval in which the paste hint expired. Unverified: Windows Terminal itself, the classic renderer, and a workspace path long enough to be cut in the header at this width while editing."
 }

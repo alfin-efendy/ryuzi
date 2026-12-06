@@ -49,7 +49,7 @@
               "rows 30-35: a code-diff preview of the focused theme between two dashed (╌) rules. It is colored even with NO_COLOR=1"
             ],
             "modesSet": ["bracketed paste (2004)", "focus reporting (1004)", "2031", "kitty keyboard flags 5 pushed", "modifyOtherKeys 2"],
-            "files": { "profile": ["added .claude.json", "added backups/.claude.json.backup.{timestamp}", "added sessions/{pid}.{hash}.key"], "temp": ["added claude/"] }
+            "files": { "profile": ["added .claude.json", "added backups/.claude.json.backup.{timestamp}", "added sessions/ (empty after exit)"], "temp": ["added claude/"] }
           }
         },
         {
@@ -143,7 +143,7 @@
             "note": "rows 35 and 39 as they stand from about 0.1 s to about 10 s after the composer's first frame; see timedEffects for their onset and expiry",
             "drawnCursor": { "row": 37, "column": 2, "style": "inverse cell" },
             "modesSet": ["alternate screen (1049)", "mouse 1000, 1002, 1003 and 1006"],
-            "files": { "profile": ["modified .claude.json: projects[{workspace}].hasTrustDialogAccepted true", "added sessions/{pid}.json"] },
+            "files": { "profile": ["modified .claude.json: projects[{workspace}].hasTrustDialogAccepted true"] },
             "network": "one CONNECT to downloads.claude.ai:443 after the composer opens, refused by the responder"
           }
         },
@@ -161,7 +161,7 @@
             "modesReset": ["mouse 1000, 1002, 1003 and 1006", "alternate screen", "2031", "bracketed paste", "kitty keyboard flags popped", "modifyOtherKeys reset (CSI >4m)", "title cleared"],
             "modesLeftSet": ["focus reporting (1004): the app enables it and never resets it; the console host resets it when it closes"],
             "stdoutAfterExit": "nothing, because no prompt was submitted",
-            "files": { "profile": ["modified .claude.json: projects[{workspace}].lastGracefulShutdown true and last-session statistics", "removed sessions/{pid}.json", "removed sessions/{pid}.{hash}.key"] }
+            "files": { "profile": ["modified .claude.json: projects[{workspace}].lastGracefulShutdown true and last-session statistics"] }
           }
         }
       ]
@@ -213,10 +213,22 @@
       "onset": "the first frame's footer reads '  ⏵⏵ auto mode on'. ' (shift+tab to cycle) · ← for agents' is added by the next frame, 100 and 121 ms later (91 and 111 in d79cd721)",
       "expiry": "' · ← for agents' is erased 9992 and 9976 ms after the first frame (9997 and 9994 in d79cd721); the footer then reads '  ⏵⏵ auto mode on (shift+tab to cycle)'. The suffix shows only while the draft is empty (see fixtures/discovery/slash-menu-120x40.json)"
     },
-    "bootWrite": ".claude.json is written once within about 0.2 s of both expiries: the write showed in the snapshot taken 10148 and 9974 ms after the first frame. It removes fullscreenBootPending. No other write happens while the composer is idle",
+    "bootWrite": "observed, not compared (ADR 0015: only the file's content after exit is): .claude.json is written once within about 0.2 s of both expiries: the write showed in the snapshot taken 10148 and 9974 ms after the first frame. It removes fullscreenBootPending. No other write happens while the composer is idle",
     "notTimed": "the auto mode notice in rows 5-8 stays for the whole 14 s",
     "tolerance": "onset within 0.2 s of the first frame; expiry between 9.5 and 10.5 s after it",
     "staticReading": "the effort notice is a notification with a 10000 ms timeout and the suffix has its own 10000 ms timer; the boot check turns healthy 10000 ms after the first frame (see fixtures/discovery/slash-menu-120x40.json timedEffects)"
+  },
+  "transientFiles": {
+    "rule": "ADR 0015: observed, not compared. These files are left out of the launch's file lists above; only the files left after exit are compared",
+    "evidenceId": "2217b26e-49f6-4fdf-8660-c9250c4b0589",
+    "reReadIn": "325ce115-577a-4221-b1f8-1dc7e26da03f, _ana/existing-first-run.json (wave 4 re-read of the two wave 3 runs; no new probe)",
+    "reference": "milliseconds from the arrival of the chunk holding the composer's first frame, which came 6714 and 6789 ms after start. A file change seen in a snapshot happened between the previous snapshot and that one, written (from, to]",
+    "observed": {
+      "sessions/{pid}.{hash}.key": "added by the first snapshot, the theme picker's, within (-6714, -5877] and (-6789, -5918], that is within 0.84 and 0.87 s of start; removed in the exit step, within (17230, 17815] and (17261, 17845]",
+      "sessions/{pid}.json": "added when trust is accepted, within (-228, 1516] and (-281, 1533]; removed in the exit step with the key file",
+      "temp claude/fswatch-probe-{hex12}/probe": "not caught: the step that accepts trust waits for the output to settle, about 1.5 s, before its snapshot. The empty claude/ directory remains",
+      ".claude.json boot write": "see timedEffects.bootWrite"
+    }
   },
   "coverage": "Wave 3 re-measured this fixture in two runs in separate fresh profiles under the probe root (evidenceId). They agreed with every listed row, cursor visibility, buffer, mode set, title, exit code and file change, and with each other on every snapshot outside the 200 ms interval in which the timed rows expire; the timed rows fell within the tolerance. The negative path was run twice more and agreed. The earlier evidence 15cfed00 and d79cd721 agrees. Colors other than the inverse cursor cell, and Windows Terminal's own input translation and reflow, are unverified."
 }

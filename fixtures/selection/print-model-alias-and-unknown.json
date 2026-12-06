@@ -105,6 +105,10 @@
       "modelConfigDocsUrl": "the comparator's documentation link"
     }
   },
+  "keyForm": {
+    "dummyKey": "sk-ant-api03-{hex80}-{tag}: 'api' at characters 7-9 in every run",
+    "haikuOccurrences": "the 'haiku' case's request to claude-haiku-5-5 is the selected model, not a helper request: print mode makes no helper request, and '-p --model haiku' sends the same single request with sk-ant-dummy- and sk-dummy- keys (session-naming-key-form-120x40.json, evidence 200bc685-57b2-4436-95ad-1cba6ef1e8b8). claude-haiku-5-5 in identity.aliasTargets is a catalog entry"
+  },
   "normalizations": [
     "{dummyKey}, {mockPort} and the per-run directory names are per run. {productName} and {modelConfigDocsUrl} follow fixtures/terminal/first-run-120x40.json.",
     "Only the request fields listed are compared; system prompt, tool definitions, reminders and the model-naming system message are bundled assets and are not recorded (systemNames records only the label and ID it names). Headers other than anthropic-beta follow fixtures/print/json-result.json. For the [1m] and best cases the whole request was compared with its plain counterpart after the per-run paths were replaced.",

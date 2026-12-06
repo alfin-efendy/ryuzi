@@ -1,3 +1,4 @@
-//! Adapters that turn command lines and other user input into requests.
+//! Adapters that turn command lines and other user input into requests, and replies into output.
 
 pub mod cli;
+pub mod print;
