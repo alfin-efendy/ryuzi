@@ -1,0 +1,64 @@
+{
+  "case": "relaunch-trusted-workspace",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "15cfed00-848f-437a-b3d8-866f96c50475",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "same environment as fixtures/terminal/first-run-120x40.json",
+    "reuses the profile and workspace that first-run-120x40 left: onboarding completed, the key approved and the workspace trusted, with no prompt submitted (second launch of the same evidence)",
+    "only the built-in commands are available: no skills, plugins or custom commands in the profile, and no .claude directory in the workspace or any of its ancestors"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "firstFrame": {
+      "buffer": "alternate",
+      "cursorVisible": false,
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace}",
+        "35": "{padTo118}◐ medium · /effort",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+      },
+      "otherRows": "blank: no auto-mode notice and no first-run screens",
+      "drawnCursor": { "row": 37, "column": 2, "style": "inverse cell" },
+      "focus": "the composer; typed text goes into the draft",
+      "modesSet": ["alternate screen (1049)", "mouse 1000, 1002, 1003 and 1006", "bracketed paste (2004)", "focus reporting (1004)", "2031", "kitty keyboard flags 5 pushed", "modifyOtherKeys 2"],
+      "title": "set to '✳ {productName}' after starting as '{command}' and '{productName}'",
+      "unansweredQueries": ["CSI >0q", "CSI ?u", "OSC 7501;?"],
+      "files": { "profile": ["modified .claude.json", "added sessions/{pid}.json", "added sessions/{pid}.{hash}.key"] }
+    },
+    "idleThreeSeconds": "the frame does not change",
+    "typeSlashExit": {
+      "rows": {
+        "34": "  ❯ /exit                       Exit the CLI",
+        "35": "    /context                    Show what fills the context",
+        "36": "{ruleFullWidth}",
+        "37": "❯ /exit",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "menu": "the command menu opens directly above the composer's top rule with two entries, '/exit' selected and '/context'. Both descriptions start at column 32. That column is shared by all entries and follows the longest name among all available commands, not among the entries shown, so column 32 holds only for the built-in command set; skills or plugins with longer names move it to the right",
+      "drawnCursor": { "row": 37, "column": 7 }
+    },
+    "submitSlashExit": {
+      "exitCode": 0,
+      "buffer": "main",
+      "cursorVisible": true,
+      "mainScreen": "empty, with the cursor at row 0, column 0; no resume hint",
+      "files": { "profile": ["added history.jsonl with one entry whose display is \"/exit\"", "modified .claude.json", "removed sessions/{pid}.json", "removed sessions/{pid}.{hash}.key"] }
+    }
+  },
+  "negativePath": "with an untrusted workspace or an unfinished onboarding, the first frame is the trust dialog or the onboarding instead (see trust-decline.json and first-run-120x40.json)",
+  "normalizations": [
+    "Placeholders as in first-run-120x40.json.",
+    "The hidden cursor position, byte sequences and timing are not compared."
+  ],
+  "coverage": "Two runs in separate fresh profiles agreed on every listed row, cursor, mode set, title, query, exit code and file change. That the description column follows the longest available command name comes from reading the bundle and from earlier runs whose menu included extra skills (column 35 there); it was not varied on purpose."
+}
