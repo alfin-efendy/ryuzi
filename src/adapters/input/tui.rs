@@ -62,7 +62,7 @@ fn session<P: Profile>(console: &mut Console, mut opening: Opening<P>) -> io::Re
         match ask(&dialog)? {
             Answer::Proceed if matches!(decision, Decision::Trust { .. }) => opening.trust()?,
             Answer::Proceed => {}
-            Answer::End(ending) => return Ok(ending),
+            Answer::End(ending) | Answer::Erase(ending) => return Ok(ending),
         }
     }
     let home = env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
@@ -81,7 +81,10 @@ enum Dialog<'a> {
 
 enum Answer {
     Proceed,
+    /// Ends the shell and leaves the dialog as drawn.
     End(Ending),
+    /// Ends the shell after erasing the dialog.
+    Erase(Ending),
 }
 
 impl Dialog<'_> {
@@ -109,7 +112,7 @@ impl Dialog<'_> {
             (Dialog::Trust { .. }, _) => Some(Answer::Proceed),
             // Fixing with the assistant submits a Turn, which needs a Provider (ADR 0007).
             (Dialog::Settings(_), 0) => None,
-            (Dialog::Settings(_), 1) => Some(quit(1)),
+            (Dialog::Settings(_), 1) => Some(Answer::End(quit(1))),
             (Dialog::Settings(_), _) => Some(Answer::Proceed),
         }
     }
@@ -117,14 +120,16 @@ impl Dialog<'_> {
     fn escape(&self) -> Answer {
         match self {
             Dialog::Trust { .. } => declined(0),
-            Dialog::Settings(_) => quit(1),
+            Dialog::Settings(_) => Answer::End(quit(1)),
         }
     }
 
+    /// Ctrl+C twice. The comparator leaves the trust dialog on screen but erases the settings
+    /// dialog.
     fn interrupt(&self) -> Answer {
         match self {
             Dialog::Trust { .. } => declined(1),
-            Dialog::Settings(_) => quit(1),
+            Dialog::Settings(_) => Answer::Erase(quit(1)),
         }
     }
 }
@@ -139,17 +144,17 @@ fn declined(code: u8) -> Answer {
     })
 }
 
-fn quit(code: u8) -> Answer {
-    Answer::End(Ending {
+fn quit(code: u8) -> Ending {
+    Ending {
         code,
         message: Vec::new(),
         spare_row: false,
-    })
+    }
 }
 
-/// Draws a dialog below the cursor and waits for its answer. Proceeding erases the dialog and
-/// leaves the cursor where it started; ending leaves the dialog and puts the cursor on the blank
-/// row below it.
+/// Draws a dialog below the cursor and waits for its answer. Proceeding or erasing erases the
+/// dialog and leaves the cursor where it started; ending leaves the dialog and puts the cursor on
+/// the blank row below it.
 fn ask(dialog: &Dialog) -> io::Result<Answer> {
     let width = usize::from(crossterm::terminal::size()?.0);
     let height = dialog.rows(width, 0, false).len() + 1;
@@ -180,7 +185,7 @@ fn ask(dialog: &Dialog) -> io::Result<Answer> {
         }
     };
     match answer {
-        Answer::Proceed => terminal.clear()?,
+        Answer::Proceed | Answer::Erase(_) => terminal.clear()?,
         Answer::End(_) => {
             let area = terminal.get_frame().area();
             terminal.set_cursor_position((0, area.bottom().saturating_sub(1)))?;
