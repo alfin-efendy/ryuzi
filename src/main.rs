@@ -1,12 +1,27 @@
-use std::{env, ffi::OsStr, process::ExitCode};
+mod adapters;
+
+use std::{env, process::ExitCode};
+
+use adapters::input::cli::{self, Invocation};
 
 fn main() -> ExitCode {
-    let mut args = env::args_os().skip(1);
-    if args.next().as_deref() == Some(OsStr::new("--version")) && args.next().is_none() {
-        println!("{} (Ryuzi)", env!("CARGO_PKG_VERSION"));
-        ExitCode::SUCCESS
-    } else {
-        eprintln!("ryuzi: unsupported invocation");
-        ExitCode::FAILURE
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    match cli::parse(&args) {
+        Ok(Invocation::Version) => {
+            println!("{} (Ryuzi)", env!("CARGO_PKG_VERSION"));
+            ExitCode::SUCCESS
+        }
+        Ok(Invocation::Help) => {
+            print!("{}", cli::help());
+            ExitCode::SUCCESS
+        }
+        Ok(Invocation::Unsupported) => {
+            eprintln!("ryuzi: unsupported invocation");
+            ExitCode::FAILURE
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
     }
 }
