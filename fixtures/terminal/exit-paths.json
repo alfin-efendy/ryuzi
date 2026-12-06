@@ -2,14 +2,15 @@
   "case": "exit-paths",
   "family": "F02",
   "status": "characterized",
-  "evidenceId": "ec0d9bd5-a089-4267-92fd-a5703eb2eba1",
+  "evidenceId": "b64397ec-7c46-406c-96f9-8dd958dabb5e",
   "platform": "Windows",
   "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
   "conditions": [
     "same environment as fixtures/terminal/first-run-120x40.json",
     "every launch runs under cmd.exe after 45 marker lines (shell-line-1 to shell-line-45), and cmd returns the program's exit status",
     "launch 1 is a first run that completes onboarding and trusts the workspace; launches 2-8 reuse that profile and workspace in order",
-    "until launch 5, the renderer setting is the default (fullscreen, in the alternate screen)"
+    "until launch 5, the renderer setting is the default (fullscreen, in the alternate screen)",
+    "only the built-in commands are available, as in fixtures/terminal/relaunch-trusted-workspace.json"
   ],
   "size": { "columns": 120, "rows": 40 },
   "argv": [],
@@ -45,14 +46,14 @@
     {
       "name": "/exit",
       "steps": [
-        { "text": "/exit", "expect": { "draftRows": ["❯ /exit"], "menu": "the command menu opens with '  ❯ /exit' selected and 'Exit the CLI' at column 35" } },
+        { "text": "/exit", "expect": { "draftRows": ["❯ /exit"], "menuRows": { "34": "  ❯ /exit                       Exit the CLI", "35": "    /context                    Show what fills the context" }, "note": "the same menu as in relaunch-trusted-workspace.json; the description column (32) follows the longest available command name" } },
         { "keys": ["Enter"], "expect": { "exitCode": 0, "terminal": "restoredTerminal", "stdoutAfterExit": "nothing", "files": ["history.jsonl gains an entry whose display is \"/exit\""] } }
       ]
     },
     {
       "name": "/tui classic from the fullscreen renderer",
       "steps": [
-        { "text": "/tui", "expect": { "menu": "'  ❯ /tui' selected, with the description 'Set the terminal UI renderer (classic | fullscreen)' at column 35" } },
+        { "text": "/tui", "expect": { "menuRows": { "34": "  ❯ /tui                        Set the terminal UI renderer (classic | fullscreen)" }, "note": "'/tui' is selected and its description starts at column 32, the same column as in the /exit menu. Row 35 holds the next match, a skill bundled with the comparator; it is not compared, because Ryuzi does not copy bundled skills" } },
         { "text": " classic", "expect": { "draftRows": ["❯ /tui classic"] } },
         {
           "keys": ["Enter"],
@@ -79,10 +80,10 @@
               "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents{pad}◐ medium · /effort"
             ],
             "note": "the classic frame is drawn inline after the shell lines, which scroll into scrollback. In classic layout the effort indicator shares the footer row and ends at cell 118",
-            "files": ["settings.json gains \"tui\": \"default\"", "a session transcript projects/{workspaceKey}/{sessionId}.jsonl is created", "history.jsonl gains \"/tui classic\""]
+            "files": ["settings.json gains \"tui\": \"default\"", "a session transcript projects/{workspaceKey}/{sessionId}.jsonl is created", "history.jsonl gains \"/tui classic\"", "the session files sessions/{pid}.json and sessions/{pid}.{hash}.key are removed and a new pair named after a different process id is added"]
           }
         },
-        { "keys": ["Ctrl+C", "Ctrl+C"], "expect": { "exitCode": 0, "afterExit": "the classic frame stays on the main screen with the ' Press Ctrl-C again to exit' footer, followed by '', 'Resume this session with:' and '{command} --resume {sessionId}'; cursor visible in column 0 of the next row" } }
+        { "keys": ["Ctrl+C", "Ctrl+C"], "expect": { "exitCode": 0, "afterExit": "the classic frame stays on the main screen, including its drawn inverse cursor cell, with the footer '  Press Ctrl-C again to exit{pad}◐ medium · /effort', followed by '', 'Resume this session with:' and '{command} --resume {sessionId}'; cursor visible in column 0 of the next row" } }
       ]
     },
     {
@@ -105,10 +106,10 @@
               "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
             },
             "modesSet": ["alternate screen (1049)", "mouse 1000, 1002, 1003 and 1006"],
-            "files": ["settings.json \"tui\" becomes \"fullscreen\""]
+            "files": ["settings.json \"tui\" becomes \"fullscreen\"", "history.jsonl gains \"/tui fullscreen\"", "the session files are again replaced by a pair named after a different process id"]
           }
         },
-        { "keys": ["Ctrl+C", "Ctrl+C"], "expect": { "exitCode": 0, "afterExit": "the alternate screen is left. The main screen still shows the classic frame as it was when the switch happened: '❯ /tui fullscreen', a spinner row '✢ {spinnerVerb}…', and the footer '  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← for agents{pad}◐ medium · /effort'. No resume hint is printed" } }
+        { "keys": ["Ctrl+C", "Ctrl+C"], "expect": { "exitCode": 0, "afterExit": "the alternate screen is left. The main screen still shows the classic frame as it was when the switch happened: '❯ /tui fullscreen', a spinner row '{spinnerGlyph} {spinnerVerb}…', and the footer '  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← for agents{pad}◐ medium · /effort'. No resume hint is printed" } }
       ]
     },
     {
@@ -132,7 +133,7 @@
           ],
           "note": "then the classic frame follows. fullscreenBootPending is cleared, and the stale session files from the killed process are removed"
         } },
-        { "keys": ["Ctrl+C", "Ctrl+C"], "expect": { "exitCode": 0, "afterExit": "the classic frame stays with the ' Press Ctrl-C again to exit' footer; no resume hint" } }
+        { "keys": ["Ctrl+C", "Ctrl+C"], "expect": { "exitCode": 0, "afterExit": "the classic frame stays with the footer '  Press Ctrl-C again to exit{pad}◐ medium · /effort'; no resume hint" } }
       ]
     }
   ],
@@ -143,8 +144,8 @@
     "classic": "drawn inline on the main screen; output stays in the shell scrollback after exit"
   },
   "normalizations": [
-    "Placeholders as in first-run-120x40.json. {spinnerVerb} is random; {pad} is the run of spaces that makes the row 118 cells wide.",
+    "Placeholders as in first-run-120x40.json. {spinnerVerb} is random; {spinnerGlyph} is whichever frame of the spinner animation was drawn last, so it varies between runs; {pad} is the run of spaces that makes the row 118 cells wide.",
     "Byte sequences and timing are not compared, except that the Ctrl+C hint expires within 4 seconds."
   ],
-  "coverage": "Two runs in separate fresh profiles agreed on every step after the normalizations. A forced termination that arrives while a frame is half written was not timed precisely: the kill came about 2 seconds after the composer opened, before the typed text was drawn."
+  "coverage": "Two runs in separate fresh profiles agreed on every step after the normalizations. Neither /tui switch sent any request to the proxy or the model mock. A forced termination that arrives while a frame is half written was not timed precisely: the kill came about 2 seconds after the composer opened, before the typed text was drawn."
 }

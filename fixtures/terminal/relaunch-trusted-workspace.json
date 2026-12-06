@@ -2,12 +2,13 @@
   "case": "relaunch-trusted-workspace",
   "family": "F02",
   "status": "characterized",
-  "evidenceId": "cea89245-6b08-40d7-a03d-bd02d3d9d32f",
+  "evidenceId": "15cfed00-848f-437a-b3d8-866f96c50475",
   "platform": "Windows",
   "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
   "conditions": [
     "same environment as fixtures/terminal/first-run-120x40.json",
-    "reuses the profile and workspace that first-run-120x40 left: onboarding completed, the key approved and the workspace trusted, with no prompt submitted (second launch of the same evidence)"
+    "reuses the profile and workspace that first-run-120x40 left: onboarding completed, the key approved and the workspace trusted, with no prompt submitted (second launch of the same evidence)",
+    "only the built-in commands are available: no skills, plugins or custom commands in the profile, and no .claude directory in the workspace or any of its ancestors"
   ],
   "size": { "columns": 120, "rows": 40 },
   "argv": [],
@@ -36,8 +37,14 @@
     },
     "idleThreeSeconds": "the frame does not change",
     "typeSlashExit": {
-      "rows": { "37": "❯ /exit", "39": "  ⏵⏵ auto mode on (shift+tab to cycle)" },
-      "menu": "a command menu opens above the composer. Its first row is '  ❯ /exit' padded to column 35, followed by 'Exit the CLI'. The other entries are not compared because they included skills loaded from the host",
+      "rows": {
+        "34": "  ❯ /exit                       Exit the CLI",
+        "35": "    /context                    Show what fills the context",
+        "36": "{ruleFullWidth}",
+        "37": "❯ /exit",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "menu": "the command menu opens directly above the composer's top rule with two entries, '/exit' selected and '/context'. Both descriptions start at column 32. That column is shared by all entries and follows the longest name among all available commands, not among the entries shown, so column 32 holds only for the built-in command set; skills or plugins with longer names move it to the right",
       "drawnCursor": { "row": 37, "column": 7 }
     },
     "submitSlashExit": {
@@ -53,5 +60,5 @@
     "Placeholders as in first-run-120x40.json.",
     "The hidden cursor position, byte sequences and timing are not compared."
   ],
-  "coverage": "Two runs in separate fresh profiles agreed on every listed row, cursor, mode set, exit code and file change."
+  "coverage": "Two runs in separate fresh profiles agreed on every listed row, cursor, mode set, title, query, exit code and file change. That the description column follows the longest available command name comes from reading the bundle and from earlier runs whose menu included extra skills (column 35 there); it was not varied on purpose."
 }

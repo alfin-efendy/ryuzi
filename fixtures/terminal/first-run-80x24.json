@@ -2,12 +2,12 @@
   "case": "first-run-80x24",
   "family": "F02",
   "status": "characterized",
-  "evidenceId": "112579fa-3c96-4641-a575-b44aa9883566",
+  "evidenceId": "8fba28b9-c50c-40f9-98f5-4449baaf442a",
   "platform": "Windows",
   "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
   "conditions": [
     "same conditions as fixtures/terminal/first-run-120x40.json except the size",
-    "the workspace path was 101 to 104 characters long, so it needs two rows at 80 columns"
+    "the workspace path is 102 characters long, so it needs two rows at 80 columns"
   ],
   "size": { "columns": 80, "rows": 24 },
   "argv": [],
@@ -63,8 +63,8 @@
       "rows": {
         "1": "{ruleFullWidth}",
         "2": " Accessing workspace:",
-        "4": " {workspace, first 79 characters}",
-        "5": " {workspace, remaining characters}",
+        "4": " {workspace, first 78 characters}",
+        "5": " {workspace, remaining 24 characters}",
         "7": " Quick safety check: Is this a project you created or one you trust? (Like your",
         "8": " own code, a well-known open source project, or work from your team). If not,",
         "9": " take a moment to review what's in this folder first.",
@@ -75,8 +75,8 @@
         "18": " Enter to confirm · Esc to cancel"
       },
       "notes": [
-        "the path breaks at the right edge without regard to separators, and the continuation is indented by one column",
-        "the paragraph wraps at word boundaries within 79 columns",
+        "the path breaks without regard to separators after 78 characters, so row 4 is 79 cells wide including the leading space and the last column stays blank; the continuation is indented by one column",
+        "the paragraph wraps at word boundaries within the same 79 cells: rows 7, 8 and 9 are 79, 77 and 53 cells wide",
         "neither choice label is truncated at this width"
       ]
     },
@@ -111,5 +111,5 @@
     "{padTo78} pads with spaces so that the row is 78 cells wide. The composer prompt is ❯ followed by a no-break space (U+00A0).",
     "The run-specific part of the wrapped workspace path differs between runs and is not compared; the hidden cursor position is not compared."
   ],
-  "coverage": "Two runs in separate fresh profiles agreed after the normalizations above. The ticket expected a truncated trust-choice label at this width, but neither run showed one."
+  "coverage": "Two runs in separate fresh profiles, each with a 102-character workspace path, agreed after the normalizations above. Other path lengths were not run, so the 78-character break is measured for this length only. The ticket expected a truncated trust-choice label at this width, but neither run showed one."
 }

@@ -2,18 +2,17 @@
   "case": "first-run-120x40",
   "family": "F02",
   "status": "characterized",
-  "evidenceId": "cea89245-6b08-40d7-a03d-bd02d3d9d32f",
+  "evidenceId": "15cfed00-848f-437a-b3d8-866f96c50475",
   "platform": "Windows",
   "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
   "conditions": [
     "fresh profile: the profile directory override, USERPROFILE, HOME, APPDATA, LOCALAPPDATA, TEMP and TMP point at new empty directories",
-    "fresh workspace directory that is not inside a git repository and has never been trusted",
+    "fresh workspace directory that is not inside a git repository and has never been trusted. It lies outside the account's home directory, and none of its ancestors holds a .claude directory, CLAUDE.md or CLAUDE.local.md, so the comparator loads only its built-in commands and no project instructions",
     "environment built from scratch: system variables, a minimal PATH without git, WT_SESSION set, NO_COLOR=1, telemetry, nonessential traffic and the autoupdater disabled",
     "dummy API key in ANTHROPIC_API_KEY; ANTHROPIC_BASE_URL points at a loopback mock provider",
     "HTTPS_PROXY and HTTP_PROXY point at a loopback responder. It answers only the two startup reachability checks, with HTTP 200 under a probe CA trusted through NODE_EXTRA_CA_CERTS, and refuses every other destination",
     "terminal queries (CSI >0q, CSI ?u, OSC 7501;?) are left unanswered",
-    "keys are sent as win32-input-mode records after the console requests DECSET 9001",
-    "the workspace has an ancestor directory with a .claude directory of rules and skills, and the comparator loaded it; no expectation below depends on it"
+    "keys are sent as win32-input-mode records after the console requests DECSET 9001"
   ],
   "size": { "columns": 120, "rows": 40 },
   "argv": [],
@@ -179,17 +178,17 @@
           "26": " {productName} might not be available in your country. Check supported countries at",
           "27": " {supportedCountriesUrl}"
         },
-        "note": "this appears before the theme picker and exits without input. The cursor is visible at row 28 and all modes are reset except modifyOtherKeys, which is reset to its default"
+        "note": "this appears before the theme picker and exits without input. The cursor is visible at row 28, column 0. The mouse modes, bracketed paste, 2031 and the kitty keyboard flags are reset, and modifyOtherKeys is reset to its default (CSI >4m). Focus reporting (1004) stays set until the console closes, and the title stays '{command}'"
       }
     }
   ],
   "normalizations": [
-    "Substitute Ryuzi's product name, version, command name, logo and documentation URLs for {productName}, {version}, {logo} and the *Url placeholders; {assistantName}, {activeModelLabel} and {billingLabel} come from Ryuzi's active provider and model.",
-    "{workspace} is the absolute workspace path; row indices assume it fits on one row.",
+    "Substitute Ryuzi's product name, version, command name, logo and documentation URLs for {productName}, {version}, {command}, {logo} and the *Url placeholders; {assistantName}, {activeModelLabel} and {billingLabel} come from Ryuzi's active provider and model.",
+    "{workspace} is the absolute workspace path as the screen shows it, with backslashes; row indices assume it fits on one row. The .claude.json projects key spells the same path with forward slashes, while the history.jsonl 'project' field keeps the backslashes.",
     "{keyTail20} is the last 20 characters of the supplied key; {ruleFullWidth} is ─ repeated to the full width; {padTo118} pads with spaces so that the row is 118 cells wide. The composer prompt is ❯ followed by a no-break space (U+00A0).",
     "Rows not listed are blank or belong to the named region. Trailing spaces are ignored.",
     "The terminal cursor's position while it is hidden is not compared; only its visibility and the drawn inverse cell are.",
     "Byte sequences, repaint order and timing are not compared."
   ],
-  "coverage": "Two runs in separate fresh profiles agreed on every listed row, cursor visibility, buffer, mode set, exit code and file change. Colors other than the inverse cursor cell, and Windows Terminal's own input translation and reflow, are unverified."
+  "coverage": "Two runs in separate fresh profiles agreed on every listed row, cursor visibility, buffer, mode set, title, exit code and file change; the negative path was run twice more and agreed. Colors other than the inverse cursor cell, and Windows Terminal's own input translation and reflow, are unverified."
 }

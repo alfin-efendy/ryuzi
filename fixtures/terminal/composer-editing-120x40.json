@@ -6,7 +6,7 @@
   "platform": "Windows",
   "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
   "conditions": [
-    "same environment as fixtures/terminal/first-run-120x40.json",
+    "same environment as fixtures/terminal/first-run-120x40.json, except the workspace: it lay under the account's home directory, whose .claude directory the comparator reads as that of an ancestor project. No expectation here involves a command menu or the prompt sent to the model, and an independent run in a workspace without an ancestor .claude directory did not contradict this fixture",
     "relaunch in a profile and workspace prepared by a first run (onboarding completed, key approved, workspace trusted)",
     "the loopback mock answers every model request with a streamed text reply 'ok'",
     "keys are win32-input-mode records; pastes are bracketed (DECSET 2004 was set) with CR line breaks; one step writes the kitty sequence CSI 13;2u directly"
@@ -45,7 +45,7 @@
         "  pasted line threeee ✨"
       ],
       "drawnCursor": { "draftRow": 5, "column": 19 },
-      "note": "a paste with at most two line breaks and at most 800 characters is inserted inline at the cursor; no placeholder"
+      "note": "a paste with at most two line breaks is inserted inline at the cursor; no placeholder. For the length limit see pasteLengthLimit"
     },
     { "input": { "keys": ["Ctrl+End"] }, "note": "no visible change" },
     {
@@ -92,8 +92,33 @@
       "cursor": { "visible": true, "row": 3, "column": 0 }
     }
   ],
+  "pasteLengthLimit": {
+    "evidenceId": "1f218af4-12be-4844-bbf2-0b10bafa4b31",
+    "conditions": [
+      "the environment of fixtures/terminal/first-run-120x40.json, including its workspace without an ancestor .claude directory",
+      "each paste goes into an empty draft in its own relaunch of a profile and workspace prepared by a first run",
+      "the pasted text is one line of 'x' characters, bracketed, with no line break"
+    ],
+    "steps": [
+      {
+        "input": { "paste": "800 characters" },
+        "draftRows": ["❯ {116 x}", "  {116 x}", "  {116 x}", "  {116 x}", "  {116 x}", "  {116 x}", "  {104 x}"],
+        "drawnCursor": { "draftRow": 6, "column": 106 },
+        "footer": "  ⏵⏵ auto mode on (shift+tab to cycle)",
+        "note": "inserted inline"
+      },
+      {
+        "input": { "paste": "801 characters" },
+        "draftRows": ["❯ [Pasted text #1]"],
+        "drawnCursor": { "draftRow": 0, "column": 18 },
+        "footer": "  paste again to expand",
+        "note": "more than 800 characters: the paste becomes a placeholder. With no line break it carries no '+N lines' suffix"
+      }
+    ],
+    "coverage": "Two runs in separate fresh profiles agreed. Only these two lengths, without line breaks, were measured."
+  },
   "normalizations": [
-    "Placeholders as in first-run-120x40.json. {verb} is a random completion verb; {seconds}, {clock} and {sessionId} vary.",
+    "Placeholders as in first-run-120x40.json. {N x} is a run of N 'x' characters. {verb} is a random completion verb; {seconds}, {clock} and {sessionId} vary.",
     "draftRow 0 is the first draft line; absolute rows follow from the layout.",
     "Byte sequences, timing, and the moment the transient hint disappears are not compared."
   ],

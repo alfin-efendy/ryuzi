@@ -6,7 +6,7 @@
   "platform": "Windows",
   "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
   "conditions": [
-    "same environment as fixtures/terminal/first-run-120x40.json",
+    "same environment as fixtures/terminal/first-run-120x40.json, except the workspace: it lay under the account's home directory, whose .claude directory the comparator reads as that of an ancestor project. No expectation here involves a command menu or the prompt sent to the model, and an independent run in a workspace without an ancestor .claude directory did not contradict this fixture",
     "the program runs under cmd.exe, which first prints 45 marker lines (shell-line-1 to shell-line-45). This leaves real shell scrollback, and cmd returns the program's exit status",
     "launch 1 uses a fresh profile; launches 2 and 3 reuse that profile and workspace"
   ],
