@@ -2,7 +2,7 @@
   "case": "model-origin-display",
   "family": "F09",
   "status": "characterized",
-  "evidenceId": "66ef6b18-ab12-4311-8c69-635b0b2386d8",
+  "evidenceId": "b67846b3-b7d5-4b14-af87-5eb02e1c8768",
   "platform": "Windows",
   "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
   "conditions": [
@@ -39,8 +39,11 @@
         "rows": {
           "5": "  ⌕ model",
           "7": "  ❯ Model                                    claude-haiku-4-5 ›",
+          "8": "    Switch models when a message is flagged  Switch automatically ›",
           "10": "  ↓ to navigate · ↑ to switch tabs · Esc to clear"
         },
+        "blankRows": "4, 6, 9 and 11 to 39; rows 0 to 3 (the scrolled transcript, the panel's top rule and the tab row) are not part of this case",
+        "note": "the search matches two settings; only the Model row shows the effective model, and neither row names its source",
         "closing": "the first Esc clears the search, the second leaves the search field ('  ⌕ Search settings…' with the full list and '  ↑/↓ to navigate · Space to toggle · / to search · Esc to close'), and the third closes the panel"
       },
       "model": {
@@ -92,5 +95,5 @@
     "Rows are absolute screen rows while the panel or picker is open; the transcript above may scroll.",
     "The hidden cursor position, byte sequences and timing are not compared."
   ],
-  "coverage": "Two runs per case in separate fresh profiles agreed on every step, row, exit code and file change. The user-only and flag-settings origins are unmeasured interactively."
+  "coverage": "Two runs per case in separate fresh profiles agreed on every step, row, exit code and file change, with two timing exceptions that no expectation here covers: the footer drawn right after the third Esc closes /config ended with or without ' · ← for agents', and a transient .claude.json.lock showed in one run's snapshots. The user-only and flag-settings origins are unmeasured interactively."
 }

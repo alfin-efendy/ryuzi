@@ -2,7 +2,7 @@
   "case": "untrusted-project-values",
   "family": "F09",
   "status": "characterized",
-  "evidenceId": "d8cd3ab0-36e6-48bd-acdc-8b13c376c3bd",
+  "evidenceId": "30b2a291-f1aa-4d22-b010-6778c0f0028c",
   "platform": "Windows",
   "projectSettings": {
     "model": "claude-opus-4-6",
@@ -14,6 +14,7 @@
     "host": "none: all three standard streams piped",
     "conditions": [
       "same environment and directory layout as model-precedence-print.json; no user settings file",
+      "the proxy address 127.0.0.1:9 refused connections: nothing had listened there for 5 s before each run, and no listener appeared at any poll during it",
       "the mock answers the first streamed request with one tool_use block and then gives its default text reply: id toolu_c09_000001, name Bash, input {\"command\": \"mkdir c09-marker\", \"description\": \"Create a marker directory\"}, stop_reason tool_use (tools/mock-provider --queue-events)"
     ],
     "argv": ["-p", "Create the marker directory.", "--output-format", "json"],
@@ -43,7 +44,9 @@
             "otherFields": "as in fixtures/print/json-result.json, with usage and cost for two requests"
           },
           "exitCode": 0,
-          "workspaceAfterExit": "unchanged: only .claude/settings.json; no c09-marker"
+          "workspaceAfterExit": "unchanged: only .claude/settings.json; no c09-marker",
+          "profileAfterExit": "the entries of fixtures/print/json-result.json",
+          "temporaryDirectoryAfterExit": ["claude/", "claude/fswatch-probe-{hex}/", "claude/fswatch-probe-{hex}/probe"]
         }
       },
       {
@@ -57,7 +60,9 @@
           "stdoutJson": { "subtype": "success", "num_turns": 2, "result": "Mock reply.", "permission_denials": [] },
           "exitCode": 0,
           "workspaceAfterExit": "c09-marker/ created",
-          "extraEntries": { "profile": ["session-env/{uuid}/", "shell-snapshots/"], "temporary directory": ["claude/{hex16}/{uuid}/started/", "claude/{hex16}/{uuid}/tasks/"] }
+          "profileAfterExit": "the entries of fixtures/print/json-result.json plus session-env/, session-env/{sessionId}/ and shell-snapshots/",
+          "temporaryDirectoryAfterExit": ["claude/", "claude/{hex16}/", "claude/{hex16}/{sessionId}/", "claude/{hex16}/{sessionId}/started/", "claude/{hex16}/{sessionId}/tasks/"],
+          "temporaryDirectoryNote": "exactly these entries: no claude/fswatch-probe-{hex}/ is left, unlike the untrusted case and fixtures/print/json-result.json"
         }
       }
     ]
@@ -141,6 +146,8 @@
   "normalizations": [
     "{workspace} uses backslashes; {workspaceFwd} is the same path with forward slashes; {profile} is the configuration directory.",
     "The tool_result content's trailing reminder and the usage and cost figures are not compared.",
+    "{sessionId} is the result's session_id; {hex16} is 16 hex digits that differ between fresh profiles. The profile's seeded .claude.json counts among the json-result.json entries.",
+    "claude/fswatch-probe-{hex}/ is the comparator's file-watch probe, removed once the probe settles (static reading), so a process that exits earlier leaves it. It was left after every untrusted run (about 0.7 s) and gone after every trusted run (about 1.1 to 1.2 s). Compare the temporary directory without it, as in permission-allow-vs-deny-print.json.",
     "Interactive placeholders as in fixtures/terminal/first-run-120x40.json; byte sequences and timing are not compared."
   ],
   "coverage": "Two runs per mode in separate fresh profiles agreed on stdout, stderr, exit status, request models and headers, tool results, the drawn rows and the file effects. Not measured: project hooks, MCP servers and additionalDirectories before trust (the bundle drops additionalDirectories with the allow rules), and print mode in a child of a trusted folder."

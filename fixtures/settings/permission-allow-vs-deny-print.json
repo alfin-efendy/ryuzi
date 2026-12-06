@@ -2,12 +2,13 @@
   "case": "permission-allow-vs-deny-print",
   "family": "F09",
   "status": "characterized",
-  "evidenceId": "e84d7cc9-9c98-4040-8782-6e8481411133",
+  "evidenceId": "f70441a2-bf7a-4cd1-aabd-6ca29db93446",
   "platform": "Windows",
   "host": "none: all three standard streams piped",
   "conditions": [
     "same environment and directory layout as model-precedence-print.json",
     "the workspace is not trusted",
+    "the proxy address 127.0.0.1:9 refused connections: nothing had listened there for 5 s before each run, and no listener appeared at any poll during it",
     "the mock answers the first streamed request with the Bash tool_use of untrusted-project-values.json (mkdir c09-marker, id toolu_c09_000001), then gives its default text reply"
   ],
   "comparatorEnvironment": {
@@ -25,6 +26,8 @@
         "secondRequestToolResult": { "tool_use_id": "toolu_c09_000001", "type": "tool_result", "content": "(Bash completed with no output)", "is_error": false },
         "permission_denials": [],
         "workspaceAfterExit": "c09-marker/ created",
+        "profileAfterExit": "the entries of fixtures/print/json-result.json plus settings.json, session-env/, session-env/{sessionId}/ and shell-snapshots/",
+        "temporaryDirectoryAfterExit": ["claude/", "claude/{hex16}/", "claude/{hex16}/{sessionId}/", "claude/{hex16}/{sessionId}/started/", "claude/{hex16}/{sessionId}/tasks/"],
         "stderrUtf8": "",
         "exitCode": 0
       }
@@ -50,6 +53,8 @@
           ]
         },
         "workspaceAfterExit": "unchanged: only .claude/settings.json; no c09-marker",
+        "profileAfterExit": "the entries of fixtures/print/json-result.json plus settings.json",
+        "temporaryDirectoryAfterExit": ["claude/", "claude/fswatch-probe-{hex}/", "claude/fswatch-probe-{hex}/probe"],
         "stderrUtf8": "",
         "exitCode": 0
       }
@@ -61,7 +66,7 @@
     "requestModel": "claude-opus-5-5 in both requests (no settings file sets a model)",
     "denialChannel": "the denial reaches the model only as the second request's tool_result. The run still ends with subtype success and exit 0; the denial is listed in permission_denials, and nothing is printed on stderr",
     "toolResultKeyOrder": "as recorded on the wire: tool_use_id, type, content, is_error when the tool ran; type, content, is_error, tool_use_id when denied; cache_control follows in both",
-    "profileAfterExit": "the control run adds session-env/{uuid}/ and shell-snapshots/ to the entries of fixtures/print/json-result.json, and claude/{hex16}/{uuid}/started/ and tasks/ to the temporary directory; the denied run adds nothing beyond them"
+    "directoriesAfterExit": "listed per case. Running the tool adds session-env/ and shell-snapshots/ to the profile and the claude/{hex16}/{sessionId}/ tree to the temporary directory. The control run leaves no claude/fswatch-probe-{hex}/ entry, while the denied run leaves exactly the temporary entries of fixtures/print/json-result.json"
   },
   "identity": {
     "undecided": {
@@ -72,6 +77,8 @@
   },
   "normalizations": [
     "The tool_result object is compared without its cache_control member.",
+    "{sessionId} is the result's session_id; {hex16} is 16 hex digits that differ between fresh profiles.",
+    "claude/fswatch-probe-{hex}/ is the comparator's file-watch probe. The bundle removes it in a finally block once the probe settles (static reading), so a process that exits earlier leaves it. It was left after every denied run (about 0.5 s) and gone after every control run (about 1.1 to 1.2 s). Compare the temporary directory without this entry.",
     "Usage, cost and timing fields of the result object are not compared."
   ],
   "coverage": "Two runs per case in separate fresh profiles agreed on stdout, stderr, exit status, both requests and every directory entry. Not measured: the reverse conflict (project allow, user deny), local and managed rules, --allowed-tools and --disallowed-tools, the interactive prompt, and other rule forms (wildcards, other tools)."

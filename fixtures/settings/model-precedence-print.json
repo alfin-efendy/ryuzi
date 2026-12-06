@@ -2,7 +2,7 @@
   "case": "model-precedence-print",
   "family": "F09",
   "status": "characterized",
-  "evidenceId": "ccd214d4-1c5f-439e-aa5f-74b3e2db7f4c",
+  "evidenceId": "a075847c-6ed6-4c2e-88eb-12bdbac58182",
   "platform": "Windows",
   "host": "none: all three standard streams piped",
   "conditions": [
@@ -10,6 +10,7 @@
     "the probe root lies under the account's home directory. Project instruction-file discovery is disabled, and no recorded request names a rule, skill or instruction file from an ancestor directory",
     "dummy API key; provider base URL at the loopback recording mock (tools/mock-provider) answering every Messages request with a streamed one-line reply",
     "telemetry, nonessential traffic and updates disabled; other outbound traffic sent to a dead loopback proxy",
+    "the proxy address 127.0.0.1:9 refused connections: nothing had listened there for 5 s before each run, and no listener appeared at any poll during it",
     "color disabled; piped stdin, stdout and stderr",
     "the workspace is not trusted: the profile has no projects entry for it",
     "only the settings files named in each case exist; each holds nothing but a model key"

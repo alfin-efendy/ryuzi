@@ -2,7 +2,7 @@
   "case": "trust-two-workspaces",
   "family": "F09",
   "status": "characterized",
-  "evidenceId": "f02fca5d-364b-43dd-8162-1759a9d3bfef",
+  "evidenceId": "4b748f00-3e5d-4aae-b427-857c406e835b",
   "platform": "Windows",
   "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
   "conditions": [

@@ -2,7 +2,7 @@
   "case": "invalid-project-settings-dialog",
   "family": "F09",
   "status": "characterized",
-  "evidenceId": "68070878-8da6-4ec7-ac76-77ec5c42869e",
+  "evidenceId": "479badb6-8ebf-4b1a-a167-cef56bc865e5",
   "platform": "Windows",
   "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
   "conditions": [
@@ -10,7 +10,8 @@
     "the profile's .claude.json is seeded with completed onboarding for this version and the dummy key's last 20 characters approved, so no onboarding screen or startup reachability check runs. The workspace is trusted through projects[{workspaceFwd}].hasTrustDialogAccepted. User settings hold only {\"theme\": \"auto\"}",
     "the project settings file holds the two lines {\"model\": \"claude-opus-4-6\", and an empty line: a JSON syntax error",
     "dummy API key; ANTHROPIC_BASE_URL points at the loopback recording mock (tools/mock-provider), which replies 'Mock reply.'",
-    "HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:9 with no responder bound by this probe; the official marketplace auto-install is switched off (CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1), which the profile records as officialMarketplaceAutoInstallFailReason 'policy_blocked'",
+    "HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:9, which must refuse connections. Before each launch nothing had listened there for 5 s, and the port was polled about every 0.3 s during the launch with no listener seen. In an independent verification (evidence 5e052fad-d460-4823-a5df-bb23cd7b0228), launch 2 did not exit within 20 s of the second Ctrl+C and was killed by the harness in a run during which, the verifier reports, another probe's responder held the port; in its rerun with the port refusing, launch 2 exited 0. That is one paired comparison, so the link is observed, not proven",
+    "the official marketplace auto-install is switched off (CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1), which the profile records as officialMarketplaceAutoInstallFailReason 'policy_blocked'",
     "the probe root lies under the account's home directory; instruction-file discovery is disabled (CLAUDE_CODE_DISABLE_CLAUDE_MDS=1) and no recorded request names an ancestor rule, skill or instruction file",
     "the four launches run in order in one profile and workspace; the settings file is never changed between them"
   ],
@@ -46,7 +47,12 @@
         "afterExit": "the dialog stays on the main screen exactly as drawn, with ❯ on option 2 and no message below it. The cursor is visible at row 15, column 0",
         "modesAfterExit": "bracketed paste, 2031 and the kitty keyboard flags are reset, modifyOtherKeys is reset, the title is cleared and the cursor is shown. Focus reporting (1004) stays set until the console host closes",
         "providerRequests": 0,
-        "files": { "profile": ["modified .claude.json", "added backups/.claude.json.backup.{epochMs}", "sessions/{pid}.{hash}.key added at start and removed at exit"], "temporary directory": ["added claude/"], "workspace": "unchanged" }
+        "files": {
+          "profile": ["modified .claude.json", "added backups/, backups/.claude.json.backup.{epochMs} and sessions/"],
+          "transient": ["sessions/{pid}.{hash}.key: added by the time the dialog is drawn, removed at exit"],
+          "temporary directory": ["added claude/"],
+          "workspace": "unchanged"
+        }
       }
     },
     {
@@ -58,7 +64,12 @@
         "exitCode": 0,
         "afterExit": "main screen empty, cursor visible at row 0, column 0",
         "providerRequests": 0,
-        "files": { "profile": ["modified .claude.json", "added sessions/{pid}.json, removed at exit"], "workspace": "unchanged; the invalid file is left as it was" }
+        "files": {
+          "profile": ["modified .claude.json, on Continue and again at exit"],
+          "transient": ["sessions/{pid}.{hash}.key: added by the time the dialog is drawn", "sessions/{pid}.json: added on Continue", "both removed at exit"],
+          "temporary directory": "unchanged",
+          "workspace": "unchanged; the invalid file is left as it was"
+        }
       }
     },
     {
@@ -68,7 +79,12 @@
         "exitCode": 1,
         "afterExit": "as for 'exit and fix manually', with ❯ still on option 1",
         "providerRequests": 0,
-        "files": { "profile": ["sessions/{pid}.{hash}.key added at start and removed at exit"], "workspace": "unchanged" }
+        "files": {
+          "profile": "no net change",
+          "transient": ["sessions/{pid}.{hash}.key: added by the time the dialog is drawn, removed at exit"],
+          "temporary directory": "unchanged",
+          "workspace": "unchanged"
+        }
       }
     },
     {
@@ -84,7 +100,12 @@
         "then": ["Ctrl+C", "Ctrl+C"],
         "exitCode": 0,
         "afterExit": "main screen rows 1 and 2: 'Resume this session with:' and '{command} --resume {sessionId}', cursor visible at row 3, column 0",
-        "files": { "profile": ["added history.jsonl", "added projects/{projectKey}/{sessionId}.jsonl and projects/{projectKey}/memory/", "modified .claude.json"], "workspace": "unchanged: the mock replied with text only, so no edit was attempted" }
+        "files": {
+          "profile": ["modified .claude.json, on submit and again at exit", "added history.jsonl, projects/, projects/{projectKey}/, projects/{projectKey}/{sessionId}.jsonl and projects/{projectKey}/memory/ on submit; the session file is written again at exit"],
+          "transient": ["sessions/{pid}.{hash}.key: added by the time the dialog is drawn", "sessions/{pid}.json: added on submit", "both removed at exit"],
+          "temporary directory": "unchanged",
+          "workspace": "unchanged: the mock replied with text only, so no edit was attempted"
+        }
       }
     }
   ],
@@ -97,8 +118,9 @@
   },
   "normalizations": [
     "Placeholders as in fixtures/terminal/first-run-120x40.json. {assistantName} is the assistant's name ('Claude' in the comparator).",
-    "{spinnerVerb} is a randomly chosen past-tense verb (the two runs drew 'Cogitated' and 'Churned'); {time} is the local clock time.",
-    "The hidden cursor position, byte sequences and timing are not compared."
+    "{spinnerVerb} is a randomly chosen past-tense verb (the two runs drew 'Sautéed' and 'Cogitated'); {time} is the local clock time.",
+    "The hidden cursor position, byte sequences and timing are not compared.",
+    "File effects are listed for every launch in the same form: net changes per directory after exit, and transient entries seen in the snapshot taken after each step but gone at exit. {pid} is the comparator's process ID and {hash} 64 hex digits."
   ],
   "coverage": "Two runs in separate fresh profiles agreed on every step, row, cursor, mode set, exit code, request count and file change, apart from {spinnerVerb}. Not measured: a schema error (wrong type) in the dialog, an invalid user or local file interactively, several invalid files, the dialog in an untrusted workspace (the bundle shows it after the trust dialog), the 'Settings Warning' variant and the edit the assistant would make with a real model."
 }
