@@ -1,0 +1,42 @@
+{
+  "case": "short-capital-version",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "0d745d8c-c6fd-4545-8d4a-69911b5b1986",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "fresh profile and workspace; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
+    "environment built from scratch: system variables and a minimal PATH; telemetry, nonessential traffic and updates disabled",
+    "HTTPS_PROXY and HTTP_PROXY at 127.0.0.1:9. Another process on the machine listened on that address during these runs, so it was not dead; connections to it were not observed",
+    "no provider keys supplied",
+    "color disabled",
+    "piped stdin, stdout and stderr; stdin at EOF",
+    "the process starts suspended inside a job object, so every process in its tree is counted"
+  ],
+  "argv": [
+    "-V"
+  ],
+  "stdinUtf8": "",
+  "expected": {
+    "stdoutUtf8Template": "{packageVersion} (Ryuzi)\n",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "processes": {
+      "created": 1,
+      "runningAfterExit": 0
+    },
+    "stillEmptyAfterExit": [
+      "workspace",
+      "home",
+      "configuration",
+      "local app data",
+      "roaming app data",
+      "temporary directory"
+    ]
+  },
+  "normalizations": [
+    "Substitute the Ryuzi package version and display name only; preserve punctuation, spacing and the final LF."
+  ],
+  "coverage": "Byte-identical to the --version capture of fixtures/cli/root-version.json. Like `-v` and `--version`, it takes the version fast path: about 30 ms to exit, against about 120 ms for a request the full argument parser handles."
+}

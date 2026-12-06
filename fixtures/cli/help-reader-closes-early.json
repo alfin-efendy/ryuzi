@@ -1,0 +1,78 @@
+{
+  "case": "help-reader-closes-early",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "6fd30254-10a1-4379-85de-cc27262114b1",
+  "platform": "Windows",
+  "host": "none: stdout is an anonymous pipe whose reader closes it early; stdin and stderr piped",
+  "conditions": [
+    "fresh profile and workspace; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
+    "environment built from scratch: system variables and a minimal PATH; telemetry, nonessential traffic and updates disabled",
+    "HTTPS_PROXY and HTTP_PROXY at 127.0.0.1:9. Another process on the machine listened on that address during these runs, so it was not dead; connections to it were not observed",
+    "no provider keys supplied",
+    "color disabled",
+    "stdin at EOF; stderr read to its end",
+    "the stdout reader makes one read of at most 64 bytes, then closes its end of the pipe at once",
+    "the process starts suspended inside a job object, so every process in its tree is counted"
+  ],
+  "argv": [
+    "--help"
+  ],
+  "stdinUtf8": "",
+  "reader": {
+    "readLimitBytes": 64,
+    "closesAfterFirstRead": true
+  },
+  "expected": {
+    "stdoutDeliveredUtf8": "Usage: ryuzi [options] [command] [prompt]\n\nRyuzi - starts an int",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "lifetime": "The help is not fully written while the reader holds the pipe open, so the process keeps running. Once the reader closes, it exits silently within about 11 ms.",
+    "processes": {
+      "created": 1,
+      "runningAfterExit": 0
+    },
+    "stillEmptyAfterExit": [
+      "workspace",
+      "home",
+      "configuration",
+      "local app data",
+      "roaming app data",
+      "temporary directory"
+    ]
+  },
+  "negativePaths": [
+    {
+      "reader": "one read of at most 64 bytes, then the pipe stays open for 1.5 s before the reader closes it",
+      "expect": {
+        "stdoutDeliveredUtf8": "the same 64 bytes",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "lifetime": "still running when the reader closes; exits 10-11 ms later",
+        "processes": {
+          "created": 1,
+          "runningAfterExit": 0
+        },
+        "stillEmptyAfterExit": "all six"
+      }
+    },
+    {
+      "reader": "the read end is closed before the process is created",
+      "expect": {
+        "stdoutDeliveredUtf8": "",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "processes": {
+          "created": 1,
+          "runningAfterExit": 0
+        },
+        "stillEmptyAfterExit": "all six"
+      }
+    }
+  ],
+  "normalizations": [
+    "stdoutDeliveredUtf8 is the first 64 bytes of the help in fixtures/cli/root-help.json, which applies the ADR 0001 substitutions. The comparator delivered the first 64 bytes of its own help: 'Usage: claude [options] [command] [prompt]\\n\\nClaude Code - starts'.",
+    "Times are not compared. The order is: the process is still running when the reader closes, and it exits after the close with status 0 and nothing on stderr."
+  ],
+  "coverage": "A reader that closes after one partial read, one that holds the pipe open first, and one closed before the start. Not covered: stderr closed early, a reader that closes during a later write, other output such as print results or streams, and Windows Terminal."
+}

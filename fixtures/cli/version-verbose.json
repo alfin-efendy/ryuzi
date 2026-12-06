@@ -1,0 +1,97 @@
+{
+  "case": "version-verbose",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "60d126b3-1be2-4278-9ece-0ad47a5d5af8",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "fresh profile and workspace; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
+    "environment built from scratch: system variables and a minimal PATH; telemetry, nonessential traffic and updates disabled",
+    "HTTPS_PROXY and HTTP_PROXY at 127.0.0.1:9. Another process on the machine listened on that address during these runs, so it was not dead; connections to it were not observed",
+    "no provider keys supplied",
+    "color disabled",
+    "piped stdin, stdout and stderr; stdin at EOF",
+    "the process starts suspended inside a job object, so every process in its tree is counted"
+  ],
+  "argv": [
+    "--version",
+    "--verbose"
+  ],
+  "stdinUtf8": "",
+  "expected": {
+    "stdoutUtf8Template": "{packageVersion} (Ryuzi)\nCommit: {buildCommit}\n",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "processes": {
+      "created": 1,
+      "runningAfterExit": 0
+    },
+    "stillEmptyAfterExit": [
+      "workspace",
+      "home",
+      "configuration",
+      "local app data",
+      "roaming app data",
+      "temporary directory"
+    ]
+  },
+  "identity": {
+    "spans": [
+      {
+        "span": "2.1.337",
+        "kind": "build data",
+        "becomes": "{packageVersion}"
+      },
+      {
+        "span": "Claude Code",
+        "kind": "identity",
+        "becomes": "Ryuzi"
+      },
+      {
+        "span": "880a43ce831a9c306f0191847d8afc895dd017e8",
+        "kind": "build data",
+        "becomes": "{buildCommit}: the full 40-character lowercase hexadecimal commit the build was made from"
+      }
+    ],
+    "fixed": [
+      "the space and parentheses around the display name",
+      "Commit: ",
+      "each line's final LF"
+    ]
+  },
+  "negativePaths": [
+    {
+      "argv": [
+        "-v",
+        "--verbose"
+      ],
+      "expect": "the same bytes, status and effects"
+    },
+    {
+      "argv": [
+        "-V",
+        "--verbose"
+      ],
+      "expect": "the same bytes, status and effects"
+    },
+    {
+      "argv": [
+        "--verbose",
+        "--version"
+      ],
+      "expect": {
+        "stdoutUtf8Template": "{packageVersion} (Ryuzi)\n",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "stillEmptyAfterExit": "all six",
+        "note": "no commit line. The full argument parser answers it (about 125 ms to exit, against about 30 ms for the fast path)"
+      }
+    }
+  ],
+  "normalizations": [
+    "Substitute the spans listed under identity; preserve the fixed text.",
+    "Static reading only: the fast path takes exactly a version flag (`--version`, `-v` or `-V`) followed by `--verbose` as the only other argument, and prints the commit line only when the build records a commit."
+  ],
+  "coverage": "All three version flags followed by --verbose, and the reverse order with --version. Not covered: a build without a recorded commit (static reading: no commit line)."
+}
