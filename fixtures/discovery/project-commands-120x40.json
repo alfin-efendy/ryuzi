@@ -403,6 +403,7 @@
     {
      "input": {
       "text": "/help",
+      "afterDraft": "",
       "then": [
        "Enter",
        "Right",
@@ -577,6 +578,7 @@
   "{docsOverviewUrl} is the product's documentation overview link, as in fixtures/discovery/filter-and-help.json.",
   "{sessionId}, {projectKey} (the profile's per-workspace directory), {pid} and {hash} vary and are not compared, as in fixtures/discovery/filter-and-help.json.",
   "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a space as in fixtures/terminal/first-run-120x40.json.",
+  "Step inputs: text is typed in one write at the cursor. afterDraft \"\" means the driver first deleted the draft that the previous step left, with Backspace presses (at least one per character), and typed the text into the empty composer; in both runs the screen read before typing showed the composer empty. A text step without afterDraft is typed into the draft that the previous step left, which is empty at the start of a launch. then lists keys sent after the text, in order; the rows describe the screen after the last of them. keys are sent in order. repeat n sends the keys n times, one press at a time once the screen has settled; 'selected' lists the selection after each press, and 'result' describes all n presses. afterPresses k sends nothing more: the rows describe the screen after the k-th press of the preceding repeat. waitMs n: the screen is read about n ms after the output that followed the input settled; a step with only waitMs sends nothing and is read n ms after the previous screen.",
   "Row 35, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json. Row 35 is listed only when a menu row or notice holds it; footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
   "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
   "The profile's commands/, skills/, agents/ and plugins/ directories are the comparator's; Ryuzi's profile layout is open owner decision D2. The workspace's .claude/ directory (commands/, skills/, agents/, settings.local.json) is the comparator's project settings location; Ryuzi's is open owner decision D3. The suffixes, ordering, naming and precedence are the measured contract; the directories they come from follow D2 and D3.",

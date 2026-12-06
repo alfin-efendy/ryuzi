@@ -10,8 +10,8 @@
   "every measured launch is a relaunch in a profile and workspace prepared by a first launch that completed onboarding (theme Auto, key approved) and trusted the workspace",
   "API key profile without a claude.ai account; default model and effort",
   "keys are win32-input-mode records; typed text is sent in one write",
-  "the workspace is not a git repository and holds .mcp.json naming one stdio server 'probe': node running the probe script mcp/server.js from the run directory, which logs every JSON-RPC message it receives",
-  "the server declares the prompts and resources capabilities only; it offers prompts summarize-notes (arguments topic, required, and length) and greet, resources probe://notes/today (name today-notes, description 'Probe notes for today') and probe://notes/archive (description 'Archived probe notes'), no resource templates and no tools",
+  "the workspace is not a git repository and holds README.md, notes.txt, src/lib.rs and the .mcp.json of 'contributions', which names one stdio server 'probe': node running the probe script mcp/server.js of 'contributions' from the run directory, with the path of its log file as the second argument. The script logs every JSON-RPC message it receives and every reply it sends",
+  "the server (serverInfo probe-mcp 0.0.1) declares the prompts and resources capabilities only; it offers prompts summarize-notes (arguments topic, required, and length) and greet, resources probe://notes/today (name today-notes, description 'Probe notes for today') and probe://notes/archive (name archive-notes, description 'Archived probe notes'), both text/plain, no resource templates and no tools",
   "approved: launch 1 chose 'Use this MCP server'; rejected: launch 1 pressed Enter on the focused 'Continue without using this MCP server'",
   "nothing is submitted to the model"
  ],
@@ -22,6 +22,14 @@
  "argv": [],
  "stdinUtf8": null,
  "summary": "a local stdio MCP server declared in the workspace .mcp.json: the approval dialog, its prompts in the slash menu and its resources in @ mentions; and the same server rejected",
+ "contributions": {
+  "workspace": {
+   ".mcp.json": "{\n  \"mcpServers\": {\n    \"probe\": {\n      \"command\": \"{nodeExeJson}\",\n      \"args\": [\n        \"{runDirJson}\\\\mcp\\\\server.js\",\n        \"{runDirJson}\\\\mcp\\\\server.log.jsonl\"\n      ]\n    }\n  }\n}\n"
+  },
+  "runDir": {
+   "mcp/server.js": "// Probe MCP server for c03-w3: stdio, newline-delimited JSON-RPC 2.0.\n// Offers two prompts and two resources and no tools. Logs every received\n// message (and every reply) as JSON lines to the file named in argv[2].\n\"use strict\";\nconst fs = require(\"fs\");\nconst readline = require(\"readline\");\n\nconst logPath = process.argv[2];\nconst t0 = Date.now();\nfunction log(dir, msg) {\n  if (logPath) fs.appendFileSync(logPath, JSON.stringify({ tMs: Date.now() - t0, dir, msg }) + \"\\n\");\n}\nfunction send(msg) {\n  log(\"out\", msg);\n  process.stdout.write(JSON.stringify(msg) + \"\\n\");\n}\n\nconst PROMPTS = [\n  {\n    name: \"summarize-notes\",\n    description: \"Summarize the probe notes on a topic\",\n    arguments: [\n      { name: \"topic\", description: \"Topic to summarize\", required: true },\n      { name: \"length\", description: \"Short or long\", required: false },\n    ],\n  },\n  { name: \"greet\", description: \"Greet the probe user\" },\n];\nconst RESOURCES = [\n  { uri: \"probe://notes/today\", name: \"today-notes\", description: \"Probe notes for today\", mimeType: \"text/plain\" },\n  { uri: \"probe://notes/archive\", name: \"archive-notes\", description: \"Archived probe notes\", mimeType: \"text/plain\" },\n];\n\nfunction handle(req) {\n  const { id, method, params } = req;\n  if (id === undefined) return; // notification\n  switch (method) {\n    case \"initialize\":\n      return send({\n        jsonrpc: \"2.0\", id,\n        result: {\n          protocolVersion: (params && params.protocolVersion) || \"2025-06-18\",\n          capabilities: { prompts: { listChanged: false }, resources: { listChanged: false } },\n          serverInfo: { name: \"probe-mcp\", version: \"0.0.1\" },\n        },\n      });\n    case \"ping\":\n      return send({ jsonrpc: \"2.0\", id, result: {} });\n    case \"prompts/list\":\n      return send({ jsonrpc: \"2.0\", id, result: { prompts: PROMPTS } });\n    case \"prompts/get\": {\n      const name = params && params.name;\n      const args = (params && params.arguments) || {};\n      const text = name === \"greet\" ? \"Probe greeting prompt.\" : `Probe summary prompt for topic ${args.topic || \"\"}.`;\n      return send({ jsonrpc: \"2.0\", id, result: { description: name, messages: [{ role: \"user\", content: { type: \"text\", text } }] } });\n    }\n    case \"resources/list\":\n      return send({ jsonrpc: \"2.0\", id, result: { resources: RESOURCES } });\n    case \"resources/templates/list\":\n      return send({ jsonrpc: \"2.0\", id, result: { resourceTemplates: [] } });\n    case \"resources/read\": {\n      const uri = params && params.uri;\n      return send({ jsonrpc: \"2.0\", id, result: { contents: [{ uri, mimeType: \"text/plain\", text: `Probe resource text for ${uri}.` }] } });\n    }\n    case \"tools/list\":\n      return send({ jsonrpc: \"2.0\", id, result: { tools: [] } });\n    default:\n      return send({ jsonrpc: \"2.0\", id, error: { code: -32601, message: `Method not found: ${method}` } });\n  }\n}\n\nconst rl = readline.createInterface({ input: process.stdin });\nrl.on(\"line\", (line) => {\n  if (!line.trim()) return;\n  let req;\n  try {\n    req = JSON.parse(line);\n  } catch (e) {\n    log(\"bad\", line);\n    return;\n  }\n  log(\"in\", req);\n  handle(req);\n});\nrl.on(\"close\", () => {\n  log(\"eof\", null);\n  process.exit(0);\n});\n"
+  }
+ },
  "serverInitialize": {
   "firstRequest": "server/discover, answered with -32601",
   "initialize": {
@@ -183,7 +191,15 @@
       "9": "    Continue without using this MCP server",
       "11": "  Enter to confirm · Esc to reject"
      },
-     "note": "Enter here approves the server and writes .claude/settings.local.json in the workspace"
+     "note": "Up twice focuses 'Use this MCP server'"
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ]
+     },
+     "result": "the dialog closes and the composer is shown; the server is approved: .claude/settings.local.json in the workspace holds enabledMcpjsonServers (workspaceAfter)"
     }
    ],
    "files": {
@@ -605,10 +621,7 @@
    "steps": [
     {
      "input": {
-      "afterTrust": "Down, Enter (trust)",
-      "then": [
-       "Enter"
-      ]
+      "afterTrust": "Down, Enter (trust)"
      },
      "rows": {
       "rowRange": [
@@ -624,7 +637,15 @@
       "9": "  ❯ Continue without using this MCP server",
       "11": "  Enter to confirm · Esc to reject"
      },
-     "note": "Enter on the focused third choice rejects the server and writes disabledMcpjsonServers"
+     "note": "the same dialog as in the approved case; the third choice is focused"
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ]
+     },
+     "result": "Enter on the focused third choice closes the dialog and the composer is shown; the server is rejected: .claude/settings.local.json in the workspace holds disabledMcpjsonServers (workspaceAfter)"
     }
    ],
    "files": {
@@ -761,12 +782,14 @@
  "normalizations": [
   "Placeholders as in fixtures/discovery/slash-menu-120x40.json: {productName}, {assistantName}, {activeModelLabel} and {instructionsFile} in built-in descriptions, {ruleFullWidth}, {padTo118}, {bundledSkillDescription '/name'} for the menu description of a bundled skill or workflow (not copied; 'line k' marks the k-th row of a wrapping one) and {agentRow 'name'} for a built-in agent's mention row (the agent label, padding and a description cut to end with '…'; ' selected' when the row starts with '  ❯ '). {workspace} is the workspace path, {profileDir} the profile directory (CLAUDE_CONFIG_DIR) and {runDir} the run directory that holds both, all with backslashes.",
   "{sessionId}, {projectKey} (the profile's per-workspace directory), {pid}, {hash} and {timestamp} vary and are not compared, as in fixtures/discovery/filter-and-help.json.",
+  "In 'contributions', {runDirJson} is the run directory and {nodeExeJson} the absolute path of the node executable that ran the probe server, each with every backslash doubled, as in JSON text. Apart from these two placeholders the contributions are verbatim; the braces in mcp/server.js, such as ${uri}, are JavaScript, not placeholders. 'contributions.runDir' lists files the probe wrote in the run directory, outside the profile and the workspace.",
   "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a space as in fixtures/terminal/first-run-120x40.json.",
+  "Step inputs: text is typed in one write at the cursor. afterDraft \"\" means the driver first deleted the draft that the previous step left, with Backspace presses (at least one per character), and typed the text into the empty composer; in both runs the screen read before typing showed the composer empty. A text step without afterDraft is typed into the draft that the previous step left, which is empty at the start of a launch. keys are sent in order. repeat n sends the keys n times, one press at a time once the screen has settled; 'selected' lists the selection after each press, and 'result' describes all n presses. afterPresses k sends nothing more: the rows describe the screen after the k-th press of the preceding repeat. waitMs n: the screen is read about n ms after the output that followed the input settled; a step with only waitMs sends nothing and is read n ms after the previous screen. afterTrust names the keys that answered the onboarding launch's workspace trust dialog; the rows describe the screen that followed, before any key was sent to it.",
   "Row 35, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json. Row 35 is listed only when a menu row or notice holds it; footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
   "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
   "The profile's commands/, skills/, agents/ and plugins/ directories are the comparator's; Ryuzi's profile layout is open owner decision D2. The workspace's .claude/ directory (commands/, skills/, agents/, settings.local.json) is the comparator's project settings location; Ryuzi's is open owner decision D3. The suffixes, ordering, naming and precedence are the measured contract; the directories they come from follow D2 and D3.",
   "serverMethods lists the JSON-RPC methods the server received in each launch, in order. The server answered server/discover with 'method not found'. The mcp-logs file name in the home directory holds a timestamp.",
-  "File lists leave out the run directory's mcp/ folder, which holds the probe server's script and the log it writes of the messages it receives. Changes there come from the probe server, not the comparator."
+  "File lists leave out the run directory's mcp/ folder, which holds the probe server's script (mcp/server.js of 'contributions') and, once the server has run, the log it writes of the messages it receives and the replies it sends. Changes there come from the probe server, not the comparator."
  ],
  "coverage": "Two runs in fresh directories under a probe root outside the account's home directory (run-mcp-1 of this evidence, first input 1 s after the composer was first seen, and run-mcp-2, first input 12 s after, once the timed effects had expired) agreed on every captured screen row, cursor visibility, buffer, exit status, file change, mock request and proxy event of the measured launches, after the normalizations. The rejected case ran as run-mcpno-1 and run-mcpno-2 with the same agreement. Unverified: running a prompt (prompts/get), submitting a resource mention (resources/read), MCP tools, 'Use this and all future MCP servers', user-scope and remote servers, a server that fails to start, and list_changed notifications."
 }

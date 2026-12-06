@@ -74,7 +74,12 @@ All entries share these conditions, unless an entry says otherwise:
 
 Entries 9-16 share the conditions above, with these differences:
 
-- The probe wrote every contribution inside the run directory before launch 1: profile commands, skills and agents; workspace `.claude/commands`, `.claude/skills` and `.claude/agents`; a plugin marketplace directory; and the MCP server script with the workspace `.mcp.json`. Each fixture lists the files under `contributions`.
+- The probe wrote every contribution inside the run directory before launch 1: profile commands, skills and agents; workspace `.claude/commands`, `.claude/skills` and `.claude/agents`; a plugin marketplace directory; and the MCP server script with the workspace `.mcp.json`. Each fixture lists these files with their text under `contributions`.
+  - Entry 14 lists the `.mcp.json` and the server script `mcp/server.js`. In the `.mcp.json`, placeholders replace the run directory and the path of the node executable.
+  - Entries 15 and 16 have no contributions, so their `contributions` is empty.
+- When a typed query replaced the previous draft, the driver first deleted that draft with Backspace. The fixtures mark such a query with `afterDraft: ""`.
+  - Other text was typed into the draft that the previous step left, which is empty at the start of a launch. In this way, `src` in entry 15 and `please` in entry 16 extend the draft.
+  - Each fixture defines the step input fields it uses in its `normalizations`.
 - Entry 12 installs the plugin between launch 1 and launch 2 with two piped commands, `plugin marketplace add <dir>` and `plugin install probe-plugin@probe-market`, in the same environment.
 - Git is on `PATH` only in the git case of entry 16. There the probe ran `git init` and `git add -A` in the workspace, with a run-local home. Nothing was committed, and the workspace itself is the repository root.
 - In run 1, the first input of each measured launch came about 1.0 s after the composer was first seen. In run 2, it came about 12 s after.
@@ -88,7 +93,7 @@ Entries 9-16 share the conditions above, with these differences:
   - entry 14, approved or rejected: `.claude/settings.local.json` in the workspace, and `.config/git/ignore` in the home holding `**/.claude/settings.local.json`;
   - entry 14, approved: MCP client logs under `AppData/Local/claude-cli-nodejs/Cache/<workspace key>/mcp-logs-probe/` in the home, and an empty `claude/<hash>/<session>/started` file per launch in the temporary directory;
   - entry 15: `settings.json` gains `tui: "default"`, and `/tui classic` leaves a transcript.
-- The run directory's `mcp/` folder holds the probe server's script and the log it writes of the messages it receives. Changes there come from the probe server, so entry 14's file lists leave them out. Its `serverMethods` are read from that log.
+- The run directory's `mcp/` folder holds the probe server's script and the log it writes of the messages it receives and the replies it sends. Changes there come from the probe server, so entry 14's file lists leave them out. Its `serverMethods` are read from that log.
 - Two runs of every entry agreed step by step on the values listed above, after the normalizations in each fixture. The fixture generator checked every listed row against the same step of both runs. For menus, it also checked the window rule at every position.
   - The only differences were the time each process ended and the session ID in the exit screen's resume hint. These are timing and identity values that are not compared.
 
