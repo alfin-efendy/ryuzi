@@ -379,6 +379,15 @@ fn trust_decline_under_cmd_keeps_scrollback_and_persists_nothing() {
             "{name}"
         );
         assert_eq!(after["cursor"]["col"].integer(), 0, "{name}");
+        // Declining with exit status 1 leaves one blank row below the cursor, so at the bottom
+        // of the screen the output scrolls one row further; Esc does not (this cycle's
+        // differential against the comparator).
+        let spare_rows = if launch["expect"]["exitCode"].integer() == 1 {
+            1
+        } else {
+            0
+        };
+        assert_eq!(rows.len() - 1 - (message + 1), spare_rows, "{name}");
         assert!(
             capture
                 .screens()
