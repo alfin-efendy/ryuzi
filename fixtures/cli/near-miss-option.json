@@ -1,0 +1,94 @@
+{
+  "case": "near-miss-option",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "fab77811-668f-442c-a232-ac019b426cca",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "fresh profile and workspace; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
+    "environment built from scratch: system variables and a minimal PATH; telemetry, nonessential traffic and updates disabled",
+    "HTTPS_PROXY and HTTP_PROXY at 127.0.0.1:9. Another process on the machine listened on that address during these runs, so it was not dead; connections to it were not observed",
+    "no provider keys supplied",
+    "color disabled",
+    "piped stdin, stdout and stderr; stdin at EOF",
+    "the process shares the harness's console: no creation flag gives it a console of its own",
+    "the process starts suspended inside a job object, so every process that joins its job is counted"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "argv": [
+        "--verison"
+      ],
+      "stderrUtf8": "error: unknown option '--verison'\n(Did you mean --version?)\n"
+    },
+    {
+      "argv": [
+        "--modle",
+        "x"
+      ],
+      "stderrUtf8": "error: unknown option '--modle'\n(Did you mean --model?)\n"
+    },
+    {
+      "argv": [
+        "--bame"
+      ],
+      "stderrUtf8": "error: unknown option '--bame'\n(Did you mean one of --bare, --name?)\n",
+      "note": "one edit from two options"
+    },
+    {
+      "argv": [
+        "--fide"
+      ],
+      "stderrUtf8": "error: unknown option '--fide'\n(Did you mean one of --file, --ide?)\n",
+      "note": "one edit from two options"
+    }
+  ],
+  "expected": {
+    "stdoutUtf8": "",
+    "exitCode": 1,
+    "processes": {
+      "created": 1,
+      "runningAfterExit": 0
+    },
+    "stillEmptyAfterExit": [
+      "workspace",
+      "home",
+      "configuration",
+      "local app data",
+      "roaming app data",
+      "temporary directory"
+    ],
+    "suggestionLine": "On stderr, directly after the error line; both end with LF. One candidate gives `(Did you mean --name?)`. Several equally close candidates give `(Did you mean one of --a, --b?)` in alphabetical order, joined by a comma and a space. A value after the unknown option is not mentioned."
+  },
+  "negativePaths": [
+    {
+      "argv": [
+        "-x"
+      ],
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "error: unknown option '-x'\n",
+        "exitCode": 1,
+        "stillEmptyAfterExit": "all six",
+        "note": "a short option gets no suggestion line"
+      }
+    },
+    {
+      "argv": [
+        "--no-such-option"
+      ],
+      "expect": "fixtures/cli/unknown-option.json: no candidate is close enough, so no suggestion line"
+    }
+  ],
+  "matching": {
+    "source": "static reading, consistent with every measured case",
+    "rule": "Only an unknown `--` option gets suggestions. Candidates are the long names of the options listed in help, compared without the leading dashes. The distance is the optimal string alignment distance: insertions, deletions, substitutions and adjacent transpositions each cost 1. A candidate shorter than 2 characters is skipped. So is one farther than 3 edits, or one whose similarity, (longer length - distance) / longer length, is 0.4 or less. Only candidates at the smallest distance found are listed.",
+    "unmeasured": "which spelling of an option with two long names (for example `--bg, --background`) is a candidate"
+  },
+  "normalizations": [
+    "processes.created counts every process in the job. `--verison` was also measured twice in each of three other arrangements (evidence 4eafa4eb-ff2d-4863-ad2f-acaf84de12bf, console and console-rest groups). With DETACHED_PROCESS the count is 1. A harness that gives the process a console of its own (CREATE_NEW_CONSOLE or CREATE_NO_WINDOW) also finds the console host, conhost.exe, in the job, for a count of 2. The comparator starts no process of its own in any of them, and its output, status and entries are the same."
+  ],
+  "coverage": "Four near misses, two of them ties, plus a short option. Unknown commands and near-miss values of options with fixed choices are not covered."
+}
