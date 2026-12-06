@@ -2,7 +2,7 @@
   "case": "esc-in-filtered-menu",
   "family": "F03",
   "status": "characterized",
-  "evidenceId": "bca6e1f0-1027-4d14-a29d-8dc0d5bc172e",
+  "evidenceId": "4cfec6b5-3304-4285-bf70-6cbce501ee15",
   "platform": "Windows",
   "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
   "conditions": [
@@ -35,8 +35,8 @@
             ],
             "31": "  ❯ /help                       Show help and available commands",
             "32": "    /theme                      Change the theme",
-            "33": "    /doctor                     Health-check your setup and fix issues: installation, unused extensions, duplicated or",
-            "34": "                                bloated memory files, slow hooks, updates, permissions",
+            "33": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+            "34": "                                {bundledSkillDescription '/doctor' line 2}",
             "35": "    /rewind                     Restore earlier code, conversation, or both",
             "36": "{ruleFullWidth}",
             "37": "❯ /he",
@@ -71,7 +71,6 @@
               31,
               39
             ],
-            "35": "{padTo118}◐ medium · /effort",
             "36": "{ruleFullWidth}",
             "37": "❯ /he",
             "38": "{ruleFullWidth}",
@@ -81,7 +80,7 @@
             "row": 37,
             "column": 4
           },
-          "note": "the menu closes. Draft and cursor position are kept, the composer keeps focus and the effort indicator returns"
+          "note": "the menu closes. Draft and cursor position are kept and the composer keeps focus. Row 35 follows timedEffects: the effort notice shows again if it has not expired"
         },
         {
           "input": {
@@ -114,7 +113,6 @@
               31,
               39
             ],
-            "35": "{padTo118}◐ medium · /effort",
             "36": "{ruleFullWidth}",
             "37": "❯ /he",
             "38": "{ruleFullWidth}",
@@ -156,8 +154,8 @@
             ],
             "31": "  ❯ /help                       Show help and available commands",
             "32": "    /theme                      Change the theme",
-            "33": "    /doctor                     Health-check your setup and fix issues: installation, unused extensions, duplicated or",
-            "34": "                                bloated memory files, slow hooks, updates, permissions",
+            "33": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+            "34": "                                {bundledSkillDescription '/doctor' line 2}",
             "35": "    /rewind                     Restore earlier code, conversation, or both",
             "36": "{ruleFullWidth}",
             "37": "❯ /he",
@@ -180,7 +178,6 @@
               31,
               39
             ],
-            "35": "{padTo118}◐ medium · /effort",
             "36": "{ruleFullWidth}",
             "37": "❯ /he",
             "38": "{ruleFullWidth}",
@@ -200,7 +197,6 @@
               31,
               39
             ],
-            "35": "{padTo118}◐ medium · /effort",
             "36": "{ruleFullWidth}",
             "37": "❯ ",
             "38": "{ruleFullWidth}",
@@ -226,7 +222,6 @@
               31,
               39
             ],
-            "35": "{padTo118}◐ medium · /effort",
             "36": "{ruleFullWidth}",
             "37": "❯ z",
             "38": "{ruleFullWidth}",
@@ -276,7 +271,6 @@
               31,
               39
             ],
-            "35": "{padTo118}◐ medium · /effort",
             "36": "{ruleFullWidth}",
             "37": "❯ /he",
             "38": "{ruleFullWidth}",
@@ -307,11 +301,10 @@
               31,
               39
             ],
-            "35": "{padTo118}◐ medium · /effort",
             "36": "{ruleFullWidth}",
             "37": "❯ ",
             "38": "{ruleFullWidth}",
-            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
           },
           "drawnCursor": {
             "row": 37,
@@ -340,8 +333,9 @@
     "A step without rows describes only the fields it lists. Trailing spaces are ignored. The hidden terminal cursor is not compared; drawnCursor is the inverse cell.",
     "Byte sequences, repaint order and timing are not compared.",
     "Rows are keyed by screen row. A plain rows object lists every non-blank row except the header rows 1-3 and the composer rules on rows 36 and 38, which keep the layout of fixtures/terminal/relaunch-trusted-workspace.json unless listed ('' means blank); unlisted rows are blank. With rowRange [a, b] only rows a to b are described: unlisted rows in the range are blank and rows outside it are as in the previous step. With complete: true every non-blank row of the screen is listed.",
-    "Row 35 (the effort indicator) and the footer suffix ' · ← for agents' are recorded as observed. Both runs agreed on them, but the condition that hides them with an empty draft after a command or panel was not isolated; they belong to the composer fixtures and are not the subject here.",
+    "Row 35, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time. They follow timedEffects in fixtures/discovery/slash-menu-120x40.json and are not compared per step. Row 35 is listed only when a menu row, a 'No commands match' row or 'esc again to clear' holds it; otherwise it holds the effort notice or nothing. Footer rows are listed without the suffix. File lists leave out the boot write, backups and the transient .claude.json.lock and .claude.json.tmp.* files of a write.",
+    "{bundledSkillDescription '/name'} stands for the menu description of a bundled skill or workflow (the prompt commands that are not in plans/compatibility-register.md). Its text is not copied: bundled skills are assets Ryuzi does not ship, and the raw text stays in the evidence. 'line k' marks the k-th row of a description that wraps; leading spaces give the continuation column. 'cut' marks a description cut to end with '…'.",
     "The moment the hint disappears is timing-dependent; only its presence right after the press and its absence 1.5 s later are compared."
   ],
-  "coverage": "Two runs in separate fresh profiles (run-4 and run-5) agreed on every captured screen, drawn cursor and file change, with zero requests. Unverified: presses spaced between 150 and 800 ms, Esc on an unfiltered menu with the draft '/' (see slash-menu-120x40.json), and Esc in the argument list."
+  "coverage": "Two runs in separate fresh profiles (run-1 and run-2 of this evidence) agreed on every captured screen, drawn cursor and file change, with zero requests, after the timed normalizations. The first measurement (evidence bca6e1f0-1027-4d14-a29d-8dc0d5bc172e, run-4 and run-5) agrees with these runs except where elapsed time decided row 35, the footer suffix, the boot write or a backup. Unverified: presses spaced between 150 and 800 ms, Esc on an unfiltered menu with the draft '/' (see slash-menu-120x40.json), and Esc in the argument list."
 }

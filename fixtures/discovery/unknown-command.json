@@ -2,7 +2,7 @@
   "case": "unknown-command",
   "family": "F03",
   "status": "characterized",
-  "evidenceId": "0d239007-a4c7-4da8-8571-472a6ee779bc",
+  "evidenceId": "5e50c682-255f-40a7-8031-074be4445815",
   "platform": "Windows",
   "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
   "conditions": [
@@ -50,9 +50,8 @@
       },
       "rows": {
         "6": "∷ Unknown command: /nosuchcommand",
-        "35": "{padTo118}◐ medium · /effort",
         "37": "❯ ",
-        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
       },
       "files": {
         "profile": [
@@ -195,7 +194,7 @@
     "A step without rows describes only the fields it lists. Trailing spaces are ignored. The hidden terminal cursor is not compared; drawnCursor is the inverse cell.",
     "Byte sequences, repaint order and timing are not compared.",
     "Rows are keyed by screen row. A plain rows object lists every non-blank row except the header rows 1-3 and the composer rules on rows 36 and 38, which keep the layout of fixtures/terminal/relaunch-trusted-workspace.json unless listed ('' means blank); unlisted rows are blank. With rowRange [a, b] only rows a to b are described: unlisted rows in the range are blank and rows outside it are as in the previous step. With complete: true every non-blank row of the screen is listed.",
-    "Row 35 (the effort indicator) and the footer suffix ' · ← for agents' are recorded as observed. Both runs agreed on them, but the condition that hides them with an empty draft after a command or panel was not isolated; they belong to the composer fixtures and are not the subject here."
+    "Row 35, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time. They follow timedEffects in fixtures/discovery/slash-menu-120x40.json and are not compared per step. Row 35 is listed only when a menu row, a 'No commands match' row or 'esc again to clear' holds it; otherwise it holds the effort notice or nothing. Footer rows are listed without the suffix. File lists leave out the boot write, backups and the transient .claude.json.lock and .claude.json.tmp.* files of a write."
   ],
-  "coverage": "Two runs in separate fresh profiles (run-4 and run-5) agreed on every captured screen, file change and request. An exploratory run-1 with a different sequence also showed the unknown-command notice and no request for it. Unverified: an unknown command with arguments, and a lone '/' followed by spaces."
+  "coverage": "Two runs in separate fresh profiles (run-1 and run-2 of this evidence) agreed on every captured screen, file change and request, after the timed normalizations. The first measurement (evidence 0d239007-a4c7-4da8-8571-472a6ee779bc, run-4 and run-5) agrees with these runs except where elapsed time decided row 35, the footer suffix, the boot write or a backup. Unverified: an unknown command with arguments, and a lone '/' followed by spaces."
 }

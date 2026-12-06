@@ -2,7 +2,7 @@
   "case": "file-mention",
   "family": "F03",
   "status": "characterized",
-  "evidenceId": "078800e2-193b-4b5e-aa2b-b2ee90962327",
+  "evidenceId": "55d5188c-2442-484f-8159-be70761a6d4c",
   "platform": "Windows",
   "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
   "conditions": [
@@ -11,8 +11,8 @@
     "API key profile without a claude.ai account; default model and effort; default fullscreen renderer; only built-in commands and bundled skills",
     "keys are win32-input-mode records; typed text is sent in one write",
     "the workspace is a git repository (git on PATH; git init, git add -A, no commit) holding README.md, notes.txt, secret.log, .gitignore (one line: secret.log), src/lib.rs, src/app/main.rs, src/app/util.rs and docs/guide.md. git ls-files lists the seven files other than secret.log",
-    "one relaunch per run; nothing is submitted",
-    "with git on PATH the onboarding launch also tried to reach github.com (refused by the responder) and left an empty plugins/marketplaces directory in the profile; the measured relaunch made no proxy connection"
+    "two measured relaunches per run: steps, then agentListAndQuery; nothing is submitted",
+    "with git on PATH the onboarding launch also tried to reach github.com (refused by the responder) and left an empty plugins/marketplaces directory in the profile; the measured relaunches made no proxy connection"
   ],
   "size": {
     "columns": 120,
@@ -268,7 +268,7 @@
           "Down"
         ]
       },
-      "selected": "src/app\\"
+      "selected": "+ src/app\\"
     },
     {
       "input": {
@@ -351,7 +351,150 @@
   ],
   "mockRequests": [],
   "proxyEventsDuringRelaunch": [],
-  "agents": "the agent rows come from the comparator's built-in agents (four were seen before the window stopped: claude, claude-code-guide, Explore, general-purpose). Their names and descriptions are not Ryuzi's to copy; only the row form is recorded: '* ' at cell 4, the name and ' (agent)', the description at column 34 (6 + the longest label in the whole list, 'claude-code-guide (agent)' at 25 cells, + 3; it stays 34 when only shorter labels are visible), cut to 60 cells ending with '…' at cell 93",
+  "agentListAndQuery": {
+    "conditions": [
+      "a second measured relaunch in each run, in the same profile and workspace after the steps above; nothing is submitted"
+    ],
+    "steps": [
+      {
+        "input": {
+          "text": "look at @"
+        },
+        "rows": {
+          "rowRange": [
+            31,
+            39
+          ],
+          "31": "    + .git\\",
+          "32": "    + .gitignore",
+          "33": "    + docs\\",
+          "34": "    + notes.txt",
+          "35": "    + README.md",
+          "36": "{ruleFullWidth}",
+          "37": "❯ look at @",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+        },
+        "note": "the same list as in the first step"
+      },
+      {
+        "input": {
+          "keys": [
+            "Down"
+          ],
+          "repeat": 16
+        },
+        "selected": [
+          "+ .git\\",
+          "+ .gitignore",
+          "+ docs\\",
+          "+ notes.txt",
+          "+ README.md",
+          "+ secret.log",
+          "+ src\\",
+          "{agentRow 'claude'}",
+          "{agentRow 'claude-code-guide'}",
+          "{agentRow 'Explore'}",
+          "{agentRow 'general-purpose'}",
+          "{agentRow 'Plan'}",
+          "{agentRow 'statusline-setup'}",
+          "+ .git\\",
+          "+ .gitignore",
+          "+ docs\\"
+        ],
+        "note": "the seven top-level entries, then all six agents; the 14th press wraps to the first entry"
+      },
+      {
+        "input": {
+          "keys": [
+            "Esc"
+          ]
+        },
+        "rows": {
+          "rowRange": [
+            31,
+            39
+          ],
+          "36": "{ruleFullWidth}",
+          "37": "❯ look at @",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+        }
+      },
+      {
+        "input": {
+          "text": "se"
+        },
+        "rows": {
+          "rowRange": [
+            31,
+            39
+          ],
+          "33": "    + docs/guide.md",
+          "34": "{agentRow 'statusline-setup'}",
+          "35": "{agentRow 'general-purpose'}",
+          "36": "{ruleFullWidth}",
+          "37": "❯ look at @se",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+        },
+        "note": "the query matches one tracked file, then the two agents whose names match. Here the description starts at column 33, because the longest label in this list is 'statusline-setup (agent)' (24 cells)"
+      },
+      {
+        "input": {
+          "keys": [
+            "Down"
+          ],
+          "repeat": 6
+        },
+        "selected": [
+          "+ docs/guide.md",
+          "{agentRow 'statusline-setup'}",
+          "{agentRow 'general-purpose'}",
+          "+ docs/guide.md",
+          "{agentRow 'statusline-setup'}",
+          "{agentRow 'general-purpose'}"
+        ],
+        "note": "the fourth press wraps to the first match"
+      },
+      {
+        "input": {
+          "keys": [
+            "Esc"
+          ]
+        },
+        "rows": {
+          "rowRange": [
+            31,
+            39
+          ],
+          "36": "{ruleFullWidth}",
+          "37": "❯ look at @se",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+        },
+        "note": "the query stays as typed"
+      },
+      {
+        "input": {
+          "keys": [
+            "Ctrl+C",
+            "Ctrl+C",
+            "Ctrl+C"
+          ]
+        },
+        "exitCode": 0,
+        "files": {
+          "profile": [
+            "modified .claude.json",
+            "removed sessions/{pid}.json",
+            "removed sessions/{pid}.{hash}.key"
+          ]
+        }
+      }
+    ]
+  },
+  "agents": "the agent rows come from the comparator's built-in agents. Six exist in this mode and follow the files in case-insensitive alphabetical order: claude, claude-code-guide, Explore, general-purpose, Plan and statusline-setup (see agentListAndQuery). Their descriptions are not Ryuzi's to copy; only the row form is recorded: '* ' at cell 4, the name and ' (agent)', then the description, cut to 60 cells ending with '…'. The description column is 6 + the longest label in the current suggestion list + 3: 34 for the bare @ list (longest 'claude-code-guide (agent)', 25 cells), even while only shorter labels are visible, and 33 for '@se' (longest 'statusline-setup (agent)', 24 cells). In every measured list with agent rows the longest label was an agent's, so whether a longer file label moves the column was not measured",
   "staticReading": "not measured: with a query, paths come from git ls-files when the workspace is a git repository and from a ripgrep listing otherwise, so .gitignore is honoured only through those; the bare @ lists the directory with no filter; at most 15 suggestions are kept",
   "normalizations": [
     "Placeholders as in fixtures/terminal/first-run-120x40.json and fixtures/discovery/slash-menu-120x40.json ({productName}, {assistantName}, {activeModelLabel}, {instructionsFile}, {command}, {workspace}, {ruleFullWidth}, {padTo118}). Command menu rows not listed follow fixtures/discovery/slash-menu-120x40.json.",
@@ -359,8 +502,8 @@
     "A step without rows describes only the fields it lists. Trailing spaces are ignored. The hidden terminal cursor is not compared; drawnCursor is the inverse cell.",
     "Byte sequences, repaint order and timing are not compared.",
     "Rows are keyed by screen row. A plain rows object lists every non-blank row except the header rows 1-3 and the composer rules on rows 36 and 38, which keep the layout of fixtures/terminal/relaunch-trusted-workspace.json unless listed ('' means blank); unlisted rows are blank. With rowRange [a, b] only rows a to b are described: unlisted rows in the range are blank and rows outside it are as in the previous step. With complete: true every non-blank row of the screen is listed.",
-    "Row 35 (the effort indicator) and the footer suffix ' · ← for agents' are recorded as observed. Both runs agreed on them, but the condition that hides them with an empty draft after a command or panel was not isolated; they belong to the composer fixtures and are not the subject here.",
-    "Agent rows are recorded as {agentRow name} where their text would copy bundled agent descriptions."
+    "Row 35, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time. They follow timedEffects in fixtures/discovery/slash-menu-120x40.json and are not compared per step. Row 35 is listed only when a menu row, a 'No commands match' row or 'esc again to clear' holds it; otherwise it holds the effort notice or nothing. Footer rows are listed without the suffix. File lists leave out the boot write, backups and the transient .claude.json.lock and .claude.json.tmp.* files of a write.",
+    "Agent rows are recorded as {agentRow 'name'}, or {agentRow 'name' selected}, where their text would copy bundled agent descriptions: four spaces (or '  ❯ ' when selected), '* ', the name and ' (agent)', padded to the description column given in agents, then the description cut to 60 cells ending with '…'."
   ],
-  "coverage": "Two runs in separate fresh profiles (run-4 and run-5) agreed on every captured screen, drawn cursor and file change, with zero requests to the mock and no proxy traffic during the relaunch. Unverified: a workspace that is not a git repository (ripgrep path), more than 15 matches, quoted paths with spaces, and what is sent when a mention is submitted."
+  "coverage": "Two runs in separate fresh profiles (run-1 and run-2 of this evidence) agreed on every captured screen, drawn cursor and file change, with zero requests to the mock and no proxy traffic during the relaunches, after the timed normalizations. The first measurement (evidence 078800e2-193b-4b5e-aa2b-b2ee90962327, run-4 and run-5) agrees with these runs except where elapsed time decided row 35, the footer suffix, the boot write or a backup. Unverified: a workspace that is not a git repository (ripgrep path), more than 15 matches, quoted paths with spaces, and what is sent when a mention is submitted."
 }

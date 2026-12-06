@@ -2,7 +2,7 @@
   "case": "slash-menu-120x40",
   "family": "F03",
   "status": "characterized",
-  "evidenceId": "90496879-1e72-421d-bc91-cff9b7d2c634",
+  "evidenceId": "20de2bfa-5ebb-410f-8613-6286b5bdb921",
   "platform": "Windows",
   "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
   "conditions": [
@@ -38,7 +38,7 @@
         "row": 37,
         "column": 3
       },
-      "note": "the menu opens at once, directly above the composer's top rule, in place of the effort indicator row. The first entry is selected. The footer loses ' · ← for agents' because the draft is not empty"
+      "note": "the menu opens at once in rows 31-35, directly above the composer's top rule; it covers row 35, where the effort notice may be (see timedEffects). The first entry is selected. The footer has no ' · ← for agents' suffix because the draft is not empty"
     },
     {
       "input": {
@@ -49,7 +49,7 @@
       "selected": "/workflow-authoring",
       "rows": {
         "31": "    /statusline                 Set up the status line",
-        "35": "  ❯ /workflow-authoring         Load the reference for writing Workflow tool scripts"
+        "35": "  ❯ /workflow-authoring         {bundledSkillDescription '/workflow-authoring'}"
       },
       "note": "Up on the first entry wraps to the last; the window shows the last five rows"
     },
@@ -78,15 +78,15 @@
         ]
       },
       "rows": {
-        "31-35": "blank",
-        "37": "❯ /",
+        "31-34": "blank",
+        "37": "❯ /",
         "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
       },
       "drawnCursor": {
         "row": 37,
         "column": 3
       },
-      "note": "the menu closes; the draft '/' and the cursor stay. The effort indicator does not return while the draft is '/'"
+      "note": "the menu closes; the draft '/' and the cursor stay. Row 35 follows timedEffects: it shows the effort notice again if the notice has not expired, and is blank otherwise (in these runs Esc came about 50 s after launch, and it was blank)"
     },
     {
       "input": {
@@ -99,7 +99,7 @@
         "35": "{padTo118}esc again to clear",
         "37": "❯ /"
       },
-      "note": "a second Esc arms clearing: 'esc again to clear' ends at cell 117 like the effort indicator and disappears when the double-press window ends (800 ms in the bundle); the draft stays. See esc-in-filtered-menu.json for the clearing press"
+      "note": "a second Esc arms clearing: 'esc again to clear' ends at cell 117 like the effort notice and disappears when the double-press window ends (800 ms in the bundle); the draft stays. The hint takes row 35 from the effort notice, which returns for a fresh 10 s if it had not expired (timedEffects). See esc-in-filtered-menu.json for the clearing press"
     },
     {
       "input": {
@@ -124,8 +124,7 @@
       "mainScreen": "empty, with the cursor at row 0, column 0",
       "files": {
         "profile": [
-          "modified .claude.json (fullscreenBootPending removed, last-session statistics)",
-          "added backups/.claude.json.backup.{timestamp}",
+          "modified .claude.json (the workspace's projects entry: lastSessionId, lastStartTime, lastDuration, lastGracefulShutdown and frame-rate statistics)",
           "removed sessions/{pid}.json",
           "removed sessions/{pid}.{hash}.key"
         ],
@@ -133,18 +132,18 @@
         "home": [],
         "temp": []
       },
-      "note": "opening and moving through the menu writes nothing; no history entry, no session transcript"
+      "note": "opening and moving through the menu writes nothing; no history entry, no session transcript. The boot write and any backup follow timedEffects and are not listed"
     }
   ],
   "menu": {
     "geometry": "five rows (31-35) between the transcript and the composer's top rule at 120x40. An entry is '  ❯ ' when selected or four spaces, then '/' and the name, padded so that every description starts at column 32",
     "descriptionColumn": "32 = 4 + the length of the longest name among all available commands ('/fewer-permission-prompts', 25 cells) + 3. It does not depend on the entries shown (see fixtures/terminal/relaunch-trusted-workspace.json)",
     "highlight": "with NO_COLOR=1 the selected entry is marked only by '❯' in cells 2-3; no inverse, bold or underline attribute is set. Colors are unverified",
-    "wrapping": "a description too long for the row wraps at a word boundary. Continuation rows start at column 32, or at 32 plus the length of a leading '[tag] ' (column 51 for '[dynamic workflow] '). Observed rows end at most at cell 118; whether cell 119 can be used was not exercised",
-    "window": "the window keeps the selected entry's first row on the middle row (33) where it can: its top is the selected entry's first row minus 2, clamped to the list. If that top falls inside a two-row entry the window starts after that entry; if the bottom would cut a two-row entry the window moves up so the entry is left out. Entries are never shown in part. This rule matched all 133 observed window positions in both runs",
+    "wrapping": "a description too long for the row wraps at a word boundary. Continuation rows start at column 32, or at 32 plus the length of a leading '[tag] ' (column 51 for '[dynamic workflow] ', which the menu puts before a workflow's description). Observed rows end at most at cell 118; whether cell 119 can be used was not exercised. In this mode three entries took two rows: /clear, /deep-research and /doctor",
+    "window": "the window keeps the selected entry's first row on the middle row (33) where it can: its top is the selected entry's first row minus 2, clamped to the list. If that top falls inside a two-row entry the window starts after that entry; if the bottom would cut a two-row entry the window moves up so the entry is left out. Entries are never shown in part. This rule matched all 133 observed window positions in each run",
     "wrapAround": true,
     "aliasesShown": "never in the unfiltered list; see filter-and-help.json and aliases.json for filtered lists",
-    "order": "two groups. First the built-in commands (58) in ASCII order of their names, then the prompt commands: bundled skills and workflows (21), also in ASCII order",
+    "order": "two groups. First the built-in commands (58) in ASCII order of their names, then the prompt commands (21): four built-in prompt commands from the register (/init, /insights, /statusline, /team-onboarding) and 17 bundled skills and workflows, also in ASCII order",
     "entries": [
       {
         "name": "/add-dir",
@@ -385,45 +384,45 @@
       },
       {
         "name": "/batch",
-        "description": "Plan a large change; background agents each open a PR"
+        "description": "{bundledSkillDescription '/batch'}"
       },
       {
         "name": "/claude-api",
-        "description": "Build and debug apps that use the Claude API"
+        "description": "{bundledSkillDescription '/claude-api'}"
       },
       {
         "name": "/code-review",
-        "description": "Review the current diff or a PR for bugs"
+        "description": "{bundledSkillDescription '/code-review'}"
       },
       {
         "name": "/dataviz",
-        "description": "Chart and dashboard design guidance"
+        "description": "{bundledSkillDescription '/dataviz'}"
       },
       {
         "name": "/debug",
-        "description": "Turn on debug logging and investigate problems"
+        "description": "{bundledSkillDescription '/debug'}"
       },
       {
         "name": "/deep-research",
-        "description": "[dynamic workflow] Deep research harness — fan-out web searches, fetch sources, adversarially verify claims, synthesize a cited report.",
+        "description": "[dynamic workflow] {bundledSkillDescription '/deep-research'}",
         "observedRows": [
-          "[dynamic workflow] Deep research harness — fan-out web searches, fetch sources,",
-          "adversarially verify claims, synthesize a cited report."
+          "[dynamic workflow] {bundledSkillDescription '/deep-research' line 1}",
+          "{bundledSkillDescription '/deep-research' line 2}"
         ],
         "continuationColumn": 51
       },
       {
         "name": "/doctor",
-        "description": "Health-check your setup and fix issues: installation, unused extensions, duplicated or bloated memory files, slow hooks, updates, permissions",
+        "description": "{bundledSkillDescription '/doctor'}",
         "observedRows": [
-          "Health-check your setup and fix issues: installation, unused extensions, duplicated or",
-          "bloated memory files, slow hooks, updates, permissions"
+          "{bundledSkillDescription '/doctor' line 1}",
+          "{bundledSkillDescription '/doctor' line 2}"
         ],
         "continuationColumn": 32
       },
       {
         "name": "/fewer-permission-prompts",
-        "description": "Pre-approve safe read-only commands based on your usage"
+        "description": "{bundledSkillDescription '/fewer-permission-prompts'}"
       },
       {
         "name": "/init",
@@ -435,27 +434,27 @@
       },
       {
         "name": "/loop",
-        "description": "Repeat a prompt or command on an interval (e.g. /loop 5m /foo)"
+        "description": "{bundledSkillDescription '/loop'}"
       },
       {
         "name": "/plugin-authoring",
-        "description": "Write a mod: a live pane, view or behaviour change in {productName}"
+        "description": "{bundledSkillDescription '/plugin-authoring'}"
       },
       {
         "name": "/run",
-        "description": "Launch this project’s app to see your change working"
+        "description": "{bundledSkillDescription '/run'}"
       },
       {
         "name": "/run-skill-generator",
-        "description": "Create a skill that knows how to run this project’s app"
+        "description": "{bundledSkillDescription '/run-skill-generator'}"
       },
       {
         "name": "/security-review",
-        "description": "Complete a security review of the pending changes on the current branch"
+        "description": "{bundledSkillDescription '/security-review'}"
       },
       {
         "name": "/simplify",
-        "description": "Clean up the changed code without changing behavior"
+        "description": "{bundledSkillDescription '/simplify'}"
       },
       {
         "name": "/statusline",
@@ -467,15 +466,15 @@
       },
       {
         "name": "/update-config",
-        "description": "Change settings: hooks, permissions, environment variables"
+        "description": "{bundledSkillDescription '/update-config'}"
       },
       {
         "name": "/verify",
-        "description": "Try your change and report if it works"
+        "description": "{bundledSkillDescription '/verify'}"
       },
       {
         "name": "/workflow-authoring",
-        "description": "Load the reference for writing Workflow tool scripts"
+        "description": "{bundledSkillDescription '/workflow-authoring'}"
       }
     ],
     "groups": {
@@ -701,8 +700,30 @@
   "normalizations": [
     "Placeholders as in fixtures/terminal/first-run-120x40.json. In descriptions, {productName}, {assistantName} and {activeModelLabel} stand for 'Claude Code', 'Claude' and 'Opus 5.5', and {instructionsFile} for 'CLAUDE.md' (ADR 0001: Ryuzi reads AGENTS.md). Names of hosted services ('Claude FM', 'Claude mobile app', 'Claude API', 'Anthropic') are recorded as shown; whether Ryuzi offers those commands is a scope decision, not part of this measurement.",
     "observedRows give the comparator's wrapping of its own text; wrapping of substituted text follows the wrapping rule instead.",
-    "The membership of the prompt-command group comes from bundled skills, which Ryuzi does not copy. Its rows show where such commands sort and how they render, not a list Ryuzi must ship.",
+    "The membership of the prompt-command group comes mostly from bundled skills, which Ryuzi does not copy. Its rows show where such commands sort and how they render, not a list Ryuzi must ship.",
+    "{bundledSkillDescription '/name'} stands for the menu description of a bundled skill or workflow (the prompt commands that are not in plans/compatibility-register.md). Its text is not copied: bundled skills are assets Ryuzi does not ship, and the raw text stays in the evidence. 'line k' marks the k-th row of a description that wraps; leading spaces give the continuation column. 'cut' marks a description cut to end with '…'.",
+    "Row 35, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time. They follow timedEffects and are not compared per step. Row 35 is listed only when a menu row, a 'No commands match' row or 'esc again to clear' holds it; otherwise it holds the effort notice or nothing. Footer rows are listed without the suffix. File lists leave out the boot write, backups and the transient .claude.json.lock and .claude.json.tmp.* files of a write.",
     "Byte sequences, repaint order and timing are not compared."
   ],
-  "coverage": "Two runs in separate fresh profiles (run-1 and run-2 of this evidence) agreed on every entry, description, description column, window position, wrap-around and Esc result, and on zero requests to the mock and the proxy during the measured launch. Unverified: colors, Windows Terminal itself, other sizes, the classic renderer, profiles with an account, extensions or project commands, and print mode."
+  "coverage": "Two runs in separate fresh profiles (run-1 and run-2 of this evidence) agreed on every entry, description, description column, window position, wrap-around and Esc result, and on zero requests to the mock and the proxy during the measured launch, after the timed normalizations. The window rule matched all 133 observed positions in each run. The first measurement (evidence 90496879-1e72-421d-bc91-cff9b7d2c634, its run-1 and run-2) agrees with these runs except where elapsed time decided row 35, the boot write or a backup. timedEffects has its own evidence; both of its runs agreed on the observations listed there. Unverified: colors, Windows Terminal itself, other sizes, the classic renderer, profiles with an account, extensions or project commands, and print mode.",
+  "timedEffects": {
+    "evidenceId": "99b4101d-d0d5-47c5-b19c-e974e65ec5b7",
+    "conditions": [
+      "the environment of this fixture; after the onboarding launch, three relaunches per run; nothing is submitted",
+      "launch 2: no input, a snapshot every 200 ms for 14 s. Launch 3: '/' 1.4 s after the composer was first seen, Esc to close the menu, Esc again at 7.2 s, then a snapshot every 500 ms for 16 s. Launch 4: '/' at 1.9 s, Esc, Backspace at 4.5 s, then a snapshot every 500 ms for 12 s",
+      "times are measured from the first snapshot that showed the composer, about 0.9 s after the process started"
+    ],
+    "effortNotice": "row 35 shows '{padTo118}◐ medium · /effort' from the composer's first frame until about 10 s later, whenever the menu, a 'No commands match' row or another notice does not cover it. Closing the menu before then shows it again. After it expires, row 35 stays blank",
+    "preemption": "'esc again to clear' takes row 35 from the effort notice. When the hint ends, the effort notice returns and stays about 10 s more. If the effort notice had already expired, row 35 is blank after the hint",
+    "agentsSuffix": "the footer ends with ' · ← for agents' only while the draft is empty and only until about 10 s after the composer's first frame. Emptying the draft before then brings it back; it does not return later",
+    "bootWrite": "about 10 s after the first frame, .claude.json is written to remove this process's entry from fullscreenBootPending. A process that exits sooner removes the entry in its exit write",
+    "backups": "a write to .claude.json adds backups/.claude.json.backup.{timestamp} only when the newest backup is at least 60 s old; at most 5 are kept (static reading). Whether a step adds one therefore depends on the time since the last backup, not on the step",
+    "observed": [
+      "idle, both runs: the effort notice and the suffix were last seen 9.31 and 9.34 s after the composer was first seen and were gone 0.2 s later; the boot write fell in the same 0.2 s",
+      "preemption, both runs: 'esc again to clear' showed from 7.2 to 7.7 s; the effort notice was back at 8.2 s, last seen at 17.5 s and gone by 18.1 s. The boot write came at 9.8 s while the notice stayed",
+      "suffix, both runs: Backspace at about 4.5 s brought the suffix back; the suffix and the effort notice were gone by 10.0 s",
+      "backups, both runs of this evidence and of the eight discovery fixtures, onboarding launches included: 236 of 237 .claude.json writes added a backup exactly when the newest backup was at least 60 s old, as far as the capture's timing could tell. For the other, the newest backup was 59.1 to 60.5 s old, too close to tell; it added none. No run reached five backups"
+    ],
+    "staticReading": "the bundle posts the effort notice as a notification with a 10000 ms timeout. An immediate notification such as 'esc again to clear' puts the current one back in the queue, and a queued notification gets a fresh timeout when it is shown again. The suffix has its own 10000 ms timer. The boot write comes from a startup check that turns healthy 10000 ms after the first frame. Backups use a 60000 ms minimum age and keep 5"
+  }
 }
