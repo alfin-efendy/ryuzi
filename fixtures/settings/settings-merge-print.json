@@ -1,0 +1,108 @@
+{
+  "case": "settings-merge-print",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "d28f5da9-6fe0-4010-991b-d77cb00cf783",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "same environment, proxy and probe-root conditions as invalid-project-settings-print.json; no settings file sets a model",
+    "the workspace is trusted: the profile's .claude.json holds only projects[{workspaceFwd}].hasTrustDialogAccepted true",
+    "the workspace is not inside a git repository, and git is not on PATH; Git Bash is found by the comparator on its own, as in the earlier tool cases",
+    "user, project and local settings files all exist; each sets env, permissions.allow and permissions.deny (case 'env and permissions') or hooks (case 'hooks')"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": { "tool": "tools/mock-provider", "reply": "Mock reply." },
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "env and permissions",
+      "argv": ["-p", "Run the merge checks.", "--output-format", "json"],
+      "userSettings": {
+        "env": { "C09_A": "A-user", "C09_B": "B-user", "C09_C": "C-user", "ANTHROPIC_CUSTOM_HEADERS": "X-C09-Merge: from-user" },
+        "permissions": { "allow": ["Bash(printenv:*)", "Bash(mkdir c09-allow-user)"], "deny": ["Bash(mkdir c09-deny-user)"] }
+      },
+      "projectSettings": {
+        "env": { "C09_B": "B-project", "C09_C": "C-project" },
+        "permissions": { "allow": ["Bash(mkdir c09-allow-project)"], "deny": ["Bash(mkdir c09-deny-project)"] }
+      },
+      "localSettings": {
+        "env": { "C09_C": "C-local", "C09_D": "D-local" },
+        "permissions": { "allow": ["Bash(mkdir c09-allow-local)"], "deny": ["Bash(mkdir c09-deny-local)"] }
+      },
+      "mockTurns": "seven streamed tool_use turns, one Bash call each, then the default text reply. Each turn's id and command: toolu_c09_env 'printenv C09_A C09_B C09_C C09_D', toolu_c09_allow_user 'mkdir c09-allow-user', toolu_c09_allow_project 'mkdir c09-allow-project', toolu_c09_allow_local 'mkdir c09-allow-local', toolu_c09_deny_user 'mkdir c09-deny-user', toolu_c09_deny_project 'mkdir c09-deny-project', toolu_c09_deny_local 'mkdir c09-deny-local'",
+      "expect": {
+        "providerRequests": 8,
+        "everyRequest": { "model": "claude-opus-5-5", "header": ["X-C09-Merge", "from-user"] },
+        "toolResults": [
+          { "tool_use_id": "toolu_c09_env", "content": "A-user\nB-project\nC-local\nD-local", "is_error": false },
+          { "tool_use_id": "toolu_c09_allow_user", "content": "(Bash completed with no output)", "is_error": false },
+          { "tool_use_id": "toolu_c09_allow_project", "content": "(Bash completed with no output)", "is_error": false },
+          { "tool_use_id": "toolu_c09_allow_local", "content": "(Bash completed with no output)", "is_error": false },
+          { "tool_use_id": "toolu_c09_deny_user", "content": "Permission to use Bash with command mkdir c09-deny-user has been denied.", "is_error": true },
+          { "tool_use_id": "toolu_c09_deny_project", "content": "Permission to use Bash with command mkdir c09-deny-project has been denied.", "is_error": true },
+          { "tool_use_id": "toolu_c09_deny_local", "content": "Permission to use Bash with command mkdir c09-deny-local has been denied.", "is_error": true }
+        ],
+        "toolResultsNote": "request N+1 carries the result of turn N. Request 6, which carries the deny_user result, ends with a system-role message that nudges the model to report progress, and later requests keep it in the history; it belongs to the turn loop, not to settings, and was in the same place in every run",
+        "stdoutJson": {
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 8,
+          "result": "Mock reply.",
+          "permission_denials": "the three deny_* calls, in order, each { tool_name: Bash, tool_use_id, tool_input: { command, description } }"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "workspaceAfterExit": "c09-allow-user/, c09-allow-project/ and c09-allow-local/ created beside .claude/; no c09-deny-* directory",
+        "profileAfterExit": "the entries of fixtures/print/json-result.json plus settings.json, session-env/, session-env/{sessionId}/, shell-snapshots/ and shell-snapshots/login-path-{hex32}.sh",
+        "temporaryDirectoryAfterExit": ["claude/", "claude/{hex16}/", "claude/{hex16}/{sessionId}/", "claude/{hex16}/{sessionId}/started/", "claude/{hex16}/{sessionId}/tasks/"],
+        "homeAfterExit": [".config/", ".config/git/", ".config/git/ignore holding '**/.claude/settings.local.json' and a LF"]
+      }
+    },
+    {
+      "name": "hooks",
+      "argv": ["-p", "Reply with one line."],
+      "userSettings": { "hooks": { "UserPromptSubmit": [ { "hooks": [ { "type": "command", "command": "mkdir c09-hook-user" } ] } ] } },
+      "projectSettings": { "hooks": { "UserPromptSubmit": [ { "hooks": [ { "type": "command", "command": "mkdir c09-hook-project" } ] } ] } },
+      "localSettings": { "hooks": { "Stop": [ { "hooks": [ { "type": "command", "command": "mkdir c09-hook-local" } ] } ] } },
+      "expect": {
+        "providerRequests": 1,
+        "requestModel": "claude-opus-5-5",
+        "stdoutUtf8": "Mock reply.\n",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "workspaceAfterExit": "c09-hook-user/, c09-hook-project/ and c09-hook-local/ created beside .claude/",
+        "profileAfterExit": "the entries of fixtures/print/json-result.json plus settings.json",
+        "temporaryDirectoryAfterExit": ["claude/", "claude/{hex16}/", "claude/{hex16}/{sessionId}/", "claude/{hex16}/{sessionId}/started/", "claude/fswatch-probe-{hex}/", "claude/fswatch-probe-{hex}/probe"],
+        "homeAfterExit": [".config/", ".config/git/", ".config/git/ignore holding '**/.claude/settings.local.json' and a LF"]
+      }
+    }
+  ],
+  "expected": {
+    "env": "merged per variable: a variable set in one file only keeps that file's value, and a variable set in several files takes the value of the later source in the order user, project, local. The merged values reach both the provider request (ANTHROPIC_CUSTOM_HEADERS from the user file, although the project and local files also set env) and a tool's process (printenv)",
+    "permissionsArrays": "permissions.allow and permissions.deny are unions across the three files: each file's allow rule lets its own call run, and each file's deny rule denies its own call. A file that sets permissions does not replace another file's permissions",
+    "nestedObject": "hooks, an object of event name to an array of matcher objects that hold their own hooks array: the user and project UserPromptSubmit entries both run (the arrays under the same event are combined), and the local Stop entry runs too (events from different files are combined)",
+    "settingsFiles": "unchanged byte for byte",
+    "homeDirectoryWrite": "the trusted workspace with a valid local file makes the comparator write .config/git/ignore in the home directory (see invalid-local-settings-print.json); ADR 0004 (docs/adr/0004-own-profile-and-environment-namespace.md) makes it parity with the rule **/.ryuzi/settings.local.json"
+  },
+  "negativePath": "A conflicting allow and deny for the same call are in permission-allow-vs-deny-print.json, permission-project-allow-vs-user-deny-print.json and permission-local-rules-print.json: the deny wins. An invalid file is skipped as a whole (invalid-user-settings-print.json, invalid-project-settings-print.json, invalid-local-settings-print.json).",
+  "identity": {
+    "undecided": {
+      "toolName": "Bash is the comparator's tool name; the tool vocabulary belongs to F08",
+      "settingsPaths": "project and local settings file names as in model-precedence-print.json; Ryuzi's are .ryuzi/settings.json and .ryuzi/settings.local.json (ADR 0005, docs/adr/0005-project-settings-under-ryuzi-directory.md)",
+      "hookEvents": "UserPromptSubmit and Stop are the comparator's hook event names; hooks belong to F10",
+      "ANTHROPIC_CUSTOM_HEADERS": "the probe uses the comparator's custom-header variable only to make an env value visible at the provider",
+      "requestModel": "the comparator's built-in default"
+    }
+  },
+  "normalizations": [
+    "The tool_result objects are compared without their cache_control member and in the key order of permission-allow-vs-deny-print.json.",
+    "{sessionId}, {hex16}, login-path-{hex32}.sh and claude/fswatch-probe-{hex}/ as in permission-allow-vs-deny-print.json; compare the temporary directory without the file-watch probe (the hooks case exits before it settles).",
+    "Usage, cost and timing fields of the result object are not compared."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles (runs 1 and 2), and an earlier run of each case under the same driver (run 0), agreed on stdout, stderr, exit status, every request's model, headers and tool results, and every directory entry. Before that, an exploratory run showed that an echo of the variables is refused as 'A variable in this command can't be checked before it runs' although Bash(echo:*) was allowed, so the variables are read with printenv. A wave 4 re-run (evidence dbd9db8a-0d92-44d5-94c9-3cd09ef1383a) ran every case twice more, each run in a fresh profile under a new probe directory, piped with stdin at end of file, against the loopback mock, with HTTPS_PROXY and HTTP_PROXY at 127.0.0.1:19110, a loopback port assigned to that runner that nothing bound (no listener before or during any run), and a dummy key of the form sk-ant-api03-… (68 characters). Both runs agreed with each other and with run 1 of the earlier evidence on stdout, stderr, exit status, every request's model, tool count, custom headers, credential header names, last tool result and final message roles, every directory entry added, the home directory included, and the settings files left unchanged byte for byte. Not measured: an untrusted workspace (project allow rules are then dropped, untrusted-project-values.json), managed settings (blocked), --settings with these keys, merging of keys with their own rules (the bundle replaces fallbackModel, modelPicker and modelOverrides rather than merging them, by static reading), and duplicate rules across files."
+}

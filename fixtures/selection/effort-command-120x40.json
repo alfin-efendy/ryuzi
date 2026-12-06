@@ -1,0 +1,358 @@
+{
+  "case": "effort-command-120x40",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "e9325cf3-6717-42a5-8ebe-851cb6f939f2",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "directories, environment, seeded profile, proxy guard at 127.0.0.1:19150 and endpoint sampling as in model-picker-effort-nondefault-120x40.json",
+    "a fresh session on the default model (Opus 5.5, default effort medium); user settings hold only {\"theme\": \"auto\"} (CRLF); no --model, no ANTHROPIC_MODEL and no effort variable",
+    "case 'panel and arguments' (runs 1-3) and case 'max, Tab and the argument max' (runs 1-2), one launch each; every key is followed by a snapshot after the screen settled"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "/effort without an argument replaces the composer with an Effort panel: a slider over low, medium, high, xhigh and max with the current level marked ▲, and an Ultracode toggle. Right and Left move the marker and clamp at both ends; Max adds a warning line and changes Enter to 'use this session only'. Enter saves the level under the current model's ID, 's' applies it to this session only, Esc cancels. With an argument, /effort low saves, /effort max applies to the session only, /effort auto clears the saved and session effort, and an unknown value prints the options. Each result changes the header suffix and posts a new effort notice when the displayed level changes; the next turn carries the effort.",
+  "panel": {
+    "rows": {
+      "rowRange": [31, 39],
+      "31": "{overlineFullWidth}",
+      "32": "  Effort",
+      "33": "",
+      "34": "                             Faster                             Smarter",
+      "35": "                             ──────────▲───────────────────────────────      Ultracode  off",
+      "36": "                             low     medium     high     xhigh      max      Tab to toggle",
+      "37": "",
+      "38": "",
+      "39": "  ←/→ to adjust · s to use this session only · Enter to save · Esc to cancel"
+    },
+    "sliderRows": {
+      "low": "                             ─▲────────────────────────────────────────      Ultracode  off",
+      "medium": "                             ──────────▲───────────────────────────────      Ultracode  off",
+      "high": "                             ────────────────────▲─────────────────────      Ultracode  off",
+      "xhigh": "                             ──────────────────────────────▲───────────      Ultracode  off",
+      "max": "                             ────────────────────────────────────────▲─      Ultracode  off"
+    },
+    "markerColumns": { "low": 30, "medium": 39, "high": 49, "xhigh": 59, "max": 69 },
+    "atMax": {
+      "rowRange": [30, 39],
+      "30": "{overlineFullWidth}",
+      "31": "  Effort",
+      "32": "",
+      "33": "                             Faster                             Smarter",
+      "34": "                             ────────────────────────────────────────▲─      Ultracode  off",
+      "35": "                             low     medium     high     xhigh      max      Tab to toggle",
+      "36": "",
+      "37": "     May use excessive tokens resulting in long response times or overthinking. Use sparingly for the hardest tasks.",
+      "38": "",
+      "39": "  ←/→ to adjust · Enter to use this session only · Esc to cancel"
+    },
+    "note": "the panel opens at the level in effect (here: medium at first, high after the save, max after the session-only max, medium after auto) and replaces the composer, footer included. At Max it is one row taller and moves up one row; unlike the /model picker it moves back down when Left leaves Max. markerColumns are 0-based cells"
+  },
+  "cases": [
+    {
+      "name": "panel and arguments",
+      "steps": [
+        {
+          "input": { "text": "/effort", "then": ["Enter"] },
+          "rows": "the panel at medium (panel.rows)",
+          "files": { "profile": ["added history.jsonl", "modified sessions/{pid}.json"] }
+        },
+        { "input": { "keys": ["Right"] }, "rowsChanged": { "35": "{sliderRows.high}" } },
+        { "input": { "keys": ["Right"] }, "rowsChanged": { "35": "{sliderRows.xhigh}" } },
+        { "input": { "keys": ["Right"] }, "rows": "panel.atMax" },
+        { "input": { "keys": ["Right"] }, "rowsChanged": {}, "note": "clamped at Max; no wrap" },
+        { "input": { "keys": ["Left"] }, "rows": "panel.rows with row 35 {sliderRows.xhigh}: the warning line goes and the panel moves back down" },
+        { "input": { "keys": ["Left"] }, "rowsChanged": { "35": "{sliderRows.high}" } },
+        { "input": { "keys": ["Left"] }, "rowsChanged": { "35": "{sliderRows.medium}" } },
+        { "input": { "keys": ["Left"] }, "rowsChanged": { "35": "{sliderRows.low}" } },
+        { "input": { "keys": ["Left"] }, "rowsChanged": {}, "note": "clamped at Low; no wrap" },
+        {
+          "input": { "keys": ["Esc"] },
+          "rows": {
+            "10": "❯ /effort",
+            "11": "  ⎿  Cancelled",
+            "35": "",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "files": { "profile": ["added projects/", "added projects/{projectKey}/", "added projects/{projectKey}/{sessionId}.jsonl", "modified .claude.json", "modified sessions/{pid}.json"] },
+          "settingsAfter": { "theme": "auto" },
+          "note": "the level moved with the arrows is discarded; settings.json keeps its seeded bytes"
+        },
+        { "input": { "text": "/effort", "then": ["Enter"] }, "rows": "the panel at medium again (panel.rows)" },
+        { "input": { "keys": ["Right"] }, "rowsChanged": { "35": "{sliderRows.high}" } },
+        {
+          "input": { "keys": ["Enter"] },
+          "rows": {
+            "2": "{logo} Opus 5.5 with high effort · {billingLabel}",
+            "13": "❯ /effort",
+            "14": "  ⎿  Set effort level to high (saved as your default for new sessions): Comprehensive implementation with extensive",
+            "15": "     testing and documentation",
+            "35": "{padTo118}● high · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "files": { "profile": ["modified .claude.json", "modified projects/{projectKey}/{sessionId}.jsonl", "modified sessions/{pid}.json", "modified settings.json"] },
+          "settingsAfter": { "theme": "auto", "modelSettings": { "claude-opus-5-5": { "effortLevel": "high" } } },
+          "settingsBytes": "{\n  \"theme\": \"auto\",\n  \"modelSettings\": {\n    \"claude-opus-5-5\": {\n      \"effortLevel\": \"high\"\n    }\n  }\n}\n",
+          "note": "saved under the current model's resolved ID with no model key; unlike a /model save, modelSettings is written after theme. Row 35 is a new effort notice (timedEffects.effortNotice of model-picker-effort-120x40.json)"
+        },
+        {
+          "input": { "text": "Reply with one line.", "then": ["Enter"] },
+          "rows": { "17": "❯ Reply with one line.", "19": "● Mock reply.", "21": "✻ {verb} for {seconds}s · done {clock}" },
+          "requests": [
+            { "model": "claude-haiku-5-5", "tools": 0, "purpose": "session naming", "effort": "medium", "keyForm": "a helper request: its model depends on the key form (session-naming-key-form-120x40.json)" },
+            {
+              "model": "claude-opus-5-5",
+              "tools": 15,
+              "purpose": "the turn",
+              "outputConfig": { "effort": "high" },
+              "thinking": { "type": "adaptive", "display": "updates" },
+              "maxTokens": 128000,
+              "messageRoles": ["user", "system"],
+              "history": "a local-command caveat, <command-name>/effort</command-name>, empty <command-args> and '<local-command-stdout>Cancelled</local-command-stdout>'; a caveat and the /effort record with 'Set effort level to high (saved as your default for new sessions): Comprehensive implementation with extensive testing and documentation' (unwrapped); then the prompt"
+            }
+          ]
+        },
+        {
+          "input": { "text": "/effort", "then": ["Enter"] },
+          "rows": "the panel (panel.rows) with row 35 {sliderRows.high}: it opens at the saved level"
+        },
+        { "input": { "keys": ["Left"] }, "rowsChanged": { "35": "{sliderRows.medium}" } },
+        { "input": { "keys": ["Left"] }, "rowsChanged": { "35": "{sliderRows.low}" } },
+        {
+          "input": { "text": "s" },
+          "rows": {
+            "2": "{logo} Opus 5.5 with low effort · {billingLabel}",
+            "23": "❯ /effort",
+            "24": "  ⎿  Set effort level to low (this session only): Quick, straightforward implementation with minimal overhead",
+            "35": "{padTo118}○ low · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "files": { "profile": ["modified .claude.json", "modified projects/{projectKey}/{sessionId}.jsonl", "modified sessions/{pid}.json"] },
+          "settingsAfter": { "theme": "auto", "modelSettings": { "claude-opus-5-5": { "effortLevel": "high" } } },
+          "note": "the panel closes on the key itself; settings.json is not written"
+        },
+        {
+          "input": { "text": "/effort low", "then": ["Enter"] },
+          "rows": {
+            "26": "❯ /effort low",
+            "27": "  ⎿  Set effort level to low (saved as your default for new sessions): Quick, straightforward implementation with",
+            "28": "     minimal overhead",
+            "37": "❯ "
+          },
+          "files": { "profile": ["modified .claude.json", "modified history.jsonl", "modified projects/{projectKey}/{sessionId}.jsonl", "modified sessions/{pid}.json", "modified settings.json"] },
+          "settingsAfter": { "modelSettings": { "claude-opus-5-5": { "effortLevel": "low" } }, "theme": "auto" },
+          "settingsBytes": "{\n  \"modelSettings\": {\n    \"claude-opus-5-5\": {\n      \"effortLevel\": \"low\"\n    }\n  },\n  \"theme\": \"auto\"\n}\n",
+          "note": "the header keeps 'with low effort'; the displayed level does not change, so no new notice is posted (row 35 keeps the notice posted by 's' while it lasts). This write puts modelSettings first"
+        },
+        {
+          "input": { "text": "/effort auto", "then": ["Enter"] },
+          "rows": {
+            "2": "{logo} Opus 5.5 · {billingLabel}",
+            "30": "❯ /effort auto",
+            "31": "  ⎿  Effort level set to auto",
+            "35": "{padTo118}◐ medium · /effort",
+            "37": "❯ "
+          },
+          "files": { "profile": ["modified .claude.json", "modified history.jsonl", "modified projects/{projectKey}/{sessionId}.jsonl", "modified sessions/{pid}.json", "modified settings.json"] },
+          "settingsAfter": { "modelSettings": { "claude-opus-5-5": {} }, "theme": "auto" },
+          "settingsBytes": "{\n  \"modelSettings\": {\n    \"claude-opus-5-5\": {}\n  },\n  \"theme\": \"auto\"\n}\n",
+          "note": "the saved level is removed, leaving an empty object for the model, and the session level is cleared: the header loses its suffix and a new notice shows the model's default"
+        },
+        {
+          "input": { "text": "/effort bogus", "then": ["Enter"] },
+          "rows": {
+            "33": "❯ /effort bogus",
+            "34": "  ⎿  Unknown option: bogus. Options: low, medium, high, xhigh, max, auto, ultracode [on|off]",
+            "37": "❯ "
+          },
+          "files": { "profile": ["modified .claude.json", "modified history.jsonl", "modified projects/{projectKey}/{sessionId}.jsonl"] },
+          "settingsAfter": { "modelSettings": { "claude-opus-5-5": {} }, "theme": "auto" },
+          "note": "nothing is changed or written to settings"
+        },
+        { "input": { "text": "/effort", "then": ["Enter"] }, "rows": "the panel at medium (panel.rows)" },
+        {
+          "input": { "keys": ["Esc"] },
+          "rows": {
+            "rowRange": [0, 39],
+            "0": " ▝▝   ▝▝   ~\\workspace",
+            "1": "",
+            "2": "▎ Auto mode is now Claude Code's default permission mode.",
+            "3": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+            "4": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+            "5": "▎ {permissionModesDocsUrl}",
+            "6": "",
+            "7": "❯ /effort",
+            "8": "  ⎿  Cancelled",
+            "9": "",
+            "10": "❯ /effort",
+            "11": "  ⎿  Set effort level to high (saved as your default for new sessions): Comprehensive implementation with extensive",
+            "12": "     testing and documentation",
+            "13": "",
+            "14": "❯ Reply with one line.",
+            "15": "",
+            "16": "● Mock reply.",
+            "17": "",
+            "18": "✻ {verb} for {seconds}s · done {clock}",
+            "19": "",
+            "20": "❯ /effort",
+            "21": "  ⎿  Set effort level to low (this session only): Quick, straightforward implementation with minimal overhead",
+            "22": "",
+            "23": "❯ /effort low",
+            "24": "  ⎿  Set effort level to low (saved as your default for new sessions): Quick, straightforward implementation with",
+            "25": "     minimal overhead",
+            "26": "",
+            "27": "❯ /effort auto",
+            "28": "  ⎿  Effort level set to auto",
+            "29": "",
+            "30": "❯ /effort bogus",
+            "31": "  ⎿  Unknown option: bogus. Options: low, medium, high, xhigh, max, auto, ultracode [on|off]",
+            "32": "",
+            "33": "❯ /effort",
+            "34": "  ⎿  Cancelled",
+            "35": "",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "files": { "profile": ["modified .claude.json", "modified projects/{projectKey}/{sessionId}.jsonl", "modified sessions/{pid}.json"] },
+          "note": "the transcript scrolls up three rows. Row 35 is blank after the panel closes although the notice posted by /effort auto was 9.1 s old (timedEffects.closingRemovesNotice of model-picker-save-during-startup-notice-120x40.json)"
+        },
+        {
+          "input": { "text": "Second prompt.", "then": ["Enter"] },
+          "rows": "the transcript scrolls on: 'Second prompt.', '● Mock reply.' and a completion row follow the last 'Cancelled'",
+          "requests": [
+            { "model": "claude-haiku-5-5", "tools": 0, "purpose": "session naming", "effort": "medium" },
+            {
+              "model": "claude-opus-5-5",
+              "tools": 15,
+              "purpose": "the turn",
+              "outputConfig": { "effort": "medium" },
+              "maxTokens": 128000,
+              "messageRoles": ["user", "system", "assistant", "user", "system"],
+              "history": "the first turn as before, then one user message holding five /effort records, each preceded by a local-command caveat: the session-only low result, '/effort low' with <command-args>low</command-args> and its result, '/effort auto' with 'Effort level set to auto', '/effort bogus' with the unknown-option line, and 'Cancelled'; then the prompt"
+            }
+          ]
+        },
+        { "input": { "keys": ["Ctrl+C", "Ctrl+C"] }, "exitCode": 0, "afterExit": "'Resume this session with:' and '{command} --resume {sessionId}'" }
+      ]
+    },
+    {
+      "name": "max, Tab and the argument max",
+      "steps": [
+        { "input": { "text": "/effort", "then": ["Enter"] }, "rows": "the panel at medium (panel.rows)" },
+        { "input": { "keys": ["Right", "Right", "Right"] }, "rows": "panel.atMax after the third key" },
+        {
+          "input": { "keys": ["Enter"] },
+          "rows": {
+            "2": "{logo} Opus 5.5 with max effort · {billingLabel}",
+            "10": "❯ /effort",
+            "11": "  ⎿  Set effort level to max (this session only): Maximum capability with deepest reasoning. May use excessive tokens",
+            "12": "     resulting in long response times or overthinking. Use sparingly for the hardest tasks.",
+            "35": "{padTo118}◈ max · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "files": { "profile": ["added projects/", "added projects/{projectKey}/", "added projects/{projectKey}/{sessionId}.jsonl", "modified .claude.json", "modified sessions/{pid}.json"] },
+          "settingsAfter": { "theme": "auto" },
+          "note": "at Max, Enter applies the level to this session only, as the footer says; settings.json is not written"
+        },
+        { "input": { "text": "/effort", "then": ["Enter"] }, "rows": "panel.atMax: the panel opens at the session level" },
+        {
+          "input": { "keys": ["Tab"] },
+          "rowsChanged": {
+            "34": "                             ────────────────────────────────────────▲─      Ultracode  on",
+            "36": "                             Ultracode: dynamic workflows on every task"
+          }
+        },
+        {
+          "input": { "keys": ["Tab"] },
+          "rowsChanged": {
+            "34": "                             ────────────────────────────────────────▲─      Ultracode  off",
+            "36": ""
+          }
+        },
+        {
+          "input": { "keys": ["Esc"] },
+          "rows": { "14": "❯ /effort", "15": "  ⎿  Cancelled", "35": "", "37": "❯ ", "39": "  ⏵⏵ auto mode on (shift+tab to cycle)" },
+          "files": { "profile": ["modified .claude.json", "modified projects/{projectKey}/{sessionId}.jsonl", "modified sessions/{pid}.json"] },
+          "settingsAfter": { "theme": "auto" },
+          "note": "row 35 is blank after the panel closes, 6.7 to 6.8 s after the Enter that posted the max notice"
+        },
+        {
+          "input": { "text": "/effort max", "then": ["Enter"] },
+          "rows": {
+            "17": "❯ /effort max",
+            "18": "  ⎿  Set effort level to max (this session only): Maximum capability with deepest reasoning. May use excessive tokens",
+            "19": "     resulting in long response times or overthinking. Use sparingly for the hardest tasks.",
+            "37": "❯ "
+          },
+          "files": { "profile": ["modified .claude.json", "modified history.jsonl", "modified projects/{projectKey}/{sessionId}.jsonl"] },
+          "settingsAfter": { "theme": "auto" },
+          "note": "the argument max is also session only; the level is unchanged, so no new notice"
+        },
+        {
+          "input": { "text": "Reply with one line.", "then": ["Enter"] },
+          "rows": { "21": "❯ Reply with one line.", "23": "● Mock reply.", "25": "✻ {verb} for {seconds}s · done {clock}" },
+          "requests": [
+            { "model": "claude-haiku-5-5", "tools": 0, "purpose": "session naming", "effort": "medium" },
+            {
+              "model": "claude-opus-5-5",
+              "tools": 15,
+              "purpose": "the turn",
+              "outputConfig": { "effort": "max" },
+              "thinking": { "type": "adaptive", "display": "updates" },
+              "maxTokens": 128000,
+              "messageRoles": ["user", "system"],
+              "history": "three /effort records, each preceded by a local-command caveat: the session-only max result, 'Cancelled', and '/effort max' with <command-args>max</command-args> and the same result; then the prompt"
+            }
+          ]
+        },
+        { "input": { "keys": ["Ctrl+C", "Ctrl+C"] }, "exitCode": 0, "settingsAfter": { "theme": "auto" } }
+      ]
+    }
+  ],
+  "expected": {
+    "providerRequests": "case 'panel and arguments': 4 (haiku, opus with effort high, haiku, opus with effort medium); case 'max, Tab and the argument max': 2 (haiku, opus with effort max)",
+    "savedSettings": "Enter below Max and /effort <level> below max write modelSettings[\"claude-opus-5-5\"].effortLevel; 's', Enter at Max, /effort max, Esc and an unknown value write nothing; /effort auto leaves modelSettings[\"claude-opus-5-5\"] as {}",
+    "displayedEffort": "the header suffix 'with <level> effort' while a level other than the model's default is in effect; a new effort notice when the displayed level changes",
+    "requestParameter": "output_config.effort on the turn request follows the effective level; the session-naming request stays at \"medium\"",
+    "proxyRequests": 0,
+    "nonLoopbackConnections": 0,
+    "credentialStore": "no Windows Credential Manager target added or removed",
+    "workspace": "unchanged (empty)"
+  },
+  "negativePath": "Esc in the panel cancels with '⎿  Cancelled' and writes nothing; Right at Max and Left at Low change nothing; '/effort bogus' prints 'Unknown option: bogus. Options: low, medium, high, xhigh, max, auto, ultracode [on|off]' and changes nothing.",
+  "staticOnly": "The bundle's usage line is '/effort [low|medium|high|xhigh|max|auto|ultracode [on|off]]'; '/effort medium', '/effort high', '/effort xhigh', '/effort ultracode on|off', Tab below Max, Enter with Ultracode on, and 's' at Max were not measured. The level descriptions in the result lines are bundled text.",
+  "multiProvider": "Effort is a request parameter of the comparator's Provider, saved per model ID; ADR 0001 sends the chosen ID unchanged and has no built-in list of levels. Whether Ryuzi offers an effort command per Provider is not decided here. The /effort records are sent as history, each with a caveat; Ryuzi does not send command records (ADR 0013, D11).",
+  "identity": {
+    "undecided": {
+      "catalog": "the levels low to max, their descriptions, the default per model and 'Ultracode' come from the comparator",
+      "settingsKeys": "modelSettings and effortLevel are the comparator's settings keys (ADR 0004 and ADR 0005 for Ryuzi's layout)",
+      "helperModel": "the session-naming request's small model (ADR 0007, D5)"
+    }
+  },
+  "keyForm": {
+    "dummyKey": "sk-ant-api03-{hex80}-{tag}: 'api' at characters 7-9",
+    "haikuOccurrences": "the session-naming requests to claude-haiku-5-5 are helper requests and depend on the key form"
+  },
+  "normalizations": [
+    "Placeholders and row conventions as in model-picker-effort-nondefault-120x40.json; {sliderRows.<level>} is that entry of panel.sliderRows. Unlisted rows of a step are as in the previous step. {permissionModesDocsUrl} as in fixtures/access/login-menu-cancel-120x40.json.",
+    "Request bodies are compared only in the fields listed; bundled system text is not recorded. The history is described in order; text inside <local-command-stdout> is the unwrapped result line.",
+    "Row 35 follows timedEffects in fixtures/discovery/slash-menu-120x40.json before the first result and timedEffects.effortNotice of model-picker-effort-120x40.json after each result that changes the displayed level. The footer suffix ' · ← for agents', the boot write and .claude.json backups follow timedEffects in fixtures/discovery/slash-menu-120x40.json and are left out of file lists, as are the boot write's .claude.json.lock and .claude.json.tmp.{pid}.{hex} files."
+  ],
+  "coverage": "Case 'panel and arguments': runs 2 and 3 in separate fresh profiles agreed on every captured screen, cursor visibility, exit status, file change, settings bytes and request after the timed normalizations; run 1, started earlier with the same steps, also agreed apart from the boot write's lock and temporary files. Case 'max, Tab and the argument max': runs 1 and 2 agreed, apart from the step in which the timed boot write landed. No run sent a request to the proxy, connected beyond loopback, or added or removed a credential target."
+}

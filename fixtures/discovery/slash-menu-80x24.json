@@ -1,0 +1,895 @@
+{
+ "case": "slash-menu-80x24",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "d55afd32-8c06-483d-9607-f5f72d2689cb",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "the environment of fixtures/discovery/slash-menu-120x40.json: fresh profile, home, app data, temporary and workspace directories for each run, all under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH without git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; a dummy API key; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok'); a loopback responder on the mandated proxy address that answers only the two startup reachability checks and refuses everything else",
+  "every measured launch is a relaunch in a profile and workspace prepared by a first launch that completed onboarding (theme Auto, key approved) and trusted the workspace",
+  "API key profile without a claude.ai account; default model and effort; default fullscreen renderer",
+  "only built-in commands and bundled skills: no user, project or plugin skills, commands, agents or MCP servers; the workspace is empty and is not a git repository",
+  "keys are win32-input-mode records; typed text is sent in one write",
+  "the terminal is 80 columns by 24 rows from the first launch on; the workspace path is 39 characters long, so the header path is not cut (see fixtures/terminal/first-run-80x24.json for a long path)"
+ ],
+ "size": {
+  "columns": 80,
+  "rows": 24
+ },
+ "argv": [],
+ "stdinUtf8": null,
+ "summary": "the command menu at 80x24 with built-in commands and bundled skills only: opening it with /, the full list and its window, filtering, Esc in a filtered menu, and the description column",
+ "layout": "the header keeps rows 1-3 as in fixtures/terminal/first-run-80x24.json; the menu or list window is rows 15-19, the composer's top rule row 20, the composer row 21, the bottom rule row 22 and the footer row 23. The effort notice, while it lasts, is '{padTo78}◐ medium · /effort' on row 19",
+ "menu": {
+  "geometry": "five rows (15-19) between the transcript and the composer's top rule. An entry is '  ❯ ' when selected or four spaces, then '/' and the name, padded so that every description starts at column 32",
+  "descriptionColumn": "32, as at 120x40: 4 + the longest name among all available commands ('/fewer-permission-prompts', 25 cells) + 3. It does not depend on the width",
+  "descriptionWidth": "a description has cells 32-77 (46 cells); no row reaches cell 78 or 79",
+  "wrapping": "a longer description wraps at a word boundary onto a second row that starts at column 32, or at 51 after '[dynamic workflow] '. A description longer than two rows is cut at the end of its second row, which ends with '…' (/deep-research and /doctor here). An entry never takes more than two rows. In this mode 33 of the 79 entries take two rows, against 3 at 120x40",
+  "window": "the rule of fixtures/discovery/slash-menu-120x40.json with five rows: the window's top is the selected entry's first row minus 2, clamped to the list; a two-row entry cut at the top or at the bottom is left out, so the window may hold fewer than five rows. The window is drawn bottom-aligned on row 19 and rows above it stay blank. The rule matched the window at all 82 positions checked in each run (the open menu, Up, Down and the 79 further presses)",
+  "highlight": "with NO_COLOR=1 the selected entry is marked only by '❯' in cells 2-3, and its rows are the same as when it is not selected",
+  "wrapAround": true,
+  "order": "the 79 entries of fixtures/discovery/slash-menu-120x40.json in the same order; the width changes only the wrapping",
+  "twoRowEntries": [
+   "/autocompact",
+   "/background",
+   "/branch",
+   "/btw",
+   "/clear",
+   "/compact",
+   "/copy",
+   "/diff",
+   "/focus",
+   "/fork",
+   "/list-agents",
+   "/reload-plugins",
+   "/reload-skills",
+   "/status",
+   "/subtask",
+   "/terminal-setup",
+   "/tui",
+   "/usage",
+   "/batch",
+   "/deep-research",
+   "/doctor",
+   "/fewer-permission-prompts",
+   "/init",
+   "/insights",
+   "/loop",
+   "/plugin-authoring",
+   "/run",
+   "/run-skill-generator",
+   "/security-review",
+   "/simplify",
+   "/team-onboarding",
+   "/update-config",
+   "/workflow-authoring"
+  ],
+  "cutEntries": [
+   "/deep-research",
+   "/doctor"
+  ],
+  "entries": [
+   {
+    "name": "/add-dir"
+   },
+   {
+    "name": "/auto-mode-setup"
+   },
+   {
+    "name": "/autocompact",
+    "observedRows": [
+     "Set how full the context gets before",
+     "auto-summarizing"
+    ],
+    "continuationColumn": 32
+   },
+   {
+    "name": "/background",
+    "observedRows": [
+     "Send this session to the background and free",
+     "the terminal"
+    ],
+    "continuationColumn": 32
+   },
+   {
+    "name": "/branch",
+    "observedRows": [
+     "Create a branch of the current conversation at",
+     "this point"
+    ],
+    "continuationColumn": 32
+   },
+   {
+    "name": "/btw",
+    "observedRows": [
+     "Ask a side question without interrupting",
+     "{assistantName}"
+    ],
+    "continuationColumn": 32
+   },
+   {
+    "name": "/bug"
+   },
+   {
+    "name": "/cd"
+   },
+   {
+    "name": "/clear",
+    "observedRows": [
+     "Start a new session with empty context; loops",
+     "carry over, and the old one stays in /resume"
+    ],
+    "continuationColumn": 32
+   },
+   {
+    "name": "/color"
+   },
+   {
+    "name": "/compact",
+    "observedRows": [
+     "Free up context by summarizing the",
+     "conversation so far"
+    ],
+    "continuationColumn": 32
+   },
+   {
+    "name": "/config"
+   },
+   {
+    "name": "/context"
+   },
+   {
+    "name": "/copy",
+    "observedRows": [
+     "Copy the last response to clipboard (/copy 2",
+     "for the one before)"
+    ],
+    "continuationColumn": 32
+   },
+   {
+    "name": "/diff",
+    "observedRows": [
+     "Toggle the diff panel showing uncommitted",
+     "changes"
+    ],
+    "continuationColumn": 32
+   },
+   {
+    "name": "/effort"
+   },
+   {
+    "name": "/exit"
+   },
+   {
+    "name": "/export"
+   },
+   {
+    "name": "/fast"
+   },
+   {
+    "name": "/feedback"
+   },
+   {
+    "name": "/focus",
+    "observedRows": [
+     "Toggle focus view: just your prompt, summary,",
+     "and response"
+    ],
+    "continuationColumn": 32
+   },
+   {
+    "name": "/fork",
+    "observedRows": [
+     "Copy this conversation into a new background",
+     "session and keep working here"
+    ],
+    "continuationColumn": 32
+   },
+   {
+    "name": "/goal"
+   },
+   {
+    "name": "/help"
+   },
+   {
+    "name": "/hooks"
+   },
+   {
+    "name": "/ide"
+   },
+   {
+    "name": "/keybindings"
+   },
+   {
+    "name": "/list-agents",
+    "observedRows": [
+     "List subagents, teammates, and other {assistantName}",
+     "sessions you can message"
+    ],
+    "continuationColumn": 32
+   },
+   {
+    "name": "/login"
+   },
+   {
+    "name": "/logout"
+   },
+   {
+    "name": "/mcp"
+   },
+   {
+    "name": "/memory"
+   },
+   {
+    "name": "/mobile"
+   },
+   {
+    "name": "/model"
+   },
+   {
+    "name": "/output-style"
+   },
+   {
+    "name": "/permissions"
+   },
+   {
+    "name": "/plan"
+   },
+   {
+    "name": "/plugin"
+   },
+   {
+    "name": "/powerup"
+   },
+   {
+    "name": "/radio"
+   },
+   {
+    "name": "/recap"
+   },
+   {
+    "name": "/release-notes"
+   },
+   {
+    "name": "/reload-plugins",
+    "observedRows": [
+     "Activate pending plugin changes in the current",
+     "session"
+    ],
+    "continuationColumn": 32
+   },
+   {
+    "name": "/reload-skills",
+    "observedRows": [
+     "Pick up skills added or changed on disk during",
+     "this session"
+    ],
+    "continuationColumn": 32
+   },
+   {
+    "name": "/rename"
+   },
+   {
+    "name": "/resume"
+   },
+   {
+    "name": "/rewind"
+   },
+   {
+    "name": "/scroll-speed"
+   },
+   {
+    "name": "/skills"
+   },
+   {
+    "name": "/status",
+    "observedRows": [
+     "Show version, account, model, MCP servers, and",
+     "setup warnings"
+    ],
+    "continuationColumn": 32
+   },
+   {
+    "name": "/stickers"
+   },
+   {
+    "name": "/subtask",
+    "observedRows": [
+     "Send a subagent off with your full context;",
+     "its result comes back here"
+    ],
+    "continuationColumn": 32
+   },
+   {
+    "name": "/tasks"
+   },
+   {
+    "name": "/terminal-setup",
+    "observedRows": [
+     "Check terminal setup (Shift+Enter already",
+     "works in Windows Terminal 1.25 or later)"
+    ],
+    "continuationColumn": 32
+   },
+   {
+    "name": "/theme"
+   },
+   {
+    "name": "/tui",
+    "observedRows": [
+     "Set the terminal UI renderer (classic |",
+     "fullscreen)"
+    ],
+    "continuationColumn": 32
+   },
+   {
+    "name": "/usage",
+    "observedRows": [
+     "Show session cost, plan usage, and activity",
+     "stats"
+    ],
+    "continuationColumn": 32
+   },
+   {
+    "name": "/workflows"
+   },
+   {
+    "name": "/batch",
+    "observedRows": [
+     "{bundledSkillDescription '/batch' line 1}",
+     "{bundledSkillDescription '/batch' line 2}"
+    ],
+    "continuationColumn": 32
+   },
+   {
+    "name": "/claude-api"
+   },
+   {
+    "name": "/code-review"
+   },
+   {
+    "name": "/dataviz"
+   },
+   {
+    "name": "/debug"
+   },
+   {
+    "name": "/deep-research",
+    "observedRows": [
+     "[dynamic workflow] {bundledSkillDescription '/deep-research' line 1}",
+     "{bundledSkillDescription '/deep-research' line 2 cut}"
+    ],
+    "continuationColumn": 51,
+    "cut": true
+   },
+   {
+    "name": "/doctor",
+    "observedRows": [
+     "{bundledSkillDescription '/doctor' line 1}",
+     "{bundledSkillDescription '/doctor' line 2 cut}"
+    ],
+    "continuationColumn": 32,
+    "cut": true
+   },
+   {
+    "name": "/fewer-permission-prompts",
+    "observedRows": [
+     "{bundledSkillDescription '/fewer-permission-prompts' line 1}",
+     "{bundledSkillDescription '/fewer-permission-prompts' line 2}"
+    ],
+    "continuationColumn": 32
+   },
+   {
+    "name": "/init",
+    "observedRows": [
+     "Initialize a new {instructionsFile} file with codebase",
+     "documentation"
+    ],
+    "continuationColumn": 32
+   },
+   {
+    "name": "/insights",
+    "observedRows": [
+     "Generate a report analyzing your {productName}",
+     "sessions"
+    ],
+    "continuationColumn": 32
+   },
+   {
+    "name": "/loop",
+    "observedRows": [
+     "{bundledSkillDescription '/loop' line 1}",
+     "{bundledSkillDescription '/loop' line 2}"
+    ],
+    "continuationColumn": 32
+   },
+   {
+    "name": "/plugin-authoring",
+    "observedRows": [
+     "{bundledSkillDescription '/plugin-authoring' line 1}",
+     "{bundledSkillDescription '/plugin-authoring' line 2}"
+    ],
+    "continuationColumn": 32
+   },
+   {
+    "name": "/run",
+    "observedRows": [
+     "{bundledSkillDescription '/run' line 1}",
+     "{bundledSkillDescription '/run' line 2}"
+    ],
+    "continuationColumn": 32
+   },
+   {
+    "name": "/run-skill-generator",
+    "observedRows": [
+     "{bundledSkillDescription '/run-skill-generator' line 1}",
+     "{bundledSkillDescription '/run-skill-generator' line 2}"
+    ],
+    "continuationColumn": 32
+   },
+   {
+    "name": "/security-review",
+    "observedRows": [
+     "{bundledSkillDescription '/security-review' line 1}",
+     "{bundledSkillDescription '/security-review' line 2}"
+    ],
+    "continuationColumn": 32
+   },
+   {
+    "name": "/simplify",
+    "observedRows": [
+     "{bundledSkillDescription '/simplify' line 1}",
+     "{bundledSkillDescription '/simplify' line 2}"
+    ],
+    "continuationColumn": 32
+   },
+   {
+    "name": "/statusline"
+   },
+   {
+    "name": "/team-onboarding",
+    "observedRows": [
+     "Help teammates ramp on {productName} with a",
+     "guide from your usage"
+    ],
+    "continuationColumn": 32
+   },
+   {
+    "name": "/update-config",
+    "observedRows": [
+     "{bundledSkillDescription '/update-config' line 1}",
+     "{bundledSkillDescription '/update-config' line 2}"
+    ],
+    "continuationColumn": 32
+   },
+   {
+    "name": "/verify"
+   },
+   {
+    "name": "/workflow-authoring",
+    "observedRows": [
+     "{bundledSkillDescription '/workflow-authoring' line 1}",
+     "{bundledSkillDescription '/workflow-authoring' line 2}"
+    ],
+    "continuationColumn": 32
+   }
+  ]
+ },
+ "steps": [
+  {
+   "input": {
+    "text": "/"
+   },
+   "rows": {
+    "rowRange": [
+     15,
+     23
+    ],
+    "16": "  ❯ /add-dir                    Add a working directory",
+    "17": "    /auto-mode-setup            Teach auto mode about your environment",
+    "18": "    /autocompact                Set how full the context gets before",
+    "19": "                                auto-summarizing",
+    "20": "{ruleFullWidth}",
+    "21": "❯ /",
+    "22": "{ruleFullWidth}",
+    "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "drawnCursor": {
+    "row": 21,
+    "column": 3
+   },
+   "note": "the menu fills rows 15-19, directly above the composer's top rule on row 20, and the first entry is selected. Here the window holds /add-dir, /auto-mode-setup and the two-row /autocompact: the next entry, /background, also takes two rows and would not fit, so it is left out and the window is drawn bottom-aligned with row 15 blank. The footer has no ' · ← for agents' suffix because the draft is not empty"
+  },
+  {
+   "input": {
+    "keys": [
+     "Up"
+    ]
+   },
+   "selected": "/workflow-authoring",
+   "rows": {
+    "rowRange": [
+     15,
+     19
+    ],
+    "15": "    /update-config              {bundledSkillDescription '/update-config' line 1}",
+    "16": "                                {bundledSkillDescription '/update-config' line 2}",
+    "17": "    /verify                     {bundledSkillDescription '/verify'}",
+    "18": "  ❯ /workflow-authoring         {bundledSkillDescription '/workflow-authoring' line 1}",
+    "19": "                                {bundledSkillDescription '/workflow-authoring' line 2}"
+   },
+   "note": "Up on the first entry wraps to the last; the window shows the last entries, bottom-aligned"
+  },
+  {
+   "input": {
+    "keys": [
+     "Down"
+    ]
+   },
+   "selected": "/add-dir",
+   "rows": {
+    "rowRange": [
+     15,
+     19
+    ],
+    "16": "  ❯ /add-dir                    Add a working directory",
+    "17": "    /auto-mode-setup            Teach auto mode about your environment",
+    "18": "    /autocompact                Set how full the context gets before",
+    "19": "                                auto-summarizing"
+   },
+   "note": "Down on the last entry wraps to the first; the window is the one of the open menu"
+  },
+  {
+   "input": {
+    "keys": [
+     "Down"
+    ],
+    "repeat": 79
+   },
+   "result": "each press selects the next entry in menu.entries order; the 79th press returns to /add-dir. No entry is skipped or repeated, and the window rule in menu.window held after every press"
+  },
+  {
+   "input": {
+    "keys": [
+     "Esc"
+    ]
+   },
+   "rows": {
+    "rowRange": [
+     19,
+     23
+    ],
+    "20": "{ruleFullWidth}",
+    "21": "❯ /",
+    "22": "{ruleFullWidth}",
+    "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "drawnCursor": {
+    "row": 21,
+    "column": 3
+   },
+   "note": "Esc closes the menu and keeps the draft '/' and the cursor. Row 19 follows timedEffects of fixtures/discovery/slash-menu-120x40.json: it shows the effort notice again if the notice has not expired, and is blank otherwise (here it was blank in both runs: Esc came about 28 and 39 s after the composer was first seen)"
+  },
+  {
+   "input": {
+    "keys": [
+     "Backspace"
+    ]
+   },
+   "rows": {
+    "rowRange": [
+     19,
+     23
+    ],
+    "20": "{ruleFullWidth}",
+    "21": "❯",
+    "22": "{ruleFullWidth}",
+    "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "drawnCursor": {
+    "row": 21,
+    "column": 2
+   },
+   "note": "deleting the '/' leaves the composer empty"
+  },
+  {
+   "input": {
+    "text": "/he"
+   },
+   "rows": {
+    "rowRange": [
+     15,
+     23
+    ],
+    "15": "  ❯ /help                       Show help and available commands",
+    "16": "    /theme                      Change the theme",
+    "17": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+    "18": "                                {bundledSkillDescription '/doctor' line 2 cut}",
+    "19": "    /rewind                     Restore earlier code, conversation, or both",
+    "20": "{ruleFullWidth}",
+    "21": "❯ /he",
+    "22": "{ruleFullWidth}",
+    "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "drawnCursor": {
+    "row": 21,
+    "column": 5
+   },
+   "note": "the filtered list has the ten matches of fixtures/discovery/filter-and-help.json in the same order, with the same window, column and wrapping as the full list; /doctor takes two rows and is cut"
+  },
+  {
+   "input": {
+    "keys": [
+     "Down"
+    ],
+    "repeat": 10
+   },
+   "selected": [
+    "/theme",
+    "/doctor",
+    "/rewind",
+    "/tasks",
+    "/dataviz",
+    "/debug",
+    "/fork",
+    "/subtask",
+    "/team-onboarding",
+    "/help"
+   ],
+   "rowsAfterThirdPress": {
+    "rowRange": [
+     15,
+     19
+    ],
+    "15": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+    "16": "                                {bundledSkillDescription '/doctor' line 2 cut}",
+    "17": "  ❯ /rewind                     Restore earlier code, conversation, or both",
+    "18": "    /tasks                      View and manage this session's background work",
+    "19": "    /dataviz                    {bundledSkillDescription '/dataviz'}"
+   },
+   "rowsAfterSixthPress": {
+    "rowRange": [
+     15,
+     19
+    ],
+    "15": "    /tasks                      View and manage this session's background work",
+    "16": "    /dataviz                    {bundledSkillDescription '/dataviz'}",
+    "17": "  ❯ /debug                      {bundledSkillDescription '/debug'}",
+    "18": "    /fork                       Copy this conversation into a new background",
+    "19": "                                session and keep working here"
+   },
+   "note": "the 10th press wraps to /help. After the third press the two-row /doctor is the window's first entry; after the sixth, /fork's two rows end the window"
+  },
+  {
+   "input": {
+    "keys": [
+     "Left"
+    ]
+   },
+   "selected": "/help",
+   "rows": {
+    "rowRange": [
+     15,
+     23
+    ],
+    "15": "  ❯ /help                       Show help and available commands",
+    "16": "    /theme                      Change the theme",
+    "17": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+    "18": "                                {bundledSkillDescription '/doctor' line 2 cut}",
+    "19": "    /rewind                     Restore earlier code, conversation, or both",
+    "20": "{ruleFullWidth}",
+    "21": "❯ /he",
+    "22": "{ruleFullWidth}",
+    "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "drawnCursor": {
+    "row": 21,
+    "column": 4
+   },
+   "note": "Left moves the cursor into the query and leaves the menu, the filter and the selection unchanged"
+  },
+  {
+   "input": {
+    "keys": [
+     "Esc"
+    ]
+   },
+   "rows": {
+    "rowRange": [
+     19,
+     23
+    ],
+    "20": "{ruleFullWidth}",
+    "21": "❯ /he",
+    "22": "{ruleFullWidth}",
+    "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "drawnCursor": {
+    "row": 21,
+    "column": 4
+   },
+   "note": "Esc in the filtered menu closes it and keeps the draft '/he' and the moved cursor, as at 120x40 (fixtures/discovery/esc-in-filtered-menu.json)"
+  },
+  {
+   "input": {
+    "keys": [
+     "Esc"
+    ],
+    "afterMs": 1500
+   },
+   "rows": {
+    "rowRange": [
+     19,
+     23
+    ],
+    "19": "{padTo78}esc again to clear",
+    "20": "{ruleFullWidth}",
+    "21": "❯ /he",
+    "22": "{ruleFullWidth}",
+    "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "note": "a second Esc 1.5 s later arms clearing: 'esc again to clear' ends at cell 77, like the effort notice at this width. The draft stays"
+  },
+  {
+   "input": {
+    "waitMs": 1200
+   },
+   "rows": {
+    "rowRange": [
+     19,
+     23
+    ],
+    "20": "{ruleFullWidth}",
+    "21": "❯ /he",
+    "22": "{ruleFullWidth}",
+    "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "note": "the hint is gone when the double-press window ends; the draft stays. Row 19 is then blank, or shows the effort notice if it has not expired (timedEffects)"
+  },
+  {
+   "input": {
+    "keys": [
+     "Esc",
+     "Esc"
+    ],
+    "gapMs": 150
+   },
+   "rows": {
+    "rowRange": [
+     19,
+     23
+    ],
+    "20": "{ruleFullWidth}",
+    "21": "❯",
+    "22": "{ruleFullWidth}",
+    "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "drawnCursor": {
+    "row": 21,
+    "column": 2
+   },
+   "files": {
+    "profile": [
+     "added history.jsonl"
+    ]
+   },
+   "note": "two quick presses: the first arms clearing, the second clears the draft. The cleared draft is written to history.jsonl as an entry with display '/he', the workspace path as project, a timestamp and the session ID, as at 120x40"
+  },
+  {
+   "input": {
+    "text": "/mo"
+   },
+   "rows": {
+    "rowRange": [
+     15,
+     23
+    ],
+    "16": "  ❯ /model                      Switch model (currently {activeModelLabel})",
+    "17": "    /mobile                     Show QR code to download the Claude mobile app",
+    "18": "    /auto-mode-setup            Teach auto mode about your environment",
+    "19": "    /memory                     Edit {instructionsFile} files and memory settings",
+    "20": "{ruleFullWidth}",
+    "21": "❯ /mo",
+    "22": "{ruleFullWidth}",
+    "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "drawnCursor": {
+    "row": 21,
+    "column": 5
+   },
+   "note": "four matches; with four one-row entries the window takes rows 16-19 and row 15 stays blank"
+  },
+  {
+   "input": {
+    "keys": [
+     "Esc"
+    ]
+   },
+   "rows": {
+    "rowRange": [
+     19,
+     23
+    ],
+    "20": "{ruleFullWidth}",
+    "21": "❯ /mo",
+    "22": "{ruleFullWidth}",
+    "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "drawnCursor": {
+    "row": 21,
+    "column": 5
+   }
+  },
+  {
+   "input": {
+    "keys": [
+     "Backspace"
+    ],
+    "repeat": 3
+   },
+   "rows": {
+    "rowRange": [
+     19,
+     23
+    ],
+    "20": "{ruleFullWidth}",
+    "21": "❯",
+    "22": "{ruleFullWidth}",
+    "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   }
+  },
+  {
+   "input": {
+    "keys": [
+     "Ctrl+C",
+     "Ctrl+C"
+    ]
+   },
+   "exitCode": 0,
+   "buffer": "main",
+   "mainScreen": "empty, with the cursor at row 0, column 0",
+   "files": {
+    "profile": [
+     "modified .claude.json (the exit write)"
+    ]
+   },
+   "timedFiles": [
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ]
+  }
+ ],
+ "files": {
+  "profile": [
+   "added history.jsonl",
+   "modified .claude.json (the exit write)"
+  ]
+ },
+ "timedFiles": [
+  "added sessions/{pid}.json",
+  "added sessions/{pid}.{hash}.key",
+  "modified sessions/{pid}.json",
+  "removed sessions/{pid}.json",
+  "removed sessions/{pid}.{hash}.key"
+ ],
+ "timedTemp": [
+  "added claude/fswatch-probe-{hex12}",
+  "added claude/fswatch-probe-{hex12}/probe",
+  "modified claude/fswatch-probe-{hex12}/probe",
+  "removed claude/fswatch-probe-{hex12}/probe",
+  "removed claude/fswatch-probe-{hex12}"
+ ],
+ "mockRequests": [],
+ "proxyEvents": [],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-120x40.json: {productName}, {assistantName}, {activeModelLabel} and {instructionsFile} in built-in descriptions, {ruleFullWidth}, and {bundledSkillDescription '/name'} for the description of a bundled skill or workflow, which is not copied. 'line k' marks the k-th row of a wrapping one and 'cut' a row cut to end with '…'. {padTo78} pads a row with spaces so that it is 78 cells wide.",
+  "observedRows give the comparator's wrapping of its own text at 80 columns; wrapping of substituted text follows the wrapping rule instead. A one-row entry has no observedRows: its row is its description from fixtures/discovery/slash-menu-120x40.json.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), as in fixtures/terminal/composer-editing-80x24.json.",
+  "Step inputs: text is typed in one write at the cursor into the draft that the previous step left. keys are sent in order. repeat n sends the keys n times, one press at a time once the screen has settled; 'selected' lists the selection after each press, and 'result' describes all n presses. afterMs n: the keys are sent about n ms after the previous step's screen settled. gapMs n: about n ms between the listed keys. waitMs n: nothing is sent, and the screen is read about n ms after the previous screen. drawnCursor is the inverse cell; the hidden terminal cursor is not compared.",
+  "Row 19, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json, with row 19 in place of row 35. Row 19 is listed only when a menu row or 'esc again to clear' holds it. Footer rows are listed without the suffix. File lists leave out .claude.json's boot write, its backups and the transient .claude.json.lock and .claude.json.tmp.* files. They list .claude.json's exit write, in the last step and in the launch's files.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch or step added, modified or removed. They are timed effects, observed but not compared (ADR 0015), and stay out of files. sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid} and {hash} and gives their timeline: in the fullscreen renderer the key file is written before the first screen (the composer in a relaunch, the theme picker in a first launch), sessions/{pid}.json is created without a status before the composer's first frame, in first launches too, and rewritten with status idle shortly after that frame and again when the status, the name or the session ID changes, and both are removed at exit. The times sessionFiles gives are the smallest and largest values observed, not bounds. timedTemp lists the file-watch probe in the temporary directory: claude/fswatch-probe-{hex12}/ and its file probe, where {hex12} is 12 hexadecimal digits. Every watched process of evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc added it shortly after the composer's first frame, changed the file once or twice and removed both within the first second, before the first input, so no step lists it (sessionFiles.fswatchProbe in fixtures/discovery/slash-menu-120x40.json gives the times observed). It is observed but not compared (ADR 0015).",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1)."
+ ],
+ "coverage": "Two runs in fresh directories under a probe root outside the account's home directory (run-menu80-1 of this evidence, first input 1.4 s after the composer was first seen, and run-menu80-2, first input 12.4 s after, once the timed effects had expired) agreed on every captured screen row, inverse cell, buffer, exit status, file change and proxy event of the measured launch after the normalizations, with no request to the mock. The window rule matched all 82 positions in each run, and both runs showed the same 79 entries with the same rows. Unverified: other widths below 120 than 80, a description column pushed past 32 by a longer contributed name at this width, the classic renderer at 80x24, colors and Windows Terminal itself."
+}

@@ -1,0 +1,199 @@
+{
+  "case": "esc-with-draft-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "8ab89abf-1c41-46a3-bcba-01f807b40634",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "runs": ["tty-escdraft-1", "tty-escdraft-2"],
+  "conditions": [
+    "the probe directories, environment, proxy, first launch, mock build and conpty-capture build of terminal/rate-limit-429-120x40.json: a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w4AA, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, so the session-title request goes to claude-haiku-5-5 and is answered at once; ANTHROPIC_BASE_URL at the loopback mock; the proxy refused and logged nothing during the measured relaunch. The relaunches began 30 and 20 s after their first launch",
+    "the mock runs with --manual-ticks and --target-model claude-opus-5-5, so it holds each claude-opus-5-5 stream and writes one event per released tick. The first main request is answered 'Alpha\\nBravo\\nCharlie.', split after each run of whitespace into three text deltas ('Alpha\\n', 'Bravo\\n', 'Charlie.'), so its stream has eight events: message_start, content_block_start, the three deltas, content_block_stop, message_delta and message_stop. The second main request is answered 'Second answer.' (deltas 'Second ' and 'answer.', seven events)",
+    "late timing: the first prompt is typed 13.5 s after the composer's first frame (the first output chunk that draws the composer prompt ❯) and Enter is written 0.43-0.45 s later, so the timed rows of terminal/stream-two-chunks-120x40.json (the effort notice on row 35 and the footer suffix ' · ← for agents') have expired before the Turn starts; neither shows in any step below",
+    "about 5.3 s after Enter one tick releases message_start, content_block_start and 'Alpha\\n'. About 5.0 s later the draft 'Draft text' is typed into the composer, with no Enter; Esc is written 8.6 s after that (33.0 and 32.9 s after the first frame in runs 1 and 2). The harness settles each step for up to 4 s while the spinner animates, which sets these gaps",
+    "1.9 s after Esc one more tick is posted for the interrupted stream (the late delta). 2.4 s after that Enter is written, with nothing typed in between; 6.3-6.4 s after Enter a tick releases six more events, which completes the second stream. Ctrl+C follows twice, 0.48 s apart",
+    "keys are win32-input-mode records; typed text is sent in one write; terminal queries are left unanswered"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--manual-ticks", "--respond", "reply:Alpha\nBravo\nCharlie.", "--respond", "reply:Second answer."]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "First prompt.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "6": "❯ First prompt.",
+        "34": "{spinner} {verb}…",
+        "35": "",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+      },
+      "title": "{titleSpinner} {productName}",
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      }
+    },
+    {
+      "after": "the tick that releases message_start, content_block_start and the first text delta 'Alpha\\n'",
+      "rows": {
+        "34": "{spinner} {verb}… ({seconds}s · ↓ 2 tokens)"
+      },
+      "replyRows": "none: the reply is drawn only when its block stops, as in terminal/stream-two-chunks-120x40.json",
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      }
+    },
+    {
+      "input": {
+        "text": "Draft text"
+      },
+      "rows": {
+        "6": "❯ First prompt.",
+        "34": "{spinner} {verb}… ({seconds}s · ↓ 2 tokens)",
+        "37": "❯ Draft text",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "title": "{titleSpinner} {productName}",
+      "drawnCursor": {
+        "row": 37,
+        "column": 12
+      },
+      "note": "the Turn keeps running (the spinner and the title spinner turn, nothing is sent), and the draft goes into the composer. With the draft in the composer the footer leaves out ' · esc to interrupt'; it comes back in the step after the next Enter, when the composer is empty again and a Turn runs"
+    },
+    {
+      "input": {
+        "keys": ["Esc"]
+      },
+      "rows": {
+        "6": "❯ First prompt.",
+        "8": "● Alpha",
+        "10": "∷ Interrupted · What should Claude do instead?",
+        "34": "",
+        "35": "",
+        "36": "{ruleFullWidth}",
+        "37": "❯ Draft text",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "title": "✳ {productName}",
+      "drawnCursor": {
+        "row": 37,
+        "column": 12
+      },
+      "focus": "the composer, which keeps the draft 'Draft text' with the drawn cursor after it",
+      "provider": "the client closes the main request's connection; the mock had written 3 of 8 events and the response never completed. Observed, not compared: the close came 101 and 70 ms after the key's write",
+      "note": "Esc with a draft interrupts the Turn exactly as Esc with an empty draft does in terminal/esc-interrupt-then-second-prompt-120x40.json: the partial reply is committed as a reply row and the interruption row replaces the spinner. The draft is neither cleared nor submitted"
+    },
+    {
+      "after": "the late tick for the interrupted stream",
+      "rows": "unchanged",
+      "provider": "nothing is written: the connection is already closed. The tick stays pending in the mock"
+    },
+    {
+      "input": {
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "6": "❯ First prompt.",
+        "8": "● Alpha",
+        "10": "∷ Interrupted · What should Claude do instead?",
+        "12": "❯ Draft text",
+        "33": "{spinner} {verb}…",
+        "34": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+        "37": "❯ ",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+      },
+      "title": "{titleSpinner} {productName}",
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "provider": "the draft is submitted as the next prompt: one session-title request and one main request; the pending tick releases the second stream's message_start at once",
+      "note": "the tip row under the spinner is the one terminal/esc-interrupt-then-second-prompt-120x40.json shows for its second prompt"
+    },
+    {
+      "after": "the tick that releases the second stream's remaining six events",
+      "rows": {
+        "6": "❯ First prompt.",
+        "8": "● Alpha",
+        "10": "∷ Interrupted · What should Claude do instead?",
+        "12": "❯ Draft text",
+        "14": "● Second answer.",
+        "16": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "33": "",
+        "34": "",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "title": "✳ {productName}",
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      }
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C", "Ctrl+C"]
+      },
+      "exitCode": 0,
+      "buffer": "main",
+      "mainScreen": {
+        "1": "Resume this session with:",
+        "2": "{command} --resume {sessionId}"
+      },
+      "note": "the first Ctrl+C shows '  Press Ctrl-C again to exit' on row 39; the second, 0.48 s later, exits"
+    }
+  ],
+  "expected": {
+    "secondRequest": {
+      "messageRoles": ["user", "system", "assistant", "user"],
+      "messages": [
+        "user: the per-session reminder block, then 'First prompt.'",
+        "system: the environment block (identity-specific text, not compared)",
+        "assistant: one text block with exactly the partial text received before Esc, 'Alpha\\n'",
+        "user: '[Request interrupted by user]\\n', then the draft 'Draft text' as a second text block"
+      ],
+      "note": "the same history as terminal/esc-interrupt-then-second-prompt-120x40.json, with the draft kept through Esc as the next prompt"
+    },
+    "providerRequests": "per submitted prompt, one session-title request (claude-haiku-5-5, answered at once) and one claude-opus-5-5 request: four in all, all to the same destination",
+    "proxyConnections": "none during the relaunch",
+    "files": {
+      "workspace": "no entries",
+      "home": "no entries outside the probe directories",
+      "appData": "no entries",
+      "temp": "claude/ from the first launch; the relaunch adds nothing",
+      "profile": "the relaunch adds history.jsonl, projects/, projects/{projectKey}/, the session file projects/{projectKey}/{sessionId}.jsonl and the empty directory projects/{projectKey}/memory/, and rewrites .claude.json; a backups/.claude.json.backup.{epochMs} is timing-dependent and not compared, as in terminal/rate-limit-429-120x40.json (one in each run here)",
+      "credentialManager": "no target added or removed"
+    }
+  },
+  "identity": {
+    "undecided": {
+      "interruptionText": "'What should Claude do instead?' names the comparator's assistant; Ryuzi substitutes {assistantName} as in first-run-120x40.json",
+      "marker": "as in terminal/esc-interrupt-then-second-prompt-120x40.json",
+      "tip": "the tip names the comparator's assistant and comes from its own tip list; the same tip showed in both runs, and the selection rule was not examined"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in terminal/stream-two-chunks-120x40.json: {spinner} is one animation frame of · ✢ ✳ ✶ ✻ ✽ *; {titleSpinner} is ◐ or ◑; {verb} is a random present-participle verb and {pastVerb} a random past-tense verb; {seconds} is elapsed whole seconds; {clock} is local time as h:mm AM/PM; {sessionId} is the session UUID; {productName} is the comparator's name in the title; {command} and {ruleFullWidth} are as in terminal/first-run-120x40.json. {projectKey} and {epochMs} are as in terminal/rate-limit-429-120x40.json.",
+    "Rows not listed are blank or unchanged from the previous step; rows 1-3 hold the header throughout. Trailing spaces are ignored. The composer prompt is ❯ followed by U+00A0, also before the draft, and in the tip row the space after '⎿ ' is U+00A0; both are compared as a space. Prompt echoes in the transcript use an ordinary space.",
+    "A drawn cursor is an inverse one-cell span (NO_COLOR leaves no other style). The terminal cursor stays hidden in the alternate buffer.",
+    "Frames are compared after the screen settled; byte sequences, repaint order and timing within a step are not compared. Times are per run, on the capture clock, from the composer's first frame unless another anchor is named; mock times are aligned to it by the sync tick posted at the start of the relaunch."
+  ],
+  "coverage": "Two runs in separate fresh profiles agreed on every row of every snapshot (after the placeholders above), on the title, drawn cursor, exit status, the connection outcome (3 of 8 events written) and the second request's messages. Not covered: Esc with a draft before the first event or during a retry wait or tool call, a second Esc, a draft typed before the timed rows expire, the classic renderer (see terminal/classic-stream-and-esc-120x40.json) and Windows Terminal itself."
+}

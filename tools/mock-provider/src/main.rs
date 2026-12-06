@@ -37,10 +37,13 @@ struct Config {
 enum Plan {
     /// A normal reply; `Some` replaces the `--reply` text for this request.
     Reply(Option<String>),
-    /// An API-style error with this status before any streaming.
-    Status(u16),
+    /// An API-style error with this status before any streaming, with extra
+    /// response headers such as `retry-after`.
+    Status(u16, Vec<(String, String)>),
     /// Close the connection in place of the event with this index.
     Drop(usize),
+    /// Close the connection after reading the request, before the status line.
+    Close,
 }
 
 struct Shared {
@@ -171,12 +174,31 @@ fn parse_plan(spec: &str) -> Result<Plan, String> {
     };
     match kind {
         "reply" => Ok(Plan::Reply(arg.map(str::to_owned))),
-        "status" => Ok(Plan::Status(number(arg)? as u16)),
+        "status" => {
+            let mut parts = arg.unwrap_or("").split(';');
+            let status = number(parts.next())? as u16;
+            let headers = parts
+                .map(|pair| {
+                    parse_header(pair)
+                        .ok_or_else(|| format!("--respond {spec}: expected NAME=VALUE after ';'"))
+                })
+                .collect::<Result<_, _>>()?;
+            Ok(Plan::Status(status, headers))
+        }
         "drop" => Ok(Plan::Drop(number(arg)?)),
+        "close" if arg.is_none() => Ok(Plan::Close),
         _ => Err(format!(
-            "--respond {spec}: expected reply[:TEXT], status:CODE or drop:N"
+            "--respond {spec}: expected reply[:TEXT], status:CODE[;NAME=VALUE]..., drop:N or close"
         )),
     }
+}
+
+/// A response header given as `NAME=VALUE`: a token name and a value without
+/// line breaks.
+fn parse_header(pair: &str) -> Option<(String, String)> {
+    let (name, value) = pair.split_once('=')?;
+    let token = !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+    (token && !value.contains(['\r', '\n'])).then(|| (name.to_owned(), value.to_owned()))
 }
 
 /// An events file holds raw SSE events separated by blank lines.
@@ -337,8 +359,13 @@ fn respond(
                 _ => shared.config.reply.as_str(),
             };
             match plan {
-                Plan::Status(status) => {
-                    write_json(writer, status, seq, &error_body(status)).map(|_| status)
+                Plan::Status(status, headers) => {
+                    write_json(writer, status, seq, &error_body(status), &headers).map(|_| status)
+                }
+                Plan::Close => {
+                    log_dropped(shared, seq, 0);
+                    let _ = writer.shutdown(Shutdown::Both);
+                    return (0, 0, false);
                 }
                 Plan::Drop(_) | Plan::Reply(_) if json_bool_field(&body, "stream") == Some(true) => {
                     let drop_at = match plan {
@@ -354,18 +381,19 @@ fn respond(
                 }
                 Plan::Reply(_) => {
                     let message = message_json(seq, &model, reply);
-                    write_json(writer, 200, seq, &message).map(|_| 200)
+                    write_json(writer, 200, seq, &message, &[]).map(|_| 200)
                 }
             }
         }
         ("POST", "/v1/messages/count_tokens") => {
-            write_json(writer, 200, seq, "{\"input_tokens\":12}").map(|_| 200)
+            write_json(writer, 200, seq, "{\"input_tokens\":12}", &[]).map(|_| 200)
         }
         _ => write_json(
             writer,
             404,
             seq,
             "{\"type\":\"error\",\"error\":{\"type\":\"not_found_error\",\"message\":\"mock-provider: no route\"}}",
+            &[],
         )
         .map(|_| 404),
     };
@@ -578,9 +606,19 @@ fn message_json(seq: u64, model: &str, reply: &str) -> String {
     )
 }
 
-fn write_json(writer: &mut TcpStream, status: u16, seq: u64, body: &str) -> io::Result<()> {
+fn write_json(
+    writer: &mut TcpStream,
+    status: u16,
+    seq: u64,
+    body: &str,
+    extra: &[(String, String)],
+) -> io::Result<()> {
+    let extra: String = extra
+        .iter()
+        .map(|(name, value)| format!("{name}: {value}\r\n"))
+        .collect();
     let head = format!(
-        "HTTP/1.1 {status} {}\r\ncontent-type: application/json\r\nrequest-id: req_mock_{seq:06}\r\ncontent-length: {}\r\nconnection: keep-alive\r\n\r\n",
+        "HTTP/1.1 {status} {}\r\ncontent-type: application/json\r\nrequest-id: req_mock_{seq:06}\r\n{extra}content-length: {}\r\nconnection: keep-alive\r\n\r\n",
         reason(status),
         body.len()
     );
@@ -732,11 +770,39 @@ mod tests {
             parse_plan("reply:Hello: world."),
             Ok(Plan::Reply(Some("Hello: world.".to_owned())))
         );
-        assert_eq!(parse_plan("status:529"), Ok(Plan::Status(529)));
+        assert_eq!(parse_plan("status:529"), Ok(Plan::Status(529, Vec::new())));
         assert_eq!(parse_plan("drop:3"), Ok(Plan::Drop(3)));
+        assert_eq!(parse_plan("close"), Ok(Plan::Close));
         assert!(parse_plan("status").is_err());
         assert!(parse_plan("drop:x").is_err());
+        assert!(parse_plan("close:1").is_err());
         assert!(parse_plan("hang").is_err());
+    }
+
+    #[test]
+    fn status_plans_carry_response_headers() {
+        let header = |n: &str, v: &str| (n.to_owned(), v.to_owned());
+        assert_eq!(
+            parse_plan("status:429;retry-after=2;x-should-retry=false"),
+            Ok(Plan::Status(
+                429,
+                vec![
+                    header("retry-after", "2"),
+                    header("x-should-retry", "false")
+                ]
+            ))
+        );
+        assert_eq!(
+            parse_plan("status:429;retry-after=Wed, 21 Oct 2026 07:28:00 GMT"),
+            Ok(Plan::Status(
+                429,
+                vec![header("retry-after", "Wed, 21 Oct 2026 07:28:00 GMT")]
+            ))
+        );
+        assert!(parse_plan("status:429;retry-after").is_err());
+        assert!(parse_plan("status:429;bad name=1").is_err());
+        assert!(parse_plan("status:429;=1").is_err());
+        assert!(parse_plan("status:x;retry-after=1").is_err());
     }
 
     #[test]
@@ -804,8 +870,8 @@ mod tests {
         assert!(error.unwrap().starts_with("--queue-events "));
     }
 
-    /// Answers one streamed Messages request for `model` and returns the raw response.
-    fn answer_stream(shared: &Shared, seq: u64, model: &str) -> String {
+    /// Answers one Messages request for `model` and returns the raw response.
+    fn answer(shared: &Shared, seq: u64, model: &str, stream: bool) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
         let (mut server, _) = listener.accept().unwrap();
@@ -813,7 +879,7 @@ mod tests {
             method: "POST".to_owned(),
             target: "/v1/messages".to_owned(),
             headers: Vec::new(),
-            body: format!(r#"{{"model":"{model}","stream":true}}"#).into_bytes(),
+            body: format!(r#"{{"model":"{model}","stream":{stream}}}"#).into_bytes(),
         };
         respond(&request, "/v1/messages", seq, &mut server, shared);
         drop(server);
@@ -822,12 +888,14 @@ mod tests {
         response
     }
 
-    #[test]
-    fn queued_scripts_answer_only_targeted_requests() {
-        let mut config = parse_args(vec!["--target-model".to_owned(), "main".to_owned()]).unwrap();
-        config.queued = vec![vec!["event: queued\ndata: {}".to_owned()]];
+    fn answer_stream(shared: &Shared, seq: u64, model: &str) -> String {
+        answer(shared, seq, model, true)
+    }
+
+    fn shared_with(args: &[&str]) -> Shared {
+        let mut config = parse_args(args.iter().map(|a| a.to_string()).collect()).unwrap();
         let queued = Mutex::new(std::mem::take(&mut config.queued).into());
-        let shared = Shared {
+        Shared {
             config,
             started: Instant::now(),
             seq: AtomicU64::new(0),
@@ -836,7 +904,34 @@ mod tests {
             tick_ready: Condvar::new(),
             queued,
             next_plan: AtomicU64::new(0),
-        };
+        }
+    }
+
+    #[test]
+    fn status_plans_send_their_headers_before_the_body() {
+        let shared = shared_with(&["--respond", "status:429;retry-after=2;x-should-retry=true"]);
+        let response = answer_stream(&shared, 1, "main");
+        let (head, body) = response.split_once("\r\n\r\n").unwrap();
+        assert!(head.starts_with("HTTP/1.1 429 Too Many Requests\r\n"));
+        assert!(head.contains("\r\nretry-after: 2\r\n"));
+        assert!(head.contains("\r\nx-should-retry: true\r\n"));
+        assert!(body.contains(r#""type":"rate_limit_error""#));
+        let plain = answer_stream(&shared, 2, "main");
+        assert!(plain.starts_with("HTTP/1.1 200 OK\r\n") && !plain.contains("retry-after"));
+    }
+
+    #[test]
+    fn a_close_plan_answers_no_byte() {
+        let shared = shared_with(&["--respond", "close", "--respond", "close"]);
+        assert_eq!(answer(&shared, 1, "main", true), "");
+        assert_eq!(answer(&shared, 2, "main", false), "");
+        assert!(answer(&shared, 3, "main", true).starts_with("HTTP/1.1 200 OK\r\n"));
+    }
+
+    #[test]
+    fn queued_scripts_answer_only_targeted_requests() {
+        let mut shared = shared_with(&["--target-model", "main"]);
+        shared.queued = Mutex::new(vec![vec!["event: queued\ndata: {}".to_owned()]].into());
 
         let other = answer_stream(&shared, 1, "title");
         let targeted = answer_stream(&shared, 2, "main");
