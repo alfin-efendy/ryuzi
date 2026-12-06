@@ -8,7 +8,7 @@
   "predecessors": [],
   "testName": "root_version_in_a_fresh_pipe",
   "read": [],
-  "tests": ["tests/common/mod.rs", "tests/cli_version.rs"],
-  "source": ["Cargo.toml", "Cargo.lock", "src/main.rs"],
+  "tests": ["tests/common/mod.rs", "tests/common/json.rs", "tests/cli_version.rs"],
+  "source": ["Cargo.toml", "Cargo.lock", "src/main.rs", "src/adapters.rs", "src/adapters/input.rs", "src/adapters/input/cli.rs"],
   "bootstrap": true
 }
