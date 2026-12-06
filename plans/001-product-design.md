@@ -11,7 +11,7 @@ The target is observable parity, not just a working chat loop. The [compatibilit
 | Match behavior visible to users and scripts. | Compare commands, key sequences, terminal cells, state changes, side effects, output streams and exit status. Internal storage and rendering technology need not mirror the comparison implementation. |
 | Own the application identity. | Ship one `ryuzi` executable, original UI assets, an independent profile and project-owned fixtures. `AGENTS.md` is the only project instruction filename. Never depend on another installation or read its profile implicitly. |
 | Multi-provider access is the functional exception. | `/login [provider]` connects a Provider. `/model` selects a provider-qualified Model. Connecting a Provider is not consent to send it a conversation. |
-| Windows Terminal is the first baseline. | Linux and macOS require their own terminal, shell, credential and process-lifecycle checks. A cross-platform build is not a parity result. |
+| Windows Terminal is the first baseline. | Linux and macOS require their own terminal, shell, credential and process-lifecycle checks. A cross-platform build is not a parity result. Until P50, S2 comparisons run on the inbox conhost, an accepted harness limitation ([ADR 0001](../docs/adr/0001-parity-contract.md)). |
 | External capabilities must be real. | An installed extension, available model, authorized account, and reachable backend are different conditions. Never display a simulated success or borrow another application's identity to satisfy a contract. |
 
 The [accepted decisions](../docs/adr/) take precedence over proposals here. Exact keybindings, public schemas, settings precedence, gated command visibility and exit codes must be characterized where not yet measured. This document specifies where those facts belong and how to test them; it does not turn an unmeasured behavior into an implementation fact.
@@ -62,7 +62,7 @@ Use the [project glossary](../GLOSSARY.md) for established terms. Additional mod
 
 ### Routing, access and consent
 
-API-key login for Anthropic and OpenAI is the first live integration. Offer account flows (including challenge, cancellation and refresh) only through authorized, functioning integrations. Subscription login, OpenCode Free and their live proof follow [ADR 0014](../docs/adr/0014-providers-and-subscription-login.md). Login and catalog discovery carry no Session content. Model IDs come from the catalog or user configuration, not the binary.
+API-key login for Anthropic and OpenAI is the first live integration. Offer account flows (including challenge, cancellation and refresh) only through authorized, functioning integrations. Subscription login and OpenCode Free follow [ADR 0014](../docs/adr/0014-providers-and-subscription-login.md). Live proof runs against a local Ollama server, and Ryuzi never imitates another client ([ADR 0017](../docs/adr/0017-live-proof-against-a-local-ollama-server.md)). Login and catalog discovery carry no Session content. Model IDs come from the catalog or user configuration, not the binary.
 
 | State or event | Selection and allowed effect |
 | --- | --- |

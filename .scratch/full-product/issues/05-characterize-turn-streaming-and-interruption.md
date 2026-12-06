@@ -27,7 +27,7 @@ Observe a partial Turn, interrupt it, then submit another.
 - [x] Capture timing/order, terminal outcome, usage and late events with a controlled source. If output cannot be controlled, it is not a golden stream. The [mock provider](../../../tools/mock-provider/README.md) holds each stream and releases one SSE event per tick, or answers with an error status or a dropped connection. It logs every event it writes and any connection the client closes.
 - [x] For each entry, record invocation, mode, preconditions, observable result, negative path and an opaque evidence ID or a specific blocker. Keep raw captures and pins external. A measured reference is not an implementation.
 - [x] Wave 3: the stderr retry notice when stderr is a terminal, errors and retries in interactive mode, interrupts before the first event, during a tool call or during a retry wait, thinking and tool-use blocks, and 80x24. See [Wave 3](#wave-3).
-- [ ] Not yet measured: Esc with a draft, the classic renderer, and Windows Terminal itself. Wave 3 lists further open items.
+- [ ] Not yet measured: Esc with a draft and the classic renderer. Wave 3 lists further open items. Windows Terminal itself moved to [P50](64-close-the-release-scope-against-evidence.md) on 2026-12-07, with conhost as the comparison terminal until then ([ADR 0001](../../../docs/adr/0001-parity-contract.md)).
 
 ### Probe conditions
 

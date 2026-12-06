@@ -32,7 +32,7 @@ Launch, paste a multiline draft, resize a focused selector, cancel, exit; repeat
 - [x] Repeat composer editing in the classic renderer at 120x40 and 80x24 (entry 10).
 - [x] Measure the second forced-kill strike (entry 11).
 - [x] Re-measure the first run at both sizes and resize with a draft under the clean probe root (entries 2, 3 and 7).
-- [ ] Repeat the cases in Windows Terminal itself: blocked, because the console host bundled with Windows Terminal could not be launched from the harness (access denied; see the Limits in the [conpty-capture README](../../../tools/conpty-capture/README.md)).
+- [ ] Repeat the cases in Windows Terminal itself: moved to [P50](64-close-the-release-scope-against-evidence.md) on 2026-12-07. Until then conhost is the comparison terminal, an accepted harness limitation ([ADR 0001](../../../docs/adr/0001-parity-contract.md)), because the console host bundled with Windows Terminal could not be launched from the harness (access denied; see the Limits in the [conpty-capture README](../../../tools/conpty-capture/README.md)).
 
 ### Probe conditions
 
