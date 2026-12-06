@@ -183,8 +183,9 @@
           "26": " {productName} might not be available in your country. Check supported countries at",
           "27": " {supportedCountriesUrl}"
         },
-        "note": "this appears before the theme picker and exits without input, 0.46-0.48 s after start in wave 3. The cursor is visible at row 28, column 0. The mouse modes, bracketed paste, 2031 and the kitty keyboard flags are reset, and modifyOtherKeys is reset to its default (CSI >4m). Focus reporting (1004) stays set until the console closes, and the title stays '{command}'"
-      }
+        "note": "this appears before the theme picker and exits without input. The cursor is visible at row 28, column 0. The mouse modes, bracketed paste, 2031 and the kitty keyboard flags are reset, and modifyOtherKeys is reset to its default (CSI >4m). Focus reporting (1004) stays set until the console closes, and the title stays '{command}'"
+      },
+      "observed": "the process exited 475 and 464 ms after start in the two wave 3 runs"
     }
   ],
   "normalizations": [
@@ -193,7 +194,7 @@
     "{keyTail20} is the last 20 characters of the supplied key; {ruleFullWidth} is ─ repeated to the full width; {padTo118} pads with spaces so that the row is 118 cells wide. The composer prompt is ❯ followed by a no-break space (U+00A0).",
     "Rows not listed are blank or belong to the named region. Trailing spaces are ignored.",
     "The terminal cursor's position while it is hidden is not compared; only its visibility and the drawn inverse cell are.",
-    "Byte sequences and repaint order are not compared. Timing is compared only for the rows in timedEffects, within the stated tolerance."
+    "Byte sequences and repaint order are not compared. Timing is compared only for the rows in timedEffects, within the stated tolerance; an 'observed' value records what the evidence runs showed, in milliseconds on the harness clock from process start, and is never compared."
   ],
   "timedEffects": {
     "evidenceId": "2217b26e-49f6-4fdf-8660-c9250c4b0589",

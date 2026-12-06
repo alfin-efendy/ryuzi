@@ -44,7 +44,8 @@
       "title": "'{productName}' in the first frame, then '{titleSpinner} {productName}'",
       "modesSet": ["bracketed paste (2004)", "focus reporting (1004)", "2031", "kitty keyboard flags 5 pushed", "modifyOtherKeys 2"],
       "modesNotSet": ["alternate screen (1049)", "mouse 1000, 1002, 1003 and 1006"],
-      "note": "no switch text, no auto-mode paragraph and no first-run screens. The first frame came 0.37-0.44 s after start"
+      "note": "no switch text, no auto-mode paragraph and no first-run screens",
+      "observed": "the first frame came 440 and 388 ms (pacing A) and 371 and 424 ms (pacing B) after start"
     },
     { "input": { "text": "漢字テスト 👍 one" }, "draftRows": ["❯\u00a0漢字テスト 👍 one"], "drawnCursor": { "row": 6, "column": 19 }, "footer": "  ⏵⏵ auto mode on (shift+tab to cycle){pad}◐ medium · /effort", "note": "the CJK characters and the emoji each take two cells; the agents suffix goes with the empty draft" },
     {
@@ -222,7 +223,8 @@
     "Placeholders as in fixtures/terminal/composer-editing-120x40.json. {pad} pads with spaces so that the right-hand notice ends at cell 118; {titleSpinner} is the title's animation frame.",
     "The composer prompt is ❯ followed by a no-break space (U+00A0), written \\u00a0 in draftRows; the transcript echo uses an ordinary space. Trailing spaces, the no-break space included, are ignored in mainScreen rows.",
     "Rows are absolute screen rows; the frame starts at row 0 because the program is the first output in the pseudo console. Under a shell with earlier output, the frame starts below that output.",
-    "A step field written as {timed, observed} depends on elapsed time and is compared by its 'timed' rule at the step's own time. Byte sequences are not compared."
+    "A step field written as {timed, observed} depends on elapsed time and is compared by its 'timed' rule at the step's own time. Byte sequences are not compared.",
+    "Start-up time is not compared. An 'observed' value, whether a step's own field or the second half of a {timed, observed} pair, records what the evidence runs showed, in milliseconds on the harness clock from process start or from the named input; it varies with machine load and is never compared."
   ],
   "coverage": "Four runs of launch 3 in separate fresh profiles, two per pacing, agreed on every step after the normalizations: rows, drawn cursor, footer, transcript, buffer, modes, title, exit code, file changes and model requests. Within a pacing the runs differed only in the transient files named above; between pacings only the timed fields differ. Two further runs measured timedEffects and agreed within tolerance. Unverified: Windows Terminal itself, the Ctrl+C hint's expiry in this renderer, and a header path too long for the row."
 }

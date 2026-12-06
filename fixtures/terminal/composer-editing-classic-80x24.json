@@ -29,7 +29,7 @@
       "footer": { "timed": "'  ⏵⏵ auto mode on{pad}◐ medium · /effort' in the first frame; ' (shift+tab to cycle) · ← for agents' is added within 0.2 s", "observed": "added 94-104 ms after the first frame in all four runs" },
       "drawnCursor": { "row": 6, "column": 2 },
       "modes": "as at 120x40: main screen, no mouse reporting",
-      "note": "the first frame came 0.38-0.41 s after start"
+      "observed": "the first frame came 409 and 399 ms (pacing A) and 377 and 385 ms (pacing B) after start"
     },
     { "input": { "text": "漢字テスト 👍 one" }, "draftRows": ["❯ 漢字テスト 👍 one"], "drawnCursor": { "row": 6, "column": 19 }, "footer": "  ⏵⏵ auto mode on (shift+tab to cycle){pad}◐ medium · /effort" },
     {
@@ -165,7 +165,8 @@
   },
   "normalizations": [
     "Placeholders and rules as in fixtures/terminal/composer-editing-classic-120x40.json. {pad} pads so that the right-hand notice ends at cell 78; {padTo78} pads a row of its own to 78 cells.",
-    "Rows are absolute screen rows after the stated scrolling; the scrolled count is the harness's count of rows moved to the scrollback."
+    "Rows are absolute screen rows after the stated scrolling; the scrolled count is the harness's count of rows moved to the scrollback.",
+    "Timing as in fixtures/terminal/composer-editing-classic-120x40.json: start-up time is not compared, a {timed, observed} field is compared by its 'timed' rule, and an 'observed' value, the first step's start-up time included, is never compared."
   ],
   "coverage": "Four runs of launch 3 in separate fresh profiles, two per pacing, agreed on every step after the normalizations. Within a pacing the runs differed only in transient files (history.jsonl.lock, .claude.json.lock, a temp/claude/fswatch-probe file); between pacings only the timed fields and the request frame differ. Two further runs measured timedEffects. Unverified: Windows Terminal itself, a workspace path too long for the header row, and the Ctrl+C hint's expiry."
 }
