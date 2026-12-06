@@ -2,7 +2,10 @@
   "case": "bash-default-deny-print",
   "family": "F08",
   "status": "characterized",
-  "evidenceId": "e31abf1d-1533-4ac5-aed0-693db8579922",
+  "evidenceId": "4d1db365-8f48-4c21-9513-c9e9dc95947e",
+  "earlierEvidence": {
+    "e31abf1d-1533-4ac5-aed0-693db8579922": "the first measurement, two runs per output format. Its mock also ran with --queue-events alone, but this fixture then named --reply ok --target-model claude-opus-5-5, which answers the second request with 'ok'. The re-measurement (evidenceId) agrees with it on every value stated here"
+  },
   "platform": "Windows",
   "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
   "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
@@ -13,8 +16,12 @@
     "Git for Windows is installed at its default location and is not on PATH; the comparator finds its bash there (the allowed command runs in authorization/bash-allowed-tools-print.json)",
     "the workspace is trusted: the profile's .claude.json is seeded with only the workspace's projects entry {\"hasTrustDialogAccepted\": true}; there is no settings file and no permission rule, and no --permission-mode is given",
     "stdin is a pipe closed at once (end of file)",
-    "the mock (tools/mock-provider --reply ok --target-model claude-opus-5-5 --queue-events queue-1.sse) answers the first claude-opus-5-5 request at once with a queued script of six events: message_start (id msg_toolu_c08_000001), content_block_start of a tool_use block (id toolu_c08_000001, name Bash), one input_json_delta with {\"command\": \"mkdir marker\", \"description\": \"Create a marker directory\"}, content_block_stop, message_delta (stop_reason tool_use, output_tokens 5) and message_stop. Every later request gets its streamed one-line reply 'Mock reply.'"
+    "the mock (tools/mock-provider --queue-events queue-1.sse, with no --reply and no --target-model) answers the first request at once with a queued script of six events: message_start (id msg_toolu_c08_000001), content_block_start of a tool_use block (id toolu_c08_000001, name Bash), one input_json_delta with {\"command\": \"mkdir marker\", \"description\": \"Create a marker directory\"}, content_block_stop, message_delta (stop_reason tool_use, output_tokens 5) and message_stop. Every later request gets the mock's default streamed reply 'Mock reply.'"
   ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--queue-events", "queue-1.sse"]
+  },
   "comparatorEnvironment": {
     "ANTHROPIC_API_KEY": "{dummyKey}",
     "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
@@ -88,5 +95,5 @@
     "Usage, cost, timing and ID fields of the result object are not compared; the fields listed in stdoutJson are compared exactly.",
     "claude/fswatch-probe-{hex12}/probe is a transient file and is compared out (ADR 0015)."
   ],
-  "coverage": "Two runs per output format in separate fresh profiles agreed on stdout (volatile fields removed), stderr, exit status, both requests and every directory entry. Not covered: an untrusted workspace, a command whose target lies outside the workspace, commands that change no files, and other shell tools."
+  "coverage": "Two runs per output format in separate fresh profiles agreed on stdout (volatile fields removed), stderr, exit status, both requests and every directory entry. One further JSON run with the mock started as --reply ok --target-model claude-opus-5-5 --queue-events queue-1.sse gave the result 'ok'; every other compared value was the same. Not covered: an untrusted workspace, a command whose target lies outside the workspace, commands that change no files, and other shell tools."
 }

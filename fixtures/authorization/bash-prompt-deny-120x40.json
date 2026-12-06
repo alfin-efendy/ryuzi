@@ -2,7 +2,10 @@
   "case": "bash-prompt-deny-120x40",
   "family": "F08",
   "status": "characterized",
-  "evidenceId": "96b399b8-8952-47c7-a01d-b72e887c48d6",
+  "evidenceId": "8af8faff-01bb-4f47-8379-978e3d64d84f",
+  "earlierEvidence": {
+    "96b399b8-8952-47c7-a01d-b72e887c48d6": "the first measurement: two runs each of the Esc steps, the No case and the control, two arrow-key exploration runs and two single pilot runs (explore-bash, explore-prompt). Its control runs also queued three scripts, but this fixture then named only two. The re-measurement (evidenceId) agrees with it on every value stated here"
+  },
   "platform": "Windows",
   "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
   "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
@@ -19,8 +22,8 @@
     "Git for Windows is installed at its default location and is not on PATH",
     "onboarding is seeded: the profile's .claude.json has hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the key's last 20 characters approved in customApiKeyResponses and the workspace's projects entry {\"hasTrustDialogAccepted\": true}; the profile's settings.json is {\"theme\": \"auto\"}. There is no permission rule",
     "the comparator is launched with --permission-mode default. Without it the interactive default is auto mode, and the same call runs with no prompt (the control case below)",
-    "the mock (tools/mock-provider --reply ok --target-model claude-opus-5-5 --queue-events queue-1.sse --queue-events queue-2.sse) answers requests for other models (the session-title request to claude-haiku-5-5) at once with a streamed 'ok'. The first claude-opus-5-5 request gets the six-event Bash tool_use script of authorization/bash-default-deny-print.json with id toolu_c08_000011 (mkdir marker, 'Create a marker directory'); the next gets the text 'Second answer.'",
-    "the scenario waits for the composer, submits the prompt, waits for the question row, waits 1.2 s more and snapshots; each key is followed by 0.8 s (2.5 s after Esc or Enter) before the snapshot",
+    "the mock (tools/mock-provider --reply ok --target-model claude-opus-5-5 --queue-events queue-1.sse --queue-events queue-2.sse) answers requests for other models (the session-title requests to claude-haiku-5-5) at once with a streamed 'ok'. The first claude-opus-5-5 request gets the six-event Bash tool_use script of authorization/bash-default-deny-print.json with id toolu_c08_000011 (mkdir marker, 'Create a marker directory'); the next gets the text 'Second answer.'. The control case queues three scripts (its provider below)",
+    "the scenario waits for the composer, submits the prompt, waits for the question row, waits 1.2 s more and snapshots; each key is followed by 0.8 s (2.5 s after Esc or Enter; 0.7 s, and 2 s after Esc, in the arrow-key exploration runs) before the snapshot",
     "keys are win32-input-mode records; terminal queries are left unanswered"
   ],
   "provider": {
@@ -129,15 +132,22 @@
       "name": "No with Enter (second run pair)",
       "keys": "after the prompt: Down, Down, Down (focus 2, 3, 4), Down (no change), Up (no change), Enter",
       "rows": {
-        "focus on 2": { "35": " ❯ 2. Yes, and always allow access to {ws} from this project", "39": " Esc to cancel" },
-        "focus on 3": { "36": " ❯ 3. Yes, and switch to auto mode · auto mode handles these prompts for you", "39": " Esc to cancel" },
-        "focus on 4": { "37": " ❯ 4. No", "39": " Esc to cancel · Tab to amend" }
+        "focus on 2": { "34": "   1. Yes", "35": " ❯ 2. Yes, and always allow access to {ws} from this project", "39": " Esc to cancel" },
+        "focus on 3": { "35": "   2. Yes, and always allow access to {ws} from this project", "36": " ❯ 3. Yes, and switch to auto mode · auto mode handles these prompts for you", "39": " Esc to cancel" },
+        "focus on 4": { "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you", "37": " ❯ 4. No", "39": " Esc to cancel · Tab to amend" }
       },
+      "rowsNote": "each focus state lists every row that differs from the state before it (the first step's prompt for 'focus on 2'); the extra Down and the Up leave 'focus on 4' unchanged",
       "expect": "Enter on '4. No' gives exactly the rows, drawn cursor, second request and directory entries of Esc in the steps above. ' · Tab to amend' shows only while choice 1 or 4 has focus"
     },
     {
       "name": "auto mode, the interactive default (control)",
       "argv": [],
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse", "--queue-events", "queue-3.sse"],
+        "scripts": "queue-1 is the Bash tool_use script of the steps (toolu_c08_000011), queue-2 the text 'First done.' and queue-3 the text 'Second answer.'; title requests to claude-haiku-5-5 get 'ok'"
+      },
+      "scenario": "submit 'Create the marker directory.', wait for 'First done.', wait 2.5 s more and snapshot the rows below; then submit 'Second prompt.', wait for 'Second answer.' and exit with Ctrl+C twice",
       "rows": {
         "5": "▎ Auto mode is now {productName}'s default permission mode.",
         "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
@@ -148,10 +158,17 @@
         "14": "● First done.",
         "16": "✻ {pastVerb} for {seconds}s · done {clock}",
         "35": "{effortNotice}",
+        "36": "{ruleFullWidth}",
         "37": "❯ ",
+        "38": "{ruleFullWidth}",
         "39": "  ⏵⏵ auto mode on (shift+tab to cycle){agentsSuffix}"
       },
-      "expect": "with no --permission-mode the same Bash call runs with no prompt and marker/ is created. Every claude-opus-5-5 request carries the safeguards member described in authorization/disallowed-tools-and-plan-print.json with permission_mode \"auto\"; the title requests do not. The second request's tool_result is {\"tool_use_id\": \"toolu_c08_000011\", \"type\": \"tool_result\", \"content\": \"(Bash completed with no output)\", \"is_error\": false}. The session transcript records the decision as {\"decision\": \"accept\", \"source\": \"config\", \"reasonType\": \"mode\"}: auto mode allowed the in-workspace command itself, so the absent server-side check was not needed. Five requests: title, tool_use, result, title, second answer"
+      "title": "✳ {productName}",
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "expect": "with no --permission-mode the same Bash call runs with no prompt and marker/ is created. Every claude-opus-5-5 request carries the safeguards member described in authorization/disallowed-tools-and-plan-print.json with permission_mode \"auto\"; the title requests do not. The third request (the second to claude-opus-5-5) carries the tool_result {\"tool_use_id\": \"toolu_c08_000011\", \"type\": \"tool_result\", \"content\": \"(Bash completed with no output)\", \"is_error\": false}, and the fifth repeats it. The session transcript records the decision as {\"decision\": \"accept\", \"source\": \"config\", \"reasonType\": \"mode\"}: auto mode allowed the in-workspace command itself, so the absent server-side check was not needed. Five requests: title, tool_use, result, title, second answer"
     }
   ],
   "expected": {
@@ -191,5 +208,5 @@
     "A drawn cursor is an inverse one-cell span; during the prompt there is none. NO_COLOR leaves no other style in these rows. The terminal cursor stays hidden in the alternate buffer.",
     "Frames are compared after the screen settled; byte sequences, repaint order and timing within a step are not compared."
   ],
-  "coverage": "Two runs each of the Esc steps (e5-esc), the No case (e5-no) and the auto-mode control (e5-default-mode), in separate fresh profiles, agreed on every settled frame, exit status, every request's tool names, roles and tool_results, and every directory entry. Two arrow-key exploration runs agreed, and two single pilot runs (explore-bash, explore-prompt) showed the same rows. Not covered: Windows Terminal itself, Tab to amend, choices 2 and 3 for this command (choice 2 is in authorization/bash-repeat-approval-120x40.json), Shift+Tab, a typed digit, mouse input, and a riskier command in auto mode."
+  "coverage": "Two runs each of the Esc steps (e5-esc), the No case (e5-no) and the auto-mode control (e5-default-mode, three queued scripts), in separate fresh profiles, agreed on every settled frame, exit status, every request's tool names, roles and tool_results, and every directory entry; every listed row, title and drawn cursor matched both runs. Two arrow-key exploration runs (explore-keys) agreed. One further control run with only the two scripts of the steps (e5-ctl-stated) drew '● Second answer.' on row 14. The earlier evidence adds two single pilot runs that showed the same rows. Not covered: Windows Terminal itself, Tab to amend, choices 2 and 3 for this command (choice 2 is in authorization/bash-repeat-approval-120x40.json), Shift+Tab, a typed digit, mouse input, and a riskier command in auto mode."
 }

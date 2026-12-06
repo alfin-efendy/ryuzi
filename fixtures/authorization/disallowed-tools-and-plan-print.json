@@ -80,6 +80,7 @@
       "argv": ["-p", "Create the marker directory.", "--permission-mode", "plan", "--disallowedTools", "Bash", "--output-format", "json"],
       "expect": {
         "toolsOffered": "the 13 names of the --disallowedTools case",
+        "requestShape": "both requests still carry the safeguards member of the --permission-mode plan case, in the same place and with permission_mode \"plan\". Its classifier_context differs only in rules.deny, which holds {\"rule\": \"Bash\", \"source\": \"cliArg\"} then {\"rule\": \"PowerShell\", \"source\": \"cliArg\"}",
         "secondRequestToolResult": "the tool_use_error result of the --disallowedTools case",
         "stdoutJson": "as in the --disallowedTools case: subtype success, is_error false, permission_denials []",
         "stdoutKeys": "the 26 keys of print/json-result.json in the same order",
