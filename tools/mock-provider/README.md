@@ -17,7 +17,8 @@ The first stdout line is `listening http://127.0.0.1:<port>`. Point the client's
 | `--tick-ms N` | Wait N ms before each streamed event. |
 | `--manual-ticks` | Hold each streamed event until `POST /__mock/tick?n=K` releases K events. Releases accumulate across streams. |
 | `--events FILE` | Replace the default stream with raw SSE events separated by blank lines. `{{model}}` becomes the requested model. |
-| `--target-model MODEL` | Only Messages requests for this model are held by `--manual-ticks` and use `--respond` plans; others get the default reply at once. Without it, every Messages request is targeted. |
+| `--queue-events FILE` | Repeatable. Each file, in order, answers one targeted streamed request (same format as `--events`), for example a `tool_use` turn followed by the default text reply. Once the queue is empty, `--events` or the default stream applies. |
+| `--target-model MODEL` | Only Messages requests for this model are held by `--manual-ticks`, take `--queue-events` scripts and use `--respond` plans; others get the default reply at once. Without it, every Messages request is targeted. |
 | `--respond PLAN` | Repeatable. The Nth targeted Messages request uses the Nth plan; later ones get `reply`. Plans: `reply` (the `--reply` text), `reply:TEXT` (this text instead), `status:CODE` (an API-style error body with that status, before any streaming) and `drop:N` (stream, then close the connection in place of event N, counting from 0; a non-streaming request is closed unanswered). |
 
 Routes:
