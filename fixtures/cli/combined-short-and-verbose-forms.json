@@ -1,0 +1,102 @@
+{
+  "case": "combined-short-and-verbose-forms",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "de311899-a4ab-41c3-8ae8-f4709aa659ff",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "fresh profile and workspace per run under a probe root on another drive than the account's home; the home directory is the workspace's parent and also holds the profile, app data and temporary directories. No directory from the probe root up to the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git",
+    "environment built from scratch: system variables and a minimal PATH; telemetry, nonessential traffic and updates disabled",
+    "HTTPS_PROXY and HTTP_PROXY at a refusing logger on the node's assigned loopback port; NO_PROXY=127.0.0.1,localhost. The logger recorded no connection in any run",
+    "no provider keys and no provider base URL supplied",
+    "color disabled",
+    "piped stdin, stdout and stderr; stdin at EOF",
+    "the process shares the harness's console: no creation flag gives it a console of its own",
+    "the process starts suspended inside a job object, so every process that joins its job is counted"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "shape": "combined registered short flags, print first",
+      "argv": ["-pc"],
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "Error: No deferred tool marker found in the resumed session. Either the session was not deferred, the marker is stale (tool already ran), it exceeds the tail-scan window, or the conversation was copied in from elsewhere. Provide a prompt to continue the conversation.\n",
+        "exitCode": 1,
+        "entries": "initialized"
+      },
+      "note": "read as -p -c (--print --continue). With --continue and no input, print mode's empty-input check names the deferred tool marker instead of asking for input; nothing reports that no conversation exists. No Provider request is possible here (no key) and none was attempted"
+    },
+    {
+      "shape": "combined registered short flags, continue first",
+      "argv": ["-cp"],
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "Error: No deferred tool marker found in the resumed session. Either the session was not deferred, the marker is stale (tool already ran), it exceeds the tail-scan window, or the conversation was copied in from elsewhere. Provide a prompt to continue the conversation.\n",
+        "exitCode": 1,
+        "entries": "initialized"
+      },
+      "note": "the same bytes, status and entries as -pc: the order inside the word does not matter"
+    },
+    {
+      "shape": "two unknown options",
+      "argv": ["--foo", "--bar"],
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "error: unknown option '--foo'\n",
+        "exitCode": 1,
+        "entries": "none"
+      },
+      "note": "only the first unknown option is reported, and neither word is near enough to a listed option for a suggestion (fixtures/cli/near-miss-option.json)"
+    },
+    {
+      "shape": "--verbose, then -v",
+      "argv": ["--verbose", "-v"],
+      "expect": {
+        "stdoutUtf8Template": "{packageVersion} (Ryuzi)\n",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "entries": "none"
+      },
+      "note": "the version fast path takes -v only first (fixtures/cli/version-verbose.json); here the full parser answers -v as its version option and prints the version line without the Commit line, as for --verbose --version"
+    },
+    {
+      "shape": "--verbose, then -V",
+      "argv": ["--verbose", "-V"],
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "error: unknown option '-V'\n",
+        "exitCode": 1,
+        "entries": "none"
+      },
+      "note": "-V is known only to the version fast path, which takes it alone or before --verbose (fixtures/cli/short-capital-version.json); the full parser does not register it, and a short word gets no suggestion"
+    },
+    {
+      "shape": "--verbose alone",
+      "argv": ["--verbose"],
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "exitCode": 1,
+        "entries": "initialized"
+      },
+      "note": "with stdout piped and no -p the run is non-interactive and ends in print mode's empty-input error, as fixtures/print/no-input.json"
+    }
+  ],
+  "expected": {
+    "processes": { "created": 1, "runningAfterExit": 0 },
+    "entriesNone": "none in the workspace, home, configuration, local app data, roaming app data or temporary directory",
+    "entriesInitialized": {
+      "configuration": [".claude.json", "backups/", "backups/.claude.json.backup.{ms}", "sessions/"],
+      "temporary directory": ["claude/"],
+      "others": "none: the workspace, home, local app data and roaming app data stay empty"
+    }
+  },
+  "staticReading": "The version fast path runs before the parser and takes only `--version`, `-v` or `-V` alone or followed by `--verbose`. The root command registers `-v, --version` but not `-V`. A short word of registered flags is split into those flags. In print mode the empty-input check runs after the session is set up. For empty input (not whitespace-only input, which keeps its own message) with --continue or a non-empty --resume value, its message is the deferred-tool-marker one unless CLAUDE_CODE_DISABLE_DEFERRED_TOOL_RESUME is set.",
+  "normalizations": [
+    "Version stdout applies the substitutions of fixtures/cli/root-version.json.",
+    "Profile entries are the comparator's own layout under its configuration directory, as in fixtures/print/no-input.json: profile file names and formats are recorded, not prescribed. {ms} is the backup time in milliseconds. File contents are not compared."
+  ],
+  "coverage": "Six shapes, twice each in fresh profiles, with no key. Not covered: -pc or -cp with a prompt or with an earlier session to continue, a value-taking short option inside a combined word, and three or more unknown options."
+}
