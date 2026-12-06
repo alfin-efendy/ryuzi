@@ -1,0 +1,62 @@
+{
+  "case": "model-precedence-print",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "ccd214d4-1c5f-439e-aa5f-74b3e2db7f4c",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "fresh profile, workspace, home and temporary directories for every run; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
+    "the probe root lies under the account's home directory. Project instruction-file discovery is disabled, and no recorded request names a rule, skill or instruction file from an ancestor directory",
+    "dummy API key; provider base URL at the loopback recording mock (tools/mock-provider) answering every Messages request with a streamed one-line reply",
+    "telemetry, nonessential traffic and updates disabled; other outbound traffic sent to a dead loopback proxy",
+    "color disabled; piped stdin, stdout and stderr",
+    "the workspace is not trusted: the profile has no projects entry for it",
+    "only the settings files named in each case exist; each holds nothing but a model key"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": { "tool": "tools/mock-provider", "reply": "Mock reply." },
+  "sources": {
+    "user": { "file": "{profile}\\settings.json", "content": { "model": "claude-sonnet-4-6" } },
+    "project": { "file": "{workspace}\\{projectSettingsFile}", "content": { "model": "claude-opus-4-6" } },
+    "local": { "file": "{workspace}\\{localSettingsFile}", "content": { "model": "claude-haiku-4-5" } }
+  },
+  "argv": ["-p", "Reply with one line."],
+  "stdinUtf8": "",
+  "cases": [
+    { "present": ["user"], "requestModel": "claude-sonnet-4-6" },
+    { "present": ["project"], "requestModel": "claude-opus-4-6" },
+    { "present": ["user", "project"], "requestModel": "claude-opus-4-6" },
+    { "present": ["user", "local"], "requestModel": "claude-haiku-4-5" },
+    { "present": ["project", "local"], "requestModel": "claude-haiku-4-5" },
+    { "present": ["user", "project", "local"], "requestModel": "claude-haiku-4-5" }
+  ],
+  "expected": {
+    "rule": "For the model key, local settings win over project settings, and project settings win over user settings. The winning ID is sent unchanged as the request's model.",
+    "stdoutUtf8": "Mock reply.\n",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "providerRequests": 1,
+    "settingsFiles": "unchanged byte for byte",
+    "workspaceAfterExit": "only the settings files that were placed there",
+    "profileAfterExit": "the entries listed in fixtures/print/json-result.json, plus settings.json when it was placed there",
+    "trust": "no projects entry is written, so the workspace stays untrusted; the project and local values apply anyway in print mode (see untrusted-project-values.json)"
+  },
+  "negativePath": "With no settings file the request carries the built-in default model (fixtures/print/json-result.json). An invalid user file is skipped as a whole (invalid-user-settings-print.json).",
+  "identity": {
+    "undecided": {
+      "projectSettingsFile": "the comparator reads .claude\\settings.json; ADR 0001 decides only the global data directory, not the project settings location",
+      "localSettingsFile": "the comparator reads .claude\\settings.local.json",
+      "models": "the IDs are probe inputs from the comparator's catalog, chosen because none of them adds a warning. ADR 0001 forbids a built-in list: Ryuzi sends whichever configured ID wins, unchanged"
+    }
+  },
+  "normalizations": [
+    "{profile} is the configuration directory and {workspace} the absolute workspace path, both with backslashes.",
+    "Profile entries are the comparator's own layout and are recorded, not prescribed."
+  ],
+  "coverage": "Two runs per case, each in a separate fresh profile, agreed on stdout, stderr, exit status, the request's model and every directory entry. Only the model key was varied; merging of other keys, arrays and nested objects is unmeasured. Managed (policy) settings were not supplied."
+}

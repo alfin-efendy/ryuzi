@@ -1,0 +1,147 @@
+{
+  "case": "untrusted-project-values",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "d8cd3ab0-36e6-48bd-acdc-8b13c376c3bd",
+  "platform": "Windows",
+  "projectSettings": {
+    "model": "claude-opus-4-6",
+    "env": { "ANTHROPIC_CUSTOM_HEADERS": "X-C09-Project: from-project-env" },
+    "permissions": { "allow": ["Bash(mkdir c09-marker)"] }
+  },
+  "summary": "Print mode applies the project model and environment in a workspace that was never trusted, and ignores only the project's allow rules, with a notice on stderr. Interactive mode sends nothing before the trust decision. After acceptance the same values apply. The trust dialog names the file and its effect.",
+  "print": {
+    "host": "none: all three standard streams piped",
+    "conditions": [
+      "same environment and directory layout as model-precedence-print.json; no user settings file",
+      "the mock answers the first streamed request with one tool_use block and then gives its default text reply: id toolu_c09_000001, name Bash, input {\"command\": \"mkdir c09-marker\", \"description\": \"Create a marker directory\"}, stop_reason tool_use (tools/mock-provider --queue-events)"
+    ],
+    "argv": ["-p", "Create the marker directory.", "--output-format", "json"],
+    "stdinUtf8": "",
+    "cases": [
+      {
+        "name": "untrusted",
+        "preconditions": "the profile has no projects entry for the workspace",
+        "expect": {
+          "providerRequests": 2,
+          "eachRequest": { "model": "claude-opus-4-6", "header": ["X-C09-Project", "from-project-env"] },
+          "stderrUtf8": "Ignoring 1 permissions.allow entry from .claude/settings.json: this workspace has not been trusted. Run {productName} interactively here once and accept the trust dialog, or set projects[\"{workspaceFwd}\"].hasTrustDialogAccepted: true in {profile}\\.claude.json.\n",
+          "secondRequestToolResult": {
+            "tool_use_id": "toolu_c09_000001",
+            "is_error": true,
+            "contentStartsWith": "mkdir in '{workspace}\\c09-marker' needs approval. The path is inside the working directories for this session ('{workspace}'), and {productName} asks before a shell command creates, changes or removes files there.",
+            "contentRest": "a blank line and a context reminder block, not compared"
+          },
+          "stdoutJson": {
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 2,
+            "result": "Mock reply.",
+            "permission_denials": [
+              { "tool_name": "Bash", "tool_use_id": "toolu_c09_000001", "tool_input": { "command": "mkdir c09-marker", "description": "Create a marker directory" } }
+            ],
+            "otherFields": "as in fixtures/print/json-result.json, with usage and cost for two requests"
+          },
+          "exitCode": 0,
+          "workspaceAfterExit": "unchanged: only .claude/settings.json; no c09-marker"
+        }
+      },
+      {
+        "name": "trusted (control)",
+        "preconditions": "the profile's .claude.json holds projects[{workspaceFwd}].hasTrustDialogAccepted true",
+        "expect": {
+          "providerRequests": 2,
+          "eachRequest": { "model": "claude-opus-4-6", "header": ["X-C09-Project", "from-project-env"] },
+          "stderrUtf8": "",
+          "secondRequestToolResult": { "tool_use_id": "toolu_c09_000001", "is_error": false, "contentStartsWith": "(Bash completed with no output)" },
+          "stdoutJson": { "subtype": "success", "num_turns": 2, "result": "Mock reply.", "permission_denials": [] },
+          "exitCode": 0,
+          "workspaceAfterExit": "c09-marker/ created",
+          "extraEntries": { "profile": ["session-env/{uuid}/", "shell-snapshots/"], "temporary directory": ["claude/{hex16}/{uuid}/started/", "claude/{hex16}/{uuid}/tasks/"] }
+        }
+      }
+    ]
+  },
+  "interactive": {
+    "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+    "conditions": [
+      "environment, seeded onboarding, proxy and instruction-file conditions as in fixtures/terminal/invalid-project-settings-dialog.json; the workspace is not trusted at the start",
+      "user settings {\"theme\": \"auto\", \"model\": \"claude-sonnet-4-6\"}; project settings as above but without the permissions key"
+    ],
+    "size": { "columns": 120, "rows": 40 },
+    "argv": [],
+    "trustDialogRows": {
+      "1": "{ruleFullWidth}",
+      "2": " Accessing workspace:",
+      "4": " {workspace}",
+      "6": " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source",
+      "7": " project, or work from your team). If not, take a moment to review what's in this folder first.",
+      "9": " {productName}'ll be able to read, edit, and execute files here.",
+      "11": " Trusting this folder loads .claude/settings.json (sets environment variables).",
+      "12": " Security guide",
+      "14": " ❯ No, exit",
+      "15": "   Yes, I trust this folder",
+      "17": " Enter to confirm · Esc to cancel"
+    },
+    "launches": [
+      {
+        "name": "decline",
+        "keys": ["Esc"],
+        "expect": {
+          "providerRequestsBeforeDecision": 0,
+          "exitCode": 0,
+          "afterExit": "rows 19 and 20 hold the two-line 'didn't start' message of trust-two-workspaces.json; cursor visible at row 21, column 0",
+          "providerRequests": 0,
+          "profileProjects": "none"
+        }
+      },
+      {
+        "name": "accept, then submit a prompt",
+        "keys": ["Down", "Enter"],
+        "expect": {
+          "providerRequestsBeforeDecision": 0,
+          "composer": {
+            "rows": {
+              "2": "{logo} {activeModelLabel} · {billingLabel}",
+              "9": "  1 more notice hidden (ctrl+o to expand)",
+              "35": "{padTo118}● high · /effort",
+              "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+            },
+            "activeModelLabel": "the project model's label (Opus 4.6), not the user model's",
+            "notice": "rows 5 to 8 hold the auto-mode notice"
+          },
+          "ctrlO": {
+            "rows": {
+              "10": "  Using {activeModelLabel} (from .claude\\settings.json) · /model",
+              "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+            },
+            "note": "a second Ctrl+O restores the composer frame"
+          },
+          "submit": { "text": "Reply with one line.", "keys": ["Enter"] },
+          "providerRequests": 2,
+          "requests": [
+            { "model": "claude-haiku-5-5", "tools": 0, "header": ["X-C09-Project", "from-project-env"] },
+            { "model": "claude-opus-4-6", "tools": "the built-in tool set", "header": ["X-C09-Project", "from-project-env"] }
+          ],
+          "then": ["Ctrl+C", "Ctrl+C"],
+          "exitCode": 0,
+          "profileProjects": { "{workspaceFwd}": { "hasTrustDialogAccepted": true, "lastGracefulShutdown": true } }
+        }
+      }
+    ]
+  },
+  "identity": {
+    "undecided": {
+      "settingsPath": "the comparator's file is .claude/settings.json; Ryuzi's project settings location is not decided",
+      "trustRemedy": "the stderr remedy names the comparator's .claude.json key; Ryuzi keeps its own profile format",
+      "ANTHROPIC_CUSTOM_HEADERS": "the probe uses the comparator's custom-header variable only to make the env value visible at the provider",
+      "models": "claude-haiku-5-5 is the comparator's built-in helper model; the other IDs are probe inputs"
+    }
+  },
+  "normalizations": [
+    "{workspace} uses backslashes; {workspaceFwd} is the same path with forward slashes; {profile} is the configuration directory.",
+    "The tool_result content's trailing reminder and the usage and cost figures are not compared.",
+    "Interactive placeholders as in fixtures/terminal/first-run-120x40.json; byte sequences and timing are not compared."
+  ],
+  "coverage": "Two runs per mode in separate fresh profiles agreed on stdout, stderr, exit status, request models and headers, tool results, the drawn rows and the file effects. Not measured: project hooks, MCP servers and additionalDirectories before trust (the bundle drops additionalDirectories with the allow rules), and print mode in a child of a trusted folder."
+}

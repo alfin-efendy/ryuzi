@@ -17,6 +17,7 @@ The first stdout line is `listening http://127.0.0.1:<port>`. Point the client's
 | `--tick-ms N` | Wait N ms before each streamed event. |
 | `--manual-ticks` | Hold each streamed event until `POST /__mock/tick?n=K` releases K events. Releases accumulate across streams. |
 | `--events FILE` | Replace the default stream with raw SSE events separated by blank lines. `{{model}}` becomes the requested model. |
+| `--queue-events FILE` | Repeatable. Each file, in order, answers one streamed request (same format as `--events`), for example a `tool_use` turn followed by the default text reply. Once the queue is empty, `--events` or the default stream applies. |
 
 Routes:
 

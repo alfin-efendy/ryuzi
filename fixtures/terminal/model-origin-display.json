@@ -1,0 +1,96 @@
+{
+  "case": "model-origin-display",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "66ef6b18-ab12-4311-8c69-635b0b2386d8",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "environment, seeded onboarding, proxy and instruction-file conditions as in invalid-project-settings-dialog.json; the workspace is trusted through the seeded profile",
+    "user settings {\"theme\": \"auto\", \"model\": \"claude-sonnet-4-6\"} and project settings {\"model\": \"claude-opus-4-6\"} in both cases; case 'local wins' adds local settings {\"model\": \"claude-haiku-4-5\"}",
+    "each case is one launch in its own fresh profile; no prompt is submitted, so no provider request is made"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "Every view shows the effective model, the one that also wins in print mode, and none shows which file supplied it. /status lists the sources that contributed settings. A startup notice names the origin only when the project file supplies the model. That notice is hidden behind '1 more notice hidden (ctrl+o to expand)'.",
+  "cases": [
+    {
+      "name": "local wins",
+      "composer": {
+        "rows": {
+          "2": "{logo} Haiku 4.5 · {billingLabel}",
+          "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        },
+        "notes": "no effort row and no auto-mode notice: this model has no effort setting, and the permission mode is manual. Ctrl+O shows no 'Using …' line"
+      },
+      "status": {
+        "keys": ["/status", "Enter"],
+        "rows": {
+          "3": "  Settings  Status   Config   Usage   Stats",
+          "17": "  Model:                      claude-haiku-4-5",
+          "18": "  Setting sources:            User settings, Shared project settings, Project local settings",
+          "29": "  ←/→ to switch · Esc to close"
+        },
+        "note": "the Status tab is selected (inverse cells at row 3, columns 11 to 18). The other rows (version, session, cwd, credentials, base URL, proxy, remote settings, policy, features, diagnostics) are not part of this case"
+      },
+      "config": {
+        "keys": ["Esc", "/config", "Enter", "model"],
+        "rows": {
+          "5": "  ⌕ model",
+          "7": "  ❯ Model                                    claude-haiku-4-5 ›",
+          "10": "  ↓ to navigate · ↑ to switch tabs · Esc to clear"
+        },
+        "closing": "the first Esc clears the search, the second leaves the search field ('  ⌕ Search settings…' with the full list and '  ↑/↓ to navigate · Space to toggle · / to search · Esc to close'), and the third closes the panel"
+      },
+      "model": {
+        "keys": ["/model", "Enter"],
+        "rows": {
+          "26": "  Select model",
+          "27": "  Your pick is the default for new sessions. For other models, use --model.",
+          "35": "  ❯ 6. Haiku 4.5 ✔            Newer version available · select Haiku for Haiku 5.5",
+          "37": "  ○ Effort not supported for Haiku 4.5",
+          "39": "  ↑/↓ to navigate · s to use this session only · Enter to save · Esc to cancel"
+        },
+        "note": "rows 29 to 34 list the comparator's catalog entries 1 to 5; the effective model is focused and checked",
+        "esc": "'❯ /model' followed by '  ⎿  Kept model as Haiku 4.5' (a space and a no-break space after ⎿) in the transcript"
+      },
+      "exit": { "keys": ["Ctrl+C", "Ctrl+C"], "exitCode": 0, "afterExit": "'Resume this session with:' and '{command} --resume {sessionId}'" },
+      "files": "no settings file is written; .claude.json, history.jsonl and the session file change as in other launches"
+    },
+    {
+      "name": "project wins",
+      "composer": {
+        "rows": {
+          "2": "{logo} Opus 4.6 · {billingLabel}",
+          "9": "  1 more notice hidden (ctrl+o to expand)",
+          "35": "{padTo118}● high · /effort",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+        },
+        "ctrlO": { "10": "  Using Opus 4.6 (from .claude\\settings.json) · /model" }
+      },
+      "status": {
+        "rows": {
+          "17": "  Model:                      claude-opus-4-6",
+          "18": "  Setting sources:            User settings, Shared project settings"
+        }
+      },
+      "exit": { "keys": ["Esc", "Ctrl+C", "Ctrl+C"], "exitCode": 0 }
+    }
+  ],
+  "negativePath": "When the local file supplies the model, no notice names the origin, and /status, /config and /model show only the value. Origin is not observable per value; 'Setting sources' lists files, not which key came from which.",
+  "staticOnly": "The bundle builds the notice for project settings ('from <file>') and for managed settings ('from managed settings') only. It shows none when --model or ANTHROPIC_MODEL is set. Managed settings, --model and ANTHROPIC_MODEL were not measured.",
+  "identity": {
+    "undecided": {
+      "labels": "Haiku 4.5, Opus 4.6, the catalog rows, prices and 'Newer version available' come from the comparator's built-in catalog; ADR 0001 displays provider-catalog IDs unchanged",
+      "settingsPath": ".claude\\settings.json is the comparator's project file name",
+      "permissionMode": "manual versus auto mode depends on the comparator's per-model auto-mode support"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/first-run-120x40.json.",
+    "Rows are absolute screen rows while the panel or picker is open; the transcript above may scroll.",
+    "The hidden cursor position, byte sequences and timing are not compared."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on every step, row, exit code and file change. The user-only and flag-settings origins are unmeasured interactively."
+}

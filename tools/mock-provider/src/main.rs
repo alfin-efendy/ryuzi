@@ -16,7 +16,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const USAGE: &str = "usage: mock-provider [--addr 127.0.0.1:0] [--log FILE] [--reply TEXT] \
-[--tick-ms N] [--manual-ticks] [--events FILE]";
+[--tick-ms N] [--manual-ticks] [--events FILE] [--queue-events FILE]...";
 
 struct Config {
     addr: SocketAddr,
@@ -25,6 +25,7 @@ struct Config {
     tick_ms: u64,
     manual_ticks: bool,
     events: Option<Vec<String>>,
+    queued: Vec<Vec<String>>,
 }
 
 struct Shared {
@@ -34,6 +35,7 @@ struct Shared {
     log: Mutex<Box<dyn Write + Send>>,
     ticks: Mutex<u64>,
     tick_ready: Condvar,
+    queued: Mutex<VecDeque<Vec<String>>>,
 }
 
 struct Request {
@@ -44,7 +46,7 @@ struct Request {
 }
 
 fn main() -> ExitCode {
-    let config = match parse_args(env::args().skip(1).collect()) {
+    let mut config = match parse_args(env::args().skip(1).collect()) {
         Ok(config) => config,
         Err(message) => {
             eprintln!("mock-provider: {message}\n{USAGE}");
@@ -72,6 +74,7 @@ fn main() -> ExitCode {
     println!("listening http://{local}");
     let _ = io::stdout().flush();
 
+    let queued = Mutex::new(std::mem::take(&mut config.queued).into());
     let shared = Arc::new(Shared {
         config,
         started: Instant::now(),
@@ -79,6 +82,7 @@ fn main() -> ExitCode {
         log: Mutex::new(log),
         ticks: Mutex::new(0),
         tick_ready: Condvar::new(),
+        queued,
     });
     for stream in listener.incoming().flatten() {
         let shared = Arc::clone(&shared);
@@ -97,6 +101,7 @@ fn parse_args(args: Vec<String>) -> Result<Config, String> {
         tick_ms: 0,
         manual_ticks: false,
         events: None,
+        queued: Vec::new(),
     };
     let mut args = args.into_iter();
     while let Some(flag) = args.next() {
@@ -120,6 +125,12 @@ fn parse_args(args: Vec<String>) -> Result<Config, String> {
                 let text =
                     fs::read_to_string(&path).map_err(|e| format!("--events {path}: {e}"))?;
                 config.events = Some(split_events(&text));
+            }
+            "--queue-events" => {
+                let path = value()?;
+                let text = fs::read_to_string(&path)
+                    .map_err(|e| format!("--queue-events {path}: {e}"))?;
+                config.queued.push(split_events(&text));
             }
             "-h" | "--help" => return Err("help requested".to_owned()),
             other => return Err(format!("unknown argument {other}")),
@@ -291,7 +302,8 @@ fn stream_reply(
     seq: u64,
     model: &str,
 ) -> (u16, usize, bool) {
-    let events: VecDeque<String> = match &shared.config.events {
+    let queued = shared.queued.lock().unwrap().pop_front();
+    let events: VecDeque<String> = match queued.as_ref().or(shared.config.events.as_ref()) {
         Some(script) => script
             .iter()
             .map(|e| e.replace("{{model}}", model))

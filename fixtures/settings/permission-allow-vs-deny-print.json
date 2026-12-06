@@ -1,0 +1,78 @@
+{
+  "case": "permission-allow-vs-deny-print",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "e84d7cc9-9c98-4040-8782-6e8481411133",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "same environment and directory layout as model-precedence-print.json",
+    "the workspace is not trusted",
+    "the mock answers the first streamed request with the Bash tool_use of untrusted-project-values.json (mkdir c09-marker, id toolu_c09_000001), then gives its default text reply"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-p", "Create the marker directory.", "--output-format", "json"],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "user allow (control)",
+      "userSettings": { "permissions": { "allow": ["Bash(mkdir c09-marker)"] } },
+      "expect": {
+        "secondRequestToolResult": { "tool_use_id": "toolu_c09_000001", "type": "tool_result", "content": "(Bash completed with no output)", "is_error": false },
+        "permission_denials": [],
+        "workspaceAfterExit": "c09-marker/ created",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "user allow, project deny",
+      "userSettings": { "permissions": { "allow": ["Bash(mkdir c09-marker)"] } },
+      "projectSettings": { "permissions": { "deny": ["Bash(mkdir c09-marker)"] } },
+      "expect": {
+        "secondRequestToolResult": {
+          "type": "tool_result",
+          "content": "Permission to use Bash with command mkdir c09-marker has been denied.",
+          "is_error": true,
+          "tool_use_id": "toolu_c09_000001"
+        },
+        "stdoutJson": {
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "Mock reply.",
+          "permission_denials": [
+            { "tool_name": "Bash", "tool_use_id": "toolu_c09_000001", "tool_input": { "command": "mkdir c09-marker", "description": "Create a marker directory" } }
+          ]
+        },
+        "workspaceAfterExit": "unchanged: only .claude/settings.json; no c09-marker",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "rule": "A deny rule in project settings overrides a matching allow rule in user settings. It applies although the workspace is untrusted, while an untrusted project's allow rules are ignored (untrusted-project-values.json).",
+    "providerRequests": 2,
+    "requestModel": "claude-opus-5-5 in both requests (no settings file sets a model)",
+    "denialChannel": "the denial reaches the model only as the second request's tool_result. The run still ends with subtype success and exit 0; the denial is listed in permission_denials, and nothing is printed on stderr",
+    "toolResultKeyOrder": "as recorded on the wire: tool_use_id, type, content, is_error when the tool ran; type, content, is_error, tool_use_id when denied; cache_control follows in both",
+    "profileAfterExit": "the control run adds session-env/{uuid}/ and shell-snapshots/ to the entries of fixtures/print/json-result.json, and claude/{hex16}/{uuid}/started/ and tasks/ to the temporary directory; the denied run adds nothing beyond them"
+  },
+  "identity": {
+    "undecided": {
+      "toolName": "Bash is the comparator's tool name; the tool vocabulary belongs to F08",
+      "settingsPath": "project settings file name as in model-precedence-print.json",
+      "requestModel": "the comparator's built-in default"
+    }
+  },
+  "normalizations": [
+    "The tool_result object is compared without its cache_control member.",
+    "Usage, cost and timing fields of the result object are not compared."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout, stderr, exit status, both requests and every directory entry. Not measured: the reverse conflict (project allow, user deny), local and managed rules, --allowed-tools and --disallowed-tools, the interactive prompt, and other rule forms (wildcards, other tools)."
+}
