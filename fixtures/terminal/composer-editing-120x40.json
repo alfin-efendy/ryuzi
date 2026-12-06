@@ -6,10 +6,6 @@
   "earlierEvidence": {
     "859ebc3c-f161-4558-ad5d-ab21de1e6a0e": "launch 2 of its two runs measured the steps at pacing A only and agrees with runs 1-2 here; its launch 3 backs timedEffects"
   },
-  "supersedes": {
-    "evidenceIds": ["789703f0-934b-460d-997e-b837c3e5326d", "1f218af4-12be-4844-bbf2-0b10bafa4b31"],
-    "reason": "789703f0 was captured in a workspace under the account's home directory, whose .claude directory the comparator read as an ancestor project's. Both were re-measured under clean conditions and agree with the expectations they backed. Their raw captures are left as they are"
-  },
   "platform": "Windows",
   "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
   "conditions": [
@@ -25,7 +21,7 @@
   "stdinUtf8": null,
   "layout": {
     "fixedRows": {
-      "39": "footer: '  ⏵⏵ auto mode on (shift+tab to cycle)', then ' · esc to interrupt' while a request runs, then ' · ← for agents' while the draft is empty and the agents suffix has not expired. The suffix expires about 10.0 s after the composer's first frame (fixtures/terminal/first-run-120x40.json timedEffects); runs 3-4 erased it 9991 and 9992 ms after the first frame, with a reply already on screen. A timed hint ('  paste again to expand', '  Press Ctrl-C again to exit') takes the whole row while it lasts",
+      "39": "footer: '  ⏵⏵ auto mode on (shift+tab to cycle)', then ' · esc to interrupt' in a frame drawn while a request runs, then ' · ← for agents' while the draft is empty and the agents suffix has not expired. The suffix expires about 10.0 s after the composer's first frame (fixtures/terminal/first-run-120x40.json timedEffects); runs 3-4 erased it 9991 and 9992 ms after the first frame, with a reply already on screen. A timed hint ('  paste again to expand', '  Press Ctrl-C again to exit') takes the whole row while it lasts",
       "38": "{ruleFullWidth}"
     },
     "draft": "Draft lines end at row 37 and grow upward. The first line starts with '❯' and a no-break space; later lines are indented by two spaces. Text wraps at 116 cells (columns − 4). A word longer than the line is broken at the edge; it starts on a new line only if that needs fewer breaks.",
@@ -38,7 +34,7 @@
       "input": { "keys": ["Ctrl+J"] },
       "draftRows": ["❯\u00a0漢字テスト 👍 one", ""],
       "drawnCursor": { "draftRow": 1, "column": 2 },
-      "indicator": { "timed": "'ctrl+g to edit in Notepad' from about 0.1 s until 5.0 s after this key (timedEffects.editorHint)", "observed": "the hint, at snapshots 325-589 ms after the key, in all four runs" }
+      "indicator": { "timed": "'ctrl+g to edit in Notepad', drawn within 0.2 s of this key and shown until 5.0 s after it (timedEffects.editorHint)", "observed": "the hint was drawn 8-20 ms after the key and was on screen at the snapshots, 325-589 ms after it, in all four runs" }
     },
     { "input": { "text": "two\\" }, "draftRows": ["❯\u00a0漢字テスト 👍 one", "  two\\"], "drawnCursor": { "draftRow": 1, "column": 6 } },
     {
@@ -56,7 +52,7 @@
     {
       "input": { "keys": ["Down"] },
       "drawnCursor": { "draftRow": 2, "column": 5 },
-      "indicator": { "timed": "'ctrl+g to edit in Notepad' until 5.0 s after Ctrl+J, then '◐ medium · /effort' (timedEffects.editorHint and effortNotice)", "observed": "pacing A: the effort notice; Down came 4.63-4.67 s after Ctrl+J, and the hint was replaced 5009 ms after Ctrl+J in both runs, before the step's output settled. Pacing B: the hint; Down came 2.58-2.64 s after Ctrl+J" },
+      "indicator": { "timed": "'ctrl+g to edit in Notepad' until 5.0 s after Ctrl+J, then the effort notice it displaced, '◐ medium · /effort' (timedEffects.editorHint and effortNotice). Both pacings press Ctrl+J while the effort notice still shows", "observed": "pacing A: the effort notice; Down came 4.63-4.67 s after Ctrl+J, and the hint was replaced 5009 ms after Ctrl+J in both runs, before the step's output settled. Pacing B: the hint; Down came 2.58-2.64 s after Ctrl+J" },
       "note": "the column is kept, so the cursor lands after 'thr'"
     },
     {
@@ -102,10 +98,10 @@
       ],
       "draftRows": ["❯\u00a0"],
       "footer": {
-        "timed": "while the request runs, '  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt'; after the reply, '  ⏵⏵ auto mode on (shift+tab to cycle)'. Each is followed by ' · ← for agents' while the agents suffix has not expired (layout, row 39)",
-        "observed": "the request footer was drawn 0.13-0.14 s after Enter and the reply 22-38 ms later. Pacing A, submit 10.27-10.30 s after the first frame: neither footer had the suffix. Pacing B, submit 4.80-4.86 s after it: '… · esc to interrupt · ← for agents', then '… (shift+tab to cycle) · ← for agents' until the suffix was erased 9991 and 9992 ms after the first frame"
+        "timed": "a frame drawn while the request runs has '  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt'. That footer is drawn only if a frame comes before the reply: when the first frame after Enter already holds the reply, it is never drawn. After the reply, '  ⏵⏵ auto mode on (shift+tab to cycle)'. Each is followed by ' · ← for agents' while the agents suffix has not expired (layout, row 39)",
+        "observed": "in all four runs a frame came before the reply: the request footer was drawn 0.13-0.14 s after Enter and the reply 22-38 ms later. Pacing A, submit 10.27-10.30 s after the first frame: neither footer had the suffix. Pacing B, submit 4.80-4.86 s after it: '… · esc to interrupt · ← for agents', then '… (shift+tab to cycle) · ← for agents' until the suffix was erased 9991 and 9992 ms after the first frame"
       },
-      "indicator": { "timed": "an editor hint ends at once, because the draft is down to one line, and the effort notice it had displaced shows again. Without a hint showing, the effort notice stays until its period ends (timedEffects.effortNotice)", "observed": "the effort notice in all four runs. In pacing B the editor hint was still up at Enter, 4.1-4.2 s after Ctrl+J; the effort notice replaced it with the request footer" },
+      "indicator": { "timed": "an editor hint ends at once, because the draft is down to one line, and the effort notice shows again if the hint displaced it. Without a hint showing, the effort notice stays until its period ends (timedEffects.effortNotice)", "observed": "the effort notice in all four runs. In pacing B the editor hint was still up at Enter, 4.1-4.2 s after Ctrl+J; the effort notice replaced it with the request footer" },
       "note": "the draft is submitted with the placeholder expanded. The echo starts at row 6 under the header, uses an ordinary space after ❯, and wraps so that no row is wider than 119 cells (the composer allows 118). The composer returns to one empty line. The request footer ends the paste hint",
       "provider": "two requests at submit: the small model for the session title (claude-haiku-5-5 here), then the main model (claude-opus-5-5 here). Both carry the draft with the placeholder replaced by a wrapped copy of the paste: 'pasted line three' + '\\n\\n<pasted_content id=\"{pasteId}\">\\n' + the five pasted lines joined by '\\n' + '\\n</pasted_content id=\"{pasteId}\">\\n\\n' + 'ee ✨'. The closing tag repeats the id. {pasteId} is four lowercase hexadecimal digits, the same in both tags and both requests and different in every run (5601, dd11, 953f, 4aa3). The title request puts the draft inside '<session>' and '</session>' lines. The transcript echo shows the pasted lines without the tags or the blank lines",
       "files": {
@@ -120,14 +116,14 @@
       "input": { "raw": "CSI 13;2u" },
       "draftRows": ["❯\u00a0kitty", ""],
       "drawnCursor": { "draftRow": 1, "column": 2 },
-      "indicator": { "timed": "'ctrl+g to edit in Notepad' for 5.0 s after the draft gets its second line (timedEffects.editorHint)", "observed": "the hint at the step snapshot, 1.5 s after the key, in all four runs" },
+      "indicator": { "timed": "'ctrl+g to edit in Notepad', drawn within 0.2 s of the draft getting its second line and shown for 5.0 s (timedEffects.editorHint)", "observed": "the hint was drawn 8-13 ms after the key and was on screen at the step snapshot, 1.5 s after it, in all four runs. The effort notice was showing when the key came, in all four runs" },
       "note": "the kitty encoding of Shift+Enter inserts a newline"
     },
     {
       "input": { "keys": ["Ctrl+C"] },
       "draftRows": ["❯\u00a0"],
       "footer": { "timed": "'  Press Ctrl-C again to exit' for about 0.8 s after the press (fixtures/terminal/exit-paths.json timedEffects.ctrlCHint)", "observed": "the Ctrl-C hint at snapshots 325-587 ms after the press in all four runs" },
-      "indicator": { "timed": "the editor hint goes with the second line at once, and the effort notice it had displaced shows again (timedEffects.effortNotice)", "observed": "the effort notice in all four runs, with Ctrl+C 1.5 s after the kitty newline and 14.2-15.7 s after the first frame" },
+      "indicator": { "timed": "the editor hint goes with the second line at once. The effort notice shows again only if it was still showing when the hint was drawn; otherwise the row is blank (timedEffects.effortNotice)", "observed": "the effort notice in all four runs, with Ctrl+C 1.5 s after the kitty newline and 14.2-15.7 s after the first frame; the notice had been showing when the kitty newline came" },
       "note": "Ctrl+C on a non-empty draft clears it and arms exit"
     },
     {
@@ -147,13 +143,14 @@
     ],
     "editorHint": {
       "text": "ctrl+g to edit in Notepad, ending at cell 118 of the indicator row",
-      "onset": "drawn 92 and 104 ms after Ctrl+J made the draft two lines",
+      "onset": "drawn 92 and 104 ms after Ctrl+J made the draft two lines. Here Ctrl+J came 16 and 15 ms after the composer's first frame. In the steps above (evidence 63a758f8, Ctrl+J 0.68-2.13 s after the first frame) the hint was drawn 8-20 ms after Ctrl+J and 8-13 ms after the kitty newline; both fall within the onset tolerance",
       "expiry": "replaced by the effort notice 5088 and 5103 ms after Ctrl+J (4996 and 4999 ms after it was drawn). In the steps above (evidence 63a758f8, pacing A) a second newline 1.13-1.14 s after the first did not restart it: it went 5009 ms after the first in both runs",
       "early": "it goes at once when the draft returns to one line: on Ctrl+C (the Ctrl+C step above) or on submit (pacing B)"
     },
     "effortNotice": {
       "text": "{padTo118}◐ medium · /effort",
-      "behavior": "the editor hint takes the indicator row from the effort notice. When the hint ends, the effort notice comes back for a fresh period: erased 10003 and 10001 ms after it came back, about 15.5 s after start. Without a hint it expires about 10 s after the first frame (fixtures/terminal/first-run-120x40.json timedEffects)"
+      "behavior": "the editor hint takes the indicator row. If the effort notice is still showing when the hint is drawn, the notice comes back for a fresh period when the hint ends: erased 10003 and 10001 ms after it came back, about 15.5 s after start. If the notice has already expired, nothing comes back and the row is blank once the hint ends. Without a hint it expires about 10 s after the first frame (fixtures/terminal/first-run-120x40.json timedEffects)",
+      "coverage": "in every run of this fixture, the effort notice was showing whenever an editor hint was drawn. That an expired notice does not come back follows from the static reading and from the idle expiry in fixtures/terminal/first-run-120x40.json; the evidence runs here do not include that case"
     },
     "pasteHint": {
       "row": 39,

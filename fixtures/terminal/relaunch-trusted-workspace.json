@@ -23,7 +23,7 @@
         "3": "{logo} {workspace}",
         "35": "{padTo118}◐ medium · /effort",
         "36": "{ruleFullWidth}",
-        "37": "❯ ",
+        "37": "❯\u00a0",
         "38": "{ruleFullWidth}",
         "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
       },
@@ -42,7 +42,7 @@
         "34": "  ❯ /exit                       Exit the CLI",
         "35": "    /context                    Show what fills the context",
         "36": "{ruleFullWidth}",
-        "37": "❯ /exit",
+        "37": "❯\u00a0/exit",
         "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
       },
       "menu": "the command menu opens directly above the composer's top rule with two entries, '/exit' selected and '/context'. Both descriptions start at column 32. That column is shared by all entries and follows the longest name among all available commands, not among the entries shown, so column 32 holds only for the built-in command set; skills or plugins with longer names move it to the right",
@@ -58,7 +58,7 @@
   },
   "negativePath": "with an untrusted workspace or an unfinished onboarding, the first frame is the trust dialog or the onboarding instead (see trust-decline.json and first-run-120x40.json)",
   "normalizations": [
-    "Placeholders as in first-run-120x40.json.",
+    "Placeholders as in first-run-120x40.json. The composer prompt is ❯ followed by a no-break space (U+00A0), written \\u00a0 in the two rows 37; the menu pointer in row 34 uses an ordinary space.",
     "The hidden cursor position and byte sequences are not compared. Timing is compared only for the rows in timedEffects, within the stated tolerance."
   ],
   "timedEffects": {

@@ -36,17 +36,17 @@
     {
       "name": "Ctrl+D and Ctrl+C with a non-empty draft",
       "steps": [
-        { "text": "draft text", "expect": { "draftRows": ["❯ draft text"], "drawnCursor": { "column": 12 } } },
+        { "text": "draft text", "expect": { "draftRows": ["❯\u00a0draft text"], "drawnCursor": { "column": 12 } } },
         { "keys": ["Home"], "expect": { "drawnCursor": { "column": 2 } } },
-        { "keys": ["Ctrl+D"], "expect": { "draftRows": ["❯ raft text"], "running": true, "note": "with text in the draft, Ctrl+D deletes the character under the cursor and does not arm exit" } },
-        { "keys": ["Ctrl+C"], "expect": { "draftRows": ["❯ "], "footer": "  Press Ctrl-C again to exit", "note": "clears the draft and arms exit in one press" } },
+        { "keys": ["Ctrl+D"], "expect": { "draftRows": ["❯\u00a0raft text"], "running": true, "note": "with text in the draft, Ctrl+D deletes the character under the cursor and does not arm exit" } },
+        { "keys": ["Ctrl+C"], "expect": { "draftRows": ["❯\u00a0"], "footer": "  Press Ctrl-C again to exit", "note": "clears the draft and arms exit in one press" } },
         { "keys": ["Ctrl+C"], "expect": { "exitCode": 0, "terminal": "restoredTerminal", "stdoutAfterExit": "nothing" } }
       ]
     },
     {
       "name": "/exit",
       "steps": [
-        { "text": "/exit", "expect": { "draftRows": ["❯ /exit"], "menuRows": { "34": "  ❯ /exit                       Exit the CLI", "35": "    /context                    Show what fills the context" }, "note": "the same menu as in relaunch-trusted-workspace.json; the description column (32) follows the longest available command name" } },
+        { "text": "/exit", "expect": { "draftRows": ["❯\u00a0/exit"], "menuRows": { "34": "  ❯ /exit                       Exit the CLI", "35": "    /context                    Show what fills the context" }, "note": "the same menu as in relaunch-trusted-workspace.json; the description column (32) follows the longest available command name" } },
         { "keys": ["Enter"], "expect": { "exitCode": 0, "terminal": "restoredTerminal", "stdoutAfterExit": "nothing", "files": ["history.jsonl gains an entry whose display is \"/exit\""] } }
       ]
     },
@@ -54,7 +54,7 @@
       "name": "/tui classic from the fullscreen renderer",
       "steps": [
         { "text": "/tui", "expect": { "menuRows": { "34": "  ❯ /tui                        Set the terminal UI renderer (classic | fullscreen)" }, "note": "'/tui' is selected and its description starts at column 32, the same column as in the /exit menu. Row 35 holds the next match, a skill bundled with the comparator; it is not compared, because Ryuzi does not copy bundled skills" } },
-        { "text": " classic", "expect": { "draftRows": ["❯ /tui classic"] } },
+        { "text": " classic", "expect": { "draftRows": ["❯\u00a0/tui classic"] } },
         {
           "keys": ["Enter"],
           "expect": {
@@ -75,7 +75,7 @@
               "  recommended to only use in isolated environments. Shift+Tab to change mode.",
               "",
               "{ruleFullWidth}",
-              "❯ ",
+              "❯\u00a0",
               "{ruleFullWidth}",
               "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents{pad}◐ medium · /effort"
             ],
@@ -89,7 +89,7 @@
     {
       "name": "relaunch in classic, then /tui fullscreen",
       "steps": [
-        { "start": true, "expect": { "buffer": "main", "firstFrame": "the header, two blank rows, rule, '❯ ', rule, and the footer with the effort indicator on the same row, drawn inline after the shell lines; no alternate screen and no mouse modes", "cursorVisible": false } },
+        { "start": true, "expect": { "buffer": "main", "firstFrame": "the header, two blank rows, rule, the composer prompt '❯' and a no-break space, rule, and the footer with the effort indicator on the same row, drawn inline after the shell lines; no alternate screen and no mouse modes", "cursorVisible": false } },
         {
           "text": "/tui fullscreen",
           "keys": ["Enter"],
@@ -102,7 +102,7 @@
               "7": "    · Click to expand collapsed tool results",
               "8": "    · By default, text auto-copies when you select it (/config to change)",
               "9": "    · Hold Shift while selecting to use your terminal's native copy instead",
-              "37": "❯ ",
+              "37": "❯\u00a0",
               "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
             },
             "modesSet": ["alternate screen (1049)", "mouse 1000, 1002, 1003 and 1006"],
@@ -144,7 +144,7 @@
     "classic": "drawn inline on the main screen; output stays in the shell scrollback after exit"
   },
   "normalizations": [
-    "Placeholders as in first-run-120x40.json. {spinnerVerb} is random; {spinnerGlyph} is whichever frame of the spinner animation was drawn last, so it varies between runs; {pad} is the run of spaces that makes the row 118 cells wide.",
+    "Placeholders as in first-run-120x40.json. The composer prompt is ❯ followed by a no-break space (U+00A0), written \\u00a0 in the expected rows; the menu pointer ('  ❯ /exit') and the echo of a submitted command ('❯ /tui fullscreen' left on the main screen) use an ordinary space. {spinnerVerb} is random; {spinnerGlyph} is whichever frame of the spinner animation was drawn last, so it varies between runs; {pad} is the run of spaces that makes the row 118 cells wide.",
     "Byte sequences are not compared. Timing is compared only for timedEffects, within its tolerance."
   ],
   "timedEffects": {

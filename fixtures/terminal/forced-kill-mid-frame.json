@@ -22,8 +22,8 @@
     "ticks": "after the prompt is submitted and the spinner shows: one tick for message_start, one for content_block_start, one releasing all 480 text deltas, then one for content_block_stop. The kill is timed against the output that follows the last tick"
   },
   "outputFraming": {
-    "observed": "the console host forwards each frame's synchronized-update markers at once as an empty pair, CSI ?2026h CSI ?2026l in one 16-byte chunk, and sends the frame's content afterwards as a separate chunk, outside any synchronized update. The 30-row reply frame arrived as one chunk, 0-16 ms after its pair. Its size varies with the spinner verb drawn in it (4364 and 4374 bytes in these runs) and is not compared. After content_block_stop, a first frame updates the spinner row's token count, and the reply frame follows about 20 ms later",
-    "consequence": "a terminal behind this console host never saw an open synchronized update, and no frame arrived in parts. Whether the app can leave a frame half drawn cannot be observed through this host"
+    "observed": "in the fullscreen renderer the console host forwards each frame's synchronized-update markers at once as an empty pair, CSI ?2026h CSI ?2026l, and sends the frame's content afterwards as a separate chunk, outside any synchronized update. The first fullscreen frame's pair comes at the end of a 76-byte chunk, after CSI ?1049h, CSI 2J and the keyboard and mouse mode sets; every later frame's pair is a 16-byte chunk of its own. The 30-row reply frame's pair was such a 16-byte chunk, and its content arrived as one chunk, 0-16 ms after the pair. The content's size varies with the spinner verb drawn in it (4364 and 4374 bytes in these runs) and is not compared. After content_block_stop, a first frame updates the spinner row's token count, and the reply frame follows about 20 ms later. On the main screen (the onboarding of launch 1 and the classic relaunch) the first one or two frames instead arrived as one chunk each, with their content between the two markers; that framing is not compared",
+    "consequence": "no chunk ended inside a synchronized update, so a terminal behind this console host never saw one left open, and no frame arrived in parts. Whether the app can leave a frame half drawn cannot be observed through this host"
   },
   "triggers": [
     {
@@ -68,7 +68,7 @@
           "",
           "",
           "{ruleFullWidth}",
-          "❯ ",
+          "❯\u00a0",
           "{ruleFullWidth}",
           "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents{pad}◐ medium · /effort"
         ],
@@ -100,7 +100,8 @@
   "staticReading": "a fullscreen launch records itself in fullscreenBootPending before its first frame and removes the entry 10000 ms after that frame, or in its exit write. A later launch counts each entry whose process is gone as a strike: one strike selects the classic renderer for that launch and prints the notice above; a second strike for the same version turns fullscreen off on this machine with a different notice ('… has repeatedly failed to start on this machine, so it has been turned off here …'). A launch that turns healthy clears the strikes. The second strike was not measured",
   "normalizations": [
     "Placeholders as in first-run-120x40.json. {pid} and {hash} name the session files, {spinner} and {verb} are as in stream-two-chunks-120x40.json, {titleSpinner} is ◐ or ◑, {pad} pads the footer row to 118 cells, {reply} is the reply text above.",
-    "Times are milliseconds measured by the harness from process start; chunk arrival and the kill call share that clock. Byte sequences other than the framing described above are not compared; of the framing, the empty 16-byte marker pair and the reply frame arriving as one content chunk are compared, not the content chunk's size."
+    "The composer prompt is ❯ followed by a no-break space (U+00A0), written \\u00a0, in the classic frame as in the fullscreen one; the transcript echo '❯ Write the lines.' uses an ordinary space.",
+    "Times are milliseconds measured by the harness from process start; chunk arrival and the kill call share that clock. Byte sequences other than the framing described above are not compared; of the framing, the reply frame's own empty 16-byte marker pair and its single content chunk are compared, not the content chunk's size."
   ],
   "coverage": "Two runs in separate fresh profiles for each trigger, each with an early and a late kill, agreed on every step's rows, modes, exit status, file changes and mock requests after the normalizations. A torn frame was not observed and could not be produced through conhost. Windows Terminal itself, which would keep the modes left set in its own state, is unverified; each launch here had a new pseudo console, so the next launch did not start in the modes the kill left set."
 }

@@ -3,10 +3,6 @@
   "family": "F02",
   "status": "characterized",
   "evidenceId": "cd3bef0d-7249-4dfe-aa3b-71feb9f69aa5",
-  "supersedes": {
-    "evidenceIds": ["9052009e-6ed3-4079-800e-5413ca09188f"],
-    "reason": "9052009e was captured in a workspace under the account's home directory, whose .claude directory the comparator read as an ancestor project's. The re-measurement under clean conditions agrees with every expectation it backed. Its raw capture is left as it is"
-  },
   "platform": "Windows",
   "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
   "conditions": [
