@@ -20,7 +20,9 @@
     "the loopback mock (tools/mock-provider) answers requests for other models (the session-title request to claude-haiku-5-5) at once with a streamed 'ok'; plans given with --respond apply, in order, to requests for claude-opus-5-5 only",
     "with --manual-ticks the mock holds each claude-opus-5-5 stream and releases one SSE event per tick; the harness posts each tick with its 'post' step",
     "the first two claude-opus-5-5 requests get HTTP 529 at once ({\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}); the third is held and streams 'Hello world.' one event per tick",
+    "the first prompt is typed about 2.3 s after the composer's first frame and Enter follows about 0.4 s later",
     "Esc is pressed about 0.35 s after the second 529 (361 and 350 ms in the two runs), inside the second wait (1000-1250 ms by the rule); Enter follows about 3.1 s after Esc",
+    "after the resubmitting Enter the harness takes a snapshot about every 0.26 s, then posts the held stream's first tick about 5.4 s after its request reaches the mock and the other six 1.5-2 s apart. message_stop is therefore released about 16 s after the resubmitted request (16.07 and 16.00 s in the two runs) and more than 10 s after the composer's first frame (23.0 s in both runs)",
     "keys are win32-input-mode records; terminal queries are left unanswered"
   ],
   "provider": {
@@ -129,6 +131,7 @@
         "10": "✻ {pastVerb} for {seconds}s · done {clock}",
         "33": "",
         "34": "",
+        "35": "",
         "36": "{ruleFullWidth}",
         "37": "❯ ",
         "38": "{ruleFullWidth}",
@@ -169,7 +172,7 @@
   "normalizations": [
     "Placeholders as in terminal/stream-two-chunks-120x40.json: {spinner} is one animation frame of · ✢ ✳ ✶ ✻ ✽ *; {titleSpinner} is ◐ or ◑; {verb} is a random present-participle verb and {pastVerb} a random past-tense verb; {seconds} is elapsed whole seconds; {clock} is local time as h:mm AM/PM; {sessionId} is the session UUID; {productName} is the comparator's name in the title. {logo}, {version}, {activeModelLabel}, {billingLabel}, {workspace} ('~\\workspace' here), {command}, {ruleFullWidth} and {padTo118} are as in terminal/first-run-120x40.json.",
     "Rows not listed are blank or unchanged from the previous step. Trailing spaces are ignored. The composer prompt is ❯ followed by U+00A0. In rows that start with '  ⎿', the space after ⎿ is U+00A0 in committed rows and in tip rows and U+0020 while a tool runs; both are compared as a space.",
-    "Timed rows: row 35 shows the effort notice '{padTo118}◐ medium · /effort' from the composer's first frame until about 10 s later, and the footer ends with ' · ← for agents' only while the draft is empty and only until about 10 s after that frame. This is the rule C03 recorded for the composer (evidence 09b62de4-c66a-4917-8174-ffe4f648ad99). Neither row is tied to the Turn's events. {effortNotice} matches the notice or a blank row 35 and {agentsSuffix} matches the suffix or nothing; they are written in every step where either state can occur under the stated conditions, and a step that gives row 35 as '' or the footer without {agentsSuffix} always comes more than 10 s after the composer's first frame. In the runs of this fixture the notice and the suffix were last seen 9.80 and 9.81 s and gone by 10.06 and 10.07 s after the composer's first frame (frames about 0.26 s apart).",
+    "Timed rows: row 35 shows the effort notice '{padTo118}◐ medium · /effort' from the composer's first frame until about 10 s later, and the footer ends with ' · ← for agents' only while the draft is empty and only until about 10 s after that frame. This is the rule C03 recorded for the composer (evidence 09b62de4-c66a-4917-8174-ffe4f648ad99). Neither row is tied to the Turn's events. {effortNotice} matches the notice or a blank row 35 and {agentsSuffix} matches the suffix or nothing; they are written in every step where either state can occur under the stated conditions, and a step that gives row 35 as '' or the footer without {agentsSuffix} always comes more than 10 s after the composer's first frame. In the runs of this fixture the notice and the suffix were last seen 9.79 and 9.81 s and gone by 10.06 s (both runs) after the composer's first frame (frames about 0.26 s apart).",
     "A drawn cursor is an inverse one-cell span (NO_COLOR leaves no other style). The terminal cursor stays hidden in the alternate buffer.",
     "Frames are compared after the screen settled; byte sequences, repaint order and timing within a step are not compared unless a step gives a time.",
     "{n} is the countdown value; {tip} is the tip text."

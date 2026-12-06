@@ -111,7 +111,7 @@ These replace the wave-1 probe conditions for the entries below:
 - Print interrupt timing is measured from the return of the helper's `GenerateConsoleCtrlEvent` call. The driver and the helper read the same `QueryPerformanceCounter` clock.
 - Tool cases put a probe-local allow rule for exactly `Bash(ping -n 30 127.0.0.1)` and `Bash(echo c05w3-marker)` in the profile's `settings.json`. The comparator blocked `sleep 30` as a standalone sleep, so the long-running command is a 30 s loopback ping.
 - Every case ran twice in fresh profiles; exploratory runs that refined the driver are not used as evidence. Credential Manager target names were compared before and after each run, and no run added or removed one.
-- Timed rows: the effort notice and the footer suffix ` · ← for agents` show for about 10 s after the composer first draws (measured in C02 and C03), and the suffix only with an empty draft. The fixtures state this rule inline and mark the rows `{effortNotice}` and `{agentsSuffix}` in every step where either state can occur. In the re-measured interactive runs both were last seen 9.80-9.86 s and gone by 10.06-10.12 s after the composer's first frame. **Correction to wave-1 entry 7:** they do not disappear at block start. In held frames of entries 1 and 8, the two runs differed only in whether these rows were still shown.
+- Timed rows: the effort notice and the footer suffix ` · ← for agents` show for about 10 s after the composer first draws (measured in C02 and C03), and the suffix only with an empty draft. The fixtures state this rule inline and mark the rows `{effortNotice}` and `{agentsSuffix}` in every step where either state can occur. In the re-measured interactive runs the notice was last seen 9.79-9.88 s and gone by 9.97-10.12 s after the composer's first frame (observations). The suffix went at the same frames, except in entry 4's runs, where it went at Esc because Esc puts the draft back. **Correction to wave-1 entry 7:** they do not disappear at block start. In held frames of entries 1 and 8, the two runs differed only in whether these rows were still shown.
 - Timings are observations, given per run with their anchor, and are not compared. Where a rule exists (retry waits), the fixture states the rule and lists the observations beside it.
 
 ### Wave-3 entries
@@ -119,7 +119,8 @@ These replace the wave-1 probe conditions for the entries below:
 1. **Interactive retry before streaming, 120x40.** [retry-before-stream-120x40](../../../fixtures/terminal/retry-before-stream-120x40.json), evidence `7c232042-d492-45f3-ba1a-5ae072d02d63`.
    - Invocation: `claude`, relaunched; the prompt is "Say hello.".
    - Preconditions: the main request is answered 529, 529, then a held stream of two deltas.
-   - Observed: the spinner row is drawn at submit. `✻ API error · retrying in 1s · attempt 1/10` overwrites it 35-41 ms later, so no snapshot caught the spinner; the first snapshot after the first 529 (36-58 ms after it) shows the retry row. The glyph is fixed while the title spinner turns.
+   - Observed: the spinner row is drawn at submit, and `✻ API error · retrying in 1s · attempt 1/10` overwrites it after the first 529; no snapshot in these runs caught the spinner. The glyph is fixed while the title spinner turns.
+   - Timing (observations, not compared): in the raw output the retry row came 41 and 35 ms after the spinner row and 27 and 20 ms after the first 529. The first snapshot after the 529 came 64 and 43 ms after it here and 86 ms after it in the verifier's run; that depends on the harness.
    - Observed: after the second 529 the row reads `retrying in 2s`, then `1s`, with `attempt 2/10`. At 0 it reads `retrying…`.
    - Static reading (`chunk-d6s07s7y.js`): the label is `API error` until attempt 3, then the formatted provider error (see entry 2).
    - Rule (as in wave-1 entry 4): the next request is due `min(500·2^(n−1), 32000)` ms plus 0-25 % after the n-th error, so 500-625 ms and then 1000-1250 ms. Observed from each 529 to the next request, including the client's scheduling time: 562 and 567 ms, then 1162 and 1209 ms. The three main requests have byte-identical bodies and headers.
@@ -128,8 +129,8 @@ These replace the wave-1 probe conditions for the entries below:
    - Negative path: entries 2 and 5.
 2. **Interactive 400 and persistent 401, 120x40.** [error-400-120x40](../../../fixtures/terminal/error-400-120x40.json), evidence `443e9776-b1f4-4cb6-abbf-9b5de90c9273`; [error-401-120x40](../../../fixtures/terminal/error-401-120x40.json), evidence `b2536fc3-7e97-44eb-a910-b74caab29f98`.
    - 400 on every main request:
-     - The client sends 8 main requests within about 50 ms, with no wait between them. Each request drops beta features (a fallback cascade); none is a retry of the one before.
-     - Then `∷ API Error: 400 mock-provider: invalid request` is drawn under the prompt row and the Turn ends: no spinner and no completion row. The composer is empty and focused, and the footer returns to idle.
+     - The client sends 8 main requests with no retry wait between them. Each request drops beta features (a fallback cascade); none is a retry of the one before. Observed, not compared: each left 2-38 ms after the previous 400, and first to last took 47 and 92 ms.
+     - The spinner row drawn at submit stays until `∷ API Error: 400 mock-provider: invalid request` is drawn under the prompt row; the first snapshot in both runs still showed the spinner. Then the Turn ends: no spinner and no completion row. The composer is empty and focused, and the footer returns to idle. No retry row is drawn.
      - The session file ends with a synthetic assistant message (`isApiErrorMessage`).
    - 401 on every main request:
      - The retry row runs to `attempt 10/10`. Its label is `API error` for attempts 1-2 and `401 invalid x-api-key` from attempt 3.
@@ -165,16 +166,16 @@ These replace the wave-1 probe conditions for the entries below:
      - No request is sent at Esc. The next prompt's request holds the `tool_use`, then a `tool_result` with `is_error` true and the comparator's rejection text, then `[Request interrupted by user for tool use]` and LF, then the new prompt. ping's partial output is not sent.
    - Print stream-json, Ctrl+C:
      - Records: `assistant` (`tool_use`), a `user` `tool_result` (the same rejection text, `tool_use_result` "User rejected tool use"), a `user` record `[Request interrupted by user for tool use]`, then `result/error_during_execution` (`aborted_tools`).
-     - Exit 0 with empty stderr. Only one request was sent, and ping had ended when the exit was seen. Observed from the control event: the `tool_result` after 17.0 and 18.0 ms, exit after 65.3 and 64.1 ms; ping last seen 23.9 and 43.3 ms, first missing 57.9 and 77.3 ms.
+     - Exit 0 with empty stderr. Only one request was sent, and ping had ended when the exit was seen. The job's active-process count at that moment was 1 (the console host) here and 0 in the verifier's runs; it is timing-dependent and not compared. Observed from the control event: the `tool_result` after 17.0 and 18.0 ms, exit after 65.3 and 64.1 ms; ping last seen 23.9 and 43.3 ms, first missing 57.9 and 77.3 ms.
 7. **Thinking and tool-use blocks.** [thinking-and-tool-blocks-120x40](../../../fixtures/terminal/thinking-and-tool-blocks-120x40.json), evidence `c5683a80-3145-4382-8ff3-ce216e4043a4`, timing evidence `133a55e3-7f2b-4e4f-b50d-34051c932a2f`; [stream-json-thinking-and-tool](../../../fixtures/print/stream-json-thinking-and-tool.json), evidence `511a528e-ceb1-40ac-bc24-4a7c5db85722`.
    - Interactive, thinking:
-     - Nothing is drawn while the thinking block streams. At its block stop, `Thinking for {seconds}s…` appears with the thinking text under it, and the spinner row adds `· thinking`.
+     - From the thinking block's start the spinner row adds ` · thinking` (`({seconds}s · thinking)`, then with the token count). Nothing is drawn in the transcript while the block streams. At its block stop, `Thinking for {seconds}s…` appears with the thinking text under it.
      - When the text block starts, the spinner row shows ` · thought for {seconds}s` instead of ` · thinking` for about 2 s (last seen 1.98-2.00 s, gone by 2.09-2.11 s), then neither.
      - When the text block stops, the group collapses to `Thought for {seconds}s` without its text, and the reply is drawn.
      - The next request carries the thinking block, with text and signature exactly as streamed.
    - Interactive, both: the spinner row's token count steps up to its new value over up to about 1.2 s after each event.
    - Interactive, tool use:
-     - At message stop, the description is shown in its -ing form and the command runs. The follow-up request left 16-29 ms after message_stop across five runs.
+     - At message stop, the description is shown in its -ing form and the command runs. Observed, not compared: the follow-up request left 16-29 ms after message_stop across five runs.
      - The group collapses to `Ran 1 shell command` when the follow-up reply's block stops. The command's output is never drawn.
      - The follow-up request's `tool_result` holds the output with its trailing line break trimmed.
    - stream-json: one `assistant` record per content block, in block order, with no record per delta.
@@ -198,6 +199,13 @@ An independent verifier rejected six wave-3 fixtures at `4ad9471`. Each rejected
 - Thinking and tool-use blocks: the ` · thought for {seconds}s` suffix and the token counts are timed (timing evidence `133a55e3-7f2b-4e4f-b50d-34051c932a2f`).
 - All wave-3 fixtures: observed two-run ranges are now rules plus per-run observations. The timed-row rule is stated inline, with C03's evidence ID, instead of linking a C03 fixture that this branch does not contain. The 80x24 fixture names row 19. The retry-before-stream note no longer says that no spinner is drawn. Close times have one anchor, the key's write, with the frame-based figure beside it.
 - Superseded evidence: `559f6394-079e-443b-92f8-7287637d31db`, `4b080b70-3047-4bee-a580-e83675c7100f`, `09b428ea-9ee6-4c2b-8ef5-9d7109657b1e`, `3e6199bf-56cb-4e15-a4f2-c02401047a4b`, `cb1e421b-1c16-4011-9f88-98ae629203c2`, `0a1982e9-0b85-4490-a4ce-973338ff54ee` and `c2a21a21-bc86-4bbd-a89d-b10451d97b5d`. They stay in place. `3e6199bf…`, `4b080b70…` and `559f6394…` have no `REDACTIONS.md`; adding one, or redacting them, is the owner's decision (D9), so they were left unchanged. Every new evidence directory has a `REDACTIONS.md`.
+
+A second review at `731caa9` rejected no fixture and raised hygiene points. They were fixed from the existing evidence, with no new probe:
+
+- Entry 7: ` · thinking` appears from the thinking block's start, as the fixture says. The entry had said block stop.
+- Timings that were stated as facts are now observations with their anchor, marked not compared: the first snapshot after the first 529 (entry 1), the 400 error row and the cascade (entry 2), and the job's active-process count when the print tool interrupt's exit was seen (entry 6). Re-reading the 400 captures showed that the first snapshot of both runs still held the spinner row and that the cascade took 47 and 92 ms; the fixture had said that no spinner was captured and about 50 ms.
+- Entries 4 and 5: the fixtures now state when the first prompt is submitted and how the resubmitted stream's ticks are spaced. message_stop therefore comes more than 10 s after the composer's first frame (27.5 and 23.0 s in the runs), so the footer without `{agentsSuffix}` and a blank row 35 hold at that step. The per-fixture timed-row observations were corrected: entry 5's runs last showed the notice at 9.79 and 9.81 s, and in entry 4's runs the suffix went at Esc.
+- D9 is still open. `3e6199bf…`, `4b080b70…` and `559f6394…` still have no `REDACTIONS.md` and were not touched.
 
 Still open after wave 3: Esc with a draft, the classic renderer, Windows Terminal itself, 429 and `retry-after`, typing during a retry wait, Esc during a 401 retry, text-output interrupts before the first event or during a tool call, `--include-partial-messages` with thinking and tool blocks, and a tool that ignores termination.
 

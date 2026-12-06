@@ -61,8 +61,8 @@
         "row": 37,
         "column": 2
       },
-      "timing": "the first snapshot after the first 529, 36-58 ms later, already shows the retry row",
-      "note": "the retry row takes the spinner's place: the raw output shows '{spinner} {verb}…' drawn on row 34 at submit and overwritten by the retry row 35-41 ms later in the two runs, so no snapshot caught the spinner row. The retry row's glyph is a fixed ✻ and is not animated while the title spinner keeps turning. The composer stays below with an empty draft and the drawn cursor; nothing in the frame disables it"
+      "observed": "not compared. In the raw output the retry row overwrote the spinner row 41 and 35 ms after it was drawn, 27 and 20 ms after the mock sent the first 529 (capture and mock clocks aligned by the sync tick posted at the start of the relaunch). The first snapshot after that 529 came 64 and 43 ms after it and showed the retry row; when a snapshot falls depends on the harness, and an independent re-run's came 86 ms after the 529",
+      "note": "the retry row takes the spinner's place: '{spinner} {verb}…' is drawn on row 34 at submit and the retry row overwrites it; no snapshot in these runs caught the spinner row. The retry row's glyph is a fixed ✻ and is not animated while the title spinner keeps turning. The composer stays below with an empty draft and the drawn cursor; nothing in the frame disables it"
     },
     {
       "after": "the second 529",

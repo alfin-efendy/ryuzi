@@ -126,7 +126,8 @@
       },
       "correction": "the first version of this fixture gave 82-89 ms to the tool_result, 132-135 ms to exit and 49-103 ms to ping's last sighting, measured from the helper's launch with 100 ms sampling; an independent re-run measured 18-22 ms, 61-86 ms and 27-47 ms from the event"
     },
-    "process": "PING.EXE ran under the comparator's bash.exe. It was gone when the comparator's exit was seen: at that moment the job held one active process, the console host, and none 1 s later. Whether the control event, which reaches every process attached to the console, or the comparator ended ping is not distinguished",
+    "process": "PING.EXE ran under the comparator's bash.exe and was no longer active when the comparator's exit was seen, and no process was active in the job 1 s later. Whether the control event, which reaches every process attached to the console, or the comparator ended ping is not distinguished",
+    "processObserved": "not compared. The job's active-process count, read as soon as the driver's wait on the comparator returned, was 1 in both runs here and 0 in both runs of an independent re-run; here the one process was the console host, which the sampler still saw about 0.23 s later, so ping was not active. The sampler's bounds alone place ping's end before the exit only in sj-int-tool-1 (first missing at 57.9 ms, exit at 65.3 ms); in sj-int-tool-2 ping was first missing at 77.3 ms, after the exit at 64.1 ms, and the job count is what shows it had ended",
     "providerRequests": "one; the tool result is not sent",
     "stderrUtf8": "",
     "exitCode": 0,

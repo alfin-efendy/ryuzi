@@ -57,7 +57,7 @@
         "row": 37,
         "column": 2
       },
-      "timing": "the error row is drawn within 122 ms of the last 400 response; the whole cascade takes about 50 ms, so no spinner or retry row was captured",
+      "observed": "not compared. '{spinner} {verb}…' is drawn on row 34 at submit, with ' · esc to interrupt' in the footer, and stays until the error row replaces it: the first snapshot after Enter, 70 and 58 ms after the first 400, still showed it in both runs, and the next showed the error row. In the raw output the error row was written 24 and 27 ms after the mock sent the last 400 (capture and mock clocks aligned by the sync tick posted at the start of the relaunch). No retry row was drawn in either run",
       "note": "the error row starts with U+2237 and quotes the provider's error message after the status. The Turn ends: no spinner, no completion row, 'esc to interrupt' gone, and the composer is empty and focused. The submitted prompt stays in the transcript"
     },
     {
@@ -81,7 +81,8 @@
     }
   ],
   "expected": {
-    "providerRequests": "one session-title request and 8 claude-opus-5-5 requests to the same destination within about 50 ms, with no wait between them and X-Stainless-Retry-Count 0 on each. They are not retries of one request: each drops request features",
+    "providerRequests": "one session-title request and 8 claude-opus-5-5 requests to the same destination, with no retry wait between them and X-Stainless-Retry-Count 0 on each. They are not retries of one request: each drops request features",
+    "cascadeTiming": "not compared. On the mock's clock each main request left 12, 3, 4, 15, 2, 3 and 2 ms after the previous 400 in one run and 35, 4, 3, 38, 3, 2 and 2 ms in the other; first to last request took 47 and 92 ms",
     "fallbackCascade": [
       "1: the full request (11 anthropic-beta values, thinking {type: adaptive, display: updates}, a 'safeguards' body field, 15 tool definitions including ToolSearch and a deferred placeholder)",
       "2: as 1 without the thinking-token-count beta",
