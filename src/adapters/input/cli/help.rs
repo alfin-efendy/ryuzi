@@ -19,6 +19,8 @@ const DESCRIPTION: &str =
 pub(super) const MODEL: &str = "--model <model>";
 /// The `--output-format` signature, also quoted by its missing-value diagnostic.
 pub(super) const OUTPUT_FORMAT: &str = "--output-format <format>";
+/// The `--input-format` signature, also quoted by its value diagnostics.
+pub(super) const INPUT_FORMAT: &str = "--input-format <format>";
 
 /// A term and its unwrapped description.
 type Row = (&'static str, &'static str);
@@ -64,7 +66,7 @@ const OPTIONS: &[Row] = &[
     ("--ide", "Automatically connect to IDE on startup if exactly one valid IDE is available"),
     ("--include-hook-events", "Include all hook lifecycle events in the output stream (only works with --output-format=stream-json)"),
     ("--include-partial-messages", "Include partial message chunks as they arrive (only works with --print and --output-format=stream-json)"),
-    ("--input-format <format>", "Input format (only works with --print): \"text\" (default), or \"stream-json\" (realtime streaming input) (choices: \"text\", \"stream-json\")"),
+    (INPUT_FORMAT, "Input format (only works with --print): \"text\" (default), or \"stream-json\" (realtime streaming input) (choices: \"text\", \"stream-json\")"),
     ("--json-schema <schema>", "JSON Schema for structured output validation (only works with --print). Example: {\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}"),
     ("--max-budget-usd <amount>", "Maximum dollar amount to spend on API calls (only works with --print)"),
     ("--mcp-config <configs...>", "Load MCP servers from JSON files or strings (space-separated)"),
