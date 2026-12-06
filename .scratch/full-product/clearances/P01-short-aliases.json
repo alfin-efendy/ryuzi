@@ -1,0 +1,20 @@
+{
+  "ticket": "P01",
+  "entry": "Root -h alone and root -v alone, each with piped EOF in a fresh workspace, profile and temporary directory.",
+  "seam": "S1",
+  "conditions": "C01 recorded both short forms byte-identical to the long forms captured alongside them. -h emits the same stdout, stderr, status and directory effects as root --help (including its unverified identity rows); -v emits the same as root --version: the package version, a space, the parenthesized Ryuzi display name and LF, empty stderr, exit 0. No TUI, profile initialization or Provider access. -V, the short forms combined with other arguments, and the other short options are outside this cycle; such invocations stay non-successful. Builds on the P01 version entry (p01/version-query, checks passed, integration pending with the owner) and C01 wave 1 characterization (integration pending).",
+  "evidence": {
+    "F01": [
+      "fixtures/cli/short-help.json", "fixtures/cli/short-version.json", "fixtures/cli/root-help.json",
+      "fixtures/cli/root-version.json", "docs/adr/0001-parity-contract.md"
+    ]
+  },
+  "gates": [],
+  "predecessors": [],
+  "testName": "short_aliases_in_a_fresh_pipe",
+  "read": ["fixtures/cli/short-help.json", "fixtures/cli/short-version.json", "fixtures/cli/root-help.json"],
+  "tests": ["tests/common/mod.rs", "tests/cli_root.rs"],
+  "source": ["src/main.rs", "src/adapters.rs", "src/adapters/input.rs", "src/adapters/input/cli.rs", "src/adapters/input/cli/help.rs"],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-06)"
+}

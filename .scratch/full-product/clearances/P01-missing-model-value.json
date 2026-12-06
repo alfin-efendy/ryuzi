@@ -1,0 +1,15 @@
+{
+  "ticket": "P01",
+  "entry": "Root --model as the only argument, without a value, with piped EOF in a fresh workspace and profile.",
+  "seam": "S1",
+  "conditions": "Empty stdout; stderr exactly \"error: option '--model <model>' argument missing\" and LF; exit 1. No TUI, Model selection, profile initialization or Provider access, and no entries in the observed directories. No parser library wording and no exit 2. The option signature in the diagnostic is the one advertised by root help. --model with a value, --model after other arguments, and other options missing their values (including the characterized --output-format) are outside this cycle; such invocations stay non-successful. Builds on the P01 version entry (p01/version-query, checks passed, integration pending with the owner) and C01 wave 1 characterization (integration pending).",
+  "evidence": { "F01": ["fixtures/cli/missing-model-value.json", "docs/adr/0001-parity-contract.md"] },
+  "gates": [],
+  "predecessors": [],
+  "testName": "missing_model_value_in_a_fresh_pipe",
+  "read": ["fixtures/cli/missing-model-value.json"],
+  "tests": ["tests/common/mod.rs", "tests/cli_root.rs"],
+  "source": ["src/main.rs", "src/adapters.rs", "src/adapters/input.rs", "src/adapters/input/cli.rs", "src/adapters/input/cli/help.rs"],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-06)"
+}

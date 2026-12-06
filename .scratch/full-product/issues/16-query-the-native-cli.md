@@ -18,7 +18,7 @@ Clearance: recorded
 
 Integrated: pending
 
-Blocked by: none for the [recorded version entry](../clearances/P01.json). Help and parser-error delivery require their own scoped cycles; they are not part of this clearance.
+Blocked by: none for the recorded entries: [root version](../clearances/P01.json), [root help](../clearances/P01-root-help.json), [`--model` without a value](../clearances/P01-missing-model-value.json) and [`-h`/`-v` alone](../clearances/P01-short-aliases.json). Every other invocation requires its own scoped cycle; root help rows with undecided identity spans stay unverified.
 
 ## Delivery
 
