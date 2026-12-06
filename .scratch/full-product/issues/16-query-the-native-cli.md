@@ -8,7 +8,7 @@ Milestone: M1
 
 Families: F01
 
-Seams: S1
+Seams: S1; S2 for help on a pseudo console
 
 Requires gates: D0
 
@@ -18,7 +18,7 @@ Clearance: recorded
 
 Integrated: pending
 
-Blocked by: none for the recorded entries: [root version](../clearances/P01.json), [root help](../clearances/P01-root-help.json), [`--model` without a value](../clearances/P01-missing-model-value.json), [`-h`/`-v` alone](../clearances/P01-short-aliases.json), [`--version --help`](../clearances/P01-version-then-help.json), [`--help --version`](../clearances/P01-help-then-version.json), [`--version` with one operand](../clearances/P01-version-extra-operand.json), [`--no-such-option` alone](../clearances/P01-unknown-option.json) and [`--output-format` without a value](../clearances/P01-missing-output-format-value.json). Every other invocation requires its own scoped cycle; root help rows with undecided identity spans stay unverified until D1.
+Blocked by: none for the recorded entries: [root version](../clearances/P01.json), [root help](../clearances/P01-root-help.json), [`--model` without a value](../clearances/P01-missing-model-value.json), [`-h`/`-v` alone](../clearances/P01-short-aliases.json), [`--version --help`](../clearances/P01-version-then-help.json), [`--help --version`](../clearances/P01-help-then-version.json), [`--version` with one operand](../clearances/P01-version-extra-operand.json), [`--no-such-option` alone](../clearances/P01-unknown-option.json), [`--output-format` without a value](../clearances/P01-missing-output-format-value.json), [`--help` with a reader that closes early](../clearances/P01-help-reader-closes-early.json), [`--version` with the reader closed before the start](../clearances/P01-version-reader-closed.json), [`-V` alone](../clearances/P01-short-capital-version.json), [an unknown option and its near-miss suggestions](../clearances/P01-near-miss-option.json), [`--help` on an 80x24 pseudo console](../clearances/P01-help-terminal-80x24.json), [`--help` on a 120x40 pseudo console](../clearances/P01-help-terminal-120x40.json) and the [non-successful boundaries](../clearances/P01-uncleared-boundaries.json) pinned beside them. Every other invocation requires its own scoped cycle; `--version --verbose` waits for D10, and root help rows with undecided identity spans stay unverified until D1.
 
 ## Delivery
 
