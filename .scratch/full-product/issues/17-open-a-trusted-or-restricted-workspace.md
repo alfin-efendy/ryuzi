@@ -14,11 +14,11 @@ Requires gates: D0
 
 Predecessors: P01
 
-Clearance: pending
+Clearance: recorded
 
 Integrated: pending
 
-Blocked by: [Milestone entry](../../../plans/README.md); [P01: Query the native CLI](16-query-the-native-cli.md); accepted M0 contracts for this entry.
+Blocked by: none for the recorded entries: [the Ratatui shell at 120x40](../clearances/P02.json), [the trust dialog at 120x40](../clearances/P02-trust-dialog-120x40.json), [the trust dialog at 80x24](../clearances/P02-trust-dialog-80x24.json), [declining trust](../clearances/P02-trust-decline.json), [trust across two workspaces](../clearances/P02-trust-two-workspaces.json) and [the invalid project settings dialog](../clearances/P02-invalid-project-settings.json), each under seeded onboarding. Every other entry requires its own scoped cycle: the model origin display (its notice row and Ctrl+O view), fresh-profile onboarding and the reachability check, print-mode untrusted values, the command panels and the Fix path. The composer rows that depend on an Active Model or a model's capabilities (the header's model and billing labels, the auto-mode notice, the effort indicator and the mode footer) wait for M2 provider access and selection and M4 permission modes.
 
 ## Delivery
 
