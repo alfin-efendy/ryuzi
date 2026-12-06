@@ -84,8 +84,9 @@ impl Console {
     }
 
     /// Leaves the alternate screen, resets the shell's modes, shows the cursor and clears the
-    /// title; then prints `message` from the next row, one line per row.
-    pub fn close(mut self, message: &[String]) -> io::Result<()> {
+    /// title; then prints `message` from the next row, one line per row. With `spare_row`, one
+    /// blank row stays below the cursor, scrolling the screen when the cursor is on its last row.
+    pub fn close(mut self, message: &[String], spare_row: bool) -> io::Result<()> {
         self.restore()?;
         let mut text = String::new();
         for line in message {
@@ -94,6 +95,9 @@ impl Console {
         }
         if !message.is_empty() {
             text.push_str("\r\n");
+        }
+        if spare_row {
+            text.push_str("\n\x1b[A");
         }
         write(&text)
     }

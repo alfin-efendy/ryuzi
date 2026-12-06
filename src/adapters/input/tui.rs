@@ -25,17 +25,19 @@ use view::Composer;
 /// A second Ctrl+C within this time of the first exits.
 const EXIT_WINDOW: Duration = Duration::from_millis(800);
 
-/// How the shell ends: its exit status and the lines printed below what it left on screen.
+/// How the shell ends: its exit status, the lines printed below what it left on screen, and
+/// whether a blank row stays below the cursor after them.
 struct Ending {
     code: u8,
     message: Vec<String>,
+    spare_row: bool,
 }
 
 /// Runs the shell in the console that stdin and stdout are attached to.
 pub fn run<P: Profile>(opening: Opening<P>) -> ExitCode {
     let ended = Console::open().and_then(|mut console| {
         let ending = session(&mut console, opening)?;
-        console.close(&ending.message)?;
+        console.close(&ending.message, ending.spare_row)?;
         Ok(ending.code)
     });
     match ended {
@@ -127,10 +129,13 @@ impl Dialog<'_> {
     }
 }
 
+/// Declining trust prints the not-trusted message; declining with status 1 also leaves a blank
+/// row below the cursor, as the comparator does.
 fn declined(code: u8) -> Answer {
     Answer::End(Ending {
         code,
         message: view::declined().into(),
+        spare_row: code == 1,
     })
 }
 
@@ -138,6 +143,7 @@ fn quit(code: u8) -> Answer {
     Answer::End(Ending {
         code,
         message: Vec::new(),
+        spare_row: false,
     })
 }
 
@@ -204,6 +210,7 @@ fn composer(console: &mut Console, workspace: &str) -> io::Result<Ending> {
     Ok(Ending {
         code: 0,
         message: Vec::new(),
+        spare_row: false,
     })
 }
 
