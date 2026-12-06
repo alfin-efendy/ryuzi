@@ -15,7 +15,8 @@ use std::fs;
 use common::json::Json;
 use common::shell::{
     assert_restored, assert_rows, assert_screen, assert_shell_modes, fixture_rows, forward,
-    header_row, keys, row, substitute, tree, wait_exit, wait_for, Probe, COMMAND, PRODUCT, VERSION,
+    header_row, keys, row, substitute, tree, wait_exit, wait_for, Probe, COMMAND, PRODUCT,
+    TEMPORARY, VERSION,
 };
 
 const TRUST_HEADING: &str = "Accessing workspace:";
@@ -36,7 +37,9 @@ fn no_arguments_in_a_pipe_stay_unsupported() {
         format!("{UNSUPPORTED}\n")
     );
     assert_eq!(fs::read(probe.global_state_path()).unwrap(), seeded);
-    assert!(tree(&workspace).is_empty());
+    for dir in [&probe.home, &probe.temp, &workspace] {
+        assert!(tree(dir).is_empty(), "{dir:?} gained entries");
+    }
     probe.assert_no_provider_request();
 }
 
@@ -127,10 +130,12 @@ fn composer_opens_after_trust_and_ctrl_c_twice_exits_at_120x40() {
     assert_eq!(after["cursor"]["row"].integer(), 0);
     assert_eq!(after["cursor"]["col"].integer(), 0);
 
-    // Trust is the only profile effect; nothing else is written.
+    // Trust is the only profile effect, and the temporary directory gains only Ryuzi's own
+    // directory (fixtures/terminal/first-run-120x40.json: 'added claude/').
     assert_eq!(probe.trusted_projects(), [forward(&workspace)]);
     assert_eq!(tree(&probe.profile), [".ryuzi.json"]);
-    for dir in [&probe.home, &probe.temp, &workspace] {
+    assert_eq!(tree(&probe.temp), TEMPORARY);
+    for dir in [&probe.home, &workspace] {
         assert!(tree(dir).is_empty(), "{dir:?} gained entries");
     }
     probe.assert_no_provider_request();
@@ -208,6 +213,7 @@ fn trust_dialog_at_120x40_trusts_this_workspace_only() {
         Json::Bool(true)
     );
     assert!(tree(&workspace).is_empty() && tree(&other).is_empty());
+    assert_eq!(tree(&probe.temp), TEMPORARY);
     probe.assert_no_provider_request();
 
     // A project file that sets environment variables is named in the dialog (ADR 0005).
@@ -315,6 +321,7 @@ fn trust_dialog_at_80x24_breaks_a_long_path_by_character() {
     assert_restored(after, "after exit");
     assert_screen(after, &[], "main screen after exit");
     assert_eq!(after["cursor"]["row"].integer(), 0);
+    assert_eq!(tree(&probe.temp), TEMPORARY);
     probe.assert_no_provider_request();
 }
 
@@ -409,14 +416,17 @@ fn trust_decline_under_cmd_keeps_scrollback_and_persists_nothing() {
             "{name}: the alternate screen was entered"
         );
 
-        // Nothing is persisted, so the next launch shows the dialog again.
+        // Nothing is persisted, so the next launch shows the dialog again. The temporary
+        // directory holds Ryuzi's own empty directory, as the fixture's 'an empty claude
+        // directory'.
         assert_eq!(
             fs::read(probe.global_state_path()).unwrap(),
             seeded,
             "{name}"
         );
         assert_eq!(tree(&probe.profile), [".ryuzi.json"], "{name}");
-        for dir in [&probe.home, &probe.temp, &workspace] {
+        assert_eq!(tree(&probe.temp), TEMPORARY, "{name}");
+        for dir in [&probe.home, &workspace] {
             assert!(tree(dir).is_empty(), "{name}: {dir:?} gained entries");
         }
     }
@@ -553,6 +563,7 @@ fn trust_in_a_workspace_grants_nothing_to_its_sibling() {
     assert_eq!(projects.len(), 1);
     assert_eq!(probe.trusted_projects(), [forward(&a)]);
     assert!(tree(&a).is_empty() && tree(&b).is_empty());
+    assert_eq!(tree(&probe.temp), TEMPORARY);
     probe.assert_no_provider_request();
 }
 
@@ -624,7 +635,9 @@ fn invalid_project_settings_dialog_exit_escape_and_continue() {
             [".ryuzi.json", "settings.json"],
             "{context}"
         );
-        assert!(tree(&probe.home).is_empty() && tree(&probe.temp).is_empty());
+        assert!(tree(&probe.home).is_empty(), "{context}");
+        // The fixture's first launch: 'temporary directory': ['added claude/'].
+        assert_eq!(tree(&probe.temp), TEMPORARY, "{context}");
     };
 
     // Exit and fix manually.

@@ -28,6 +28,10 @@ pub const PRODUCT: &str = "Ryuzi";
 pub const COMMAND: &str = "ryuzi";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// What every launch that reaches the shell leaves in the temporary directory: one empty
+/// directory, the comparator's `claude/` under Ryuzi's name (ADR 0004, ADR 0015).
+pub const TEMPORARY: [&str; 1] = ["ryuzi"];
+
 /// A launch step for the harness, as a JSON object.
 pub struct Step(String);
 
