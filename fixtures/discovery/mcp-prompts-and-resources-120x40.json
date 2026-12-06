@@ -212,10 +212,6 @@
      "added AppData/Local/claude-cli-nodejs/Cache/{projectKey}/mcp-logs-probe/{timestamp}.jsonl",
      "modified AppData/Local/claude-cli-nodejs/Cache/{projectKey}/mcp-logs-probe/{timestamp}.jsonl"
     ],
-    "mcp": [
-     "added server.log.jsonl",
-     "modified server.log.jsonl"
-    ],
     "workspace": [
      "added .claude",
      "added .claude/settings.local.json"
@@ -584,9 +580,6 @@
      "removed sessions/{pid}.json",
      "removed sessions/{pid}.{hash}.key"
     ],
-    "mcp": [
-     "modified server.log.jsonl"
-    ],
     "temp": [
      "added claude/{hash}/{sessionId}",
      "added claude/{hash}/{sessionId}/started"
@@ -767,11 +760,13 @@
  ],
  "normalizations": [
   "Placeholders as in fixtures/discovery/slash-menu-120x40.json: {productName}, {assistantName}, {activeModelLabel} and {instructionsFile} in built-in descriptions, {ruleFullWidth}, {padTo118}, {bundledSkillDescription '/name'} for the menu description of a bundled skill or workflow (not copied; 'line k' marks the k-th row of a wrapping one) and {agentRow 'name'} for a built-in agent's mention row (the agent label, padding and a description cut to end with '…'; ' selected' when the row starts with '  ❯ '). {workspace} is the workspace path, {profileDir} the profile directory (CLAUDE_CONFIG_DIR) and {runDir} the run directory that holds both, all with backslashes.",
+  "{sessionId}, {projectKey} (the profile's per-workspace directory), {pid}, {hash} and {timestamp} vary and are not compared, as in fixtures/discovery/filter-and-help.json.",
   "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a space as in fixtures/terminal/first-run-120x40.json.",
   "Row 35, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json. Row 35 is listed only when a menu row or notice holds it; footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
   "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
   "The profile's commands/, skills/, agents/ and plugins/ directories are the comparator's; Ryuzi's profile layout is open owner decision D2. The workspace's .claude/ directory (commands/, skills/, agents/, settings.local.json) is the comparator's project settings location; Ryuzi's is open owner decision D3. The suffixes, ordering, naming and precedence are the measured contract; the directories they come from follow D2 and D3.",
-  "serverMethods lists the JSON-RPC methods the server received in each launch, in order. The server answered server/discover with 'method not found'. The mcp-logs file name in the home directory holds a timestamp."
+  "serverMethods lists the JSON-RPC methods the server received in each launch, in order. The server answered server/discover with 'method not found'. The mcp-logs file name in the home directory holds a timestamp.",
+  "File lists leave out the run directory's mcp/ folder, which holds the probe server's script and the log it writes of the messages it receives. Changes there come from the probe server, not the comparator."
  ],
  "coverage": "Two runs in fresh directories under a probe root outside the account's home directory (run-mcp-1 of this evidence, first input 1 s after the composer was first seen, and run-mcp-2, first input 12 s after, once the timed effects had expired) agreed on every captured screen row, cursor visibility, buffer, exit status, file change, mock request and proxy event of the measured launches, after the normalizations. The rejected case ran as run-mcpno-1 and run-mcpno-2 with the same agreement. Unverified: running a prompt (prompts/get), submitting a resource mention (resources/read), MCP tools, 'Use this and all future MCP servers', user-scope and remote servers, a server that fails to start, and list_changed notifications."
 }

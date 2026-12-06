@@ -203,6 +203,42 @@
      "input": {
       "keys": [
        "Down"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       5,
+       28
+      ],
+      "5": "{ruleFullWidth}",
+      "6": "❯ /",
+      "7": "{ruleFullWidth}",
+      "8": "  ❯ /add-dir                    Add a working directory",
+      "9": "    /auto-mode-setup            Teach auto mode about your environment",
+      "10": "    /autocompact                Set how full the context gets before auto-summarizing",
+      "11": "    /background                 Send this session to the background and free the terminal",
+      "12": "    /branch                     Create a branch of the current conversation at this point",
+      "13": "    /btw                        Ask a side question without interrupting {assistantName}",
+      "14": "    /bug                        Report a bug or share your session",
+      "15": "    /cd                         Move this session to a new working directory",
+      "16": "    /clear                      Start a new session with empty context; loops carry over, and the old one stays in /r…",
+      "17": "    /color                      Set the prompt bar color for this session",
+      "18": "    /compact                    Free up context by summarizing the conversation so far",
+      "19": "    /config                     Open settings",
+      "20": "    /context                    Show what fills the context",
+      "21": "    /copy                       Copy the last response to clipboard (/copy 2 for the one before)",
+      "22": "    /diff                       Toggle the diff panel showing uncommitted changes",
+      "23": "    /effort                     Set the model's effort level",
+      "24": "    /exit                       Exit the CLI",
+      "25": "    /export                     Export this session to a file or clipboard",
+      "26": "    /fast                       Toggle fast mode ({activeModelLabel})",
+      "27": "    ↓ 59 more"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
       ],
       "repeat": 80
      },
@@ -503,6 +539,7 @@
  ],
  "normalizations": [
   "Placeholders as in fixtures/discovery/slash-menu-120x40.json: {productName}, {assistantName}, {activeModelLabel} and {instructionsFile} in built-in descriptions, {ruleFullWidth}, {padTo118}, {bundledSkillDescription '/name'} for the menu description of a bundled skill or workflow (not copied; 'line k' marks the k-th row of a wrapping one) and {agentRow 'name'} for a built-in agent's mention row (the agent label, padding and a description cut to end with '…'; ' selected' when the row starts with '  ❯ '). {workspace} is the workspace path, {profileDir} the profile directory (CLAUDE_CONFIG_DIR) and {runDir} the run directory that holds both, all with backslashes.",
+  "{sessionId}, {projectKey} (the profile's per-workspace directory), {pid} and {hash} vary and are not compared, as in fixtures/discovery/filter-and-help.json.",
   "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a space as in fixtures/terminal/first-run-120x40.json.",
   "Row 35, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json. Row 35 is listed only when a menu row or notice holds it; footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
   "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",

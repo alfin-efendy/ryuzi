@@ -18,7 +18,7 @@ Clearance: characterization only
 
 Integrated: pending
 
-Blocked by: none. [D0](../../../plans/README.md) is Approved.
+Blocked by: none for the measured entries; [D0](../../../plans/README.md) is Approved. The remaining unchecked item is blocked by an authorized real account (signed-in mode) and by the harness, which can launch only the inbox conhost (Windows Terminal itself). See that item.
 
 ## Measurement
 
@@ -27,7 +27,9 @@ Discover a command, an alias and a workspace mention; dismiss one and invoke ano
 - [x] Reconcile visible choices with descriptors by mode, capability and registry revision, including computed or contributed names. Done for one mode: interactive, fullscreen, API key profile with no account, built-in commands and bundled skills only, on Windows. See [slash-menu-120x40](../../../fixtures/discovery/slash-menu-120x40.json) `registerReconciliation`.
 - [x] For each entry, record invocation, mode, preconditions, observable result, negative path and an opaque evidence ID or a specific blocker. Keep raw captures and pins external. A measured reference is not an implementation.
 - [x] Reconcile the menu and the @ list with user, project and plugin commands, skills, agents and an MCP server, and in the classic renderer. Record what a submitted @ file mention sends, in a git repository and outside one. See entries 9-16.
-- [ ] Reconcile the menu in the remaining modes: signed in to an account, and in Windows Terminal itself.
+- [ ] Reconcile the menu in the remaining modes: signed in to an account, and in Windows Terminal itself. Blocked:
+  - Signed in to an account: no authorized account is available. The probe discipline allows no real credentials and no network beyond loopback. In the pinned build, the account profile comes from the OAuth service (`/api/oauth/profile` on `https://api.anthropic.com`, or one of three listed non-loopback hosts that `CLAUDE_CODE_CUSTOM_OAUTH_URL` accepts), not from `ANTHROPIC_BASE_URL` (static reading). The loopback mock therefore cannot supply it. Answering for that service at the loopback proxy would measure invented account replies, not the signed-in mode.
+  - Windows Terminal itself: [conpty-capture](../../../tools/conpty-capture/README.md) can launch only the inbox conhost. Its README records that the conhost bundled with Windows Terminal could not be launched because access was denied. No harness drives a Windows Terminal window.
 
 ### Probe conditions
 
@@ -86,6 +88,7 @@ Entries 9-16 share the conditions above, with these differences:
   - entry 14, approved or rejected: `.claude/settings.local.json` in the workspace, and `.config/git/ignore` in the home holding `**/.claude/settings.local.json`;
   - entry 14, approved: MCP client logs under `AppData/Local/claude-cli-nodejs/Cache/<workspace key>/mcp-logs-probe/` in the home, and an empty `claude/<hash>/<session>/started` file per launch in the temporary directory;
   - entry 15: `settings.json` gains `tui: "default"`, and `/tui classic` leaves a transcript.
+- The run directory's `mcp/` folder holds the probe server's script and the log it writes of the messages it receives. Changes there come from the probe server, so entry 14's file lists leave them out. Its `serverMethods` are read from that log.
 - Two runs of every entry agreed step by step on the values listed above, after the normalizations in each fixture. The fixture generator checked every listed row against the same step of both runs. For menus, it also checked the window rule at every position.
   - The only differences were the time each process ended and the session ID in the exit screen's resume hint. These are timing and identity values that are not compared.
 
@@ -182,7 +185,7 @@ Fixtures therefore list row 35 only when a menu row or a notice holds it, and th
    - Observed: no request is made.
 9. **User commands.** [user-commands-120x40](../../../fixtures/discovery/user-commands-120x40.json), evidence `8b5c9d57-2d59-41f2-8dc3-4e394bfd075a`.
    - Preconditions: three files in the profile's `commands/`: one sorts first, one has an argument hint, and one has no front matter. A fourth file, with a 30-character name, is added before launch 3.
-   - Invocation: `/`, Up, Down, Down ×83, Esc; `/dep` with Tab; `/zz`; `/help` with Right ×2 and Esc. In launch 3: `/`, Up, Esc, `/probe-c`.
+   - Invocation: `/`, Up, Down, Down ×83, Esc; `/dep` with Tab; `/zz`; `/help` with Right ×2 and Esc. In launch 3: `/`, Up, Esc, Backspace, `/probe-c`.
    - Observed: `<name>.md` is offered as `/<name>`. The description is the `description` front-matter value, or otherwise the first body line, followed by ` (user)`.
    - Observed: 82 entries. The user group comes between the 58 built-in commands and the 21 prompt commands, sorted by name. Up on the first entry still wraps to `/workflow-authoring`.
    - Observed: Tab on `/dep` completes `/deploy ` and shows `[environment] [--dry-run]` one cell after the cursor.
