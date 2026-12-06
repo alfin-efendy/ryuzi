@@ -20,15 +20,44 @@ pub enum Invocation {
         verbose: bool,
     },
     Help,
+    /// One prompt, answered on stdout without a session.
+    Print(PrintOptions),
     /// Not implemented yet; it must not report success.
     Unsupported,
 }
+
+/// What `-p` was given besides the prompt on stdin.
+pub struct PrintOptions {
+    /// The prompt argument, if there is one.
+    pub prompt: Option<String>,
+    pub output: OutputFormat,
+}
+
+/// How the reply reaches stdout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutputFormat {
+    /// The reply's text and LF.
+    Text,
+    /// One compact JSON result object and LF.
+    Json,
+}
+
+/// The values `--output-format` accepts.
+const OUTPUT_FORMATS: &[&str] = &["text", "json", "stream-json"];
+/// The values `--input-format` accepts.
+const INPUT_FORMATS: &[&str] = &["text", "stream-json"];
 
 /// A rejected command line. Its display is the diagnostic written to stderr, without the final
 /// LF.
 pub enum UsageError {
     /// A required option value is absent; holds the option signature shown in help.
     MissingValue(&'static str),
+    /// An option value outside the option's choices.
+    InvalidChoice {
+        option: &'static str,
+        value: String,
+        choices: &'static [&'static str],
+    },
     /// An option help does not list, with the listed options closest to its spelling.
     UnknownOption {
         option: String,
@@ -40,6 +69,15 @@ impl fmt::Display for UsageError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::MissingValue(option) => write!(f, "error: option '{option}' argument missing"),
+            Self::InvalidChoice {
+                option,
+                value,
+                choices,
+            } => write!(
+                f,
+                "error: option '{option}' argument '{value}' is invalid. Allowed choices are {}.",
+                choices.join(", ")
+            ),
             Self::UnknownOption {
                 option,
                 suggestions,
@@ -70,6 +108,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
         Some(["--help" | "-h"]) => Ok(Invocation::Help),
         Some(["--model"]) => Err(UsageError::MissingValue(help::MODEL)),
         Some(["--output-format"]) => Err(UsageError::MissingValue(help::OUTPUT_FORMAT)),
+        Some(args) if args.iter().any(|arg| matches!(*arg, "-p" | "--print")) => print(args),
         // An unknown option, alone or before one operand, which the diagnostic does not mention.
         Some([option, operands @ ..])
             if operands.len() <= 1
@@ -83,6 +122,55 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
         }
         _ => Ok(Invocation::Unsupported),
     }
+}
+
+/// The cleared print argument lists, in this order only: `-p` alone, `-p` and one prompt
+/// argument, and `-p`, a prompt argument and `--output-format json`; and `-p` followed by a format
+/// option whose value is not one of its choices. Every other argument list with `-p` or `--print`
+/// is not implemented yet: another spelling or order, a repeated option, any valid format after
+/// `-p`, and a format option without its value.
+fn print(args: &[&str]) -> Result<Invocation, UsageError> {
+    let print = |prompt: Option<&str>, output| {
+        Ok(Invocation::Print(PrintOptions {
+            prompt: prompt.map(str::to_owned),
+            output,
+        }))
+    };
+    match args {
+        ["-p"] => print(None, OutputFormat::Text),
+        ["-p", prompt] if !prompt.starts_with('-') => print(Some(prompt), OutputFormat::Text),
+        ["-p", prompt, "--output-format", "json"] if !prompt.starts_with('-') => {
+            print(Some(prompt), OutputFormat::Json)
+        }
+        ["-p", "--output-format", value] => {
+            invalid_choice(help::OUTPUT_FORMAT, OUTPUT_FORMATS, value)
+        }
+        ["-p", "--input-format", value] => invalid_choice(help::INPUT_FORMAT, INPUT_FORMATS, value),
+        _ => Ok(Invocation::Unsupported),
+    }
+}
+
+/// Rejects an option value outside the option's choices. A valid one, or one that looks like an
+/// option, is not implemented yet.
+fn invalid_choice(
+    option: &'static str,
+    choices: &'static [&'static str],
+    value: &str,
+) -> Result<Invocation, UsageError> {
+    if choices.contains(&value) || value.starts_with('-') {
+        return Ok(Invocation::Unsupported);
+    }
+    Err(UsageError::InvalidChoice {
+        option,
+        value: value.to_owned(),
+        choices,
+    })
+}
+
+/// Ends an invocation this build does not answer yet: never a success, and nothing on stdout.
+pub fn unsupported() -> ExitCode {
+    eprintln!("ryuzi: unsupported invocation");
+    ExitCode::FAILURE
 }
 
 /// The version query's answer: the package version and display name, then with `verbose` the

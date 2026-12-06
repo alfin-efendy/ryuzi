@@ -3,6 +3,7 @@
 
 pub mod help;
 pub mod json;
+pub mod mock;
 
 use std::env;
 use std::ffi::{OsStr, OsString};
@@ -13,6 +14,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use json::Json;
+
+/// The observed directories, in the order `FreshDirs` keeps them.
+pub const OBSERVED: [&str; 6] = ["workspace", "home", "config", "local", "roaming", "temp"];
 
 /// Fresh workspace, home, profile, app data and temporary directories for one run of the
 /// packaged binary, removed with everything in them when dropped.
@@ -34,7 +38,7 @@ impl FreshDirs {
         fs::create_dir_all(&parent).unwrap();
         let root = parent.join(format!("ryuzi-cli-{}-{run}-{nonce}", process::id()));
         fs::create_dir(&root).unwrap();
-        let observed = ["workspace", "home", "config", "local", "roaming", "temp"].map(|name| {
+        let observed = OBSERVED.map(|name| {
             let path = root.join(name);
             fs::create_dir(&path).unwrap();
             path
@@ -94,6 +98,30 @@ impl FreshDirs {
                 fs::read_dir(dir).unwrap().next().is_none(),
                 "{dir:?} was modified"
             );
+        }
+    }
+
+    /// The entries in the observed directory `name` (one of `OBSERVED`): paths relative to it,
+    /// with `/` separators and a final `/` for directories, sorted.
+    pub fn entries(&self, name: &str) -> Vec<String> {
+        let index = OBSERVED.iter().position(|observed| *observed == name);
+        let dir = &self.observed[index.unwrap_or_else(|| panic!("no observed directory {name}"))];
+        let mut entries = Vec::new();
+        collect_entries(dir, "", &mut entries);
+        entries.sort();
+        entries
+    }
+}
+
+fn collect_entries(dir: &Path, prefix: &str, entries: &mut Vec<String>) {
+    for entry in fs::read_dir(dir).unwrap() {
+        let entry = entry.unwrap();
+        let name = format!("{prefix}{}", entry.file_name().to_string_lossy());
+        if entry.file_type().unwrap().is_dir() {
+            entries.push(format!("{name}/"));
+            collect_entries(&entry.path(), &format!("{name}/"), entries);
+        } else {
+            entries.push(name);
         }
     }
 }
