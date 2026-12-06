@@ -42,17 +42,42 @@ impl Profile for GlobalState {
         trusts(&self.state, workspace)
     }
 
+    /// Reads the file again, so that what another launch wrote since this one read it is kept,
+    /// adds the trust record and replaces the file. A failure names the file.
     fn record_trust(&mut self, workspace: &Path) -> io::Result<()> {
-        add_trust(&mut self.state, workspace);
-        let mut text = serde_json::to_string_pretty(&self.state)?;
+        let path = &self.path;
+        let named =
+            |error: io::Error| io::Error::new(error.kind(), format!("{}: {error}", path.display()));
+        let mut state = match serde_json::from_slice(&fs::read(path).map_err(named)?) {
+            Ok(Value::Object(state)) => state,
+            Ok(_) => return Err(named(io::Error::other("not a JSON object"))),
+            Err(error) => return Err(named(error.into())),
+        };
+        add_trust(&mut state, workspace);
+        let mut text = serde_json::to_string_pretty(&state)?;
         text.push('\n');
-        replace(&self.path, |file| file.write_all(text.as_bytes()))
+        replace(path, |file| file.write_all(text.as_bytes())).map_err(named)?;
+        self.state = state;
+        Ok(())
     }
 }
 
-/// Writes the file at `path` with what `write` writes.
+/// Replaces the file at `path` with what `write` writes. The new contents go to a file of their
+/// own in the same directory, which then takes the old file's place, so that a write that stops
+/// part way leaves the old file whole.
 fn replace(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
-    write(&mut File::create(path)?)
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{}.tmp", std::process::id()));
+    let new = path.with_file_name(name);
+    let written = File::create(&new).and_then(|mut file| {
+        write(&mut file)?;
+        file.sync_all()
+    });
+    let replaced = written.and_then(|()| fs::rename(&new, path));
+    if replaced.is_err() {
+        let _ = fs::remove_file(&new);
+    }
+    replaced
 }
 
 /// The directory that holds the global state file.
