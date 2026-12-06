@@ -2,11 +2,11 @@
   "case": "argument-commands",
   "family": "F03",
   "status": "characterized",
-  "evidenceId": "d2a57e71-4759-456a-9bee-ce8d8628c5df",
+  "evidenceId": "86f802c9-9a81-417e-9660-0d78558dba2a",
   "platform": "Windows",
   "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
   "conditions": [
-    "the environment of fixtures/terminal/first-run-120x40.json: fresh profile, home, app data and temporary directories; a workspace outside the account's home directory that has no ancestor holding a .claude directory, CLAUDE.md or CLAUDE.local.md; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; a dummy API key; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok'); a loopback responder on the mandated proxy address that answers only the two startup reachability checks",
+    "the environment of fixtures/terminal/first-run-120x40.json: fresh profile, home, app data, temporary and workspace directories for each run, all under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; a dummy API key; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok'); a loopback responder on the mandated proxy address that answers only the two startup reachability checks",
     "every measured launch is a relaunch in a profile and workspace prepared by a first launch that completed onboarding (theme Auto, key approved) and trusted the workspace",
     "API key profile without a claude.ai account; default model and effort; default fullscreen renderer; only built-in commands and bundled skills",
     "keys are win32-input-mode records; typed text is sent in one write",
@@ -446,5 +446,5 @@
     "{bundledSkillDescription '/name'} stands for the menu description of a bundled skill or workflow (the prompt commands that are not in plans/compatibility-register.md). Its text is not copied: bundled skills are assets Ryuzi does not ship, and the raw text stays in the evidence. 'line k' marks the k-th row of a description that wraps; leading spaces give the continuation column. 'cut' marks a description cut to end with '…'.",
     "Colors are not measured (NO_COLOR=1)."
   ],
-  "coverage": "Two runs in separate fresh profiles (run-1 and run-2 of this evidence) agreed on every captured screen, file change and request, after the timed normalizations. The first measurement (evidence cf3365a5-c12d-47df-bc9f-13c4777f0e22, run-4 and run-5) agrees with these runs except where elapsed time decided row 35, the footer suffix, the boot write or a backup; it did not list file effects for the prompt and the commands. Unverified: the generated name of a bare /rename after a conversation (it needs a model reply), colors, and arguments with spaces."
+  "coverage": "Two runs in fresh directories under a probe root outside the account's home directory (run-args-1 of this evidence, first input 1.4 s after the composer was first seen, and run-args-2, first input 12.4 s after, once the timed effects had expired) agreed on every captured screen, file change and request, after the timed normalizations. Earlier evidence (d2a57e71-4759-456a-9bee-ce8d8628c5df, and the first measurement cf3365a5-c12d-47df-bc9f-13c4777f0e22) kept the profile, home and temporary directories under the account's home directory, outside the probe discipline; it is superseded, and the account name has been redacted from it. Unverified: the generated name of a bare /rename after a conversation (it needs a model reply), colors, and arguments with spaces."
 }
