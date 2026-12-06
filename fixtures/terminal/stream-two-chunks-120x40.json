@@ -203,5 +203,5 @@
     "{completionRow} is the variant's completionRow. Rows not listed are blank or unchanged from the previous step. The composer prompt is ❯ followed by a no-break space (U+00A0). Trailing spaces are ignored.",
     "Frames are compared after the screen settled following each tick; byte sequences, repaint order and timing within a step are not compared."
   ],
-  "coverage": "Two runs in separate fresh profiles agreed on every listed row, title, cursor and exit status for each variant. The streaming-text preview of this build is disabled by a constant in the bundle, which matches the frames: no reply text before its block stops. Not covered: thinking blocks, tool use, a reply longer than the screen, the classic renderer, 80x24, and Windows Terminal itself."
+  "coverage": "Two runs in separate fresh profiles agreed on every listed row, title, cursor and exit status for each variant. The frames show no reply text before its block stops. Static reading agrees: the bundle shows the streaming-text preview only when reduced motion is off and a build flag is off, and in this build the function that supplies the flag always returns true, so the preview never shows. Only the default reduced-motion setting was run. Not covered: thinking blocks, tool use, a reply longer than the screen, the classic renderer, 80x24, and Windows Terminal itself."
 }

@@ -685,6 +685,7 @@
     "Numbers keep JavaScript's shortest round-trip formatting, e.g. 0.00014800000000000002.",
     "msg_mock_{seq} message ids and req_mock_{seq} request ids are the mock's own values, echoed from its message_start event and request-id response header; {seq} counts the mock's requests from 1.",
     "Profile entries are the comparator's own layout under its configuration directory; ADR 0001 gives Ryuzi its own data directory, so the layout is recorded, not prescribed.",
+    "The profile's .last-cleanup depends on how long the process runs. The comparator writes it from background housekeeping scheduled 5000 ms after start-up, on a timer that does not keep the process alive, so the file exists only if the process is still running when that housekeeping completes. It is never compared. These runs exited 2.1-3.1 s after the probe started them and lack it; a longer run may have it.",
     "retry_delay_ms and the request gaps are jittered; compare them against the delay rule, not as exact values."
   ],
   "coverage": "Two errors before a successful stream, for 529 and 500. Not covered: errors after streaming started (see connection-dropped-mid-stream.json), retry-after headers, 429, exhausting all ten retries, --fallback-model, and the stderr retry notice that static reading shows only when stderr is a terminal."

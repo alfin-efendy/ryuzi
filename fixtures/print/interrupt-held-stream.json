@@ -13,9 +13,15 @@
     "color disabled",
     "stdin piped and already at EOF; stdout and stderr piped separately",
     "the comparator runs in its own hidden console, with no terminal on its standard streams, and with Ctrl+C processing enabled as a shell would start it",
-    "the mock holds the stream: it releases message_start, content_block_start and the first text delta ('Hello ') on three ticks 1 s apart, then holds the remaining four events",
-    "1.5 s after the first text delta the probe attaches to the comparator's console and raises one console control event for all of its processes; a tick 3 s later found the process gone"
+    "the mock holds the stream: it releases message_start 1.5 s after the request arrives, then content_block_start and the first text delta ('Hello ') on ticks 1 s apart, and holds the remaining four events",
+    "1.5 s after the first text delta the probe attaches to the comparator's console and raises one console control event for all of its processes; a tick 3 s later found the process gone",
+    "the process exited 5.6-6.3 s after the probe started it"
   ],
+  "lifetimeCheck": {
+    "evidenceId": "dc0617fe-acc0-42f9-8e80-a8582b08b607",
+    "change": "message_start 0.3 s after the request arrives instead of 1.5 s; everything else as above, two runs per variant",
+    "observed": "the process exited 4.38-4.46 s after the probe started it. Records, stdout and stderr bytes, exit status and the mock's log matched the runs above, and the profile held the same entries except .last-cleanup, which was absent"
+  },
   "comparatorEnvironment": {
     "ANTHROPIC_API_KEY": "{dummyKey}",
     "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
@@ -154,7 +160,7 @@
               "duration_api_ms": "{ms}",
               "stop_reason": null,
               "session_id": "{sessionId}",
-              "total_cost_usd": 8.8e-05,
+              "total_cost_usd": 0.000088,
               "usage": {
                 "output_tokens_details": {
                   "thinking_tokens": 0
@@ -184,7 +190,7 @@
                   "cacheReadInputTokens": 0,
                   "cacheCreationInputTokens": 0,
                   "webSearchRequests": 0,
-                  "costUSD": 8.8e-05,
+                  "costUSD": 0.000088,
                   "contextWindow": 1000000,
                   "maxOutputTokens": 128000,
                   "thinkingTokens": 0,
@@ -242,7 +248,7 @@
                   "cacheReadInputTokens": 0,
                   "cacheCreationInputTokens": 0,
                   "webSearchRequests": 0,
-                  "costUSD": 8.8e-05,
+                  "costUSD": 0.000088,
                   "contextWindow": 1000000,
                   "maxOutputTokens": 128000,
                   "thinkingTokens": 0,
@@ -268,7 +274,6 @@
         "entriesAfterExit": {
           "profile": [
             ".claude.json",
-            ".last-cleanup",
             "backups/",
             "backups/.claude.json.backup.{epochMs}",
             "plugins/",
@@ -282,6 +287,11 @@
           ],
           "temporary directory": [
             "claude/"
+          ]
+        },
+        "timingDependentAfterExit": {
+          "profile": [
+            ".last-cleanup"
           ]
         },
         "stillEmptyAfterExit": [
@@ -322,7 +332,6 @@
         "entriesAfterExit": {
           "profile": [
             ".claude.json",
-            ".last-cleanup",
             "backups/",
             "backups/.claude.json.backup.{epochMs}",
             "plugins/",
@@ -336,6 +345,11 @@
           ],
           "temporary directory": [
             "claude/"
+          ]
+        },
+        "timingDependentAfterExit": {
+          "profile": [
+            ".last-cleanup"
           ]
         },
         "stillEmptyAfterExit": [
@@ -368,7 +382,6 @@
         "entriesAfterExit": {
           "profile": [
             ".claude.json",
-            ".last-cleanup",
             "backups/",
             "backups/.claude.json.backup.{epochMs}",
             "plugins/",
@@ -382,6 +395,11 @@
           ],
           "temporary directory": [
             "claude/"
+          ]
+        },
+        "timingDependentAfterExit": {
+          "profile": [
+            ".last-cleanup"
           ]
         },
         "stillEmptyAfterExit": [
@@ -409,6 +427,7 @@
     "Numbers keep JavaScript's shortest round-trip formatting, e.g. 0.00014800000000000002.",
     "msg_mock_{seq} message ids and req_mock_{seq} request ids are the mock's own values, echoed from its message_start event and request-id response header; {seq} counts the mock's requests from 1.",
     "Profile entries are the comparator's own layout under its configuration directory; ADR 0001 gives Ryuzi its own data directory, so the layout is recorded, not prescribed.",
+    "The profile's .last-cleanup depends on how long the process runs. The comparator writes it from background housekeeping scheduled 5000 ms after start-up, on a timer that does not keep the process alive, so the file exists only if the process is still running when that housekeeping completes. It is never compared. Where these runs had it, it is listed under timingDependentAfterExit instead of entriesAfterExit. These runs exited 5.6-6.3 s after the probe started them; lifetimeCheck records runs that exited before the housekeeping.",
     "Record timing is compared by the Provider event, tick or control event after which a record appears, not by absolute milliseconds. observed*Ms values are the extremes over both runs, recorded for information.",
     "Latencies after the control event include the probe's helper start-up (about 40 ms) and are upper bounds."
   ],

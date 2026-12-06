@@ -294,7 +294,6 @@
     "entriesAfterExit": {
       "profile": [
         ".claude.json",
-        ".last-cleanup",
         "backups/",
         "backups/.claude.json.backup.{epochMs}",
         "plugins/",
@@ -308,6 +307,11 @@
       ],
       "temporary directory": [
         "claude/"
+      ]
+    },
+    "timingDependentAfterExit": {
+      "profile": [
+        ".last-cleanup"
       ]
     },
     "stillEmptyAfterExit": [
@@ -331,6 +335,7 @@
     "Numbers keep JavaScript's shortest round-trip formatting, e.g. 0.00014800000000000002.",
     "msg_mock_{seq} message ids and req_mock_{seq} request ids are the mock's own values, echoed from its message_start event and request-id response header; {seq} counts the mock's requests from 1.",
     "Profile entries are the comparator's own layout under its configuration directory; ADR 0001 gives Ryuzi its own data directory, so the layout is recorded, not prescribed.",
+    "The profile's .last-cleanup depends on how long the process runs. The comparator writes it from background housekeeping scheduled 5000 ms after start-up, on a timer that does not keep the process alive, so the file exists only if the process is still running when that housekeeping completes. It is never compared. Where these runs had it, it is listed under timingDependentAfterExit instead of entriesAfterExit. These runs exited 9.3-10.1 s after the probe started them.",
     "{builtInInventory} replaces the comparator's built-in tool, command, skill, agent, plugin and capability lists of the system/init record. Their lengths are recorded in inventoryCounts; their contents belong to F03, F08, F10 and F11 and are not prescribed here.",
     "Record timing is compared by the Provider event, tick or control event after which a record appears, not by absolute milliseconds. observed*Ms values are the extremes over both runs, recorded for information."
   ],
