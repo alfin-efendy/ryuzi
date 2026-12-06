@@ -152,6 +152,8 @@ fn trust_dialog_at_120x40_trusts_this_workspace_only() {
             wait_for("dialog", TRUST_HEADING),
             keys("down", &["Down"]),
             keys("up", &["Up"]),
+            keys("up-wrap", &["Up"]),
+            keys("down-wrap", &["Down"]),
             keys("down-again", &["Down"]),
             wait_for("before-enter", "❯ Yes, I trust this folder"),
             keys("enter", &["Enter"]),
@@ -175,6 +177,18 @@ fn trust_dialog_at_120x40_trusts_this_workspace_only() {
     ];
     assert_rows(capture.screen("down"), &focused_yes, "after Down");
     assert_screen(capture.screen("up"), &dialog_rows, "after Up");
+    // Focus wraps from either end to the other, as this cycle's differential measured on the
+    // comparator (evidence 56d6b076-c47e-488b-bb18-b3d9cb3ee4e3).
+    assert_rows(
+        capture.screen("up-wrap"),
+        &focused_yes,
+        "after Up on 'No, exit'",
+    );
+    assert_screen(
+        capture.screen("down-wrap"),
+        &dialog_rows,
+        "after Down on 'Yes, I trust this folder'",
+    );
     assert_rows(
         capture.screen("down-again"),
         &focused_yes,
@@ -697,5 +711,42 @@ fn invalid_project_settings_dialog_exit_escape_and_continue() {
     assert_screen(after, &option(1), "dialog after escape");
     assert_eq!(after["cursor"]["row"].integer(), 15);
     unchanged("escape");
+
+    // Focus wraps from either end to the other, and Ctrl+C twice erases the dialog and exits 1.
+    // The fixture records neither; this cycle's differential measured both on the comparator
+    // (evidence 56d6b076-c47e-488b-bb18-b3d9cb3ee4e3).
+    let capture = probe.launch(
+        &workspace,
+        SIZE,
+        &[
+            wait_for("dialog", "Settings Error"),
+            keys("up", &["Up"]),
+            keys("down", &["Down"]),
+            keys("ctrl-c-1", &["Ctrl+C"]),
+            keys("ctrl-c-2", &["Ctrl+C"]),
+            wait_exit("exit"),
+        ],
+    );
+    assert_screen(capture.screen("up"), &option(3), "after Up on option 1");
+    assert_screen(capture.screen("down"), &option(1), "after Down on option 3");
+    let armed: Vec<(usize, String)> = option(1)
+        .into_iter()
+        .map(|(row, text)| match row {
+            14 => (row, "  Press Ctrl-C again to exit".to_string()),
+            _ => (row, text),
+        })
+        .collect();
+    assert_screen(capture.screen("ctrl-c-1"), &armed, "after the first Ctrl+C");
+    assert_eq!(capture.exit_code(), 1);
+    let after = capture.screen("after-exit");
+    assert_restored(after, "after Ctrl+C twice");
+    assert_screen(after, &[], "main screen after Ctrl+C twice");
+    assert_eq!(after["cursor"]["row"].integer(), 0);
+    assert_eq!(after["cursor"]["col"].integer(), 0);
+    assert!(
+        capture.transcript().is_empty(),
+        "the dialog stayed in the transcript"
+    );
+    unchanged("ctrl-c");
     probe.assert_no_provider_request();
 }
