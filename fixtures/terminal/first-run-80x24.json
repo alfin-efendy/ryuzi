@@ -109,7 +109,7 @@
       "afterFirstCtrlC": { "23": "  Press Ctrl-C again to exit" },
       "afterSecondCtrlC": { "exitCode": 0, "buffer": "main", "cursorVisible": true, "mainScreen": "empty, with the cursor at row 0, column 0" }
     },
-    "files": "same profile and temp changes as first-run-120x40"
+    "files": "same profile and temp changes as first-run-120x40; the session files are transient (transientFiles)"
   },
   "normalizations": [
     "Placeholders as in first-run-120x40.json. Row indices of the trust dialog after row 5 assume a workspace path that needs exactly two rows; shift them by the difference.",
@@ -134,10 +134,21 @@
       "onset": "the first frame's footer reads '  ⏵⏵ auto mode on'; ' (shift+tab to cycle) · ← for agents' is added 106 and 111 ms later (106 and 103 in d79cd721)",
       "expiry": "' · ← for agents' is erased 9988 and 9989 ms after the first frame (9982 and 9984 in d79cd721), leaving '  ⏵⏵ auto mode on (shift+tab to cycle)'"
     },
-    "bootWrite": ".claude.json is written once in the 200 ms snapshot interval in which both expire",
+    "bootWrite": "observed, not compared (ADR 0015): .claude.json is written once in the 200 ms snapshot interval in which both expire, within (9945, 10157] and (9931, 10145]",
     "notTimed": "the auto mode notice in rows 5-9 stays for the whole 14 s",
     "tolerance": "onset within 0.2 s of the first frame; expiry between 9.5 and 10.5 s after it",
     "staticReading": "as in fixtures/terminal/first-run-120x40.json timedEffects"
+  },
+  "transientFiles": {
+    "rule": "ADR 0015: observed, not compared; only the files left after exit are compared",
+    "evidenceId": "d4582160-bfb4-4178-b9b8-ed7f34971cf9",
+    "reReadIn": "325ce115-577a-4221-b1f8-1dc7e26da03f, _ana/existing-first-run.json (wave 4 re-read of the two wave 3 runs; no new probe)",
+    "reference": "milliseconds from the arrival of the chunk holding the composer's first frame, which came 7108 and 6719 ms after start; a change seen in a snapshot is written (previous snapshot, this snapshot]",
+    "observed": {
+      "sessions/{pid}.{hash}.key": "added by the first snapshot, the theme picker's, within (-7108, -5870] and (-6719, -5874]; removed in the exit step, within (17245, 17836] and (17634, 18215]",
+      "sessions/{pid}.json": "added when trust is accepted, within (-240, 1516] and (-244, 1947]; removed in the exit step with the key file",
+      "temp claude/fswatch-probe-{hex12}/probe": "not caught by these snapshots, as at 120x40. The empty claude/ directory remains"
+    }
   },
   "coverage": "Wave 3 re-measured this fixture in two runs in separate fresh profiles under the probe root, each with a 102-character workspace path (evidenceId). They agreed with every listed row, drawn cursor, buffer and exit, with each other outside the interval in which the timed rows expire, and with the timed rows within the tolerance. The earlier evidence 8fba28b9 and d79cd721 agrees. Other path lengths were not run, so the 78-character break is measured for this length only. The ticket expected a truncated trust-choice label at this width, but neither run showed one."
 }

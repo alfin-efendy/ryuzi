@@ -40,7 +40,8 @@
   "launches": [
     {
       "name": "kill before the fullscreen boot check is healthy",
-      "preconditions": "the prompt 'Write the lines.' is typed as soon as the composer shows, about 0.4 s after start, and submitted; the kill comes about 3.5 s after start, about 3.0 s after the composer's first frame",
+      "preconditions": "the prompt 'Write the lines.' is typed as soon as the composer's first frame arrives and submitted; the kill is timed by the triggers above, before the boot check turns healthy",
+      "observed": "not compared: the composer's first frame came 413-443 ms after start, the prompt was typed 10-11 ms after it, and the kill came 3477-3502 ms after start, 3045-3087 ms after the first frame, in the four runs",
       "expect": {
         "exitCode": "the code the killer passes to TerminateJobObject (1 here); the app has no say",
         "buffer": "alternate",
@@ -49,9 +50,10 @@
         "mainScreen": "the 45 shell lines, each exactly once, under the alternate screen; no shell prompt and no resume hint",
         "consoleClose": "closing the pseudo console resets 9001 and 1004 (written by the console host, not the app); every other mode above stays set",
         "files": {
-          "profile": [".claude.json keeps fullscreenBootPending[{pid}] = {startedAt, version, host, platform}", "sessions/{pid}.json and sessions/{pid}.{hash}.key remain", "history.jsonl holds the prompt", "the session transcript holds the prompt and request records but no assistant message"],
+          "profile": ["history.jsonl holds the prompt", "the session transcript holds the prompt and request records but no assistant message"],
           "workspace": "unchanged (empty)"
         },
+        "leftoversObserved": "ADR 0015 leaves to P03 whether these are compared: .claude.json keeps fullscreenBootPending[{pid}] = {startedAt, version, host, platform} for the killed process, written before its first frame, and its sessions/{pid}.json and sessions/{pid}.{hash}.key remain",
         "provider": "the main request's stream is cut after 483 events (message_start, content_block_start, 480 deltas, content_block_stop): the mock logs the connection as closed and the response as not completed"
       }
     },
@@ -72,19 +74,22 @@
           "{ruleFullWidth}",
           "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents{pad}◐ medium · /effort"
         ],
-        "timing": "the notice comes about 0.26 s after start and the first classic frame about 0.39 s; ' (shift+tab to cycle) · ← for agents' is added about 0.1 s after that frame, as in the fullscreen composer. When the suffix and the effort indicator expire in the classic renderer was not timed; both still showed about 3.3 s after start",
+        "timing": "the notice comes before the first classic frame; ' (shift+tab to cycle) · ← for agents' is added about 0.1 s after that frame, as in the fullscreen composer. The classic renderer's own timers are in fixtures/terminal/exit-paths.json timedEffects.classicRenderer; here both the suffix and the effort indicator still showed at the last snapshot, about 3.3 s after start",
+        "observed": "not compared: the notice came 258-325 ms after start and the first classic frame 389-476 ms after start in the four runs",
         "renderer": "classic: drawn inline on the main screen after the shell lines, no alternate screen and no mouse modes. The notice is written to stderr before the first frame",
-        "files": { "profile": [".claude.json: fullscreenBootPending removed, fullscreenBootStrikes {count: 1, version}", "the killed process's sessions/{pid} files are removed and the new process's pair is added"] },
+        "files": { "profile": [".claude.json: fullscreenBootPending removed, fullscreenBootStrikes {count: 1, version}"] },
+        "transient": "not compared (ADR 0015): the killed process's sessions/{pid} files are gone by the first snapshot, taken once the output settled, 490-522 ms after the first classic frame, and the new process's pair is present then",
         "exit": "Ctrl+C twice exits 0; the classic frame stays with the footer '  Press Ctrl-C again to exit{pad}◐ medium · /effort'; no resume hint"
       }
     },
     {
       "name": "kill after the boot check turned healthy",
-      "preconditions": "the next launch, which is fullscreen again. The composer stays idle for 12 s; about 10 s after its first frame, .claude.json is written without fullscreenBootPending and without fullscreenBootStrikes. The prompt is then submitted and the kill comes about 15.6 s after start",
+      "preconditions": "the next launch, which is fullscreen again. The composer stays idle for 12 s, past the boot check, which turns healthy 10 s after the first frame and writes .claude.json without fullscreenBootPending and without fullscreenBootStrikes. The prompt is then submitted and the kill is timed by the triggers above",
+      "observed": "not compared: the first frame came 414-450 ms after start; the healthy write showed in the snapshot taken 12.0 s after the first frame, the first snapshot after it; the kill came 15557-15603 ms after start",
       "expect": {
-        "terminal": "the same modes, title, main screen and exit code as the early kill",
-        "files": { "profile": [".claude.json has no fullscreenBootPending entry for the killed process", "its sessions/{pid} files remain"] }
-      }
+        "terminal": "the same modes, title, main screen and exit code as the early kill"
+      },
+      "leftoversObserved": "ADR 0015 leaves to P03 whether these are compared: .claude.json has no fullscreenBootPending entry for the killed process, and its sessions/{pid}.json and sessions/{pid}.{hash}.key remain"
     },
     {
       "name": "relaunch after the late kill",
@@ -92,16 +97,17 @@
         "buffer": "alternate",
         "notice": "none",
         "firstFrame": "the fullscreen composer frame of fixtures/terminal/relaunch-trusted-workspace.json, rows 35 and 39 following its timedEffects",
-        "files": { "profile": ["the killed process's sessions/{pid} files are removed"] },
+        "transient": "not compared (ADR 0015): the killed process's sessions/{pid} files are gone by the first snapshot, taken once the output settled, 484-505 ms after the first frame",
         "exit": "Ctrl+C twice exits 0 and leaves the main screen with the shell lines"
       }
     }
   ],
-  "staticReading": "a fullscreen launch records itself in fullscreenBootPending before its first frame and removes the entry 10000 ms after that frame, or in its exit write. A later launch counts each entry whose process is gone as a strike: one strike selects the classic renderer for that launch and prints the notice above; a second strike for the same version turns fullscreen off on this machine with a different notice ('… has repeatedly failed to start on this machine, so it has been turned off here …'). A launch that turns healthy clears the strikes. The second strike was not measured",
+  "staticReading": "a fullscreen launch records itself in fullscreenBootPending before its first frame and removes the entry 10000 ms after that frame, or in its exit write. A later launch counts each entry whose process is gone as a strike: one strike selects the classic renderer for that launch and prints the notice above; a second strike for the same version turns fullscreen off on this machine with a different notice ('… has repeatedly failed to start on this machine, so it has been turned off here …'). A launch that turns healthy clears the strikes. The second strike is measured in fixtures/terminal/forced-kill-second-strike.json, and which pending entries count as a strike, by age, host and process, in fixtures/terminal/fullscreen-pending-expiry.json",
   "normalizations": [
     "Placeholders as in first-run-120x40.json. {pid} and {hash} name the session files, {spinner} and {verb} are as in stream-two-chunks-120x40.json, {titleSpinner} is ◐ or ◑, {pad} pads the footer row to 118 cells, {reply} is the reply text above.",
     "The composer prompt is ❯ followed by a no-break space (U+00A0), written \\u00a0, in the classic frame as in the fullscreen one; the transcript echo '❯ Write the lines.' uses an ordinary space.",
-    "Times are milliseconds measured by the harness from process start; chunk arrival and the kill call share that clock. Byte sequences other than the framing described above are not compared; of the framing, the reply frame's own empty 16-byte marker pair and its single content chunk are compared, not the content chunk's size."
+    "Times are milliseconds measured by the harness from process start; chunk arrival and the kill call share that clock. Byte sequences other than the framing described above are not compared; of the framing, the reply frame's own empty 16-byte marker pair and its single content chunk are compared, not the content chunk's size.",
+    "'observed', 'transient' and 'leftoversObserved' values are recorded, not compared. Start-up and kill times are observed values; the session files are transient under ADR 0015; whether a kill's leftovers (the pending entry and the session files) are compared is left to P03, which delivers forced-kill restoration."
   ],
-  "coverage": "Two runs in separate fresh profiles for each trigger, each with an early and a late kill, agreed on every step's rows, modes, exit status, file changes and mock requests after the normalizations. A torn frame was not observed and could not be produced through conhost. Windows Terminal itself, which would keep the modes left set in its own state, is unverified; each launch here had a new pseudo console, so the next launch did not start in the modes the kill left set."
+  "coverage": "Two runs in separate fresh profiles for each trigger, each with an early and a late kill, agreed on every step's rows, modes, exit status, file changes and mock requests after the normalizations. Wave 4 re-read this capture without a new probe to move the start-up and kill times into observed fields and to restate the leftovers under ADR 0015 (325ce115-577a-4221-b1f8-1dc7e26da03f, _ana/fk_reread.json); the capture shows every value stated, so nothing was re-measured. A torn frame was not observed and could not be produced through conhost. Windows Terminal itself, which would keep the modes left set in its own state, is unverified; each launch here had a new pseudo console, so the next launch did not start in the modes the kill left set."
 }

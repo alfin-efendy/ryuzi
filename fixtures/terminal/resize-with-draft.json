@@ -66,7 +66,19 @@
   "normalizations": [
     "Placeholders as in first-run-120x40.json; {padTo78} pads with spaces so that the row is 78 cells wide.",
     "{indicator} is the row above the composer's top rule: either the transient hint '{padTo78}ctrl+g to edit in Notepad', shown after the Ctrl+J, or '{padTo78}◐ medium · /effort'. In every run the hint was still shown when the shrink settled and had been replaced by the effort indicator 3 seconds later; the moment of that change is timing-dependent and not compared.",
-    "Rows of the alternate screen after a resize are compared only after the app's redraw settles; intermediate frames and byte sequences are not compared."
+    "Rows of the alternate screen after a resize are compared only after the app's redraw settles; intermediate frames and byte sequences are not compared.",
+    "This fixture lists no file changes. transientFiles is recorded, not compared (ADR 0015)."
   ],
+  "transientFiles": {
+    "rule": "ADR 0015: observed, not compared",
+    "evidenceId": "d952aba5-dd8e-4af8-a720-4179c4ce58ff",
+    "reReadIn": "325ce115-577a-4221-b1f8-1dc7e26da03f, _ana/existing-composer-classic-resize.json (wave 4 re-read of the four runs; no new probe)",
+    "reference": "milliseconds from the arrival of the chunk holding the composer's first frame of the resized launch, which came 447-491 ms after start; a change seen in a snapshot is written (previous snapshot, this snapshot]",
+    "observed": {
+      "sessions/{pid}.{hash}.key and sessions/{pid}.json": "both present in the first snapshot, taken 604-615 ms after the first frame; neither changed during the resizes; both removed in the exit step, within (14046, 14636] to (14111, 14699]",
+      ".claude.json boot write": "within the step that spans 10 s after the first frame, (9360, 12373] to (9408, 12417]",
+      "launch 1": "as in fixtures/terminal/first-run-120x40.json transientFiles: the key file by the theme picker's snapshot, sessions/{pid}.json added within the trust acceptance step, (-263, 1424] to (-245, 1937], both removed at exit"
+    }
+  },
   "coverage": "Wave 3 re-measured the case in four runs in separate fresh profiles under the probe root, two per path length (evidenceId). They agreed with every expectation above and with each other on every step; the earlier evidence b9993f29 agrees. Unverified: how Windows Terminal itself reflows its own buffer and scrollback on resize, because the harness screen model truncates and pads instead of reflowing."
 }
