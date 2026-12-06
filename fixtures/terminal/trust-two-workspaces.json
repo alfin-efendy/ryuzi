@@ -59,7 +59,7 @@
       "expect": {
         "firstFrame": "the composer directly, with no trust dialog and no auto-mode notice; rows 1 to 3 as in the first launch. Row 35 and the footer on row 39 follow timedRows",
         "timedRows": {
-          "rule": "C03's timed effects (fixtures/discovery/slash-menu-120x40.json, timedEffects; evidence 99b4101d-d0d5-47c5-b19c-e974e65ec5b7). Times count from the composer's first frame",
+          "rule": "times count from the composer's first frame. These rows are stated from this fixture's runs (observed). C03 measures the timed effects in general (evidence 09b62de4-c66a-4917-8174-ffe4f648ad99; its fixture is not on this branch); for a launch without input, as here, its rule gives the same rows",
           "35": "'{padTo118}◐ medium · /effort' from the first frame until about 10 s later, then blank",
           "39": "'  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents' while the draft is empty, until about 10 s after the first frame; then '  ⏵⏵ auto mode on (shift+tab to cycle)'",
           "observed": "both runs: both present in the first frame, about 0.9 s after launch, and both gone in the snapshots 11.5 and 11.9 s later, by when .claude.json had been written once more"

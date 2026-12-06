@@ -26,7 +26,7 @@
         "rowsAt": "the first composer frame; row 39 then changes as timedRows states",
         "notes": "no effort row and no auto-mode notice: this model has no effort setting, and the permission mode is manual. Ctrl+O shows no 'Using …' line",
         "timedRows": {
-          "rule": "C03's timed effects (fixtures/discovery/slash-menu-120x40.json, timedEffects; evidence 99b4101d-d0d5-47c5-b19c-e974e65ec5b7). Times count from the composer's first frame",
+          "rule": "times count from the composer's first frame. These rows are stated from this fixture's runs (observed). C03 measures the timed effects in general (evidence 09b62de4-c66a-4917-8174-ffe4f648ad99; its fixture is not on this branch); its rule also has closing a command panel bring the suffix back before about 10 s",
           "39": "the footer ends with ' · ← for agents' while the draft is empty, until about 10 s after the first frame; later it is '  ⏸ manual mode on · ? for shortcuts'. Closing a panel (Esc) brings the suffix back before then",
           "observed": "all 4 runs: present in every composer frame up to 4.7 s and again when /status closed at 6.5 to 6.6 s; absent when /config closed at 9.7 to 9.8 s and when /model closed at 11.5 to 11.6 s. Times count from the snapshot that first showed the composer, which can trail the first frame by a few hundred ms"
         }
@@ -40,7 +40,7 @@
           "28": "  ←/→ to switch · Esc to close"
         },
         "note": "the Status tab is selected (inverse cells at row 3, columns 11 to 18). The other rows (version, session, cwd, credentials, base URL, proxy, remote settings, policy, features, diagnostics) are not part of this case",
-        "cwdWrap": "row 10 is '  cwd:' padded to column 30, then the workspace path. The path wraps by character after 88 characters (cell 118); each continuation row starts at column 30. The rows listed here assume a path of at most 88 characters. With a two-row path every row from 11 down moves one row lower: runs 11 and 12 (a 100-character path) showed Model on row 17, Setting sources on row 18 and the footer on row 29"
+        "cwdWrap": "row 10 is '  cwd:' padded to column 30, then the workspace path. The path wraps by character after 88 characters (cell 118); each continuation row starts at column 30. The probe paths contain no spaces; how a path with spaces wraps is unmeasured. The rows listed here assume a path of at most 88 characters. With a two-row path every row from 11 down moves one row lower: runs 11 and 12 (a 100-character path) showed Model on row 17, Setting sources on row 18 and the footer on row 29"
       },
       "config": {
         "keys": ["Esc", "/config", "Enter", "model"],
@@ -81,7 +81,7 @@
         "rowsAt": "the first composer frame; rows 35 and 39 then change as timedRows states",
         "ctrlO": { "10": "  Using Opus 4.6 (from .claude\\settings.json) · /model" },
         "timedRows": {
-          "rule": "C03's timed effects (fixtures/discovery/slash-menu-120x40.json, timedEffects; evidence 99b4101d-d0d5-47c5-b19c-e974e65ec5b7). Times count from the composer's first frame",
+          "rule": "times count from the composer's first frame. These rows are stated from this fixture's runs (observed). C03 measures the timed effects in general (evidence 09b62de4-c66a-4917-8174-ffe4f648ad99; its fixture is not on this branch). Its rule agrees with these rows; it does not cover Ctrl+O, and the early end after Ctrl+O is this fixture's own observation (C03 reports a similar early end after a command panel)",
           "35": "'{padTo118}● high · /effort' from the first frame until about 10 s later. Once the detailed transcript (Ctrl+O) has been shown, row 35 stays blank after a second Ctrl+O, even before 10 s",
           "39": "the footer ends with ' · ← for agents' while the draft is empty, until about 10 s after the first frame",
           "observed": "all 4 runs: row 35 and the suffix present at 0, 1.5 and 1.9 s; after Ctrl+O at 2.4 s and a second Ctrl+O at 3.9 s, row 35 blank and the suffix present; the suffix present again when /status closed at 6.5 to 6.6 s"
