@@ -16,7 +16,7 @@ Predecessors: none
 
 Clearance: characterization only
 
-Integrated: pending
+Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for entries 1–9 below. Later entries: pending.
 
 Blocked by: none. [D0](../../../plans/README.md) is approved.
 
@@ -122,3 +122,10 @@ All entries share these conditions, unless an entry says otherwise:
    - Not measured: the second strike, which per the bundle turns fullscreen off on the machine, and a terminal that keeps the modes across launches (Windows Terminal).
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
+
+## Comments
+
+- 2026-12-06, integration under owner delegation: `w2/tip` (`1a6c29d`) was merged into `main` with `--no-ff` as `284630449fd9c4086bc951845389045381d7f1d5`, without conflict. On that commit the root crate and both tools pass `cargo fmt --check`, Clippy with `-D warnings` and their tests.
+  - Integrated: entries 1–9 above, with their 9 fixtures under `fixtures/terminal/` and the [conpty-capture](../../../tools/conpty-capture/README.md) harness.
+  - These record the comparator's behavior; they are not a Ryuzi delivery. The final verifier confirmed 6 fixtures at `d56f17d` (`6c082fcb-…`) but did not re-measure the first-run `timedEffects`. Resize with a draft and the untimed rows of first run at 80x24 still rest on `c3a837d`, which no verifier has re-measured (wave 2 report, finding 5).
+  - Still open: the unchecked Measurement item above (classic renderer, Windows Terminal).

@@ -16,7 +16,7 @@ Predecessors: none
 
 Clearance: characterization only
 
-Integrated: pending
+Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for the wave 1 and wave 2 entries below. Later entries: pending.
 
 Blocked by: none. [D0](../../../plans/README.md) is Approved.
 
@@ -88,3 +88,10 @@ Proxy address: `HTTPS_PROXY` and `HTTP_PROXY` pointed at `127.0.0.1:9`, but anot
 Static reading, not measured: help below 70 columns; the version output of a build that records no commit (no commit line); Unicode whitespace other than spaces, tabs and CRLF in print input; which spelling of an option with two long names is a suggestion candidate; and the console input mode left after help on a terminal. When stdin and stdout are terminals, the bundle puts stdin in raw mode for early keystroke capture, and the pseudo console does not show that mode.
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
+
+## Comments
+
+- 2026-12-06, integration under owner delegation: `w2/tip` (`1a6c29d`) was merged into `main` with `--no-ff` as `284630449fd9c4086bc951845389045381d7f1d5`, without conflict. On that commit the root crate and both tools pass `cargo fmt --check`, Clippy with `-D warnings` and their tests.
+  - Integrated: the wave 1 and wave 2 entries above, with their 23 fixtures (15 under `fixtures/cli/`, the 6 print fixtures named in the tables, and [help-80x24](../../../fixtures/terminal/help-80x24.json) and [help-120x40](../../../fixtures/terminal/help-120x40.json)), and the [mock provider](../../../tools/mock-provider/README.md).
+  - These record the comparator's behavior; they are not a Ryuzi delivery. The wave 1 fix `186fa34` had no second verification pass (wave 1 report, finding 1); the wave 2 entries were reproduced by an independent verifier (`250fea6a-…`).
+  - Still open: the unchecked Measurement items and the static readings listed above.

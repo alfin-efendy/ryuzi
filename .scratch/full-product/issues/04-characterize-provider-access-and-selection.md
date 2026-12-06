@@ -16,7 +16,7 @@ Predecessors: none
 
 Clearance: characterization only
 
-Integrated: pending
+Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for the offline access and selection entries below. Account states and later entries: pending.
 
 Blocked by: none. [D0](../../../plans/README.md) is Approved.
 
@@ -149,3 +149,10 @@ Unverified:
 - interactive `--model` and `ANTHROPIC_MODEL`.
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
+
+## Comments
+
+- 2026-12-06, integration under owner delegation: `w2/tip` (`1a6c29d`) was merged into `main` with `--no-ff` as `284630449fd9c4086bc951845389045381d7f1d5`, without conflict. On that commit the root crate and both tools pass `cargo fmt --check`, Clippy with `-D warnings` and their tests.
+  - Integrated: the offline entries below, with their 4 fixtures under `fixtures/access/` and 4 under `fixtures/selection/`.
+  - These record the comparator's behavior; they are not a Ryuzi delivery. The independent verifier reproduced all 8 at `3051146` (`ead9183b-…`). The Credential Manager clean-up rests on the author's and the verifier's reports (wave 2 report, finding 5).
+  - Still open: the unchecked Measurement items above.
