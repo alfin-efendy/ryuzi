@@ -116,6 +116,10 @@
       "helperModel": "the session-naming request's small model (ADR 0007, D5)"
     }
   },
+  "keyForm": {
+    "dummyKey": "sk-ant-api03-{hex80}-{tag}: 'api' at characters 7-9 in every run",
+    "haikuOccurrences": "the claude-haiku-5-5 session-naming request and the haiku entry of modelIdsInOrder are a helper request and depend on the key form (session-naming-key-form-120x40.json); the '5. Haiku' picker row is a catalog entry and does not"
+  },
   "normalizations": [
     "Placeholders and row conventions as in fixtures/access/login-menu-cancel-120x40.json and model-picker-populated-120x40.json; unlisted rows of a step are as in the previous step.",
     "Request bodies are compared only in the fields listed; bundled system text is not recorded.",

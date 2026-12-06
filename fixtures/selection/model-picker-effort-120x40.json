@@ -113,7 +113,7 @@
       },
       "note": "row 35 follows timedEffects.effortNotice: the turn neither ends nor renews the notice, so it shows '● high · /effort' when this step comes less than about 10 s after the save and is blank after",
       "requests": [
-        { "model": "claude-haiku-5-5", "tools": 0, "purpose": "session naming", "effort": "medium", "note": "the helper request keeps effort 'medium'" },
+        { "model": "claude-haiku-5-5", "tools": 0, "purpose": "session naming", "effort": "medium", "note": "the helper request keeps effort 'medium'", "keyForm": "a helper request: its model depends on the key form (session-naming-key-form-120x40.json)" },
         {
           "model": "claude-opus-5-5",
           "tools": 15,
@@ -145,13 +145,17 @@
     "workspace": "unchanged (empty)"
   },
   "negativePath": "Esc after moving the effort keeps the model and discards the effort: no settings write, and the next opening shows the default effort again. Right at Max and Left at Low change nothing.",
-  "staticOnly": "The effort range and the default level are per model in the comparator's catalog (claude-sonnet-4-6 shows '● High effort (default)', launch-model-flag-120x40.json; some models show 'Effort not supported', fixtures/terminal/model-origin-display.json). Effort keys on a non-default entry, 's' with a changed effort, /effort and a relaunch after saving were not measured.",
+  "staticOnly": "The effort range and the default level are per model in the comparator's catalog (claude-sonnet-4-6 shows '● High effort (default)', launch-model-flag-120x40.json; some models show 'Effort not supported', fixtures/terminal/model-origin-display.json). Wave 4 measured effort keys on a non-default entry (model-picker-effort-nondefault-120x40.json), 's' with a changed effort (model-picker-session-only-effort-120x40.json), /effort (effort-command-120x40.json), a relaunch after saving (relaunch-after-model-effort-save-120x40.json) and a save while the start-up notice is shown (model-picker-save-during-startup-notice-120x40.json).",
   "multiProvider": "Effort is a request parameter of the comparator's Provider and is keyed by its model ID. ADR 0001 sends the chosen ID unchanged; which parameters Ryuzi exposes per Provider and how it stores them are not decided here. The /model records, including the effort result, are sent as history; Ryuzi does not send them (ADR 0013, D11).",
   "identity": {
     "undecided": {
       "catalog": "entry labels, descriptions, prices, model IDs and the effort levels and their default come from the comparator's built-in catalog",
       "settingsKeys": "modelSettings and effortLevel are the comparator's settings keys (ADR 0004 and ADR 0005 for Ryuzi's layout)"
     }
+  },
+  "keyForm": {
+    "dummyKey": "sk-ant-api03-{hex80}-{tag} in this fixture's and this block's evidence, sk-ant-api03-{urlsafe} in 2c95ffbb: 'api' at characters 7-9 in every run",
+    "haikuOccurrences": "the session-naming request to claude-haiku-5-5 and the haiku entry of modelIdsInOrder are a helper request and depend on the key form (session-naming-key-form-120x40.json); the '5. Haiku' picker row is a catalog entry and does not"
   },
   "normalizations": [
     "Placeholders and row conventions as in fixtures/access/login-menu-cancel-120x40.json; rowsChanged lists only changed rows, and an empty rowsChanged means the screen did not change.",
@@ -171,9 +175,15 @@
     "observed": [
       "idle, both runs: shown at +0.51 s and in every snapshot up to +9.63 or +9.66 s; blank from +10.15 or +10.17 s through the prompt (+17.7 s), the reply and exit",
       "turn, both runs: the prompt was submitted at +3.8 s and the reply settled at +8.2 s with the notice still shown; last shown at +9.70 s, blank from +10.21 s to the last snapshot at +20.5 s",
-      "the end of the notice changed no file. In these runs the boot write (timedEffects in fixtures/discovery/slash-menu-120x40.json, about 10 s after the first frame) came about 7 s before the save (whose Enter came about 15.5 s after the composer was first seen), while the effort keys of the first opening were pressed, so after the save files changed only when the prompt was submitted and at exit. No request reached the proxy, no connection went beyond loopback, and no credential target was added or removed",
-      "a save made less than about 10 s after the first frame is followed by the boot write. In independent runs whose save Enter came 8.0 to 8.2 s after the composer was first seen (evidence 2c95ffbb-3633-4d02-998a-e281e3e9a9d6), it fell in the save step itself, within 0.8 s of the Enter, in two runs, and in a later step, 0.8 to 1.0 s and 0.5 to 2.5 s after the Enter, in the other two. In all eleven runs (the four of this block's evidence, those four and the three of this fixture's evidence), the save step also wrote .claude.json itself (tip-history entries), so the save step's file list does not depend on the boot write"
+      "the end of the notice changed no file. In these runs the boot write (timedEffects in fixtures/discovery/slash-menu-120x40.json, about 10 s after the first frame) came 6.6 to 7.6 s before the save, whose Enter came 16.8 to 17.3 s after the composer's first frame (timeReference), while the effort keys of the first opening were pressed, so after the save files changed only when the prompt was submitted and at exit. No request reached the proxy, no connection went beyond loopback, and no credential target was added or removed",
+      "a save made less than about 10 s after the first frame is followed by the boot write. In independent runs whose save Enter came 9.2 to 9.6 s after the composer's first frame (evidence 2c95ffbb-3633-4d02-998a-e281e3e9a9d6), it fell in the save step itself, within 0.8 s of the Enter, in two runs, and in a later step, 0.8 to 1.0 s and 0.5 to 2.5 s after the Enter, in the other two; counted from the first frame, those four step windows lie between 9.46 and 11.84 s. In all eleven runs (the four of this block's evidence, those four and the three of this fixture's evidence), the save step also wrote .claude.json itself (tip-history entries), so the save step's file list does not depend on the boot write"
     ],
+    "timeReference": {
+      "evidenceId": "9f0046b3-c1e5-4051-8417-56bbd5798a77",
+      "firstFrame": "the composer's first frame is the arrival of the first output chunk that draws the composer: a full-width rule, then '❯'. It already carries the start-up notice '◐ medium · /effort' on row 35, and it is the frame the boot-write rule of fixtures/discovery/slash-menu-120x40.json counts from. In all eleven runs named in observed, and in every capture of wave 4, it was the chunk at raw offset 181; in these eleven it arrived 0.42 to 0.71 s after the comparator started",
+      "restated": "times in observed count from that frame. Before wave 4 they counted from the end of the driver's settled composer step ('composer' in this fixture's and this block's evidence, 'ready' in 2c95ffbb), which ended 1.21 to 1.82 s and 1.15 to 1.42 s after the first frame; the earlier '15.5 s' and '8.0 to 8.2 s after the composer was first seen' were measured from it",
+      "perRun": "save Enter after the first frame: 16.91, 16.92 and 17.44 s (this fixture's runs 1-3), 17.32 and 16.97 s (idle), 16.86 and 16.79 s (turn), 9.59 and 9.20 s (2c95ffbb idle), 9.46 and 9.32 s (2c95ffbb turn)"
+    },
     "staticReading": "when the displayed effort text changes, the bundle removes the effort-level notification and posts it again with a 10000 ms timeout, the same timeout as the start-up notice in fixtures/discovery/slash-menu-120x40.json"
   }
 }

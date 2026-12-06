@@ -85,6 +85,10 @@
       "catalog": "labels, entries and the 'Newer version available' hint as in launch-model-flag-120x40.json"
     }
   },
+  "keyForm": {
+    "dummyKey": "sk-ant-api03-{hex80}-{tag}: 'api' at characters 7-9 in every run",
+    "haikuOccurrences": "expected.helperRequest, the claude-haiku-5-5 session-naming request before each turn, is a helper request and depends on the key form (session-naming-key-form-120x40.json); the '5. Haiku' picker rows are catalog entries and do not. The selected models (claude-sonnet-4-6, claude-opus-4-6) do not depend on it"
+  },
   "normalizations": [
     "Placeholders and row conventions as in launch-model-flag-120x40.json.",
     "Row 35, the footer suffix ' · ← for agents' and .claude.json backups and boot write follow timedEffects in fixtures/discovery/slash-menu-120x40.json."
