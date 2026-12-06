@@ -1,4 +1,5 @@
-//! Root help, its short aliases and the missing `--model` value, checked against the C01 fixtures.
+//! Root help, its short aliases, version precedence and parser errors, checked against the C01
+//! fixtures.
 
 mod common;
 
@@ -34,6 +35,51 @@ fn short_aliases_in_a_fresh_pipe() {
 #[test]
 fn missing_model_value_in_a_fresh_pipe() {
     let fixture = fixture("missing-model-value.json");
+    let output = common::run_in_fresh_pipe(&strings(&fixture, "argv"));
+
+    assert_status_and_stderr(&output, &fixture);
+    assert_text(&output.stdout, &string(&fixture, "stdoutUtf8"));
+}
+
+#[test]
+fn version_then_help_in_a_fresh_pipe() {
+    assert_version_query("version-then-help.json");
+}
+
+#[test]
+fn help_then_version_in_a_fresh_pipe() {
+    assert_version_query("help-then-version.json");
+}
+
+#[test]
+fn version_extra_operand_in_a_fresh_pipe() {
+    assert_version_query("version-extra-operand.json");
+}
+
+#[test]
+fn unknown_option_in_a_fresh_pipe() {
+    assert_parser_error("unknown-option.json");
+}
+
+#[test]
+fn missing_output_format_value_in_a_fresh_pipe() {
+    assert_parser_error("missing-output-format-value.json");
+}
+
+/// Runs a fixture's argv and expects the version line its template records, and nothing else.
+fn assert_version_query(name: &str) {
+    let fixture = fixture(name);
+    let output = common::run_in_fresh_pipe(&strings(&fixture, "argv"));
+
+    assert_status_and_stderr(&output, &fixture);
+    let expected = string(&fixture, "stdoutUtf8Template")
+        .replace("{packageVersion}", env!("CARGO_PKG_VERSION"));
+    assert_text(&output.stdout, &expected);
+}
+
+/// Runs a fixture's argv and expects its diagnostic on stderr and its recorded stdout.
+fn assert_parser_error(name: &str) {
+    let fixture = fixture(name);
     let output = common::run_in_fresh_pipe(&strings(&fixture, "argv"));
 
     assert_status_and_stderr(&output, &fixture);

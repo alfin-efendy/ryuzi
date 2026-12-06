@@ -2,11 +2,11 @@
   "case": "slash-menu-120x40",
   "family": "F03",
   "status": "characterized",
-  "evidenceId": "20de2bfa-5ebb-410f-8613-6286b5bdb921",
+  "evidenceId": "34f864a2-c888-4c5a-b121-d48e4f88e72d",
   "platform": "Windows",
   "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
   "conditions": [
-    "the environment of fixtures/terminal/first-run-120x40.json: fresh profile, home, app data and temporary directories; a workspace outside the account's home directory that is not a git repository and has no ancestor holding a .claude directory, CLAUDE.md or CLAUDE.local.md; minimal PATH without git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; a dummy API key; ANTHROPIC_BASE_URL at a loopback mock; a loopback responder on the mandated proxy address that answers only the two startup reachability checks",
+    "the environment of fixtures/terminal/first-run-120x40.json: fresh profile, home, app data, temporary and workspace directories for each run, all under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; the workspace is not a git repository; minimal PATH without git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; a dummy API key; ANTHROPIC_BASE_URL at a loopback mock; a loopback responder on the mandated proxy address that answers only the two startup reachability checks",
     "relaunch in a profile and workspace prepared by a first launch that completed onboarding (theme Auto, key approved) and trusted the workspace; nothing was submitted before",
     "API key profile without a claude.ai account; default model and effort; default fullscreen renderer",
     "only built-in commands and bundled skills: no user, project or plugin skills, commands, agents or MCP servers",
@@ -79,14 +79,14 @@
       },
       "rows": {
         "31-34": "blank",
-        "37": "❯ /",
+        "37": "❯ /",
         "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
       },
       "drawnCursor": {
         "row": 37,
         "column": 3
       },
-      "note": "the menu closes; the draft '/' and the cursor stay. Row 35 follows timedEffects: it shows the effort notice again if the notice has not expired, and is blank otherwise (in these runs Esc came about 50 s after launch, and it was blank)"
+      "note": "the menu closes; the draft '/' and the cursor stay. Row 35 follows timedEffects: it shows the effort notice again if the notice has not expired, and is blank otherwise (in these runs Esc came 32 and 44 s after the composer was first seen, and it was blank)"
     },
     {
       "input": {
@@ -140,7 +140,7 @@
     "descriptionColumn": "32 = 4 + the length of the longest name among all available commands ('/fewer-permission-prompts', 25 cells) + 3. It does not depend on the entries shown (see fixtures/terminal/relaunch-trusted-workspace.json)",
     "highlight": "with NO_COLOR=1 the selected entry is marked only by '❯' in cells 2-3; no inverse, bold or underline attribute is set. Colors are unverified",
     "wrapping": "a description too long for the row wraps at a word boundary. Continuation rows start at column 32, or at 32 plus the length of a leading '[tag] ' (column 51 for '[dynamic workflow] ', which the menu puts before a workflow's description). Observed rows end at most at cell 118; whether cell 119 can be used was not exercised. In this mode three entries took two rows: /clear, /deep-research and /doctor",
-    "window": "the window keeps the selected entry's first row on the middle row (33) where it can: its top is the selected entry's first row minus 2, clamped to the list. If that top falls inside a two-row entry the window starts after that entry; if the bottom would cut a two-row entry the window moves up so the entry is left out. Entries are never shown in part. This rule matched all 133 observed window positions in each run",
+    "window": "the window keeps the selected entry's first row on the middle row (33) where it can: its top is the selected entry's first row minus 2, clamped to the list. If that top falls inside a two-row entry the window starts after that entry; if the bottom would cut a two-row entry the window moves up so the entry is left out. Entries are never shown in part. This rule matched all 82 checked window positions in each run",
     "wrapAround": true,
     "aliasesShown": "never in the unfiltered list; see filter-and-help.json and aliases.json for filtered lists",
     "order": "two groups. First the built-in commands (58) in ASCII order of their names, then the prompt commands (21): four built-in prompt commands from the register (/init, /insights, /statusline, /team-onboarding) and 17 bundled skills and workflows, also in ASCII order",
@@ -705,25 +705,28 @@
     "Row 35, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time. They follow timedEffects and are not compared per step. Row 35 is listed only when a menu row, a 'No commands match' row or 'esc again to clear' holds it; otherwise it holds the effort notice or nothing. Footer rows are listed without the suffix. File lists leave out the boot write, backups and the transient .claude.json.lock and .claude.json.tmp.* files of a write.",
     "Byte sequences, repaint order and timing are not compared."
   ],
-  "coverage": "Two runs in separate fresh profiles (run-1 and run-2 of this evidence) agreed on every entry, description, description column, window position, wrap-around and Esc result, and on zero requests to the mock and the proxy during the measured launch, after the timed normalizations. The window rule matched all 133 observed positions in each run. The first measurement (evidence 90496879-1e72-421d-bc91-cff9b7d2c634, its run-1 and run-2) agrees with these runs except where elapsed time decided row 35, the boot write or a backup. timedEffects has its own evidence; both of its runs agreed on the observations listed there. Unverified: colors, Windows Terminal itself, other sizes, the classic renderer, profiles with an account, extensions or project commands, and print mode.",
+  "coverage": "Two runs in fresh directories under a probe root outside the account's home directory (run-slash-1 of this evidence, first input 1.4 s after the composer was first seen, and run-slash-2, first input 12.4 s after, once the timed effects had expired) agreed on every entry, description, description column, window position, wrap-around and Esc result, and on zero requests to the mock and the proxy during the measured launch, after the timed normalizations. The window rule matched the window at each of the 82 menu positions checked in each run (the open menu, Up, Down and the 79 further presses). timedEffects has its own evidence; both of its runs agreed on the observations listed there. Earlier evidence (20de2bfa-5ebb-410f-8613-6286b5bdb921, and the first measurement 90496879-1e72-421d-bc91-cff9b7d2c634) kept the profile, home and temporary directories under the account's home directory, outside the probe discipline; it is superseded, and the account name has been redacted from it. Unverified: colors, Windows Terminal itself, other sizes, the classic renderer, profiles with an account, extensions or project commands, and print mode.",
   "timedEffects": {
-    "evidenceId": "99b4101d-d0d5-47c5-b19c-e974e65ec5b7",
+    "evidenceId": "09b62de4-c66a-4917-8174-ffe4f648ad99",
     "conditions": [
-      "the environment of this fixture; after the onboarding launch, three relaunches per run; nothing is submitted",
-      "launch 2: no input, a snapshot every 200 ms for 14 s. Launch 3: '/' 1.4 s after the composer was first seen, Esc to close the menu, Esc again at 7.2 s, then a snapshot every 500 ms for 16 s. Launch 4: '/' at 1.9 s, Esc, Backspace at 4.5 s, then a snapshot every 500 ms for 12 s",
-      "times are measured from the first snapshot that showed the composer, about 0.9 s after the process started"
+      "the environment of this fixture; after the onboarding launch, six relaunches per run; nothing is sent to the model",
+      "launch 2: no input, a snapshot every 200 ms for 14 s. Launch 3: '/' 1.4 s after the composer was first seen, Esc at 1.8 s to close the menu, Esc again at 7.4 s, then a snapshot every 500 ms for 16 s. Launch 4: '/' at 1.9 s, Esc at 2.3 s, Backspace at 4.7 s, then a snapshot every 500 ms for 12 s. Launch 5: '/usage' and Enter at 1.5 s, which opens the settings panel on its Usage tab, Esc at 2.8 s to close it, then a snapshot every 500 ms for 10 s. Launch 6: the same with '/help' and its help panel. Launch 7: '/nosuchcommand' and Enter at 2.0 s, which opens no panel, then a snapshot every 500 ms for 10 s",
+      "times are measured from the first snapshot that showed the composer, about 0.4 s after launch"
     ],
-    "effortNotice": "row 35 shows '{padTo118}◐ medium · /effort' from the composer's first frame until about 10 s later, whenever the menu, a 'No commands match' row or another notice does not cover it. Closing the menu before then shows it again. After it expires, row 35 stays blank",
+    "effortNotice": "row 35 shows '{padTo118}◐ medium · /effort' from the composer's first frame until about 10 s later, while no menu row, 'No commands match' row or other notice covers the row. Before then, closing the menu (Esc, or deleting the draft) shows it again, and submitting an unknown command does not end it. A command panel ends it early: once /help or /usage had replaced the composer, row 35 stayed blank after the panel closed, even before 10 s. After the notice expires, row 35 stays blank",
     "preemption": "'esc again to clear' takes row 35 from the effort notice. When the hint ends, the effort notice returns and stays about 10 s more. If the effort notice had already expired, row 35 is blank after the hint",
-    "agentsSuffix": "the footer ends with ' · ← for agents' only while the draft is empty and only until about 10 s after the composer's first frame. Emptying the draft before then brings it back; it does not return later",
+    "agentsSuffix": "the footer ends with ' · ← for agents' only while the draft is empty and only until about 10 s after the composer's first frame. Emptying the draft before then brings it back, and so does closing a command panel, which leaves the draft empty; it does not return later",
     "bootWrite": "about 10 s after the first frame, .claude.json is written to remove this process's entry from fullscreenBootPending. A process that exits sooner removes the entry in its exit write",
     "backups": "a write to .claude.json adds backups/.claude.json.backup.{timestamp} only when the newest backup is at least 60 s old; at most 5 are kept (static reading). Whether a step adds one therefore depends on the time since the last backup, not on the step",
     "observed": [
-      "idle, both runs: the effort notice and the suffix were last seen 9.31 and 9.34 s after the composer was first seen and were gone 0.2 s later; the boot write fell in the same 0.2 s",
-      "preemption, both runs: 'esc again to clear' showed from 7.2 to 7.7 s; the effort notice was back at 8.2 s, last seen at 17.5 s and gone by 18.1 s. The boot write came at 9.8 s while the notice stayed",
-      "suffix, both runs: Backspace at about 4.5 s brought the suffix back; the suffix and the effort notice were gone by 10.0 s",
-      "backups, both runs of this evidence and of the eight discovery fixtures, onboarding launches included: 236 of 237 .claude.json writes added a backup exactly when the newest backup was at least 60 s old, as far as the capture's timing could tell. For the other, the newest backup was 59.1 to 60.5 s old, too close to tell; it added none. No run reached five backups"
+      "idle, both runs: the effort notice and the suffix were last seen 9.9 s after the composer was first seen and were gone at 10.1 s; the boot write fell in the same 0.2 s",
+      "menu closed, both runs: Esc at 1.8 s (launch 3) and at 2.3 s (launch 4) brought the effort notice back in the next snapshot",
+      "preemption, both runs: 'esc again to clear' showed from 7.4 to 7.9 s; the effort notice was back at 8.4 s, last seen at 18.1 s and gone by 18.6 s. The boot write came at 10.4 s while the notice stayed",
+      "suffix, both runs: Backspace at 4.7 s brought the suffix back; the suffix and the effort notice were last seen at 9.8 s and gone by 10.3 s",
+      "panels, both runs: the effort notice showed until the command was typed at 1.0 s and the menu covered row 35. Enter at 1.5 s opened the panel, and Esc at 2.8 s closed it; by 3.3 s the composer was back with an empty draft, and row 35 was blank in every snapshot up to 9.5 s (12 or 13 per launch) and after. The suffix was back with the composer and gone by 10.0 to 10.5 s",
+      "unknown command, both runs: Enter on '/nosuchcommand' at 2.0 s added '∷ Unknown command: /nosuchcommand' and the effort notice stayed; it and the suffix were last seen at 9.7 s and gone by 10.2 s",
+      "backups, both runs of this evidence and of the eight discovery fixtures, onboarding launches included: 280 of 284 .claude.json writes added a backup exactly when the newest backup was at least 60 s old. For the other 4, the newest backup's age straddled 60 s within the capture's timing, too close to tell. No run kept more than two backups"
     ],
-    "staticReading": "the bundle posts the effort notice as a notification with a 10000 ms timeout. An immediate notification such as 'esc again to clear' puts the current one back in the queue, and a queued notification gets a fresh timeout when it is shown again. The suffix has its own 10000 ms timer. The boot write comes from a startup check that turns healthy 10000 ms after the first frame. Backups use a 60000 ms minimum age and keep 5"
+    "staticReading": "the bundle posts the effort notice as a notification with a 10000 ms timeout. An immediate notification such as 'esc again to clear' puts the current one back in the queue, and a queued notification gets a fresh timeout when it is shown again. The suffix has its own 10000 ms timer. The boot write comes from a startup check that turns healthy 10000 ms after the first frame. Backups use a 60000 ms minimum age and keep 5. Why a command panel ends the effort notice early was not traced"
   }
 }

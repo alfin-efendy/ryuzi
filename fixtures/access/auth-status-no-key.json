@@ -1,0 +1,49 @@
+{
+  "case": "auth-status-no-key",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "5768873e-dbbf-43a3-aaae-a30213185fe5",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "fresh profile, workspace, home, app data and temporary directories per run, outside the account's home directory; the home directory is the workspace's parent and also holds the profile, app data and temporary directories; no directory between the probe root and the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git",
+    "no provider key and no provider base URL; no stored credential in the profile",
+    "the environment is built from scratch: minimal PATH, NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:9, NO_PROXY=127.0.0.1,localhost",
+    "during each launch a loopback guard held 127.0.0.1:9: it logged each request line with the client process and answered 403 without forwarding. It logged nothing in these runs",
+    "piped stdin at EOF, stdout and stderr"
+  ],
+  "argv": ["auth", "status"],
+  "stdinUtf8": "",
+  "expected": {
+    "stdoutUtf8Template": "{\n  \"loggedIn\": false,\n  \"authMethod\": \"none\",\n  \"apiProvider\": \"firstParty\",\n  \"analyticsDisabled\": true,\n  \"projectsDirectory\": \"{profileDirJson}\\\\projects\",\n  \"configDirectory\": \"{profileDirJson}\",\n  \"loginExpiresAt\": null,\n  \"consoleProfileSignInOffered\": true\n}\n",
+    "stderrUtf8": "",
+    "exitCode": 1,
+    "providerRequests": 0,
+    "proxyRequests": 0,
+    "nonLoopbackConnections": 0,
+    "entriesAfterExit": {
+      "profile": [".claude.json", "backups/", "backups/.claude.json.backup.{epochMs}"]
+    },
+    "stillEmptyAfterExit": [
+      "workspace", "home (excluding the probe directories inside it)", "local app data", "roaming app data",
+      "temporary directory"
+    ],
+    "credentialStore": "no Windows Credential Manager entry whose target starts with this profile's service name"
+  },
+  "negativePath": "This is the negative path of auth-status-env-key.json: with no credential the JSON reports loggedIn false and authMethod none, omits apiKeySource, and the exit status is 1. Nothing is written to stderr.",
+  "profileEffects": ".claude.json is created with firstStartTime, firstStartVersion, machineID, opusProMigrationComplete, seenNotifications, hasResetAutoModeOptInForDefaultOffer and migrationVersion; the backup holds the first two keys only. No key, no projects directory and no session file is written",
+  "staticOnly": "The bundle sets the exit status from loggedIn and adds optional keys only when they apply: forcedLoginMethod, gatewaySignInOffered, allowedProviders, apiKeySource, the account fields (email, orgId, orgName, subscriptionType, storedClaudeAiLogin, planTier) for an account login, and organization sign-in fields. Those states were not measured. analyticsDisabled is true here because telemetry is off.",
+  "multiProvider": "The report names one provider (apiProvider) and one method. ADR 0001 lets Ryuzi hold access to several Providers at once, so a per-Provider status shape is an open difference, not settled by this fixture.",
+  "identity": {
+    "undecided": {
+      "configDirectory": "the comparator's profile directory (here CLAUDE_CONFIG_DIR); ADR 0001 gives Ryuzi its own global data directory, not yet named (D2)",
+      "apiProvider": "'firstParty' and consoleProfileSignInOffered describe the comparator's own account offering"
+    }
+  },
+  "normalizations": [
+    "{profileDirJson} is the profile directory as a JSON string body (backslashes doubled); projectsDirectory is that directory with '\\projects' appended. Every other byte, the two-space indentation and the final LF are compared.",
+    "{epochMs} in the backup name is the write time in milliseconds.",
+    "Profile file names and formats are the comparator's own layout. Compare the workspace, home and temporary-directory effects; profile names are recorded, not prescribed."
+  ],
+  "coverage": "Two runs in separate fresh profiles agreed on stdout after the normalizations, stderr, exit status and directory listings. No process outside loopback was contacted and nothing reached the guard."
+}

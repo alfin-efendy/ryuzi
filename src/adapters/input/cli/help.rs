@@ -13,6 +13,8 @@ const DESCRIPTION: &str =
 
 /// The `--model` signature, also quoted by its missing-value diagnostic.
 pub(super) const MODEL: &str = "--model <model>";
+/// The `--output-format` signature, also quoted by its missing-value diagnostic.
+pub(super) const OUTPUT_FORMAT: &str = "--output-format <format>";
 
 /// A term and its unwrapped description.
 type Row = (&'static str, &'static str);
@@ -65,7 +67,7 @@ const OPTIONS: &[Row] = &[
     ("-n, --name <name>", "Set a display name for this session (shown in the prompt box, /resume picker, and terminal title). Also names a new cloud session."),
     ("--no-chrome", "Turn off Claude in Chrome"),
     ("--no-session-persistence", "Don't save sessions to disk; they can't be resumed (only works with --print)"),
-    ("--output-format <format>", "Output format (only works with --print): \"text\" (default), \"json\" (single result), or \"stream-json\" (realtime streaming) (choices: \"text\", \"json\", \"stream-json\")"),
+    (OUTPUT_FORMAT, "Output format (only works with --print): \"text\" (default), \"json\" (single result), or \"stream-json\" (realtime streaming) (choices: \"text\", \"json\", \"stream-json\")"),
     ("--permission-mode <mode>", "Permission mode to use for the session (choices: \"acceptEdits\", \"auto\", \"bypassPermissions\", \"manual\", \"dontAsk\", \"plan\")"),
     ("--permission-prompts <target>", "Who answers permission prompts with --print: \"host\" (the SDK host or --permission-prompt-tool) or \"none\" (nobody: anything that would prompt is denied automatically; the permission mode still decides everything else) (choices: \"host\", \"none\", default: \"host\")"),
     ("--plugin-dir <path>", "Load a plugin from a directory or .zip for this session only; a folder of plugins loads each child (repeatable: --plugin-dir A --plugin-dir B.zip) (default: [])"),

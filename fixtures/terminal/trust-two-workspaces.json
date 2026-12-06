@@ -2,7 +2,7 @@
   "case": "trust-two-workspaces",
   "family": "F09",
   "status": "characterized",
-  "evidenceId": "4b748f00-3e5d-4aae-b427-857c406e835b",
+  "evidenceId": "13218946-a94a-4f69-ba23-df9de577b63c",
   "platform": "Windows",
   "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
   "conditions": [
@@ -57,7 +57,13 @@
       "cwd": "A",
       "keys": [],
       "expect": {
-        "firstFrame": "the composer directly, with no trust dialog and no auto-mode notice; rows 1 to 3 as in the first launch, row 35 '{padTo118}◐ medium · /effort', footer '  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents'",
+        "firstFrame": "the composer directly, with no trust dialog and no auto-mode notice; rows 1 to 3 as in the first launch. Row 35 and the footer on row 39 follow timedRows",
+        "timedRows": {
+          "rule": "times count from the composer's first frame. These rows are stated from this fixture's runs (observed). C03 measures the timed effects in general (evidence 09b62de4-c66a-4917-8174-ffe4f648ad99; its fixture is not on this branch); for a launch without input, as here, its rule gives the same rows",
+          "35": "'{padTo118}◐ medium · /effort' from the first frame until about 10 s later, then blank",
+          "39": "'  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents' while the draft is empty, until about 10 s after the first frame; then '  ⏵⏵ auto mode on (shift+tab to cycle)'",
+          "observed": "both runs: both present in the first frame, about 0.9 s after launch, and both gone in the snapshots 11.5 and 11.9 s later, by when .claude.json had been written once more"
+        },
         "then": ["Ctrl+C", "Ctrl+C"],
         "exitCode": 0,
         "providerRequests": 0
