@@ -9,7 +9,7 @@ The waves committed `tools/conpty-capture` and `tools/mock-provider` as packages
 - The README and register prose is accepted. The F04 file-watch row says "about 1.5 s (static reading)".
 - The stale `Blocked by` lines are updated.
 - [P01](../../.scratch/full-product/issues/16-query-the-native-cli.md) records that `cc1a687e` was not retained and that `--version` is covered by `daa662b4`, `7d8ed2fb` and `0d2df03b`.
-- Raw captures stay outside the repository. Uncited directories holding real-profile content are deleted. Every other capture has the account name and host name replaced by `<user>` and `<host>` in file contents and names, recorded in a `REDACTIONS.md` inside the directory. Search terms naming real-profile files, plugins or memory are removed from driver scripts. This ratifies wave 2's earlier redactions.
+- Raw captures stay outside the repository. Uncited directories holding real-profile content are deleted. Every other capture has the account name and host name replaced by `<user>` and `<host>` in file contents, and by `user` and `host` in file and directory names, where Windows does not allow `<` and `>`. The change is recorded in a `REDACTIONS.md` inside the directory. Search terms naming real-profile files, plugins or memory are removed from driver scripts. This ratifies wave 2's earlier redactions.
 
 ## Consequences
 
