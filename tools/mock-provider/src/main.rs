@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::{self, BufRead, BufReader, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -16,7 +16,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const USAGE: &str = "usage: mock-provider [--addr 127.0.0.1:0] [--log FILE] [--reply TEXT] \
-[--tick-ms N] [--manual-ticks] [--events FILE]";
+[--tick-ms N] [--manual-ticks] [--events FILE] [--target-model MODEL] [--respond PLAN]...";
 
 struct Config {
     addr: SocketAddr,
@@ -25,6 +25,20 @@ struct Config {
     tick_ms: u64,
     manual_ticks: bool,
     events: Option<Vec<String>>,
+    target_model: Option<String>,
+    plans: Vec<Plan>,
+}
+
+/// How one targeted Messages request is answered. Plans are used in order;
+/// requests after the last plan get `Reply(None)`.
+#[derive(Clone, Debug, PartialEq)]
+enum Plan {
+    /// A normal reply; `Some` replaces the `--reply` text for this request.
+    Reply(Option<String>),
+    /// An API-style error with this status before any streaming.
+    Status(u16),
+    /// Close the connection in place of the event with this index.
+    Drop(usize),
 }
 
 struct Shared {
@@ -34,6 +48,7 @@ struct Shared {
     log: Mutex<Box<dyn Write + Send>>,
     ticks: Mutex<u64>,
     tick_ready: Condvar,
+    next_plan: AtomicU64,
 }
 
 struct Request {
@@ -79,6 +94,7 @@ fn main() -> ExitCode {
         log: Mutex::new(log),
         ticks: Mutex::new(0),
         tick_ready: Condvar::new(),
+        next_plan: AtomicU64::new(0),
     });
     for stream in listener.incoming().flatten() {
         let shared = Arc::clone(&shared);
@@ -97,6 +113,8 @@ fn parse_args(args: Vec<String>) -> Result<Config, String> {
         tick_ms: 0,
         manual_ticks: false,
         events: None,
+        target_model: None,
+        plans: Vec::new(),
     };
     let mut args = args.into_iter();
     while let Some(flag) = args.next() {
@@ -121,11 +139,32 @@ fn parse_args(args: Vec<String>) -> Result<Config, String> {
                     fs::read_to_string(&path).map_err(|e| format!("--events {path}: {e}"))?;
                 config.events = Some(split_events(&text));
             }
+            "--target-model" => config.target_model = Some(value()?),
+            "--respond" => config.plans.push(parse_plan(&value()?)?),
             "-h" | "--help" => return Err("help requested".to_owned()),
             other => return Err(format!("unknown argument {other}")),
         }
     }
     Ok(config)
+}
+
+fn parse_plan(spec: &str) -> Result<Plan, String> {
+    let (kind, arg) = match spec.split_once(':') {
+        Some((kind, arg)) => (kind, Some(arg)),
+        None => (spec, None),
+    };
+    let number = |arg: Option<&str>| {
+        arg.and_then(|a| a.parse().ok())
+            .ok_or_else(|| format!("--respond {spec}: expected a number after ':'"))
+    };
+    match kind {
+        "reply" => Ok(Plan::Reply(arg.map(str::to_owned))),
+        "status" => Ok(Plan::Status(number(arg)? as u16)),
+        "drop" => Ok(Plan::Drop(number(arg)?)),
+        _ => Err(format!(
+            "--respond {spec}: expected reply[:TEXT], status:CODE or drop:N"
+        )),
+    }
 }
 
 /// An events file holds raw SSE events separated by blank lines.
@@ -239,6 +278,13 @@ fn control(
                 .split_once("n=")
                 .and_then(|(_, n)| n.split('&').next()?.parse::<u64>().ok())
                 .unwrap_or(1);
+            log_line(
+                shared,
+                &format!(
+                    "{{\"type\":\"tick\",\"n\":{count},\"tMs\":{}}}",
+                    shared.started.elapsed().as_millis()
+                ),
+            );
             *shared.ticks.lock().unwrap() += count;
             shared.tick_ready.notify_all();
             write_plain(writer, 204, "")
@@ -262,11 +308,44 @@ fn respond(
     let result = match (request.method.as_str(), path) {
         ("POST", "/v1/messages") => {
             let model = json_string_field(&body, "model").unwrap_or_else(|| "unknown".to_owned());
-            if json_bool_field(&body, "stream") == Some(true) {
-                return stream_reply(writer, shared, seq, &model);
+            let targeted = shared
+                .config
+                .target_model
+                .as_deref()
+                .is_none_or(|target| target == model);
+            let plan = if targeted {
+                let index = shared.next_plan.fetch_add(1, Ordering::SeqCst) as usize;
+                shared.config.plans.get(index).cloned()
+            } else {
+                None
             }
-            let message = message_json(seq, &model, &shared.config.reply);
-            write_json(writer, 200, seq, &message).map(|_| 200)
+            .unwrap_or(Plan::Reply(None));
+            let reply = match &plan {
+                Plan::Reply(Some(text)) => text.as_str(),
+                _ => shared.config.reply.as_str(),
+            };
+            match plan {
+                Plan::Status(status) => {
+                    write_json(writer, status, seq, &error_body(status)).map(|_| status)
+                }
+                Plan::Drop(_) | Plan::Reply(_) if json_bool_field(&body, "stream") == Some(true) => {
+                    let drop_at = match plan {
+                        Plan::Drop(index) => Some(index),
+                        _ => None,
+                    };
+                    let held = shared.config.manual_ticks && targeted;
+                    return stream_reply(writer, shared, seq, &model, reply, held, drop_at);
+                }
+                Plan::Drop(_) => {
+                    log_dropped(shared, seq, 0);
+                    let _ = writer.shutdown(Shutdown::Both);
+                    return (0, 0, false);
+                }
+                Plan::Reply(_) => {
+                    let message = message_json(seq, &model, reply);
+                    write_json(writer, 200, seq, &message).map(|_| 200)
+                }
+            }
         }
         ("POST", "/v1/messages/count_tokens") => {
             write_json(writer, 200, seq, "{\"input_tokens\":12}").map(|_| 200)
@@ -290,14 +369,18 @@ fn stream_reply(
     shared: &Shared,
     seq: u64,
     model: &str,
+    reply: &str,
+    held: bool,
+    drop_at: Option<usize>,
 ) -> (u16, usize, bool) {
     let events: VecDeque<String> = match &shared.config.events {
         Some(script) => script
             .iter()
             .map(|e| e.replace("{{model}}", model))
             .collect(),
-        None => default_events(seq, model, &shared.config.reply),
+        None => default_events(seq, model, reply),
     };
+    let total = events.len();
     let head = format!(
         "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream; charset=utf-8\r\ncache-control: no-cache\r\n\
 request-id: req_mock_{seq:06}\r\ntransfer-encoding: chunked\r\nconnection: keep-alive\r\n\r\n"
@@ -311,7 +394,15 @@ request-id: req_mock_{seq:06}\r\ntransfer-encoding: chunked\r\nconnection: keep-
     }
     let mut written = 0;
     for event in events {
-        wait_tick(shared);
+        if !wait_tick(shared, writer, held) {
+            log_closed(shared, seq, written);
+            return (200, written, false);
+        }
+        if drop_at == Some(written) {
+            log_dropped(shared, seq, written);
+            let _ = writer.shutdown(Shutdown::Both);
+            return (200, written, false);
+        }
         let data = format!("{event}\n\n");
         let chunk = format!("{:x}\r\n{data}\r\n", data.len());
         if writer
@@ -321,7 +412,23 @@ request-id: req_mock_{seq:06}\r\ntransfer-encoding: chunked\r\nconnection: keep-
         {
             return (200, written, false);
         }
+        log_line(
+            shared,
+            &format!(
+                "{{\"type\":\"event\",\"seq\":{seq},\"index\":{written},\"tMs\":{}}}",
+                shared.started.elapsed().as_millis()
+            ),
+        );
         written += 1;
+    }
+    if drop_at.is_some_and(|index| index >= total) {
+        if !wait_tick(shared, writer, held) {
+            log_closed(shared, seq, written);
+            return (200, written, false);
+        }
+        log_dropped(shared, seq, written);
+        let _ = writer.shutdown(Shutdown::Both);
+        return (200, written, false);
     }
     let done = writer
         .write_all(b"0\r\n\r\n")
@@ -330,16 +437,75 @@ request-id: req_mock_{seq:06}\r\ntransfer-encoding: chunked\r\nconnection: keep-
     (200, written, done)
 }
 
-fn wait_tick(shared: &Shared) {
-    if shared.config.manual_ticks {
+/// Waits for the next release. A held stream waits for a manual tick and
+/// returns false if the client closes the connection first.
+fn wait_tick(shared: &Shared, peer: &TcpStream, held: bool) -> bool {
+    if held {
         let mut ticks = shared.ticks.lock().unwrap();
         while *ticks == 0 {
-            ticks = shared.tick_ready.wait(ticks).unwrap();
+            if peer_closed(peer) {
+                return false;
+            }
+            ticks = shared
+                .tick_ready
+                .wait_timeout(ticks, Duration::from_millis(50))
+                .unwrap()
+                .0;
         }
         *ticks -= 1;
     } else if shared.config.tick_ms > 0 {
         thread::sleep(Duration::from_millis(shared.config.tick_ms));
     }
+    true
+}
+
+/// True once the client has closed or reset its side of the connection.
+fn peer_closed(stream: &TcpStream) -> bool {
+    if stream.set_nonblocking(true).is_err() {
+        return true;
+    }
+    let mut byte = [0u8; 1];
+    let closed = match stream.peek(&mut byte) {
+        Ok(0) => true,
+        Ok(_) => false,
+        Err(error) => error.kind() != io::ErrorKind::WouldBlock,
+    };
+    let _ = stream.set_nonblocking(false);
+    closed
+}
+
+fn log_closed(shared: &Shared, seq: u64, written: usize) {
+    log_line(
+        shared,
+        &format!(
+            "{{\"type\":\"closed\",\"seq\":{seq},\"tMs\":{},\"eventsWritten\":{written}}}",
+            shared.started.elapsed().as_millis()
+        ),
+    );
+}
+
+fn log_dropped(shared: &Shared, seq: u64, written: usize) {
+    log_line(
+        shared,
+        &format!(
+            "{{\"type\":\"dropped\",\"seq\":{seq},\"tMs\":{},\"eventsWritten\":{written}}}",
+            shared.started.elapsed().as_millis()
+        ),
+    );
+}
+
+/// Error bodies in the shape the Messages API uses.
+fn error_body(status: u16) -> String {
+    let (kind, message) = match status {
+        400 => ("invalid_request_error", "mock-provider: invalid request"),
+        401 => ("authentication_error", "invalid x-api-key"),
+        403 => ("permission_error", "mock-provider: permission denied"),
+        404 => ("not_found_error", "mock-provider: not found"),
+        429 => ("rate_limit_error", "mock-provider: rate limited"),
+        529 => ("overloaded_error", "Overloaded"),
+        _ => ("api_error", "Internal server error"),
+    };
+    format!("{{\"type\":\"error\",\"error\":{{\"type\":\"{kind}\",\"message\":\"{message}\"}}}}")
 }
 
 fn default_events(seq: u64, model: &str, reply: &str) -> VecDeque<String> {
@@ -421,7 +587,14 @@ fn reason(status: u16) -> &'static str {
     match status {
         200 => "OK",
         204 => "No Content",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
         404 => "Not Found",
+        429 => "Too Many Requests",
+        500 => "Internal Server Error",
+        503 => "Service Unavailable",
+        529 => "Overloaded",
         _ => "Status",
     }
 }
@@ -533,6 +706,44 @@ mod tests {
         assert_eq!(names, ["Content-Type", "x-app", "Content-Length"]);
         assert_eq!(header(&request, "content-type"), Some("application/json"));
         assert_eq!(request.body, b"{}");
+    }
+
+    #[test]
+    fn plans_parse_with_and_without_arguments() {
+        assert_eq!(parse_plan("reply"), Ok(Plan::Reply(None)));
+        assert_eq!(
+            parse_plan("reply:Hello: world."),
+            Ok(Plan::Reply(Some("Hello: world.".to_owned())))
+        );
+        assert_eq!(parse_plan("status:529"), Ok(Plan::Status(529)));
+        assert_eq!(parse_plan("drop:3"), Ok(Plan::Drop(3)));
+        assert!(parse_plan("status").is_err());
+        assert!(parse_plan("drop:x").is_err());
+        assert!(parse_plan("hang").is_err());
+    }
+
+    #[test]
+    fn error_bodies_name_the_api_error_type() {
+        assert_eq!(
+            error_body(401),
+            r#"{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}"#
+        );
+        assert!(error_body(529).contains(r#""type":"overloaded_error""#));
+        assert!(error_body(500).contains(r#""type":"api_error""#));
+    }
+
+    #[test]
+    fn a_closed_client_is_seen_while_holding() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (server, _) = listener.accept().unwrap();
+        assert!(!peer_closed(&server));
+        drop(client);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !peer_closed(&server) {
+            assert!(Instant::now() < deadline, "closure not detected");
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 
     #[test]

@@ -1,0 +1,169 @@
+{
+  "case": "esc-interrupt-then-second-prompt-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "53f75c72-0d84-4bac-a09f-828cd4d54711",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the environment, first launch and relaunch of fixtures/terminal/stream-two-chunks-120x40.json",
+    "the mock holds the first main-model stream. Ticks release message_start, content_block_start and the first text delta 'Alpha\\n' of the reply 'Alpha\\nBravo\\nCharlie.'. Esc is pressed 2-3 s after the delta",
+    "about 2.5 s after Esc one more tick is posted for the interrupted stream (the late delta)",
+    "the second main-model request is answered with the held reply 'Second answer.' (pieces 'Second ' and 'answer.'), one event per tick. The unused late tick stays pending in the mock, so the second stream's message_start is released as soon as that request arrives"
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--manual-ticks", "--target-model", "claude-opus-5-5", "--respond", "reply:Alpha\nBravo\nCharlie.", "--respond", "reply:Second answer."]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "First prompt.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "6": "❯ First prompt.",
+        "34": "{spinner} {verb}…",
+        "35": "{padTo118}◐ medium · /effort",
+        "37": "❯ ",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← for agents"
+      },
+      "note": "as in stream-two-chunks-120x40 up to the first text delta"
+    },
+    {
+      "after": "first text delta 'Alpha\\n'",
+      "rows": {
+        "6": "❯ First prompt.",
+        "34": "{spinner} {verb}… ({seconds}s · ↓ 2 tokens)",
+        "35": "",
+        "37": "❯ ",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+      },
+      "replyRows": "none"
+    },
+    {
+      "input": {
+        "keys": ["Esc"]
+      },
+      "rows": {
+        "6": "❯ First prompt.",
+        "8": "● Alpha",
+        "10": "∷ Interrupted · What should Claude do instead?",
+        "34": "",
+        "35": "",
+        "37": "❯ ",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "title": "✳ {productName}",
+      "focus": "the composer, with the empty draft it had during the Turn; the next typed text goes into it",
+      "provider": "the client closes the main request's connection; the mock had written 3 of 7 events and the response never completed",
+      "note": "the partial reply received so far is committed as a normal reply row, and the interruption row replaces the spinner. The glyph before 'Interrupted' is U+2237"
+    },
+    {
+      "after": "late tick for the interrupted stream",
+      "rows": "unchanged",
+      "provider": "nothing is written: the connection is already closed, so no late delta reaches the client"
+    },
+    {
+      "input": {
+        "text": "Second prompt.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "6": "❯ First prompt.",
+        "8": "● Alpha",
+        "10": "∷ Interrupted · What should Claude do instead?",
+        "12": "❯ Second prompt.",
+        "33": "{spinner} {verb}…",
+        "34": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+        "37": "❯ ",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+      },
+      "title": "{titleSpinner} {productName}",
+      "note": "a tip row appears under the spinner, which moves up one row; it did not appear during the first Turn"
+    },
+    {
+      "after": "first text delta 'Second '",
+      "rows": {
+        "33": "{spinner} {verb}… ({seconds}s · ↓ 2 tokens)"
+      },
+      "replyRows": "none"
+    },
+    {
+      "after": "content_block_stop",
+      "rows": {
+        "14": "● Second answer.",
+        "33": "{spinner} {verb}… ({seconds}s · ↓ 4 tokens)"
+      }
+    },
+    {
+      "after": "message_stop",
+      "rows": {
+        "6": "❯ First prompt.",
+        "8": "● Alpha",
+        "10": "∷ Interrupted · What should Claude do instead?",
+        "12": "❯ Second prompt.",
+        "14": "● Second answer.",
+        "16": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "33": "",
+        "34": "",
+        "37": "❯ ",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "title": "✳ {productName}"
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C", "Ctrl+C"]
+      },
+      "exitCode": 0,
+      "buffer": "main",
+      "mainScreen": {
+        "1": "Resume this session with:",
+        "2": "{command} --resume {sessionId}"
+      }
+    }
+  ],
+  "expected": {
+    "lateDelta": "not rendered and not received: Esc closes the stream's connection, so nothing sent afterwards on it reaches the client",
+    "secondRequest": {
+      "messageRoles": ["user", "system", "assistant", "user"],
+      "messages": [
+        "user: the per-session reminder block, then 'First prompt.'",
+        "system: the environment block (identity-specific text, not compared)",
+        "assistant: one text block with exactly the partial text received before Esc, 'Alpha\\n', including its line break",
+        "user: '[Request interrupted by user]\\n', then 'Second prompt.' as a second text block"
+      ],
+      "note": "the partial reply and an interruption marker are part of the history sent with the next prompt. The first request had the same first two messages, except that its environment block was a list with one cached text block and here it is a plain string; in the second request the cache marker is on 'Second prompt.'"
+    },
+    "providerRequests": "per submitted prompt, one session-title request (claude-haiku-5-5, answered at once) and one main request: four in all",
+    "files": {
+      "workspace": "no entries",
+      "home": "no entries outside the probe directories"
+    }
+  },
+  "identity": {
+    "undecided": {
+      "interruptionText": "'What should Claude do instead?' names the comparator's assistant; Ryuzi substitutes {assistantName} as in first-run-120x40.json",
+      "marker": "'[Request interrupted by user]' is the history marker the comparator sends to its provider; whether Ryuzi sends the same text to other providers is undecided",
+      "tip": "the tip text names the comparator's assistant and comes from its own tip list; which tip is shown was the same in both runs, but the selection rule was not examined",
+      "titleRequest": "as in stream-two-chunks-120x40.json"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in stream-two-chunks-120x40.json.",
+    "Rows not listed are blank or unchanged from the previous step. Trailing spaces are ignored. The tip row is '  ⎿ ' followed by a no-break space and the tip text.",
+    "Frames are compared after the screen settled; byte sequences, repaint order and timing within a step are not compared."
+  ],
+  "coverage": "Two runs in separate fresh profiles agreed on every listed row, title, cursor, exit status and on the second request's messages. Not covered: Esc with a draft in the composer, Esc before the first delta or during a tool call, a partial reply that does not end a line, a second Esc, and the classic renderer."
+}

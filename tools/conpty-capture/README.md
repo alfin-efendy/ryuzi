@@ -49,6 +49,7 @@ Each step has exactly one action:
 - `paste`: pasted text. The `bracketed` option is `auto`, `always` or `never`; `auto` follows DECSET 2004. Line breaks become CR, as Windows Terminal sends them.
 - `raw`: input bytes sent unchanged.
 - `resize`: `{columns, rows}`.
+- `post`: an `http://` URL on a loopback address. The harness sends an empty POST and records the response status, for example to release a mock provider's held events (`http://127.0.0.1:<port>/__mock/tick?n=1`). Other hosts are refused.
 - `sleepMs`
 - `waitFor` (string or list) and `waitForGone`, matched against the visible text.
 - `waitExit`

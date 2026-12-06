@@ -58,6 +58,31 @@ fn masked_env(env: &BTreeMap<String, String>) -> Value {
     Value::Object(out)
 }
 
+/// Sends an empty POST to a loopback URL (for example a mock provider's tick
+/// route) and returns the response status. Other hosts are refused.
+fn post_loopback(url: &str) -> Result<u16> {
+    let rest = url.strip_prefix("http://").ok_or("post: only http:// URLs")?;
+    let (authority, path) = match rest.find('/') {
+        Some(i) => (&rest[..i], &rest[i..]),
+        None => (rest, "/"),
+    };
+    let addr: std::net::SocketAddr = authority
+        .replace("localhost", "127.0.0.1")
+        .parse()
+        .map_err(|e| format!("post {url}: {e}"))?;
+    if !addr.ip().is_loopback() {
+        return Err(format!("post {url}: not a loopback address"));
+    }
+    let timeout = Duration::from_secs(5);
+    let mut stream = std::net::TcpStream::connect_timeout(&addr, timeout).map_err(|e| format!("post {url}: {e}"))?;
+    stream.set_read_timeout(Some(timeout)).map_err(|e| e.to_string())?;
+    write!(stream, "POST {path} HTTP/1.1\r\nHost: {authority}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        .map_err(|e| format!("post {url}: {e}"))?;
+    let mut line = String::new();
+    std::io::BufRead::read_line(&mut std::io::BufReader::new(&stream), &mut line).map_err(|e| format!("post {url}: {e}"))?;
+    line.split(' ').nth(1).and_then(|s| s.parse().ok()).ok_or_else(|| format!("post {url}: bad status line {line:?}"))
+}
+
 struct Runner {
     session: Session,
     rx: Receiver<Output>,
@@ -302,6 +327,9 @@ impl Runner {
             }
             self.screen.resize(columns, rows);
             self.session.resize(columns as u16, rows as u16).map_err(|e| e.to_string())?;
+        } else if let Some(url) = str_field(step, "post") {
+            let status = post_loopback(url)?;
+            outcome.insert("status".into(), json!(status));
         } else if let Some(ms) = step.get("sleepMs").and_then(Value::as_u64) {
             self.pump_for(ms)?;
             settle = false;
@@ -507,4 +535,33 @@ fn run(scenario_path: &Path, out_dir: &Path) -> Result<()> {
         writeln!(events, "{e}").map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::post_loopback;
+    use std::io::{Read, Write};
+
+    #[test]
+    fn post_reaches_only_loopback() {
+        assert!(post_loopback("http://192.0.2.1:80/x").unwrap_err().contains("not a loopback"));
+        assert!(post_loopback("https://127.0.0.1:1/x").is_err());
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut head = Vec::new();
+            let mut buf = [0u8; 256];
+            while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = stream.read(&mut buf).unwrap();
+                assert!(n > 0, "request head ended early");
+                head.extend_from_slice(&buf[..n]);
+            }
+            stream.write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n").unwrap();
+            String::from_utf8_lossy(&head).into_owned()
+        });
+        assert_eq!(post_loopback(&format!("http://127.0.0.1:{port}/__mock/tick?n=2")).unwrap(), 204);
+        assert!(server.join().unwrap().starts_with("POST /__mock/tick?n=2 HTTP/1.1\r\n"));
+    }
 }
