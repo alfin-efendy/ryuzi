@@ -15,7 +15,8 @@
     "conditions": [
       "same environment and directory layout as model-precedence-print.json; no user settings file",
       "the proxy address 127.0.0.1:9 refused connections: nothing had listened there for 5 s before each run, and no listener appeared at any poll during it",
-      "the mock answers the first streamed request with one tool_use block and then gives its default text reply: id toolu_c09_000001, name Bash, input {\"command\": \"mkdir c09-marker\", \"description\": \"Create a marker directory\"}, stop_reason tool_use (tools/mock-provider --queue-events)"
+      "the mock answers the first streamed request with one tool_use block and then gives its default text reply: id toolu_c09_000001, name Bash, input {\"command\": \"mkdir c09-marker\", \"description\": \"Create a marker directory\"}, stop_reason tool_use (tools/mock-provider --queue-events)",
+      "the dummy key has the form sk-ant-api03-… (72 characters), with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset. Print mode sends no helper request here, so the key's form is not a condition: with a 33-character key of the form sk-dummy-… both cases gave the same stdout, stderr, exit status, request models, headers, tool results and file effects (evidence 66137385-565f-4f3e-b1b6-dcc2f5669e37, two runs each, proxy 127.0.0.1:19110 refusing)"
     ],
     "argv": ["-p", "Create the marker directory.", "--output-format", "json"],
     "stdinUtf8": "",
@@ -71,7 +72,8 @@
     "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
     "conditions": [
       "environment, seeded onboarding, proxy and instruction-file conditions as in fixtures/terminal/invalid-project-settings-dialog.json; the workspace is not trusted at the start",
-      "user settings {\"theme\": \"auto\", \"model\": \"claude-sonnet-4-6\"}; project settings as above but without the permissions key"
+      "user settings {\"theme\": \"auto\", \"model\": \"claude-sonnet-4-6\"}; project settings as above but without the permissions key",
+      "the dummy key has the form sk-ant-api03-… (72 characters in the main evidence), with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset. The key's form and those variables decide the model of the accepting launch's first request (helperModel)"
     ],
     "size": { "columns": 120, "rows": 40 },
     "argv": [],
@@ -132,7 +134,7 @@
           "submit": { "text": "Reply with one line.", "keys": ["Enter"] },
           "providerRequests": 2,
           "requests": [
-            { "model": "claude-haiku-5-5", "tools": 0, "header": ["X-C09-Project", "from-project-env"] },
+            { "model": "claude-haiku-5-5", "tools": 0, "header": ["X-C09-Project", "from-project-env"], "modelRule": "helperModel" },
             { "model": "claude-opus-4-6", "tools": "the built-in tool set", "header": ["X-C09-Project", "from-project-env"] }
           ],
           "then": ["Ctrl+C", "Ctrl+C"],
@@ -140,14 +142,45 @@
           "profileProjects": { "{workspaceFwd}": { "hasTrustDialogAccepted": true, "lastGracefulShutdown": true } }
         }
       }
-    ]
+    ],
+    "helperModel": {
+      "evidenceId": "66137385-565f-4f3e-b1b6-dcc2f5669e37",
+      "request": "the accepting launch's first request: the tool-less request sent on submit, before the main request",
+      "rule": "ANTHROPIC_SMALL_FAST_MODEL when set; else ANTHROPIC_DEFAULT_HAIKU_MODEL when set; else the built-in claude-haiku-5-5 when the key counts as an Anthropic API key (ANTHROPIC_AUTH_TOKEN unset, the key starts with 'sk-ant-' and its characters 8 to 10 are 'api'); else the main model, here the project's claude-opus-4-6. A variable's model is sent as given. Static reading in fixtures/terminal/settings-error-fix-prompt-wrap.json (helperRequestModel), which also covers a base URL at api.anthropic.com",
+      "conditions": "the accepting launch above without Ctrl+O: Down and Enter 1.5 s after the dialog, then 'Reply with one line.' and Enter 1.5 s after the composer's first frame. Two runs per case, each in a fresh profile under a new probe directory, proxy 127.0.0.1:19110 refusing. The sk-ant-api03-… key has 68 characters and the sk-dummy-… key 33; the variables' value is claude-haiku-4-5; the ANTHROPIC_AUTH_TOKEN value is a dummy string",
+      "cases": [
+        { "key": "sk-ant-api03-…", "variables": "none", "firstRequestModel": "claude-haiku-5-5" },
+        { "key": "sk-dummy-…", "variables": "none", "firstRequestModel": "claude-opus-4-6" },
+        { "key": "sk-dummy-…", "variables": "ANTHROPIC_SMALL_FAST_MODEL", "firstRequestModel": "claude-haiku-4-5" },
+        { "key": "sk-dummy-…", "variables": "ANTHROPIC_DEFAULT_HAIKU_MODEL", "firstRequestModel": "claude-haiku-4-5" },
+        { "key": "sk-ant-api03-…", "variables": "ANTHROPIC_SMALL_FAST_MODEL", "firstRequestModel": "claude-haiku-4-5" },
+        { "key": "sk-ant-api03-…", "variables": "ANTHROPIC_DEFAULT_HAIKU_MODEL", "firstRequestModel": "claude-haiku-4-5" },
+        {
+          "key": "sk-ant-api03-…",
+          "variables": "ANTHROPIC_AUTH_TOKEN",
+          "firstRequestModel": "claude-opus-4-6",
+          "headers": "both requests carry x-api-key and an Authorization header",
+          "composerRows": {
+            "6": "⚠ Both ANTHROPIC_AUTH_TOKEN and ANTHROPIC_API_KEY set · auth may not work as expected",
+            "7": "  · to use ANTHROPIC_AUTH_TOKEN: Unset ANTHROPIC_API_KEY, or turn off \"Use custom API key\" in /config.",
+            "8": "  · to use ANTHROPIC_API_KEY: Unset the ANTHROPIC_AUTH_TOKEN environment variable.",
+            "10-13": "the auto-mode notice, moved down from rows 5 to 8",
+            "14": "  1 more notice hidden (ctrl+o to expand)"
+          }
+        }
+      ],
+      "unchanged": "in every case the second request used claude-opus-4-6 with the built-in tool set (15 tools), both requests carried the X-C09-Project header, the exit code was 0, the profile's projects entry was as above, and, except in the ANTHROPIC_AUTH_TOKEN case, the composer's rows 2, 5 to 9, 35 and 39 were as stated above. Without ANTHROPIC_AUTH_TOKEN no request carried an Authorization header",
+      "notMeasured": "both variables set together (static reading: ANTHROPIC_SMALL_FAST_MODEL wins), a variable naming a model that deniedModels rules block, ANTHROPIC_AUTH_TOKEN with a key of another form, and a base URL at api.anthropic.com (not probed: no non-loopback traffic)",
+      "compared": "the comparator's choice is recorded as an input. Ryuzi's title request follows ADR 0007 (docs/adr/0007-no-model-request-before-a-submitted-prompt.md): it goes only to the active model's provider, with that provider's configured helper model, and without one the title is derived locally and the request count differs by one. Which Ryuzi setting or RYUZI_ variable (ADR 0004) configures that helper model is not decided here"
+    }
   },
   "identity": {
     "undecided": {
-      "settingsPath": "the comparator's file is .claude/settings.json; Ryuzi's project settings location is not decided",
-      "trustRemedy": "the stderr remedy names the comparator's .claude.json key; Ryuzi keeps its own profile format",
+      "settingsPath": "the comparator's file is .claude/settings.json; Ryuzi's is .ryuzi/settings.json (ADR 0005, docs/adr/0005-project-settings-under-ryuzi-directory.md), also in the trust dialog's sentence and the stderr notice",
+      "trustRemedy": "the stderr remedy names the comparator's .claude.json key; Ryuzi names its own global state file ~/.ryuzi.json, in its own format (ADR 0004, docs/adr/0004-own-profile-and-environment-namespace.md)",
       "ANTHROPIC_CUSTOM_HEADERS": "the probe uses the comparator's custom-header variable only to make the env value visible at the provider",
-      "models": "claude-haiku-5-5 is the comparator's built-in helper model, which serves the tool-less request here because the dummy key starts with sk-ant-api03- (invalid-project-settings-dialog.json, helperRequestModel); with another key form this request was not measured in this case. The other IDs are probe inputs"
+      "models": "claude-haiku-5-5 is the comparator's built-in helper model, which serves the tool-less request here because the dummy key starts with sk-ant-api03- and no helper or Haiku model variable is set (interactive.helperModel). The other IDs, including claude-haiku-4-5 in helperModel, are probe inputs",
+      "authTokenWarning": "the ANTHROPIC_AUTH_TOKEN warning names the comparator's variables and /config option; Ryuzi names its own (ADR 0004, docs/adr/0004-own-profile-and-environment-namespace.md)"
     }
   },
   "normalizations": [
@@ -158,5 +191,5 @@
     "claude/fswatch-probe-{hex}/ is the comparator's file-watch probe, removed once the probe settles (static reading), so a process that exits earlier leaves it. It was left after every untrusted run (about 0.6 s) and gone after every trusted run (about 1.0 to 1.2 s). Compare the temporary directory without it, as in permission-allow-vs-deny-print.json.",
     "Interactive placeholders as in fixtures/terminal/first-run-120x40.json; byte sequences and timing are not compared."
   ],
-  "coverage": "Two runs per mode in separate fresh profiles, and two more runs of the trusted print control, agreed on stdout, stderr, exit status, request models and headers, tool results, the drawn rows and the file effects. Not measured: project hooks, MCP servers and additionalDirectories before trust (the bundle drops additionalDirectories with the allow rules), and print mode in a child of a trusted folder."
+  "coverage": "Two runs per mode in separate fresh profiles, and two more runs of the trusted print control, agreed on stdout, stderr, exit status, request models and headers, tool results, the drawn rows and the file effects. The key-form and variable runs (evidence 66137385-565f-4f3e-b1b6-dcc2f5669e37) agreed within each case on the same items. Not measured: project hooks, MCP servers and additionalDirectories before trust (the bundle drops additionalDirectories with the allow rules), and print mode in a child of a trusted folder."
 }

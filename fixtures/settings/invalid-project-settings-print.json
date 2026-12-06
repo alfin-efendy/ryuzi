@@ -56,7 +56,7 @@
   "negativePath": "The run is not stopped: print mode reports the skipped project file on stderr and proceeds without it, as for a user file. The interactive Settings Error dialog for the same file is in fixtures/terminal/invalid-project-settings-dialog.json.",
   "identity": {
     "undecided": {
-      "projectSettingsPath": "the comparator reads {workspace}\\.claude\\settings.json; Ryuzi's project settings location is not decided (D3)",
+      "projectSettingsPath": "the comparator reads {workspace}\\.claude\\settings.json; Ryuzi reads {workspace}\\.ryuzi\\settings.json (ADR 0005, docs/adr/0005-project-settings-under-ryuzi-directory.md)",
       "applyFlagSettings": "as in invalid-user-settings-print.json",
       "models": "the IDs are probe inputs from the comparator's catalog"
     }
@@ -66,5 +66,5 @@
     "The syntax message gives no line or column in print mode; the interactive dialog does.",
     "claude/fswatch-probe-{hex}/ is the comparator's file-watch probe, left because the process exits before the probe settles (see permission-allow-vs-deny-print.json). Compare the temporary directory without it."
   ],
-  "coverage": "Two runs per case in separate fresh profiles (runs 1 and 2), and an earlier run of each case under the same driver (run 0), agreed on stdout, stderr, exit status, the request's model and headers, and every directory entry. Not measured: several invalid files at once, unknown keys, an invalid nested value, and a project file that is invalid only in a key the untrusted print path ignores (permissions.allow)."
+  "coverage": "Two runs per case in separate fresh profiles (runs 1 and 2), and an earlier run of each case under the same driver (run 0), agreed on stdout, stderr, exit status, the request's model and headers, and every directory entry. A wave 4 re-run (evidence dbd9db8a-0d92-44d5-94c9-3cd09ef1383a) ran every case twice more, each run in a fresh profile under a new probe directory, piped with stdin at end of file, against the loopback mock, with HTTPS_PROXY and HTTP_PROXY at 127.0.0.1:19110, a loopback port assigned to that runner that nothing bound (no listener before or during any run), and a dummy key of the form sk-ant-api03-… (68 characters). Both runs agreed with each other and with run 1 of the earlier evidence on stdout, stderr, exit status, every request's model, tool count, custom headers, credential header names, last tool result and final message roles, every directory entry added, the home directory included, and the settings files left unchanged byte for byte. Not measured: several invalid files at once, unknown keys, an invalid nested value, and a project file that is invalid only in a key the untrusted print path ignores (permissions.allow)."
 }

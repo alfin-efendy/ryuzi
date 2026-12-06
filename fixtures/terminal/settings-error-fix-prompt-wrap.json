@@ -7,7 +7,7 @@
   "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
   "conditions": [
     "environment, seeded onboarding, trust and project settings file as in invalid-project-settings-dialog.json: the workspace is trusted and its project settings file holds the two-line syntax error. The proxy is 127.0.0.1:19100, a loopback port that refused connections (nothing had listened there for 5 s before each launch, and no listener appeared at any poll during it)",
-    "the dummy key starts with sk-ant-api03- (69 characters in evidence 6b1efe10, 68 in evidence 8222dcf0), and the seeded profile approves its last 20 characters. The key's form is a condition: it decides the model of the first request (helperRequestModel). In the key-form runs of evidence 8222dcf0-1514-4100-a1d5-0f71f6554fe1 (lengths 78, 221 and W150), a 33-character dummy key of the form sk-dummy-… changed only that model",
+    "the dummy key has the form sk-ant-api03-… (69 characters in evidence 6b1efe10, 68 in evidence 8222dcf0 and 2d6f5f95), and the seeded profile approves its last 20 characters. ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL are unset. The key's form is a condition: it decides the model of the first request (helperRequestModel). In the key-form runs of evidence 8222dcf0-1514-4100-a1d5-0f71f6554fe1 (lengths 78, 221 and W150), a 33-character dummy key of the form sk-dummy-… changed only that model",
     "only the launch 'fix with the assistant' runs, as the first launch in a fresh profile. Its composer therefore shows the auto-mode notice on rows 5 to 8, and the submitted prompt starts on row 10 instead of row 6 as in invalid-project-settings-dialog.json, where earlier launches had shown the notice. The settings line starts 10 rows below the prompt's first row in both",
     "the probe root lies in a dedicated probe directory on another drive than the account's home directory, and no directory between it and the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git. The probe root's last folder is padded so that the project settings path has the stated length",
     "padding: 'L' lengths add letters only, so the path has no space. 'S' lengths add seven-letter words and 'W' lengths ten-letter words, each after one space, so the path is a first word of 36 characters, then the added words, then a last word ending in \\ws\\.claude\\settings.json",
@@ -57,7 +57,8 @@
       "sk-ant-api03-…": "claude-haiku-5-5",
       "sk-dummy-…": "claude-opus-5-5, the built-in default model, which is also the turn's model here because the invalid project file is skipped",
       "observed": "two fresh-profile runs with each key form at lengths 78, 221 and W150. Every run with the sk-ant-api03- key sent claude-haiku-5-5, as did every run of evidence 6b1efe10; every run with the sk-dummy- key sent claude-opus-5-5, as an independent verifier saw at all 15 lengths. Within each form the runs agreed, and between the forms nothing else differed",
-      "staticReading": "the bundle picks the built-in Haiku model for this request when it recognizes the key as an Anthropic API key ('sk-ant-' followed by 'api') or another condition holds, such as a helper or Haiku model variable being set; otherwise it uses the main model. The other conditions were not traced",
+      "staticReading": "with the first-party provider and a custom ANTHROPIC_BASE_URL (not api.anthropic.com), the bundle's helper-model function chooses in this order: (1) ANTHROPIC_SMALL_FAST_MODEL when it is set; (2) else ANTHROPIC_DEFAULT_HAIKU_MODEL when it is set; (3) else the built-in Haiku model, claude-haiku-5-5, when the key counts as an Anthropic API key: ANTHROPIC_AUTH_TOKEN is unset, the key does not come from a /login-managed source, it starts with 'sk-ant-' and its characters 8 to 10 are 'api'; (4) else the main model, which is the session's model (--model, ANTHROPIC_MODEL or the settings model) or the built-in default. A variable's model replaces the built-in one as given; a model that the deniedModels rules block falls back to the main model (not traced further). Without a custom base URL, or with the base URL at api.anthropic.com, step 3 applies whatever the key's form. Bedrock, Vertex and gateway providers have their own branches, not traced",
+      "measuredVariables": "fixtures/settings/untrusted-project-values.json measures steps 1, 2 and 4 and the ANTHROPIC_AUTH_TOKEN condition for the same helper request (evidence 66137385-565f-4f3e-b1b6-dcc2f5669e37); in that case the main model is the project's claude-opus-4-6, not the built-in default",
       "correction": "the earlier version stated claude-haiku-5-5 without the key-form condition"
     },
     "exitCode": 0,
@@ -66,22 +67,30 @@
       "profile": ".claude.json, backups/, backups/.claude.json.backup.{epochMs}, history.jsonl, projects/, projects/{projectKey}/, projects/{projectKey}/{sessionId}.jsonl, projects/{projectKey}/memory/, sessions/ and the seeded settings.json",
       "projectKey": "the workspace path with every character other than a letter or digit replaced by '-'. For workspace paths of 209 to 211 characters (settings paths of 231 to 233) the key is cut to its first 200 characters, followed by '-' and six lower-case letters or digits that differ between paths; a 199-character workspace path (L221) gives the full 199-character key",
       "temporary directory": "an empty claude/",
-      "temporaryTransient": "claude/fswatch-probe-{hex12}/ and its file probe appear about 1.1 s after launch and are gone about 0.3 s later. A 50 ms poll saw them in every run of evidence 8222dcf0; the step snapshots of evidence 6b1efe10 did not catch them",
+      "temporaryTransient": {
+        "evidenceId": "2d6f5f95-bc35-4970-9c5b-cfa763b4b22f",
+        "entry": "claude/fswatch-probe-{hex12}/ and its file probe",
+        "rule": "created about 0.3 s after the composer's first frame of the Fix launch, which submits its prompt, and removed about 0.3 s later; none while the Settings Error dialog is shown",
+        "observed": "the Fix launch at lengths L78 and L221, two fresh-profile runs each, with the temporary directory listed every 10 ms on the harness's clock: first sighting 271 to 282 ms after the composer's first frame, seen for 293 to 360 ms, gone before exit. The composer's first frame came 0.92 to 1.04 s after launch",
+        "compared": "not compared: under ADR 0015 (docs/adr/0015-compare-persistent-files-not-transient-ones.md) the transient file and its timing are a deliberate difference; only the net temporary-directory state after exit is compared",
+        "correction": "the earlier version said 'about 1.1 s after launch' (evidence 8222dcf0-1514-4100-a1d5-0f71f6554fe1, 50 ms poll), counting from launch rather than from the composer's first frame"
+      },
       "workspace": "unchanged: .claude/settings.json only, byte for byte"
     }
   },
   "identity": {
     "undecided": {
       "fixPrompt": "as in invalid-project-settings-dialog.json: the prompt is a bundled comparator text, not recorded; Ryuzi writes its own and keeps only the file-and-problem line",
-      "projectSettingsPath": "the comparator's file is {workspace}\\.claude\\settings.json (D3)",
-      "projectKey": "the profile's per-project folder name belongs to the comparator's profile layout (D2)",
+      "projectSettingsPath": "the comparator's file is {workspace}\\.claude\\settings.json; Ryuzi's is {workspace}\\.ryuzi\\settings.json (ADR 0005, docs/adr/0005-project-settings-under-ryuzi-directory.md)",
+      "projectKey": "the profile's per-project folder name belongs to the comparator's profile layout; Ryuzi's profile layout under ~/.ryuzi/ is its own (ADR 0004, docs/adr/0004-own-profile-and-environment-namespace.md)",
       "models": "claude-haiku-5-5 and claude-opus-5-5 are the comparator's built-in choices; which one serves the helper request depends on the key form (helperRequestModel)"
     }
   },
   "normalizations": [
     "Placeholders as in fixtures/terminal/first-run-120x40.json. {path} is the absolute project settings path, and 'path characters a-b' its characters a to b, counted from 1.",
     "{spinnerVerb} and {time} as in invalid-project-settings-dialog.json; the hidden cursor position, byte sequences and timing are not compared.",
-    "The project key's six-character suffix and {sessionId} differ between runs."
+    "The project key's six-character suffix and {sessionId} differ between runs.",
+    "Under ADR 0015 the transient session files and the file-watch probe are timed effects that are not compared; the files left after exit are, with Ryuzi's own paths (ADR 0004)."
   ],
-  "coverage": "Every length ran twice in separate fresh profiles, and three ran a third time; the runs agreed on every dialog and prompt row, the reply and summary rows, the requests, the exit status, the rows after exit and every directory entry, after normalizing paths, session IDs, the key suffix, the spinner verb and clock times. Each run's rows matched the two rules above; the prompt rule was first written without the new-row case and failed at L221, which led to the L231 and L232 runs that fix the boundary. The key-form runs (evidence 8222dcf0) repeated L078, L221 and W150 twice with each key form and agreed with these rows. Not measured: helper-model and Haiku-model variables, other key forms, the rule's second range (338 to 348 characters, beyond the probe's path lengths), a path with spaces in which a word longer than a row follows a space, a schema error, an untrusted workspace and other column counts."
+  "coverage": "Every length ran twice in separate fresh profiles, and three ran a third time; the runs agreed on every dialog and prompt row, the reply and summary rows, the requests, the exit status, the rows after exit and every directory entry, after normalizing paths, session IDs, the key suffix, the spinner verb and clock times. Each run's rows matched the two rules above; the prompt rule was first written without the new-row case and failed at L221, which led to the L231 and L232 runs that fix the boundary. The key-form runs (evidence 8222dcf0) repeated L078, L221 and W150 twice with each key form and agreed with these rows. The wave 4 timing runs (evidence 2d6f5f95-bc35-4970-9c5b-cfa763b4b22f) repeated L78 and L221 twice and agreed with these rows, requests and exits. The helper-model and Haiku-model variables and ANTHROPIC_AUTH_TOKEN were measured for the same helper request in untrusted-project-values.json, not here. Not measured: key forms other than sk-ant-api03-… and sk-dummy-…, the rule's second range (338 to 348 characters, beyond the probe's path lengths), a path with spaces in which a word longer than a row follows a space, a schema error, an untrusted workspace and other column counts."
 }

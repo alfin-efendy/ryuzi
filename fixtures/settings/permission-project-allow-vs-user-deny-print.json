@@ -76,8 +76,8 @@
   "identity": {
     "undecided": {
       "toolName": "Bash is the comparator's tool name; the tool vocabulary belongs to F08",
-      "settingsPath": "project settings file name as in model-precedence-print.json (D3)",
-      "trustRemedy": "the stderr remedy names the comparator's .claude.json key; Ryuzi keeps its own profile format",
+      "settingsPath": "project settings file name as in model-precedence-print.json; Ryuzi's is .ryuzi/settings.json (ADR 0005, docs/adr/0005-project-settings-under-ryuzi-directory.md), also in the stderr notice",
+      "trustRemedy": "the stderr remedy names the comparator's .claude.json key; Ryuzi names its own global state file ~/.ryuzi.json, in its own format (ADR 0004, docs/adr/0004-own-profile-and-environment-namespace.md)",
       "requestModel": "the comparator's built-in default"
     }
   },
@@ -87,5 +87,5 @@
     "shell-snapshots/login-path-{hex32}.sh and claude/fswatch-probe-{hex}/ as in permission-allow-vs-deny-print.json: the login-path file was left after every control run, and the file-watch probe after every denied run only. Compare the temporary directory without the probe.",
     "Usage, cost and timing fields of the result object are not compared."
   ],
-  "coverage": "Two runs per case in separate fresh profiles (runs 1 and 2), and an earlier run of each case under the same driver (run 0), agreed on stdout, stderr, exit status, both requests and every directory entry. Not measured: the interactive prompt, ask rules, other rule forms (wildcards, other tools) and --allowed-tools or --disallowed-tools against settings."
+  "coverage": "Two runs per case in separate fresh profiles (runs 1 and 2), and an earlier run of each case under the same driver (run 0), agreed on stdout, stderr, exit status, both requests and every directory entry. A wave 4 re-run (evidence dbd9db8a-0d92-44d5-94c9-3cd09ef1383a) ran every case twice more, each run in a fresh profile under a new probe directory, piped with stdin at end of file, against the loopback mock, with HTTPS_PROXY and HTTP_PROXY at 127.0.0.1:19110, a loopback port assigned to that runner that nothing bound (no listener before or during any run), and a dummy key of the form sk-ant-api03-… (68 characters). Both runs agreed with each other and with run 1 of the earlier evidence on stdout, stderr, exit status, every request's model, tool count, custom headers, credential header names, last tool result and final message roles, every directory entry added, the home directory included, and the settings files left unchanged byte for byte. Not measured: the interactive prompt, ask rules, other rule forms (wildcards, other tools) and --allowed-tools or --disallowed-tools against settings."
 }

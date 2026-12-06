@@ -60,14 +60,14 @@
     "settingsFiles": "unchanged byte for byte, the local file included: the home-directory write does not touch the local file"
   },
   "decisions": {
-    "homeDirectoryWrite": "input to D2 and D3: the comparator writes to the home directory, outside the profile and workspace, whenever a valid local settings file loads in a trusted workspace (see invalid-local-settings-print.json for the static reading). Not decided here",
-    "untrustedLocalAllow": "input to D4: in print mode an untrusted workspace's local allow rule takes effect, while its project allow rule is dropped with a notice (untrusted-project-values.json). Not decided here"
+    "homeDirectoryWrite": "the comparator writes to the home directory, outside the profile and workspace, whenever a valid local settings file loads in a trusted workspace (see invalid-local-settings-print.json for the static reading). ADR 0004 (docs/adr/0004-own-profile-and-environment-namespace.md) makes this parity with the rule **/.ryuzi/settings.local.json",
+    "untrustedLocalAllow": "in print mode an untrusted workspace's local allow rule takes effect, while its project allow rule is dropped with a notice (untrusted-project-values.json). ADR 0006 (docs/adr/0006-ignore-untrusted-routing-settings-in-print-mode.md) withholds only untrusted values that change a request's destination or credentials, so both behaviors here stay parity"
   },
   "identity": {
     "undecided": {
       "toolName": "Bash is the comparator's tool name; the tool vocabulary belongs to F08",
-      "localSettingsPath": "the comparator reads {workspace}\\.claude\\settings.local.json (D3)",
-      "gitIgnoreRule": "the home-directory rule names the comparator's local settings path (D2, D3)",
+      "localSettingsPath": "the comparator reads {workspace}\\.claude\\settings.local.json; Ryuzi reads {workspace}\\.ryuzi\\settings.local.json (ADR 0005)",
+      "gitIgnoreRule": "the home-directory rule names the comparator's local settings path; Ryuzi's rule is **/.ryuzi/settings.local.json (ADR 0004)",
       "requestModel": "the comparator's built-in default"
     }
   },
@@ -76,5 +76,5 @@
     "{sessionId}, {hex16}, login-path-{hex32}.sh and claude/fswatch-probe-{hex}/ as in permission-allow-vs-deny-print.json; compare the temporary directory without the file-watch probe.",
     "Usage, cost and timing fields of the result object are not compared."
   ],
-  "coverage": "Two runs per case in separate fresh profiles (runs 1 and 2), and an earlier run of each case under the same driver (run 0), agreed on stdout, stderr, exit status, both requests and every directory entry, the home directory included. Not measured: a workspace inside a git repository, git on PATH, or a local file tracked by git (the bundle consults git about the local file when it decides whether to drop local allow rules before trust; static reading only), ask rules, the interactive prompt, and managed rules (blocked: see the C09 ticket)."
+  "coverage": "Two runs per case in separate fresh profiles (runs 1 and 2), and an earlier run of each case under the same driver (run 0), agreed on stdout, stderr, exit status, both requests and every directory entry, the home directory included. A wave 4 re-run (evidence dbd9db8a-0d92-44d5-94c9-3cd09ef1383a) ran every case twice more, each run in a fresh profile under a new probe directory, piped with stdin at end of file, against the loopback mock, with HTTPS_PROXY and HTTP_PROXY at 127.0.0.1:19110, a loopback port assigned to that runner that nothing bound (no listener before or during any run), and a dummy key of the form sk-ant-api03-… (68 characters). Both runs agreed with each other and with run 1 of the earlier evidence on stdout, stderr, exit status, every request's model, tool count, custom headers, credential header names, last tool result and final message roles, every directory entry added, the home directory included, and the settings files left unchanged byte for byte. Not measured: a workspace inside a git repository, git on PATH, or a local file tracked by git (the bundle consults git about the local file when it decides whether to drop local allow rules before trust; static reading only), ask rules, the interactive prompt, and managed rules (blocked: see the C09 ticket)."
 }
