@@ -93,7 +93,7 @@
     "proxyRequests": 0,
     "nonLoopbackConnections": 0,
     "credentialStore": "no Windows Credential Manager entry whose target starts with this profile's service name",
-    "entriesAfterExit": "as in print-model-full-id.json for every case, the failed one included"
+    "entriesAfterExit": "as in print-model-full-id.json for every case, the failed one included. The temporary directory is compared as claude/ only; the claude/fswatch-probe-{hex}/ entries are timed under that fixture's rule and are not compared. All 24 runs here left them"
   },
   "negativePath": "The unknown-ID cases. An ID is never refused before sending: the comparator warns on stderr, sends it, and reports failure only from the provider's 404, with exit 1.",
   "staticOnly": "The warning has a second form, 'doesn't recognize the model \"{id}\". Did you mean \"{suggestion}\"?', for IDs close to a catalog entry; ANTHROPIC_DEFAULT_{SONNET,OPUS,HAIKU,FABLE}_MODEL remap the aliases; organization settings can restrict available models; opusplan uses the Opus entry in plan mode. None was measured.",
@@ -107,7 +107,8 @@
   },
   "normalizations": [
     "{dummyKey}, {mockPort} and the per-run directory names are per run. {productName} and {modelConfigDocsUrl} follow fixtures/terminal/first-run-120x40.json.",
-    "Only the request fields listed are compared; system prompt, tool definitions, reminders and the model-naming system message are bundled assets and are not recorded (systemNames records only the label and ID it names). Headers other than anthropic-beta follow fixtures/print/json-result.json. For the [1m] and best cases the whole request was compared with its plain counterpart after the per-run paths were replaced."
+    "Only the request fields listed are compared; system prompt, tool definitions, reminders and the model-naming system message are bundled assets and are not recorded (systemNames records only the label and ID it names). Headers other than anthropic-beta follow fixtures/print/json-result.json. For the [1m] and best cases the whole request was compared with its plain counterpart after the per-run paths were replaced.",
+    "claude/fswatch-probe-{hex}/ and its probe file are the comparator's file-watch probe, removed once the probe settles and left by a process that exits first (static reading; rule and timings in print-model-full-id.json). Compare the temporary directory without them."
   ],
   "coverage": "Two runs per case in separate fresh profiles (nine aliases, and the unknown ID under three mock behaviors) agreed on stdout, stderr, exit status, every request's model, stream flag, tool count, max_tokens, thinking, output_config and anthropic-beta, the directory listings after normalization, the proxy log and the credential check."
 }

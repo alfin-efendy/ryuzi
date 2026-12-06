@@ -73,7 +73,8 @@
         "plugins/store/{builtinPluginStoreFile}", "projects/", "projects/{projectKey}/",
         "projects/{projectKey}/{sessionId}.jsonl", "projects/{projectKey}/memory/", "sessions/"
       ],
-      "temporaryDirectory": ["claude/", "claude/fswatch-probe-{hex}/", "claude/fswatch-probe-{hex}/probe"]
+      "temporaryDirectory": ["claude/"],
+      "temporaryDirectoryTimed": "claude/fswatch-probe-{hex}/ and claude/fswatch-probe-{hex}/probe are also left when the process exits before the file-watch probe settles; they are not compared (see normalizations). Every run here left both"
     },
     "settingsWritten": "none: --model applies to this invocation only"
   },
@@ -89,7 +90,8 @@
   "normalizations": [
     "{dummyKey}, {mockPort}, {sessionId}, {projectKey}, {epochMs} and {hex} are per run; {builtinPluginStoreFile} is one file the comparator writes for a built-in plugin.",
     "Only the request fields listed are compared; system prompt, tool definitions and reminders are bundled assets. Headers other than anthropic-beta follow fixtures/print/json-result.json.",
-    "Profile entries are the comparator's own layout and are recorded, not prescribed."
+    "Profile entries are the comparator's own layout and are recorded, not prescribed.",
+    "claude/fswatch-probe-{hex}/ is the comparator's file-watch probe. The bundle removes it and its probe file in a finally block once the probe settles: the watcher fires or is refused, or a 1500 ms budget runs out (static reading). A process that exits first leaves both entries. They were left after all 28 runs of this fixture and print-model-alias-and-unknown.json, which lasted 0.47 to 0.56 s; an independent verifier's opus[1m] run that lasted 1.47 s left only claude/ (not part of this evidence). Compare the temporary directory without these two entries, as in fixtures/settings/permission-allow-vs-deny-print.json."
   ],
-  "coverage": "Two runs per case in separate fresh profiles agreed on stdout, stderr, exit status, every request's model, stream flag, tool count, max_tokens, thinking, output_config and anthropic-beta, the directory listings after the per-run names were normalized, the proxy log and the credential check."
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout, stderr, exit status, every request's model, stream flag, tool count, max_tokens, thinking, output_config and anthropic-beta, the directory listings after the per-run names were normalized (the temporary directory both with and without the timed probe entries), the proxy log and the credential check."
 }

@@ -115,7 +115,7 @@ All entries share these conditions, unless an entry says otherwise:
    - Observed: `Mock reply.` and LF on stdout, empty stderr, exit 0. Exactly one request, the main turn, with the ID unchanged; print mode makes no helper request.
    - Observed: the request parameters follow the comparator's catalog entry. For this ID: `max_tokens` 32000, effort `high`, and an `anthropic-beta` list without `per-turn-control` and `mid-conversation-tool-changes`. The default model gets 128000, `medium` and both betas.
    - Observed: `anthropic::claude-sonnet-4-6` is sent whole, as the model string, with no warning.
-   - Observed: no setting is written.
+   - Observed: no setting is written. The temporary directory gets `claude/`. The file-watch probe directory under it is timed and is not compared: the bundle removes it once the probe settles, so a process that exits first leaves it. Every run of entries 7 and 8 (0.47 to 0.56 s) left it.
    - Negative path: entry 8 (unknown ID); `--model` without a value is in `fixtures/cli/missing-model-value.json`.
 8. **`-p --model <alias>` and `<unknown ID>`.** [print-model-alias-and-unknown](../../../fixtures/selection/print-model-alias-and-unknown.json), evidence `57e29576-c1f7-425c-9407-66ed6c0a918f`.
    - Invocation: `-p --model <value> "Reply with one line."` for each of the comparator's nine aliases, and for `no-such-model-c04` with the mock accepting it, refusing it once with 404, and refusing it every time.
