@@ -18,7 +18,7 @@ Clearance: recorded
 
 Integrated: pending
 
-Blocked by: none for the recorded entries: [the Ratatui shell at 120x40](../clearances/P02.json), [the trust dialog at 120x40](../clearances/P02-trust-dialog-120x40.json), [the trust dialog at 80x24](../clearances/P02-trust-dialog-80x24.json), [declining trust](../clearances/P02-trust-decline.json), [trust across two workspaces](../clearances/P02-trust-two-workspaces.json) and [the invalid project settings dialog](../clearances/P02-invalid-project-settings.json), each under seeded onboarding. Every other entry requires its own scoped cycle: the model origin display ([fixture](../../../fixtures/terminal/model-origin-display.json): the effective model on header row 2, the origin notice row and the Ctrl+O view, which all need an Active Model, so its clearance stays pending until M2 provider access and selection, P06 and P07, and M4 permission modes), fresh-profile onboarding and the reachability check, print-mode untrusted values, the command panels and the Fix path. The composer rows that depend on an Active Model or a model's capabilities (the header's model and billing labels, the auto-mode notice, the effort indicator and the mode footer) wait for M2 provider access and selection and M4 permission modes.
+Blocked by: none for the recorded entries: [the Ratatui shell at 120x40](../clearances/P02.json), [the trust dialog at 120x40](../clearances/P02-trust-dialog-120x40.json), [the trust dialog at 80x24](../clearances/P02-trust-dialog-80x24.json), [declining trust](../clearances/P02-trust-decline.json), [trust across two workspaces](../clearances/P02-trust-two-workspaces.json), [the invalid project settings dialog](../clearances/P02-invalid-project-settings.json), [the trust record's write](../clearances/P02-trust-write.json), [trust in a child folder](../clearances/P02-trust-child-folder.json) and [trust in a repository subfolder and the home directory](../clearances/P02-trust-git-subfolder-and-home.json), each under seeded onboarding, and [print-mode trust and project values before trust](../clearances/P02-print-trust.json) with a configured model ([ADR 0020](../../../docs/adr/0020-require-a-configured-model-in-print-mode.md)). The model origin display is not a P02 entry for M1: [ADR 0018](../../../docs/adr/0018-show-the-model-origin-with-the-active-model.md) moves it to M2, where P06 delivers it with the Active Model. The trust dialog draws "Security guide" without a link ([ADR 0023](../../../docs/adr/0023-security-guide-without-a-link.md)), and a launch leaves at most an empty `ryuzi/` in the temporary directory ([ADR 0019](../../../docs/adr/0019-leave-at-most-an-empty-ryuzi-temporary-directory.md)). Every other entry requires its own scoped cycle: fresh-profile onboarding ([ADR 0021](../../../docs/adr/0021-no-start-up-reachability-check.md)), settings schema errors, the command panels and the Fix path, and in print mode the tool loop (M4) and a model setting (a P05 cycle under ADR 0020). The composer rows that depend on an Active Model or a model's capabilities (the header's model and billing labels, the auto-mode notice, the effort indicator and the mode footer) wait for M2 provider access and selection and M4 permission modes.
 
 ## Delivery
 
@@ -104,4 +104,61 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
     - the model origin display, not cleared or delivered;
     - the temporary directory's location: Ryuzi takes it from the standard library, which on Windows prefers TMP to TEMP, while a Node-style lookup prefers TEMP. Every run set both to the same directory, and `RYUZI_TMPDIR` (ADR 0004) is not read yet;
     - Esc latency, as above.
+  - Integrated: pending until the owner integrates the branch.
+- 2026-12-07, workflow under owner delegation: record of wave 4's independent parity check, which the previous round did not record. That check (evidence `08de7ec7-fd9d-4339-90b3-f176ddf26297`) verified `p02/w4-ratatui-shell-and-trust` at `cff88acaafb0d98b8e00eab44691117461c70835` with its own driver, comparison and cases.
+  - Entries 1–6 matched with 0 differences in both runs (26 of 26 launch pairs per run, beyond-fixture cases included). The model origin display differed, as an undelivered entry; ADR 0018 has since moved it to M2.
+  - Outside the profile, the first launch in each profile added one empty temporary directory on both sides (`claude/` and `ryuzi/`) and nothing else. The Ctrl+C hint was gone after 735 ms on the comparator and 733 ms on Ryuzi in run 1, and after 736 ms and 743 ms in run 2.
+  - At `cff88ac`, 40 tests passed with 9 ignored, and all 49 passed with the ignored lanes. The comparator hash and the 41 Credential Manager target names were unchanged, and only the host name was redacted.
+  - The implementation commits `f96a294e6094839d02c893068d5eb87f5130cb0c` and `81329b14c15a00a2acbfbcb85ebd85c5e008b9d6` now carry git notes that cite this check and the implementer's differentials `3333c27d-c5c3-4eb1-b16c-5148394a8e59`, `e80112a8-9148-49fe-986d-415a1d29a895` and `2553f803-f740-4ff0-99d4-d95795ecf187`. The comments above no longer name the machine's probe root.
+  - Integrated: pending until the owner integrates the branch.
+- 2026-12-07, workflow under owner delegation: wave 5 on `p02/w5-p02-merge-main-and-trust-inheritance`. `main` (`60fc892c984ea1796e2a6677ca8bb3496e6e7a41`) was merged into `cff88ac` at `72fbec01a60412f8fb1bb25f8c2eec4249a3c674`, entries 1–6 were verified again, and four entries were delivered: the trust record's write, trust in a child folder, trust in a repository subfolder and the home directory, and print-mode trust and project values before trust. The Delivery boxes stay unchecked. The print entry is the scoped cycle the Delivery list names under ADR 0006, narrowed as below.
+  - Merge: nine conflicts with P01's and P05's integrated work. `Cargo.toml` regained its final newline, and this ticket keeps `main`'s Delivery split (ADR 0018).
+  - `95ddb2d94f5d18a9455fc3eb35298bff336bfaee` keeps one temporary-directory helper, in `src/adapters/output/temporary.rs`, for the shell and print mode (ADR 0019). The same 72 tests passed with the ignored lanes before it (at the merge) and after it.
+  - `7327b194f00cc648ee1fc81190c592382d9e03ca`: P01's `fresh_root` and P02's default test root now fail instead of falling back to a drive root or the home directory. Run with TEMP and TMP in the home directory and `RYUZI_TEST_ROOT` unset, `cli_version` failed at the first fresh directory and created nothing.
+  - Trust record's write ([clearance](../clearances/P02-trust-write.json)):
+    - Test first: `e3ff41da983776c9aba7e87795da6fb4c5029c3a` added four profile tests, which failed against `7327b19`. A grant written since launch was lost. An interrupted write left a truncated file. The rewrite reordered the keys. A failed write did not name the file.
+    - The fix, `c9cfc9fd790f33c31721eee410da682295028b4d`, re-reads `.ryuzi.json` when trust is granted and replaces the file atomically through a temporary file in the same directory. It keeps unrelated keys in their order (`serde_json`'s `preserve_order`) and names the file in the error.
+  - Child folder, repository subfolder and home directory ([child folder](../clearances/P02-trust-child-folder.json), [repository subfolder and home](../clearances/P02-trust-git-subfolder-and-home.json); clearances `5cdc20820e29b819e8f0e5d57c1ea818bc5d11ac`):
+    - Test first: `f9d2337a36cad8ad4a5da50ded2723896ad12f9b` added three pseudo-console tests, which failed against `5cdc208`:
+      - the child of an accepted folder showed the dialog;
+      - in `repo\sub`, row 13 held ' ❯ No, exit' instead of ' This folder is part of the repository at:';
+      - in the home directory, row 9 lacked ' This is your home folder, so Yes lasts for this session only.'
+    - The fix, `a729988f442ebba1027d5dee708e871760a8862c`, adds the trust root to the domain:
+      - Outside a repository, a record for the folder or any of its ancestors trusts it.
+      - In a repository (the nearest ancestor with a `.git` directory), only the root's record counts, and accepting records the root. The subfolder's dialog adds the repository rows, and Yes reads 'Yes, I trust this folder and its repository'.
+      - In the home directory, the dialog asks each session, and accepting records nothing. The composer then shows the absolute home path.
+  - Print mode ([clearance](../clearances/P02-print-trust.json)):
+    - Test first: `b80cf18aa14ee13ed1b55b0a4af6ab4e7d8eadef` added three print tests, which failed against `a729988` because stderr was empty where they expect the allow-rule and env lines.
+    - The fix, `9a46c09c115a7dcefe69328ca4069dfc2001a5ae`. Trust comes from one record: the repository root's, or else the workspace's own, home included. A parent folder's record does not count in print mode, as on the comparator. Project `env` applies before trust and wins over the process environment. An untrusted workspace's `permissions.allow` entries are ignored with the comparator's line, whose remedy names that record and Ryuzi's state file. Its destination and credential keys (`*_BASE_URL`, `*_API_KEY`, `*_TOKEN`, AWS keys, `*_CREDENTIALS`, `*_PROXY`) are withheld, with Ryuzi's one-line notice (ADR 0006). `ANTHROPIC_CUSTOM_HEADERS` is sent.
+    - Narrowed out and pending: the tool loop the fixtures' Bash turn needs (M4), and a project model setting (a P05 cycle under ADR 0020).
+  - Clearances:
+    - The six wave-4 clearances cite ADR 0019 and `temporary.rs`, and `repository.rs` where trust passes through it.
+    - `P02-trust-dialog-120x40.json` cites ADR 0023 for the unlinked "Security guide".
+    - `P02.json` cites ADR 0018 for the model origin entry.
+    - `P02-trust-two-workspaces.json` points to the new trust entries.
+  - Checks at `9a46c09`, with TEMP, TMP and `RYUZI_TEST_ROOT` under the probe root and the refusing proxy at the node's assigned loopback port:
+    - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` pass.
+    - `cargo test --locked` passes 82 tests, with 14 ignored.
+    - `cargo test --locked -- --include-ignored` passes all 96. That includes P01's `cli_root` (16), `cli_version` (1) and `terminal_help` (3), P05's `print` (10, with the live lane against the local Ollama container's `qwen3:0.6b`) and the 11 shell tests.
+    - The proxy logger saw no connection. `tools/` is unchanged from `main`.
+  - Differential, evidence `6f7d42a5-8392-4bec-9e5f-d4c75a2fecdb`. Fresh probe directories, a scrubbed environment, `NO_COLOR` and a refusing loopback logger; print cases ran against loopback mock providers. Ryuzi was built at `9a46c09`.
+    - Each of two runs covered 24 interactive launch pairs: entries 1–6 again, the child folder, both repository sequences, the repository root, the home directory, and two launches whose trust dialogs were open at once.
+    - Each run also covered 13 print pairs: the workspace, its parent, home, the repository root and the subfolder's own record, trusted and untrusted; project headers trusted, untrusted and over the process's value; and project routing trusted and untrusted.
+    - Every interactive pair matched with 0 differences, and every print pair matched outside ADR 0006's deliberate difference. Untrusted project routing reached the project's server on the comparator; on Ryuzi it went to the environment's server, with Ryuzi's notice.
+    - The trust records after each launch matched:
+      - children added none;
+      - `repo\sub` recorded the root;
+      - home recorded nothing;
+      - both concurrent grants were kept on both sides.
+    - Ryuzi changed `.ryuzi.json` only on a recorded acceptance and never in print mode, and it left only `ryuzi/` in the temporary directory.
+    - A first print run against `a729988` (run 0) showed the allow line, the project header and project routing differing, which `9a46c09` fixed.
+    - Hygiene: the logger saw no connection. The comparator hash was unchanged before the first and after the last probe. The 41 Credential Manager target names were unchanged. Only the host name was redacted, in 118 copies of comparator profile files.
+  - Unverified:
+    - everything the earlier comments list, except trust inherited from an ancestor directory, now delivered;
+    - each new clearance's unmeasured cases:
+      - a grandchild, links, drive roots and letter case;
+      - repositories with commits, worktrees, a `.git` file, nested repositories, and declining in a repository or the home directory;
+      - in print mode: local settings, additionalDirectories, hooks and MCP servers, apiKeyHelper, non-string env values, a custom header that repeats one the adapter sends, an invalid project file, and an untrusted `ANTHROPIC_MODEL`;
+      - for the trust write: a process killed between the write and the rename, and other filesystems;
+    - the tool loop (M4) and a project model setting (ADR 0020), narrowed out above.
   - Integrated: pending until the owner integrates the branch.
