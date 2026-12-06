@@ -23,6 +23,7 @@ Blocked by: none for the recorded entries: [the Ratatui shell at 120x40](../clea
 ## Delivery
 
 - [ ] Launch in two workspaces with conflicting settings. Show the effective origin, applicable first-run/trust prompt and safe failure for invalid input; no cross-project grant.
+  - Scope of this cycle (2026-12-07, under owner delegation): the trust prompt under seeded onboarding, safe failure for invalid project settings and no cross-project grant, as the six recorded clearances state. The effective origin of conflicting settings (the model origin display) is not in this cycle. Its clearance stays pending until an Active Model exists (M2: P06, P07; M4 for the mode footer). Fresh-profile onboarding is also outside this cycle. This box stays unchecked until both are delivered.
 - [ ] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
 
 Contract tracks: [C02](02-characterize-terminal-input-and-restoration.md), [C09](09-characterize-settings-and-policy.md). A track being open or partially measured is not clearance for this slice.
@@ -76,4 +77,28 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
     - everything in the previous comment's list, except Ctrl+C in the settings dialog, which is now measured and tested;
     - the model origin display, which stays out of this cycle;
     - Esc latency: Esc in roughly the last 50-100 ms of the Ctrl+C hint window leaves the restored footer on the comparator but the hint on Ryuzi. This is key-input timing, which P02.json leaves uncompared; it belongs with key handling (P03, C02) and is not characterized.
+  - Integrated: pending until the owner integrates the branch.
+- 2026-12-07, workflow under owner delegation: second fix round, after the third parity check (evidence `fc89e426-c7b0-452d-8aa7-141fcf5a6da8`). That check matched the six recorded entries in both runs. It reported the model origin display as a mismatch because it is not delivered, and it noted a temporary-directory difference that it did not count.
+  - Model origin display: narrowed, not claimed. The Delivery list now states this cycle's scope. `P02.json` and `P02-trust-two-workspaces.json` name the entry as uncleared and undelivered. It cannot be delivered in M1 for these reasons:
+    - Ryuzi has no Active Model before M2. ADR 0001 takes model IDs from provider catalogs and fails an ambiguous bare ID without dispatch, so a bare `model` in a settings file names no destination yet.
+    - The billing label needs provider access (M2), and the mode footer needs permission modes (M4).
+    - The fixture marks the catalog labels as undecided identity.
+  - Temporary directory: on the first launch in each profile, the comparator left an empty `claude/` in TEMP. Ryuzi left TEMP empty, and the clearances said it stays unchanged. The fixtures record `added claude/` (first-run, trust-decline and the invalid settings dialog), and ADR 0015 compares the file state after exit, so this was an unrecorded difference.
+    - Ryuzi now creates an empty `ryuzi/` there when the shell starts: the comparator's directory under Ryuzi's name. P05's clearances read ADR 0015 with ADR 0004's naming the same way.
+    - A launch that stays unsupported (a pipe, or a profile without onboarding) still creates nothing.
+  - Test first: `5982de3dff17020a2712b469ea4b809cf9f47111` made the six positive shell tests expect exactly `ryuzi` in the temporary directory, and the piped negative test expect it empty. Against `64c7dea`, the six failed at that assertion (`left: []`, `right: ["ryuzi"]`), and the two negative tests passed. All eight pass at `81329b14c15a00a2acbfbcb85ebd85c5e008b9d6`, the fix.
+  - Clearances: `P02.json` now states the temporary directory and the uncleared model origin entry. `P02-trust-decline.json`, `P02-invalid-project-settings.json`, `P02-trust-two-workspaces.json`, `P02-trust-dialog-120x40.json` and `P02-trust-dialog-80x24.json` now state the temporary directory. No fixture was changed.
+  - Checks at `81329b1`: `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked` (40 pass, 9 pseudo-console tests ignored) and `cargo test --locked -- --include-ignored` (all 49 pass). The test root and the refusing proxy were under `D:\ryuzi-probes` and on 127.0.0.1:19170. `tools/` is unchanged from `main`.
+  - Differential, evidence `2553f803-f740-4ff0-99d4-d95795ecf187`. It used the parity check's driver and comparison, with two changes. The probe root is fresh, and the temporary directory is now compared: `claude/` counts as `ryuzi/`, and the transient file-watch probe is left out (ADR 0015).
+    - Each of two runs covered 21 launch pairs: the shell, the hint expiry, the trust dialog with the env row, 80x24, four declines under cmd.exe, two workspaces, and the settings dialog at 136, 116 and 117 characters and under cmd.exe.
+    - Every pair matched with 0 differences in both runs.
+    - In all 20 case directories, the first launch left exactly `claude/` on the comparator and `ryuzi/` on Ryuzi, and later launches changed nothing.
+    - The Ctrl+C hint disappeared 806-814 ms after the press on the comparator and 806-809 ms on Ryuzi.
+    - The model origin cases were not re-run, because nothing changed for them.
+    - Hygiene: the logger accepted no connection. The comparator hash and the Credential Manager target names were unchanged (41 names). Only the host name was redacted, in 70 copies of comparator profile files.
+  - Unverified:
+    - everything in the previous comment's list;
+    - the model origin display, not cleared or delivered;
+    - the temporary directory's location: Ryuzi takes it from the standard library, which on Windows prefers TMP to TEMP, while a Node-style lookup prefers TEMP. Every run set both to the same directory, and `RYUZI_TMPDIR` (ADR 0004) is not read yet;
+    - Esc latency, as above.
   - Integrated: pending until the owner integrates the branch.
