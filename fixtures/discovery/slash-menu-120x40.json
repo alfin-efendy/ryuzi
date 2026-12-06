@@ -124,14 +124,16 @@
       "mainScreen": "empty, with the cursor at row 0, column 0",
       "files": {
         "profile": [
-          "modified .claude.json (the workspace's projects entry: lastSessionId, lastStartTime, lastDuration, lastGracefulShutdown and frame-rate statistics)",
-          "removed sessions/{pid}.json",
-          "removed sessions/{pid}.{hash}.key"
+          "modified .claude.json (the workspace's projects entry: lastSessionId, lastStartTime, lastDuration, lastGracefulShutdown and frame-rate statistics)"
         ],
         "workspace": [],
         "home": [],
         "temp": []
       },
+      "timedFiles": [
+        "removed sessions/{pid}.json",
+        "removed sessions/{pid}.{hash}.key"
+      ],
       "note": "opening and moving through the menu writes nothing; no history entry, no session transcript. The boot write and any backup follow timedEffects and are not listed"
     }
   ],
@@ -699,13 +701,15 @@
   },
   "normalizations": [
     "Placeholders as in fixtures/terminal/first-run-120x40.json. In descriptions, {productName}, {assistantName} and {activeModelLabel} stand for 'Claude Code', 'Claude' and 'Opus 5.5', and {instructionsFile} for 'CLAUDE.md' (ADR 0001: Ryuzi reads AGENTS.md). Names of hosted services ('Claude FM', 'Claude mobile app', 'Claude API', 'Anthropic') are recorded as shown; whether Ryuzi offers those commands is a scope decision, not part of this measurement.",
+    "{pid}, {hash} and {timestamp} are defined in sessionFiles.placeholders; they vary and are not compared.",
     "observedRows give the comparator's wrapping of its own text; wrapping of substituted text follows the wrapping rule instead.",
     "The membership of the prompt-command group comes mostly from bundled skills, which Ryuzi does not copy. Its rows show where such commands sort and how they render, not a list Ryuzi must ship.",
     "{bundledSkillDescription '/name'} stands for the menu description of a bundled skill or workflow (the prompt commands that are not in plans/compatibility-register.md). Its text is not copied: bundled skills are assets Ryuzi does not ship, and the raw text stays in the evidence. 'line k' marks the k-th row of a description that wraps; leading spaces give the continuation column. 'cut' marks a description cut to end with '…'.",
     "Row 35, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time. They follow timedEffects and are not compared per step. Row 35 is listed only when a menu row, a 'No commands match' row or 'esc again to clear' holds it; otherwise it holds the effort notice or nothing. Footer rows are listed without the suffix. File lists leave out the boot write, backups and the transient .claude.json.lock and .claude.json.tmp.* files of a write.",
-    "Byte sequences, repaint order and timing are not compared."
+    "Byte sequences, repaint order and timing are not compared.",
+    "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a step added, modified or removed. They are timed effects counted from the composer's first frame, observed but not compared (ADR 0015), and stay out of files; sessionFiles gives their timeline."
   ],
-  "coverage": "Two runs in fresh directories under a probe root outside the account's home directory (run-slash-1 of this evidence, first input 1.4 s after the composer was first seen, and run-slash-2, first input 12.4 s after, once the timed effects had expired) agreed on every entry, description, description column, window position, wrap-around and Esc result, and on zero requests to the mock and the proxy during the measured launch, after the timed normalizations. The window rule matched the window at each of the 82 menu positions checked in each run (the open menu, Up, Down and the 79 further presses). timedEffects has its own evidence; both of its runs agreed on the observations listed there. Earlier evidence (20de2bfa-5ebb-410f-8613-6286b5bdb921, and the first measurement 90496879-1e72-421d-bc91-cff9b7d2c634) kept the profile, home and temporary directories under the account's home directory, outside the probe discipline; it is superseded, and the account name has been redacted from it. Unverified: colors, Windows Terminal itself, other sizes, the classic renderer, profiles with an account, extensions or project commands, and print mode.",
+  "coverage": "Two runs in fresh directories under a probe root outside the account's home directory (run-slash-1 of this evidence, first input 1.4 s after the composer was first seen, and run-slash-2, first input 12.4 s after, once the timed effects had expired) agreed on every entry, description, description column, window position, wrap-around and Esc result, and on zero requests to the mock and the proxy during the measured launch, after the timed normalizations. The window rule matched the window at each of the 82 menu positions checked in each run (the open menu, Up, Down and the 79 further presses). timedEffects has its own evidence; both of its runs agreed on the observations listed there. Earlier evidence (20de2bfa-5ebb-410f-8613-6286b5bdb921, and the first measurement 90496879-1e72-421d-bc91-cff9b7d2c634) kept the profile, home and temporary directories under the account's home directory, outside the probe discipline; it is superseded, and the account name has been redacted from it. Unverified: colors, Windows Terminal itself, other sizes, the classic renderer, profiles with an account, extensions or project commands, and print mode. sessionFiles has its own evidence: both of its runs agreed on the order of the session-file writes, their fields and the single start-up rewrite, with times within 6 ms of each other.",
   "timedEffects": {
     "evidenceId": "09b62de4-c66a-4917-8174-ffe4f648ad99",
     "conditions": [
@@ -728,5 +732,31 @@
       "backups, both runs of this evidence and of the eight discovery fixtures, onboarding launches included: 280 of 284 .claude.json writes added a backup exactly when the newest backup was at least 60 s old. For the other 4, the newest backup's age straddled 60 s within the capture's timing, too close to tell. No run kept more than two backups"
     ],
     "staticReading": "the bundle posts the effort notice as a notification with a 10000 ms timeout. An immediate notification such as 'esc again to clear' puts the current one back in the queue, and a queued notification gets a fresh timeout when it is shown again. The suffix has its own 10000 ms timer. The boot write comes from a startup check that turns healthy 10000 ms after the first frame. Backups use a 60000 ms minimum age and keep 5. Why a command panel ends the effort notice early was not traced"
+  },
+  "sessionFiles": {
+    "evidenceId": "3790c10e-7fdf-4a25-aa05-f410118b389d",
+    "decision": "ADR 0015: sessions/{pid}.json and sessions/{pid}.{hash}.key are transient files. C03 fixtures list them under timedFiles, apart from files; they are observed but not compared. Times here are counted from the composer's first frame",
+    "conditions": [
+      "the environment of this fixture; two runs, each with fresh profile, home, temporary and workspace directories. Launch 1 completed onboarding and trusted the workspace. Launch 2, the measured relaunch, repeated this fixture's steps ('/', Up, Down, Down ×79, Esc, Esc 600 ms later, Ctrl+C twice). Run 1 typed '/' 1.8 s after the composer was first seen and exited 30.9 s after it; run 2 typed '/' at 12.8 s and exited at 42.1 s. No request reached the mock",
+      "a probe watcher polled the profile's top level, sessions/ and backups/ about once a millisecond and logged every change with its wall-clock time and the file's modification time, and the content of sessions/*.json and .claude.json. The harness posted to the watcher before its first step, which puts harness time on the watcher's clock. The composer's first frame is the end of the first output chunk after which the screen showed the footer 'auto mode on'",
+      "times are modification times relative to that frame, given as run 1 / run 2. The watcher saw each change 1 to 14 ms after its modification time"
+    ],
+    "placeholders": {
+      "{pid}": "the comparator's process ID in decimal. In all 134 launch captures checked (106 in the 17 evidence directories of the 16 C03 fixtures before this wave, and the 28 of this wave), every session file name starts with the PID of the measured process. The exception is launch 2 of classic-renderer-120x40.json, where /tui classic restarts the process and the new pair carries the new PID",
+      "{hash}": "64 lower-case hexadecimal digits: the SHA-256 of the session's messaging pipe path, lower-cased, as stored in messagingSocketPath of sessions/{pid}.json ('\\\\.\\pipe\\LOCAL\\cc-msg-' and 32 hexadecimal digits). This held for every key file in the same captures, the restarted process in classic-renderer-120x40.json included. The bundle builds the name as '<pid>.<hash>.key' and lists only names matching /^(\\d+)\\.[0-9a-f]{64}\\.key$/ (static reading)",
+      "{timestamp}": "in backups/.claude.json.backup.{timestamp}: the time of the backup write in milliseconds since the Unix epoch, 13 digits. All 70 backup names added in those captures have 13 digits and fall within the wall-clock span of their launch. Fixtures that use {timestamp} for another format define it there"
+    },
+    "relaunch": [
+      "sessions/{pid}.{hash}.key: written at -193 / -188 ms, through a temporary sessions/{pid}.{hash}.key.tmp.{hex8} that is renamed to the key file within 5 ms. It holds JSON with peerToken (32 hexadecimal digits), procStart and pidDomain, and is not rewritten",
+      "sessions/{pid}.json: created at -126 / -120 ms with pid, sessionId, cwd, startedAt, procStart, version, peerProtocol, peerFeatures, kind 'interactive', entrypoint 'cli', pidDomain, asksForConvertedSkills, messagingSocketPath, name (derived from the workspace directory's name; 'ws-' and two hexadecimal digits here), nameSource 'derived' and nameSince. It has no status yet",
+      "sessions/{pid}.json: rewritten once at +23 / +28 ms, adding status 'idle', updatedAt and statusUpdatedAt (the same millisecond time). This is the only rewrite in the first second. No other rewrite followed while the menu was opened, moved through and closed",
+      "both removed at exit, about 12 ms after the second Ctrl+C was sent and about 35 ms before the process ended; .claude.json's exit write came after the removal",
+      "for orientation, .claude.json (not a session file; its boot write follows timedEffects.bootWrite) was written at -114 / -109 ms and -104 / -99 ms, the second adding this process to fullscreenBootPending, at +96 / +111 ms, at +9980 / +9978 ms (the boot write, emptying fullscreenBootPending) and at exit"
+    ],
+    "laterRewrites": "read from the step snapshots of the same 134 captures: sessions/{pid}.json is rewritten with status 'waiting' and waitingFor 'dialog open' when a command panel opens (/help, /usage) and with status 'idle' again when it closes; with statusUpdatedAt and updatedAt when a prompt or command is submitted; with sessionId and updatedAt on /clear; and with name, nameSource 'user' and nameSince on /rename. Which step's snapshot shows a rewrite depends on when it is taken: the start-up rewrite fell in the composer's step in some captures and in the next step in others",
+    "firstLaunch": "in a launch that starts with onboarding, the key file is written before the first screen (the theme picker) and sessions/{pid}.json only once the composer is reached after the trust dialog, where it was first seen already holding status 'idle'. Both are removed at exit",
+    "classicRenderer": "in a relaunch in the classic renderer (classic-renderer-120x40.json, launch 3) the key file was seen at the composer's first frame and sessions/{pid}.json only at the next snapshot, about 1 s later, already holding status. /tui classic (launch 2) removes the pair and the restarted process adds its own. The classic timing was read from step snapshots only",
+    "forcedKill": "a forced kill leaves both files behind (fixtures/terminal/forced-kill-mid-frame.json); ADR 0015 leaves to P03 whether that is compared",
+    "adr0015Wording": "ADR 0015 says sessions/{pid}.json is 'added once a launch reaches the composer, rewritten twice in its first second'. In both relaunches it was created about 120 ms before the composer's first frame and rewritten once in the first second; the two start-up writes are the creation and that rewrite. In a first launch and in a classic relaunch it appears only after the composer is reached. This wave does not change the ADR"
   }
 }
