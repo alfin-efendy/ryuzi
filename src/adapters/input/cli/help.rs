@@ -1,9 +1,13 @@
-//! Root help as written to a pipe, laid out by the rule recorded in `fixtures/cli/root-help.json`.
+//! Root help, laid out by the rule recorded in `fixtures/cli/root-help.json` for a given width:
+//! 80 columns in a pipe, the terminal's width on a terminal (`fixtures/terminal/help-120x40.json`).
+//! The option rows also name the options an unknown spelling is compared with.
 
 /// Help width when stdout is not a terminal.
-const WIDTH: usize = 80;
+pub(super) const PIPED_WIDTH: usize = 80;
 /// The term column never grows past this; a longer term stands on its own line.
 const MAX_TERM_WIDTH: usize = 36;
+/// Below this many cells beside the term column, every term stands on its own line.
+const MIN_DESCRIPTION_WIDTH: usize = 30;
 /// Indent of a description below a term that stands on its own line.
 const LONG_TERM_INDENT: usize = 6;
 
@@ -116,8 +120,9 @@ const COMMANDS: &[Row] = &[
     ("update|upgrade", "Check for updates and install if available; package-manager installs update through the package manager"),
 ];
 
-/// Renders root help: the usage line, the description, then each section's rows, ending in LF.
-pub fn render() -> String {
+/// Renders root help `columns` wide: the usage line, the description, then each section's rows,
+/// ending in LF.
+pub(super) fn render(columns: usize) -> String {
     let sections = [
         ("Arguments:", ARGUMENTS),
         ("Options:", OPTIONS),
@@ -132,32 +137,39 @@ pub fn render() -> String {
         .min(MAX_TERM_WIDTH);
 
     let mut lines = vec![USAGE.to_owned(), String::new()];
-    lines.extend(wrap(DESCRIPTION, WIDTH));
+    lines.extend(wrap(DESCRIPTION, columns));
     for (title, rows) in sections {
         lines.push(String::new());
         lines.push(title.to_owned());
         for (term, description) in rows {
-            push_row(&mut lines, term, description, term_width);
+            push_row(&mut lines, term, description, term_width, columns);
         }
     }
     lines.push(String::new());
     lines.join("\n")
 }
 
-fn push_row(lines: &mut Vec<String>, term: &str, description: &str, term_width: usize) {
-    if width(term) > term_width {
+fn push_row(
+    lines: &mut Vec<String>,
+    term: &str,
+    description: &str,
+    term_width: usize,
+    columns: usize,
+) {
+    // Two-space indent, the padded term column and a two-space gap precede each description line.
+    let indent = term_width + 4;
+    let description_width = columns.saturating_sub(indent);
+    if width(term) > term_width || description_width < MIN_DESCRIPTION_WIDTH {
         let indent = " ".repeat(LONG_TERM_INDENT);
         lines.push(format!("  {term}"));
         lines.extend(
-            wrap(description, WIDTH - LONG_TERM_INDENT)
+            wrap(description, columns.saturating_sub(LONG_TERM_INDENT))
                 .into_iter()
                 .map(|line| format!("{indent}{line}")),
         );
         return;
     }
-    // Two-space indent, the padded term column and a two-space gap precede each description line.
-    let indent = term_width + 4;
-    let mut wrapped = wrap(description, WIDTH - indent).into_iter();
+    let mut wrapped = wrap(description, description_width).into_iter();
     let first = wrapped.next().unwrap_or_default();
     lines.push(format!("  {term:<term_width$}  {first}"));
     lines.extend(wrapped.map(|line| format!("{}{line}", " ".repeat(indent))));
@@ -182,6 +194,29 @@ fn wrap(text: &str, limit: usize) -> Vec<String> {
     }
     lines.push(line);
     lines
+}
+
+/// Whether help lists `spelling` as a name of one of its options, such as `-v` or `--version`.
+pub(super) fn lists_option(spelling: &str) -> bool {
+    OPTIONS
+        .iter()
+        .any(|(term, _)| names(term).any(|name| name == spelling))
+}
+
+/// The long name of each option that an unknown spelling is compared with. Where an option has
+/// two long names, such as `--bg, --background`, the second one stands for it.
+pub(super) fn suggestion_candidates() -> impl Iterator<Item = &'static str> {
+    OPTIONS
+        .iter()
+        .filter_map(|(term, _)| names(term).filter(|name| name.starts_with("--")).last())
+}
+
+/// The names in an option's term, without its argument: `-d` and `--debug` in
+/// `-d, --debug [filter]`.
+fn names(term: &'static str) -> impl Iterator<Item = &'static str> {
+    term.split([' ', ','])
+        .take_while(|token| !token.starts_with(['<', '[']))
+        .filter(|token| !token.is_empty())
 }
 
 /// Visible width of help text, which holds no wide or combining characters.
