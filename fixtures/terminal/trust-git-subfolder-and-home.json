@@ -1,0 +1,162 @@
+{
+  "case": "trust-git-subfolder-and-home",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "11a20c98-94ab-42ea-b063-6c60889c4157",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "environment, seeded onboarding, proxy and instruction-file conditions as in trust-child-folder.json; no folder is trusted at the start; user settings hold only {\"theme\": \"auto\"}; there are no project files",
+    "the probe root lies in a dedicated probe directory on another drive than the account's home directory; no directory between the probe directory and the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git",
+    "repository sequences: the run creates a git repository at {home}\\outer\\repo with 'git init' (an empty repository, no commits) and the empty folders repo\\sub and repo\\sub2. That .git is the only one above the workspaces; it was made by the run inside its own directory. git is not on the comparator's PATH, so the repository is found from the .git folder alone",
+    "home sequence: the workspace is the fresh home directory itself (HOME and USERPROFILE), which also holds the profile, app data and temporary directories, and an empty folder child",
+    "each sequence runs its launches in order in one fresh profile; each sequence ran in two separate fresh profiles"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "repositoryDialogRows": {
+    "rule": "the trust dialog of trust-two-workspaces.json with three rows added after 'Security guide' and the second choice relabeled. The repository path uses forward slashes",
+    "rows": {
+      "1": "{ruleFullWidth}",
+      "2": " Accessing workspace:",
+      "4": " {workspace}",
+      "6": " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source",
+      "7": " project, or work from your team). If not, take a moment to review what's in this folder first.",
+      "9": " {productName}'ll be able to read, edit, and execute files here.",
+      "11": " Security guide",
+      "13": " This folder is part of the repository at:",
+      "14": " {repoFwd}",
+      "15": " Saying yes trusts that whole repository, including anything added there later, and its settings can run commands.",
+      "17": " ❯ No, exit",
+      "18": "   Yes, I trust this folder and its repository",
+      "20": " Enter to confirm · Esc to cancel"
+    }
+  },
+  "homeDialogRows": {
+    "rule": "the trust dialog of trust-two-workspaces.json with a sentence appended to row 9, which wraps; every later row is one lower",
+    "rows": {
+      "4": " {home}",
+      "9": " {productName}'ll be able to read, edit, and execute files here. This is your home folder, so Yes lasts for this session",
+      "10": " only.",
+      "12": " Security guide",
+      "14": " ❯ No, exit",
+      "15": "   Yes, I trust this folder",
+      "17": " Enter to confirm · Esc to cancel"
+    }
+  },
+  "sequences": [
+    {
+      "name": "accept in a repository subfolder",
+      "launches": [
+        {
+          "name": "repo\\sub, accept",
+          "keys": ["Down", "Enter"],
+          "expect": {
+            "firstFrame": "repositoryDialogRows with {workspace} = {home}\\outer\\repo\\sub and {repoFwd} = the repository root with forward slashes",
+            "afterAccept": "the alternate-screen composer; row 3 '{logo} ~\\outer\\repo\\sub'; rows 5 to 8 the auto-mode notice (first composer in this profile)",
+            "then": ["Ctrl+C", "Ctrl+C"],
+            "exitCode": 0,
+            "afterExit": "main screen empty, cursor visible at row 0, column 0",
+            "profileProjects": { "{repoFwd}": { "hasTrustDialogAccepted": true, "lastGracefulShutdown": true } },
+            "note": "the trust record is written for the repository root, not for the subfolder the launch started in"
+          }
+        },
+        {
+          "name": "repo (the repository root)",
+          "keys": [],
+          "expect": { "firstFrame": "the composer directly, row 3 '{logo} ~\\outer\\repo'", "then": ["Ctrl+C", "Ctrl+C"], "exitCode": 0, "profileProjects": "unchanged: still only {repoFwd}" }
+        },
+        {
+          "name": "repo\\sub2 (another subfolder)",
+          "keys": [],
+          "expect": { "firstFrame": "the composer directly, row 3 '{logo} ~\\outer\\repo\\sub2'", "then": ["Ctrl+C", "Ctrl+C"], "exitCode": 0, "profileProjects": "unchanged: still only {repoFwd}; the subfolder gets no entry of its own, unlike a child folder outside a repository (trust-child-folder.json)" }
+        },
+        {
+          "name": "outer (the folder that holds the repository)",
+          "keys": ["Ctrl+C", "Ctrl+C"],
+          "expect": {
+            "firstFrame": "the plain trust dialog of trust-two-workspaces.json with {home}\\outer on row 4: trusting the repository does not cover the folder above it",
+            "exitCode": 1,
+            "afterExit": "the dialog stays on the main screen with its hint row 16 replaced by 'Press Ctrl-C again to exit'; row 18 '{productName} didn't start because this folder isn't trusted.' and row 19 'Run {command} again and choose Yes, or run it in another folder.', cursor visible at row 20, column 0",
+            "profileProjects": "unchanged: still only {repoFwd}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "trust above the repository",
+      "launches": [
+        {
+          "name": "outer, accept",
+          "keys": ["Down", "Enter"],
+          "expect": { "firstFrame": "the plain trust dialog with {home}\\outer on row 4", "exitCode": 0, "profileProjects": { "{outerFwd}": { "hasTrustDialogAccepted": true, "lastGracefulShutdown": true } } }
+        },
+        {
+          "name": "repo\\sub",
+          "keys": ["Ctrl+C", "Ctrl+C"],
+          "expect": {
+            "firstFrame": "repositoryDialogRows for repo\\sub: a trusted folder above the repository does not cover folders inside it",
+            "exitCode": 1,
+            "afterExit": "the dialog stays with its hint row 20 replaced by 'Press Ctrl-C again to exit'; rows 22 and 23 hold the two-line 'didn't start' message, cursor visible at row 24, column 0",
+            "profileProjects": "unchanged: only {outerFwd}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "home directory as the workspace",
+      "launches": [
+        {
+          "name": "home, accept",
+          "keys": ["Down", "Enter"],
+          "expect": {
+            "firstFrame": "homeDialogRows",
+            "afterAccept": "the alternate-screen composer; row 3 shows the absolute home path ('{logo} {home}'), not '~'; rows 5 to 8 the auto-mode notice",
+            "then": ["Ctrl+C", "Ctrl+C"],
+            "exitCode": 0,
+            "profileProjects": { "{homeFwd}": { "hasTrustDialogAccepted": false, "lastGracefulShutdown": true } },
+            "note": "Yes holds for the session only: the home entry is written with session statistics but hasTrustDialogAccepted stays false"
+          }
+        },
+        {
+          "name": "home again",
+          "keys": ["Ctrl+C", "Ctrl+C"],
+          "expect": {
+            "firstFrame": "homeDialogRows again",
+            "exitCode": 1,
+            "afterExit": "the dialog stays with its hint row 17 replaced by 'Press Ctrl-C again to exit'; rows 19 and 20 hold the two-line 'didn't start' message, cursor visible at row 21, column 0",
+            "profileProjects": "unchanged"
+          }
+        },
+        {
+          "name": "home\\child",
+          "keys": ["Ctrl+C", "Ctrl+C"],
+          "expect": {
+            "firstFrame": "the plain trust dialog of trust-two-workspaces.json with {home}\\child on row 4, without the home sentence",
+            "exitCode": 1,
+            "afterExit": "the dialog stays with its hint row 16 replaced by 'Press Ctrl-C again to exit'; rows 18 and 19 hold the two-line 'didn't start' message, cursor visible at row 20, column 0",
+            "profileProjects": "unchanged: only the home entry, with hasTrustDialogAccepted false"
+          }
+        }
+      ]
+    }
+  ],
+  "providerRequests": "0 in every launch",
+  "filesEveryLaunch": "the profile gains sessions/{pid}.{hash}.key by the first frame, removed at exit; launches that reach the composer also add and remove sessions/{pid}.json and write .claude.json at start and at exit. The repository, its folders and the home folder child are unchanged. After each sequence the probe root holds, besides those, the profile's .claude.json, backups/.claude.json.backup.{epochMs}, an empty sessions/ and the seeded settings.json, and an empty claude/ in the temporary directory",
+  "staticReading": "the trust check walks from the launch folder to its ancestors, but inside a git repository it stops at the repository root, and the record that accepting writes is keyed by the repository root. The dialog's repository rows appear when that key differs from the launch folder (behind a feature gate that defaults on). For the home directory, accepting sets only a session flag, and the bundle's notices say the home folder's trust 'is never recorded'",
+  "decisions": "input to D2 (how and under which key trust is stored): the comparator records repository trust under the repository root, and records nothing that trusts the home directory, although it writes a home entry. Input to D4: by static reading, a later print run in the home directory finds no saved trust and takes the untrusted path; print mode in the home directory was not measured. Not decided here",
+  "negativePath": "Ctrl+C twice on any trust dialog exits 1 without a projects entry for that folder, as in trust-decline.json. Untrusted print-mode behavior is in untrusted-project-values.json.",
+  "identity": {
+    "undecided": {
+      "activeModelLabel": "the comparator's built-in default model label (Opus 5.5) for an API key",
+      "profileFormat": "trust is stored in the comparator's .claude.json; Ryuzi keeps its own profile format (D2)",
+      "repositoryTrust": "whether Ryuzi keys trust by repository root is a product behavior to match; its storage is Ryuzi's own"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/first-run-120x40.json. {home} is the probe's home directory with backslashes; {homeFwd}, {outerFwd} and {repoFwd} are absolute paths with forward slashes. Row indices assume each path fits on one row. Where the home sentence wraps depends on the length of {productName}: with the comparator's 11-character name, row 9 ends at 'session' and row 10 holds 'only.'.",
+    "The hidden cursor position, byte sequences, timing and the statistics values are not compared. The repository's .git contents are not compared."
+  ],
+  "coverage": "Each sequence ran in two separate fresh profiles (runs 1 and 2), and once more under the same driver (run 0); the runs agreed on every step, row, mode set, exit code, profile entry and file change after normalizing paths, process IDs and hashes. Not measured: a repository with commits, a worktree or a .git file, a repository whose root is the home directory, nested repositories, declining with Esc or Enter in these dialogs, print mode in a repository subfolder, and git on PATH."
+}

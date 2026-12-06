@@ -35,7 +35,7 @@
       "12": "    3. Continue without these settings",
       "14": "  Enter to confirm · Esc to cancel"
     },
-    "pathWrap": "the absolute path of the project settings file wraps by character: each row holds the two-space indent and at most 116 characters of the path, 118 cells in all, and a continuation row is indented like the first. The rows listed assume the path takes exactly two rows (117 to 232 characters), as in runs 11 and 12, whose row 5 held the last 20 characters. A path of at most 116 characters takes row 4 alone; every later row, and the cursor left after exit, is then one row higher, as in runs 1 and 2. The probe paths contain no spaces; how a path with spaces wraps here is unmeasured",
+    "pathWrap": "the absolute path of the project settings file wraps by character: each row holds the two-space indent and at most 116 characters of the path, 118 cells in all, and a continuation row is indented like the first. The rows listed assume the path takes exactly two rows (117 to 232 characters), as in runs 11 and 12, whose row 5 held the last 20 characters. A path of at most 116 characters takes row 4 alone; every later row, and the cursor left after exit, is then one row higher, as in runs 1 and 2. The probe paths contain no spaces. A path with spaces wraps at its spaces instead, and is cut only where a run without spaces is longer than 116 characters: see settings-error-fix-prompt-wrap.json",
     "selection": "Down moves the ❯ marker; unselected rows keep two extra leading spaces",
     "modes": "the alternate screen is not entered while the dialog is shown; bracketed paste, focus reporting, 2031, kitty keyboard flags 5 and modifyOtherKeys 2 are set and the title is '{command}'",
     "timing": "it is the first frame of every launch here, because onboarding and trust are already complete"
@@ -102,7 +102,7 @@
         "screen": "the alternate-screen composer with a prompt already submitted from row 6: a bundled instruction template, not recorded here, whose last line is '- Settings ({projectSettingsPath}): Invalid or malformed JSON', starting on row 16 and drawn as promptWrap states. The reply '● Mock reply.' and the turn summary '✻ {spinnerVerb} for 0s · done {time}' follow, each after one blank row",
         "promptWrap": {
           "evidenceId": "f7ac4177-4e33-4317-a0cf-4837f9e962e4",
-          "rule": "the submitted prompt is drawn after a two-cell gutter ('❯ ' on its first row, two spaces on every other row) and wraps at spaces within cells 2 to 118 (117 cells); cell 119 stays empty. A word that does not fit in the rest of the row moves whole to the next row. Only a word longer than 117 cells is cut: it starts on the current row after the space, is cut at cell 118 and continues at cell 2 of the next row. In the settings line the word '({projectSettingsPath}):' is three cells longer than the path, so the path length decides the rows",
+          "rule": "the submitted prompt is drawn after a two-cell gutter ('❯ ' on its first row, two spaces on every other row) and wraps at spaces within cells 2 to 118 (117 cells); cell 119 stays empty. A word that does not fit in the rest of the row moves whole to the next row. Only a word longer than 117 cells is cut: here it starts on the current row after the space, is cut at cell 118 and continues at cell 2 of the next row. Correction: that start holds for these lengths, but a cut word starts on a new row when that cuts it fewer times, for example for paths of 221 to 231 characters (settings-error-fix-prompt-wrap.json). In the settings line the word '({projectSettingsPath}):' is three cells longer than the path, so the path length decides the rows",
           "rows": {
             "85": ["  - Settings ({projectSettingsPath}): Invalid or", "  malformed JSON"],
             "98": ["  - Settings ({projectSettingsPath}):", "  Invalid or malformed JSON"],
@@ -111,7 +111,7 @@
           },
           "rowsNote": "keys are the measured path lengths in characters; the rows start at row 16. With 114 characters the word fills cells 2 to 118 exactly. When the line takes three rows, the reply and the turn summary are one row lower (rows 20 and 22 instead of 19 and 21)",
           "observed": "two runs with each length, in fresh profiles, drew exactly the rows the rule gives. An independent verifier reported the same rows for 98- and 139-character paths",
-          "unmeasured": "paths shorter than 85 characters (by the rule the whole line fits on row 16 when the path has at most 77), paths longer than 136 characters, including where a cut word that needs three rows starts, and paths containing spaces"
+          "unmeasured": "not here: paths shorter than 85 characters, longer than 136 characters and containing spaces are measured in settings-error-fix-prompt-wrap.json (evidence 6b1efe10-16ae-41d3-a995-75936b38a6bb)"
         },
         "providerRequests": 2,
         "requests": [
