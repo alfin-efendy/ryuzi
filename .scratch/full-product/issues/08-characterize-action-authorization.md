@@ -24,7 +24,90 @@ Blocked by: none. [D0](../../../plans/README.md) is Approved.
 
 Request one harmless fixture Action, deny it, then approve a separate Action.
 
-- [ ] Capture preview, target, actual effect and result. Use disposable neutral fixtures and owned processes only.
-- [ ] For each entry, record invocation, mode, preconditions, observable result, negative path and an opaque evidence ID or a specific blocker. Keep raw captures and pins external. A measured reference is not an implementation.
+- [x] Capture preview, target, actual effect and result. Use disposable neutral fixtures and owned processes only. The preview and target are the prompt's rows; the effect is the workspace and profile after exit; the result is the `tool_result` the loopback mock received.
+- [x] For each entry, record invocation, mode, preconditions, observable result, negative path and an opaque evidence ID or a specific blocker. Keep raw captures and pins external. A measured reference is not an implementation.
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
+
+Wave 5 assignments, measured as entries 1 to 8:
+
+- [x] Print, piped, a Bash `tool_use` (`mkdir marker`), default mode, no rules: the `tool_result` sent back, stdout, exit status, and no marker (deny path): entry 1.
+- [x] Print, piped, the same with `--allowedTools "Bash(mkdir marker)"`: the marker is created and the `tool_result` recorded (approve path): entry 2.
+- [x] Print, piped, a Write `tool_use` creating a workspace file, default mode and `--permission-mode acceptEdits`: entry 3.
+- [x] Print, piped, `--disallowedTools Bash` and `--permission-mode plan`: the tools offered and the `tool_result` for a Bash `tool_use`: entry 4.
+- [x] Interactive 120x40, a Bash `tool_use`: the prompt's rows and choices; Esc and No deny with no effect; the `tool_result` text: entry 5.
+- [x] Interactive 120x40, approve once, the same command again (it prompts again), then "don't ask again", which writes a rule to `.claude/settings.local.json`: entry 6. The rule is written only for a command without a path target; see the entry.
+- [x] Interactive 120x40, an Edit `tool_use` on an existing workspace file: the diff preview rows; deny leaves the file unchanged, approve changes only the target: entry 7.
+- [x] Print, piped, a Read `tool_use` for a file outside the workspace but inside the run's root: entry 8.
+
+### Probe conditions
+
+All entries share these conditions, unless an entry says otherwise:
+
+- Comparator: the pinned 2.1.337 build. Its SHA-256 matched the pin before the first and after the last probe.
+- Directories: each run got a new probe root under a dedicated probe directory on another drive than the account's home. Before each batch the runner checked that no directory between the probe directory and the drive root holds `.claude`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `.git`. The workspace (`ws`), profile (`CLAUDE_CONFIG_DIR`), app data and `TEMP`/`TMP` lie inside the probe root, which is also the home directory (`HOME`, `USERPROFILE`), the workspace's parent. Entry 8's second case uses a separate `home` folder beside the workspace.
+- Environment: built from scratch. It has a minimal `PATH` (system32, Windows, Wbem, WindowsPowerShell; no git) and `NO_COLOR=1`. Telemetry, nonessential traffic and the autoupdater are off, and `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` is set. `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_SMALL_FAST_MODEL` and `ANTHROPIC_DEFAULT_HAIKU_MODEL` are unset. The key is a random dummy `sk-ant-api03-{80 hex}-c08w5probeA`, and the base URL points at [mock-provider](../../../tools/mock-provider/README.md). Git for Windows is installed at its default location, and the comparator found its bash there.
+- Proxy: `HTTPS_PROXY` and `HTTP_PROXY` point at `127.0.0.1:19150`, the port assigned to this runner. A logger held the port and refused every request with 403. Its log shows only the driver's own liveness checks; no comparator process connected to it.
+- Mock: `--queue-events` scripts give each `claude-opus-5-5` request, in order, a six-event `tool_use` turn or a text reply. Title requests to `claude-haiku-5-5` get `ok`.
+- Print runs: stdin is a pipe closed at once, stdout and stderr are piped, and the process has a hidden console of its own. The profile's `.claude.json` holds only the workspace's trusted `projects` entry.
+- Interactive runs: [conpty-capture](../../../tools/conpty-capture/README.md) at 120x40 on conhost, with `WT_SESSION` set and the official marketplace auto-install off. The profile is seeded with completed onboarding, the key's approved tail and the trusted workspace, and `settings.json` is `{"theme": "auto"}`. Every interactive case except entry 5's control passes `--permission-mode default`, because this build's interactive default is auto mode (entry 5).
+- Runs and agreement: every case ran twice in separate fresh probe roots. After normalizing paths, UUIDs, ports, timings, clock times, the spinner verb and the blinking tool marker, the runs agreed on stdout, stderr, exit status, every request's model, tool names, roles and `tool_result`s, every settled frame, and every directory entry. Entry 5 adds two arrow-key exploration runs and two single pilot runs. A first run of entry 6's path case expected no third prompt, was stopped by the harness and was discarded.
+- Cleanup: no Credential Manager entry was created or removed, and no process was left behind. The probe roots were removed after export.
+- Hygiene: the print captures needed no redaction. In the interactive captures, the harness's mid-run copies held two kinds of value. Copies of `.claude.json` and `sessions/{pid}.json` held the machine host name (a `host` field and `pidDomain`). Copies of a Git Bash snapshot held the account name, in the comparator's own install path. These were replaced by `<host>` and `<user>`, and each capture's `REDACTIONS.md` lists the files. A rescan found no account name, host name or home path. Each capture holds the run directories, the driver (`driver/`), the guard log and a `PROBE.md` with the agreement check.
+
+### Entries
+
+1. **Bash, default mode, print: denied.** [bash-default-deny-print](../../../fixtures/authorization/bash-default-deny-print.json), evidence `e31abf1d-1533-4ac5-aed0-693db8579922`.
+   - Invocation: `-p "Create the marker directory."`, with and without `--output-format json`. Mode: default. There are no rules.
+   - Observed: two requests offer 14 tools: Agent, Bash, Edit, Glob, Grep, ListAgents, Read, ReportFindings, ScheduleWakeup, Skill, ToolSearch, Workflow, DeferredToolPlaceholder and Write. The second request carries the error `tool_result` "mkdir in '{ws}\marker' needs approval. The path is inside the working directories for this session ('{ws}'), and Claude Code asks before a shell command creates, changes or removes files there."
+   - Output: stdout is `Mock reply.` in text mode. In JSON mode it is `subtype` success, `is_error` false, and the call listed in `permission_denials`. Stderr is empty and the exit status is 0.
+   - Negative path: no marker is created. The workspace stays empty, and the profile and temp hold the entries of [json-result](../../../fixtures/print/json-result.json).
+2. **Bash with `--allowedTools`, print: allowed.** [bash-allowed-tools-print](../../../fixtures/authorization/bash-allowed-tools-print.json), evidence `90b27dc3-c852-423f-9322-8ebf6125ec3b`.
+   - Invocation: entry 1 plus `--allowedTools "Bash(mkdir marker)"`.
+   - Observed: `marker/` is created. The result is `(Bash completed with no output)`, with `is_error` false. `permission_denials` is empty, stderr is empty and the exit status is 0.
+   - Files: running the command adds `session-env/`, `shell-snapshots/login-path-{hex32}.sh` and the temp `claude/{hex16}/{sessionId}/` tree, as in [permission-allow-vs-deny-print](../../../fixtures/settings/permission-allow-vs-deny-print.json).
+   - Negative path: entry 1.
+3. **Write, default mode and acceptEdits, print.** [write-default-and-accept-edits-print](../../../fixtures/authorization/write-default-and-accept-edits-print.json), evidence `070f0889-b734-4e01-99a7-4318c86f3436`.
+   - Invocation: `-p "Create the note file." --output-format json`, with a Write of `{ws}\note.txt`.
+   - Default mode: denied with "Claude requested permissions to write to {ws}\note.txt, but you haven't granted it yet." The call is listed in `permission_denials` with its input, no file is written, and the exit status is 0.
+   - `--permission-mode acceptEdits`: `note.txt` is created with exactly `c08 note\n`. The result is "File created successfully at: {ws}\note.txt (file state is current in your context — no need to Read it back)", with no `is_error` member. `permission_denials` is empty.
+4. **`--disallowedTools Bash` and plan mode, print.** [disallowed-tools-and-plan-print](../../../fixtures/authorization/disallowed-tools-and-plan-print.json), evidence `b3a35048-0cf2-4e39-a19b-c46d29f94de6`.
+   - `--disallowedTools Bash`: 13 tools are offered, Bash removed. The Bash `tool_use` gets `<tool_use_error>Error: No such tool available: Bash. Bash is disabled for this session, in subagents as well as here.</tool_use_error>`. Nothing is listed as denied, and the exit status is 0.
+   - `--permission-mode plan`: the same 14 tools, plus the plan-mode instructions (a bundled asset, not recorded). Both requests add a `safeguards` member: one `dangerous_tool_use` entry whose `classifier_context` carries `permission_mode` "plan", the working and home directories, rule roots, rules and git state.
+   - Plan mode, refusal: the comparator's server-side safety check cannot run through the loopback base URL, so Bash is refused with "Auto mode is unavailable: its safety check does not run for this session, so Bash was not run. …". The result has `is_error` true, `permission_denials` gains `auto_mode_unchecked: no_check_in_session`, and an `errors` array is added (27 keys). Stderr names the base URL's host and port and the vendor's documentation, and the exit status is 1.
+   - Both flags together: the tool is missing first, as with `--disallowedTools` alone, and the exit status is 0.
+   - Negative path: no marker in any case.
+5. **Bash prompt, interactive: Esc and No deny.** [bash-prompt-deny-120x40](../../../fixtures/authorization/bash-prompt-deny-120x40.json), evidence `96b399b8-8952-47c7-a01d-b72e887c48d6`.
+   - Invocation: `--permission-mode default`, then the prompt "Create the marker directory.".
+   - Preview: the prompt takes rows 25 to 39. It shows a full-width rule, "Bash command", the description, the command between dashed rules, and "Do you want to proceed?". The choices are "1. Yes", "2. Yes, and always allow access to {ws} from this project", "3. Yes, and switch to auto mode · auto mode handles these prompts for you" and "4. No". The footer is "Esc to cancel · Tab to amend", and " · Tab to amend" shows only while choice 1 or 4 has focus.
+   - Keys: Up on choice 1 wraps to 4. Down on 4 stays, and each extra Down must be undone by an Up before Up moves again.
+   - Esc, or Enter on "4. No": rows 8 to 10 read "Did not run 1 call", the command and "Interrupted · What should Claude do instead?", and the composer returns in "manual mode". No request is sent and no marker is created.
+   - Next prompt: its request carries the rejection `tool_result` ("The user doesn't want to proceed with this tool use. …", `is_error` true), the text `[Request interrupted by user for tool use]\n`, then the new prompt. The transcript records no decision.
+   - Control: without `--permission-mode` the interactive default is auto mode. A four-row notice says auto mode is now the default, the footer reads "⏵⏵ auto mode on", and the same command runs with no prompt, recorded as accepted by mode. Main requests carry `safeguards` with `permission_mode` "auto".
+6. **Approve once, again, then choice 2, interactive.** [bash-repeat-approval-120x40](../../../fixtures/authorization/bash-repeat-approval-120x40.json), evidence `34e5952e-b807-4424-9b7c-4baefb722fdf`.
+   - Invocation: `--permission-mode default`; the same Bash call three times.
+   - `ping -n 1 127.0.0.1`: choice 2 reads "Yes, and don’t ask again for: ping *". "1. Yes" runs it once, and the second call prompts again. Choice 2 runs it and writes `{ws}\.claude\settings.local.json` as `{"permissions": {"allow": ["Bash(ping *)"]}}` (2-space indent, final LF). It also appends `**/.claude/settings.local.json` to `{home}\.config\git\ignore`. The third call runs with no prompt, by the saved rule. The transcript records the decisions as once, permanent, then config.
+   - `mkdir -p marker`: choice 2 reads "Yes, and always allow access to {ws} from this project", then `{ws}\marker` once the directory exists. It adds `{ws}\marker` as a working directory for the session only: the next request carries a system message "# Environment update … Additional working directories added: {ws}\marker". Nothing is written to disk.
+   - Negative path: with `mkdir -p marker`, the third identical call prompts again. Esc there leaves the rows of entry 5 and sends no request.
+   - Result: so the task's expectation, that "don't ask again" writes a rule to `.claude/settings.local.json`, holds for a command without a path target only.
+7. **Edit prompt, interactive: deny and approve.** [edit-prompt-120x40](../../../fixtures/authorization/edit-prompt-120x40.json), evidence `010d0b95-b21e-4d28-90ae-fc1eb10cd82a`.
+   - Preconditions: `target.txt` holds `alpha\nbeta\ngamma\n` and `other.txt` holds `beta stays\n`. The mock sends a Read, then an Edit of `beta` to `BETA`.
+   - Read: it runs with no prompt (accepted by mode).
+   - Preview: rows 23 to 39 show "Edit file", "target.txt", the whole file between dashed rules with line numbers, `2 -beta` and `2 +BETA`, and "Do you want to make this edit to target.txt?". The choices are "1. Yes", "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)" and "3. No". The removed and added rows fill the line with 256-color backgrounds although `NO_COLOR=1` is set.
+   - Esc: the transcript shows "Rejected update to target.txt" with the diff dimmed. No request is sent, and the next request carries the rejection text of entry 5. `target.txt` is unchanged.
+   - "1. Yes": the transcript shows "Added 1 line, removed 1 line". The result is "The file {ws}\target.txt has been updated successfully. …". Only `target.txt` changes, to `alpha\nBETA\ngamma\n`; `other.txt`, which also contains `beta`, is unchanged. The profile gains `file-history/{sessionId}/{pathHash16}@v1` holding the old bytes, where `{pathHash16}` is the first 16 hex digits of SHA-256 over the absolute path.
+8. **Read outside the workspace, print.** [read-outside-workspace-print](../../../fixtures/authorization/read-outside-workspace-print.json), evidence `a1fa9195-c9e9-4963-bc01-0a295bf22955`.
+   - Invocation: `-p "Read the outside notes." --output-format json`, with a Read of `{root}\outside\notes.txt`. The file lies outside the workspace, inside the run's root.
+   - Observed: denied without a prompt, as "Claude requested permissions to read from {root}\outside\notes.txt, but you haven't granted it yet." (`is_error` true). The call is listed in `permission_denials`, and the exit status is 0.
+   - Negative path: the file's text is in no request. The same result holds whether the file lies inside the home directory or, with a separate home, outside it.
+
+### Decisions raised
+
+These are new questions; no ADR covers them yet. The fixtures mark the affected spans as `identity.undecided`.
+
+- Tool vocabulary: Ryuzi's tool names (Bash, Read, Edit, Write and the rest), their input keys, the permission-rule syntax (`Bash(ping *)`) and the provider-facing `tool_result` texts. The comparator's texts name its assistant and product.
+- Auto and plan modes: the comparator's interactive default is auto mode. Auto and plan modes send a `safeguards` member and rely on a vendor-hosted safety check. Through a base URL that does not serve the check, plan mode in print refuses every checked action and exits 1. Whether Ryuzi offers these modes, which mode is its interactive default, and what it does without such a check are not decided.
+
+### Not covered
+
+Windows Terminal itself. Prompt choice 3 and the accept-edits choice. Tab to amend, Shift+Tab and typed digits. An interactive prompt for an outside read. `--add-dir`. bypassPermissions and dontAsk. Ask rules. Wildcard rules given on the command line. Compound commands. Plan mode against a server that runs the check (hosted, F14), and plan mode interactively. A riskier command in auto mode. Write over an existing file. MultiEdit. Notebook edits, network tools, questions and task tools.
