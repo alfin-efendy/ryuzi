@@ -1,8 +1,6 @@
 //! Print mode: one prompt, from the prompt argument and piped stdin, answered on stdout as the
 //! reply's text or as one JSON result object.
 
-use std::env;
-use std::fs;
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, IsTerminal, Read};
 use std::process::ExitCode;
@@ -11,6 +9,7 @@ use std::time::Instant;
 use serde_json::Value;
 
 use super::cli::{self, OutputFormat, PrintOptions};
+use crate::adapters::output::temporary;
 use crate::domain::turn::{Reply, TurnError};
 
 const NO_INPUT: &str =
@@ -31,14 +30,14 @@ pub fn run(
     }
     let prompt = join_input(options.prompt.as_deref().unwrap_or(""), &stdin);
     if let Some(message) = input_error(&prompt) {
-        create_temporary_directory();
+        temporary::create_directory();
         eprintln!("{message}");
         return ExitCode::FAILURE;
     }
     let Some(reply) = reply else {
         return cli::unsupported();
     };
-    create_temporary_directory();
+    temporary::create_directory();
     match reply(&prompt) {
         Ok(reply) => cli::answer(&match options.output {
             OutputFormat::Text => format!("{}\n", reply.text),
@@ -74,11 +73,6 @@ fn input_error(prompt: &str) -> Option<&'static str> {
     } else {
         None
     }
-}
-
-/// Ryuzi's temporary directory, where the comparator keeps its own (ADR 0004, ADR 0015).
-fn create_temporary_directory() {
-    let _ = fs::create_dir_all(env::temp_dir().join("ryuzi"));
 }
 
 /// All of piped stdin, or nothing when stdin is a terminal or cannot be read.
