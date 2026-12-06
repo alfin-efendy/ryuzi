@@ -1,0 +1,126 @@
+{
+  "case": "invalid-project-settings-dialog",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "479badb6-8ebf-4b1a-a167-cef56bc865e5",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "fresh profile, home, app data and temporary directories per run; the home directory is the workspace's parent. The environment is built from scratch: minimal PATH without git, NO_COLOR=1, telemetry, nonessential traffic and the autoupdater off",
+    "the profile's .claude.json is seeded with completed onboarding for this version and the dummy key's last 20 characters approved, so no onboarding screen or startup reachability check runs. The workspace is trusted through projects[{workspaceFwd}].hasTrustDialogAccepted. User settings hold only {\"theme\": \"auto\"}",
+    "the project settings file holds the two lines {\"model\": \"claude-opus-4-6\", and an empty line: a JSON syntax error",
+    "dummy API key; ANTHROPIC_BASE_URL points at the loopback recording mock (tools/mock-provider), which replies 'Mock reply.'",
+    "HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:9, which must refuse connections. Before each launch nothing had listened there for 5 s, and the port was polled about every 0.3 s during the launch with no listener seen. In an independent verification (evidence 5e052fad-d460-4823-a5df-bb23cd7b0228), launch 2 did not exit within 20 s of the second Ctrl+C and was killed by the harness in a run during which, the verifier reports, another probe's responder held the port; in its rerun with the port refusing, launch 2 exited 0. That is one paired comparison, so the link is observed, not proven",
+    "the official marketplace auto-install is switched off (CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1), which the profile records as officialMarketplaceAutoInstallFailReason 'policy_blocked'",
+    "the probe root lies under the account's home directory; instruction-file discovery is disabled (CLAUDE_CODE_DISABLE_CLAUDE_MDS=1) and no recorded request names an ancestor rule, skill or instruction file",
+    "the four launches run in order in one profile and workspace; the settings file is never changed between them"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "dialog": {
+    "buffer": "main",
+    "cursorVisible": false,
+    "rows": {
+      "1": "{ruleFullWidth}",
+      "2": "  Settings Error",
+      "4": "  {projectSettingsPath, first 118 characters}",
+      "5": "  {projectSettingsPath, rest}",
+      "6": "  └ Invalid or malformed JSON (line 2, column 1)",
+      "8": "  Files with errors are skipped entirely, not just the invalid settings.",
+      "10": "  ❯ 1. Fix with {assistantName}",
+      "11": "    2. Exit and fix manually",
+      "12": "    3. Continue without these settings",
+      "14": "  Enter to confirm · Esc to cancel"
+    },
+    "pathWrap": "the absolute path of the project settings file wraps by character at the right edge; the continuation row is indented by two spaces like the first. Row numbers after row 5 assume the path takes exactly two rows",
+    "selection": "Down moves the ❯ marker; unselected rows keep two extra leading spaces",
+    "modes": "the alternate screen is not entered while the dialog is shown; bracketed paste, focus reporting, 2031, kitty keyboard flags 5 and modifyOtherKeys 2 are set and the title is '{command}'",
+    "timing": "it is the first frame of every launch here, because onboarding and trust are already complete"
+  },
+  "launches": [
+    {
+      "name": "exit and fix manually",
+      "keys": ["Down", "Enter"],
+      "expect": {
+        "exitCode": 1,
+        "afterExit": "the dialog stays on the main screen exactly as drawn, with ❯ on option 2 and no message below it. The cursor is visible at row 15, column 0",
+        "modesAfterExit": "bracketed paste, 2031 and the kitty keyboard flags are reset, modifyOtherKeys is reset, the title is cleared and the cursor is shown. Focus reporting (1004) stays set until the console host closes",
+        "providerRequests": 0,
+        "files": {
+          "profile": ["modified .claude.json", "added backups/, backups/.claude.json.backup.{epochMs} and sessions/"],
+          "transient": ["sessions/{pid}.{hash}.key: added by the time the dialog is drawn, removed at exit"],
+          "temporary directory": ["added claude/"],
+          "workspace": "unchanged"
+        }
+      }
+    },
+    {
+      "name": "continue without these settings",
+      "keys": ["Down", "Down", "Enter"],
+      "expect": {
+        "screen": "the alternate-screen composer. Row 2 shows the built-in default model's label, not the label of the project file's model: the whole file is skipped. Rows 5 to 8 hold the auto-mode notice, shown once per profile as in first-run-120x40.json; rows 35 to 39 are the effort row, the composer and the footer '  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents'",
+        "then": ["Ctrl+C", "Ctrl+C"],
+        "exitCode": 0,
+        "afterExit": "main screen empty, cursor visible at row 0, column 0",
+        "providerRequests": 0,
+        "files": {
+          "profile": ["modified .claude.json, on Continue and again at exit"],
+          "transient": ["sessions/{pid}.{hash}.key: added by the time the dialog is drawn", "sessions/{pid}.json: added on Continue", "both removed at exit"],
+          "temporary directory": "unchanged",
+          "workspace": "unchanged; the invalid file is left as it was"
+        }
+      }
+    },
+    {
+      "name": "escape",
+      "keys": ["Esc"],
+      "expect": {
+        "exitCode": 1,
+        "afterExit": "as for 'exit and fix manually', with ❯ still on option 1",
+        "providerRequests": 0,
+        "files": {
+          "profile": "no net change",
+          "transient": ["sessions/{pid}.{hash}.key: added by the time the dialog is drawn, removed at exit"],
+          "temporary directory": "unchanged",
+          "workspace": "unchanged"
+        }
+      }
+    },
+    {
+      "name": "fix with the assistant",
+      "keys": ["Enter"],
+      "expect": {
+        "screen": "the alternate-screen composer with a prompt already submitted from row 6: a bundled instruction template, not recorded here, whose last line is '  - Settings ({projectSettingsPath}): Invalid or malformed JSON', wrapped by character. The reply '● Mock reply.' and the turn summary '✻ {spinnerVerb} for 0s · done {time}' follow, each after one blank row",
+        "providerRequests": 2,
+        "requests": [
+          "a request to claude-haiku-5-5 with no tools",
+          "the turn's request to the built-in default model (claude-opus-5-5) with tools; its prompt names the file and the problem"
+        ],
+        "then": ["Ctrl+C", "Ctrl+C"],
+        "exitCode": 0,
+        "afterExit": "main screen rows 1 and 2: 'Resume this session with:' and '{command} --resume {sessionId}', cursor visible at row 3, column 0",
+        "files": {
+          "profile": ["modified .claude.json, on submit and again at exit", "added history.jsonl, projects/, projects/{projectKey}/, projects/{projectKey}/{sessionId}.jsonl and projects/{projectKey}/memory/ on submit; the session file is written again at exit"],
+          "transient": ["sessions/{pid}.{hash}.key: added by the time the dialog is drawn", "sessions/{pid}.json: added on submit", "both removed at exit"],
+          "temporary directory": "unchanged",
+          "workspace": "unchanged: the mock replied with text only, so no edit was attempted"
+        }
+      }
+    }
+  ],
+  "identity": {
+    "undecided": {
+      "fixPrompt": "the auto-submitted text is a bundled comparator prompt; Ryuzi writes its own and keeps only the file-and-problem line",
+      "projectSettingsPath": "the comparator's file is {workspace}\\.claude\\settings.json; Ryuzi's project settings location is not decided",
+      "models": "claude-haiku-5-5 and claude-opus-5-5 are the comparator's built-in choices"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/first-run-120x40.json. {assistantName} is the assistant's name ('Claude' in the comparator).",
+    "{spinnerVerb} is a randomly chosen past-tense verb (the two runs drew 'Sautéed' and 'Cogitated'); {time} is the local clock time.",
+    "The hidden cursor position, byte sequences and timing are not compared.",
+    "File effects are listed for every launch in the same form: net changes per directory after exit, and transient entries seen in the snapshot taken after each step but gone at exit. {pid} is the comparator's process ID and {hash} 64 hex digits."
+  ],
+  "coverage": "Two runs in separate fresh profiles agreed on every step, row, cursor, mode set, exit code, request count and file change, apart from {spinnerVerb}. Not measured: a schema error (wrong type) in the dialog, an invalid user or local file interactively, several invalid files, the dialog in an untrusted workspace (the bundle shows it after the trust dialog), the 'Settings Warning' variant and the edit the assistant would make with a real model."
+}
