@@ -1,0 +1,708 @@
+{
+  "case": "slash-menu-120x40",
+  "family": "F03",
+  "status": "characterized",
+  "evidenceId": "90496879-1e72-421d-bc91-cff9b7d2c634",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the environment of fixtures/terminal/first-run-120x40.json: fresh profile, home, app data and temporary directories; a workspace outside the account's home directory that is not a git repository and has no ancestor holding a .claude directory, CLAUDE.md or CLAUDE.local.md; minimal PATH without git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; a dummy API key; ANTHROPIC_BASE_URL at a loopback mock; a loopback responder on the mandated proxy address that answers only the two startup reachability checks",
+    "relaunch in a profile and workspace prepared by a first launch that completed onboarding (theme Auto, key approved) and trusted the workspace; nothing was submitted before",
+    "API key profile without a claude.ai account; default model and effort; default fullscreen renderer",
+    "only built-in commands and bundled skills: no user, project or plugin skills, commands, agents or MCP servers",
+    "keys are win32-input-mode records"
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "steps": [
+    {
+      "input": {
+        "text": "/"
+      },
+      "rows": {
+        "31": "  ❯ /add-dir                    Add a working directory",
+        "32": "    /auto-mode-setup            Teach auto mode about your environment",
+        "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+        "34": "    /background                 Send this session to the background and free the terminal",
+        "35": "    /branch                     Create a branch of the current conversation at this point",
+        "36": "{ruleFullWidth}",
+        "37": "❯ /",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 3
+      },
+      "note": "the menu opens at once, directly above the composer's top rule, in place of the effort indicator row. The first entry is selected. The footer loses ' · ← for agents' because the draft is not empty"
+    },
+    {
+      "input": {
+        "keys": [
+          "Up"
+        ]
+      },
+      "selected": "/workflow-authoring",
+      "rows": {
+        "31": "    /statusline                 Set up the status line",
+        "35": "  ❯ /workflow-authoring         Load the reference for writing Workflow tool scripts"
+      },
+      "note": "Up on the first entry wraps to the last; the window shows the last five rows"
+    },
+    {
+      "input": {
+        "keys": [
+          "Down"
+        ]
+      },
+      "selected": "/add-dir",
+      "note": "Down on the last entry wraps to the first; the window returns to the first five rows"
+    },
+    {
+      "input": {
+        "keys": [
+          "Down"
+        ],
+        "repeat": 79
+      },
+      "result": "each press selects the next entry in menu.entries order; the 79th press returns to /add-dir. No entry is skipped or repeated"
+    },
+    {
+      "input": {
+        "keys": [
+          "Esc"
+        ]
+      },
+      "rows": {
+        "31-35": "blank",
+        "37": "❯ /",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 3
+      },
+      "note": "the menu closes; the draft '/' and the cursor stay. The effort indicator does not return while the draft is '/'"
+    },
+    {
+      "input": {
+        "keys": [
+          "Esc"
+        ],
+        "afterMs": 600
+      },
+      "rows": {
+        "35": "{padTo118}esc again to clear",
+        "37": "❯ /"
+      },
+      "note": "a second Esc arms clearing: 'esc again to clear' ends at cell 117 like the effort indicator and disappears when the double-press window ends (800 ms in the bundle); the draft stays. See esc-in-filtered-menu.json for the clearing press"
+    },
+    {
+      "input": {
+        "keys": [
+          "Ctrl+C"
+        ]
+      },
+      "rows": {
+        "37": "❯ ",
+        "39": "  Press Ctrl-C again to exit"
+      },
+      "note": "clears the draft and arms exit"
+    },
+    {
+      "input": {
+        "keys": [
+          "Ctrl+C"
+        ]
+      },
+      "exitCode": 0,
+      "buffer": "main",
+      "mainScreen": "empty, with the cursor at row 0, column 0",
+      "files": {
+        "profile": [
+          "modified .claude.json (fullscreenBootPending removed, last-session statistics)",
+          "added backups/.claude.json.backup.{timestamp}",
+          "removed sessions/{pid}.json",
+          "removed sessions/{pid}.{hash}.key"
+        ],
+        "workspace": [],
+        "home": [],
+        "temp": []
+      },
+      "note": "opening and moving through the menu writes nothing; no history entry, no session transcript"
+    }
+  ],
+  "menu": {
+    "geometry": "five rows (31-35) between the transcript and the composer's top rule at 120x40. An entry is '  ❯ ' when selected or four spaces, then '/' and the name, padded so that every description starts at column 32",
+    "descriptionColumn": "32 = 4 + the length of the longest name among all available commands ('/fewer-permission-prompts', 25 cells) + 3. It does not depend on the entries shown (see fixtures/terminal/relaunch-trusted-workspace.json)",
+    "highlight": "with NO_COLOR=1 the selected entry is marked only by '❯' in cells 2-3; no inverse, bold or underline attribute is set. Colors are unverified",
+    "wrapping": "a description too long for the row wraps at a word boundary. Continuation rows start at column 32, or at 32 plus the length of a leading '[tag] ' (column 51 for '[dynamic workflow] '). Observed rows end at most at cell 118; whether cell 119 can be used was not exercised",
+    "window": "the window keeps the selected entry's first row on the middle row (33) where it can: its top is the selected entry's first row minus 2, clamped to the list. If that top falls inside a two-row entry the window starts after that entry; if the bottom would cut a two-row entry the window moves up so the entry is left out. Entries are never shown in part. This rule matched all 133 observed window positions in both runs",
+    "wrapAround": true,
+    "aliasesShown": "never in the unfiltered list; see filter-and-help.json and aliases.json for filtered lists",
+    "order": "two groups. First the built-in commands (58) in ASCII order of their names, then the prompt commands: bundled skills and workflows (21), also in ASCII order",
+    "entries": [
+      {
+        "name": "/add-dir",
+        "description": "Add a working directory"
+      },
+      {
+        "name": "/auto-mode-setup",
+        "description": "Teach auto mode about your environment"
+      },
+      {
+        "name": "/autocompact",
+        "description": "Set how full the context gets before auto-summarizing"
+      },
+      {
+        "name": "/background",
+        "description": "Send this session to the background and free the terminal"
+      },
+      {
+        "name": "/branch",
+        "description": "Create a branch of the current conversation at this point"
+      },
+      {
+        "name": "/btw",
+        "description": "Ask a side question without interrupting {assistantName}"
+      },
+      {
+        "name": "/bug",
+        "description": "Report a bug or share your session"
+      },
+      {
+        "name": "/cd",
+        "description": "Move this session to a new working directory"
+      },
+      {
+        "name": "/clear",
+        "description": "Start a new session with empty context; loops carry over, and the old one stays in /resume",
+        "observedRows": [
+          "Start a new session with empty context; loops carry over, and the old one stays in",
+          "/resume"
+        ],
+        "continuationColumn": 32
+      },
+      {
+        "name": "/color",
+        "description": "Set the prompt bar color for this session"
+      },
+      {
+        "name": "/compact",
+        "description": "Free up context by summarizing the conversation so far"
+      },
+      {
+        "name": "/config",
+        "description": "Open settings"
+      },
+      {
+        "name": "/context",
+        "description": "Show what fills the context"
+      },
+      {
+        "name": "/copy",
+        "description": "Copy the last response to clipboard (/copy 2 for the one before)"
+      },
+      {
+        "name": "/diff",
+        "description": "Toggle the diff panel showing uncommitted changes"
+      },
+      {
+        "name": "/effort",
+        "description": "Set the model's effort level"
+      },
+      {
+        "name": "/exit",
+        "description": "Exit the CLI"
+      },
+      {
+        "name": "/export",
+        "description": "Export this session to a file or clipboard"
+      },
+      {
+        "name": "/fast",
+        "description": "Toggle fast mode ({activeModelLabel})"
+      },
+      {
+        "name": "/feedback",
+        "description": "Send feedback to Anthropic or report a bug"
+      },
+      {
+        "name": "/focus",
+        "description": "Toggle focus view: just your prompt, summary, and response"
+      },
+      {
+        "name": "/fork",
+        "description": "Copy this conversation into a new background session and keep working here"
+      },
+      {
+        "name": "/goal",
+        "description": "Set a goal {assistantName} checks before stopping"
+      },
+      {
+        "name": "/help",
+        "description": "Show help and available commands"
+      },
+      {
+        "name": "/hooks",
+        "description": "View hook configurations for tool events"
+      },
+      {
+        "name": "/ide",
+        "description": "Manage IDE integrations and show status"
+      },
+      {
+        "name": "/keybindings",
+        "description": "Open your keyboard shortcuts file"
+      },
+      {
+        "name": "/list-agents",
+        "description": "List subagents, teammates, and other {assistantName} sessions you can message"
+      },
+      {
+        "name": "/login",
+        "description": "Switch Anthropic accounts"
+      },
+      {
+        "name": "/logout",
+        "description": "Sign out from your Anthropic account"
+      },
+      {
+        "name": "/mcp",
+        "description": "Manage MCP servers"
+      },
+      {
+        "name": "/memory",
+        "description": "Edit {instructionsFile} files and memory settings"
+      },
+      {
+        "name": "/mobile",
+        "description": "Show QR code to download the Claude mobile app"
+      },
+      {
+        "name": "/model",
+        "description": "Switch model (currently {activeModelLabel})"
+      },
+      {
+        "name": "/output-style",
+        "description": "List output styles or switch to one"
+      },
+      {
+        "name": "/permissions",
+        "description": "Manage allow and deny tool permission rules"
+      },
+      {
+        "name": "/plan",
+        "description": "Turn on plan mode or view the plan"
+      },
+      {
+        "name": "/plugin",
+        "description": "Manage {productName} plugins"
+      },
+      {
+        "name": "/powerup",
+        "description": "Learn {productName} features in short lessons"
+      },
+      {
+        "name": "/radio",
+        "description": "Listen to Claude FM lo-fi radio"
+      },
+      {
+        "name": "/recap",
+        "description": "Generate a one-line session recap now"
+      },
+      {
+        "name": "/release-notes",
+        "description": "View release notes"
+      },
+      {
+        "name": "/reload-plugins",
+        "description": "Activate pending plugin changes in the current session"
+      },
+      {
+        "name": "/reload-skills",
+        "description": "Pick up skills added or changed on disk during this session"
+      },
+      {
+        "name": "/rename",
+        "description": "Rename the current conversation"
+      },
+      {
+        "name": "/resume",
+        "description": "Resume a previous session"
+      },
+      {
+        "name": "/rewind",
+        "description": "Restore earlier code, conversation, or both"
+      },
+      {
+        "name": "/scroll-speed",
+        "description": "Adjust mouse wheel scroll speed"
+      },
+      {
+        "name": "/skills",
+        "description": "List available skills"
+      },
+      {
+        "name": "/status",
+        "description": "Show version, account, model, MCP servers, and setup warnings"
+      },
+      {
+        "name": "/stickers",
+        "description": "Check {productName} sticker availability"
+      },
+      {
+        "name": "/subtask",
+        "description": "Send a subagent off with your full context; its result comes back here"
+      },
+      {
+        "name": "/tasks",
+        "description": "View and manage this session's background work"
+      },
+      {
+        "name": "/terminal-setup",
+        "description": "Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)"
+      },
+      {
+        "name": "/theme",
+        "description": "Change the theme"
+      },
+      {
+        "name": "/tui",
+        "description": "Set the terminal UI renderer (classic | fullscreen)"
+      },
+      {
+        "name": "/usage",
+        "description": "Show session cost, plan usage, and activity stats"
+      },
+      {
+        "name": "/workflows",
+        "description": "Browse running and completed workflows"
+      },
+      {
+        "name": "/batch",
+        "description": "Plan a large change; background agents each open a PR"
+      },
+      {
+        "name": "/claude-api",
+        "description": "Build and debug apps that use the Claude API"
+      },
+      {
+        "name": "/code-review",
+        "description": "Review the current diff or a PR for bugs"
+      },
+      {
+        "name": "/dataviz",
+        "description": "Chart and dashboard design guidance"
+      },
+      {
+        "name": "/debug",
+        "description": "Turn on debug logging and investigate problems"
+      },
+      {
+        "name": "/deep-research",
+        "description": "[dynamic workflow] Deep research harness — fan-out web searches, fetch sources, adversarially verify claims, synthesize a cited report.",
+        "observedRows": [
+          "[dynamic workflow] Deep research harness — fan-out web searches, fetch sources,",
+          "adversarially verify claims, synthesize a cited report."
+        ],
+        "continuationColumn": 51
+      },
+      {
+        "name": "/doctor",
+        "description": "Health-check your setup and fix issues: installation, unused extensions, duplicated or bloated memory files, slow hooks, updates, permissions",
+        "observedRows": [
+          "Health-check your setup and fix issues: installation, unused extensions, duplicated or",
+          "bloated memory files, slow hooks, updates, permissions"
+        ],
+        "continuationColumn": 32
+      },
+      {
+        "name": "/fewer-permission-prompts",
+        "description": "Pre-approve safe read-only commands based on your usage"
+      },
+      {
+        "name": "/init",
+        "description": "Initialize a new {instructionsFile} file with codebase documentation"
+      },
+      {
+        "name": "/insights",
+        "description": "Generate a report analyzing your {productName} sessions"
+      },
+      {
+        "name": "/loop",
+        "description": "Repeat a prompt or command on an interval (e.g. /loop 5m /foo)"
+      },
+      {
+        "name": "/plugin-authoring",
+        "description": "Write a mod: a live pane, view or behaviour change in {productName}"
+      },
+      {
+        "name": "/run",
+        "description": "Launch this project’s app to see your change working"
+      },
+      {
+        "name": "/run-skill-generator",
+        "description": "Create a skill that knows how to run this project’s app"
+      },
+      {
+        "name": "/security-review",
+        "description": "Complete a security review of the pending changes on the current branch"
+      },
+      {
+        "name": "/simplify",
+        "description": "Clean up the changed code without changing behavior"
+      },
+      {
+        "name": "/statusline",
+        "description": "Set up the status line"
+      },
+      {
+        "name": "/team-onboarding",
+        "description": "Help teammates ramp on {productName} with a guide from your usage"
+      },
+      {
+        "name": "/update-config",
+        "description": "Change settings: hooks, permissions, environment variables"
+      },
+      {
+        "name": "/verify",
+        "description": "Try your change and report if it works"
+      },
+      {
+        "name": "/workflow-authoring",
+        "description": "Load the reference for writing Workflow tool scripts"
+      }
+    ],
+    "groups": {
+      "builtIn": [
+        "/add-dir",
+        "/auto-mode-setup",
+        "/autocompact",
+        "/background",
+        "/branch",
+        "/btw",
+        "/bug",
+        "/cd",
+        "/clear",
+        "/color",
+        "/compact",
+        "/config",
+        "/context",
+        "/copy",
+        "/diff",
+        "/effort",
+        "/exit",
+        "/export",
+        "/fast",
+        "/feedback",
+        "/focus",
+        "/fork",
+        "/goal",
+        "/help",
+        "/hooks",
+        "/ide",
+        "/keybindings",
+        "/list-agents",
+        "/login",
+        "/logout",
+        "/mcp",
+        "/memory",
+        "/mobile",
+        "/model",
+        "/output-style",
+        "/permissions",
+        "/plan",
+        "/plugin",
+        "/powerup",
+        "/radio",
+        "/recap",
+        "/release-notes",
+        "/reload-plugins",
+        "/reload-skills",
+        "/rename",
+        "/resume",
+        "/rewind",
+        "/scroll-speed",
+        "/skills",
+        "/status",
+        "/stickers",
+        "/subtask",
+        "/tasks",
+        "/terminal-setup",
+        "/theme",
+        "/tui",
+        "/usage",
+        "/workflows"
+      ],
+      "promptCommands": [
+        "/batch",
+        "/claude-api",
+        "/code-review",
+        "/dataviz",
+        "/debug",
+        "/deep-research",
+        "/doctor",
+        "/fewer-permission-prompts",
+        "/init",
+        "/insights",
+        "/loop",
+        "/plugin-authoring",
+        "/run",
+        "/run-skill-generator",
+        "/security-review",
+        "/simplify",
+        "/statusline",
+        "/team-onboarding",
+        "/update-config",
+        "/verify",
+        "/workflow-authoring"
+      ]
+    }
+  },
+  "registerReconciliation": {
+    "mode": "interactive, fullscreen, API key profile, no account, no extensions, Windows",
+    "registerLiteralNames": 94,
+    "visibleOfRegister": [
+      "branch",
+      "btw",
+      "clear",
+      "copy",
+      "exit",
+      "export",
+      "fork",
+      "rename",
+      "resume",
+      "rewind",
+      "add-dir",
+      "autocompact",
+      "cd",
+      "compact",
+      "context",
+      "diff",
+      "init",
+      "memory",
+      "color",
+      "config",
+      "focus",
+      "help",
+      "keybindings",
+      "output-style",
+      "scroll-speed",
+      "status",
+      "statusline",
+      "terminal-setup",
+      "theme",
+      "tui",
+      "effort",
+      "fast",
+      "login",
+      "logout",
+      "model",
+      "auto-mode-setup",
+      "permissions",
+      "plan",
+      "subtask",
+      "tasks",
+      "hooks",
+      "mcp",
+      "plugin",
+      "reload-plugins",
+      "reload-skills",
+      "skills",
+      "ide",
+      "mobile",
+      "bug",
+      "feedback",
+      "insights",
+      "powerup",
+      "release-notes",
+      "team-onboarding",
+      "usage"
+    ],
+    "notVisibleOfRegister": [
+      "restart",
+      "session",
+      "import",
+      "pause-memory",
+      "version",
+      "voice",
+      "access",
+      "advisor",
+      "privacy-settings",
+      "setup-bedrock",
+      "setup-vertex",
+      "agents",
+      "sandbox",
+      "cloud-plugins",
+      "skill-doctor",
+      "workflow-launch-exec",
+      "artifacts",
+      "autofix-pr",
+      "chrome",
+      "design-consent",
+      "design-login",
+      "design-revoke",
+      "desktop",
+      "install-github-app",
+      "install-slack-app",
+      "remote-env",
+      "teleport",
+      "ultraplan",
+      "ultrareview",
+      "extra-usage",
+      "heapdump",
+      "passes",
+      "pro-trial-expired",
+      "project",
+      "rate-limit-options",
+      "upgrade",
+      "usage-credits",
+      "use-case",
+      "wellbeing"
+    ],
+    "visibleNotInRegister": [
+      "background",
+      "goal",
+      "list-agents",
+      "radio",
+      "recap",
+      "stickers",
+      "workflows",
+      "batch",
+      "claude-api",
+      "code-review",
+      "dataviz",
+      "debug",
+      "deep-research",
+      "doctor",
+      "fewer-permission-prompts",
+      "loop",
+      "plugin-authoring",
+      "run",
+      "run-skill-generator",
+      "security-review",
+      "simplify",
+      "update-config",
+      "verify",
+      "workflow-authoring"
+    ],
+    "notes": [
+      "the register's 94 literal names come from one command bundle. 55 are visible here; the other 39 are hidden or disabled in this mode (for example account-gated, platform-gated, feature-flagged, renamed stubs, or internal)",
+      "visibleNotInRegister: background, goal, list-agents, recap and workflows are literal descriptors in other modules; radio and stickers are made by a helper call; the 17 others are prompt commands (bundled skills and workflows), of which doctor, debug and loop are prompt commands in this build",
+      "the bundle's nonliteral descriptors resolve to low-priority, send-to-project, limit-reset, commit-push-pr, the 'moved to /config' stubs (for example vim) and skill or plugin names computed at load time. None of these is visible in this mode",
+      "a hidden name stays a candidate: whether it can be invoked when typed is a separate measurement (see unavailable-commands.json for /upgrade)"
+    ]
+  },
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/first-run-120x40.json. In descriptions, {productName}, {assistantName} and {activeModelLabel} stand for 'Claude Code', 'Claude' and 'Opus 5.5', and {instructionsFile} for 'CLAUDE.md' (ADR 0001: Ryuzi reads AGENTS.md). Names of hosted services ('Claude FM', 'Claude mobile app', 'Claude API', 'Anthropic') are recorded as shown; whether Ryuzi offers those commands is a scope decision, not part of this measurement.",
+    "observedRows give the comparator's wrapping of its own text; wrapping of substituted text follows the wrapping rule instead.",
+    "The membership of the prompt-command group comes from bundled skills, which Ryuzi does not copy. Its rows show where such commands sort and how they render, not a list Ryuzi must ship.",
+    "Byte sequences, repaint order and timing are not compared."
+  ],
+  "coverage": "Two runs in separate fresh profiles (run-1 and run-2 of this evidence) agreed on every entry, description, description column, window position, wrap-around and Esc result, and on zero requests to the mock and the proxy during the measured launch. Unverified: colors, Windows Terminal itself, other sizes, the classic renderer, profiles with an account, extensions or project commands, and print mode."
+}
