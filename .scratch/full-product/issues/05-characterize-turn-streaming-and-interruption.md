@@ -18,7 +18,7 @@ Clearance: characterization only
 
 Integrated: pending
 
-Blocked by: [D0 approval](../../../plans/README.md).
+Blocked by: none. [D0](../../../plans/README.md) is Approved.
 
 ## Measurement
 
@@ -40,7 +40,7 @@ All entries share these conditions, unless an entry says otherwise:
 - Print mode: the system variables passed through are `SystemRoot`, `windir`, `SystemDrive`, `ComSpec` and `PATHEXT`. `ProgramFiles` is not set, so `system/init` reports Windows PowerShell as `powershell_path`. Two extra runs of entry 1 with `ProgramFiles`, `ProgramW6432` and `ProgramFiles(x86)` passed through are described in that fixture.
 - Print mode: the comparator runs in its own hidden console with stdin at EOF, stdout and stderr piped, and Ctrl+C processing enabled. Console control events come from a helper that attaches to that console right after start. Latencies are measured from the driver's tick or control request, so they are upper bounds. The four runs with a 401 on every attempt ran at the same time as the other print runs; record order and content do not depend on it, only the millisecond figures.
 - Interactive mode: [conpty-capture](../../../tools/conpty-capture/README.md) at 120x40, as in C02, with the common Windows system variables passed through, `ProgramFiles` among them, and `WT_SESSION` set. Its `post` step sends the mock's ticks. A first launch completes onboarding and trust; during it the logger answers the two reachability checks under a probe CA (`NODE_EXTRA_CA_CERTS`) and answers every other `CONNECT` with 403. The measured relaunch runs with the logger resetting every connection.
-- Every evidence ID in the entries below is new for this measurement. The superseded captures (`c99d9a41`, `2e7a46d2`, `ed3230b9`, `dc0617fe`, `0d0dc3b6`, `119540f6`, `0a931250`, `a044a8ce`, `53f75c72`) are left unchanged pending owner decision D9.
+- Every evidence ID in the entries below is new for this measurement, and no fixture cites an earlier capture. The superseded captures (`c99d9a41`, `2e7a46d2`, `ed3230b9`, `dc0617fe`, `0d0dc3b6`, `119540f6`, `0a931250`, `a044a8ce`, `53f75c72`) still hold the account name, two of them also the host name, and none has a `REDACTIONS.md`. They are left unchanged: D9, accepted on `main` as ADR 0011 after this branch's base, requires a redaction plan that names them (owner action).
 - Locations come from reading the bundled modules. REA process capture is unavailable on Windows (see C02), so runtime behavior comes from the runs.
 
 ### Entries
@@ -88,12 +88,12 @@ All entries share these conditions, unless an entry says otherwise:
    - The footer shows `esc to interrupt` during the Turn. The title shows a spinner. Block start changes nothing on screen.
    - **The effort row and `← for agents` follow a launch timer, not the Turn.** Both end about 10 s after the composer's first frame: last seen 9.87-9.90 s, gone by 10.12-10.15 s. Runs whose Turn ended at about 3.6 s still showed both after message stop, and a run still streaming at 10 s lost them mid-Turn. Runs that submitted after 12 s never showed them. C03 records the same timers without a Turn. The superseded measurement tied their end to block start, which there fell just after the timer.
    - Each variant ran twice with each timing: early (Turn over before the timer) and late (submitted after it).
-   - At message stop a completion row `✻ {pastVerb} for {seconds}s · done {clock}` replaces the spinner. Two Ctrl+C exit 0 and print a resume hint.
+   - At message stop a completion row `✻ {pastVerb} for {seconds}s · done {clock}` replaces the spinner. Two Ctrl+C 0.38-0.39 s apart exit 0 and print a resume hint. The exit depends on that gap: the first press opens a double-press window, 800 ms by static reading (`chunk-9s2a9ah9.js`), and a later press arms it again instead of exiting. Only this gap was run here; C02 measures the window (`exit-paths.json` on `main`).
 8. **Esc, late delta, second prompt.** [esc-interrupt-then-second-prompt-120x40](../../../fixtures/terminal/esc-interrupt-then-second-prompt-120x40.json), evidence `49c40550-cbd2-4c97-a0d6-2d23050ea865`.
    - Preconditions: Esc is pressed after the first delta, `Alpha` plus a line break.
    - Observed: the partial reply is committed as `● Alpha`, and `∷ Interrupted · What should Claude do instead?` replaces the spinner.
    - Observed: the composer keeps focus with its empty draft.
-   - Observed: the client closes the stream, so a late tick delivers nothing.
+   - Observed: Esc closes the stream's connection. The mock had written 3 of the stream's 8 events (the reply has three deltas), so a late tick delivers nothing.
    - The second request's history contains the partial text `Alpha\n` as an assistant message. `[Request interrupted by user]\n` and the second prompt follow in one user message.
    - The second Turn shows a tip row, `  ⎿ ` and a no-break space before the tip text, under the spinner.
    - The effort row and `← for agents` follow the launch timer of entry 7: with Esc at 2.2 s they stay through Esc and the late tick and end at about 10 s. Two runs with each timing agreed.

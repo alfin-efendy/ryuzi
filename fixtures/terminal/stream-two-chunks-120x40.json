@@ -60,7 +60,7 @@
         "2": "{logo} {activeModelLabel} · {billingLabel}",
         "3": "{logo} ~\\workspace",
         "36": "{ruleFullWidth}",
-        "37": "❯ ",
+        "37": "❯\u00a0",
         "38": "{ruleFullWidth}",
         "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
       },
@@ -76,7 +76,7 @@
         "text": "Say hello."
       },
       "rows": {
-        "37": "❯ Say hello.",
+        "37": "❯\u00a0Say hello.",
         "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
       },
       "note": "the footer has no ' · ← for agents' suffix while the draft is not empty, whatever the time",
@@ -92,7 +92,7 @@
       "rows": {
         "6": "❯ Say hello.",
         "34": "{spinner} {verb}…",
-        "37": "❯ ",
+        "37": "❯\u00a0",
         "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
       },
       "timedRows": "row 35 and the footer suffix follow timedEffects; while they run, row 39 ends '· esc to interrupt · ← for agents'",
@@ -146,7 +146,7 @@
         "6": "❯ Say hello.",
         "{completionRow}": "✻ {pastVerb} for {seconds}s · done {clock}",
         "34": "",
-        "37": "❯ ",
+        "37": "❯\u00a0",
         "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
       },
       "timedRows": "row 35 and the footer suffix follow timedEffects: in the early runs, whose Turn ended about 3.6 s after the composer's first frame, this frame still showed the effort notice and ' · ← for agents'",
@@ -169,6 +169,7 @@
       "input": {
         "keys": ["Ctrl+C"]
       },
+      "gap": "written 0.38-0.39 s after the first Ctrl+C in every run (harness input log). The exit depends on this gap: a second press exits only within the double-press window that the first press opens. Static reading gives 800 ms (chunk-9s2a9ah9.js); then the hint is cleared, and a later press arms the window again instead of exiting. Only this gap was run here. C02 measures the window in fixtures/terminal/exit-paths.json timedEffects.ctrlCHint, in the version integrated on main; this branch's base predates it",
       "exitCode": 0,
       "buffer": "main",
       "cursorVisible": true,
@@ -212,8 +213,7 @@
       "rule": "the footer ends with ' · ← for agents' while the draft is empty, during the Turn after ' · esc to interrupt', until about 10 s after the composer's first frame. It is not shown while the draft holds text, and not again in this launch after it ends",
       "observed": "ended in the same frame as the effort notice in all five runs; never shown in the late runs"
     },
-    "tolerance": "expiry between 9.5 and 10.5 s after the first frame",
-    "relatedEvidence": "C03 records the same two timers without a Turn (fixtures/discovery/slash-menu-120x40.json timedEffects on the C03 branches, evidence 09b62de4-c66a-4917-8174-ffe4f648ad99)"
+    "tolerance": "expiry between 9.5 and 10.5 s after the first frame"
   },
   "identity": {
     "undecided": {
@@ -227,5 +227,5 @@
     "Row 35 and the footer suffix ' · ← for agents' depend on elapsed time since launch. They follow timedEffects and are not compared per step: row 35 is listed only where it must be blank whatever the time, and row 39 is listed without the suffix.",
     "Frames are compared after the screen settled following each tick; byte sequences, repaint order and timing within a step are not compared."
   ],
-  "coverage": "Eight runs in separate fresh profiles under a probe root outside the account's home directory: each variant twice with the early timing and twice with the late timing. All eight agreed on every listed row, title, drawn cursor, exit status, request and file effect, except that 0.45 s after the second delta three early runs still showed 2 tokens (see that step's countLag). The early runs showed the effort notice and ' · ← for agents' through block start and message_stop, and the late runs never showed them; both follow timedEffects. The frames show no reply text before its block stops. Static reading agrees: the bundle shows the streaming-text preview only when reduced motion is off and a build flag is off, and in this build the function that supplies the flag always returns true, so the preview never shows. Only the default reduced-motion setting was run. Ctrl+C was pressed only after the timed rows had expired. This replaces evidence a044a8ce-b9fa-4556-98e6-ff9c476a78c7, whose probe root lay under the account's home directory and whose block start fell just after the timed rows expired, so that version tied their end to block start. Not covered: thinking blocks, tool use, a reply longer than the screen, the classic renderer, 80x24, and Windows Terminal itself."
+  "coverage": "Eight runs in separate fresh profiles under a probe root outside the account's home directory: each variant twice with the early timing and twice with the late timing. All eight agreed on every listed row, title, drawn cursor, exit status, request and file effect, except that 0.45 s after the second delta three early runs still showed 2 tokens (see that step's countLag). The early runs showed the effort notice and ' · ← for agents' through block start and message_stop, and the late runs never showed them; both follow timedEffects. The frames show no reply text before its block stops. Static reading agrees: the bundle shows the streaming-text preview only when reduced motion is off and a build flag is off, and in this build the function that supplies the flag always returns true, so the preview never shows. Only the default reduced-motion setting was run. Ctrl+C was pressed only after the timed rows had expired, twice, 0.38-0.39 s apart. Not covered: a second Ctrl+C later than that, thinking blocks, tool use, a reply longer than the screen, the classic renderer, 80x24, and Windows Terminal itself."
 }
