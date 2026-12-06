@@ -2,19 +2,26 @@
   "case": "print-stream-json-two-deltas",
   "family": "F05",
   "status": "characterized",
-  "evidenceId": "c99d9a41-0780-4f29-80d4-bdf19d311a30",
+  "evidenceId": "727d90c9-94e7-4dd2-bbac-a2c9ab9fa941",
   "platform": "Windows",
   "host": "none: all three standard streams piped",
   "conditions": [
     "fresh profile, workspace, home and temporary directories; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
-    "project instruction-file discovery disabled so no directory above the probe root can contribute",
+    "project instruction-file discovery disabled (CLAUDE_CODE_DISABLE_CLAUDE_MDS=1), as in the first measurement; the probe root lies outside the account's home directory, and no directory between the workspace and the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git",
     "dummy API key; provider base URL at the loopback recording mock (tools/mock-provider)",
-    "telemetry, nonessential traffic and updates disabled; HTTPS_PROXY and HTTP_PROXY at 127.0.0.1:9. Other probes on the machine intermittently ran a loopback reachability responder on that address, so it was not reliably dead; every Provider request recorded went to the mock",
+    "telemetry, nonessential traffic and updates disabled; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a loopback logger on the probe's own port, 127.0.0.1:19150, which held it with exclusive use for the whole session and reset every connection. It logged no connection during these runs, and every Provider request recorded went to the mock",
+    "system variables passed through: SystemRoot, windir, SystemDrive, ComSpec and PATHEXT only. ProgramFiles is not set, so system/init reports Windows PowerShell as powershell_path (see programFilesCheck in print/stream-json-two-deltas.json)",
     "color disabled",
     "stdin piped and already at EOF; stdout and stderr piped separately",
     "the comparator runs in its own hidden console, with no terminal on its standard streams, and with Ctrl+C processing enabled as a shell would start it",
     "the mock holds the stream: after the request arrives it releases one SSE event per tick, the first tick 1.5 s after arrival and the rest 1.2 s apart"
   ],
+  "programFilesCheck": {
+    "evidenceId": "727d90c9-94e7-4dd2-bbac-a2c9ab9fa941",
+    "change": "ProgramFiles, ProgramW6432 and ProgramFiles(x86) passed through as well; two runs",
+    "observed": "system/init reported PowerShell 7's pwsh.exe under the Program Files directory as powershell_path instead of Windows PowerShell; PowerShell 7 is installed on the probe machine. Every other record, stderr, the exit status, the mock's log and the directory entries matched the runs above. The value therefore depends on the inherited environment and the installed shells; only the run without ProgramFiles is compared",
+    "exitAfterSpawn": "9.3-9.4 s"
+  },
   "comparatorEnvironment": {
     "ANTHROPIC_API_KEY": "{dummyKey}",
     "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
@@ -126,8 +133,8 @@
         "record": "assistant",
         "appears": "after content_block_stop (event 4)",
         "observedLatencyMs": [
-          2,
-          3
+          4,
+          16
         ],
         "template": {
           "type": "assistant",
@@ -164,7 +171,7 @@
         "appears": "after message_stop (event 6)",
         "observedLatencyMs": [
           17,
-          18
+          35
         ],
         "template": {
           "duration_api_ms": "{ms}",
@@ -286,8 +293,8 @@
     "stderrUtf8": "",
     "exitCode": 0,
     "observedExitAfterLastEventMs": [
-      31,
-      32
+      50,
+      68
     ],
     "providerRequests": 1,
     "providerConnection": "the client read the stream through its terminating chunk",
@@ -330,14 +337,14 @@
   },
   "normalizations": [
     "{sessionId} is the session UUID v4, the same in every record of a run and in the session file name; {uuid} is a fresh UUID v4 per record; {isoTime} is a UTC ISO 8601 timestamp with milliseconds and Z; \"{ms}\" stands for a non-negative integer number of milliseconds.",
-    "{workspace} is the workspace path; {profile} the configuration directory; {projectKey} the workspace path with every character other than letters and digits replaced by '-'; {hex32} is 32 lowercase hex digits; {windowsPowerShell} is the path of Windows PowerShell; {epochMs} and {hash} as in print/stdin-text.json.",
+    "{workspace} is the workspace path; {profile} the configuration directory; {projectKey} the workspace path with every character other than letters and digits replaced by '-'; {hex32} is 32 lowercase hex digits; {windowsPowerShell} is the path of Windows PowerShell, WindowsPowerShell\\v1.0\\powershell.exe under the Windows system directory; {epochMs} and {hash} as in print/stdin-text.json.",
     "{packageVersion} is the product version (ADR 0001 substitution).",
     "Numbers keep JavaScript's shortest round-trip formatting, e.g. 0.00014800000000000002.",
     "msg_mock_{seq} message ids and req_mock_{seq} request ids are the mock's own values, echoed from its message_start event and request-id response header; {seq} counts the mock's requests from 1.",
     "Profile entries are the comparator's own layout under its configuration directory; ADR 0001 gives Ryuzi its own data directory, so the layout is recorded, not prescribed.",
-    "The profile's .last-cleanup depends on how long the process runs. The comparator writes it from background housekeeping scheduled 5000 ms after start-up, on a timer that does not keep the process alive, so the file exists only if the process is still running when that housekeeping completes. It is never compared. Where these runs had it, it is listed under timingDependentAfterExit instead of entriesAfterExit. These runs exited 9.3-10.1 s after the probe started them.",
+    "The profile's .last-cleanup depends on how long the process runs. The comparator writes it from background housekeeping scheduled 5000 ms after start-up, on a timer that does not keep the process alive, so the file exists only if the process is still running when that housekeeping completes. It is never compared. Where these runs had it, it is listed under timingDependentAfterExit instead of entriesAfterExit. These runs exited 9.3-9.4 s after the probe started them.",
     "{builtInInventory} replaces the comparator's built-in tool, command, skill, agent, plugin and capability lists of the system/init record. Their lengths are recorded in inventoryCounts; their contents belong to F03, F08, F10 and F11 and are not prescribed here.",
-    "Record timing is compared by the Provider event, tick or control event after which a record appears, not by absolute milliseconds. observed*Ms values are the extremes over both runs, recorded for information."
+    "Record timing is compared by the Provider event, tick or control event after which a record appears, not by absolute milliseconds. observed*Ms values are the extremes over both runs, recorded for information. Latencies after a tick are measured from the moment the driver sent the tick request to the mock, so they include that request."
   ],
-  "coverage": "One text block of two deltas, every event on its own tick. Without --include-partial-messages no record shows a delta: the assistant record carries the whole block when the block stops, before message_delta, so its stop_reason is null and its usage shows the message_start count. Not covered: thinking, tool use, several blocks or messages, --replay-user-messages, stdin stream-json input."
+  "coverage": "One text block of two deltas, every event on its own tick. Without --include-partial-messages no record shows a delta: the assistant record carries the whole block when the block stops, before message_delta, so its stop_reason is null and its usage shows the message_start count. Not covered: thinking, tool use, several blocks or messages, --replay-user-messages, stdin stream-json input. This measurement replaces evidence c99d9a41-0780-4f29-80d4-bdf19d311a30, whose probe root lay under the account's home directory and whose proxy address was not reliably refusing; record order, content, exit status, stderr, the mock's log and directory entries agree with it, and only the informational millisecond figures changed."
 }

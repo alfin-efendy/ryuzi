@@ -2,14 +2,15 @@
   "case": "print-stream-json-partial-messages",
   "family": "F05",
   "status": "characterized",
-  "evidenceId": "2e7a46d2-feab-4f32-8439-2702cf62d5e5",
+  "evidenceId": "79aaa193-1b05-4489-bf41-7579ba904d48",
   "platform": "Windows",
   "host": "none: all three standard streams piped",
   "conditions": [
     "fresh profile, workspace, home and temporary directories; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
-    "project instruction-file discovery disabled so no directory above the probe root can contribute",
+    "project instruction-file discovery disabled (CLAUDE_CODE_DISABLE_CLAUDE_MDS=1), as in the first measurement; the probe root lies outside the account's home directory, and no directory between the workspace and the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git",
     "dummy API key; provider base URL at the loopback recording mock (tools/mock-provider)",
-    "telemetry, nonessential traffic and updates disabled; HTTPS_PROXY and HTTP_PROXY at 127.0.0.1:9. Other probes on the machine intermittently ran a loopback reachability responder on that address, so it was not reliably dead; every Provider request recorded went to the mock",
+    "telemetry, nonessential traffic and updates disabled; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a loopback logger on the probe's own port, 127.0.0.1:19150, which held it with exclusive use for the whole session and reset every connection. It logged no connection during these runs, and every Provider request recorded went to the mock",
+    "system variables passed through: SystemRoot, windir, SystemDrive, ComSpec and PATHEXT only. ProgramFiles is not set, so system/init reports Windows PowerShell as powershell_path (see programFilesCheck in print/stream-json-two-deltas.json)",
     "color disabled",
     "stdin piped and already at EOF; stdout and stderr piped separately",
     "the comparator runs in its own hidden console, with no terminal on its standard streams, and with Ctrl+C processing enabled as a shell would start it",
@@ -139,8 +140,8 @@
         "record": "stream_event:message_start",
         "appears": "after message_start (event 0)",
         "observedLatencyMs": [
-          1,
-          2
+          19,
+          20
         ],
         "template": {
           "type": "stream_event",
@@ -174,8 +175,8 @@
         "record": "stream_event:content_block_start",
         "appears": "after content_block_start (event 1)",
         "observedLatencyMs": [
-          1,
-          1
+          2,
+          19
         ],
         "template": {
           "type": "stream_event",
@@ -197,8 +198,8 @@
         "record": "stream_event:content_block_delta:text_delta",
         "appears": "after text_delta 'Hello ' (event 2)",
         "observedLatencyMs": [
-          0,
-          0
+          2,
+          22
         ],
         "template": {
           "type": "stream_event",
@@ -220,8 +221,8 @@
         "record": "stream_event:content_block_delta:text_delta",
         "appears": "after text_delta 'world.' (event 3)",
         "observedLatencyMs": [
-          0,
-          0
+          2,
+          18
         ],
         "template": {
           "type": "stream_event",
@@ -243,8 +244,8 @@
         "record": "assistant",
         "appears": "after content_block_stop (event 4)",
         "observedLatencyMs": [
-          2,
-          2
+          13,
+          26
         ],
         "template": {
           "type": "assistant",
@@ -280,8 +281,8 @@
         "record": "stream_event:content_block_stop",
         "appears": "after content_block_stop (event 4)",
         "observedLatencyMs": [
-          2,
-          2
+          14,
+          26
         ],
         "template": {
           "type": "stream_event",
@@ -299,8 +300,8 @@
         "record": "stream_event:message_delta",
         "appears": "after message_delta (event 5)",
         "observedLatencyMs": [
-          2,
-          3
+          3,
+          22
         ],
         "template": {
           "type": "stream_event",
@@ -324,8 +325,8 @@
         "record": "stream_event:message_stop",
         "appears": "after message_stop (event 6)",
         "observedLatencyMs": [
-          0,
-          0
+          2,
+          21
         ],
         "template": {
           "type": "stream_event",
@@ -342,8 +343,8 @@
         "record": "result/success",
         "appears": "after message_stop (event 6)",
         "observedLatencyMs": [
-          16,
-          17
+          23,
+          36
         ],
         "template": {
           "duration_api_ms": "{ms}",
@@ -462,8 +463,8 @@
     "stderrUtf8": "",
     "exitCode": 0,
     "observedExitAfterLastEventMs": [
-      29,
-      30
+      56,
+      63
     ],
     "providerRequests": 1,
     "providerConnection": "the client read the stream through its terminating chunk",
@@ -506,14 +507,14 @@
   },
   "normalizations": [
     "{sessionId} is the session UUID v4, the same in every record of a run and in the session file name; {uuid} is a fresh UUID v4 per record; {isoTime} is a UTC ISO 8601 timestamp with milliseconds and Z; \"{ms}\" stands for a non-negative integer number of milliseconds.",
-    "{workspace} is the workspace path; {profile} the configuration directory; {projectKey} the workspace path with every character other than letters and digits replaced by '-'; {hex32} is 32 lowercase hex digits; {windowsPowerShell} is the path of Windows PowerShell; {epochMs} and {hash} as in print/stdin-text.json.",
+    "{workspace} is the workspace path; {profile} the configuration directory; {projectKey} the workspace path with every character other than letters and digits replaced by '-'; {hex32} is 32 lowercase hex digits; {windowsPowerShell} is the path of Windows PowerShell, WindowsPowerShell\\v1.0\\powershell.exe under the Windows system directory; {epochMs} and {hash} as in print/stdin-text.json.",
     "{packageVersion} is the product version (ADR 0001 substitution).",
     "Numbers keep JavaScript's shortest round-trip formatting, e.g. 0.00014800000000000002.",
     "msg_mock_{seq} message ids and req_mock_{seq} request ids are the mock's own values, echoed from its message_start event and request-id response header; {seq} counts the mock's requests from 1.",
     "Profile entries are the comparator's own layout under its configuration directory; ADR 0001 gives Ryuzi its own data directory, so the layout is recorded, not prescribed.",
     "The profile's .last-cleanup depends on how long the process runs. The comparator writes it from background housekeeping scheduled 5000 ms after start-up, on a timer that does not keep the process alive, so the file exists only if the process is still running when that housekeeping completes. It is never compared. Where these runs had it, it is listed under timingDependentAfterExit instead of entriesAfterExit. These runs exited 9.2-9.4 s after the probe started them.",
     "{builtInInventory} replaces the comparator's built-in tool, command, skill, agent, plugin and capability lists of the system/init record. Their lengths are recorded in inventoryCounts; their contents belong to F03, F08, F10 and F11 and are not prescribed here.",
-    "Record timing is compared by the Provider event, tick or control event after which a record appears, not by absolute milliseconds. observed*Ms values are the extremes over both runs, recorded for information."
+    "Record timing is compared by the Provider event, tick or control event after which a record appears, not by absolute milliseconds. observed*Ms values are the extremes over both runs, recorded for information. Latencies after a tick are measured from the moment the driver sent the tick request to the mock, so they include that request."
   ],
-  "coverage": "One text block of two deltas, every event on its own tick. Each SSE event yields one stream_event record on the tick that releases it; the assistant record precedes the content_block_stop stream_event. The system/status record appears only with --include-partial-messages. Not covered: thinking, tool use, several blocks or messages, --replay-user-messages, stdin stream-json input."
+  "coverage": "One text block of two deltas, every event on its own tick. Each SSE event yields one stream_event record on the tick that releases it; the assistant record precedes the content_block_stop stream_event. The system/status record appears only with --include-partial-messages. Not covered: thinking, tool use, several blocks or messages, --replay-user-messages, stdin stream-json input. This measurement replaces evidence 2e7a46d2-feab-4f32-8439-2702cf62d5e5, whose probe root lay under the account's home directory and whose proxy address was not reliably refusing; record order, content, exit status, stderr, the mock's log and directory entries agree with it, and only the informational millisecond figures changed."
 }
