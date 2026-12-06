@@ -49,16 +49,34 @@ fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, Entry>) {
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+        let rel = path
+            .strip_prefix(root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
         let Ok(meta) = entry.metadata() else {
             continue;
         };
         if meta.is_dir() {
-            out.insert(rel, Entry { dir: true, size: 0, hash: 0 });
+            out.insert(
+                rel,
+                Entry {
+                    dir: true,
+                    size: 0,
+                    hash: 0,
+                },
+            );
             walk(root, &path, out);
         } else {
             let size = meta.len();
-            out.insert(rel, Entry { dir: false, size, hash: fnv1a(&path, size) });
+            out.insert(
+                rel,
+                Entry {
+                    dir: false,
+                    size,
+                    hash: fnv1a(&path, size),
+                },
+            );
         }
     }
 }
@@ -68,10 +86,11 @@ pub fn diff(before: &BTreeMap<String, Entry>, after: &BTreeMap<String, Entry>) -
     for (path, entry) in after {
         let kind = if entry.dir { "dir" } else { "file" };
         match before.get(path) {
-            None => changes.push(json!({ "change": "added", "path": path, "kind": kind, "size": entry.size })),
-            Some(old) if old != entry => {
-                changes.push(json!({ "change": "modified", "path": path, "kind": kind, "size": entry.size }))
-            }
+            None => changes
+                .push(json!({ "change": "added", "path": path, "kind": kind, "size": entry.size })),
+            Some(old) if old != entry => changes.push(
+                json!({ "change": "modified", "path": path, "kind": kind, "size": entry.size }),
+            ),
             _ => {}
         }
     }

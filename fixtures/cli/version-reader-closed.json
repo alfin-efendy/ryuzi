@@ -1,0 +1,44 @@
+{
+  "case": "version-reader-closed",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "1a09f5e0-4183-433a-9240-f45a81f691e8",
+  "platform": "Windows",
+  "host": "none: stdout is an anonymous pipe whose read end was closed before the process started; stdin and stderr piped",
+  "conditions": [
+    "fresh profile and workspace; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
+    "environment built from scratch: system variables and a minimal PATH; telemetry, nonessential traffic and updates disabled",
+    "HTTPS_PROXY and HTTP_PROXY at 127.0.0.1:9. Another process on the machine listened on that address during these runs, so it was not dead; connections to it were not observed",
+    "no provider keys supplied",
+    "color disabled",
+    "stdin at EOF; stderr read to its end",
+    "the read end of the stdout pipe is closed before the process is created, so its first write has no reader",
+    "the process shares the harness's console: no creation flag gives it a console of its own",
+    "the process starts suspended inside a job object, so every process that joins its job is counted"
+  ],
+  "argv": [
+    "--version"
+  ],
+  "stdinUtf8": "",
+  "expected": {
+    "stdoutDeliveredUtf8": "",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "processes": {
+      "created": 1,
+      "runningAfterExit": 0
+    },
+    "stillEmptyAfterExit": [
+      "workspace",
+      "home",
+      "configuration",
+      "local app data",
+      "roaming app data",
+      "temporary directory"
+    ]
+  },
+  "normalizations": [
+    "processes.created counts every process in the job. `--version` with the read end closed before the start was also measured twice in each of three other arrangements (evidence 4eafa4eb-ff2d-4863-ad2f-acaf84de12bf, console and console-rest groups). With DETACHED_PROCESS the count is 1. A harness that gives the process a console of its own (CREATE_NEW_CONSOLE or CREATE_NO_WINDOW) also finds the console host, conhost.exe, in the job, for a count of 2. The comparator starts no process of its own in any of them, and its output, status and entries are the same."
+  ],
+  "coverage": "The failed write is ignored: no diagnostic and the same status as with a reader. `--help` under the same condition also exits 0 silently (negative path in fixtures/cli/help-reader-closes-early.json)."
+}

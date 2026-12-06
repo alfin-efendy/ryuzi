@@ -136,6 +136,7 @@
               "38": "{ruleFullWidth}",
               "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
             },
+            "note": "rows 35 and 39 as they stand from about 0.1 s to about 10 s after the composer's first frame; see timedEffects for their onset and expiry",
             "drawnCursor": { "row": 37, "column": 2, "style": "inverse cell" },
             "modesSet": ["alternate screen (1049)", "mouse 1000, 1002, 1003 and 1006"],
             "files": { "profile": ["modified .claude.json: projects[{workspace}].hasTrustDialogAccepted true", "added sessions/{pid}.json"] },
@@ -188,7 +189,30 @@
     "{keyTail20} is the last 20 characters of the supplied key; {ruleFullWidth} is ─ repeated to the full width; {padTo118} pads with spaces so that the row is 118 cells wide. The composer prompt is ❯ followed by a no-break space (U+00A0).",
     "Rows not listed are blank or belong to the named region. Trailing spaces are ignored.",
     "The terminal cursor's position while it is hidden is not compared; only its visibility and the drawn inverse cell are.",
-    "Byte sequences, repaint order and timing are not compared."
+    "Byte sequences and repaint order are not compared. Timing is compared only for the rows in timedEffects, within the stated tolerance."
   ],
-  "coverage": "Two runs in separate fresh profiles agreed on every listed row, cursor visibility, buffer, mode set, title, exit code and file change; the negative path was run twice more and agreed. Colors other than the inverse cursor cell, and Windows Terminal's own input translation and reflow, are unverified."
+  "timedEffects": {
+    "evidenceId": "d79cd721-6084-4323-ad6a-7a245e45b1b0",
+    "conditions": [
+      "the first launch of this fixture, re-run in two fresh profiles under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor of the workspace or profile",
+      "after trust is accepted, no input: a snapshot every 200 ms for 14 s, then Ctrl+C twice",
+      "times are milliseconds from the arrival of the output chunk that holds the composer's first frame, on the harness clock; an onset or expiry is the arrival of the chunk that draws or erases the text. The first frame came about 5.6 s after the process started"
+    ],
+    "effortNotice": {
+      "row": 35,
+      "text": "{padTo118}◐ medium · /effort",
+      "onset": "in the composer's first frame",
+      "expiry": "erased (CSI K from its first cell) 9968 and 9960 ms after the first frame; row 35 stays blank afterwards"
+    },
+    "agentsSuffix": {
+      "row": 39,
+      "onset": "the first frame's footer reads '  ⏵⏵ auto mode on'. ' (shift+tab to cycle) · ← for agents' is added by the next frame, 91 and 111 ms later",
+      "expiry": "' · ← for agents' is erased 9997 and 9994 ms after the first frame; the footer then reads '  ⏵⏵ auto mode on (shift+tab to cycle)'. The suffix shows only while the draft is empty (see fixtures/discovery/slash-menu-120x40.json)"
+    },
+    "bootWrite": ".claude.json is written once in the 200 ms snapshot interval in which both expire; no other write happens while the composer is idle",
+    "notTimed": "the auto mode notice in rows 5-8 stays for the whole 14 s",
+    "tolerance": "onset within 0.2 s of the first frame; expiry between 9.5 and 10.5 s after it",
+    "staticReading": "the effort notice is a notification with a 10000 ms timeout and the suffix has its own 10000 ms timer; the boot check turns healthy 10000 ms after the first frame (see fixtures/discovery/slash-menu-120x40.json timedEffects)"
+  },
+  "coverage": "Two runs in separate fresh profiles agreed on every listed row, cursor visibility, buffer, mode set, title, exit code and file change; the negative path was run twice more and agreed. The timed rows were measured in two further runs (timedEffects), which agreed on every snapshot outside the 200 ms interval in which the rows expire. Colors other than the inverse cursor cell, and Windows Terminal's own input translation and reflow, are unverified."
 }
