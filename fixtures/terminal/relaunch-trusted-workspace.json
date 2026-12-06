@@ -28,6 +28,7 @@
         "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
       },
       "otherRows": "blank: no auto-mode notice and no first-run screens",
+      "timedRows": "rows 35 and 39 as they stand from about 0.1 s to about 10 s after this frame; see timedEffects",
       "drawnCursor": { "row": 37, "column": 2, "style": "inverse cell" },
       "focus": "the composer; typed text goes into the draft",
       "modesSet": ["alternate screen (1049)", "mouse 1000, 1002, 1003 and 1006", "bracketed paste (2004)", "focus reporting (1004)", "2031", "kitty keyboard flags 5 pushed", "modifyOtherKeys 2"],
@@ -35,7 +36,7 @@
       "unansweredQueries": ["CSI >0q", "CSI ?u", "OSC 7501;?"],
       "files": { "profile": ["modified .claude.json", "added sessions/{pid}.json", "added sessions/{pid}.{hash}.key"] }
     },
-    "idleThreeSeconds": "the frame does not change",
+    "idleThreeSeconds": "the frame does not change; the timed rows expire only about 10 s after the first frame",
     "typeSlashExit": {
       "rows": {
         "34": "  ❯ /exit                       Exit the CLI",
@@ -58,7 +59,29 @@
   "negativePath": "with an untrusted workspace or an unfinished onboarding, the first frame is the trust dialog or the onboarding instead (see trust-decline.json and first-run-120x40.json)",
   "normalizations": [
     "Placeholders as in first-run-120x40.json.",
-    "The hidden cursor position, byte sequences and timing are not compared."
+    "The hidden cursor position and byte sequences are not compared. Timing is compared only for the rows in timedEffects, within the stated tolerance."
   ],
+  "timedEffects": {
+    "evidenceId": "d79cd721-6084-4323-ad6a-7a245e45b1b0",
+    "conditions": [
+      "the second launch after the onboarding launch of fixtures/terminal/first-run-120x40.json timedEffects, in the same fresh profile and workspace; two runs",
+      "no input: a snapshot every 200 ms for 14 s, then Ctrl+C twice",
+      "times are milliseconds from the arrival of the output chunk that holds the composer's first frame, about 0.4 s after the process started; an onset or expiry is the arrival of the chunk that draws or erases the text"
+    ],
+    "effortNotice": {
+      "row": 35,
+      "text": "{padTo118}◐ medium · /effort",
+      "onset": "in the first frame",
+      "expiry": "erased 9973 and 9974 ms after the first frame; row 35 stays blank afterwards"
+    },
+    "agentsSuffix": {
+      "row": 39,
+      "onset": "the first frame's footer reads '  ⏵⏵ auto mode on'; ' (shift+tab to cycle) · ← for agents' is added 80 and 90 ms later",
+      "expiry": "' · ← for agents' is erased 9998 and 10000 ms after the first frame, leaving '  ⏵⏵ auto mode on (shift+tab to cycle)'"
+    },
+    "bootWrite": "besides the writes at start, .claude.json is written once in the 200 ms snapshot interval in which both expire",
+    "tolerance": "onset within 0.2 s of the first frame; expiry between 9.5 and 10.5 s after it",
+    "staticReading": "as in fixtures/terminal/first-run-120x40.json timedEffects"
+  },
   "coverage": "Two runs in separate fresh profiles agreed on every listed row, cursor, mode set, title, query, exit code and file change. That the description column follows the longest available command name comes from reading the bundle and from earlier runs whose menu included extra skills (column 35 there); it was not varied on purpose."
 }

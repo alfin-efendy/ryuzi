@@ -2,42 +2,47 @@
   "case": "composer-editing-120x40",
   "family": "F02",
   "status": "characterized",
-  "evidenceId": "789703f0-934b-460d-997e-b837c3e5326d",
+  "evidenceId": "859ebc3c-f161-4558-ad5d-ab21de1e6a0e",
+  "supersedes": {
+    "evidenceIds": ["789703f0-934b-460d-997e-b837c3e5326d", "1f218af4-12be-4844-bbf2-0b10bafa4b31"],
+    "reason": "789703f0 was captured in a workspace under the account's home directory, whose .claude directory the comparator read as an ancestor project's. Both were re-measured under clean conditions and agree with the expectations they backed. Their raw captures are left as they are"
+  },
   "platform": "Windows",
   "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
   "conditions": [
-    "same environment as fixtures/terminal/first-run-120x40.json, except the workspace: it lay under the account's home directory, whose .claude directory the comparator reads as that of an ancestor project. No expectation here involves a command menu or the prompt sent to the model, and an independent run in a workspace without an ancestor .claude directory did not contradict this fixture",
-    "relaunch in a profile and workspace prepared by a first run (onboarding completed, key approved, workspace trusted)",
+    "the environment of fixtures/terminal/first-run-120x40.json: no EDITOR or VISUAL variable, so the external editor is Notepad",
+    "each run has its own profile, home, app data, temporary directory and workspace under a probe root on another drive than the account's home. No ancestor of them holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git",
+    "launch 1 completes onboarding and trusts the workspace, then exits with Ctrl+C twice. The steps below are launch 2; launch 3 measures the timed hints (timedEffects)",
     "the loopback mock answers every model request with a streamed text reply 'ok'",
-    "keys are win32-input-mode records; pastes are bracketed (DECSET 2004 was set) with CR line breaks; one step writes the kitty sequence CSI 13;2u directly"
+    "keys are win32-input-mode records; pastes are bracketed (DECSET 2004 was set) with CR line breaks; one step writes the kitty sequence CSI 13;2u directly. Steps are about 0.5 s apart"
   ],
   "size": { "columns": 120, "rows": 40 },
   "argv": [],
   "stdinUtf8": null,
   "layout": {
     "fixedRows": {
-      "39": "footer: '  ⏵⏵ auto mode on (shift+tab to cycle)', followed by ' · ← for agents' only while the draft is empty",
+      "39": "footer: '  ⏵⏵ auto mode on (shift+tab to cycle)', followed by ' · ← for agents' only while the draft is empty and only until the suffix expires (timedEffects)",
       "38": "{ruleFullWidth}"
     },
-    "draft": "Draft lines end at row 37 and grow upward. The first line starts with '❯ '; later lines are indented by two spaces. Text wraps at 116 cells (columns − 4). A word longer than the line is broken at the edge; it starts on a new line only if that needs fewer breaks.",
-    "aboveDraft": "a {ruleFullWidth} row, and above it an indicator row that ends at cell 118. It shows '◐ medium · /effort', or the transient hint 'ctrl+g to edit in Notepad' after a newline is inserted. When the hint disappears is timing-dependent and not compared",
+    "draft": "Draft lines end at row 37 and grow upward. The first line starts with '❯ '; later lines are indented by two spaces. Text wraps at 116 cells (columns − 4). A word longer than the line is broken at the edge; it starts on a new line only if that needs fewer breaks.",
+    "aboveDraft": "a {ruleFullWidth} row, and above it an indicator row whose text ends at cell 118: the effort notice '◐ medium · /effort', the hint 'ctrl+g to edit in Notepad', or blank. Which one it shows depends on time (timedEffects)",
     "cursor": "the terminal cursor stays hidden; the drawn cursor is one inverse cell"
   },
   "steps": [
-    { "input": { "text": "漢字テスト 👍 one" }, "draftRows": ["❯ 漢字テスト 👍 one"], "drawnCursor": { "draftRow": 0, "column": 19 }, "note": "the CJK characters and the emoji each take two cells" },
-    { "input": { "keys": ["Ctrl+J"] }, "draftRows": ["❯ 漢字テスト 👍 one", ""], "drawnCursor": { "draftRow": 1, "column": 2 }, "indicator": "ctrl+g to edit in Notepad" },
-    { "input": { "text": "two\\" }, "draftRows": ["❯ 漢字テスト 👍 one", "  two\\"], "drawnCursor": { "draftRow": 1, "column": 6 } },
-    { "input": { "keys": ["Enter"] }, "draftRows": ["❯ 漢字テスト 👍 one", "  two", ""], "drawnCursor": { "draftRow": 2, "column": 2 }, "note": "a trailing backslash plus Enter removes the backslash and inserts a newline instead of submitting" },
-    { "input": { "text": "three ✨" }, "draftRows": ["❯ 漢字テスト 👍 one", "  two", "  three ✨"], "drawnCursor": { "draftRow": 2, "column": 10 } },
+    { "input": { "text": "漢字テスト 👍 one" }, "draftRows": ["❯ 漢字テスト 👍 one"], "drawnCursor": { "draftRow": 0, "column": 19 }, "footer": "  ⏵⏵ auto mode on (shift+tab to cycle)", "note": "the CJK characters and the emoji each take two cells; the agents suffix goes with the empty draft" },
+    { "input": { "keys": ["Ctrl+J"] }, "draftRows": ["❯ 漢字テスト 👍 one", ""], "drawnCursor": { "draftRow": 1, "column": 2 }, "indicator": "ctrl+g to edit in Notepad" },
+    { "input": { "text": "two\\" }, "draftRows": ["❯ 漢字テスト 👍 one", "  two\\"], "drawnCursor": { "draftRow": 1, "column": 6 } },
+    { "input": { "keys": ["Enter"] }, "draftRows": ["❯ 漢字テスト 👍 one", "  two", ""], "drawnCursor": { "draftRow": 2, "column": 2 }, "indicator": "ctrl+g to edit in Notepad", "note": "a trailing backslash plus Enter removes the backslash and inserts a newline instead of submitting. The hint moves up with the indicator row; its timer is not restarted" },
+    { "input": { "text": "three ✨" }, "draftRows": ["❯ 漢字テスト 👍 one", "  two", "  three ✨"], "drawnCursor": { "draftRow": 2, "column": 10 } },
     { "input": { "keys": ["Left", "Left"] }, "drawnCursor": { "draftRow": 2, "column": 7 }, "note": "one Left steps over the whole wide character" },
     { "input": { "keys": ["Home"] }, "drawnCursor": { "draftRow": 2, "column": 2 } },
     { "input": { "keys": ["Up"] }, "drawnCursor": { "draftRow": 1, "column": 2 } },
     { "input": { "keys": ["End"] }, "drawnCursor": { "draftRow": 1, "column": 5 } },
-    { "input": { "keys": ["Down"] }, "drawnCursor": { "draftRow": 2, "column": 5 }, "note": "the column is kept, so the cursor lands after 'thr'" },
+    { "input": { "keys": ["Down"] }, "drawnCursor": { "draftRow": 2, "column": 5 }, "indicator": "◐ medium · /effort", "note": "the column is kept, so the cursor lands after 'thr'. About 5 s after Ctrl+J the hint has given the row back to the effort notice" },
     {
       "input": { "paste": "pasted line one ABCDEFGHIJ×14\\npasted line two with 漢字 and 👍\\npasted line three" },
       "draftRows": [
-        "❯ 漢字テスト 👍 one",
+        "❯ 漢字テスト 👍 one",
         "  two",
         "  thrpasted line one ABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFG",
         "  HIJABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJ",
@@ -45,7 +50,7 @@
         "  pasted line threeee ✨"
       ],
       "drawnCursor": { "draftRow": 5, "column": 19 },
-      "note": "a paste with at most two line breaks is inserted inline at the cursor; no placeholder. For the length limit see pasteLengthLimit"
+      "note": "a paste with at most two line breaks is inserted inline at the cursor; no placeholder, no hint. For the length limit see pasteLengthLimit"
     },
     { "input": { "keys": ["Ctrl+End"] }, "note": "no visible change" },
     {
@@ -53,7 +58,7 @@
       "draftRows": ["…", "  pasted line three[Pasted text #1 +4 lines]ee ✨"],
       "drawnCursor": { "draftRow": 5, "column": 44 },
       "footer": "  paste again to expand",
-      "note": "more than two line breaks: the paste becomes a placeholder that counts its line breaks"
+      "note": "more than two line breaks: the paste becomes a placeholder that counts its line breaks. The footer hint is timed (timedEffects)"
     },
     {
       "input": { "keys": ["Enter"] },
@@ -75,52 +80,82 @@
         "",
         "✻ {verb} for {seconds}s · done {clock}"
       ],
-      "draftRows": ["❯ "],
-      "note": "the draft is submitted with the placeholder expanded. The echo starts at row 6 under the header, uses an ordinary space after ❯, and wraps so that no row is wider than 119 cells (the composer allows 118). The composer returns to one empty line",
-      "files": { "profile": ["added history.jsonl", "added projects/{workspaceKey}/{sessionId}.jsonl", "modified .claude.json"] }
+      "draftRows": ["❯ "],
+      "footer": "  ⏵⏵ auto mode on (shift+tab to cycle)",
+      "note": "the draft is submitted with the placeholder expanded. The echo starts at row 6 under the header, uses an ordinary space after ❯, and wraps so that no row is wider than 119 cells (the composer allows 118). The composer returns to one empty line. While the request runs, the footer reads '  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt', which ends the paste hint; after the reply ' · esc to interrupt' is erased and the agents suffix does not come back, although the reply came only about 9 s after the composer's first frame",
+      "provider": "two requests: one to the small model for the session title, one to the main model with the expanded text",
+      "files": { "profile": ["added history.jsonl", "added projects/{workspaceKey}/{sessionId}.jsonl", "added projects/{workspaceKey}/memory/ (empty)", "modified .claude.json", "modified sessions/{pid}.json"] }
     },
-    { "input": { "text": "shift" }, "draftRows": ["❯ shift"] },
+    { "input": { "text": "shift" }, "draftRows": ["❯ shift"] },
     { "input": { "keys": ["Shift+Enter"] }, "result": "submitted: the transcript gains '❯ shift', '● ok' and a completion line, and the draft is empty", "note": "under win32-input-mode, Shift+Enter reaches the app as a plain Enter" },
-    { "input": { "text": "kitty" }, "draftRows": ["❯ kitty"] },
-    { "input": { "raw": "CSI 13;2u" }, "draftRows": ["❯ kitty", ""], "drawnCursor": { "draftRow": 1, "column": 2 }, "note": "the kitty encoding of Shift+Enter inserts a newline" },
-    { "input": { "keys": ["Ctrl+C"] }, "draftRows": ["❯ "], "footer": "  Press Ctrl-C again to exit", "note": "Ctrl+C on a non-empty draft clears it and arms exit" },
+    { "input": { "text": "kitty" }, "draftRows": ["❯ kitty"] },
+    { "input": { "raw": "CSI 13;2u" }, "draftRows": ["❯ kitty", ""], "drawnCursor": { "draftRow": 1, "column": 2 }, "indicator": "ctrl+g to edit in Notepad", "note": "the kitty encoding of Shift+Enter inserts a newline" },
+    { "input": { "keys": ["Ctrl+C"] }, "draftRows": ["❯ "], "footer": "  Press Ctrl-C again to exit", "indicator": "◐ medium · /effort", "note": "Ctrl+C on a non-empty draft clears it and arms exit. The editor hint goes with the second line, 1.5 s after it appeared; the effort notice is back because its fresh 10 s (timedEffects) have not run out" },
     {
       "input": { "keys": ["Ctrl+C"] },
       "exitCode": 0,
       "buffer": "main",
       "mainScreen": ["", "Resume this session with:", "{command} --resume {sessionId}"],
-      "cursor": { "visible": true, "row": 3, "column": 0 }
+      "cursor": { "visible": true, "row": 3, "column": 0 },
+      "files": { "profile": ["modified .claude.json", "modified projects/{workspaceKey}/{sessionId}.jsonl", "removed sessions/{pid}.json", "removed sessions/{pid}.{hash}.key"] }
     }
   ],
-  "pasteLengthLimit": {
-    "evidenceId": "1f218af4-12be-4844-bbf2-0b10bafa4b31",
+  "timedEffects": {
+    "evidenceId": "859ebc3c-f161-4558-ad5d-ab21de1e6a0e",
     "conditions": [
-      "the environment of fixtures/terminal/first-run-120x40.json, including its workspace without an ancestor .claude directory",
-      "each paste goes into an empty draft in its own relaunch of a profile and workspace prepared by a first run",
-      "the pasted text is one line of 'x' characters, bracketed, with no line break"
+      "launch 3 of each run, in the profile and workspace of the steps above: 'a' and Ctrl+J as soon as the composer shows, then no input for 9.9 s, then a bracketed paste of five lines ('block line 1' to 'block line 5', four line breaks), then no input for 11 s, then Ctrl+C three times about 0.48 s apart. A snapshot every 200 ms",
+      "times are milliseconds on the harness clock between the input write and the arrival of the output chunk that draws or erases the text"
+    ],
+    "editorHint": {
+      "text": "ctrl+g to edit in Notepad, ending at cell 118 of the indicator row",
+      "onset": "drawn 92 and 104 ms after Ctrl+J made the draft two lines",
+      "expiry": "replaced by the effort notice 5088 and 5103 ms after Ctrl+J (4996 and 4999 ms after it was drawn). In the steps above a second newline 1.1 s after the first did not restart it: it went 5009 ms after the first in both runs",
+      "early": "it goes at once when the draft returns to one line (the Ctrl+C step above)"
+    },
+    "effortNotice": {
+      "text": "{padTo118}◐ medium · /effort",
+      "behavior": "the editor hint takes the indicator row from the effort notice. When the hint ends, the effort notice comes back for a fresh period: erased 10003 and 10001 ms after it came back, about 15.5 s after start. Without a hint it expires about 10 s after the first frame (fixtures/terminal/first-run-120x40.json timedEffects)"
+    },
+    "pasteHint": {
+      "row": 39,
+      "text": "  paste again to expand",
+      "onset": "drawn with the placeholder 22 and 23 ms after the paste",
+      "expiry": "the footer '  ⏵⏵ auto mode on (shift+tab to cycle)' is redrawn 8015 and 8014 ms after the paste (7993 and 7991 ms after the hint was drawn); the placeholder stays",
+      "end": "submitting the draft also ends it"
+    },
+    "tolerance": "onsets within 0.2 s of the input; the editor hint lasts 4.8 to 5.2 s, the paste hint 7.8 to 8.2 s, the returned effort notice 9.8 to 10.2 s",
+    "staticReading": "the editor hint is an immediate notification with a 5000 ms timeout that is removed when the condition that posted it stops holding; an immediate notification puts the current one back in the queue with a fresh timeout. The paste hint shows for 8000 ms when the pasted text is at most 100000 characters long"
+  },
+  "pasteLengthLimit": {
+    "evidenceId": "82100534-43c8-45c7-bf69-de7e880fa94b",
+    "conditions": [
+      "the environment and probe root above",
+      "each paste goes into an empty draft about 10 ms after the composer's first frame, in its own relaunch (launches 2 and 3) of a profile and workspace prepared by launch 1",
+      "the pasted text is one line of 'x' characters, bracketed, with no line break; then no input for 10 s, a snapshot every 500 ms, then Ctrl+C three times"
     ],
     "steps": [
       {
         "input": { "paste": "800 characters" },
-        "draftRows": ["❯ {116 x}", "  {116 x}", "  {116 x}", "  {116 x}", "  {116 x}", "  {116 x}", "  {104 x}"],
+        "draftRows": ["❯ {116 x}", "  {116 x}", "  {116 x}", "  {116 x}", "  {116 x}", "  {116 x}", "  {104 x}"],
         "drawnCursor": { "draftRow": 6, "column": 106 },
         "footer": "  ⏵⏵ auto mode on (shift+tab to cycle)",
-        "note": "inserted inline"
+        "note": "inserted inline, with no hint"
       },
       {
         "input": { "paste": "801 characters" },
-        "draftRows": ["❯ [Pasted text #1]"],
+        "draftRows": ["❯ [Pasted text #1]"],
         "drawnCursor": { "draftRow": 0, "column": 18 },
         "footer": "  paste again to expand",
-        "note": "more than 800 characters: the paste becomes a placeholder. With no line break it carries no '+N lines' suffix"
+        "note": "more than 800 characters: the paste becomes a placeholder. With no line break it carries no '+N lines' suffix. The footer hint follows timedEffects.pasteHint: drawn 27 and 35 ms after the paste, replaced by '  ⏵⏵ auto mode on (shift+tab to cycle)' 8031 and 8039 ms after it"
       }
     ],
+    "staticReading": "a paste becomes a placeholder when it is longer than 800 characters or has more line breaks than min(rows − 10, 2), which is 2 at 40 rows",
     "coverage": "Two runs in separate fresh profiles agreed. Only these two lengths, without line breaks, were measured."
   },
   "normalizations": [
-    "Placeholders as in first-run-120x40.json. {N x} is a run of N 'x' characters. {verb} is a random completion verb; {seconds}, {clock} and {sessionId} vary.",
+    "Placeholders as in first-run-120x40.json. {N x} is a run of N 'x' characters. {verb} is a random completion verb; {seconds}, {clock}, {sessionId} and {workspaceKey} vary.",
     "draftRow 0 is the first draft line; absolute rows follow from the layout.",
-    "Byte sequences, timing, and the moment the transient hint disappears are not compared."
+    "Byte sequences are not compared. Timing is compared only for timedEffects, within its tolerance; the indicator and footer of a step follow from the step times above."
   ],
-  "coverage": "Two runs in separate fresh profiles agreed on every step. Unverified: whether Windows Terminal itself delivers Shift+Enter as a win32 record or as CSI 13;2u through its console host, and the same steps at 80x24, which have only one complete run."
+  "coverage": "Two runs in separate fresh profiles agreed on every step of launches 1-3: rows, drawn cursor, modes, exit code, file changes and model requests, after the normalizations. In launch 3 the snapshot taken with Ctrl+J, within 15 ms of the first frame, differed in whether the title animation and a temporary file-watch probe had started yet. Unverified: whether Windows Terminal itself delivers Shift+Enter as a win32 record or as CSI 13;2u through its console host, and the classic renderer."
 }

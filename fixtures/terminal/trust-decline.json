@@ -2,13 +2,17 @@
   "case": "trust-decline",
   "family": "F02",
   "status": "characterized",
-  "evidenceId": "9052009e-6ed3-4079-800e-5413ca09188f",
+  "evidenceId": "cd3bef0d-7249-4dfe-aa3b-71feb9f69aa5",
+  "supersedes": {
+    "evidenceIds": ["9052009e-6ed3-4079-800e-5413ca09188f"],
+    "reason": "9052009e was captured in a workspace under the account's home directory, whose .claude directory the comparator read as an ancestor project's. The re-measurement under clean conditions agrees with every expectation it backed. Its raw capture is left as it is"
+  },
   "platform": "Windows",
   "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
   "conditions": [
-    "same environment as fixtures/terminal/first-run-120x40.json, except the workspace: it lay under the account's home directory, whose .claude directory the comparator reads as that of an ancestor project. No expectation here involves a command menu or the prompt sent to the model, and an independent run in a workspace without an ancestor .claude directory did not contradict this fixture",
+    "same environment as fixtures/terminal/first-run-120x40.json. Each run has its own profile, home, app data, temporary directory and workspace under a probe root on another drive than the account's home; no ancestor of them holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git",
     "the program runs under cmd.exe, which first prints 45 marker lines (shell-line-1 to shell-line-45). This leaves real shell scrollback, and cmd returns the program's exit status",
-    "launch 1 uses a fresh profile; launches 2 and 3 reuse that profile and workspace"
+    "launch 1 uses a fresh profile; launches 2-4 reuse that profile and workspace in order. Each decision comes about 1 s after the dialog is drawn"
   ],
   "size": { "columns": 120, "rows": 40 },
   "argv": [],
@@ -48,7 +52,8 @@
         ],
         "scrollback": "shell-line-1 to shell-line-43, each exactly once. The onboarding screens are gone because the trust dialog replaced them in place",
         "modesAfterExit": "the alternate screen is never entered. Bracketed paste, 2031 and the kitty keyboard flags are reset, modifyOtherKeys is reset, the title is cleared and the cursor is shown. Focus reporting (1004) stays set until the console host closes",
-        "files": { "profile": ["modified .claude.json: onboarding completed, but no projects entry with hasTrustDialogAccepted", "removed sessions/{pid}.{hash}.key", "settings.json with theme \"auto\""], "workspace": "unchanged (empty)" }
+        "files": { "profile": ["modified .claude.json: onboarding completed, and no projects key at all", "removed sessions/{pid}.{hash}.key", "settings.json with theme \"auto\""], "workspace": "unchanged (empty)", "home": "unchanged", "temp": "an empty claude directory" },
+        "network": "the two startup reachability checks only; nothing after the decision"
       }
     },
     {
@@ -59,7 +64,8 @@
         "firstFrame": "the trust dialog, with no welcome, theme, API key or security screens. It starts two rows below the shell output: one blank row, then the rule",
         "exitCode": 0,
         "afterExit": "the dialog stays on the main screen exactly as drawn, followed by a blank row and the same two-line message as the first launch, with the cursor visible in column 0 of the next row",
-        "files": { "profile": ["sessions/{pid}.{hash}.key added at start and removed at exit"], "trust": "still not recorded" }
+        "files": { "profile": ["sessions/{pid}.{hash}.key added at start and removed at exit; .claude.json is not written"], "trust": "still not recorded" },
+        "network": "none"
       }
     },
     {
@@ -69,7 +75,18 @@
       "expect": {
         "afterFirstCtrlC": "the footer line 'Enter to confirm · Esc to cancel' becomes ' Press Ctrl-C again to exit'; the dialog stays",
         "exitCode": 1,
-        "afterExit": "the dialog remains with the ' Press Ctrl-C again to exit' footer, then a blank row, then the same two-line message, with the cursor visible in column 0 of the next row"
+        "afterExit": "the dialog remains with the ' Press Ctrl-C again to exit' footer, then a blank row, then the same two-line message, with the cursor visible in column 0 of the next row",
+        "files": { "profile": ["sessions/{pid}.{hash}.key added at start and removed at exit; .claude.json is not written"] }
+      }
+    },
+    {
+      "name": "relaunch after three declines, Esc",
+      "preconditions": "profile after launches 1-3",
+      "keys": ["Esc"],
+      "expect": {
+        "firstFrame": "the trust dialog again, as in the second launch; declining any number of times records nothing that would skip it",
+        "exitCode": 0,
+        "afterExit": "as in the second launch"
       }
     }
   ],
@@ -78,5 +95,5 @@
     "The shell marker lines stand in for whatever the shell printed before the launch. The expectation is that they are neither lost nor duplicated.",
     "The hidden cursor position before exit, byte sequences and timing are not compared."
   ],
-  "coverage": "Two runs in separate fresh profiles agreed on every step, exit code and file change. The message is printed in all three decline paths; only the exit code differs (Enter 1, Esc 0, Ctrl+C twice 1)."
+  "coverage": "Two runs in separate fresh profiles agreed on every step, exit code, file change and proxy request after the normalizations. The message is printed in all three decline paths; only the exit code differs (Enter 1, Esc 0, Ctrl+C twice 1). Windows Terminal itself and the 80x24 dialog after a decline are unverified."
 }

@@ -60,6 +60,10 @@ fn masked_env(env: &BTreeMap<String, String>) -> Value {
     Value::Object(out)
 }
 
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    needle.is_empty() || haystack.windows(needle.len()).any(|w| w == needle)
+}
+
 /// Sends an empty POST to a loopback URL (for example a mock provider's tick
 /// route) and returns the response status. Other hosts are refused.
 fn post_loopback(url: &str) -> Result<u16> {
@@ -220,6 +224,35 @@ impl Runner {
             }
             self.pump_once(Duration::from_millis(10))?;
         }
+    }
+
+    /// Waits for output that arrives from now on until it contains `pattern`,
+    /// even across chunk boundaries, and returns the chunk that completed the
+    /// match. Returns `None` on timeout or when the output closes first.
+    fn wait_for_raw(&mut self, pattern: &[u8], timeout: u64) -> Result<Option<Value>> {
+        let begin = Instant::now();
+        let mut seen = Vec::new();
+        while !self.output_closed && begin.elapsed() < Duration::from_millis(timeout) {
+            match self.rx.recv_timeout(Duration::from_millis(10)) {
+                Ok(Output::Data(at, bytes)) => {
+                    let offset = self.raw_len;
+                    self.ingest(at, &bytes)?;
+                    seen.extend_from_slice(&bytes);
+                    if contains(&seen, pattern) {
+                        let at_ms = at.duration_since(self.start).as_millis() as u64;
+                        return Ok(Some(
+                            json!({ "atMs": at_ms, "offset": offset, "len": bytes.len() }),
+                        ));
+                    }
+                }
+                Ok(Output::Closed) | Err(RecvTimeoutError::Disconnected) => {
+                    self.output_closed = true
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+            self.check_exit();
+        }
+        Ok(None)
     }
 
     fn send(&mut self, data: &str, origin: &str) -> Result<()> {
@@ -389,6 +422,17 @@ impl Runner {
             let exited = self.wait_until(timeout, |r| r.exit.is_some())?;
             outcome.insert("matched".into(), json!(exited));
         } else if let Some(code) = step.get("terminate").and_then(Value::as_u64) {
+            if let Some(pattern) = str_field(step, "whenRaw") {
+                let chunk = self.wait_for_raw(pattern.as_bytes(), timeout)?;
+                outcome.insert("matched".into(), json!(chunk.is_some()));
+                outcome.insert("triggerChunk".into(), chunk.unwrap_or(Value::Null));
+            }
+            outcome.insert("terminatedAtMs".into(), json!(self.ms()));
+            outcome.insert("rawOffsetAtTerminate".into(), json!(self.raw_len));
+            outcome.insert(
+                "synchronizedOutputAtTerminate".into(),
+                json!(self.screen.dec(2026)),
+            );
             self.session.terminate(code as u32);
         } else if step.get("closeConsole").is_some() {
             self.session.close_console();
@@ -671,5 +715,43 @@ mod tests {
             .join()
             .unwrap()
             .starts_with("POST /__mock/tick?n=2 HTTP/1.1\r\n"));
+    }
+
+    #[test]
+    fn terminate_when_raw_waits_for_the_output_then_kills() {
+        let dir = std::env::temp_dir().join(format!("conpty-capture-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let comspec =
+            std::env::var("ComSpec").unwrap_or_else(|_| r"C:\Windows\System32\cmd.exe".into());
+        // `pause` keeps cmd running, so only the timed termination can end it.
+        let scenario = serde_json::json!({
+            "executable": comspec,
+            "args": ["/d", "/s", "/c", "echo ready-marker&pause>nul"],
+            "cwd": dir.to_string_lossy(),
+            "inheritEnv": ["SystemRoot"],
+            "size": { "columns": 80, "rows": 24 },
+            "steps": [{ "label": "kill", "terminate": 7, "whenRaw": "ready-marker", "timeoutMs": 10000, "required": true }]
+        });
+        let scenario_path = dir.join("scenario.json");
+        std::fs::write(&scenario_path, scenario.to_string()).unwrap();
+        let out = dir.join("out");
+        super::run(&scenario_path, &out).unwrap();
+
+        let result: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(out.join("result.json")).unwrap())
+                .unwrap();
+        assert_eq!(result["exit"]["code"], 7);
+        assert_eq!(result["exit"]["terminatedByHarness"], false);
+        let steps = std::fs::read_to_string(out.join("steps.jsonl")).unwrap();
+        let step: serde_json::Value = serde_json::from_str(steps.lines().next().unwrap()).unwrap();
+        let outcome = &step["outcome"];
+        assert_eq!(outcome["matched"], true);
+        let chunk_end = outcome["triggerChunk"]["offset"].as_u64().unwrap()
+            + outcome["triggerChunk"]["len"].as_u64().unwrap();
+        assert!(outcome["rawOffsetAtTerminate"].as_u64().unwrap() >= chunk_end);
+        let raw = std::fs::read(out.join("raw.vt")).unwrap();
+        assert!(super::contains(&raw[..chunk_end as usize], b"ready-marker"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
