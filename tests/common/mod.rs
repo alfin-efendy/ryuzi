@@ -1,16 +1,98 @@
+// Each test crate uses its own part of these helpers.
+#![allow(dead_code)]
+
+pub mod json;
+
 use std::env;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{self, Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-struct FixtureRoot(PathBuf);
+use json::Json;
 
-impl Drop for FixtureRoot {
+/// Fresh workspace, home, profile, app data and temporary directories for one run of the
+/// packaged binary, removed with everything in them when dropped.
+pub struct FreshDirs {
+    root: PathBuf,
+    pub workspace: PathBuf,
+    observed: [PathBuf; 6],
+}
+
+impl FreshDirs {
+    pub fn new() -> FreshDirs {
+        static RUNS: AtomicUsize = AtomicUsize::new(0);
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let run = RUNS.fetch_add(1, Ordering::Relaxed);
+        let root = env::temp_dir().join(format!("ryuzi-cli-{}-{run}-{nonce}", process::id()));
+        fs::create_dir(&root).unwrap();
+        let observed = ["workspace", "home", "config", "local", "roaming", "temp"].map(|name| {
+            let path = root.join(name);
+            fs::create_dir(&path).unwrap();
+            path
+        });
+        FreshDirs {
+            workspace: observed[0].clone(),
+            root,
+            observed,
+        }
+    }
+
+    /// A directory for harness files beside, not inside, the observed directories.
+    pub fn harness(&self) -> &Path {
+        &self.root
+    }
+
+    /// The scrubbed environment the S1 fixtures were measured with, pointing at these
+    /// directories.
+    pub fn environment(&self) -> Vec<(&'static str, OsString)> {
+        let [_, home, config, local, roaming, temp] = &self.observed;
+        let mut vars = vec![
+            ("NO_COLOR", OsString::from("1")),
+            ("HOME", home.into()),
+            ("USERPROFILE", home.into()),
+            ("XDG_CONFIG_HOME", config.into()),
+            ("LOCALAPPDATA", local.into()),
+            ("APPDATA", roaming.into()),
+            ("TEMP", temp.into()),
+            ("TMP", temp.into()),
+            ("TMPDIR", temp.into()),
+        ];
+        if let Some(system_root) = env::var_os("SystemRoot") {
+            vars.push(("SystemRoot", system_root));
+        }
+        vars
+    }
+
+    /// The packaged binary with `args`, this environment and the workspace as its directory.
+    pub fn command<S: AsRef<OsStr>>(&self, args: &[S]) -> Command {
+        let mut cli = Command::new(env!("CARGO_BIN_EXE_ryuzi"));
+        cli.args(args)
+            .current_dir(&self.workspace)
+            .env_clear()
+            .envs(self.environment());
+        cli
+    }
+
+    /// Fails if any observed directory gained an entry.
+    pub fn assert_untouched(&self) {
+        for dir in &self.observed {
+            assert!(
+                fs::read_dir(dir).unwrap().next().is_none(),
+                "{dir:?} was modified"
+            );
+        }
+    }
+}
+
+impl Drop for FreshDirs {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        let _ = fs::remove_dir_all(&self.root);
     }
 }
 
@@ -18,48 +100,53 @@ impl Drop for FixtureRoot {
 /// environment and fresh workspace, profile and temporary directories. Fails if any of those
 /// directories gained an entry.
 pub fn run_in_fresh_pipe<S: AsRef<OsStr>>(args: &[S]) -> Output {
-    static RUNS: AtomicUsize = AtomicUsize::new(0);
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let run = RUNS.fetch_add(1, Ordering::Relaxed);
-    let path = env::temp_dir().join(format!("ryuzi-cli-{}-{run}-{nonce}", process::id()));
-    fs::create_dir(&path).unwrap();
-    let root = FixtureRoot(path);
-    let [workspace, home, config, local, roaming, temp] =
-        ["workspace", "home", "config", "local", "roaming", "temp"].map(|name| {
-            let path = root.0.join(name);
-            fs::create_dir(&path).unwrap();
-            path
-        });
-
-    let mut cli = Command::new(env!("CARGO_BIN_EXE_ryuzi"));
-    cli.args(args)
-        .current_dir(&workspace)
+    let dirs = FreshDirs::new();
+    let output = dirs
+        .command(args)
         .stdin(Stdio::piped())
-        .env_clear()
-        .env("NO_COLOR", "1")
-        .env("HOME", &home)
-        .env("USERPROFILE", &home)
-        .env("XDG_CONFIG_HOME", &config)
-        .env("LOCALAPPDATA", &local)
-        .env("APPDATA", &roaming)
-        .env("TEMP", &temp)
-        .env("TMP", &temp)
-        .env("TMPDIR", &temp);
-    if let Some(system_root) = env::var_os("SystemRoot") {
-        cli.env("SystemRoot", system_root);
-    }
-    let output = cli
         .output()
         .expect("launch the packaged binary with piped EOF");
-
-    for dir in [workspace, home, config, local, roaming, temp] {
-        assert!(
-            fs::read_dir(&dir).unwrap().next().is_none(),
-            "{dir:?} was modified"
-        );
-    }
+    dirs.assert_untouched();
     output
+}
+
+/// An anonymous pipe as the fixture harness made it: `CreatePipe` with a buffer size of 0, the
+/// system default (4096 bytes). `Stdio::piped()` uses a larger buffer, which the help fits in.
+/// Returns the read end and the write end to hand to the child.
+#[cfg(windows)]
+pub fn default_buffer_pipe() -> (fs::File, Stdio) {
+    use std::ffi::c_void;
+    use std::os::windows::io::{FromRawHandle, OwnedHandle, RawHandle};
+    use std::{io, ptr};
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreatePipe(
+            read: *mut RawHandle,
+            write: *mut RawHandle,
+            attributes: *const c_void,
+            size: u32,
+        ) -> i32;
+    }
+
+    let (mut read, mut write) = (ptr::null_mut(), ptr::null_mut());
+    // SAFETY: both pointers are valid for writes; default security attributes are allowed.
+    let created = unsafe { CreatePipe(&mut read, &mut write, ptr::null(), 0) };
+    assert_ne!(created, 0, "CreatePipe: {}", io::Error::last_os_error());
+    // SAFETY: CreatePipe succeeded, so both handles are open and owned by nothing else.
+    unsafe {
+        (
+            OwnedHandle::from_raw_handle(read).into(),
+            OwnedHandle::from_raw_handle(write).into(),
+        )
+    }
+}
+
+/// Reads and parses a fixture, named relative to `fixtures/`.
+pub fn fixture(name: &str) -> Json {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("fixtures")
+        .join(name);
+    let text = fs::read_to_string(&path).unwrap_or_else(|error| panic!("read {path:?}: {error}"));
+    Json::parse(&text)
 }
