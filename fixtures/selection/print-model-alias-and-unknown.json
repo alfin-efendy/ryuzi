@@ -44,7 +44,7 @@
       { "value": "fable[1m]", "requestModel": "claude-fable-5-2", "note": "identical to 'fable' in the same sense" },
       { "value": "opusplan", "requestModel": "claude-sonnet-5-5", "systemNames": "Sonnet 5.5", "note": "outside plan mode opusplan uses the Sonnet entry; plan mode was not entered" }
     ],
-    "systemNamesNote": "the system prompt sentence 'You are powered by the model named {label}. The exact model ID is {id}.' names the resolved entry, not the alias",
+    "systemNamesNote": "systemNames is the display label that a system-role message in the request names, together with the request ID, for the resolved catalog entry; the alias is not named. The message is bundled text and its wording is not recorded",
     "settingsWritten": "none"
   },
   "unknownId": {
@@ -55,7 +55,7 @@
       "max_tokens": 32000,
       "output_config": { "effort": "high" },
       "anthropic-beta": "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,mid-conversation-tool-changes-2026-07-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24",
-      "systemNames": "'You are powered by the model no-such-model-c04.' with no label or ID sentence"
+      "systemNames": "the system-role message names only the ID, with no display label (bundled text, wording not recorded)"
     },
     "cases": [
       {
@@ -107,7 +107,7 @@
   },
   "normalizations": [
     "{dummyKey}, {mockPort} and the per-run directory names are per run. {productName} and {modelConfigDocsUrl} follow fixtures/terminal/first-run-120x40.json.",
-    "Only the request fields listed are compared; headers other than anthropic-beta follow fixtures/print/json-result.json. For the [1m] and best cases the whole request was compared with its plain counterpart after the per-run paths were replaced."
+    "Only the request fields listed are compared; system prompt, tool definitions, reminders and the model-naming system message are bundled assets and are not recorded (systemNames records only the label and ID it names). Headers other than anthropic-beta follow fixtures/print/json-result.json. For the [1m] and best cases the whole request was compared with its plain counterpart after the per-run paths were replaced."
   ],
   "coverage": "Two runs per case in separate fresh profiles (nine aliases, and the unknown ID under three mock behaviors) agreed on stdout, stderr, exit status, every request's model, stream flag, tool count, max_tokens, thinking, output_config and anthropic-beta, the directory listings after normalization, the proxy log and the credential check."
 }

@@ -22,7 +22,7 @@
     "keyEchoed": false,
     "providerRequests": 0,
     "proxyRequests": {
-      "count": "2 in each run",
+      "count": "2 in both runs here; 2, 2, 2 and 3 across the four keyed runs with auth-status-text.json. The third came about 60 ms after the second, near process exit: the count races exit, and a connection can also close before sending a request line. Not contractual",
       "each": "CONNECT api.anthropic.com:443 HTTP/1.1",
       "note": "sent through the proxy right after start and answered 403 by the guard; the output does not wait for them. TLS was not terminated, so the request path and purpose are not identified. Without a key no such attempt was made"
     },
@@ -49,7 +49,7 @@
   },
   "normalizations": [
     "Placeholders as in auth-status-no-key.json. {dummyKey} is per run.",
-    "The number of CONNECT attempts is not part of the stdout contract; both runs made 2."
+    "The number of CONNECT attempts is not contractual: it races process exit. Both runs here made 2."
   ],
   "coverage": "Two runs in separate fresh profiles agreed on stdout after the normalizations, stderr, exit status, directory listings and the proxy log. The request path behind the CONNECT attempts is unverified."
 }

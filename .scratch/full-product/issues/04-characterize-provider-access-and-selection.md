@@ -26,7 +26,8 @@ Compare access status, cancelled login and model discovery in empty vs populated
 
 - [x] Record access vs selection separately. Mark multi-provider differences against the [parity decision](../../../docs/adr/0001-parity-contract.md); never submit a real key to a fixture. Done for an API key profile without an account, offline, on Windows: access in `fixtures/access/`, selection in `fixtures/selection/`. Each fixture's `multiProvider` field names its difference.
 - [x] For each entry, record invocation, mode, preconditions, observable result, negative path and an opaque evidence ID or a specific blocker. Keep raw captures and pins external. A measured reference is not an implementation.
-- [ ] Measure the states this offline profile cannot reach: a signed-in account, a stored key from a completed login, `auth logout`, organization restrictions on login methods or models, and a cold prompt cache in a populated session. Each needs a decision on credentials or time and was not attempted.
+- [ ] Measure the access states that need a real account: a signed-in Claude account, a key stored by a completed Console login, and organization restrictions on login methods or models. Blocked by: authorized real accounts, which the probe rules exclude (no real credentials; see "To open M2" in the wave 1 report).
+- [ ] Measure two states this offline profile can reach: `auth logout` with no stored credential, and `/model` in a populated session opened after the prompt cache has gone cold. No decision or account blocks them; they were not attempted and are unverified. The cold case needs `/model` more than the cache TTL after the last reply, which is 300000 ms for this profile (entry 6).
 
 ### Probe conditions
 
@@ -63,7 +64,8 @@ All entries share these conditions, unless an entry says otherwise:
    - Invocation: `auth status` with a dummy `ANTHROPIC_API_KEY`.
    - Observed: the same JSON with `loggedIn: true`, `authMethod: "api_key"` and a final `apiKeySource: "ANTHROPIC_API_KEY"`. Exit 0.
    - Observed: no part of the key is printed, and the key is not written to the profile or the credential store.
-   - Observed: two `CONNECT api.anthropic.com:443` attempts went to the proxy and got 403. The output did not wait for them. Their purpose is unidentified.
+   - Observed: two `CONNECT api.anthropic.com:443` attempts went to the proxy in each run and got 403. The output did not wait for them. Their purpose is unidentified.
+   - The count is not contractual: across the four keyed runs here and in entry 3 it was 2, 2, 2 and 3, and the third came near process exit.
    - Negative path: entry 1.
 3. **`auth status --text`.** [auth-status-text](../../../fixtures/access/auth-status-text.json), evidence `fe3849e1-2c18-4d6c-8f56-cbca48d7e7d1`.
    - Invocation: `auth status --text` without and with the dummy key.
@@ -106,6 +108,7 @@ All entries share these conditions, unless an entry says otherwise:
      - `claude-haiku-5-5` (session naming, no tools) and `claude-opus-5-5` (the turn) for prompt 1;
      - `claude-haiku-5-5` and `claude-sonnet-5-5` for prompt 2.
    - Observed: the `claude-sonnet-5-5` request carries the whole history, including both `/model` command records (the cancelled "Kept model as" one too). A system message names the new model.
+   - Static reading, not measured: the confirmation appears only while the cache is warm (less than the TTL since the last reply, request or cache renewal), when output tokens are above 0 and no switch was confirmed at the current count, and when the target is a different model from the current one and from the last reply's. The TTL here is 300000 ms: the main-thread requests carried `cache_control` without a `ttl`, the 5-minute default. The bundle uses 3600000 ms when the one-hour TTL applies to the REPL main thread. Only `/model` about 3 s after the reply was measured.
    - Negative path: Esc in the confirmation, then Esc in the picker. No setting is written, and no request is made until a prompt is submitted.
 7. **`-p --model <full ID>`.** [print-model-full-id](../../../fixtures/selection/print-model-full-id.json), evidence `5780e890-c19f-45c3-9e7d-59b89f2e4936`.
    - Invocation: `-p --model claude-sonnet-4-6 "Reply with one line."`, and the same with `anthropic::claude-sonnet-4-6`.
@@ -122,8 +125,8 @@ All entries share these conditions, unless an entry says otherwise:
      - `haiku` to `claude-haiku-5-5`;
      - `fable` and `fable[1m]` to `claude-fable-5-2`.
    - Observed: all aliases get `max_tokens` 128000 and effort `medium`. The `[1m]` requests are identical to the plain alias, and the suffix is not sent. Haiku sends the same betas in another order.
-   - Observed: the system prompt names the resolved label and ID, not the alias. `Mock reply.`, exit 0, and nothing is written to settings.
-   - Observed, unknown ID: it is sent unchanged, with no check against a list. Stderr gets `Claude Code doesn't recognize the model "no-such-model-c04", so it assumes a context window of 1m tokens. …` and a `[claude-code:unrecognized_model]` line.
+   - Observed: a system-role message in the request names the resolved label and ID, not the alias. `Mock reply.`, exit 0, and nothing is written to settings.
+   - Observed, unknown ID: it is sent unchanged, with no check against a list, and the system-role message names only the ID. Stderr gets `Claude Code doesn't recognize the model "no-such-model-c04", so it assumes a context window of 1m tokens. …` and a `[claude-code:unrecognized_model]` line.
    - Observed: with the mock accepting the ID, the result is `Mock reply.` and exit 0.
    - Observed: after a single 404, one non-streaming request goes to the same destination, and its reply is printed. Exit 0.
    - Negative path: with a persistent 404, the streamed request and the non-streaming fallback both fail. Stdout gets `There's an issue with the selected model (no-such-model-c04). It may not exist or you may not have access to it. Run --model to pick a different model.`. Exit 1 after about 0.5 s, with no further retry.
@@ -138,7 +141,7 @@ All entries share these conditions, unless an entry says otherwise:
 
 Unverified:
 
-- every state in the open checkbox above;
+- every state in the two open checkboxes above;
 - the purpose of the `CONNECT api.anthropic.com:443` attempts made when a key is present, since TLS was not terminated;
 - UDP and DNS traffic, and TCP connections shorter than the 25 ms sampling interval that bypass the proxy;
 - colors, Windows Terminal itself, other sizes and the classic renderer;

@@ -30,7 +30,7 @@
         "stderrUtf8": "",
         "exitCode": 0,
         "keyEchoed": false,
-        "proxyRequests": "2 and 3 CONNECT api.anthropic.com:443 in the two runs, answered 403 by the guard; as in auth-status-env-key.json"
+        "proxyRequests": "2 and 3 CONNECT api.anthropic.com:443 in the two runs, answered 403 by the guard; as in auth-status-env-key.json, the count races process exit and is not contractual"
       }
     }
   ],
