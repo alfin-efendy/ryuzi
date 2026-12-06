@@ -1,6 +1,7 @@
 // Each test crate uses its own part of these helpers.
 #![allow(dead_code)]
 
+pub mod help;
 pub mod json;
 
 use std::env;
@@ -71,7 +72,12 @@ impl FreshDirs {
 
     /// The packaged binary with `args`, this environment and the workspace as its directory.
     pub fn command<S: AsRef<OsStr>>(&self, args: &[S]) -> Command {
-        let mut cli = Command::new(env!("CARGO_BIN_EXE_ryuzi"));
+        self.command_of(env!("CARGO_BIN_EXE_ryuzi"), args)
+    }
+
+    /// `program` with `args`, this environment and the workspace as its directory.
+    pub fn command_of<P: AsRef<OsStr>, S: AsRef<OsStr>>(&self, program: P, args: &[S]) -> Command {
+        let mut cli = Command::new(program);
         cli.args(args)
             .current_dir(&self.workspace)
             .env_clear()
