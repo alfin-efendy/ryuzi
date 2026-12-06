@@ -2,6 +2,8 @@
 #![allow(dead_code)]
 
 pub mod json;
+#[cfg(windows)]
+pub mod shell;
 
 use std::env;
 use std::ffi::{OsStr, OsString};
