@@ -27,7 +27,8 @@ Observe a partial Turn, interrupt it, then submit another.
 - [x] Capture timing/order, terminal outcome, usage and late events with a controlled source. If output cannot be controlled, it is not a golden stream. The [mock provider](../../../tools/mock-provider/README.md) holds each stream and releases one SSE event per tick, or answers with an error status or a dropped connection. It logs every event it writes and any connection the client closes.
 - [x] For each entry, record invocation, mode, preconditions, observable result, negative path and an opaque evidence ID or a specific blocker. Keep raw captures and pins external. A measured reference is not an implementation.
 - [x] Wave 3: the stderr retry notice when stderr is a terminal, errors and retries in interactive mode, interrupts before the first event, during a tool call or during a retry wait, thinking and tool-use blocks, and 80x24. See [Wave 3](#wave-3).
-- [ ] Not yet measured: Esc with a draft and the classic renderer. Wave 3 lists further open items. Windows Terminal itself moved to [P50](64-close-the-release-scope-against-evidence.md) on 2026-12-07, with conhost as the comparison terminal until then ([ADR 0001](../../../docs/adr/0001-parity-contract.md)).
+- [x] Wave 4: 429 and `retry-after` before streaming, `retry-after` on 529 and 500, connection errors before any response, the dummy key form behind the helper model, and the 400 fixture's submit timing. See [Wave 4](#wave-4).
+- [ ] Not yet measured: Esc with a draft and the classic renderer. Wave 4 lists further open items. Windows Terminal itself moved to [P50](64-close-the-release-scope-against-evidence.md) on 2026-12-07, with conhost as the comparison terminal until then ([ADR 0001](../../../docs/adr/0001-parity-contract.md)).
 
 ### Probe conditions
 
@@ -214,6 +215,80 @@ A second review at `731caa9` rejected no fixture and raised hygiene points. They
 - [ADR 0011](../../../docs/adr/0011-tools-clearances-records-and-raw-captures.md) settles D9. `3e6199bf…`, `4b080b70…` and `559f6394…` still have no `REDACTIONS.md`, because nothing in them needed replacing, and were not touched.
 
 Still open after wave 3: Esc with a draft, the classic renderer, Windows Terminal itself, 429 and `retry-after`, typing during a retry wait, Esc during a 401 retry, text-output interrupts before the first event or during a tool call, `--include-partial-messages` with thinking and tool blocks, and a tool that ignores termination.
+
+## Wave 4
+
+Wave 4 measured 429 and `retry-after` and connection errors before any response, against the same pinned comparator (Claude Code 2.1.337), and stated two things the wave-3 fixtures left implicit. [ADR 0009](../../../docs/adr/0009-retry-only-before-response-content.md) (D7) names 429 and connection errors among the failures before response content where Ryuzi matches the comparator, and left them and `retry-after` unmeasured. The entries below supply that measurement; they do not amend the ADR.
+
+### Wave-4 probe conditions
+
+- Each run's workspace, home, profile (`CLAUDE_CONFIG_DIR`), app data, `TEMP` and `TMP` are new. They lie under a probe root on a different drive from the account's home, and `HOME` and `USERPROFILE` point at the run's home. Before each run the driver confirmed that no `.claude`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `.git` exists between the workspace and the drive root. Instruction-file discovery stays on.
+- The environment is built from scratch as in wave 3, with `ProgramFiles` unset. The key is `sk-ant-api03-{80 hex}-c05w4AA`; `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_SMALL_FAST_MODEL` and `ANTHROPIC_DEFAULT_HAIKU_MODEL` are unset, so the session-title request goes to `claude-haiku-5-5` (entry 1).
+- The proxy variables point at the probe's own port, `127.0.0.1:19140`, held for the whole session. It refuses every connection, except during interactive first launches, where it answers the two reachability checks under a probe CA. It logged no connection during any print run or measured relaunch.
+- The mock is [mock-provider](../../../tools/mock-provider/README.md) as changed on this branch (entry 3), and conpty-capture comes from `main`'s sources at `03a8f84`; both were built outside the repository.
+- Print cases run in a hidden console inside a job object. stdin carries `Say hello.` and LF, then closes; stdout and stderr are piped.
+- Interactive cases use conpty-capture at 120x40 with `WT_SESSION` set. A first launch completes onboarding and trust; the relaunch is measured. Times are measured from the composer's first frame (the first output chunk that draws `❯`), and mock times are aligned to the capture clock by a sync tick.
+- Every case ran twice in fresh profiles, and the two runs agreed. The pin was checked before and after each run and each session. Credential Manager target names were compared before and after each run and session, and every snapshot parsed: 41 targets before and after, none added or removed.
+- Each evidence directory has a `README.md` and a `REDACTIONS.md`. The interactive captures held the host name in profile files the comparator writes (`.claude.json`, `sessions/*.json`); it was replaced with `<host>`. No capture held the account name, the home path or real-profile content.
+
+### Wave-4 entries
+
+1. **Key form and the helper model** (wave 3 report, finding 4). The ten terminal fixtures `error-400`, `error-401`, `esc-before-first-event`, `esc-during-retry-wait`, `esc-during-tool-call`, `esc-interrupt-then-second-prompt`, `retry-before-stream-120x40`, `stream-and-esc-80x24`, `stream-two-chunks` and `thinking-and-tool-blocks` now state the key form and the helper rule. Evidence: their existing IDs; no new capture was needed.
+   - Invocation and mode: the interactive relaunches of those fixtures.
+   - Read from the drivers: the eight wave-3 fixtures used a random `sk-ant-api03-{80 hex}-c05w3AA`, and the two re-verification fixtures used a fixed key that starts `sk-ant-api03-`. None set `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_SMALL_FAST_MODEL` or `ANTHROPIC_DEFAULT_HAIKU_MODEL`.
+   - Observed in their request logs: every `claude-haiku-5-5` request was the session-naming request, one per submitted prompt.
+   - Rule (static, `chunk-48dbct1s.js` and `chunk-gx03qqms.js`):
+     - `ANTHROPIC_SMALL_FAST_MODEL` names the helper model if set.
+     - Otherwise, for the first-party provider, helper requests go to `claude-haiku-5-5` (or `ANTHROPIC_DEFAULT_HAIKU_MODEL`) when the base URL is Anthropic's, or when `ANTHROPIC_AUTH_TOKEN` is unset and the key (not a `/login` managed key) starts `sk-ant-` with `api` as its 8th-10th characters.
+     - In every other case they go to the main model.
+   - Negative path, static only: with another key form, or with `ANTHROPIC_AUTH_TOKEN` set, the session-title request goes to `claude-opus-5-5` and consumes that model's `--respond` plans. The drivers settled every fixture, so no re-measurement was needed.
+2. **Submit timing of the 400 fixture** (wave 3 report, finding 7). [error-400-120x40](../../../fixtures/terminal/error-400-120x40.json), evidence `443e9776-b1f4-4cb6-abbf-9b5de90c9273`, read from its captures; nothing was re-measured.
+   - Observed: the prompt is typed 2.42 s after the composer's first frame and Enter is written at 2.84 s in both runs (2.841 and 2.844 s).
+   - Observed: the "2 s more" snapshot comes at 6.98 and 6.96 s and the first Ctrl+C at 6.98 and 6.97 s, all before the effort notice and the footer suffix expire about 10 s after that frame. Both rows still showed in those steps in both runs.
+3. **Mock provider: response headers and a close before the status line.** [tools/mock-provider](../../../tools/mock-provider/README.md), starting from `main`'s copy.
+   - Status plans take headers: `status:CODE[;NAME=VALUE]...`, for example `status:429;retry-after=2`. The headers go after `request-id` and before `content-length`. Names are letters, digits and `-`; values cannot hold CR or LF.
+   - New `close` plan: the mock reads the request and closes the connection without writing a byte. It logs `dropped` with `eventsWritten` 0 and response status 0.
+   - Limit: the close is orderly (FIN). `TcpStream::set_linger` is unstable on the pinned toolchain, so the mock cannot send a reset (RST).
+   - Checks: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and 12/12 tests pass in the package. The new tests cover header parsing, header order on the wire and the close plan.
+4. **429 before streaming, print.** [rate-limit-429](../../../fixtures/print/rate-limit-429.json), evidence `61f7fc77-199f-4dcd-a337-7e5de57d26a9`.
+   - Invocation: `claude -p`, with stdin `Say hello.`, in text output and with `--output-format stream-json --verbose`.
+   - Preconditions: the main request is answered at once with 429 (`rate_limit_error`), with no extra header, `retry-after: 2`, `retry-after-ms: 3000` or `retry-after: 61`, and then a reply. A fifth plan answers 429 twelve times.
+   - Observed: a 429 is retried like a 529 or 500. Every attempt goes to the same destination with byte-identical requests and `X-Stainless-Retry-Count` 0. The wait follows `min(500·2^(n−1), 32000)` ms plus 0-25 %, with `max_retries` 10. Each stream-json `system/api_retry` record carries `error_status` 429 and `error` `rate_limit`. Text mode writes no retry notice to the piped stderr. After a successful retry the exit status is 0 and stderr is empty.
+   - `retry-after: 2`: each wait is 2.0-2.5 s. Gaps were 2035-2476 ms; announced delays were 2230-2389 ms.
+   - `retry-after-ms: 3000` is ignored, and the waits follow the backoff: 522-621 ms, then 1014-1244 ms.
+   - Negative path, `retry-after: 61`: no retry. After one request, `API Error: Request rejected (429) · mock-provider: rate limited` goes to stdout and the exit status is 1, 0.59-0.80 s after start. stream-json writes `system/init`, a synthetic `assistant` record (`<synthetic>`, `error` `rate_limit`, `api_error_status` 429), then a result with `is_error` true and `terminal_reason` `api_error`.
+   - Negative path, persistent 429: 11 requests, with the last waits at 32-40 s, then the same error and exit 1, 172-180 s after start.
+5. **429 interactively, 120x40.** [rate-limit-429-120x40](../../../fixtures/terminal/rate-limit-429-120x40.json), evidence `a6fcd687-904a-4ecf-bfe5-a2bdb8fff739`.
+   - Invocation: `claude`, relaunched. The prompt `Say hello.` is submitted 2.83-2.87 s after the composer's first frame.
+   - Preconditions: the main request is answered 429 twice without `retry-after`, 429 twice with `retry-after: 2`, or 429 four times, and then a reply.
+   - Observed: `✻ API error · retrying in 1s · attempt 1/10` overwrites the spinner row on row 34. It is drawn 121-139 ms after Enter and 17-35 ms after the first 429. The row counts down for each attempt. The composer keeps focus, and the footer shows `esc to interrupt`.
+   - With `retry-after: 2`, the countdown starts at 3s, or at 2s when less than 2 s remain at the first redraw. The row has no other mark of the header. The reply came 4.54 s after Enter, against 1.76-1.83 s without the header.
+   - From attempt 3 the label is the formatted provider error: `✻ 429 mock-provider: rate limited · retrying in {n}s · attempt 3/10`.
+   - Then the reply is drawn and the completion row follows, as in wave-3 entry 1. Two Ctrl+C exit with status 0.
+   - Static (`chunk-d6s07s7y.js`, `chunk-1b4j8rqh.js`): with `anthropic-ratelimit-unified-*` headers the label is `{limit type} reached` from attempt 1. Not measured.
+6. **Connection errors before any response.** Print: [connection-error-before-response](../../../fixtures/print/connection-error-before-response.json), evidence `134efd8f-7755-4aa3-a5cc-6e390e701459`. Interactive: [connection-error-120x40](../../../fixtures/terminal/connection-error-120x40.json), evidence `6873e1d5-8249-41d7-aaa7-9cbc499af080`.
+   - Preconditions, refused: the base URL is a closed loopback port outside 19000-19999. The driver's own 1 s connect timed out before and after each run, so no listener accepted.
+   - Preconditions, close: the mock reads each request and closes the connection before the status line, with FIN.
+   - Observed, print: both are retried 10 times with the backoff rule, and the Turn fails after 11 attempts, 169-189 s after start.
+     - Refused: `API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)`. By the stream-json record times, retries 1-9 each failed within 3-7 ms of their due time, and the first attempt failed 44-65 ms after `system/init`.
+     - Close: `API Error: Connection dropped (ECONNRESET). Check the gateway set in ANTHROPIC_BASE_URL, then try again.`
+     - Both write the message on stdout, exit 1 and leave stderr empty. In stream-json, `api_retry` records carry `error_status` null and `error` `unknown`, and the synthetic `assistant` record carries `error` `server_error` and `api_error` `connection_failed`.
+   - Observed, close: the 11 requests have byte-identical bodies and `X-Stainless-Retry-Count` 0. The first request sends `Connection: keep-alive`; the retries omit it.
+   - Observed, interactive refused: the label is the formatted error from attempt 1, because `ECONNREFUSED` counts as network down (static, `chunk-1b4j8rqh.js`).
+   - Observed, interactive close: the label is `API error` for attempts 1-2 and `Connection dropped (ECONNRESET)` from attempt 3.
+   - Observed, interactive, both: after the 11th failure, 177-184 s after Enter, `∷ API Error: …` appears on row 8. The composer shows the placeholder `Resend your message to try again`. The session file ends with a synthetic assistant message (`isApiErrorMessage`, `apiError` `connection_failed`). Two Ctrl+C exit with status 0.
+   - Not covered: a TCP reset, DNS and TLS failures, and recovery on a later attempt.
+7. **`retry-after` on 529 and 500, print.** [retry-after-529-500](../../../fixtures/print/retry-after-529-500.json), evidence `3152df38-b23c-42bb-bd0e-3a7f0377df45`.
+   - Invocation: as in entry 4. Preconditions: two 529s or two 500s with `retry-after: 2`, then a reply, or 500 with `retry-after: 61`.
+   - Observed: the header replaces the ADR 0009 backoff when it asks for longer. Both waits were 2.0-2.5 s instead of 0.5-0.625 s and 1.0-1.25 s: gaps 2011-2485 ms, announced delays 2003-2415 ms.
+   - Static (`qF` in `chunk-0efmjznq.js`): the wait is `max(retry-after·(1 + 0–25 %), backoff)`. The case where the backoff is the longer one was not measured.
+   - Negative path: `retry-after: 61` on a 500 ends the Turn after one request, as for 429. The message, `API Error: 500 Internal server error. … check your inference gateway (127.0.0.1:{port}).`, names the base URL's host and port. Exit 1.
+   - For ADR 0009: its delay rule holds only when no `retry-after` is sent. A shorter header leaves it in force (static), a longer one lengthens the wait, and one above 60 s ends the Turn.
+8. **Esc with a draft, and the classic renderer during a held stream.** Not measured; this wave had no capacity left for it.
+
+### Still open after wave 4
+
+Esc with a draft, the classic renderer, Windows Terminal itself, typing during a retry wait, Esc during a 401 retry, text-output interrupts before the first event or during a tool call, `--include-partial-messages` with thinking and tool blocks, a tool that ignores termination, `x-should-retry`, `anthropic-ratelimit-*` headers, a TCP reset before the status line, `retry-after` above 60 s on a 529, and `retry-after` at attempts where the backoff is longer.
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
 
