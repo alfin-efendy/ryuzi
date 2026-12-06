@@ -27,6 +27,7 @@ Discover a command, an alias and a workspace mention; dismiss one and invoke ano
 - [x] Reconcile visible choices with descriptors by mode, capability and registry revision, including computed or contributed names. Done for one mode: interactive, fullscreen, API key profile with no account, built-in commands and bundled skills only, on Windows. See [slash-menu-120x40](../../../fixtures/discovery/slash-menu-120x40.json) `registerReconciliation`.
 - [x] For each entry, record invocation, mode, preconditions, observable result, negative path and an opaque evidence ID or a specific blocker. Keep raw captures and pins external. A measured reference is not an implementation.
 - [x] Reconcile the menu and the @ list with user, project and plugin commands, skills, agents and an MCP server, and in the classic renderer. Record what a submitted @ file mention sends, in a git repository and outside one. See entries 9-16.
+- [x] Restate the session files in every launch file list as timed effects, with their timing from the composer's first frame ([ADR 0015](../../../docs/adr/0015-compare-persistent-files-not-transient-ones.md)). Define `{pid}`, `{hash}` and `{timestamp}`, and name `proxyEvents` consistently. State the key form behind the small-model requests. Measure the menu and the @ list at 80x24, and what a submitted directory, line range, path with spaces, outside file, agent or MCP resource mention sends. See entries 17-23, and entries 24 and 25 for the corrections that followed the wave 4 verification.
 - [ ] Reconcile the menu in the remaining modes: signed in to an account, and in Windows Terminal itself. Blocked:
   - Signed in to an account: no authorized account is available. The probe discipline allows no real credentials and no network beyond loopback. In the pinned build, the account profile comes from the OAuth service (`/api/oauth/profile` on `https://api.anthropic.com`, or one of three listed non-loopback hosts that `CLAUDE_CODE_CUSTOM_OAUTH_URL` accepts), not from `ANTHROPIC_BASE_URL` (static reading). The loopback mock therefore cannot supply it. Answering for that service at the loopback proxy would measure invented account replies, not the signed-in mode.
   - Windows Terminal itself: moved to [P50](64-close-the-release-scope-against-evidence.md) on 2026-12-07; until then conhost is the comparison terminal, an accepted harness limitation ([ADR 0001](../../../docs/adr/0001-parity-contract.md)). [conpty-capture](../../../tools/conpty-capture/README.md) can launch only the inbox conhost. Its README records that the conhost bundled with Windows Terminal could not be launched because access was denied. No harness drives a Windows Terminal window.
@@ -97,6 +98,40 @@ Entries 9-16 share the conditions above, with these differences:
 - Two runs of every entry agreed step by step on the values listed above, after the normalizations in each fixture. The fixture generator checked every listed row against the same step of both runs. For menus, it also checked the window rule at every position.
   - The only differences were the time each process ended and the session ID in the exit screen's resume hint. These are timing and identity values that are not compared.
 
+### Probe conditions for entries 17-23
+
+Entries 17-23 share the conditions for entries 9-16, with these differences:
+
+- Entries 20 and 21 run at 80x24 from the first launch on. The others run at 120x40.
+- Every run supplied a dummy key beginning `sk-ant-api03-` in `ANTHROPIC_API_KEY`. The mock logged it as `x-api-key`, with no `Authorization` header. `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_SMALL_FAST_MODEL` and `ANTHROPIC_DEFAULT_HAIKU_MODEL` were unset.
+- In entry 17, a probe watcher polled the profile's top level, `sessions/` and `backups/` about once a millisecond. It logged each change with its wall-clock time, the file's modification time and the content of `sessions/*.json` and `.claude.json`. The harness posted to the watcher before its first step, which puts harness time on the watcher's clock.
+  - The composer's first frame is the end of the first output chunk after which the screen showed the footer.
+- In run 1, the first input of each measured launch came about 1.4 s after the composer was first seen (1.8 s in entry 17). In run 2, it came about 12.4 s after (12.8 s in entry 17).
+- Workspaces:
+  - entries 17 and 20: empty, not a git repository;
+  - entries 21 and 22: the files of entry 16 outside git; entry 22 adds `my notes.txt` in the workspace and `outside.txt` in the run directory, one level above it;
+  - entry 23: `README.md`, the agent `.claude/agents/probe-agent.md` and a `.mcp.json` naming a stdio probe server `probe` that offers two text resources and nothing else. Launch 1 approved the server (Up ×2 and Enter on "Use this MCP server").
+- Entries 22 and 23 submit each mention in its own relaunch, so each has a fresh session.
+- During launch 1, the responder refused `downloads.claude.ai` in every run. No measured relaunch opened a proxy connection, so every `proxyEvents` is empty.
+- What the runs left behind, beyond the base list:
+  - entry 20: `history.jsonl`, from Esc Esc clearing `/he`;
+  - entries 22 and 23: `history.jsonl`, transcripts and an empty `memory/`;
+  - entry 23: the files of entry 14, approved.
+- Two runs of every entry agreed step by step on the values listed above, after the normalizations in each fixture. The fixture generator checked every listed row against the same step of both runs, and stopped at any difference. It checked the mock requests, file changes and proxy events the same way. For the 80x24 menu, the window rule was checked at every position.
+  - The only differences were the completion line's verb and clock, the session ID, the MCP log's file name, and the step at which that log first appeared.
+
+### Probe conditions for entries 24 and 25
+
+Entries 24 and 25, and the corrections to entries 16, 17, 21 and 22, rest on evidence `5efc55bc-0612-4c5c-bad2-d1797bc287fc`. Its conditions are those of entries 17-23, with these differences:
+
+- The watcher of entry 17 ran in every launch, and also polled the temporary directory's `claude/` tree three levels deep.
+- The composer's first frame is the arrival of the output chunk that carries the first footer `auto mode on`. In the classic renderer, cursor sequences separate its words.
+- Cases, two runs each: the steps of entries 21 and 22 and of entry 16 outside git and in git; onboarding, `/tui classic`, then a classic relaunch with `/rename probe-name`; onboarding with the MCP server dialog approved, and rejected, each followed by an idle relaunch.
+- Tie order: in one run at each size, onboarding and then 12 relaunches at 80x24 and 12 at 120x40 of the workspace of entry 16 outside git. Each ran `@src` (`look at @src` at 120x40), Down ×2, Tab, Esc, then `@app`, Down ×3, Tab, and quit.
+- The comparator executable ran 300 times as its embedded ripgrep (argv0 `rg`, `--no-config`), with the arguments of the @ file index outside git (static reading), on the same workspace.
+- In all, 64 processes were watched: 16 first launches, 44 fullscreen relaunches, 2 classic relaunches and the 2 processes that `/tui classic` started.
+- The checker compared the eight full runs with the corrected fixtures, row by row, with the mock requests, file changes and proxy events. All agreed.
+
 ### Timed effects
 
 Evidence `09b62de4-c66a-4917-8174-ffe4f648ad99`, recorded as `timedEffects` in [slash-menu-120x40](../../../fixtures/discovery/slash-menu-120x40.json). Two runs agreed. Times are counted from the first frame that showed the composer.
@@ -112,6 +147,19 @@ Evidence `09b62de4-c66a-4917-8174-ffe4f648ad99`, recorded as `timedEffects` in [
 
 Fixtures therefore list row 35 only when a menu row or a notice holds it, and they show the footer without the suffix. File lists leave out the boot write, backups, and the lock and temporary files of a `.claude.json` write. [ADR 0015](../../../docs/adr/0015-compare-persistent-files-not-transient-ones.md) (D13) settles what is compared: the state after exit and the files a user sees as product data, not the transient session and probe files or the timing of writes.
 
+Session files, evidence `3790c10e-7fdf-4a25-aa05-f410118b389d`, recorded as `sessionFiles` in [slash-menu-120x40](../../../fixtures/discovery/slash-menu-120x40.json) (entry 17). Two runs agreed to within 6 ms.
+
+- In its two relaunches `sessions/{pid}.{hash}.key` was written about 190 ms before the first frame, and `sessions/{pid}.json` about 120 ms before it. `sessions/{pid}.json` was rewritten about 25 ms after the first frame (status idle). It is rewritten again when the status, the name or the session ID changes. Both are removed at exit.
+- Re-measured in 64 processes (`5efc55bc-…`, see the conditions for entries 24 and 25). Each range below is the smallest and largest value seen there, not a bound. What these lines claim is the order of the events.
+  - Fullscreen relaunch: the key file came 127-230 ms before the first frame. `sessions/{pid}.json` was created without a status 95-145 ms before it and rewritten with `idle` 19-54 ms after it.
+  - First launch: the same shape. The key file came before the first screen, 50-63 ms before the theme picker's first frame.
+  - Classic renderer: the composer is drawn first. `sessions/{pid}.json` was created 36-38 ms after the frame and rewritten with `idle` 60-62 ms after it.
+  - A prompt with a file mention, `/rename` or `/tui classic` set `busy` 35-65 ms after its Enter, and `idle` came again when the command or turn ended (`/tui classic` restarts the process instead). Other kinds of submission were not timed.
+- Every process also added the file-watch probe `claude/fswatch-probe-{hex12}/probe` in the temporary directory 79-137 ms after the first frame, and removed it 393-512 ms after, within the first second.
+- The independent verification of `54a402e` timed 50 more processes. Several of its values fell outside these ranges, by up to about 40 ms: `busy` came 98.5-104.7 ms after the Enter of an agent-mention or project-command submission and 30.7 ms after `/clear`'s, and the probe was kept up to 376.5 ms. Every order held. So in the fixtures these times appear only in `sessionFiles`, as observed ranges, and the normalizations describe the order.
+- Every fixture says in a normalization that the session files and the probe are observed but not compared. A session-file change is listed under `timedFiles`, apart from `files`. esc-in-filtered-menu lists none, as none of its listed steps changed a session file. Fixtures with launch-level lists also list the probe under `timedTemp`.
+- At 80x24 the effort notice and "esc again to clear" sit on row 19, padded so that they end at cell 77 (entry 20).
+
 ### Fixture text
 
 - Built-in commands and the four built-in prompt commands in the register (`/init`, `/insights`, `/statusline`, `/team-onboarding`) are recorded as shown, with the ADR 0001 identity substitution.
@@ -121,6 +169,13 @@ Fixtures therefore list row 35 only when a menu row or a notice holds it, and th
   - `{profileDir}`, `{runDir}` and `{workspace}` stand for run paths.
   - In recorded requests, `{titleInstruction}`, `{attributionReminder}`, `{environmentBlock}`, `{gitStatusReminder}`, `{readCallReminder}` and `{readResultReminder}` stand for comparator prompt text. That text is not copied. Only its position is recorded, together with the measured fields named inside the braces.
   - Probe-written contributions (commands, skills, agents, the plugin and the MCP server's prompts and resources) are recorded as written. Their directories follow [ADR 0004](../../../docs/adr/0004-own-profile-and-environment-namespace.md) (profile layout) and [ADR 0005](../../../docs/adr/0005-project-settings-under-ryuzi-directory.md) (project settings location).
+- Entries 17-23 add these placeholders:
+  - `{pid}`, `{hash}` and `{timestamp}` (in a backup name) are defined in `sessionFiles.placeholders` of slash-menu-120x40. `{logTimestamp}` is an MCP log's UTC start time, and `{tempKey}` the 16 hexadecimal digits of the temporary directory's `claude/<key>/`. mcp-prompts-and-resources-120x40 keeps `{timestamp}` and `{hash}` for these two and now defines them there.
+  - `{padTo78}` pads a row with spaces to 78 cells. In a bundled skill's description, `line k` marks the k-th row of a wrapped one, and `cut` a row that ends with `…`.
+  - `{bashCallReminder}` and `{bashResultReminder}` stand for the Bash form of the Read reminders. `{agentMentionReminder: 'name'}` stands for the sentence asking the model to invoke the named agent, and `{resourceContentsReminder: "text"}` for the framing of a resource's text. None of that text is copied.
+- Entries 24 and 25 add these placeholders:
+  - `{tiedFile 1}` and `{tiedFile 2}` stand for two @ matches that tie, in the order the list draws them.
+  - `{hex12}` stands for the 12 hexadecimal digits in the name of the file-watch probe's directory.
 
 ### Entries
 
@@ -261,6 +316,7 @@ Fixtures therefore list row 35 only when a menu row or a notice holds it, and th
     - Observed, outside git: the bare `@` lists six top-level entries from disk, then the six agents. A query also offers the ignored `secret.log`, since the ripgrep listing ignores `.gitignore`. Nested paths use backslashes, as in `src\app\util.rs`.
     - Observed, in git: the ignored file is never offered, and nested paths use `/` inside, as in `src/app/main.rs`.
     - Observed: Tab replaces the query with the longest common prefix of the suggestions, `src\app\`, not with the selected entry.
+    - Correction (entry 24): outside git, `@app` lists `src\app\util.rs` and `src\app\main.rs` in either order. The fixture records them as `{tiedFile 1}` and `{tiedFile 2}`, and Down ×3 selects them in the order drawn. In git the order is fixed: `src/app/main.rs` first. Two new runs outside git and two in git (`5efc55bc-…`) agreed with the corrected fixture.
     - Observed: Enter inserts `README.md` and a space. After submission, the transcript shows `⎿  Read README.md (3 lines)` before the reply.
     - Observed: two requests.
       - First, a session-naming request with the small model and no tools, whose `<session>` holds the prompt as typed.
@@ -269,11 +325,105 @@ Fixtures therefore list row 35 only when a menu row or a notice holds it, and th
         - The next user message holds the Read result, each line numbered with a tab, then in git only a git status reminder (branch `master`, seven `A  <path>` lines, no commits), then the attribution reminder, then `look at @README.md please` exactly as typed.
         - A trailing `system`-role message holds the environment block, with `Is a git repository: true` or `false`.
     - Negative path: `@probe` offers nothing outside git. No workspace path matches, and with no commands, skills or agents in the profile, no absolute configuration path is indexed (compare entry 13).
+17. **Session files as timed effects.** `sessionFiles` in [slash-menu-120x40](../../../fixtures/discovery/slash-menu-120x40.json), and `timedFiles` and a normalization in every fixture under `fixtures/discovery/` (esc-in-filtered-menu has the normalization only). Evidence `3790c10e-7fdf-4a25-aa05-f410118b389d` and `5efc55bc-0612-4c5c-bad2-d1797bc287fc`.
+    - Preconditions: the slash-menu case at 120x40 in conhost, with the profile watcher (see the conditions for entries 17-23).
+    - Invocation: two fresh relaunches, each running the steps of entry 1: `/`, Up, Down, Down ×79, Esc, Esc 600 ms later, then Ctrl+C twice.
+    - Observed: the key file is written at -193 / -188 ms, through a temporary file renamed within 5 ms. It is not rewritten.
+    - Observed: `sessions/{pid}.json` is created at -126 / -120 ms, without a status. It is rewritten once at +23 / +28 ms, which adds status `idle`, `updatedAt` and `statusUpdatedAt`. Nothing else rewrote it while the menu was used.
+    - Observed: both files are removed at exit, about 12 ms after the second Ctrl+C and about 35 ms before the process ends. `.claude.json`'s exit write comes after the removal.
+    - Observed, from the step snapshots of all 134 C03 launch captures: `sessions/{pid}.json` is also rewritten when a panel opens (status `waiting`, `waitingFor: "dialog open"`) and closes (`idle`), when a prompt or command is submitted, on `/clear` (new `sessionId`) and on `/rename` (`name`, `nameSource: "user"`).
+    - Re-measured with the watcher in 64 processes (`5efc55bc-…`, see the conditions for entries 24 and 25). This replaces two readings from step snapshots, which had a first launch and a classic relaunch differ. Each range is the smallest and largest value seen, not a bound (see Timed effects above).
+      - A launch that starts with onboarding has the shape of a relaunch (16 launches, 4 of them with the MCP server dialog). The key file came before the first screen, 50-63 ms before the theme picker's first frame. `sessions/{pid}.json` was created without a status 103-171 ms before the composer's first frame, which was 66-146 ms after the Enter that closed the last dialog. It was rewritten with `idle` 22-54 ms after the frame.
+      - Fullscreen relaunches (44) confirm the two runs above: the key file came 127-230 ms before the frame, the creation 95-145 ms before it and the `idle` rewrite 19-54 ms after it.
+      - In the classic renderer the composer is drawn before `sessions/{pid}.json` exists. In both classic relaunches, and in both processes that `/tui classic` started, it was created without a status 36-38 ms after the first frame and rewritten with `idle` 60-62 ms after it. The key file came 113-137 ms before the frame.
+      - `/tui classic` set `busy` 36 ms after its Enter and removed both files 75-82 ms after it. The new process wrote its key file 308-312 ms after the Enter.
+      - A submission set status `busy` 35-65 ms after its Enter (16: 12 prompts with a file mention, 2 `/rename` and 2 `/tui classic`), then `idle` 26-196 ms later, when the command or turn ended. `/rename` wrote the name 42-44 ms after its Enter, between the two. Other kinds of submission were not timed.
+      - No other write came between the creation and the `idle` rewrite. In 7 processes the watcher saw the new file a second time with the same content and last-write time. It had first read a size of 0 from the directory entry; no second write took place.
+    - Fixtures: every session-file entry moved out of `files` into a sibling `timedFiles` list. Each fixture's normalizations say that these are observed but not compared and describe the order of the writes. `sessionFiles` alone gives the times, as the ranges observed.
+      - esc-in-filtered-menu has no `timedFiles`: in both runs of `a8461d81-…`, none of its listed steps changed a session file (read, not re-measured). It now has the normalization of the other fixtures with step lists only.
+      - The onboarding launches of mcp-prompts-and-resources-120x40 and the classic relaunch of classic-renderer-120x40 lacked `modified sessions/{pid}.json`. They now list it, as the watcher saw it in every such launch.
+    - Negative path: a forced kill leaves both files ([forced-kill-mid-frame](../../../fixtures/terminal/forced-kill-mid-frame.json)). This was not re-measured here.
+    - Finding: ADR 0015 says `sessions/{pid}.json` is "added once a launch reaches the composer, rewritten twice in its first second". In all 66 watched processes, first launches included, it was created and then rewritten once at start-up. The creation came before the composer's first frame in the fullscreen renderer and after it in the classic renderer.
+      - The ADR puts the file-watch probe at 0.1-0.3 s after the first frame, kept about 0.25 s. In these processes it appeared 79-137 ms after the frame and was kept 310-375 ms (observed ranges).
+      - `sessionFiles.adr0015Wording` records both; the ADR is unchanged.
+18. **File-name placeholders and `proxyEvents`.** `sessionFiles.placeholders` in [slash-menu-120x40](../../../fixtures/discovery/slash-menu-120x40.json), and [user-commands-120x40](../../../fixtures/discovery/user-commands-120x40.json). Evidence `3790c10e-7fdf-4a25-aa05-f410118b389d`, which scans the captures of the 17 earlier C03 evidence directories, `34f864a2-…` and `8b5c9d57-…` among them.
+    - Invocation: read-only scans of the 106 earlier launch captures and the 28 of this wave.
+    - Observed: `{pid}` is the decimal process ID. Every session file name in every capture starts with the measured process's ID, except in launch 2 of entry 15, where `/tui classic` restarts the process and the new pair carries the new ID.
+    - Observed: `{hash}` is 64 lower-case hexadecimal digits, the SHA-256 of the lower-cased `messagingSocketPath` in `sessions/{pid}.json` (`\\.\pipe\LOCAL\cc-msg-` and 32 hexadecimal digits). This held for every key file, the restarted process's included.
+    - Observed: `{timestamp}` in `backups/.claude.json.backup.{timestamp}` is the backup's time in Unix milliseconds, 13 digits. All 70 backup names fall within their launch's wall-clock span.
+    - Observed: in mcp-prompts-and-resources-120x40, the MCP log's `{timestamp}` is a UTC time written as `YYYY-MM-DDTHH-MM-SS-mmmZ`, and the temporary directory's `claude/{hash}/` holds 16 hexadecimal digits, the same in every launch of a run. That fixture now defines both. The new fixtures call them `{logTimestamp}` and `{tempKey}`.
+    - Observed: user-commands-120x40 recorded no proxy traffic in its measured launches (only the responder's `listening` record). The key is now `proxyEvents`, as in the other fixtures; the value stays `[]`.
+    - Negative path: none. The scans found no name that breaks these definitions, apart from the restart above.
+19. **Key form behind the small-model requests.** `helperModel` and the last `conditions` item in [mention-submit-120x40](../../../fixtures/discovery/mention-submit-120x40.json) and [project-commands-120x40](../../../fixtures/discovery/project-commands-120x40.json). Evidence `a92b43db-0afc-4e8c-98cc-ccc273189494` and `02f67bad-1b22-4321-b679-1d8331f38407` (their drivers and mock logs). `3790c10e-7fdf-4a25-aa05-f410118b389d` holds the reading.
+    - Mode: interactive, S2/S3, mock.
+    - Invocation: read the key the drivers set and the headers the mock logged. Do the same for entry 3 (`44ecd0ea-…`), entry 7 (`e356c57d-…`) and entries 22 and 23 of this wave.
+    - Observed: every driver set `ANTHROPIC_API_KEY` to a dummy key beginning `sk-ant-api03-`, and none set `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_SMALL_FAST_MODEL` or `ANTHROPIC_DEFAULT_HAIKU_MODEL`. The mock logged the key as `x-api-key`, with no `Authorization` header.
+    - Observed: with that key, the session-naming request (no tools) goes to `claude-haiku-5-5`, and the turn to `claude-opus-5-5`. Entries 22 and 23 confirmed this in all 12 submissions.
+    - Static reading of the pinned build: with `ANTHROPIC_BASE_URL` at the mock, the naming request goes to the small model only for a key beginning `sk-ant-api`, or when `ANTHROPIC_SMALL_FAST_MODEL` or `ANTHROPIC_DEFAULT_HAIKU_MODEL` is set. Otherwise it goes to the main model.
+    - Negative path: with `sk-dummy-…` (`8222dcf0-…`, C09) and `sk-ant-dummy-…` (the C05 re-verification, wave 3 report finding 3), the naming request went to `claude-opus-5-5`.
+    - No re-measurement was needed, since every driver records the key form. Which model Ryuzi uses for names, if any, follows [ADR 0007](../../../docs/adr/0007-no-model-request-before-a-submitted-prompt.md).
+20. **Command menu, 80x24.** [slash-menu-80x24](../../../fixtures/discovery/slash-menu-80x24.json), evidence `d55afd32-8c06-483d-9607-f5f72d2689cb`.
+    - Preconditions: built-in commands and bundled skills only, an empty workspace, conhost at 80x24.
+    - Invocation: `/`, Up, Down, Down ×79, Esc, Backspace; `/he`, Down ×10, Left, Esc, Esc 1.5 s later, a 1.2 s wait, then Esc Esc; `/mo`, Esc, Backspace ×3, then Ctrl+C twice.
+    - Observed: the menu uses rows 15-19, directly above the composer's top rule on row 20. The composer is on row 21 and the footer on row 23. It holds the same 79 entries in the same order as at 120x40.
+    - Observed: descriptions start at column 32, as at 120x40, and use cells 32-77. A longer description wraps at a word boundary onto a second row at column 32 (51 after `[dynamic workflow] `). A description longer than two rows is cut with `…` (`/deep-research`, `/doctor`). 33 entries take two rows, against 3 at 120x40.
+    - Observed: the window is the five-row rule of entry 1. A two-row entry that does not fit is left out, and the window is drawn bottom-aligned, so the open menu leaves row 15 blank. The rule matched all 82 positions in each run. Up wraps to `/workflow-authoring`, and the 79th Down returns to `/add-dir`.
+    - Observed: `/he` gives the ten matches of entry 2 in the same order, and the 10th Down wraps to `/help`. Left moves the cursor without changing the menu. Esc closes the menu and keeps `/he` and the cursor.
+    - Observed: the next Esc shows `esc again to clear` on row 19, ending at cell 77. It is gone about 1.2 s later. Esc Esc clears the draft and writes `/he` to `history.jsonl`.
+    - Observed: `/mo` gives `/model`, `/mobile`, `/auto-mode-setup` and `/memory` on rows 16-19. The process exits 0 and leaves the main screen empty. No request is made.
+    - Correction (entry 25): the launch's file list now has `.claude.json`'s exit write, which its last step already listed. Both runs of `d55afd32-…` show it, read without re-measuring.
+    - Negative path: Backspace on a lone `/` closes the menu.
+21. **@ mention list, 80x24.** [mention-list-80x24](../../../fixtures/discovery/mention-list-80x24.json), evidence `de936c4b-c09b-42b2-bf44-c881b0e3a61b`.
+    - Preconditions: the workspace of entry 16, outside git, at 80x24.
+    - Invocation: `@`, Down ×14, Esc, Backspace; `look at @sec`, Esc; `@src`, Down ×2, Tab, Esc; `@`, Backspace; then Ctrl+C twice.
+    - Observed: `@` lists `.gitignore`, `docs\`, `notes.txt`, `README.md` and `secret.log` on rows 15-19, with nothing selected. The full list has six top-level entries, then the six built-in agents, and the 13th Down wraps. The window keeps the selection on row 17 where it can.
+    - Observed: agent rows start their description at column 34, as at 120x40, and cut it to end at cell 77 with `…`.
+    - Observed: `look at @sec` offers only `secret.log`, on row 19, since outside git the ignored file is offered. `@src` lists `src\`, `src\app\` and `src\lib.rs`, then `src\app\util.rs` and `src\app\main.rs` in either order (entry 24; `{tiedFile 1}` and `{tiedFile 2}` on rows 18 and 19).
+    - Observed: Tab replaces the query with the common prefix `@src\`. The list stays open with the selection on `src\app\`.
+    - Observed: nothing is written but the exit write of `.claude.json`, and no request is made. The launch's file list now has that exit write too (entry 25).
+    - Re-measured (`5efc55bc-…`): two new runs agreed with the corrected fixture. Both drew `util.rs` first.
+    - Negative path: Esc closes the list and keeps the typed text. Backspace on a lone `@` closes it.
+22. **Submitted @ mention breadth.** [mention-breadth-120x40](../../../fixtures/discovery/mention-breadth-120x40.json), evidence `ec4ec5b9-f6e4-4c15-8cdd-c337d6bf7e98`.
+    - Preconditions: the workspace of entry 16 outside git, plus `my notes.txt` (two lines), and `outside.txt` (two lines) in the run directory. The mock records every request.
+    - Invocation, one relaunch each: `look at @src`, Down, Enter, `please`, Enter; `look at @notes.txt#L2-4 please`, Enter; `look at @my`, Down, Enter, `please`, Enter; `look at @..\outside.txt please`, Enter.
+    - Observed, directory: Enter inserts `@src\` and a space. The transcript shows `⎿  Listed directory src\`. The turn carries a user message naming a Bash call with `{"command": "ls '<abs>\\src'", "description": "Lists files in <abs>\\src"}`, then a user message whose reminder holds `app\nlib.rs\n` (the directory's own entries, sorted, no trailing `\`, no recursion), the attribution reminder and the prompt as typed.
+    - Observed, line range: `@notes.txt#L2-4` is read with `{"file_path": <abs>, "offset": 2, "limit": 3}`, and the result holds lines 2 to 4 with their own numbers. The transcript shows `Read notes.txt (3 lines)`.
+    - Observed, path with spaces: the suggestion shows `my notes.txt`, and Enter inserts `@"my notes.txt"` and a space. The Read input names the absolute path unquoted. The transcript shows `Read my notes.txt (2 lines)`.
+    - Observed, outside file: `@..\outside.txt` is read with no prompt. The Read input names the file's absolute path in the run directory, and the transcript shows `Read ..\outside.txt (2 lines)`.
+    - Observed: each submission sends two requests. First the session-naming request to `claude-haiku-5-5`, with no tools and the prompt in `<session>`. Then the turn to `claude-opus-5-5`, with 15 tools and a trailing `system`-role environment block (`Is a git repository: false`). After exit, the main screen keeps the two-line resume hint.
+    - Correction (entry 24): in the directory case, rows 34 and 35 hold `src\app\util.rs` and `src\app\main.rs` in either order (`{tiedFile 1}` and `{tiedFile 2}`). Two new runs (`5efc55bc-…`) agreed with the corrected fixture in every launch.
+    - Negative path: none refused. Whether a path that permissions deny is refused was not exercised.
+23. **Agent and MCP resource mentions on submit.** [agent-and-resource-mentions-120x40](../../../fixtures/discovery/agent-and-resource-mentions-120x40.json), evidence `35737716-8106-4184-acbb-9d6d86c96eaf`.
+    - Preconditions: a workspace agent `probe-agent` and the approved stdio server `probe` with two text resources (see the conditions for entries 17-23). The mock records every request.
+    - Invocation: in launch 2, `@probe-ag`, then `@"probe-agent (agent)" say hello` typed into an empty composer, then Enter. In launch 3, `@archive`, Down, Enter, `summarize it`, Enter.
+    - Observed: `@probe-ag` lists the agent file by its relative path, the agent, the agent file by its absolute path, and both resources. The description column is 36, which is 6, plus the longest label that has a description (`probe:probe://notes/archive`), plus 3.
+    - Observed, agent: there is no attachment row and no file read. The trailing `system`-role message starts with a sentence asking the model to invoke `probe-agent`, then the environment block. The prompt is sent as typed, and the turn goes to the main model with the usual 15 tools.
+    - Observed, resource: Enter inserts `@probe:probe://notes/archive` and a space. On submit, the server receives `resources/read` with `{"uri": "probe://notes/archive"}` once, before the turn. The transcript shows `⎿  Read MCP resource archive from probe`. The trailing `system`-role message starts with the resource's text, framed as its full contents with an instruction not to read it again, then the environment block.
+    - Observed: the server received `server/discover`, `initialize`, `notifications/initialized` and `resources/list` at each launch, and `resources/templates/list` at the first `@`. It never received `tools/list` or `prompts/list`.
+    - Negative path: the agent mention adds no request of its own, and no request names the agent's file or body.
+24. **Order of tied @ matches outside git.** `{tiedFile 1}` and `{tiedFile 2}` in [mention-list-80x24](../../../fixtures/discovery/mention-list-80x24.json), [mention-breadth-120x40](../../../fixtures/discovery/mention-breadth-120x40.json) and [mention-submit-120x40](../../../fixtures/discovery/mention-submit-120x40.json). Evidence `5efc55bc-0612-4c5c-bad2-d1797bc287fc`.
+    - Preconditions: the workspace of entry 16 outside git (see the conditions for entries 24 and 25).
+    - Invocation: the steps of entries 16, 21 and 22, two runs each. Then 24 relaunches of `@src` (`look at @src` at 120x40) with Down ×2, Tab and Esc, and `@app` with Down ×3 and Tab: 12 at 80x24 and 12 at 120x40. Then 300 calls of the comparator's embedded ripgrep on that workspace.
+    - Observed: `src\app\util.rs` and `src\app\main.rs` match `@src` and `@app` equally well. 30 relaunches drew them. `util.rs` came first in 29. In one, at 120x40, `main.rs` came first, in both of that process's lists. The wave 4 verifier saw `main.rs` first in 1 of 6 relaunches.
+    - Observed: within a process the order never changed, and Down selected the rows in the order drawn. Tab completed the common prefix in either order.
+    - Static reading: outside git the @ file index is ripgrep's `--files --follow --hidden` listing, not sorted, so a tie keeps the order of ripgrep's parallel walk. The embedded ripgrep listed `main.rs` first in 6 of 300 calls, in 56 distinct orders of the 8 files.
+    - Observed, in git: the index is git's sorted list. Both new git runs put `src/app/main.rs` first, as in entry 16.
+    - Fixtures: the tied rows, and the selections and Tab rows over them, are `{tiedFile 1}` and `{tiedFile 2}`. Either order is accepted, and a normalization in each fixture says why. The eight full runs agreed with the corrected fixtures.
+    - Negative path: none. Which file a user sees first can differ between two launches of the same workspace.
+25. **File-watch probe and exit write in launch-level file lists.** `timedTemp` in every launch-level list under `fixtures/discovery/` (23 lists in 12 fixtures), `sessionFiles.fswatchProbe` in [slash-menu-120x40](../../../fixtures/discovery/slash-menu-120x40.json), and `files` in [slash-menu-80x24](../../../fixtures/discovery/slash-menu-80x24.json) and [mention-list-80x24](../../../fixtures/discovery/mention-list-80x24.json). Evidence `5efc55bc-0612-4c5c-bad2-d1797bc287fc`, and `d55afd32-…` and `de936c4b-…`, read without re-measuring.
+    - Invocation: the watcher of entry 17 also polled the temporary directory's `claude/` tree in every launch of entry 24's evidence (64 processes).
+    - Observed: every process added `claude/fswatch-probe-{hex12}/` and its file `probe` 79-137 ms after the composer's first frame. That held for first launches, classic relaunches and the process that `/tui classic` started. The file changed once (2 processes) or twice (62), and both were removed 393-512 ms after the frame. This is before any first input, so no step snapshot shows the probe. These ranges are observed, not bounds: the verification of `54a402e` saw the probe appear 77.1-146.6 ms after the frame and kept up to 376.5 ms.
+    - Static reading: the settings watcher checks that file watching works. It creates the directory (`{hex12}` is 6 random bytes in hexadecimal) and the file holding `0`, then watches the file. It writes a counter every 100 ms until the watcher fires (for at most 1.5 s), closes the watcher 200 ms later and removes the directory.
+    - Fixtures: each of the 23 launch-level `timedFiles` lists, in 12 fixtures, now has a sibling `timedTemp` listing the probe's five changes. The 8 fixtures with step lists only, slash-menu-120x40 and esc-in-filtered-menu among them, say the same in a normalization. The probe is observed but not compared (ADR 0015).
+      - In mcp-prompts-and-resources-120x40 the temp lists keep their earlier entries. In the rejected first launch that is `added claude` alone. The watcher did not poll the temporary directory's top level, so what creates `claude/` was not measured.
+    - Observed: in slash-menu-80x24 and mention-list-80x24 the last step lists `.claude.json`'s exit write. Both runs of their evidence (`d55afd32-…`, `de936c4b-…`) show it, as do the two new runs of entry 21. The launch-level `files` now list it too.
+    - Negative path: a process that exits before the probe settles leaves the directory (ADR 0015). Not exercised here.
 
 Unverified:
 
 - colors;
-- Windows Terminal itself and other sizes;
+- Windows Terminal itself, and sizes other than 120x40 and 80x24;
+- at 80x24: the classic renderer, a git workspace, contributed commands that push the description column past 32, and Enter on an @ suggestion;
 - in the classic renderer: help and other panels, `/tui fullscreen`, and scrollback after many turns;
 - profiles signed in to an account;
 - clashes of a contributed name with a built-in command or a bundled skill, between a command and a skill, and between an agent and a built-in agent;
@@ -281,8 +431,13 @@ Unverified:
 - running a skill, a plugin command or an MCP prompt (`prompts/get`), and what is sent for them;
 - plugin hooks and MCP servers, remote marketplaces, other install scopes, and disabling or uninstalling a plugin;
 - MCP tools, "Use this and all future MCP servers", user-scope and remote servers, a server that fails to start, and list-changed notifications;
-- what is sent for an agent mention, an MCP resource mention (`resources/read`), a directory, a line range, a path with spaces, a file outside the workspace, and an ignored file submitted outside git;
-- when the timed effects start, to better than 0.2 s, and whether they count from the first frame or from an earlier point;
+- what is sent for an ignored file submitted outside git, a binary or large file, a directory with many entries, a range past the end of a file, the `#L5` form, a path that permissions deny, a user-scope, plugin or built-in agent, a binary resource, a resource template, a failing `resources/read`, and two resource mentions in one prompt;
+- what the model does with an attachment, an agent mention or a resource, since the mock replies `ok`;
+- when the effort notice, the footer suffix and the boot write start, to better than 0.2 s, and whether they count from the first frame or from an earlier point (the session files were timed to the millisecond in entries 17 and 25);
+- how often each order of tied @ matches occurs on other machines, file systems or workspace sizes, beyond the counts in entry 24;
+- what creates the temporary directory's `claude/` folder, and the file-watch probe in a process that exits before it settles;
+- the timing of the `waiting` and `/clear` rewrites of `sessions/{pid}.json`, to better than a step snapshot;
+- how far the session-file and probe times spread: `sessionFiles` gives the ranges of `5efc55bc-…`, and the verification of `54a402e` saw values up to about 40 ms outside them, with the same order;
 - whether panels and dialogs other than `/help` and `/usage` also end the effort notice early, and why a panel ends it.
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
@@ -298,3 +453,33 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - These record the comparator's behavior; they are not a Ryuzi delivery. The final verifier reproduced all 8 at `3f3b98b` (`fd6cff27-…`) and rejected none (wave 3 report, outcome table).
   - Accepted with the integration and left for wave 4 (wave 3 report, finding 7): every launch's file list shows `modified sessions/{pid}.json` as a fixed change, although whether it is seen depends on when the observer looks; `slash-menu-120x40.json` uses `{pid}`, `{hash}` and `{timestamp}` without defining them; `user-commands-120x40.json` says `proxyConnections` where the others say `proxyEvents`; and the generators kept in the evidence `driver/` folders would undo two rounds of corrections if rerun.
   - Still open: the unchecked Measurement item above (signed-in mode, Windows Terminal).
+- 2026-12-07, wave 4 (`c03/w4-session-timing-and-key-form`, from `main` at `03a8f84`): entries 17-23, with four new fixtures under `fixtures/discovery/` and edits to the sixteen existing ones. Not yet integrated.
+  - Finding 7 of the wave 3 report is addressed:
+    - Session files are now `timedFiles` in every fixture that lists a change to them, with their timeline in `sessionFiles`.
+    - `{pid}`, `{hash}` and `{timestamp}` are defined.
+    - `user-commands-120x40.json` says `proxyEvents`.
+    - Every new evidence `driver/` folder has a README that says not to rerun its scripts. The earlier `driver/` folders are left as they were.
+  - ADR 0015's "rewritten twice in its first second" does not match entry 17. The ADR is left for the owner to restate.
+  - The comparator's hash matched before the first probe and after the last.
+  - The probe root lay outside the account's home directory, with no `.claude`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `.git` between it and the drive root.
+  - The captures were scanned for the account name, the host name and real-profile markers, and only the host name occurred (in `pidDomain`). It was redacted, and each evidence `REDACTIONS.md` lists the files.
+  - Credential Manager held 41 target names before and after the runs. The list of names taken before the runs was lost from the shared scratchpad, so the check after them compared the count and looked for the comparator's names. None of the names was the comparator's, and nothing was deleted.
+- 2026-12-07, wave 4 correction round (on `c03/w4-session-timing-and-key-form`, after `1fd3894`). The independent verifier rejected mention-list-80x24, mention-breadth-120x40 and mention-submit-120x40. It saw `src\app\main.rs` drawn before `src\app\util.rs`, outside git, in 1 of 6 relaunches.
+  - Re-measured in `5efc55bc-…`. The new runs agreed with each other and with the verifier: the order of the two tied files varies between processes (entry 24). The three fixtures now use `{tiedFile 1}` and `{tiedFile 2}`, and the eight full runs agreed with them.
+  - Hygiene, all from the same evidence:
+    - The first-launch and classic readings in `sessionFiles` and entry 17 are replaced by watcher timings.
+    - `sessions/{pid}.json`'s `busy` status is recorded.
+    - The file-watch probe is listed as `timedTemp` (entry 25).
+    - The 80x24 exit write is in the launch-level lists.
+    - Three onboarding or classic launch lists gain `modified sessions/{pid}.json`.
+    - esc-in-filtered-menu.json has no session-file lists and is unchanged.
+  - ADR 0015 still differs from the measurements on `sessions/{pid}.json` and on the probe's times (entry 17's finding). The ADR is left for the owner to restate.
+  - The comparator's hash matched before the first probe and after the last.
+  - The probe root lay outside the account's home directory, with no `.claude`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `.git` between it and the drive root. It was removed after staging.
+  - The captures were scanned for the account name, the host name, the home path and real-profile markers. Only the host name occurred, in 356 files. It was redacted, and the evidence `REDACTIONS.md` lists the files.
+  - Credential Manager held the same 41 target names before and after the runs. The names were compared, and nothing was added or deleted.
+- 2026-12-07, wave 4 second correction round (on `c03/w4-session-timing-and-key-form`, after `54a402e`). The independent verifier rejected no fixture and raised three wording points. All three are fixed by rewording; no comparator run was needed, and no comparison changes.
+  - Entry 25 now counts 23 launch-level `timedTemp` lists in 12 fixtures, not 24.
+  - esc-in-filtered-menu.json gains the session-file and probe normalization of the other fixtures with step lists only. None of its listed steps changed a session file in either run of `a8461d81-…` (read again, not re-measured), so it still has no `timedFiles`. The Timed effects section, entry 17 and entry 25 now say so.
+  - The millisecond ranges in `sessionFiles`, the Timed effects section and entries 17 and 25 are now the smallest and largest values of `5efc55bc-…`, not bounds. The verifier's 50 processes fell outside several of them, by up to about 40 ms, and every order held. The normalizations of all 20 fixtures now describe the order and leave the times to `sessionFiles`.
+  - The comparator's hash still matched the pinned value. No probe directory, process or Credential Manager entry was created in this round.

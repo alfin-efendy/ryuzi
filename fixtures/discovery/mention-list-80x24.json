@@ -1,0 +1,392 @@
+{
+ "case": "mention-list-80x24",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "de936c4b-c09b-42b2-bf44-c881b0e3a61b",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "the environment of fixtures/discovery/slash-menu-120x40.json: fresh profile, home, app data, temporary and workspace directories for each run, all under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH without git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; a dummy API key; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok'); a loopback responder on the mandated proxy address that answers only the two startup reachability checks and refuses everything else",
+  "every measured launch is a relaunch in a profile and workspace prepared by a first launch that completed onboarding (theme Auto, key approved) and trusted the workspace",
+  "API key profile without a claude.ai account; default model and effort; default fullscreen renderer",
+  "keys are win32-input-mode records; typed text is sent in one write",
+  "the workspace is not a git repository and holds README.md, notes.txt, secret.log, .gitignore listing secret.log, src/lib.rs, src/app/main.rs, src/app/util.rs and docs/guide.md; no commands, skills, agents, plugins or MCP servers were added",
+  "the terminal is 80 columns by 24 rows from the first launch on; nothing is submitted"
+ ],
+ "size": {
+  "columns": 80,
+  "rows": 24
+ },
+ "argv": [],
+ "stdinUtf8": null,
+ "summary": "the @ mention list at 80x24 in a workspace with files: typing @, moving through files and agents, a query, Tab, and dismissal with Esc and Backspace",
+ "list": {
+  "geometry": "rows 15-19, directly above the composer's top rule on row 20, as for the command menu at this size. A row is '  ❯ ' when selected or four spaces, then '+ ' and the path for a file or directory, or '* ' and 'name (agent)' for an agent",
+  "agentRows": "the description starts at column 34 = 6 + the longest label in the current list ('claude-code-guide (agent)', 25 cells) + 3, as at 120x40, and is cut to end at cell 77 with '…', so 44 cells of it show (60 at 120 columns)",
+  "window": "five rows; the selected entry stays on the middle row (17) where it can, the window is clamped to the list, and a list shorter than five rows is drawn bottom-aligned on row 19",
+  "wrapAround": true
+ },
+ "steps": [
+  {
+   "input": {
+    "text": "@"
+   },
+   "rows": {
+    "rowRange": [
+     15,
+     23
+    ],
+    "15": "    + .gitignore",
+    "16": "    + docs\\",
+    "17": "    + notes.txt",
+    "18": "    + README.md",
+    "19": "    + secret.log",
+    "20": "{ruleFullWidth}",
+    "21": "❯ @",
+    "22": "{ruleFullWidth}",
+    "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "drawnCursor": {
+    "row": 21,
+    "column": 3
+   },
+   "note": "outside git the bare @ lists the top level as read from disk, the ignored file included, as at 120x40 (fixtures/discovery/mention-submit-120x40.json). The list uses rows 15-19, like the command menu at this size, and nothing is selected"
+  },
+  {
+   "input": {
+    "keys": [
+     "Down"
+    ],
+    "repeat": 14
+   },
+   "selected": [
+    "+ .gitignore",
+    "+ docs\\",
+    "+ notes.txt",
+    "+ README.md",
+    "+ secret.log",
+    "+ src\\",
+    "{agentRow 'claude'}",
+    "{agentRow 'claude-code-guide'}",
+    "{agentRow 'Explore'}",
+    "{agentRow 'general-purpose'}",
+    "{agentRow 'Plan'}",
+    "{agentRow 'statusline-setup'}",
+    "+ .gitignore",
+    "+ docs\\"
+   ],
+   "rowsAfterFifthPress": {
+    "rowRange": [
+     15,
+     19
+    ],
+    "15": "    + notes.txt",
+    "16": "    + README.md",
+    "17": "  ❯ + secret.log",
+    "18": "    + src\\",
+    "19": "{agentRow 'claude'}"
+   },
+   "rowsAfterSeventhPress": {
+    "rowRange": [
+     15,
+     19
+    ],
+    "15": "    + secret.log",
+    "16": "    + src\\",
+    "17": "{agentRow 'claude' selected}",
+    "18": "{agentRow 'claude-code-guide'}",
+    "19": "{agentRow 'Explore'}"
+   },
+   "rowsAfterTwelfthPress": {
+    "rowRange": [
+     15,
+     19
+    ],
+    "15": "{agentRow 'claude-code-guide'}",
+    "16": "{agentRow 'Explore'}",
+    "17": "{agentRow 'general-purpose'}",
+    "18": "{agentRow 'Plan'}",
+    "19": "{agentRow 'statusline-setup' selected}"
+   },
+   "rowsAfterThirteenthPress": {
+    "rowRange": [
+     15,
+     19
+    ],
+    "15": "  ❯ + .gitignore",
+    "16": "    + docs\\",
+    "17": "    + notes.txt",
+    "18": "    + README.md",
+    "19": "    + secret.log"
+   },
+   "note": "six top-level entries, then the six built-in agents; the 13th press wraps to the first entry. The window keeps the selection on its middle row (17) where it can, by the rule of fixtures/discovery/slash-menu-80x24.json with one-row entries"
+  },
+  {
+   "input": {
+    "keys": [
+     "Esc"
+    ]
+   },
+   "rows": {
+    "rowRange": [
+     19,
+     23
+    ],
+    "20": "{ruleFullWidth}",
+    "21": "❯ @",
+    "22": "{ruleFullWidth}",
+    "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "drawnCursor": {
+    "row": 21,
+    "column": 3
+   },
+   "note": "Esc closes the list and keeps the '@'. Row 19 then follows timedEffects (the effort notice or blank)"
+  },
+  {
+   "input": {
+    "keys": [
+     "Backspace"
+    ]
+   },
+   "rows": {
+    "rowRange": [
+     19,
+     23
+    ],
+    "20": "{ruleFullWidth}",
+    "21": "❯",
+    "22": "{ruleFullWidth}",
+    "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   }
+  },
+  {
+   "input": {
+    "text": "look at @sec"
+   },
+   "rows": {
+    "rowRange": [
+     15,
+     23
+    ],
+    "19": "    + secret.log",
+    "20": "{ruleFullWidth}",
+    "21": "❯ look at @sec",
+    "22": "{ruleFullWidth}",
+    "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "drawnCursor": {
+    "row": 21,
+    "column": 14
+   },
+   "note": "a single match, drawn on the last list row; outside git the ignored secret.log is offered"
+  },
+  {
+   "input": {
+    "keys": [
+     "Esc"
+    ]
+   },
+   "rows": {
+    "rowRange": [
+     19,
+     23
+    ],
+    "20": "{ruleFullWidth}",
+    "21": "❯ look at @sec",
+    "22": "{ruleFullWidth}",
+    "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "drawnCursor": {
+    "row": 21,
+    "column": 14
+   },
+   "note": "dismissal keeps the query as typed"
+  },
+  {
+   "input": {
+    "text": "@src",
+    "afterDraft": ""
+   },
+   "rows": {
+    "rowRange": [
+     15,
+     23
+    ],
+    "15": "    + src\\",
+    "16": "    + src\\app\\",
+    "17": "    + src\\lib.rs",
+    "18": "    + {tiedFile 1}",
+    "19": "    + {tiedFile 2}",
+    "20": "{ruleFullWidth}",
+    "21": "❯ @src",
+    "22": "{ruleFullWidth}",
+    "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "drawnCursor": {
+    "row": 21,
+    "column": 6
+   },
+   "note": "nested paths use backslashes and a directory ends with '\\'. src\\app\\util.rs and src\\app\\main.rs match equally well, and rows 18 and 19 hold them in either order ({tiedFile 1} and {tiedFile 2} in normalizations)"
+  },
+  {
+   "input": {
+    "keys": [
+     "Down"
+    ],
+    "repeat": 2
+   },
+   "selected": [
+    "+ src\\",
+    "+ src\\app\\"
+   ]
+  },
+  {
+   "input": {
+    "keys": [
+     "Tab"
+    ]
+   },
+   "rows": {
+    "rowRange": [
+     15,
+     23
+    ],
+    "15": "    + src\\",
+    "16": "  ❯ + src\\app\\",
+    "17": "    + src\\lib.rs",
+    "18": "    + {tiedFile 1}",
+    "19": "    + {tiedFile 2}",
+    "20": "{ruleFullWidth}",
+    "21": "❯ @src\\",
+    "22": "{ruleFullWidth}",
+    "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "drawnCursor": {
+    "row": 21,
+    "column": 7
+   },
+   "note": "Tab replaces the query with the longest common prefix of the suggestions, 'src\\', not with the selected entry; the list stays open, its rows keep their order and the selection stays on 'src\\app\\'"
+  },
+  {
+   "input": {
+    "keys": [
+     "Esc"
+    ]
+   },
+   "rows": {
+    "rowRange": [
+     19,
+     23
+    ],
+    "20": "{ruleFullWidth}",
+    "21": "❯ @src\\",
+    "22": "{ruleFullWidth}",
+    "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "drawnCursor": {
+    "row": 21,
+    "column": 7
+   },
+   "note": "Esc closes the list and keeps '@src\\'"
+  },
+  {
+   "input": {
+    "text": "@",
+    "afterDraft": ""
+   },
+   "rows": {
+    "rowRange": [
+     15,
+     23
+    ],
+    "15": "    + .gitignore",
+    "16": "    + docs\\",
+    "17": "    + notes.txt",
+    "18": "    + README.md",
+    "19": "    + secret.log",
+    "20": "{ruleFullWidth}",
+    "21": "❯ @",
+    "22": "{ruleFullWidth}",
+    "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "drawnCursor": {
+    "row": 21,
+    "column": 3
+   }
+  },
+  {
+   "input": {
+    "keys": [
+     "Backspace"
+    ]
+   },
+   "rows": {
+    "rowRange": [
+     15,
+     23
+    ],
+    "20": "{ruleFullWidth}",
+    "21": "❯",
+    "22": "{ruleFullWidth}",
+    "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "drawnCursor": {
+    "row": 21,
+    "column": 2
+   },
+   "note": "deleting the '@' closes the list; the composer is empty"
+  },
+  {
+   "input": {
+    "keys": [
+     "Ctrl+C",
+     "Ctrl+C"
+    ]
+   },
+   "exitCode": 0,
+   "buffer": "main",
+   "files": {
+    "profile": [
+     "modified .claude.json (the exit write)"
+    ]
+   },
+   "timedFiles": [
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "note": "nothing was submitted or cleared with Esc Esc, so no history entry and no transcript"
+  }
+ ],
+ "files": {
+  "profile": [
+   "modified .claude.json (the exit write)"
+  ]
+ },
+ "timedFiles": [
+  "added sessions/{pid}.json",
+  "added sessions/{pid}.{hash}.key",
+  "modified sessions/{pid}.json",
+  "removed sessions/{pid}.json",
+  "removed sessions/{pid}.{hash}.key"
+ ],
+ "timedTemp": [
+  "added claude/fswatch-probe-{hex12}",
+  "added claude/fswatch-probe-{hex12}/probe",
+  "modified claude/fswatch-probe-{hex12}/probe",
+  "removed claude/fswatch-probe-{hex12}/probe",
+  "removed claude/fswatch-probe-{hex12}"
+ ],
+ "mockRequests": [],
+ "proxyEvents": [],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-80x24.json and fixtures/discovery/file-mention.json. {agentRow 'name'} (or {agentRow 'name' selected}) stands for a built-in agent's row, whose description is not copied: four spaces (or '  ❯ '), '* ', the name and ' (agent)', padded to column 34, then the description cut to end at cell 77 with '…'.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), as in fixtures/terminal/composer-editing-80x24.json.",
+  "Step inputs: text is typed in one write at the cursor. afterDraft \"\" means the driver first deleted the draft that the previous step left, with Backspace presses, and typed the text into the empty composer; a text step without afterDraft is typed into the draft that the previous step left. keys are sent in order. repeat n sends the keys n times, one press at a time once the screen has settled; 'selected' lists the selection after each press, and 'rowsAfter…Press' gives the rows after that press. drawnCursor is the inverse cell; the hidden terminal cursor is not compared.",
+  "Row 19, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json, with row 19 in place of row 35. Row 19 is listed only when a list row holds it. Footer rows are listed without the suffix. File lists leave out .claude.json's boot write, its backups and the transient .claude.json.lock and .claude.json.tmp.* files. They list .claude.json's exit write, in the last step and in the launch's files.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch or step added, modified or removed. They are timed effects, observed but not compared (ADR 0015), and stay out of files. sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid} and {hash} and gives their timeline: in the fullscreen renderer the key file is written before the first screen (the composer in a relaunch, the theme picker in a first launch), sessions/{pid}.json is created without a status before the composer's first frame, in first launches too, and rewritten with status idle shortly after that frame and again when the status, the name or the session ID changes, and both are removed at exit. The times sessionFiles gives are the smallest and largest values observed, not bounds. timedTemp lists the file-watch probe in the temporary directory: claude/fswatch-probe-{hex12}/ and its file probe, where {hex12} is 12 hexadecimal digits. Every watched process of evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc added it shortly after the composer's first frame, changed the file once or twice and removed both within the first second, before the first input, so no step lists it (sessionFiles.fswatchProbe in fixtures/discovery/slash-menu-120x40.json gives the times observed). It is observed but not compared (ADR 0015).",
+  "{tiedFile 1} and {tiedFile 2} stand for src\\app\\util.rs and src\\app\\main.rs, which the query matches equally well, in the order the list draws them; either order is accepted. Outside git the comparator indexes the workspace with an unsorted ripgrep file listing (static reading), and the tie keeps the order of that listing, which varies between processes. In evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc, 30 relaunches outside git drew the pair (the runs of this fixture among them): util.rs came first in 29 and main.rs in 1, and the comparator's embedded ripgrep, called 300 times on this workspace, listed main.rs first 6 times. The verifier of wave 4 saw main.rs first in 1 of 6 relaunches. Within a process the order stayed the same in every list drawn, and Down selected the rows in the order drawn.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1)."
+ ],
+ "coverage": "Two runs in fresh directories under a probe root outside the account's home directory (run-mention80-1 of this evidence, first input 1.4 s after the composer was first seen, and run-mention80-2, first input 12.4 s after, once the timed effects had expired) agreed on every captured screen row, inverse cell, buffer, exit status, file change and proxy event of the measured launch after the normalizations, with no request to the mock. Unverified: a git repository at this width, labels longer than the agent labels, more than 15 matches, Enter on a suggestion at this width (see fixtures/discovery/mention-breadth-120x40.json for 120x40), the classic renderer, colors and Windows Terminal itself. The order of the tied rows was re-measured in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc (run-mention80-1 and run-mention80-2 repeated this fixture's steps, which agreed with this fixture after the tie normalization, and 24 relaunches of '@src' and '@app' at 80x24 and 120x40); see the tie normalization."
+}
