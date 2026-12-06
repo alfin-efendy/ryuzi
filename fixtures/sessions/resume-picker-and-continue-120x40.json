@@ -70,7 +70,7 @@
             "13": "  Space to preview · Enter to resume · ctrl+a to show all projects · ctrl+b to only show current branch · ctrl+r to",
             "14": "  rename · Esc to close"
           },
-          "note": "newest first; each entry is titled by its session's last prompt. Row 5 names the project by the workspace's folder name. {age} was '2 seconds ago' and '9 seconds ago'; {size} is the session file's size in units of 1024 bytes with one decimal and 'KB', here 167.1KB for 171103 bytes. modesSet is complete: the composer's set in fixtures/terminal/relaunch-trusted-workspace.json, and the same in the first step of launches 4, 5 and 9 and of the printSessionsOnly --resume"
+          "note": "newest first; each entry is titled by its session's last prompt. Row 5 names the project by the workspace's folder name. {age} is a relative age such as '2 seconds ago'. {size} is the session file's size in units of 1024 bytes with one decimal and 'KB' (171103 bytes are shown as 167.1KB). The size depends on the run, because the records repeat the workspace path: see sizeObserved in launch 6. modesSet is complete: the composer's set in fixtures/terminal/relaunch-trusted-workspace.json, and the same in the first step of launches 4, 5 and 9 and of the printSessionsOnly --resume"
         },
         { "input": { "keys": ["Down"] }, "rows": { "7": "    Bravo topic.", "10": "  ❯ Alpha topic." } },
         { "input": { "keys": ["Down"] }, "rows": { "7": "  ❯ Bravo topic.", "10": "    Alpha topic." }, "note": "Down on the last entry wraps to the first" },
@@ -135,13 +135,15 @@
             "6": "❯ Bravo topic.",
             "8": "● Bravo reply.",
             "10": "✻ {verb} for 0s · done {clock}",
-            "35": "{padTo118}◐ medium · /effort",
             "36": "{ruleFullWidth}",
             "37": "❯ ",
-            "38": "{ruleFullWidth}",
-            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+            "38": "{ruleFullWidth}"
           },
-          "note": "rows 35 and 39 follow the timed effects of fixtures/terminal/relaunch-trusted-workspace.json"
+          "timedRows": {
+            "35": "'{padTo118}◐ medium · /effort' before the effort notice expires; blank after it",
+            "39": "'  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents' before the suffix expires; '  ⏵⏵ auto mode on (shift+tab to cycle)' after it"
+          },
+          "note": "the composer's first frame comes after Enter, and rows 35 and 39 follow timedEffects counted from that frame, not from the launch. In the six runs of the step list this step's snapshots came 453 to 2927 ms after that frame and showed both rows before the expiry"
         },
         {
           "input": { "text": "Charlie topic.", "keys": ["Enter"] },
@@ -166,23 +168,27 @@
             "29": "  ⌕ type to search",
             "30": "    ws-a",
             "32": "  ❯ Charlie topic.",
-            "33": "    {age} · HEAD · 173.2KB",
+            "33": "    {age} · HEAD · {size}",
             "35": "    Alpha topic.",
-            "36": "    {age} · HEAD · 167.1KB",
+            "36": "    {age} · HEAD · {size}",
             "38": "  Space to preview · Enter to resume · ctrl+a to show all projects · ctrl+b to only show current branch · ctrl+r to",
             "39": "  rename · Esc to close"
           },
-          "note": "the picker replaces the composer and footer at the bottom of the main view, under an overline ('▔' across the width). S2 is now titled by its last prompt"
+          "note": "the picker replaces the composer and footer at the bottom of the main view, under an overline ('▔' across the width). S2 is now titled by its last prompt. Rows 35 and 39 are picker rows here, not the timed composer rows",
+          "sizeObserved": "observed, not compared ({size} is compared only for its form). Rows 33 (S2) and 36 (S1): 173.2KB (177308 bytes) and 167.1KB (171103 bytes) in the four runs with a 44-character workspace path (picker/run-1 and run-2 of evidenceId and of the first remeasure); 173.2KB (177334) and 167.1KB (171126) with 45 characters (picker/run-1 of the second remeasure); 174.3KB (178478) and 168.1KB (172138) with 89 characters (picker/run-2 of the second remeasure, whose launch 3 also showed 168.1KB on rows 8 and 11). Each extra character of the workspace path added exactly 26 bytes to S2 and 23 bytes to S1, which accounts for every byte of difference between these runs. The independent check's run (evidence e4127bd2-4a05-43d0-aab9-8b72847802b7) showed 167.2KB on row 36"
         },
         {
           "input": { "keys": ["Esc"] },
-          "rows": { "6": "❯ /resume", "7": "  ⎿  Resume cancelled", "36": "{ruleFullWidth}", "37": "❯ ", "38": "{ruleFullWidth}", "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents" }
+          "rows": { "6": "❯ /resume", "7": "  ⎿  Resume cancelled", "35": "", "36": "{ruleFullWidth}", "37": "❯ ", "38": "{ruleFullWidth}" },
+          "timedRows": { "39": "'  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents' before the suffix expires; '  ⏵⏵ auto mode on (shift+tab to cycle)' after it" },
+          "note": "row 35 is blank: the command menu took that row while '/resume' was typed, and the effort notice did not come back. Row 39 follows timedEffects; in the six runs of the step list this step's snapshots came 3404 to 4941 ms after the composer's first frame and showed the suffix"
         },
         { "input": { "text": "/resume", "keys": ["Enter", "Down"] }, "rows": { "32": "    Charlie topic.", "35": "  ❯ Alpha topic." } },
         {
           "input": { "keys": ["Enter"] },
-          "rows": { "6": "❯ Alpha topic.", "8": "● Alpha reply.", "10": "✻ {verb} for 0s · done {clock}", "36": "{ruleFullWidth}", "37": "❯ ", "38": "{ruleFullWidth}", "39": "  ⏵⏵ auto mode on (shift+tab to cycle)" },
-          "note": "the launch's own transcript (the cancelled /resume) is replaced by S1's"
+          "rows": { "6": "❯ Alpha topic.", "8": "● Alpha reply.", "10": "✻ {verb} for 0s · done {clock}", "35": "", "36": "{ruleFullWidth}", "37": "❯ ", "38": "{ruleFullWidth}" },
+          "timedRows": { "39": "'  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents' before the suffix expires; '  ⏵⏵ auto mode on (shift+tab to cycle)' after it" },
+          "note": "the launch's own transcript (the cancelled /resume) is replaced by S1's. Row 35 stays blank. Row 39 follows timedEffects: selecting a session does not restart the suffix's timer. In the six runs of the step list the first snapshot after this Enter came 8693 to 8730 ms after the composer's first frame and still showed the suffix; the snapshot 4 s later, 12698 to 12745 ms after that frame, showed it gone. The independent check's run (evidence e4127bd2-4a05-43d0-aab9-8b72847802b7) made this step about 5 s after that frame and showed the suffix"
         },
         { "input": { "keys": ["Ctrl+C", "Ctrl+C"] }, "exitCode": 0, "mainScreenAfterExit": { "1": "Resume this session with:", "2": "{command} --resume {S1}" } }
       ],
@@ -253,10 +259,35 @@
     "Placeholders as in fixtures/terminal/first-run-120x40.json and login-menu-cancel-120x40.json; {command} is the comparator's command name, {overlineFullWidth} is '▔' repeated 120 times, {padToN} pads with spaces so that the row is N cells wide. {clock} is the local time as 'h:mm AM'; {clock12} is 'hh:mm AM'. {verb} is one of the comparator's random completion verbs.",
     "S1, S2, S3, {keyA} and {workspaceFwd} are per run. {age} and {size} are compared only for their form.",
     "The composer prompt is ❯ followed by a no-break space (U+00A0); the '⎿' result rows put a space and a no-break space after '⎿'. Transcript rows use an ordinary space after ❯ and ●.",
-    "The animated logo cells, the hidden cursor position and byte sequences are not compared. Rows 35 and 39 follow the timed effects of relaunch-trusted-workspace.json. transientFiles (sessions/{pid}.json, sessions/{pid}.{hash}.key, file-watch probes) and .claude.json backups are observed, not compared (ADR 0015)."
+    "The animated logo cells, the hidden cursor position and byte sequences are not compared. transientFiles (sessions/{pid}.json, sessions/{pid}.{hash}.key, file-watch probes) and .claude.json backups are observed, not compared (ADR 0015).",
+    "Rows 35 and 39 of the composer view are timed in launch 5 step 2 and launch 6 steps 2 and 4: timedRows give the form before and after the expiry, and timedEffects below say when it falls. Compare each with the form that the time since that launch's composer first frame selects, within the stated tolerance. The suffix of row 39 is also hidden while the draft holds text. The fixed values of rows 35 and 39 are not timed: '' for row 35 in launch 6 steps 2 and 4 (the effort notice does not come back after the command menu), and the picker rows of launch 6 steps 1 and 3."
   ],
+  "timedEffects": {
+    "evidenceId": "40ec6394-bef9-4e9b-9ad2-7253ef005182",
+    "conditions": [
+      "two runs (pickertimed/run-1 and run-2 of evidenceId) under this fixture's conditions, each in a fresh profile: launches 1 and 2 of the step list, then launch 3, '--resume' in ws-a with the picker held 6 s before Enter (as launch 5), and launch 4, no argument in ws-a with '/resume' typed and entered at once, then Down and Enter (as launch 6); each followed by a snapshot every 100 ms for 13 s, then Ctrl+C twice",
+      "times are milliseconds from the arrival of the output chunk that holds the composer's first frame (the first chunk that draws 'auto mode on'); an expiry seen between two snapshots is written (from, to]"
+    ],
+    "afterPickerEnter": {
+      "launch": "pickertimed launch 3, as launch 5",
+      "firstFrame": "drawn 108 and 96 ms after the picker's Enter, 6488 and 6480 ms after the launch",
+      "effortNotice": "row 35 '{padTo118}◐ medium · /effort' shown in the first snapshot after the first frame; erased within (9943, 10052] and (9956, 10064]",
+      "agentsSuffix": "row 39 ' · ← for agents' after '  ⏵⏵ auto mode on (shift+tab to cycle)' shown in the same snapshot; erased in the same intervals, leaving '  ⏵⏵ auto mode on (shift+tab to cycle)'",
+      "reading": "both timers count from the composer's first frame, not from the launch: counted from the launch they would have expired about 3.5 s after the first frame"
+    },
+    "afterSlashResume": {
+      "launch": "pickertimed launch 4, as launch 6",
+      "selection": "Enter on the picker came 668 and 656 ms after the first frame",
+      "effortNotice": "shown in the first snapshot; the command menu took row 35 while '/resume' was typed, and from the first snapshot after the selection (745 and 742 ms after the first frame) row 35 stayed blank until Ctrl+C",
+      "agentsSuffix": "shown again after the selection; erased within (9992, 10108] and (9991, 10098], leaving '  ⏵⏵ auto mode on (shift+tab to cycle)'. The selection did not restart the timer, which would have put the expiry after 10.6 s"
+    },
+    "stepListRuns": "in the six runs of the step list (picker/run-1 and run-2 of the fixture's evidenceId, of remeasure 1 and of remeasure 2), launch 5's snapshots after Enter came 453 to 2927 ms after the first frame and showed both rows before the expiry. In launch 6 the snapshots of step 2 (Esc) came 3404 to 4941 ms after it and the first snapshot of step 4 (the selecting Enter) 8693 to 8730 ms after it, all with the suffix; the snapshot 4 s later, 12698 to 12745 ms after it, showed the suffix gone. Row 35 was blank in all of these launch 6 snapshots",
+    "tolerance": "expiry between 9.5 and 10.5 s after the first frame, as in fixtures/terminal/first-run-120x40.json",
+    "staticReading": "as in fixtures/terminal/first-run-120x40.json timedEffects"
+  },
   "timing": "observed, not compared (evidenceId): exit after the closing Esc of launches 3 and 4 at 4313 to 4343 and 5832 to 5856 ms after launch; launch 8 exited 295 to 311 ms after launch, launch 9 2346 to 2384 ms, the pickerprint launches 2364 to 2395 (--resume) and 346 to 354 ms (--continue)",
-  "remeasure": {
+  "remeasure": [{
+    "round": 1,
     "evidenceId": "26a23e64-d0ca-4fcc-8312-19c082045acc",
     "reason": "an independent check found launch 3's modesSet incomplete (it named only the alternate screen and mouse modes) and launch 1's turn_duration record described as isMeta",
     "conditions": [
@@ -264,6 +295,15 @@
     ],
     "result": "the two runs agreed with each other and with picker/run-1 and run-2 of evidenceId on every step's rows after the normalizations, buffer, modes, title, exit code, requests, record sequences and file changes, apart from the animated logo cells, the hidden cursor position and, in launch 7, the order of records without a uuid (as the coverage notes). In all four picker runs the first step of launches 3, 4, 5 and 9 had the complete modesSet of launch 3, as did both pickerprint --resume launches of evidenceId, and every system record (turn_duration and local_command) had isMeta false",
     "timing": "observed, not compared: launch 3 exited 4284 and 4369 ms after launch, launch 4 5870 and 5852 ms, launch 8 294 and 302 ms and launch 9 2386 and 2351 ms"
-  },
-  "coverage": "Two runs in separate fresh profiles of each case (picker/run-1 and run-2, pickerprint/run-1 and run-2 of evidenceId) agreed on every step's rows after the normalizations, buffer, modes, title, exit code, requests and file changes, except the animated logo cells, the hidden cursor position, and the order of records without a uuid in launch 7. Two more picker runs (remeasure) agreed with them; they back the corrected modesSet of launch 3 and the isMeta value of the turn_duration records. An earlier picker run whose scenario sent too few Esc keys was terminated by the harness and deleted; it is not evidence. Not measured: typing a search term, ctrl+a, ctrl+b, ctrl+r (rename), resume by title, more sessions than fit on screen, sessions in a git repository, Windows Terminal itself, and a title request answered with valid JSON."
+  }, {
+    "round": 2,
+    "evidenceId": "40ec6394-bef9-4e9b-9ad2-7253ef005182",
+    "reason": "a second independent check found launch 6 step 1's sizes given as literals ('173.2KB' and '167.1KB') although the size depends on the run: its run, with a longer workspace path, showed 167.2KB on row 36. It also asked which form the fixed values of rows 35 and 39 in launch 5 step 2 and launch 6 steps 2 and 4 are; its run made launch 6 step 4 about 5 s after the composer's first frame and showed the suffix that the fixture gave as expired",
+    "conditions": [
+      "the picker case of this fixture run twice more (picker/run-1 and run-2 of this evidence) with the same scenario and conditions, run-1 under a probe root that gives a 45-character workspace path and run-2 under a longer one that gives 89 characters, and the two timedEffects runs; each run in a fresh profile, home, app data and temporary directory, with the same checks of the probe root's ancestors, the proxy port and Credential Manager target names (none added or removed)"
+    ],
+    "result": "the two picker runs agreed with each other and with picker/run-1 and run-2 of evidenceId and of remeasure 1 on every step's rows after the normalizations (with {size} compared for its form), buffer, modes, title, exit code, record sequences, file changes and the requests and their contents apart from the workspace path, except the animated logo cells, the hidden cursor position and, against picker/run-1 of evidenceId, the order of launch 7's records without a uuid. The shown sizes followed the workspace path length (sizeObserved in launch 6 step 1). The forms of rows 35 and 39 in all six runs of the step list followed timedEffects",
+    "timing": "observed, not compared: launch 3 exited 4319 and 4279 ms after launch, launch 4 5847 and 5873 ms, launch 8 289 and 324 ms and launch 9 2345 and 2346 ms"
+  }],
+  "coverage": "Two runs in separate fresh profiles of each case (picker/run-1 and run-2, pickerprint/run-1 and run-2 of evidenceId) agreed on every step's rows after the normalizations, buffer, modes, title, exit code, requests and file changes, except the animated logo cells, the hidden cursor position, and the order of records without a uuid in launch 7. Two more picker runs in each remeasure round agreed with them; round 1 backs the corrected modesSet of launch 3 and the isMeta value of the turn_duration records, round 2 the {size} form of launch 6 step 1 under two workspace path lengths, and its two timedEffects runs back the timed rows 35 and 39 of launches 5 and 6. An earlier picker run whose scenario sent too few Esc keys was terminated by the harness and deleted; it is not evidence. Not measured: typing a search term, ctrl+a, ctrl+b, ctrl+r (rename), resume by title, more sessions than fit on screen, sessions in a git repository, Windows Terminal itself, and a title request answered with valid JSON."
 }
