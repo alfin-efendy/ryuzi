@@ -2,7 +2,7 @@
   "case": "permission-allow-vs-deny-print",
   "family": "F09",
   "status": "characterized",
-  "evidenceId": "f70441a2-bf7a-4cd1-aabd-6ca29db93446",
+  "evidenceId": "418c450c-e8ca-4f2f-b30a-a5fdc7528bf6",
   "platform": "Windows",
   "host": "none: all three standard streams piped",
   "conditions": [
@@ -26,7 +26,7 @@
         "secondRequestToolResult": { "tool_use_id": "toolu_c09_000001", "type": "tool_result", "content": "(Bash completed with no output)", "is_error": false },
         "permission_denials": [],
         "workspaceAfterExit": "c09-marker/ created",
-        "profileAfterExit": "the entries of fixtures/print/json-result.json plus settings.json, session-env/, session-env/{sessionId}/ and shell-snapshots/",
+        "profileAfterExit": "the entries of fixtures/print/json-result.json plus settings.json, session-env/, session-env/{sessionId}/, shell-snapshots/ and shell-snapshots/login-path-{hex32}.sh",
         "temporaryDirectoryAfterExit": ["claude/", "claude/{hex16}/", "claude/{hex16}/{sessionId}/", "claude/{hex16}/{sessionId}/started/", "claude/{hex16}/{sessionId}/tasks/"],
         "stderrUtf8": "",
         "exitCode": 0
@@ -66,7 +66,7 @@
     "requestModel": "claude-opus-5-5 in both requests (no settings file sets a model)",
     "denialChannel": "the denial reaches the model only as the second request's tool_result. The run still ends with subtype success and exit 0; the denial is listed in permission_denials, and nothing is printed on stderr",
     "toolResultKeyOrder": "as recorded on the wire: tool_use_id, type, content, is_error when the tool ran; type, content, is_error, tool_use_id when denied; cache_control follows in both",
-    "directoriesAfterExit": "listed per case. Running the tool adds session-env/ and shell-snapshots/ to the profile and the claude/{hex16}/{sessionId}/ tree to the temporary directory. The control run leaves no claude/fswatch-probe-{hex}/ entry, while the denied run leaves exactly the temporary entries of fixtures/print/json-result.json"
+    "directoriesAfterExit": "listed per case. Running the tool adds session-env/, shell-snapshots/ and shell-snapshots/login-path-{hex32}.sh to the profile and the claude/{hex16}/{sessionId}/ tree to the temporary directory. The control run leaves no claude/fswatch-probe-{hex}/ entry, while the denied run leaves exactly the temporary entries of fixtures/print/json-result.json"
   },
   "identity": {
     "undecided": {
@@ -78,8 +78,9 @@
   "normalizations": [
     "The tool_result object is compared without its cache_control member.",
     "{sessionId} is the result's session_id; {hex16} is 16 hex digits that differ between fresh profiles.",
-    "claude/fswatch-probe-{hex}/ is the comparator's file-watch probe. The bundle removes it in a finally block once the probe settles (static reading), so a process that exits earlier leaves it. It was left after every denied run (about 0.5 s) and gone after every control run (about 1.1 to 1.2 s). Compare the temporary directory without this entry.",
+    "shell-snapshots/login-path-{hex32}.sh is the comparator's remembered Git Bash login PATH: one line '# {epochMs} {loginPath}' and a LF, where {loginPath} is the colon-separated PATH a Git Bash login shell reported. {hex32} is the first 32 hex digits of a SHA-256 over the PATH, HOME, USERPROFILE and similar variables and the Git Bash startup files, so it differs between probe roots. In all 8 control runs (runs 1 to 4 here and of untrusted-project-values.json) it was written 96 to 129 ms before the second request, during the Bash call. Static reading: it is written once the Bash snapshot and the login-PATH probe finish, and only when the home directory holds no .bash_profile, .bash_login, .profile or .bashrc, BASH_ENV is unset and every login PATH folder is on PATH, is the home directory's bin, or is a Git Bash system folder. The first measurements of this ticket, with the probe root under the account's home directory, left shell-snapshots/ empty; why was not established.",
+    "claude/fswatch-probe-{hex}/ is the comparator's file-watch probe. The bundle removes it in a finally block once the probe settles (static reading), so a process that exits earlier leaves it. It was left after every denied run (about 0.5 s) and gone after every control run (about 1.0 to 1.2 s). Compare the temporary directory without this entry.",
     "Usage, cost and timing fields of the result object are not compared."
   ],
-  "coverage": "Two runs per case in separate fresh profiles agreed on stdout, stderr, exit status, both requests and every directory entry. Not measured: the reverse conflict (project allow, user deny), local and managed rules, --allowed-tools and --disallowed-tools, the interactive prompt, and other rule forms (wildcards, other tools)."
+  "coverage": "Two runs per case in separate fresh profiles, and two more runs of the control, agreed on stdout, stderr, exit status, both requests and every directory entry. Not measured: the reverse conflict (project allow, user deny), local and managed rules, --allowed-tools and --disallowed-tools, the interactive prompt, and other rule forms (wildcards, other tools)."
 }
