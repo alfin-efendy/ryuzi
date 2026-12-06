@@ -90,7 +90,7 @@
         "column": 2
       },
       "timing": "drawn 30-35 ms after the last 401 response in the two runs; not compared",
-      "note": "the error is a result row under the prompt (U+23BF, then U+00A0), not an '∷ API Error' row. 'Once fixed, resend your message' is the composer's placeholder: the drawn cursor sits on its first cell and the draft is empty"
+      "note": "the error is a result row under the prompt: two spaces, U+23BF, U+0020 and U+00A0, then the text (row 7 writes the U+00A0 as a space, which the normalizations compare as a space), not an '∷ API Error' row. 'Once fixed, resend your message' is the composer's placeholder: the drawn cursor sits on its first cell and the draft is empty"
     },
     {
       "input": {
