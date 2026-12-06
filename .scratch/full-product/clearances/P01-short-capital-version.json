@@ -1,0 +1,15 @@
+{
+  "ticket": "P01",
+  "entry": "Root -V as the only argument, with piped EOF in a fresh workspace, profile and temporary directory.",
+  "seam": "S1",
+  "conditions": "Byte-identical to root --version after identity substitution: the package version, a space, the parenthesized Ryuzi display name and LF on stdout, empty stderr, exit 0, no entries in the observed directories. No TUI, profile initialization or Provider access. -V is not listed in help; with anything after it, -V is not a version query and is outside this entry (see P01-near-miss-option.json for -V followed by one operand). -V --verbose waits for D10 like --version --verbose. Builds on the P01 entries of waves 1 and 2 (p01/w1-p01-root-help-and-parser-error at f013851, p01/w2-p01-precedence-and-parser-errors at e00fb5d), whose checks passed, and on C01 wave 2 characterization (c01/w2-c01-early-close-and-terminal-help at 887c9b0); their integration is pending with the owner.",
+  "evidence": { "F01": ["fixtures/cli/short-capital-version.json", "fixtures/cli/root-version.json", "docs/adr/0001-parity-contract.md"] },
+  "gates": [],
+  "predecessors": [],
+  "testName": "short_capital_version_in_a_fresh_pipe",
+  "read": ["fixtures/cli/short-capital-version.json"],
+  "tests": ["tests/common/mod.rs", "tests/common/json.rs", "tests/cli_root.rs"],
+  "source": ["src/main.rs", "src/adapters.rs", "src/adapters/input.rs", "src/adapters/input/cli.rs"],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-06)"
+}

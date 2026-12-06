@@ -8,7 +8,7 @@
   "predecessors": [],
   "testName": "version_then_help_in_a_fresh_pipe",
   "read": ["fixtures/cli/version-then-help.json"],
-  "tests": ["tests/common/mod.rs", "tests/cli_root.rs"],
+  "tests": ["tests/common/mod.rs", "tests/common/json.rs", "tests/cli_root.rs"],
   "source": ["src/main.rs", "src/adapters.rs", "src/adapters/input.rs", "src/adapters/input/cli.rs", "src/adapters/input/cli/help.rs"],
   "bootstrap": false,
   "clearedBy": "workflow under owner delegation (2026-12-06)"
