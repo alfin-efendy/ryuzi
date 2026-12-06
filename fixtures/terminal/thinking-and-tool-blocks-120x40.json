@@ -104,8 +104,9 @@
       "rows": {
         "8": "{blink}Thinking for {seconds}s…",
         "9": "  ⎿  The user wants a short greeting.",
-        "34": "{spinner} {verb}… ({seconds}s · ↓ 8 tokens · thought for {seconds}s)"
-      }
+        "34": "{spinner} {verb}… ({seconds}s · ↓ 8 tokens{thoughtSuffix})"
+      },
+      "timed": "{thoughtSuffix} is ' · thought for {seconds}s' or nothing. It is drawn within about 0.12 s of the text block's start and removed about 2 s later: in the timing runs (evidence 133a55e3-7f2b-4e4f-b50d-34051c932a2f, a frame every 0.1 s between ticks) it was last seen 1.98 and 2.00 s and gone 2.09 and 2.11 s after the tick, and an independent re-run saw it gone about 2 s after the start. Its seconds were 9 in the timing runs, where the thinking block's start came 8.7 s before the text block's. Onset and removal times are not compared"
     },
     {
       "after": "text_delta 'Hello world.'",
@@ -190,7 +191,7 @@
         "17": "  ⎿  $ echo c05w3-marker",
         "33": "{spinner} {verb}… ({seconds}s · ↓ 20 tokens)"
       },
-      "note": "the command runs as soon as the message stops (the follow-up request leaves within about 20 ms). The group row now shows the description in the -ing form and keeps it while the follow-up request is held; the output 'c05w3-marker' is never shown"
+      "note": "the command runs as soon as the message stops, and the follow-up request leaves right after: 18 and 17 ms after the mock wrote message_stop in the runs of this fixture, 22 and 16 ms in the timing runs, and 29 ms in an independent re-run (not compared). The group row now shows the description in the -ing form and keeps it while the follow-up request is held; the output 'c05w3-marker' is never shown"
     },
     {
       "after": "follow-up: message_start, content_block_start, text_delta 'Done.'",
@@ -258,12 +259,13 @@
   "normalizations": [
     "Placeholders as in terminal/stream-two-chunks-120x40.json: {spinner} is one animation frame of · ✢ ✳ ✶ ✻ ✽ *; {titleSpinner} is ◐ or ◑; {verb} is a random present-participle verb and {pastVerb} a random past-tense verb; {seconds} is elapsed whole seconds; {clock} is local time as h:mm AM/PM; {sessionId} is the session UUID; {productName} is the comparator's name in the title. {logo}, {version}, {activeModelLabel}, {billingLabel}, {workspace} ('~\\workspace' here), {command}, {ruleFullWidth} and {padTo118} are as in terminal/first-run-120x40.json.",
     "Rows not listed are blank or unchanged from the previous step. Trailing spaces are ignored. The composer prompt is ❯ followed by U+00A0. In rows that start with '  ⎿', the space after ⎿ is U+00A0 in committed rows and in tip rows and U+0020 while a tool runs; both are compared as a space.",
-    "Timed rows follow C03's timed rules (fixtures/discovery/slash-menu-120x40.json, timedEffects): row 35's effort notice '{padTo118}◐ medium · /effort' ({effortNotice}) and the footer suffix ' · ← for agents' ({agentsSuffix}) last about 10 s after the composer's first frame, and the suffix shows only while the draft is empty. They are not tied to the Turn's events and are written as placeholders where they can occur.",
+    "Timed rows: row 35 shows the effort notice '{padTo118}◐ medium · /effort' from the composer's first frame until about 10 s later, and the footer ends with ' · ← for agents' only while the draft is empty and only until about 10 s after that frame. This is the rule C03 recorded for the composer (evidence 09b62de4-c66a-4917-8174-ffe4f648ad99). Neither row is tied to the Turn's events. {effortNotice} matches the notice or a blank row 35 and {agentsSuffix} matches the suffix or nothing; they are written in every step where either state can occur under the stated conditions, and a step that gives row 35 as '' or the footer without {agentsSuffix} always comes more than 10 s after the composer's first frame.",
     "A drawn cursor is an inverse one-cell span (NO_COLOR leaves no other style). The terminal cursor stays hidden in the alternate buffer.",
     "Frames are compared after the screen settled; byte sequences, repaint order and timing within a step are not compared unless a step gives a time.",
     "{blink} is '● ' or two spaces: the first two cells of a running group row alternate while it runs.",
     "The seconds in 'Thinking for', 'thought for' and 'Thought for' depend on tick spacing and are not compared; both runs showed the same sequence of row forms.",
+    "Token counts in the spinner row are timed: after each event the count steps up to the listed value over up to about 1.2 s instead of jumping. In the timing runs (evidence 133a55e3-7f2b-4e4f-b50d-34051c932a2f) it went 2, 4, 5, 7, 8 within 0.66 s of thinking_delta; 10, 11 within 0.23 s of the text delta; 2 up to 16 within 1.19 s of input_json_delta; 16 to 20 within 0.34 s of message_stop; and 21 within 0.12 s of the follow-up delta. The listed counts are those of the frame taken about 2 s after each tick; a frame taken sooner can show a lower count.",
     "{tip} is the tip text."
   ],
-  "coverage": "Two runs in separate fresh profiles (runs tty-blocks-2 and tty-blocks-3) agreed on every listed row, title, drawn cursor, exit status and on both follow-up histories. Not covered: thinking without display 'updates', redacted thinking, several tool calls in one message, a tool that fails, a permission prompt, expanding a collapsed group, and the classic renderer."
+  "coverage": "Two runs in separate fresh profiles (runs tty-blocks-2 and tty-blocks-3) agreed on every listed row, title, drawn cursor, exit status and on both follow-up histories. Two timing runs (evidence 133a55e3-7f2b-4e4f-b50d-34051c932a2f, runs tty-blocks-timed-1 and tty-blocks-timed-2) repeat the case with a frame every 0.1 s between ticks; their frames about 2 s after each tick match every listed row, and they give the timed rules above. Not covered: thinking without display 'updates', redacted thinking, several tool calls in one message, a tool that fails, a permission prompt, expanding a collapsed group, and the classic renderer."
 }

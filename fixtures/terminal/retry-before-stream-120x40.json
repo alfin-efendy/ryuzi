@@ -62,7 +62,7 @@
         "column": 2
       },
       "timing": "the first snapshot after the first 529, 36-58 ms later, already shows the retry row",
-      "note": "the retry row takes the spinner's place. Its glyph is a fixed ✻ and is not animated while the title spinner keeps turning. No spinner verb is shown before the first error. The composer stays below with an empty draft and the drawn cursor; nothing in the frame disables it"
+      "note": "the retry row takes the spinner's place: the raw output shows '{spinner} {verb}…' drawn on row 34 at submit and overwritten by the retry row 35-41 ms later in the two runs, so no snapshot caught the spinner row. The retry row's glyph is a fixed ✻ and is not animated while the title spinner keeps turning. The composer stays below with an empty draft and the drawn cursor; nothing in the frame disables it"
     },
     {
       "after": "the second 529",
@@ -143,16 +143,9 @@
   ],
   "expected": {
     "providerRequests": "one session-title request (claude-haiku-5-5, answered at once) and three claude-opus-5-5 requests to the same destination; the three bodies and header sets are byte-identical, X-Stainless-Retry-Count 0 included",
-    "retryWaitsMs": {
-      "afterFirst529": [
-        562,
-        567
-      ],
-      "afterSecond529": [
-        1162,
-        1209
-      ],
-      "rule": "as in print/retry-before-stream.json: min(500 x 2^(n-1), 32000) ms plus 0-25%"
+    "retryWaits": {
+      "rule": "as in print/retry-before-stream.json: the next request is due min(500 x 2^(n-1), 32000) ms plus 0-25 % jitter after the n-th 529, so 500-625 ms and then 1000-1250 ms; a measured gap adds the client's scheduling time",
+      "observedGapsMs": "from each 529 to the next request on the mock's clock: 562 and 567 ms after the first, 1162 and 1209 ms after the second (one value per run); not compared"
     },
     "retryRowFormat": "'✻ {label} · retrying in {ceilSeconds}s · attempt {attempt}/{maxRetries}', maxRetries 10. Static reading (chunk-d6s07s7y.js, iXn): the label is 'API error' while the attempt is below 3 and the provider's formatted error from attempt 3 on (see terminal/error-401-120x40.json); the countdown is the remaining wait rounded up to whole seconds, redrawn on each second boundary, and reads 'retrying…' at 0",
     "files": {
@@ -169,7 +162,7 @@
   "normalizations": [
     "Placeholders as in terminal/stream-two-chunks-120x40.json: {spinner} is one animation frame of · ✢ ✳ ✶ ✻ ✽ *; {titleSpinner} is ◐ or ◑; {verb} is a random present-participle verb and {pastVerb} a random past-tense verb; {seconds} is elapsed whole seconds; {clock} is local time as h:mm AM/PM; {sessionId} is the session UUID; {productName} is the comparator's name in the title. {logo}, {version}, {activeModelLabel}, {billingLabel}, {workspace} ('~\\workspace' here), {command}, {ruleFullWidth} and {padTo118} are as in terminal/first-run-120x40.json.",
     "Rows not listed are blank or unchanged from the previous step. Trailing spaces are ignored. The composer prompt is ❯ followed by U+00A0. In rows that start with '  ⎿', the space after ⎿ is U+00A0 in committed rows and in tip rows and U+0020 while a tool runs; both are compared as a space.",
-    "Timed rows follow C03's timed rules (fixtures/discovery/slash-menu-120x40.json, timedEffects): row 35's effort notice '{padTo118}◐ medium · /effort' ({effortNotice}) and the footer suffix ' · ← for agents' ({agentsSuffix}) last about 10 s after the composer's first frame, and the suffix shows only while the draft is empty. They are not tied to the Turn's events and are written as placeholders where they can occur.",
+    "Timed rows: row 35 shows the effort notice '{padTo118}◐ medium · /effort' from the composer's first frame until about 10 s later, and the footer ends with ' · ← for agents' only while the draft is empty and only until about 10 s after that frame. This is the rule C03 recorded for the composer (evidence 09b62de4-c66a-4917-8174-ffe4f648ad99). Neither row is tied to the Turn's events. {effortNotice} matches the notice or a blank row 35 and {agentsSuffix} matches the suffix or nothing; they are written in every step where either state can occur under the stated conditions, and a step that gives row 35 as '' or the footer without {agentsSuffix} always comes more than 10 s after the composer's first frame.",
     "A drawn cursor is an inverse one-cell span (NO_COLOR leaves no other style). The terminal cursor stays hidden in the alternate buffer.",
     "Frames are compared after the screen settled; byte sequences, repaint order and timing within a step are not compared unless a step gives a time.",
     "{n} is the countdown value described in the step."

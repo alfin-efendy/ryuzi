@@ -2,7 +2,7 @@
   "case": "print-interrupt-before-first-event",
   "family": "F05",
   "status": "characterized",
-  "evidenceId": "559f6394-079e-443b-92f8-7287637d31db",
+  "evidenceId": "5e7877d0-51c4-4d69-8add-48cdcccbb50c",
   "platform": "Windows",
   "host": "none: all three standard streams piped",
   "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
@@ -10,9 +10,9 @@
     "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor; the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
     "the environment is built from scratch: a minimal PATH (system32, Windows, Wbem, WindowsPowerShell), the home, profile, app data and temp variables above, a random dummy key in ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19140 and NO_COLOR=1",
     "127.0.0.1:19140 is owned by the probe, logs every connection and refuses it with 403; it saw no connection in any run",
-    "the comparator runs in its own hidden console (CREATE_NEW_CONSOLE, SW_HIDE) inside a kill-on-close job object, with stdin piped and already at EOF, stdout and stderr piped separately, and Ctrl+C processing enabled as a shell would start it. Console control events come from a helper that attaches to that console and raises CTRL_C_EVENT for all of its processes",
+    "the comparator runs in its own hidden console (CREATE_NEW_CONSOLE, SW_HIDE) inside a kill-on-close job object, with stdin piped and already at EOF, stdout and stderr piped separately, and Ctrl+C processing enabled as a shell would start it. Console control events come from a helper that attaches to that console and raises CTRL_C_EVENT for all of its processes. The helper records the shared QueryPerformanceCounter time just before and after GenerateConsoleCtrlEvent; the call returned within 1 ms in every run",
     "the mock holds the claude-opus-5-5 stream with no event written (--manual-ticks, no tick)",
-    "1.5 s after that request reaches the mock, the helper raises CTRL_C_EVENT; a tick posted 3 s later finds the process gone"
+    "about 1.6 s after that request reaches the mock (the helper starts 1.5 s after the driver sees it in the mock's log and raises the event about 0.08 s later), the helper raises CTRL_C_EVENT; a tick posted about 3.3 s after the event finds the process gone"
   ],
   "comparatorEnvironment": {
     "ANTHROPIC_API_KEY": "{dummyKey}",
@@ -82,15 +82,22 @@
       }
     ],
     "noAssistantRecord": "unlike an interrupt after a delta (print/interrupt-held-stream.json) there is no partial assistant record",
-    "timingMs": {
-      "controlEventToUserRecord": [
-        65,
-        78
-      ],
-      "controlEventToExit": [
-        92,
-        101
-      ]
+    "timing": {
+      "anchor": "measured from the return of the helper's GenerateConsoleCtrlEvent call, on the QueryPerformanceCounter clock that the driver and the helper share; a stdout record is timed when the driver read it, and the exit when the driver's wait on the process returned",
+      "expected": "the user record, then the result record, then exit; the delays are not compared",
+      "observedMs": {
+        "sj-int-before-first-1": {
+          "userRecord": 6.2,
+          "resultRecord": 8.3,
+          "exit": 32.4
+        },
+        "sj-int-before-first-2": {
+          "userRecord": 5.9,
+          "resultRecord": 7.9,
+          "exit": 30.7
+        }
+      },
+      "correction": "the first version of this fixture gave 65-78 ms to the user record and 92-101 ms to exit, measured from the helper's launch, about 75 ms before the event; an independent re-run measured 6-7 ms and 29-31 ms from the event"
     },
     "stderrUtf8": "",
     "exitCode": 0,
@@ -121,5 +128,5 @@
   "normalizations": [
     "Records are compared as JSON values; session_id, uuid, timestamp, written_at, duration_ms and fast_mode_state are not compared."
   ],
-  "coverage": "Two runs in separate fresh profiles (runs sj-int-before-first-2 and sj-int-before-first-3) agreed on every record (except the fields above), stderr, exit status and the closed connection. Not covered: text output, Ctrl+Break, and an interrupt after message_start but before a delta."
+  "coverage": "Two runs in separate fresh profiles (runs sj-int-before-first-1 and sj-int-before-first-2) agreed on every record (except the fields above) and its key order, on stderr, exit status, the closed connection and the profile entries. They re-measure evidence 559f6394-079e-443b-92f8-7287637d31db, whose records agree and whose timing was anchored on the helper's launch. Not covered: text output, Ctrl+Break, and an interrupt after message_start but before a delta."
 }

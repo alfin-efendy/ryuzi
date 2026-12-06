@@ -2,7 +2,7 @@
   "case": "print-retry-notice-terminal-stderr",
   "family": "F05",
   "status": "characterized",
-  "evidenceId": "3e6199bf-56cb-4e15-a4f2-c02401047a4b",
+  "evidenceId": "5d437463-f5b5-4284-8e18-85c590e08275",
   "platform": "Windows",
   "host": "cmd.exe /d /c in conpty-capture (conhost, 120x40): stdout redirected to a file by cmd, stderr on the pseudo console",
   "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
@@ -32,8 +32,8 @@
         "reply:Hello world."
       ],
       "runs": [
-        "cmd-retry-529x2-2",
-        "cmd-retry-529x2-3"
+        "cmd-retry-529x2-1",
+        "cmd-retry-529x2-2"
       ],
       "note": "the entry's case. No notice: each wait (500-625 ms, then 1000-1250 ms) plus the time since the last non-retry event stays below 5000 ms",
       "expected": {
@@ -41,16 +41,20 @@
         "exitCode": 0,
         "consoleRows": "none",
         "providerRequests": 3,
-        "retryWaitsMs": [
-          [
-            594,
-            614
-          ],
-          [
-            1100,
-            1214
-          ]
-        ],
+        "retryWaits": {
+          "rule": "min(500 x 2^(n-1), 32000) ms plus 0-25 % jitter after the n-th error: 500-625, 1000-1250, 2000-2500 and 4000-5000 ms; a measured gap, from the error response to the next request on the mock's clock, adds the client's scheduling time",
+          "observedGapsMs": {
+            "cmd-retry-529x2-1": [
+              627,
+              1064
+            ],
+            "cmd-retry-529x2-2": [
+              603,
+              1036
+            ]
+          },
+          "compared": false
+        },
         "entriesAfterExit": {
           "profile": [
             ".claude.json",
@@ -83,8 +87,8 @@
         "reply:Hello world."
       ],
       "runs": [
-        "cmd-retry-529x3-2",
-        "cmd-retry-529x3-3"
+        "cmd-retry-529x3-1",
+        "cmd-retry-529x3-2"
       ],
       "note": "three consecutive 529s end the Turn (static: chunk-apeq4vjx.js, the repeated-529 limit dEe = 3, applied to this model and key): there is no third wait and no notice",
       "expected": {
@@ -95,16 +99,20 @@
           " it persists, check your inference gateway ({mockHostPort})."
         ],
         "providerRequests": 3,
-        "retryWaitsMs": [
-          [
-            560,
-            600
-          ],
-          [
-            1011,
-            1233
-          ]
-        ],
+        "retryWaits": {
+          "rule": "min(500 x 2^(n-1), 32000) ms plus 0-25 % jitter after the n-th error: 500-625, 1000-1250, 2000-2500 and 4000-5000 ms; a measured gap, from the error response to the next request on the mock's clock, adds the client's scheduling time",
+          "observedGapsMs": {
+            "cmd-retry-529x3-1": [
+              559,
+              1062
+            ],
+            "cmd-retry-529x3-2": [
+              592,
+              1165
+            ]
+          },
+          "compared": false
+        },
         "entriesAfterExit": {
           "profile": [
             ".claude.json",
@@ -139,8 +147,8 @@
         "reply:Hello world."
       ],
       "runs": [
-        "cmd-retry-500x4-2",
-        "cmd-retry-500x4-3"
+        "cmd-retry-500x4-1",
+        "cmd-retry-500x4-2"
       ],
       "note": "500 is not subject to the 529 limit, so the fourth wait is reached; its delay plus the time already waited exceeds 5000 ms and one notice is written",
       "expected": {
@@ -150,28 +158,27 @@
           "API error · retrying in 5s · attempt 4 of 10"
         ],
         "providerRequests": 5,
-        "retryWaitsMs": [
-          [
-            544,
-            628
-          ],
-          [
-            1124,
-            1173
-          ],
-          [
-            2048,
-            2275
-          ],
-          [
-            4520,
-            4792
-          ]
-        ],
+        "retryWaits": {
+          "rule": "min(500 x 2^(n-1), 32000) ms plus 0-25 % jitter after the n-th error: 500-625, 1000-1250, 2000-2500 and 4000-5000 ms; a measured gap, from the error response to the next request on the mock's clock, adds the client's scheduling time",
+          "observedGapsMs": {
+            "cmd-retry-500x4-1": [
+              592,
+              1220,
+              2084,
+              4876
+            ],
+            "cmd-retry-500x4-2": [
+              565,
+              1030,
+              2401,
+              4416
+            ]
+          },
+          "compared": false
+        },
         "entriesAfterExit": {
           "profile": [
             ".claude.json",
-            ".last-cleanup",
             "backups/",
             "backups/.claude.json.backup.{epochMs}",
             "plugins/",
@@ -190,7 +197,12 @@
           "home": "no entries outside the probe directories",
           "credentialManager": "no target added or removed"
         },
-        "noticeTiming": "the notice line is written within a few ms of the fourth 500 response, before the fourth wait; its text is 'API error · retrying in 5s · attempt 4 of 10' and a line break (CRLF on the console), unstyled because NO_COLOR is set"
+        "timingDependentAfterExit": {
+          "profile": [
+            ".last-cleanup"
+          ]
+        },
+        "noticeTiming": "the notice line appeared on the console 2 and 1 ms after the fourth 500 response (mock clock), before the fourth wait; its text is 'API error · retrying in 5s · attempt 4 of 10' and a line break (CRLF on the console), unstyled because NO_COLOR is set"
       }
     }
   ],
@@ -206,7 +218,8 @@
   },
   "normalizations": [
     "{mockHostPort} is the mock's loopback host and port.",
-    "Console rows are compared after exit, trailing spaces ignored; byte timing is not compared."
+    "Console rows are compared after exit, trailing spaces ignored; byte timing is not compared.",
+    "The profile's .last-cleanup depends on how long the process runs. The comparator writes it from background housekeeping scheduled 5000 ms after start-up, on a timer that does not keep the process alive, so the file exists only if the process is still running when that housekeeping completes. It is never compared and is listed under timingDependentAfterExit where these runs had it. The 500x4 runs exited 9.3 and 9.0 s after cmd.exe started and had it; the 529 runs exited 2.2-2.3 s after and lacked it."
   ],
-  "coverage": "Each variant ran twice in separate fresh profiles and the runs agreed on stdout bytes, console rows, exit status and request count. Not covered: Windows Terminal, json output, a retry-after header, and 429."
+  "coverage": "Each variant ran twice in separate fresh profiles and the runs agreed on stdout bytes, console rows, exit status, request count and the profile entries other than .last-cleanup. They re-measure evidence 3e6199bf-56cb-4e15-a4f2-c02401047a4b with the same results. Not covered: Windows Terminal, json output, a retry-after header, and 429."
 }

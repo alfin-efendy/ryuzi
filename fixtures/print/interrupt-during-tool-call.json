@@ -2,7 +2,7 @@
   "case": "print-interrupt-during-tool-call",
   "family": "F05",
   "status": "characterized",
-  "evidenceId": "09b428ea-9ee6-4c2b-8ef5-9d7109657b1e",
+  "evidenceId": "90461d06-3149-4ae2-bfe3-14f4660f8477",
   "platform": "Windows",
   "host": "none: all three standard streams piped",
   "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
@@ -10,11 +10,11 @@
     "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor; the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
     "the environment is built from scratch: a minimal PATH (system32, Windows, Wbem, WindowsPowerShell), the home, profile, app data and temp variables above, a random dummy key in ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19140 and NO_COLOR=1",
     "127.0.0.1:19140 is owned by the probe, logs every connection and refuses it with 403; it saw no connection in any run",
-    "the comparator runs in its own hidden console (CREATE_NEW_CONSOLE, SW_HIDE) inside a kill-on-close job object, with stdin piped and already at EOF, stdout and stderr piped separately, and Ctrl+C processing enabled as a shell would start it. Console control events come from a helper that attaches to that console and raises CTRL_C_EVENT for all of its processes",
+    "the comparator runs in its own hidden console (CREATE_NEW_CONSOLE, SW_HIDE) inside a kill-on-close job object, with stdin piped and already at EOF, stdout and stderr piped separately, and Ctrl+C processing enabled as a shell would start it. Console control events come from a helper that attaches to that console and raises CTRL_C_EVENT for all of its processes. The helper records the shared QueryPerformanceCounter time just before and after GenerateConsoleCtrlEvent; the call returned within 1 ms in every run",
     "the profile's settings.json holds a probe-local allow rule: {\"permissions\":{\"allow\":[\"Bash(ping -n 30 127.0.0.1)\",\"Bash(echo c05w3-marker)\"]}}",
     "the mock answers the claude-opus-5-5 request at once with a queued script of six events: message_start (msg_c05w3_tool_ping), a tool_use block (toolu_c05w3_000001, Bash) whose single input_json_delta is {\"command\": \"ping -n 30 127.0.0.1\", \"description\": \"Ping the loopback address for thirty seconds\"}, content_block_stop, message_delta (stop_reason tool_use, output_tokens 20) and message_stop",
-    "2 s after the tool_use record appears on stdout, while ping runs, the helper raises CTRL_C_EVENT",
-    "a process sampler records every descendant of the comparator every 100 ms"
+    "the helper starts 2 s after the driver reads the tool_use record from stdout and raises CTRL_C_EVENT 2.08-2.10 s after it, while ping runs",
+    "a process sampler (Toolhelp32 snapshots, 25 ms requested, about 35 ms achieved) records every descendant of the comparator with the last time it was seen and the first time it was missing"
   ],
   "comparatorEnvironment": {
     "ANTHROPIC_API_KEY": "{dummyKey}",
@@ -101,25 +101,32 @@
         "note": "the result record's keys, in order: duration_api_ms, stop_reason, session_id, total_cost_usd, usage, modelUsage, permission_denials, terminal_reason, fast_mode_state, fast_mode_disabled_reason, subagent_stats, safety_stops, is_error, num_turns, subtype, errors, type, duration_ms, uuid, queued_turn_count, result_index, model_usage_since_last_result, written_at; usage and modelUsage count the one request (input 12, output 20)"
       }
     ],
-    "timingMs": {
-      "toolUseRecordToControlEvent": [
-        2000,
-        2001
-      ],
-      "controlEventToToolResult": [
-        82,
-        89
-      ],
-      "controlEventToExit": [
-        132,
-        135
-      ],
-      "controlEventToPingLastSeen": [
-        49,
-        103
-      ]
+    "timing": {
+      "anchor": "measured from the return of the helper's GenerateConsoleCtrlEvent call, on the QueryPerformanceCounter clock that the driver and the helper share; a stdout record is timed when the driver read it, and the exit when the driver's wait on the process returned",
+      "expected": "the tool_result record, the marker record, the result record, then exit; the delays are not compared",
+      "observedMs": {
+        "sj-int-tool-1": {
+          "toolUseRecordToControlEvent": 2102.2,
+          "toolResultRecord": 17.0,
+          "markerRecord": 18.8,
+          "resultRecord": 29.4,
+          "exit": 65.3,
+          "pingLastSeen": 23.9,
+          "pingFirstMissing": 57.9
+        },
+        "sj-int-tool-2": {
+          "toolUseRecordToControlEvent": 2075.8,
+          "toolResultRecord": 18.0,
+          "markerRecord": 19.6,
+          "resultRecord": 39.8,
+          "exit": 64.1,
+          "pingLastSeen": 43.3,
+          "pingFirstMissing": 77.3
+        }
+      },
+      "correction": "the first version of this fixture gave 82-89 ms to the tool_result, 132-135 ms to exit and 49-103 ms to ping's last sighting, measured from the helper's launch with 100 ms sampling; an independent re-run measured 18-22 ms, 61-86 ms and 27-47 ms from the event"
     },
-    "process": "ping.exe ran as a child of the comparator's bash.exe; it was last seen 49-103 ms after the control event, no later than the comparator's exit (100 ms sampling), and the job had no process left 1 s after exit. Whether the control event or the comparator ended it is not distinguished",
+    "process": "PING.EXE ran under the comparator's bash.exe. It was gone when the comparator's exit was seen: at that moment the job held one active process, the console host, and none 1 s later. Whether the control event, which reaches every process attached to the console, or the comparator ended ping is not distinguished",
     "providerRequests": "one; the tool result is not sent",
     "stderrUtf8": "",
     "exitCode": 0,
@@ -162,5 +169,5 @@
   "normalizations": [
     "As in print/interrupt-before-first-event.json, plus request_id and the costs."
   ],
-  "coverage": "Two runs in separate fresh profiles (runs sj-int-tool-2 and sj-int-tool-3) agreed on every record except the fields above, on stderr, exit status and the process ending. Not covered: text output, a command that ignores termination, and tools other than Bash. The interactive marker ends with a line break (terminal/esc-during-tool-call-120x40.json); this record's text does not."
+  "coverage": "Two runs in separate fresh profiles (runs sj-int-tool-1 and sj-int-tool-2) agreed on every record except the fields above, on the key order, stderr, exit status, the request count, the process ending and the profile entries. They re-measure evidence 09b428ea-9ee6-4c2b-8ef5-9d7109657b1e, whose records agree and whose timing was anchored on the helper's launch. Not covered: text output, a command that ignores termination, and tools other than Bash. The interactive marker ends with a line break (terminal/esc-during-tool-call-120x40.json); this record's text does not."
 }
