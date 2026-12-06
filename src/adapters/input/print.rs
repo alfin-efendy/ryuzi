@@ -17,40 +17,68 @@ const NO_INPUT: &str =
     "Error: Input must be provided either through stdin or as a prompt argument when using --print";
 const WHITESPACE_ONLY: &str = "Error: Input contained only whitespace. Provide a prompt with text through stdin or as a prompt argument when using --print";
 
-/// Reads the prompt, asks `reply` for the answer and writes it to stdout. Input errors are
-/// reported before `reply` is called, so they send nothing.
+/// Reads the prompt and, for a cleared input, answers it on stdout with `reply`, the configured
+/// Provider. Input errors are reported before `reply` is called, so they send nothing. Any other
+/// input, and a prompt with no Provider configured, is not answered yet and leaves nothing behind.
 pub fn run(
     options: PrintOptions,
-    reply: impl FnOnce(&str) -> Result<Reply, TurnError>,
+    reply: Option<impl FnOnce(&str) -> Result<Reply, TurnError>>,
 ) -> ExitCode {
     let started = Instant::now();
-    // Ryuzi's temporary directory, where the comparator keeps its own (ADR 0004, ADR 0015).
-    let _ = fs::create_dir_all(env::temp_dir().join("ryuzi"));
-
     let stdin = read_stdin();
+    if !cleared(&options, &stdin) {
+        return cli::unsupported();
+    }
     let prompt = join_input(options.prompt.as_deref().unwrap_or(""), &stdin);
-    if prompt.is_empty() {
-        eprintln!("{NO_INPUT}");
+    if let Some(message) = input_error(&prompt) {
+        create_temporary_directory();
+        eprintln!("{message}");
         return ExitCode::FAILURE;
     }
-    if prompt.chars().all(is_whitespace) {
-        eprintln!("{WHITESPACE_ONLY}");
-        return ExitCode::FAILURE;
-    }
+    let Some(reply) = reply else {
+        return cli::unsupported();
+    };
+    create_temporary_directory();
     match reply(&prompt) {
         Ok(reply) => cli::answer(&match options.output {
             OutputFormat::Text => format!("{}\n", reply.text),
             OutputFormat::Json => format!("{}\n", result(&reply, started)),
         }),
-        Err(TurnError::NotConfigured) => {
-            eprintln!("ryuzi: unsupported invocation");
-            ExitCode::FAILURE
-        }
         Err(TurnError::Failed(reason)) => {
             eprintln!("ryuzi: {reason}");
             ExitCode::FAILURE
         }
     }
+}
+
+/// Whether `options` with `stdin` is a cleared input: `-p` with any piped stdin, and with empty
+/// stdin a whitespace prompt argument as text (whitespace-only-input.json) or a prompt argument
+/// with text as JSON (json-result.json).
+fn cleared(options: &PrintOptions, stdin: &str) -> bool {
+    match (options.prompt.as_deref(), options.output) {
+        (None, OutputFormat::Text) => true,
+        (Some(argument), OutputFormat::Text) => {
+            stdin.is_empty() && !argument.is_empty() && is_blank(argument)
+        }
+        (Some(argument), OutputFormat::Json) => stdin.is_empty() && !is_blank(argument),
+        (None, OutputFormat::Json) => false,
+    }
+}
+
+/// The message for a prompt without text, if it has none.
+fn input_error(prompt: &str) -> Option<&'static str> {
+    if prompt.is_empty() {
+        Some(NO_INPUT)
+    } else if is_blank(prompt) {
+        Some(WHITESPACE_ONLY)
+    } else {
+        None
+    }
+}
+
+/// Ryuzi's temporary directory, where the comparator keeps its own (ADR 0004, ADR 0015).
+fn create_temporary_directory() {
+    let _ = fs::create_dir_all(env::temp_dir().join("ryuzi"));
 }
 
 /// All of piped stdin, or nothing when stdin is a terminal or cannot be read.
@@ -70,6 +98,11 @@ fn join_input(argument: &str, stdin: &str) -> String {
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// Whether `text` is only whitespace; an empty text is.
+fn is_blank(text: &str) -> bool {
+    text.chars().all(is_whitespace)
 }
 
 /// Whitespace and line terminators as the comparator trims them (ECMAScript's set).

@@ -26,7 +26,7 @@ pub enum Invocation {
     Unsupported,
 }
 
-/// What `-p`/`--print` was given besides the prompt on stdin.
+/// What `-p` was given besides the prompt on stdin.
 pub struct PrintOptions {
     /// The prompt argument, if there is one.
     pub prompt: Option<String>,
@@ -124,52 +124,53 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
     }
 }
 
-/// A print argument list: `-p`/`--print`, the format options and at most one prompt, in any order.
-/// Option values are checked as they are read, so the first invalid one is reported. Anything
-/// else, and the stream-json formats, are not implemented yet.
+/// The cleared print argument lists, in this order only: `-p` alone, `-p` and one prompt
+/// argument, and `-p`, a prompt argument and `--output-format json`; and `-p` followed by a format
+/// option whose value is not one of its choices. Every other argument list with `-p` or `--print`
+/// is not implemented yet: another spelling or order, a repeated option, any valid format after
+/// `-p`, and a format option without its value.
 fn print(args: &[&str]) -> Result<Invocation, UsageError> {
-    let mut prompt = None;
-    let mut output = OutputFormat::Text;
-    let mut streams = false;
-    let mut args = args.iter();
-    while let Some(&arg) = args.next() {
-        match arg {
-            "-p" | "--print" => {}
-            "--output-format" => match choice(help::OUTPUT_FORMAT, OUTPUT_FORMATS, args.next())? {
-                "text" => output = OutputFormat::Text,
-                "json" => output = OutputFormat::Json,
-                _ => streams = true,
-            },
-            "--input-format" => {
-                streams |= choice(help::INPUT_FORMAT, INPUT_FORMATS, args.next())? != "text";
-            }
-            operand if prompt.is_none() && !operand.starts_with('-') => {
-                prompt = Some(operand.to_owned());
-            }
-            _ => return Ok(Invocation::Unsupported),
+    let print = |prompt: Option<&str>, output| {
+        Ok(Invocation::Print(PrintOptions {
+            prompt: prompt.map(str::to_owned),
+            output,
+        }))
+    };
+    match args {
+        ["-p"] => print(None, OutputFormat::Text),
+        ["-p", prompt] if !prompt.starts_with('-') => print(Some(prompt), OutputFormat::Text),
+        ["-p", prompt, "--output-format", "json"] if !prompt.starts_with('-') => {
+            print(Some(prompt), OutputFormat::Json)
         }
+        ["-p", "--output-format", value] => {
+            invalid_choice(help::OUTPUT_FORMAT, OUTPUT_FORMATS, value)
+        }
+        ["-p", "--input-format", value] => invalid_choice(help::INPUT_FORMAT, INPUT_FORMATS, value),
+        _ => Ok(Invocation::Unsupported),
     }
-    if streams {
-        return Ok(Invocation::Unsupported);
-    }
-    Ok(Invocation::Print(PrintOptions { prompt, output }))
 }
 
-/// An option's value, if it is one of `choices`.
-fn choice<'a>(
+/// Rejects an option value outside the option's choices. A valid one, or one that looks like an
+/// option, is not implemented yet.
+fn invalid_choice(
     option: &'static str,
     choices: &'static [&'static str],
-    value: Option<&&'a str>,
-) -> Result<&'a str, UsageError> {
-    match value {
-        None => Err(UsageError::MissingValue(option)),
-        Some(&value) if choices.contains(&value) => Ok(value),
-        Some(&value) => Err(UsageError::InvalidChoice {
-            option,
-            value: value.to_owned(),
-            choices,
-        }),
+    value: &str,
+) -> Result<Invocation, UsageError> {
+    if choices.contains(&value) || value.starts_with('-') {
+        return Ok(Invocation::Unsupported);
     }
+    Err(UsageError::InvalidChoice {
+        option,
+        value: value.to_owned(),
+        choices,
+    })
+}
+
+/// Ends an invocation this build does not answer yet: never a success, and nothing on stdout.
+pub fn unsupported() -> ExitCode {
+    eprintln!("ryuzi: unsupported invocation");
+    ExitCode::FAILURE
 }
 
 /// The version query's answer: the package version and display name, then with `verbose` the

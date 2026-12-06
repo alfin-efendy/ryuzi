@@ -42,8 +42,6 @@ pub struct Reply {
 /// Why a prompt got no reply.
 #[derive(Debug, PartialEq, Eq)]
 pub enum TurnError {
-    /// No Provider and Model are configured that this build can reach, so nothing was sent.
-    NotConfigured,
     /// The request was sent but did not end in a complete reply; holds the reason.
     Failed(String),
 }
