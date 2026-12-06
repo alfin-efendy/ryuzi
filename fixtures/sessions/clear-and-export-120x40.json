@@ -1,0 +1,155 @@
+{
+  "case": "clear-and-export-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "21d76a21-8107-424e-975e-250d78b5b560",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the conditions of resume-picker-and-continue-120x40.json: fresh seeded profile, trusted empty workspace ws-a, loopback mock answering claude-opus-5-5 with 'Alpha reply.' then 'Bravo reply.' and any other request with 'Mock title.'",
+    "two launches in one profile: launch 1 with no arguments, launch 2 with --continue",
+    "keys are sent only after the screen named in each step has been drawn"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "/export <file> writes a plain-text rendering of the visible transcript to a new file resolved against the working directory, adding '.txt' when the name has no extension and creating missing parent folders; it refuses to replace an existing file. /clear empties the transcript and starts a new session: the next prompt gets a new session ID and file, the old file is kept, and --continue later opens the new session",
+  "launches": [
+    {
+      "n": 1,
+      "label": "clear-export",
+      "workingDirectory": "ws-a",
+      "argv": [],
+      "steps": [
+        {
+          "input": { "text": "Alpha topic.", "keys": ["Enter"], "waitFor": "Alpha reply." },
+          "rows": {
+            "1": "{logo} {productName} v{version}",
+            "2": "{logo} {activeModelLabel} · {billingLabel}",
+            "3": "{logo} ~\\ws-a",
+            "5-8": "the auto-mode notice of login-menu-cancel-120x40.json",
+            "10": "❯ Alpha topic.",
+            "12": "● Alpha reply.",
+            "14": "✻ {verb} for 0s · done {clock}"
+          },
+          "requests": ["claude-haiku-5-5 session-title request (as resume-picker-and-continue-120x40.json launch 1)", "claude-opus-5-5 with header S1: [user: reminder, 'Alpha topic.'], [system]"]
+        },
+        {
+          "input": { "text": "/export conv", "keys": ["Enter"] },
+          "rows": { "16": "❯ /export conv", "17": "  ⎿  Conversation exported to {workspace}\\conv.txt" },
+          "files": "ws-a/conv.txt added",
+          "requests": 0
+        },
+        {
+          "input": { "text": "/export conv.txt", "keys": ["Enter"] },
+          "rows": { "19": "❯ /export conv.txt", "20": "  ⎿  Couldn't export conversation: the file already exists · run /export to overwrite it" },
+          "files": "none; conv.txt keeps the first export",
+          "requests": 0
+        },
+        {
+          "input": { "text": "/export sub/conv.md", "keys": ["Enter"] },
+          "rows": { "22": "❯ /export sub/conv.md", "23": "  ⎿  Conversation exported to {workspace}\\sub\\conv.md" },
+          "files": "ws-a/sub/ and ws-a/sub/conv.md added; the name keeps its own extension and the separator is shown as '\\'",
+          "requests": 0
+        },
+        {
+          "input": { "text": "/clear", "keys": ["Enter"] },
+          "rows": {
+            "1": "{logo} {productName} v{version}",
+            "2": "{logo} {activeModelLabel} · {billingLabel}",
+            "3": "{logo} ~\\ws-a",
+            "5-8": "the auto-mode notice, still shown",
+            "10": "❯ /clear",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "note": "the turn and the three /export rows are gone; no result row follows '/clear'",
+          "requests": 0
+        },
+        {
+          "input": { "text": "Bravo topic.", "keys": ["Enter"], "waitFor": "Bravo reply." },
+          "rows": { "10": "❯ /clear", "12": "❯ Bravo topic.", "14": "● Bravo reply.", "16": "✻ {verb} for 0s · done {clock}" },
+          "requests": [
+            "claude-haiku-5-5 session-title request for 'Bravo topic.' under header S2",
+            "claude-opus-5-5 with header S2, a new session ID: [user: reminder, local-command caveat, '<command-name>/clear</command-name>' with empty args, an empty '<local-command-stdout>', 'Bravo topic.'], [system]. Nothing of S1's turn or exports is sent"
+          ]
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0,
+          "mainScreenAfterExit": { "1": "Resume this session with:", "2": "{command} --resume {S2}" }
+        }
+      ],
+      "files": {
+        "workspace": ["conv.txt", "sub/", "sub/conv.md"],
+        "profile": [
+          "history.jsonl added: 'Alpha topic.', '/export conv', '/export conv.txt', '/export sub/conv.md' and '/clear', all with sessionId S1, then 'Bravo topic.' with S2",
+          "projects/{keyA}/S1.jsonl (41 records) kept after /clear. Each /export adds a file-history-snapshot and three user records: a local-command caveat (isMeta), the command name and arguments, and '<local-command-stdout>' holding the result line, the absolute path included",
+          "projects/{keyA}/S2.jsonl (32 records). Its chain starts with the /clear caveat user record (parentUuid null), then the /clear command record, a system local_command record (isMeta), then the 'Bravo topic.' turn",
+          "projects/{keyA}/memory/", "sessions/ (empty)", ".claude.json modified"
+        ]
+      },
+      "exportFiles": {
+        "encoding": "UTF-8 without BOM, LF line ends, no CR, no LF after the last line",
+        "conv.txt": [
+          "{logo} {productName} v{version}",
+          "{logo} {activeModelLabel} · {billingLabel}",
+          "{logo} ~\\ws-a",
+          "",
+          "",
+          "❯ Alpha topic.",
+          "",
+          "● Alpha reply.",
+          "",
+          "✻ {verb} for 0s · done {clock}"
+        ],
+        "sub/conv.md": "the lines of conv.txt, then '', '❯ /export conv', '  ⎿ \\u00a0Conversation exported to', '     {workspace}\\conv.txt', '', '❯ /export conv.txt', \"  ⎿ \\u00a0Couldn't export conversation: the file already exists · run /export to\", '     overwrite it'. Same encoding; no Markdown formatting despite the .md name",
+        "rendering": "the transcript as drawn, with the header and its logo cells, but without the auto-mode notice and without the composer or footer. Lines are wrapped at or before column 80 although the terminal is 120 columns wide; continuation lines of a result are indented by five spaces. The export does not include the export command it was made by"
+      }
+    },
+    {
+      "n": 2,
+      "label": "relaunch-continue",
+      "workingDirectory": "ws-a",
+      "argv": ["--continue"],
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "rows": {
+            "1": "{logo} {productName} v{version}",
+            "2": "{logo} {activeModelLabel} · {billingLabel}",
+            "3": "{logo} ~\\ws-a",
+            "6": "❯ /clear",
+            "8": "❯ Bravo topic.",
+            "10": "● Bravo reply.",
+            "12": "✻ {verb} for 0s · done {clock}",
+            "35": "{padTo118}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+          },
+          "note": "--continue opens S2, the session started by /clear; the '/clear' row is part of its transcript. Rows 35 and 39 follow the timed effects of relaunch-trusted-workspace.json"
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0,
+          "mainScreenAfterExit": { "1": "Resume this session with:", "2": "{command} --resume {S2}" }
+        }
+      ],
+      "requests": 0,
+      "files": "S2.jsonl gains 4 records (cost-state, permission-mode, api-request-route, cost-state); S1.jsonl unchanged; .claude.json modified"
+    }
+  ],
+  "negativePath": "/export onto an existing file is refused with the 'already exists' line and leaves the file unchanged (step 3)",
+  "staticReading": "Read from the bundle and not measured: the refusal names a way to overwrite ('run /export to overwrite it'); /export without an argument opens a dialog instead of writing; /export resolves a relative name against the working directory and writes with create-only semantics",
+  "normalizations": [
+    "Placeholders as in resume-picker-and-continue-120x40.json. {workspace} is the absolute path of ws-a with '\\' separators. S1, S2 and {keyA} are per run.",
+    "The logo cells in the screen header and in the export files are the comparator's art and are not recorded; compare only that the header lines are present.",
+    "The animated logo cells, the hidden cursor position and byte sequences are not compared. transientFiles and .claude.json backups are observed, not compared (ADR 0015)."
+  ],
+  "timing": "observed, not compared (evidenceId): launch 1 exited 20265 to 20618 ms and launch 2 3586 to 3617 ms after launch",
+  "coverage": "Two runs in separate fresh profiles (clearexport/run-1 and run-2 of evidenceId) agreed on every step's rows after the normalizations, buffer, modes, title, exit code, requests, record sequences and file changes, except the animated logo cells, the hidden cursor position, the timed row 35 in one step, and export files one byte shorter in run 2 (the completion verb differs). Not measured: /export without an argument and its dialog, overwriting through that dialog, an absolute or '..' path, a name whose parent cannot be created, /clear with a conversation in progress, and Windows Terminal itself."
+}
