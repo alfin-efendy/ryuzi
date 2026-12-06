@@ -157,13 +157,22 @@
     "ctrlCHint": {
       "row": 39,
       "text": "  Press Ctrl-C again to exit",
-      "onset": "drawn 6 ms after the first press in both runs, 11 and 12 ms after the late press",
+      "onset": "within the 0.1 s onset tolerance: drawn 6 ms after the first press in both runs, 11 and 12 ms after the late press, which first rewrote the modes (modeRewrite)",
       "expiry": "the footer is redrawn 811 and 810 ms after the first press, and 811 and 809 ms after the late press. A second Ctrl+C within that time exits; the other launches of this fixture press it within about 0.5 s",
       "footerAfter": "the footer the composer would show at that moment: '  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents' after the first press (about 1.8 s after the first frame); '  ⏵⏵ auto mode on (shift+tab to cycle)' after the late press, once the suffix has expired"
     },
     "idleExpiry": "the effort notice in row 35 is erased 9970 and 9974 ms after the first frame, and the agents suffix 9999 and 10000 ms after it, as in fixtures/terminal/relaunch-trusted-workspace.json timedEffects",
-    "ctrlDHint": "'  Press Ctrl-D again to exit' is drawn 3 and 4 ms after the first Ctrl+D on the empty draft; a second Ctrl+D 0.28 s later exits 0 with the terminal restored as in restoredTerminal",
-    "modeRewrite": "in both runs, the late Ctrl+C, about 12 s after the previous key, was preceded within 1 ms by a rewrite of bracketed paste, the kitty keyboard flags, modifyOtherKeys and the mouse modes; the first press, 1 s after the first frame, was not. What sets the threshold was not measured",
+    "ctrlDHint": "'  Press Ctrl-D again to exit' is drawn after the first Ctrl+D on the empty draft, within the 0.1 s onset tolerance (3 and 4 ms in these runs); a second Ctrl+D 0.28 s later exits 0 with the terminal restored as in restoredTerminal",
+    "modeRewrite": {
+      "rule": "a key that reaches the app more than 5.0 s after its previous input is preceded by a rewrite of bracketed paste, the kitty keyboard flags, modifyOtherKeys and the mouse modes: CSI ?2004h, CSI <u, CSI >5u, CSI >4;2m, CSI ?1000h, CSI ?1002h, CSI ?1003h and CSI ?1006h in one chunk, 0-1 ms after the key write. A key after a shorter gap is not",
+      "observed": "in both runs above, the late Ctrl+C, about 12 s after the previous key, was preceded by the rewrite; the first press, 1 s after the first frame, and the first Ctrl+D, 4967 and 4987 ms after the late Ctrl+C, were not",
+      "threshold": {
+        "evidenceId": "7140f01f-598f-4e45-a8c7-f9ff58b04a4a",
+        "conditions": "two runs, each a fresh profile prepared by an onboarding launch 1. Launch 2 types one letter about 0.4 s after the composer's first frame, then one letter after each of four idle gaps, then Ctrl+C twice",
+        "observed": "in both runs, gaps of 4.62 and 4.81 s gave no rewrite, and gaps of 5.21 and 5.42 s gave the rewrite before the letter was drawn"
+      },
+      "staticReading": "the input reader calls its resume handler when stdin becomes readable more than 5000 ms after the previous read"
+    },
     "tolerance": "hint onsets within 0.1 s of the key; the Ctrl+C hint lasts 0.7 to 0.9 s",
     "staticReading": "the double-press window for exit is 800 ms"
   },

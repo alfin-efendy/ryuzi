@@ -29,7 +29,7 @@ Launch, paste a multiline draft, resize a focused selector, cancel, exit; repeat
 - [x] Repeat composer editing at 80x24 (entry 6).
 - [x] Restate the time-dependent rows (effort notice, agents suffix, editor and paste hints, Ctrl+C hint) as `timedEffects` with measured onset and expiry (entries 3, 5, 6 and 8).
 - [x] Time a forced termination against the output of a frame (entry 9).
-- [ ] Repeat composer editing in the classic renderer, and repeat the cases in Windows Terminal itself.
+- [ ] Repeat composer editing in the classic renderer: unverified, not yet measured. Repeat the cases in Windows Terminal itself: blocked, because the console host bundled with Windows Terminal could not be launched from the harness (access denied; see the Limits in the [conpty-capture README](../../../tools/conpty-capture/README.md)).
 
 ### Probe conditions
 
@@ -46,7 +46,7 @@ All entries share these conditions, unless an entry says otherwise:
 - The startup reachability check needs `api.anthropic.com` and `platform.claude.com`. A loopback responder on the mandated proxy address answers those two checks with HTTP 200 under a probe CA, and refuses everything else.
 - Terminal queries go unanswered. Keys are sent as win32-input-mode records. Pastes are bracketed and use CR line breaks.
 - The workspace lies outside the account's home directory, and none of its ancestors holds a `.claude` directory, `CLAUDE.md` or `CLAUDE.local.md`. The comparator therefore loads only its built-in commands and no project instructions.
-- Wave 2 (entries 4, 6, 9 and the `timedEffects` of entries 3, 5 and 8) put every directory of a run, the profile and home included, under one probe root on another drive than the account's home. That root and the drive root hold no `.claude`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `.git`; this was checked before each batch.
+- Wave 2 (entries 4, 6, 9 and the `timedEffects` of entries 3, 5 and 8) put every directory of a run, the profile and home included, under one probe root on another drive than the account's home. That root and the drive root hold no `.claude`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `.git`; this was checked before each batch. The wave 2 fix-up (composer steps at two pacings, entry 6; the mode-rewrite threshold, entry 8) used the same conditions.
 - What each wave 2 run left behind:
   - Profile: `.claude.json`, `settings.json`, one `.claude.json` backup and an empty `sessions/`, plus `history.jsonl`, `projects/<workspace key>/<session>.jsonl` and an empty `projects/<workspace key>/memory/` where a prompt was submitted (entries 6 and 9).
   - Home: the empty `AppData/Local` and `AppData/Roaming` that the probe script creates.
@@ -55,7 +55,8 @@ All entries share these conditions, unless an entry says otherwise:
   - During onboarding the responder refused `downloads.claude.ai`. No relaunch opened a proxy connection.
 - Supersession. The first measurements of entries 4 and 6 (evidence `9052009e-6ed3-4079-800e-5413ca09188f` and `789703f0-934b-460d-997e-b837c3e5326d`) ran in workspaces under the account's home directory. Because the comparator walks ancestor directories, it loaded that home's `.claude` rules into its prompt and its skills into the command menu. Wave 2 re-measured both, and the paste length limit (`1f218af4-12be-4844-bbf2-0b10bafa4b31`), under the conditions above. The new runs agree with every expectation the old ones backed. The fixtures cite the new evidence and name the old IDs as superseded; the old raw captures are left as they are.
 - Entries 2, 3, 5, 7 and 8 otherwise rest on the earlier measurements, whose workspaces lay outside the account's home directory. Those runs checked the ancestors for `.claude`, `CLAUDE.md` and `CLAUDE.local.md` only, not for `AGENTS.md` or `.git`. In the first measurements the home's skills had moved the menu's description column from 32 to 35, so the first versions of fixtures 5 and 8 were wrong; they were corrected before wave 2.
-- Two runs of every entry were compared step by step after the listed normalizations: visible rows, inverse cells, buffer, modes, title, process state, file changes, mock requests and proxy requests. Snapshots that fell inside the interval in which a timed row expired are the only differences; each fixture names them.
+- Two runs of every entry were compared step by step after the listed normalizations: visible rows, inverse cells, buffer, modes, title, process state, file changes, mock requests and proxy requests. Composer editing had four runs per size, two at each of two input pacings. Snapshots that fell inside the interval in which a timed row expired are the only differences; each fixture names them. A step value that depends on elapsed time is written as a `timed` rule with what the runs `observed`, and is compared by the rule.
+- Redaction. Copies of profile files in this ticket's wave 2 captures held the machine host name (`fullscreenBootPending` in `.claude.json`, `pidDomain` in `sessions/`). It was replaced by `<host>` in every wave 2 evidence directory of this ticket, and each directory's `redactions.json` records it. `raw.vt` and `chunks.jsonl` held no occurrence. No capture in those directories held the account name, the account's home path or real-profile content. Older and other tickets' captures are left to the owner's redaction decision (D9).
 
 ### Entries
 
@@ -85,14 +86,17 @@ All entries share these conditions, unless an entry says otherwise:
    - Timed rows: evidence `d79cd721-6084-4323-ad6a-7a245e45b1b0`. Effort notice erased about 9.97 s and agents suffix about 10.0 s after the first frame, which comes about 0.4 s after start.
    - Typing `/exit` opens a menu with `/exit` and `/context`, whose descriptions start at column 32. That column follows the longest available command name, so it holds for the built-in command set only.
    - `/exit` exits 0 and leaves the main screen empty.
-6. **Composer editing.** [composer-editing-120x40](../../../fixtures/terminal/composer-editing-120x40.json), evidence `859ebc3c-f161-4558-ad5d-ab21de1e6a0e`; supersedes `789703f0-934b-460d-997e-b837c3e5326d`. [composer-editing-80x24](../../../fixtures/terminal/composer-editing-80x24.json), evidence `fb08e78c-7333-4b6a-9611-be42b41879ea`.
+6. **Composer editing.** [composer-editing-120x40](../../../fixtures/terminal/composer-editing-120x40.json), evidence `63a758f8-64af-427f-a463-b13f62cf97c7` for the steps and `859ebc3c-f161-4558-ad5d-ab21de1e6a0e` for the timed rows; supersedes `789703f0-934b-460d-997e-b837c3e5326d`. [composer-editing-80x24](../../../fixtures/terminal/composer-editing-80x24.json), evidence `21a548b5-a58c-4deb-ae20-26ab9fbdd9d2` for the steps and `fb08e78c-7333-4b6a-9611-be42b41879ea` for the timed rows.
    - Invocation: relaunch into a trusted workspace; the mock replies `ok`.
-   - Ctrl+J and backslash+Enter insert newlines. Wide characters take two cells.
+   - The steps ran at two input pacings, two runs each. Pacing A (the pacing of the earlier evidence) submits about 10.3 s after the composer's first frame, after the agents suffix has expired. Pacing B submits about 4.8 s after it, before.
+   - Ctrl+J and backslash+Enter insert newlines. Wide characters take two cells. The composer prompt is `❯` and a no-break space; the transcript echo uses an ordinary space.
    - A 3-line paste is inserted inline. A paste with more than two line breaks becomes `[Pasted text #1 +4 lines]` and is expanded on submit.
+   - On the wire, the title request (small model) and the main request both carry the expansion wrapped as a blank line, `<pasted_content id="xxxx">`, the pasted lines, `</pasted_content id="xxxx">` and a blank line. `xxxx` is four lowercase hexadecimal digits, the same in both tags and both requests, and different in each of the eight runs. The transcript echo shows the pasted lines without the tags or blank lines.
    - A one-line paste of 800 characters is inserted inline; one of 801 characters becomes `[Pasted text #1]`. Evidence `82100534-43c8-45c7-bf69-de7e880fa94b`; supersedes `1f218af4-12be-4844-bbf2-0b10bafa4b31`.
    - Shift+Enter sent as a win32-input record submits the draft. The kitty sequence `CSI 13;2u` inserts a newline.
    - Ctrl+C clears the draft and arms exit.
-   - Timed rows: "ctrl+g to edit in Notepad" shows for 5.0 s after the draft first gets a second line, and a second newline does not restart it; it goes at once when the draft is cleared. The effort notice then returns for a fresh 10 s. "paste again to expand" shows for 8.0 s after a placeholder paste, or until submit.
+   - Timed rows: "ctrl+g to edit in Notepad" shows for 5.0 s after the draft first gets a second line, and a second newline does not restart it; it goes at once when the draft returns to one line (Ctrl+C or submit). The effort notice then shows again; after the hint expires it lasts a fresh 10 s. "paste again to expand" shows for 8.0 s after a placeholder paste, or until submit.
+   - The footer gains ` · esc to interrupt` while a request runs and ` · ← for agents` while the draft is empty, until about 10.0 s after the first frame. Pacing B kept the suffix through the request and after the reply until 9988-9992 ms; pacing A did not show it after the submit. The fixtures state these indicator and footer values as `timed` rules, compared at each step's own time.
    - 80x24: the draft wraps at 76 cells and the echo at 79. The 140-character run in the 3-line paste starts on its own row at this width. After submit the header has scrolled off the top of the alternate screen.
    - Negative path: an 800-character or two-line-break paste stays inline (no placeholder).
 7. **Resize with a draft.** [resize-with-draft](../../../fixtures/terminal/resize-with-draft.json), evidence `b9993f29-67b4-40a7-8e70-9e4241ac5180`.
@@ -102,7 +106,8 @@ All entries share these conditions, unless an entry says otherwise:
    - Windows Terminal's own reflow is unverified: the harness does not reflow.
 8. **Exit paths and renderer toggle.** [exit-paths](../../../fixtures/terminal/exit-paths.json), evidence `b64397ec-7c46-406c-96f9-8dd958dabb5e`.
    - Ctrl+C or Ctrl+D twice exits 0. With a draft, Ctrl+D deletes forward. `/exit` exits 0.
-   - Timed rows: evidence `b88abccf-09ef-48b7-985c-d7b8b7a289e4`. "Press Ctrl-C again to exit" is drawn within 12 ms and replaced about 0.81 s after the press. The footer it leaves has the agents suffix only before the suffix expires, about 10 s after the first frame. The first key after about 12 s without input is preceded by a rewrite of the keyboard, paste and mouse modes.
+   - Timed rows: evidence `b88abccf-09ef-48b7-985c-d7b8b7a289e4`. "Press Ctrl-C again to exit" is drawn within the fixture's 0.1 s onset tolerance (6-12 ms in these runs) and replaced about 0.81 s after the press. The footer it leaves has the agents suffix only before the suffix expires, about 10 s after the first frame.
+   - A key that comes more than 5.0 s after the previous input is preceded by a rewrite of the keyboard, paste and mouse modes. Threshold evidence `7140f01f-598f-4e45-a8c7-f9ff58b04a4a`: gaps of 4.62 and 4.81 s gave no rewrite, gaps of 5.21 and 5.42 s gave it, in both runs. In `b88abccf`, a Ctrl+D 4.97-4.99 s after the previous key had none. The bundle's input reader uses 5000 ms.
    - A forced termination exits 1 and leaves the alternate screen, mouse, paste and keyboard modes set. The next launch falls back to the classic renderer with a notice (entry 9).
    - `/tui classic` and `/tui fullscreen` work offline.
      - Classic draws inline on the main screen and writes `"tui": "default"`.
