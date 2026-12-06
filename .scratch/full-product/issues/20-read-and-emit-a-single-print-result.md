@@ -103,3 +103,55 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
     - The comparator handles most boundary lists. Clearing `-p "<prompt>"` with text output, `--print` and free option order needs its own cycle with fixtures. The error fixtures above already assume `-p "<prompt>"`.
     - The earlier notes stand: proxy port 19180 was used instead of 19990, `ryuzi/` against P02's untouched temporary directory, the P02 merge conflicts, and the `49ef0bae` capture under the real home.
   - Integrated: pending until the owner integrates the branch.
+- 2026-12-07, workflow under owner delegation: verified delivery of the recorded entries after the fix, on `p05/w4-print-codec-anthropic-adapter` at `9428aef5cad9d0d7434d3ae6a140fae15e5337ca`, whose code is `277b7f665fb44f1a34a09a829428258487ad2c47`. The Parity, Standards and Spec checks of this workflow passed: Parity matched every entry under the condition below, and Standards and Spec approved with minor findings only. Both Delivery boxes stay checked, because their entries were compared and matched.
+  - Commits:
+    - `81fe541b584470b2213cfd07aac1ac11838de0b5` records the clearance.
+    - `477c7919d5299d57fe91809a5016ee0acdcd707e` adds the failing entry tests.
+    - `168403b4e03a3469479ab55293224d21ead41689` is the first implementation, and `7ef32239f5a5d59a46b2c4b2706855622dee4d30` recorded its first verification.
+    - `6adf6f518916c2b6cca7413a340b486eab653e5c` adds the failing boundary test.
+    - `277b7f665fb44f1a34a09a829428258487ad2c47` narrows the grammar. It is the verified code and carries the git note.
+    - `9428aef5cad9d0d7434d3ae6a140fae15e5337ca` narrows the records.
+    - The commit that adds this comment records the delivery.
+    - The branch starts at `536a155` (P01 wave 4, not integrated), and main at `03a8f84` is its ancestor.
+  - Test first, reproduced by the Standards review in temporary worktrees: at `477c791` the five entry tests fail on stderr (`ryuzi: unsupported invocation`) and the boundary test passes; at `6adf6f5`, on the `168403b` code, `print_boundaries_stay_non_successful_without_a_request` fails because the temporary directory was modified, and the other five pass. All pass at `277b7f6`.
+  - Checks at `9428aef`, re-run independently by the Parity, Standards and Spec checks:
+    - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` pass.
+    - `cargo test --locked` passes in the dev and release profiles: 16 unit tests, then cli_root 16, cli_version 1 and print 6, with print 1 and terminal_help 3 ignored.
+    - The ignored live lane, `cargo test --locked --test print -- --ignored`, passes against the local Ollama server (run by Parity).
+    - No tool under `tools/` changed.
+  - Parity, evidence `82576cf7-0da2-4423-ab29-e6cf5d66786c`, with a harness written for this verification:
+    - Ryuzi release and debug were built from a clean checkout of `9428aef` with `--locked`, outside the repository. The comparator's sha256 was `22c67de3…a9a` before, between and after the batches.
+    - Probe conditions: an environment built from scratch, the same on both sides; fresh per-run directories, with HOME and USERPROFILE at the run root and the profile, temporary directory and app data inside it; `CLAUDE_CONFIG_DIR` and `RYUZI_CONFIG_DIR` set; the refusing proxy at 127.0.0.1:19180, never contacted; the dummy key; a fresh `tools/mock-provider` per run; a kill-on-close job per process; a clean ancestor check before each batch and run; and Credential Manager target names unchanged, 41 and 41 in all 5 batches.
+    - The comparator ran the 14 cleared cases twice: the five 186fa34 print cases, plus whitespace on stdin and as a prompt argument, each with and without `ANTHROPIC_MODEL=claude-opus-5-5`. All 28 runs agree with their fixtures, including the 21 header names in the fixtures' order and spelling, the body key order and values, and the normalized profile and temporary entries.
+    - Ryuzi release ran the same cases twice and Ryuzi debug once. The 12 cases other than the two replies without a model match in all 36 pairs. That covers stdout and stderr bytes, exit status, request count, method, path, model, stream, the last user text block byte for byte, the temporary directory (`claude/` mapped to `ryuzi/`, fswatch probe left out per ADR 0015), empty workspace, home and app data, and process counts.
+    - The JSON result has the same 26 keys, and every nested key, in the same order at every level. Values are equal apart from the normalized timings and UUIDs and the catalog values listed under Unverified. Ryuzi's `session_id` differs from its `uuid`.
+    - Ryuzi's headers as sent are Accept, Content-Type, `User-Agent: ryuzi/0.1.0`, anthropic-version, x-api-key, Host and Content-Length. It sends none of the comparator's identity headers (ADR 0017).
+    - Ryuzi release refused all 20 lists of [P05-uncleared-boundaries.json](../clearances/P05-uncleared-boundaries.json) with exit 1, `ryuzi: unsupported invocation` and LF, empty stdout, no request and no entry. These are pinned refusals, not parity.
+    - Live (S6): Ryuzi release against `http://127.0.0.1:11434` with `qwen3:0.6b` exited 0 with a non-empty reply, LF and empty stderr for a text prompt and an arithmetic prompt ("2 + 3 = 5"). The Ollama log shows both requests answered 200. The `ryuzi-ollama` container was only read.
+    - Redaction: the account name appeared in a scratch binary path in 68 harness-written files and was replaced with `<user>`, as the capture's REDACTIONS.md records. A re-scan found nothing further.
+    - Deviation: the entry names proxy port 19990; the assigned port 19180 reproduces the same condition.
+  - Condition of the verdict: stdin-text and json-result match only with `ANTHROPIC_MODEL` set on both sides. Under the fixtures' literal environment, with only `ANTHROPIC_API_KEY` and `ANTHROPIC_BASE_URL` (ADR 0008), the comparator answers with its built-in default model and exit 0, while Ryuzi exits 1 with `ryuzi: unsupported invocation`, sends nothing and leaves no entry. Parity counted this as product identity, because the fixtures list the default model under `identity.undecided.model`. If the owner rules that condition in scope, these two entries are a mismatch. The input and format errors match with and without a model.
+  - Reviews: Standards approved with five minor findings and Spec with four; none blocks. Spec confirmed that the fix resolves its earlier blocking finding and found nothing implemented outside the cleared scope. Each finding is listed below, under Unverified or Notes for the owner.
+  - Unverified:
+    - `-p` with no model configured (the condition above). This waits for a Provider catalog or default decision (ADR 0001).
+    - `total_cost_usd` and modelUsage `costUSD`, `maxOutputTokens` and `costBasis`, which follow the comparator's catalog and price list: 0.00014800000000000002, 128000 and `list` on the comparator; 0, 32000 and `unknown` on Ryuzi.
+    - modelUsage `provider` and `contextWindow`: `firstParty` and 1000000 on the comparator, `anthropic` and 0 on Ryuzi. Both are flagged for an owner ruling.
+    - `fast_mode_state` and `fast_mode_disabled_reason` (Spec): Ryuzi's values equal the comparator's, but the fixture lists `fast_mode_state` under `identity.undecided.result`. They are not a parity claim, although [P05-json-result.json](../clearances/P05-json-result.json) and `tests/print.rs` still treat them as measured.
+    - The `[claude-code:unrecognized_model]` stderr line, the comparator's profile and session file, and request body fields beyond those compared.
+    - https/TLS base URLs and proxies. Timeouts (Standards): `http::post` sets none, so a Provider that accepts the connection and never answers leaves `ryuzi -p` waiting (P08, P10).
+    - HTTP and stream errors and retries: `fixtures/print/invalid-key-401.json`, `connection-dropped-mid-stream.json` and `retry-before-stream.json` (P08, P10).
+    - Stdin that stays open or is a terminal, and the 10 MB stdin limit. With a stdin pipe that stays open, argv-only refusals such as `-p "<text>"` with text output and `-p ""` wait for EOF before refusing (Standards). A stdin read error is reported as missing input (Standards). Non-UTF-8 or BOM-prefixed stdin (Spec).
+    - Closed output streams. With the stderr reader closed, a print error path exits 101 and writes nothing, as the Standards review measured on the debug build; the same `eprintln!` pattern is on the P01 base, and no fixture on this base covers a closed stderr. A stdout reader that closes during print output (Spec).
+    - An empty reply text: Ryuzi prints a lone LF, and the JSON `result` is empty (Spec).
+    - Unicode whitespace other than spaces, tabs and CRLF.
+    - The temporary directory's TMP/TEMP order and `RYUZI_TMPDIR`.
+    - The choice check without `-p`, `--option=value`, other invalid values and several invalid options.
+    - Refusals that the clearances call pinned but no record or test covers (Spec): a missing or empty `ANTHROPIC_API_KEY`, a missing or non-http `ANTHROPIC_BASE_URL`, and a format value starting with `-`. The code refuses them before any request or entry, but this is checked by review only.
+    - Every list in the boundary record, the stream-json formats, non-UTF-8 argv and platforms other than Windows.
+  - Notes for the owner:
+    - The `ANTHROPIC_MODEL` contract (Spec): every successful entry reads it, and its only characterization is the interactive `fixtures/selection/env-model-120x40.json` (F04). ADR 0008 keeps Model selection in M2, so P05 reads it as a minimal precursor to M2 selection. The clearances do not yet cite that fixture.
+    - Layout (Standards): `print::run` in the input adapter orders the input check, the temporary-directory effect, the Provider call and the output, with the Provider passed in from `main`. plans/001-product-design.md assigns Turn submission and effect ordering to `src/application/`, so this should move there when the interactive Turn lands. `domain::turn::Reply` carries `max_output_tokens`, which is a request parameter.
+    - The comparator answers most boundary lists. Clearing them needs its own cycle with fixtures.
+    - The branch builds on the unintegrated P01 wave 4 branch (`536a155`), which must be integrated first. Integrating with P02 will conflict in `src/main.rs`, `src/adapters.rs`, `src/adapters/input/cli.rs`, `src/domain.rs`, `src/adapters/output.rs`, `Cargo.toml` and `Cargo.lock`. P02 leaves the temporary directory untouched, while P05 creates `ryuzi/`.
+    - Evidence `87a8e501` and `e52ab76c` were not modified. Earlier evidence `49ef0bae` was captured under the real home; it is reported only (D9).
+  - Integrated: pending until the owner integrates the branch.
