@@ -30,3 +30,7 @@ Blocked by: none for the recorded entries: [root version](../clearances/P01.json
 Contract tracks: [C01](01-characterize-cli-arguments-and-pipes.md). A track being open or partially measured is not clearance for this slice.
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
+
+## Comments
+
+- 2026-12-06, workflow under owner delegation: root help, `-h`/`-v` and `--model` without a value pass `root_help_in_a_fresh_pipe`, `short_aliases_in_a_fresh_pipe` and `missing_model_value_in_a_fresh_pipe` on `p01/w1-p01-root-help-and-parser-error`; all three failed against the stub first. A differential against the pinned comparator, two fresh runs per side for each case at piped EOF, matched stdout, stderr, status and empty directories after the ADR 0001 substitutions and the recorded re-wrap. `--model` matched byte-for-byte, and `--version` still matched. Evidence: `2584e683-08e7-4721-bf0d-54adde3da346`. Unverified: the 10 help rows with undecided identity spans, help on a terminal or at other widths, and every invocation outside the recorded entries. Review and integration are pending.
