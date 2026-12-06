@@ -21,7 +21,7 @@ impl GlobalState {
     /// Reads the global state file. `None` when there is no profile location, or when the file is
     /// missing or is not a JSON object: such a profile has not completed onboarding.
     pub fn load() -> Option<GlobalState> {
-        GlobalState::read(profile_dir()?.join(".ryuzi.json"))
+        GlobalState::read(state_file()?)
     }
 
     fn read(path: PathBuf) -> Option<GlobalState> {
@@ -80,6 +80,11 @@ fn replace(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::
     replaced
 }
 
+/// The global state file's path, whether or not it exists.
+pub fn state_file() -> Option<PathBuf> {
+    Some(profile_dir()?.join(".ryuzi.json"))
+}
+
 /// The directory that holds the global state file.
 fn profile_dir() -> Option<PathBuf> {
     env::var_os("RYUZI_CONFIG_DIR")
@@ -96,8 +101,8 @@ pub fn home_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// The key a Workspace has under `projects`: its absolute path with forward slashes.
-fn project_key(workspace: &Path) -> String {
+/// The key a folder has under `projects`: its absolute path with forward slashes.
+pub fn project_key(workspace: &Path) -> String {
     workspace.to_string_lossy().replace('\\', "/")
 }
 

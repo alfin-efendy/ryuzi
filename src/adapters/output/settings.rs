@@ -1,12 +1,16 @@
 //! A Workspace's project settings file, `.ryuzi/settings.json` (ADR 0005), read only as far as
-//! opening the Workspace needs: whether it parses, and whether it sets environment variables.
+//! opening the Workspace needs: whether it parses and whether it sets environment variables, and
+//! in print mode its environment values and the number of its allow rules.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::domain::workspace::{ProjectSettings, SettingsError};
+use crate::domain::workspace::{ProjectSettings, ProjectValues, SettingsError};
+
+/// The project settings file of `workspace`, relative to it.
+pub const PROJECT_FILE: &str = ".ryuzi/settings.json";
 
 /// Reads the project settings file of `workspace`. A missing or unreadable file counts as absent.
 pub fn project_settings(workspace: &Path) -> ProjectSettings {
@@ -15,6 +19,35 @@ pub fn project_settings(workspace: &Path) -> ProjectSettings {
         Ok(bytes) => parse(file, &bytes),
         Err(_) => ProjectSettings::Absent,
     }
+}
+
+/// The values print mode uses from the project settings file of `workspace`. A missing,
+/// unreadable or invalid file sets nothing.
+pub fn project_values(workspace: &Path) -> ProjectValues {
+    let file = workspace.join(".ryuzi").join("settings.json");
+    fs::read(file)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .map(|settings| values(&settings))
+        .unwrap_or_default()
+}
+
+/// The `env` object's string values, in the file's order, and the number of allow rules.
+fn values(settings: &Value) -> ProjectValues {
+    let env = settings
+        .get("env")
+        .and_then(Value::as_object)
+        .map(|env| {
+            env.iter()
+                .filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_owned())))
+                .collect()
+        })
+        .unwrap_or_default();
+    let allow_rules = settings
+        .pointer("/permissions/allow")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
+    ProjectValues { env, allow_rules }
 }
 
 /// Classifies a settings file's contents. An empty or blank file counts as absent.
@@ -66,6 +99,23 @@ mod tests {
                 sets_environment: false
             }
         );
+    }
+
+    #[test]
+    fn print_mode_reads_string_env_values_in_order_and_counts_allow_rules() {
+        let settings = serde_json::from_str(
+            r#"{"env": {"Z": "1", "A": "2", "N": 3}, "permissions": {"allow": ["a", "b"]}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            values(&settings),
+            ProjectValues {
+                env: vec![("Z".into(), "1".into()), ("A".into(), "2".into())],
+                allow_rules: 2,
+            }
+        );
+        let empty = serde_json::from_str(r#"{"permissions": {"deny": ["a"]}}"#).unwrap();
+        assert_eq!(values(&empty), ProjectValues::default());
     }
 
     #[test]
