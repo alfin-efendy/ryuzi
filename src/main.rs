@@ -8,8 +8,10 @@ use std::{env, process::ExitCode};
 use adapters::input::cli::{self, Invocation};
 use adapters::input::{print, tui};
 use adapters::output::anthropic::Anthropic;
-use adapters::output::{profile::GlobalState, settings};
+use adapters::output::profile::{self, GlobalState};
+use adapters::output::{repository, settings};
 use application::workspace::Opening;
+use domain::workspace::TrustRoot;
 
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
@@ -40,5 +42,7 @@ fn open_workspace() -> Option<Opening<GlobalState>> {
     }
     let workspace = env::current_dir().ok()?;
     let settings = settings::project_settings(&workspace);
-    Opening::new(GlobalState::load()?, workspace, &settings)
+    let home = profile::home_dir();
+    let root = TrustRoot::of(&workspace, repository::root(&workspace), home.as_deref());
+    Opening::new(GlobalState::load()?, workspace, root, &settings)
 }

@@ -38,13 +38,13 @@ impl Profile for GlobalState {
         self.state.get("hasCompletedOnboarding") == Some(&Value::Bool(true))
     }
 
-    fn trusts(&self, workspace: &Path) -> bool {
-        trusts(&self.state, workspace)
+    fn accepted(&self, folder: &Path) -> bool {
+        trusts(&self.state, folder)
     }
 
     /// Reads the file again, so that what another launch wrote since this one read it is kept,
     /// adds the trust record and replaces the file. A failure names the file.
-    fn record_trust(&mut self, workspace: &Path) -> io::Result<()> {
+    fn record_trust(&mut self, folder: &Path) -> io::Result<()> {
         let path = &self.path;
         let named =
             |error: io::Error| io::Error::new(error.kind(), format!("{}: {error}", path.display()));
@@ -53,7 +53,7 @@ impl Profile for GlobalState {
             Ok(_) => return Err(named(io::Error::other("not a JSON object"))),
             Err(error) => return Err(named(error.into())),
         };
-        add_trust(&mut state, workspace);
+        add_trust(&mut state, folder);
         let mut text = serde_json::to_string_pretty(&state)?;
         text.push('\n');
         replace(path, |file| file.write_all(text.as_bytes())).map_err(named)?;
@@ -82,10 +82,17 @@ fn replace(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::
 
 /// The directory that holds the global state file.
 fn profile_dir() -> Option<PathBuf> {
-    let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-    ["RYUZI_CONFIG_DIR", home]
-        .into_iter()
-        .find_map(|name| env::var_os(name).filter(|dir| !dir.is_empty()))
+    env::var_os("RYUZI_CONFIG_DIR")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .or_else(home_dir)
+}
+
+/// The user's home directory: `USERPROFILE` on Windows and `HOME` elsewhere.
+pub fn home_dir() -> Option<PathBuf> {
+    let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    env::var_os(name)
+        .filter(|dir| !dir.is_empty())
         .map(PathBuf::from)
 }
 

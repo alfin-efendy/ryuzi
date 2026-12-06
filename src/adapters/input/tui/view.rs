@@ -10,7 +10,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::widgets::Widget;
 
 use super::wrap;
-use crate::domain::workspace::SettingsError;
+use crate::domain::workspace::{SettingsError, TrustRoot};
 
 pub const PRODUCT: &str = "Ryuzi";
 pub const COMMAND: &str = "ryuzi";
@@ -27,11 +27,17 @@ const SAFETY_CHECK: &str = "Quick safety check: Is this a project you created or
     (Like your own code, a well-known open source project, or work from your team). If not, take \
     a moment to review what's in this folder first.";
 
+const SAYING_YES: &str = "Saying yes trusts that whole repository, including anything added \
+    there later, and its settings can run commands.";
+
 /// The trust dialog's rows, from the blank row above its rule to its footer. `focus` is 0 for
-/// 'No, exit' and 1 for 'Yes, I trust this folder'.
+/// 'No, exit' and 1 for the Yes choice. In a subfolder of a repository the dialog names the
+/// repository, whose root accepting trusts; in the home directory it says that Yes lasts for
+/// this session.
 pub fn trust_dialog(
     width: usize,
-    workspace: &str,
+    workspace: &Path,
+    root: &TrustRoot,
     sets_environment: bool,
     focus: usize,
     armed: bool,
@@ -40,11 +46,14 @@ pub fn trust_dialog(
     let indent = |rows: Vec<String>| rows.into_iter().map(|row| format!(" {row}"));
     let mut rows = vec![String::new(), rule(width), " Accessing workspace:".into()];
     rows.push(String::new());
-    rows.extend(indent(wrap::characters(workspace, text)));
+    rows.extend(indent(wrap::characters(&workspace.to_string_lossy(), text)));
     rows.push(String::new());
     rows.extend(indent(wrap::words(SAFETY_CHECK, text)));
     rows.push(String::new());
-    let able = format!("{PRODUCT}'ll be able to read, edit, and execute files here.");
+    let mut able = format!("{PRODUCT}'ll be able to read, edit, and execute files here.");
+    if *root == TrustRoot::Home {
+        able.push_str(" This is your home folder, so Yes lasts for this session only.");
+    }
     rows.extend(indent(wrap::words(&able, text)));
     rows.push(String::new());
     if sets_environment {
@@ -53,7 +62,21 @@ pub fn trust_dialog(
     }
     rows.push(" Security guide".into());
     rows.push(String::new());
-    for (index, label) in ["No, exit", "Yes, I trust this folder"].iter().enumerate() {
+    let mut yes = "Yes, I trust this folder";
+    // In the repository's root itself the plain dialog is shown.
+    let repository = match root {
+        TrustRoot::Repository(repository) if repository != workspace => Some(repository),
+        _ => None,
+    };
+    if let Some(repository) = repository {
+        let repository = repository.to_string_lossy().replace('\\', "/");
+        rows.push(" This folder is part of the repository at:".into());
+        rows.extend(indent(wrap::characters(&repository, text)));
+        rows.extend(indent(wrap::words(SAYING_YES, text)));
+        rows.push(String::new());
+        yes = "Yes, I trust this folder and its repository";
+    }
+    for (index, label) in ["No, exit", yes].iter().enumerate() {
         let marker = if index == focus { '❯' } else { ' ' };
         rows.push(format!(" {marker} {label}"));
     }
@@ -111,10 +134,10 @@ pub fn settings_dialog(
 }
 
 /// The Workspace as the composer header shows it: relative to the home directory when it lies
-/// inside it.
+/// inside it. The home directory itself is shown whole.
 pub fn shown_workspace(workspace: &Path, home: Option<&Path>) -> String {
     match home.and_then(|home| workspace.strip_prefix(home).ok()) {
-        Some(inside) if inside.as_os_str().is_empty() => "~".into(),
+        Some(inside) if inside.as_os_str().is_empty() => workspace.display().to_string(),
         Some(inside) => format!("~{}{}", std::path::MAIN_SEPARATOR, inside.display()),
         None => workspace.display().to_string(),
     }
@@ -181,7 +204,14 @@ mod tests {
 
     #[test]
     fn the_trust_dialog_at_120_columns() {
-        let rows = trust_dialog(120, r"D:\probe\ws", false, 0, false);
+        let rows = trust_dialog(
+            120,
+            Path::new(r"D:\probe\ws"),
+            &TrustRoot::Folder,
+            false,
+            0,
+            false,
+        );
         assert_eq!(rows.len(), 17);
         assert_eq!(rows[1], rule(120));
         assert_eq!(rows[4], r" D:\probe\ws");
@@ -197,7 +227,14 @@ mod tests {
 
     #[test]
     fn project_environment_adds_a_row_above_the_security_guide() {
-        let rows = trust_dialog(120, r"D:\probe\ws", true, 1, true);
+        let rows = trust_dialog(
+            120,
+            Path::new(r"D:\probe\ws"),
+            &TrustRoot::Folder,
+            true,
+            1,
+            true,
+        );
         assert_eq!(
             rows[11],
             " Trusting this folder loads .ryuzi/settings.json (sets environment variables)."
@@ -206,6 +243,66 @@ mod tests {
         assert_eq!(rows[14], "   No, exit");
         assert_eq!(rows[15], " ❯ Yes, I trust this folder");
         assert_eq!(rows[17], " Press Ctrl-C again to exit");
+    }
+
+    #[test]
+    fn a_subfolder_of_a_repository_names_the_repository() {
+        let root = TrustRoot::Repository(PathBuf::from(r"D:\o\repo"));
+        let rows = trust_dialog(120, Path::new(r"D:\o\repo\sub"), &root, false, 0, false);
+        assert_eq!(rows.len(), 21);
+        assert_eq!(rows[11], " Security guide");
+        assert_eq!(rows[12], "");
+        assert_eq!(rows[13], " This folder is part of the repository at:");
+        assert_eq!(rows[14], " D:/o/repo");
+        assert_eq!(
+            rows[15],
+            " Saying yes trusts that whole repository, including anything added there later, and \
+             its settings can run commands."
+        );
+        assert_eq!(rows[16], "");
+        assert_eq!(rows[17], " ❯ No, exit");
+        assert_eq!(rows[18], "   Yes, I trust this folder and its repository");
+        assert_eq!(rows[20], " Enter to confirm · Esc to cancel");
+
+        let in_root = trust_dialog(120, Path::new(r"D:\o\repo"), &root, false, 0, false);
+        let plain = trust_dialog(
+            120,
+            Path::new(r"D:\o\repo"),
+            &TrustRoot::Folder,
+            false,
+            0,
+            false,
+        );
+        assert_eq!(in_root, plain);
+    }
+
+    #[test]
+    fn the_home_directory_says_yes_lasts_for_this_session() {
+        let rows = trust_dialog(
+            120,
+            Path::new(r"D:\p\home"),
+            &TrustRoot::Home,
+            false,
+            0,
+            false,
+        );
+        assert_eq!(rows.len(), 17);
+        assert_eq!(
+            rows[9],
+            " Ryuzi'll be able to read, edit, and execute files here. This is your home folder, so \
+             Yes lasts for this session only."
+        );
+        assert_eq!(rows[11], " Security guide");
+        assert_eq!(rows[14], "   Yes, I trust this folder");
+        let narrow = trust_dialog(
+            114,
+            Path::new(r"D:\p\home"),
+            &TrustRoot::Home,
+            false,
+            0,
+            false,
+        );
+        assert_eq!(narrow[10], " only.");
     }
 
     #[test]
@@ -229,7 +326,7 @@ mod tests {
     fn the_header_shows_a_workspace_in_home_relative_to_it() {
         let home = Path::new(r"D:\p\home");
         assert_eq!(shown_workspace(&home.join("A"), Some(home)), r"~\A");
-        assert_eq!(shown_workspace(home, Some(home)), "~");
+        assert_eq!(shown_workspace(home, Some(home)), r"D:\p\home");
         assert_eq!(shown_workspace(Path::new(r"D:\ws"), Some(home)), r"D:\ws");
         assert_eq!(shown_workspace(Path::new(r"D:\ws"), None), r"D:\ws");
     }

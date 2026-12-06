@@ -6,9 +6,8 @@ mod terminal;
 mod view;
 mod wrap;
 
-use std::env;
 use std::io::{self, Stdout};
-use std::path::PathBuf;
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
@@ -17,9 +16,9 @@ use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 use ratatui::{Terminal, TerminalOptions, Viewport};
 
-use crate::adapters::output::temporary;
+use crate::adapters::output::{profile, temporary};
 use crate::application::workspace::{Opening, Profile};
-use crate::domain::workspace::{Decision, SettingsError};
+use crate::domain::workspace::{Decision, SettingsError, TrustRoot};
 use terminal::{next_key, Console, Key};
 use view::Composer;
 
@@ -52,11 +51,15 @@ pub fn run<P: Profile>(opening: Opening<P>) -> ExitCode {
 }
 
 fn session<P: Profile>(console: &mut Console, mut opening: Opening<P>) -> io::Result<Ending> {
-    let workspace = opening.workspace().to_string_lossy().into_owned();
+    let workspace = opening.workspace().to_path_buf();
     while let Some(decision) = opening.next_decision() {
         let dialog = match &decision {
-            Decision::Trust { sets_environment } => Dialog::Trust {
+            Decision::Trust {
+                sets_environment,
+                root,
+            } => Dialog::Trust {
                 workspace: &workspace,
+                root,
                 sets_environment: *sets_environment,
             },
             Decision::InvalidSettings(error) => Dialog::Settings(error),
@@ -67,7 +70,7 @@ fn session<P: Profile>(console: &mut Console, mut opening: Opening<P>) -> io::Re
             Answer::End(ending) | Answer::Erase(ending) => return Ok(ending),
         }
     }
-    let home = env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+    let home = profile::home_dir();
     let shown = view::shown_workspace(opening.workspace(), home.as_deref());
     composer(console, &shown)
 }
@@ -75,7 +78,8 @@ fn session<P: Profile>(console: &mut Console, mut opening: Opening<P>) -> io::Re
 /// A decision on screen.
 enum Dialog<'a> {
     Trust {
-        workspace: &'a str,
+        workspace: &'a Path,
+        root: &'a TrustRoot,
         sets_environment: bool,
     },
     Settings(&'a SettingsError),
@@ -94,8 +98,9 @@ impl Dialog<'_> {
         match self {
             Dialog::Trust {
                 workspace,
+                root,
                 sets_environment,
-            } => view::trust_dialog(width, workspace, *sets_environment, focus, armed),
+            } => view::trust_dialog(width, workspace, root, *sets_environment, focus, armed),
             Dialog::Settings(error) => view::settings_dialog(width, error, focus, armed),
         }
     }
