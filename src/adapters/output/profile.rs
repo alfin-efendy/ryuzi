@@ -3,8 +3,8 @@
 //! absolute path with forward slashes, as `hasTrustDialogAccepted`.
 
 use std::env;
-use std::fs;
-use std::io;
+use std::fs::{self, File};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
@@ -21,7 +21,10 @@ impl GlobalState {
     /// Reads the global state file. `None` when there is no profile location, or when the file is
     /// missing or is not a JSON object: such a profile has not completed onboarding.
     pub fn load() -> Option<GlobalState> {
-        let path = profile_dir()?.join(".ryuzi.json");
+        GlobalState::read(profile_dir()?.join(".ryuzi.json"))
+    }
+
+    fn read(path: PathBuf) -> Option<GlobalState> {
         let bytes = fs::read(&path).ok()?;
         match serde_json::from_slice(&bytes).ok()? {
             Value::Object(state) => Some(GlobalState { path, state }),
@@ -43,8 +46,13 @@ impl Profile for GlobalState {
         add_trust(&mut self.state, workspace);
         let mut text = serde_json::to_string_pretty(&self.state)?;
         text.push('\n');
-        fs::write(&self.path, text)
+        replace(&self.path, |file| file.write_all(text.as_bytes()))
     }
+}
+
+/// Writes the file at `path` with what `write` writes.
+fn replace(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
+    write(&mut File::create(path)?)
 }
 
 /// The directory that holds the global state file.
@@ -131,5 +139,108 @@ mod tests {
         let mut state = object(r#"{"projects": []}"#);
         add_trust(&mut state, Path::new(r"D:\w\A"));
         assert!(trusts(&state, Path::new(r"D:\w\A")));
+    }
+
+    /// A directory of its own under the test root, removed with its contents when dropped.
+    /// `RYUZI_TEST_ROOT` when it is set, and otherwise the temporary directory; a root in the
+    /// home directory fails the test.
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new(name: &str) -> Scratch {
+            let root = env::var_os("RYUZI_TEST_ROOT").map_or_else(env::temp_dir, PathBuf::from);
+            for home in ["USERPROFILE", "HOME"].into_iter().filter_map(env::var_os) {
+                assert!(
+                    home.is_empty() || !root.starts_with(&home),
+                    "{root:?} lies in the home directory: set RYUZI_TEST_ROOT, TEMP and TMP \
+                     outside it"
+                );
+            }
+            let dir = root.join(format!("ryuzi-unit-{}-{name}", std::process::id()));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).unwrap();
+            Scratch(dir)
+        }
+
+        fn names(&self) -> Vec<String> {
+            let mut names: Vec<String> = fs::read_dir(&self.0)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
+            names.sort();
+            names
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn a_grant_written_since_launch_is_kept() {
+        let scratch = Scratch::new("concurrent-grant");
+        let path = scratch.0.join(".ryuzi.json");
+        fs::write(&path, "{\n  \"hasCompletedOnboarding\": true\n}\n").unwrap();
+        let mut launched = GlobalState::read(path.clone()).unwrap();
+        // Another launch accepts the trust dialog in B while this one shows it for A.
+        let other = "{\n  \"hasCompletedOnboarding\": true,\n  \"projects\": {\n    \"D:/w/B\": {\n      \"hasTrustDialogAccepted\": true\n    }\n  }\n}\n";
+        fs::write(&path, other).unwrap();
+
+        launched.record_trust(Path::new(r"D:\w\A")).unwrap();
+        let state = object(&fs::read_to_string(&path).unwrap());
+        assert!(trusts(&state, Path::new(r"D:\w\A")));
+        assert!(
+            trusts(&state, Path::new(r"D:\w\B")),
+            "the other grant was lost"
+        );
+    }
+
+    #[test]
+    fn recording_trust_keeps_the_order_of_every_key() {
+        let scratch = Scratch::new("key-order");
+        let path = scratch.0.join(".ryuzi.json");
+        let before = "{\n  \"zeta\": 1,\n  \"hasCompletedOnboarding\": true,\n  \"projects\": {\n    \"D:/w/B\": {\n      \"z\": 1,\n      \"a\": 2\n    }\n  },\n  \"alpha\": {\n    \"y\": 1,\n    \"x\": 2\n  }\n}\n";
+        fs::write(&path, before).unwrap();
+        let mut launched = GlobalState::read(path.clone()).unwrap();
+
+        launched.record_trust(Path::new(r"D:\w\A")).unwrap();
+        let after = "{\n  \"zeta\": 1,\n  \"hasCompletedOnboarding\": true,\n  \"projects\": {\n    \"D:/w/B\": {\n      \"z\": 1,\n      \"a\": 2\n    },\n    \"D:/w/A\": {\n      \"hasTrustDialogAccepted\": true\n    }\n  },\n  \"alpha\": {\n    \"y\": 1,\n    \"x\": 2\n  }\n}\n";
+        assert_eq!(fs::read_to_string(&path).unwrap(), after);
+    }
+
+    #[test]
+    fn an_interrupted_write_leaves_the_old_file() {
+        let scratch = Scratch::new("interrupted");
+        let path = scratch.0.join(".ryuzi.json");
+        let old = "{\n  \"hasCompletedOnboarding\": true\n}\n";
+        fs::write(&path, old).unwrap();
+
+        let result = replace(&path, |file| {
+            file.write_all(b"{\n  \"hasCompleted")?;
+            Err(io::Error::other("interrupted"))
+        });
+        assert!(result.is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), old);
+        assert_eq!(scratch.names(), [".ryuzi.json"]);
+    }
+
+    #[test]
+    fn a_failed_write_names_the_file() {
+        let scratch = Scratch::new("failed-write");
+        let profile = scratch.0.join("profile");
+        fs::create_dir(&profile).unwrap();
+        let path = profile.join(".ryuzi.json");
+        fs::write(&path, "{\"hasCompletedOnboarding\": true}").unwrap();
+        let mut launched = GlobalState::read(path.clone()).unwrap();
+        fs::remove_dir_all(&profile).unwrap();
+
+        let error = launched.record_trust(Path::new(r"D:\w\A")).unwrap_err();
+        let message = error.to_string();
+        assert!(
+            message.contains(&path.display().to_string()),
+            "{message:?} does not name {path:?}"
+        );
     }
 }
