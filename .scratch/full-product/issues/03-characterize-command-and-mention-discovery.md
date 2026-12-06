@@ -18,7 +18,7 @@ Clearance: characterization only
 
 Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for the entries below. Later modes: pending.
 
-Blocked by: none. [D0](../../../plans/README.md) is Approved.
+Blocked by: none for the measured entries; [D0](../../../plans/README.md) is Approved. The remaining unchecked item is blocked by an authorized real account (signed-in mode) and by the harness, which can launch only the inbox conhost (Windows Terminal itself). See that item.
 
 ## Measurement
 
@@ -26,7 +26,10 @@ Discover a command, an alias and a workspace mention; dismiss one and invoke ano
 
 - [x] Reconcile visible choices with descriptors by mode, capability and registry revision, including computed or contributed names. Done for one mode: interactive, fullscreen, API key profile with no account, built-in commands and bundled skills only, on Windows. See [slash-menu-120x40](../../../fixtures/discovery/slash-menu-120x40.json) `registerReconciliation`.
 - [x] For each entry, record invocation, mode, preconditions, observable result, negative path and an opaque evidence ID or a specific blocker. Keep raw captures and pins external. A measured reference is not an implementation.
-- [ ] Reconcile the menu in the other modes: signed in to an account, with user, project or plugin commands, skills, agents or MCP servers, in the classic renderer, and in Windows Terminal itself.
+- [x] Reconcile the menu and the @ list with user, project and plugin commands, skills, agents and an MCP server, and in the classic renderer. Record what a submitted @ file mention sends, in a git repository and outside one. See entries 9-16.
+- [ ] Reconcile the menu in the remaining modes: signed in to an account, and in Windows Terminal itself. Blocked:
+  - Signed in to an account: no authorized account is available. The probe discipline allows no real credentials and no network beyond loopback. In the pinned build, the account profile comes from the OAuth service (`/api/oauth/profile` on `https://api.anthropic.com`, or one of three listed non-loopback hosts that `CLAUDE_CODE_CUSTOM_OAUTH_URL` accepts), not from `ANTHROPIC_BASE_URL` (static reading). The loopback mock therefore cannot supply it. Answering for that service at the loopback proxy would measure invented account replies, not the signed-in mode.
+  - Windows Terminal itself: [conpty-capture](../../../tools/conpty-capture/README.md) can launch only the inbox conhost. Its README records that the conhost bundled with Windows Terminal could not be launched because access was denied. No harness drives a Windows Terminal window.
 
 ### Probe conditions
 
@@ -67,6 +70,33 @@ All entries share these conditions, unless an entry says otherwise:
   - In run 1, the first input of each measured launch came about 1.4 s after the composer was first seen. In run 2, it came about 12.4 s after, once the timed effects had expired.
   - These runs replace the earlier evidence named in each fixture's `coverage`. That evidence kept the profile, home and temporary directories under the account's home directory, outside the probe discipline. The account name has been redacted from it.
 
+### Probe conditions for entries 9-16
+
+Entries 9-16 share the conditions above, with these differences:
+
+- The probe wrote every contribution inside the run directory before launch 1: profile commands, skills and agents; workspace `.claude/commands`, `.claude/skills` and `.claude/agents`; a plugin marketplace directory; and the MCP server script with the workspace `.mcp.json`. Each fixture lists these files with their text under `contributions`.
+  - Entry 14 lists the `.mcp.json` and the server script `mcp/server.js`. In the `.mcp.json`, placeholders replace the run directory and the path of the node executable.
+  - Entries 15 and 16 have no contributions, so their `contributions` is empty.
+- When a typed query replaced the previous draft, the driver first deleted that draft with Backspace. The fixtures mark such a query with `afterDraft: ""`.
+  - Other text was typed into the draft that the previous step left, which is empty at the start of a launch. In this way, `src` in entry 15 and `please` in entry 16 extend the draft.
+  - Each fixture defines the step input fields it uses in its `normalizations`.
+- Entry 12 installs the plugin between launch 1 and launch 2 with two piped commands, `plugin marketplace add <dir>` and `plugin install probe-plugin@probe-market`, in the same environment.
+- Git is on `PATH` only in the git case of entry 16. There the probe ran `git init` and `git add -A` in the workspace, with a run-local home. Nothing was committed, and the workspace itself is the repository root.
+- In run 1, the first input of each measured launch came about 1.0 s after the composer was first seen. In run 2, it came about 12 s after.
+- During launch 1, the responder refused `downloads.claude.ai` in every run.
+  - In the git case of entry 16, it also refused `github.com`. That was an attempt to clone the official plugin marketplace. It left a temporary `plugins/marketplaces/<name>..~<tag>/.git` skeleton and a lock file in the profile, and removed both before exit.
+  - No measured relaunch opened a proxy connection. No request reached the mock without a submitted prompt.
+- What the runs left behind, beyond the list above:
+  - entry 11: a transcript from running `/skills`;
+  - entries 10 and 16: `history.jsonl`, a transcript and an empty `memory/` from the submission;
+  - entry 12: `settings.json` gains `extraKnownMarketplaces` and `enabledPlugins`, and the profile gains `plugins/known_marketplaces.json`, `plugins/installed_plugins.json`, a copy of the plugin under `plugins/cache/probe-market/probe-plugin/0.0.1/` and an empty `plugins/marketplaces/`;
+  - entry 14, approved or rejected: `.claude/settings.local.json` in the workspace, and `.config/git/ignore` in the home holding `**/.claude/settings.local.json`;
+  - entry 14, approved: MCP client logs under `AppData/Local/claude-cli-nodejs/Cache/<workspace key>/mcp-logs-probe/` in the home, and an empty `claude/<hash>/<session>/started` file per launch in the temporary directory;
+  - entry 15: `settings.json` gains `tui: "default"`, and `/tui classic` leaves a transcript.
+- The run directory's `mcp/` folder holds the probe server's script and the log it writes of the messages it receives and the replies it sends. Changes there come from the probe server, so entry 14's file lists leave them out. Its `serverMethods` are read from that log.
+- Two runs of every entry agreed step by step on the values listed above, after the normalizations in each fixture. The fixture generator checked every listed row against the same step of both runs. For menus, it also checked the window rule at every position.
+  - The only differences were the time each process ended and the session ID in the exit screen's resume hint. These are timing and identity values that are not compared.
+
 ### Timed effects
 
 Evidence `09b62de4-c66a-4917-8174-ffe4f648ad99`, recorded as `timedEffects` in [slash-menu-120x40](../../../fixtures/discovery/slash-menu-120x40.json). Two runs agreed. Times are counted from the first frame that showed the composer.
@@ -87,6 +117,10 @@ Fixtures therefore list row 35 only when a menu row or a notice holds it, and th
 - Built-in commands and the four built-in prompt commands in the register (`/init`, `/insights`, `/statusline`, `/team-onboarding`) are recorded as shown, with the ADR 0001 identity substitution.
 - The descriptions of bundled skills and workflows and of built-in agents are not copied. They appear as `{bundledSkillDescription '/name'}` and `{agentRow 'name'}`, and the raw text stays in the evidence.
 - If Ryuzi is to show its own text in those rows, that text is a product decision, not a measurement.
+- Entries 9-16 also use the following placeholders:
+  - `{profileDir}`, `{runDir}` and `{workspace}` stand for run paths.
+  - In recorded requests, `{titleInstruction}`, `{attributionReminder}`, `{environmentBlock}`, `{gitStatusReminder}`, `{readCallReminder}` and `{readResultReminder}` stand for comparator prompt text. That text is not copied. Only its position is recorded, together with the measured fields named inside the braces.
+  - Probe-written contributions (commands, skills, agents, the plugin and the MCP server's prompts and resources) are recorded as written. Their directories follow D2 (profile layout) and D3 (project settings location).
 
 ### Entries
 
@@ -154,15 +188,100 @@ Fixtures therefore list row 35 only when a menu row or a notice holds it, and th
    - Observed: without an account, `/usage` is listed and opens the settings panel's Usage tab, which shows only this session's figures.
    - Observed: `/upgrade` is hidden. Typed in full, it is refused with "/upgrade needs a Claude subscription. This session uses ANTHROPIC_API_KEY instead." `/extra-usage` is hidden and unknown.
    - Observed: no request is made.
+9. **User commands.** [user-commands-120x40](../../../fixtures/discovery/user-commands-120x40.json), evidence `8b5c9d57-2d59-41f2-8dc3-4e394bfd075a`.
+   - Preconditions: three files in the profile's `commands/`: one sorts first, one has an argument hint, and one has no front matter. A fourth file, with a 30-character name, is added before launch 3.
+   - Invocation: `/`, Up, Down, Down ×83, Esc; `/dep` with Tab; `/zz`; `/help` with Right ×2 and Esc. In launch 3: `/`, Up, Esc, Backspace, `/probe-c`.
+   - Observed: `<name>.md` is offered as `/<name>`. The description is the `description` front-matter value, or otherwise the first body line, followed by ` (user)`.
+   - Observed: 82 entries. The user group comes between the 58 built-in commands and the 21 prompt commands, sorted by name. Up on the first entry still wraps to `/workflow-authoring`.
+   - Observed: Tab on `/dep` completes `/deploy ` and shows `[environment] [--dry-run]` one cell after the cursor.
+   - Observed: the description column is 4, plus the longest name among all commands, plus 3. User commands count: it is 32 with three short names and 38 with the 31-cell name, built-in rows included. The window rule held at all 84 positions checked: the open menu and after each press.
+   - Observed: help's Custom commands tab lists the user commands alphabetically with the same suffix, at its own column (4 + longest + 3). The Commands tab still lists 79 entries, without them.
+   - Negative path: none beyond Esc. No request was made.
+10. **Project commands and a name clash.** [project-commands-120x40](../../../fixtures/discovery/project-commands-120x40.json), evidence `02f67bad-1b22-4321-b679-1d8331f38407`.
+    - Preconditions: the trusted workspace's `.claude/commands/` holds `build.md` (no front matter), `review-pr.md`, `frontend/component.md` and `frontend/forms/field.md`. The profile holds `review-pr.md` and `deploy.md`.
+    - Invocation: `/` with Down ×86; `/rev`, `/front` and `/frontend:f` with Tab; `/build`; `/help` with Right ×2 and Esc. In launch 3: `/review-pr 42`, Esc, Enter.
+    - Observed: the groups run built-in, then user (`/deploy`, `/review-pr`), then project (`/build`, `/frontend:component`, `/frontend:forms:field`), then the prompt commands. The suffix is ` (project)`.
+    - Observed: subdirectories are joined with `:`. Tab shows `<name>` for `/frontend:component`. The window rule held at all 87 positions checked.
+    - Observed: the clash keeps the user copy. Only it is listed, completed (with no hint, since it has none), shown in help and run. The project copy is not offered anywhere.
+    - Observed: submitting `/review-pr 42` sends two requests.
+      - First, a session-naming request with the small model. Its `<session>` holds the typed line and the user copy's description.
+      - Then the turn. Its user message holds the attribution reminder, a block `<command-message>review-pr</command-message>`, `<command-name>/review-pr</command-name>`, `<command-args>42</command-args>`, and the user copy's body with `$ARGUMENTS` replaced by `42`.
+      - A trailing message with role `system` holds the environment block.
+    - Observed: help's Custom commands tab lists user and project commands together, alphabetically, each with its suffix. The Commands tab still lists 79 entries, without them.
+    - Negative path: a nested command without a hint completes with no hint.
+11. **User and project skills.** [skills-120x40](../../../fixtures/discovery/skills-120x40.json), evidence `b12d1b09-ee5d-48e4-b712-4204e76322fd`.
+    - Preconditions: the profile holds `skills/probe-user-skill/SKILL.md` and `skills/hidden-user-skill/SKILL.md`, which has `user-invocable: false`. The workspace's `.claude/skills/` holds `probe-project-skill`, with the hint `[topic]`, and `nodesc-skill`, which has no description.
+    - Invocation: `/` with Down ×84; `/probe` and `/probe-p` with Tab; `/hidden` with Esc; `/nodesc`; `/skills` with Enter and Esc.
+    - Observed: skills join the groups of their source: `/probe-user-skill … (user)` after the built-in commands, then `/nodesc-skill` and `/probe-project-skill … (project)`. That makes 82 entries. A missing description falls back to the first body line. Tab shows the hint. The window rule held at all 85 positions checked.
+    - Observed: `/skills` lists all four skills, the hidden one included, each with its source and a token estimate. Running it leaves a transcript.
+    - Negative path: `/hidden` gives `No commands match "/hidden"`, and Esc leaves that row and the draft unchanged.
+12. **Plugin commands, skill and agent.** [plugin-contributions-120x40](../../../fixtures/discovery/plugin-contributions-120x40.json), evidence `1644e8e7-3273-44ee-9250-2fefd8fb31c9`.
+    - Preconditions: a run-local marketplace directory with one plugin. It has a command with the hint `[name]`, a skill and an agent. It is installed offline with the two CLI commands (see the conditions for entries 9-16).
+    - Invocation: the two CLI commands; then `/` with Down ×83, `/probe`, `/hello` with Tab, `@` with Down ×14, Esc, `@plugin`.
+    - Observed: the CLI prints `Adding marketplace…✔ Successfully added marketplace: probe-market (declared in user settings)` and `Installing plugin "probe-plugin@probe-market"...✔ Successfully installed plugin: probe-plugin@probe-market (scope: user)`. Both exit 0 with empty stderr and make no network request. The profile effects are listed in the conditions.
+    - Observed: `/probe-plugin:hello` and `/probe-plugin:plugin-skill` are listed as `(probe-plugin) <description>`. They are sorted by name among the bundled prompt commands, after the built-in commands. The column is 33, and the window rule held at all 84 positions checked.
+    - Observed: Tab on `/hello` completes `/probe-plugin:hello ` with the hint `[name]`.
+    - Observed: the @ list adds `* probe-plugin:plugin-agent (agent)` among the agents, and the agent column grows to 42.
+    - Negative path: none exercised (no disable or uninstall).
+13. **User and project agents in @ mentions.** [agent-mentions-120x40](../../../fixtures/discovery/agent-mentions-120x40.json), evidence `91518c7d-678a-43a5-acd4-135f1afb0c7b`.
+    - Preconditions: the profile holds four agents: one with a long name and description, `shared-agent` (user copy), and `no-description-agent` without a description. The workspace holds `probe-project-agent` and `shared-agent` (project copy).
+    - Invocation: `@` with Down ×16, Esc; `@shared`; `@agent` with Down ×3 and Enter; `@no-desc`.
+    - Observed: four files, then ten agents in case-insensitive order. The 15th press wraps.
+    - Observed: the agent column is 6, plus the longest label, plus 3, which is 52 here. Descriptions are cut to 60 cells with `…`.
+    - Observed: for `shared-agent` the project copy wins, which is the opposite of commands.
+    - Observed: Enter on an agent inserts `@"shared-agent (agent)"` and a space.
+    - Observed: with a query, the file results include the absolute paths of the agent files the comparator loaded, from the profile and from the workspace.
+    - Negative path: the agent without a description is not an agent. It is offered only as a file, since its front matter needs both `name` and `description`.
+14. **A local stdio MCP server, approved and rejected.** [mcp-prompts-and-resources-120x40](../../../fixtures/discovery/mcp-prompts-and-resources-120x40.json), evidence `6dfbbe38-290f-4392-a41f-aa71ec94ab1a`.
+    - Preconditions: the workspace `.mcp.json` declares a server `probe`, a probe script run by node from the run directory. It offers two prompts and two resources, no resource templates and no tools.
+    - Invocation: launch 1 follows the trust dialog. Approved: Up ×2 and Enter on "Use this MCP server". Rejected: Enter on the focused default. Approved launch 2: `/` with Down ×83; `/probe`; `/summ` with Tab; `@` with Down ×15; `@probe` with Down and Tab; `@archive` with Down and Enter. Rejected launch 2: `/probe`, `@probe`, `@` with Down ×13.
+    - Observed: the dialog "New MCP server found in this project: probe" offers three choices. The third, "Continue without using this MCP server", is focused.
+      - Approval writes `{"enabledMcpjsonServers": ["probe"]}` to `.claude/settings.local.json`. Rejection writes `disabledMcpjsonServers`.
+      - Both add `**/.claude/settings.local.json` to the home's `.config/git/ignore`.
+    - Observed, approved: `/probe:greet (MCP)` and `/probe:summarize-notes (MCP)` are listed, the latter ending with ` (arguments: topic, length)`. They are sorted among the bundled prompt commands, and the column is 35.
+      - At column 35, `/clear` also takes two rows. The window rule held at all 84 positions checked.
+      - Tab completes `/mcp__probe__summarize-notes ` with the hint `[topic] [length]`.
+    - Observed, approved: resources appear in the @ list as `◇ probe:<uri>` with a description, after the files and before the agents.
+      - Tab replaces the query with the longest common prefix of the suggestions, here `@probe:probe://notes/`.
+      - Enter inserts `@probe:probe://notes/archive` and a space.
+    - Observed, approved: the server received `server/discover` (answered "method not found"), `initialize` (protocol 2025-11-25), `notifications/initialized`, `prompts/list` and `resources/list` at every launch. It received `resources/templates/list` at the first `@`. It never received `tools/list`, `prompts/get` or `resources/read`.
+    - Negative path, rejected: the server never starts. `/probe` gives no match, `@probe` gives no suggestion, and the bare `@` lists only files and agents.
+15. **The classic renderer.** [classic-renderer-120x40](../../../fixtures/discovery/classic-renderer-120x40.json), evidence `19010151-b103-45d1-a9d4-d6502b8f3bac`.
+    - Invocation: `/tui classic` with Enter. In the relaunch: `/`, Up, Down, Down ×80, Esc; `/he` with Down ×10 and Tab; `look at @` with Down ×10 and Esc; `src` with Tab and Esc.
+    - Observed: `/tui classic` restarts in place on the main screen buffer. It shows "Switched back to the classic renderer" and the startup notices, then the composer right below the content. It saves `tui: "default"` in `settings.json`, and the relaunch keeps the classic renderer.
+    - Observed: the menu opens below the composer, with 19 rows of entries and an indicator row (`↑ a more`, `↓ b more`, or both).
+      - 78 entries, the fullscreen list without `/scroll-speed`, in the same order and at the same column 32.
+      - The window keeps the selection on its tenth row: top = selected - 9, clamped. That held at all 83 positions checked.
+      - Only the selected entry wraps a long description, and one fewer entry is shown then. Others are cut with `…`. In the unscrolled `/he` list, `/doctor` wraps unselected.
+    - Observed: the @ list has the same rows as fullscreen, with backslash paths outside git. Tab on `@src` completes the common prefix `@src\`.
+    - Negative path: Esc closes the menu or list and keeps the draft. No request was made.
+16. **A submitted @ file mention, in git and outside git.** [mention-submit-120x40](../../../fixtures/discovery/mention-submit-120x40.json), evidence `a92b43db-0afc-4e8c-98cc-ccc273189494`.
+    - Preconditions: the workspace of entry 6 (nested files and an ignored `secret.log`). It is either a git repository (`git init`, `git add -A`, git on `PATH`) or not one (no git).
+    - Invocation: outside git: `@` with Down ×14, Esc; `@sec`; `@app` with Down ×3 and Tab; `@probe`. In git: `@sec`, `@app`. Both: `look at @READ`, Down, Enter, `please`, Enter.
+    - Observed, outside git: the bare `@` lists six top-level entries from disk, then the six agents. A query also offers the ignored `secret.log`, since the ripgrep listing ignores `.gitignore`. Nested paths use backslashes, as in `src\app\util.rs`.
+    - Observed, in git: the ignored file is never offered, and nested paths use `/` inside, as in `src/app/main.rs`.
+    - Observed: Tab replaces the query with the longest common prefix of the suggestions, `src\app\`, not with the selected entry.
+    - Observed: Enter inserts `README.md` and a space. After submission, the transcript shows `⎿  Read README.md (3 lines)` before the reply.
+    - Observed: two requests.
+      - First, a session-naming request with the small model and no tools, whose `<session>` holds the prompt as typed.
+      - Then the turn, which sends the file as if the model had called Read.
+        - A user message with string content names the Read call with `{"file_path": "<workspace>\\README.md"}`.
+        - The next user message holds the Read result, each line numbered with a tab, then in git only a git status reminder (branch `master`, seven `A  <path>` lines, no commits), then the attribution reminder, then `look at @README.md please` exactly as typed.
+        - A trailing `system`-role message holds the environment block, with `Is a git repository: true` or `false`.
+    - Negative path: `@probe` offers nothing outside git. No workspace path matches, and with no commands, skills or agents in the profile, no absolute configuration path is indexed (compare entry 13).
 
 Unverified:
 
 - colors;
-- Windows Terminal itself, other sizes and the classic renderer;
+- Windows Terminal itself and other sizes;
+- in the classic renderer: help and other panels, `/tui fullscreen`, and scrollback after many turns;
 - profiles signed in to an account;
-- user, project and plugin commands, agents and MCP servers;
-- what is sent when a mention or argument is submitted;
-- mention search in a workspace that is not a git repository;
+- clashes of a contributed name with a built-in command or a bundled skill, between a command and a skill, and between an agent and a built-in agent;
+- invalid front matter, and commands in subdirectories of the profile's `commands/`;
+- running a skill, a plugin command or an MCP prompt (`prompts/get`), and what is sent for them;
+- plugin hooks and MCP servers, remote marketplaces, other install scopes, and disabling or uninstalling a plugin;
+- MCP tools, "Use this and all future MCP servers", user-scope and remote servers, a server that fails to start, and list-changed notifications;
+- what is sent for an agent mention, an MCP resource mention (`resources/read`), a directory, a line range, a path with spaces, a file outside the workspace, and an ignored file submitted outside git;
 - when the timed effects start, to better than 0.2 s, and whether they count from the first frame or from an earlier point;
 - whether panels and dialogs other than `/help` and `/usage` also end the effort notice early, and why a panel ends it.
 
