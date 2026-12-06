@@ -141,30 +141,55 @@ fn print_invalid_formats_are_rejected_while_parsing() {
     }
 }
 
-/// Print invocations beside the cleared entries that stay uncleared: no configured model (no
-/// decision names Ryuzi's model then), and the stream-json formats. Each must fail without a
-/// request or anything on stdout. None of them is a parity claim.
+/// Print invocations beside the cleared entries that stay uncleared (P05-uncleared-boundaries.json):
+/// no configured model (no decision names Ryuzi's model then); another spelling, order or
+/// repetition of the cleared argument lists; explicit text formats; a prompt argument as text
+/// other than whitespace with empty stdin; JSON output with the prompt on stdin, or with a prompt
+/// argument that has no text; a prompt argument together with non-empty stdin; a format option
+/// after `-p` without its value; and the stream-json formats. Each must fail with `ryuzi:
+/// unsupported invocation`, with no request, nothing on stdout and no entry in any observed
+/// directory. None of them is a parity claim.
 #[test]
 fn print_boundaries_stay_non_successful_without_a_request() {
-    let prompt = "Reply with one line.\n";
-    let cases: [(&[&str], Option<&str>); 3] = [
-        (&["-p"], None),
-        (
-            &["-p", "--output-format", "stream-json"],
-            Some("claude-opus-5-5"),
-        ),
-        (
-            &["-p", "--input-format", "stream-json"],
-            Some("claude-opus-5-5"),
-        ),
+    const MODEL: Option<&str> = Some("claude-opus-5-5");
+    let prompt = "Reply with one line.";
+    let line = "Reply with one line.\n";
+    let (output, input) = ("--output-format", "--input-format");
+    let cases: [(&[&str], &str, Option<&str>); 20] = [
+        (&["-p"], line, None),
+        (&["-p", prompt, output, "json"], "", None),
+        (&["--print"], line, MODEL),
+        (&["-p", "-p"], line, MODEL),
+        (&[prompt, "-p"], "", MODEL),
+        (&[output, "json", "-p", prompt], "", MODEL),
+        (&["-p", prompt, output, "json", output, "json"], "", MODEL),
+        (&[output, "nope", "-p"], "", MODEL),
+        (&["-p", output, "text"], line, MODEL),
+        (&["-p", input, "text"], line, MODEL),
+        (&["-p", prompt], "", MODEL),
+        (&["-p", ""], "", MODEL),
+        (&["-p", output, "json"], line, MODEL),
+        (&["-p", " \t ", output, "json"], "", MODEL),
+        (&["-p", prompt, output, "json"], line, MODEL),
+        (&["-p", " \t "], line, MODEL),
+        (&["-p", output], line, MODEL),
+        (&["-p", input], line, MODEL),
+        (&["-p", output, "stream-json"], line, MODEL),
+        (&["-p", input, "stream-json"], line, MODEL),
     ];
-    for (argv, model) in cases {
+    for (argv, stdin, model) in cases {
         let argv: Vec<String> = argv.iter().map(|arg| arg.to_string()).collect();
-        let run = Run::with(&argv, prompt, model);
+        let run = Run::with(&argv, stdin, model);
 
+        assert_eq!(
+            String::from_utf8_lossy(&run.output.stderr),
+            "ryuzi: unsupported invocation\n",
+            "{argv:?} with stdin {stdin:?}"
+        );
         assert!(!run.output.status.success(), "{argv:?} succeeded");
         assert_eq!(run.stdout(), "", "{argv:?}");
         run.assert_no_request();
+        run.dirs.assert_untouched();
     }
 }
 
@@ -345,6 +370,7 @@ impl Run {
 }
 
 /// Starts `command` with piped streams, writes `stdin` and closes it, and waits for the output.
+/// A child that exits without reading stdin leaves the write a broken pipe, which is not a failure.
 fn feed(command: &mut std::process::Command, stdin: &str) -> Output {
     let mut child = command
         .stdin(Stdio::piped())
@@ -353,8 +379,12 @@ fn feed(command: &mut std::process::Command, stdin: &str) -> Output {
         .spawn()
         .expect("launch the packaged binary");
     let mut pipe = child.stdin.take().unwrap();
-    pipe.write_all(stdin.as_bytes()).expect("write stdin");
-    drop(pipe);
+    match pipe.write_all(stdin.as_bytes()) {
+        Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => {
+            panic!("write stdin: {error}")
+        }
+        _ => drop(pipe),
+    }
     child
         .wait_with_output()
         .expect("wait for the packaged binary")
