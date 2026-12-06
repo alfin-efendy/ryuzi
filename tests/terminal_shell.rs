@@ -15,13 +15,131 @@ use std::fs;
 use common::json::Json;
 use common::shell::{
     assert_restored, assert_rows, assert_screen, assert_shell_modes, fixture_rows, forward,
-    header_row, keys, row, substitute, tree, wait_exit, wait_for, Probe, COMMAND, PRODUCT,
+    header_row, keys, row, substitute, tree, wait_exit, wait_for, Probe, Step, COMMAND, PRODUCT,
     TEMPORARY, VERSION,
 };
 
 const TRUST_HEADING: &str = "Accessing workspace:";
 const SIZE: (usize, usize) = (120, 40);
 const UNSUPPORTED: &str = "ryuzi: unsupported invocation";
+const HINT: &str = " Press Ctrl-C again to exit";
+
+/// The dialog, Down and Enter, the composer, then Ctrl+C twice.
+fn accept_steps() -> Vec<Step> {
+    let mut steps = vec![
+        wait_for("dialog", TRUST_HEADING),
+        keys("down", &["Down"]),
+        keys("enter", &["Enter"]),
+    ];
+    steps.extend(composer_steps());
+    steps
+}
+
+/// The composer with no dialog before it, then Ctrl+C twice.
+fn composer_steps() -> Vec<Step> {
+    vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        keys("ctrl-c-1", &["Ctrl+C"]),
+        keys("ctrl-c-2", &["Ctrl+C"]),
+        wait_exit("exit"),
+    ]
+}
+
+/// The dialog, then Ctrl+C twice.
+fn interrupt_steps() -> Vec<Step> {
+    vec![
+        wait_for("dialog", TRUST_HEADING),
+        keys("ctrl-c-1", &["Ctrl+C"]),
+        keys("ctrl-c-2", &["Ctrl+C"]),
+        wait_exit("exit"),
+    ]
+}
+
+/// The composer's header rows 1 and 3 for a workspace shown as `shown`, and its empty prompt on
+/// rows 36 to 38, from fixtures/terminal/first-run-120x40.json.
+fn composer_rows(shown: &str) -> Vec<(usize, String)> {
+    let template = common::fixture("terminal/first-run-120x40.json");
+    let rows = &template["launches"][0]["steps"][8]["expect"]["rows"];
+    let mut expected: Vec<(usize, String)> = [1, 3]
+        .map(|index| {
+            let text = rows[index.to_string().as_str()].str();
+            (index, header_row(index, text, SIZE.0, shown))
+        })
+        .into();
+    for index in [36, 37, 38] {
+        let text = rows[index.to_string().as_str()].str();
+        expected.push((index, substitute(text, SIZE.0, shown)));
+    }
+    expected
+}
+
+/// A dialog left on screen by Ctrl+C twice: its footer on `footer` replaced by the hint, then the
+/// two-line not-trusted message after one blank row (fixtures/terminal/trust-decline.json).
+fn interrupted_rows(dialog: &[(usize, String)], footer: usize) -> Vec<(usize, String)> {
+    let decline = common::fixture("terminal/trust-decline.json");
+    let message = decline["launches"][0]["expect"]["rowsFromTop"].strings();
+    let mut rows: Vec<(usize, String)> = dialog
+        .iter()
+        .map(|(row, text)| match *row == footer {
+            true => (*row, HINT.to_string()),
+            false => (*row, text.clone()),
+        })
+        .collect();
+    assert!(
+        rows.iter().any(|(row, _)| *row == footer),
+        "no row {footer}"
+    );
+    for (offset, line) in message[message.len() - 2..].iter().enumerate() {
+        rows.push((footer + 2 + offset, substitute(line, SIZE.0, "")));
+    }
+    rows
+}
+
+/// Requires that no screen of a launch showed a trust dialog and that it drew nothing on the
+/// main screen.
+fn assert_no_dialog(capture: &common::shell::Capture, context: &str) {
+    assert!(
+        capture.screens().all(|screen| !screen["rows"]
+            .strings()
+            .iter()
+            .any(|text| text.contains(TRUST_HEADING))),
+        "{context}: a trust dialog was shown"
+    );
+    assert!(
+        capture.transcript().is_empty(),
+        "{context}: the main screen was drawn on"
+    );
+}
+
+/// The composer opened, and Ctrl+C twice exited 0 with the main screen empty and the cursor at
+/// row 0, column 0.
+fn assert_composer_then_clean_exit(capture: &common::shell::Capture, shown: &str, context: &str) {
+    let composer = capture.screen("composer");
+    assert_eq!(composer["buffer"].str(), "alternate", "{context}");
+    assert_rows(composer, &composer_rows(shown), context);
+    assert_eq!(capture.exit_code(), 0, "{context}");
+    let after = capture.screen("after-exit");
+    assert_restored(after, context);
+    assert_screen(after, &[], context);
+    assert_eq!(after["cursor"]["row"].integer(), 0, "{context}");
+    assert_eq!(after["cursor"]["col"].integer(), 0, "{context}");
+}
+
+/// Ctrl+C twice on a dialog exited 1 and left `rows` on the main screen, with the cursor visible
+/// at the start of `cursor_row`.
+fn assert_interrupted(
+    capture: &common::shell::Capture,
+    rows: &[(usize, String)],
+    cursor_row: i64,
+    context: &str,
+) {
+    assert_eq!(capture.exit_code(), 1, "{context}");
+    let after = capture.screen("after-exit");
+    assert_restored(after, context);
+    assert_screen(after, rows, context);
+    assert_eq!(after["cursor"]["row"].integer(), cursor_row, "{context}");
+    assert_eq!(after["cursor"]["col"].integer(), 0, "{context}");
+}
 
 /// Without a terminal the shell does not start, even in an onboarded profile.
 #[test]
@@ -788,5 +906,285 @@ fn invalid_project_settings_dialog_exit_escape_and_continue() {
     assert_eq!(after["cursor"]["col"].integer(), 0);
     assert!(rows[last + 1..].iter().all(|text| text.trim().is_empty()));
     unchanged("ctrl-c under cmd");
+    probe.assert_no_provider_request();
+}
+
+/// Outside a git repository, trust accepted for a folder covers its child, which gets no record
+/// of its own (fixtures/terminal/trust-child-folder.json).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn trust_accepted_in_a_folder_covers_its_child() {
+    let fixture = common::fixture("terminal/trust-child-folder.json");
+    let plain = common::fixture("terminal/trust-two-workspaces.json");
+    let launches = fixture["launches"].array();
+    let probe = Probe::new();
+    let ws = probe.home.join("ws");
+    let child = ws.join("child");
+    fs::create_dir_all(&child).unwrap();
+    fs::write(
+        probe.profile.join("settings.json"),
+        "{\"theme\": \"auto\"}\n",
+    )
+    .unwrap();
+    probe.seed_profile(&[]);
+
+    // ws: accept.
+    assert_eq!(launches[0]["keys"].strings(), ["Down", "Enter"]);
+    let capture = probe.launch(&ws, SIZE, &accept_steps());
+    let shown = ws.to_string_lossy().into_owned();
+    let dialog = fixture_rows(&plain["trustDialogRows"], SIZE.0, &shown);
+    assert_screen(capture.screen("dialog"), &dialog, "dialog in ws");
+    assert_composer_then_clean_exit(&capture, r"~\ws", "accept in ws");
+    assert_eq!(probe.trusted_projects(), [forward(&ws)]);
+    let recorded = fs::read(probe.global_state_path()).unwrap();
+
+    // ws\child, twice: the composer directly; the child's trust is read from ws's record, and
+    // nothing is written for the child.
+    for launch in &launches[1..] {
+        let name = launch["name"].str();
+        assert_eq!(launch["cwd"].str(), r"ws\child", "{name}");
+        assert!(launch["keys"].array().is_empty(), "{name}");
+        let capture = probe.launch(&child, SIZE, &composer_steps());
+        assert_no_dialog(&capture, name);
+        let rows = &launches[1]["expect"]["rows"];
+        let header: Vec<(usize, String)> = [1, 3]
+            .map(|index| {
+                let text = rows[index.to_string().as_str()].str();
+                (index, header_row(index, text, SIZE.0, ""))
+            })
+            .into();
+        assert_rows(capture.screen("composer"), &header, name);
+        assert_composer_then_clean_exit(&capture, r"~\ws\child", name);
+        assert_eq!(
+            fs::read(probe.global_state_path()).unwrap(),
+            recorded,
+            "{name}: the profile changed"
+        );
+    }
+
+    assert_eq!(tree(&probe.profile), [".ryuzi.json", "settings.json"]);
+    assert_eq!(tree(&probe.home), ["ws", "ws/child"]);
+    assert_eq!(tree(&probe.temp), TEMPORARY);
+    probe.assert_no_provider_request();
+}
+
+/// A git repository at home\outer\repo with the empty folders sub and sub2, made as `git init`
+/// leaves it before any commit.
+fn repository(probe: &Probe) -> std::path::PathBuf {
+    let repo = probe.home.join(r"outer\repo");
+    for dir in [r".git\objects", r".git\refs\heads", "sub", "sub2"] {
+        fs::create_dir_all(repo.join(dir)).unwrap();
+    }
+    fs::write(repo.join(r".git\HEAD"), "ref: refs/heads/main\n").unwrap();
+    repo
+}
+
+/// Inside a git repository only the root's record decides trust: accepting in a subfolder
+/// records the root and covers every folder of the repository, but not the folder above it,
+/// and a record for the folder above does not cover the repository
+/// (fixtures/terminal/trust-git-subfolder-and-home.json, sequences 1 and 2).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn trust_in_a_repository_is_decided_by_its_root() {
+    let fixture = common::fixture("terminal/trust-git-subfolder-and-home.json");
+    let plain = common::fixture("terminal/trust-two-workspaces.json");
+    let sequences = fixture["sequences"].array();
+
+    let repository_rows = |repo: &std::path::Path, workspace: &str| -> Vec<(usize, String)> {
+        fixture_rows(&fixture["repositoryDialogRows"]["rows"], SIZE.0, workspace)
+            .into_iter()
+            .map(|(row, text)| (row, text.replace("{repoFwd}", &forward(repo))))
+            .collect()
+    };
+    let plain_rows = |workspace: &str| fixture_rows(&plain["trustDialogRows"], SIZE.0, workspace);
+
+    // Sequence 1: accept in repo\sub, then repo, repo\sub2 and outer.
+    let launches = sequences[0]["launches"].array();
+    let probe = Probe::new();
+    let repo = repository(&probe);
+    let outer = probe.home.join("outer");
+    let sub = repo.join("sub");
+    fs::write(
+        probe.profile.join("settings.json"),
+        "{\"theme\": \"auto\"}\n",
+    )
+    .unwrap();
+    probe.seed_profile(&[]);
+
+    assert_eq!(launches[0]["keys"].strings(), ["Down", "Enter"]);
+    let capture = probe.launch(&sub, SIZE, &accept_steps());
+    let dialog = repository_rows(&repo, &sub.to_string_lossy());
+    assert_screen(
+        capture.screen("dialog"),
+        &dialog,
+        "repository dialog in repo\\sub",
+    );
+    assert_rows(
+        capture.screen("down"),
+        &[
+            (17, "   No, exit".to_string()),
+            (
+                18,
+                " ❯ Yes, I trust this folder and its repository".to_string(),
+            ),
+        ],
+        "after Down",
+    );
+    assert_composer_then_clean_exit(&capture, r"~\outer\repo\sub", "accept in repo\\sub");
+    assert_eq!(probe.trusted_projects(), [forward(&repo)]);
+    let recorded = fs::read(probe.global_state_path()).unwrap();
+
+    for (launch, cwd, shown) in [
+        (&launches[1], repo.clone(), r"~\outer\repo"),
+        (&launches[2], repo.join("sub2"), r"~\outer\repo\sub2"),
+    ] {
+        let name = launch["name"].str();
+        assert!(launch["keys"].array().is_empty(), "{name}");
+        let capture = probe.launch(&cwd, SIZE, &composer_steps());
+        assert_no_dialog(&capture, name);
+        assert_composer_then_clean_exit(&capture, shown, name);
+        assert_eq!(
+            fs::read(probe.global_state_path()).unwrap(),
+            recorded,
+            "{name}"
+        );
+    }
+
+    let name = launches[3]["name"].str();
+    assert_eq!(launches[3]["keys"].strings(), ["Ctrl+C", "Ctrl+C"]);
+    let capture = probe.launch(&outer, SIZE, &interrupt_steps());
+    let dialog = plain_rows(&outer.to_string_lossy());
+    assert_screen(capture.screen("dialog"), &dialog, name);
+    assert_interrupted(&capture, &interrupted_rows(&dialog, 16), 20, name);
+    assert_eq!(
+        fs::read(probe.global_state_path()).unwrap(),
+        recorded,
+        "{name}"
+    );
+    assert_eq!(tree(&probe.temp), TEMPORARY);
+    probe.assert_no_provider_request();
+
+    // Sequence 2: accept in outer, then repo\sub still asks.
+    let launches = sequences[1]["launches"].array();
+    let probe = Probe::new();
+    let repo = repository(&probe);
+    let outer = probe.home.join("outer");
+    let sub = repo.join("sub");
+    fs::write(
+        probe.profile.join("settings.json"),
+        "{\"theme\": \"auto\"}\n",
+    )
+    .unwrap();
+    probe.seed_profile(&[]);
+
+    let capture = probe.launch(&outer, SIZE, &accept_steps());
+    assert_screen(
+        capture.screen("dialog"),
+        &plain_rows(&outer.to_string_lossy()),
+        "dialog in outer",
+    );
+    assert_composer_then_clean_exit(&capture, r"~\outer", "accept in outer");
+    assert_eq!(probe.trusted_projects(), [forward(&outer)]);
+    let recorded = fs::read(probe.global_state_path()).unwrap();
+
+    let name = launches[1]["name"].str();
+    let capture = probe.launch(&sub, SIZE, &interrupt_steps());
+    let dialog = repository_rows(&repo, &sub.to_string_lossy());
+    assert_screen(capture.screen("dialog"), &dialog, name);
+    assert_interrupted(&capture, &interrupted_rows(&dialog, 20), 24, name);
+    assert_eq!(
+        fs::read(probe.global_state_path()).unwrap(),
+        recorded,
+        "{name}"
+    );
+    for dir in ["sub", "sub2"] {
+        assert!(tree(&repo.join(dir)).is_empty(), "{dir} gained entries");
+    }
+    assert_eq!(tree(&probe.temp), TEMPORARY);
+    probe.assert_no_provider_request();
+}
+
+/// The home directory gets its own dialog rows, and Yes lasts for the session only: nothing is
+/// recorded, so the next launch asks again, and a folder in home gets the plain dialog
+/// (fixtures/terminal/trust-git-subfolder-and-home.json, sequence 3).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_home_directory_asks_for_trust_each_session() {
+    let fixture = common::fixture("terminal/trust-git-subfolder-and-home.json");
+    let plain = common::fixture("terminal/trust-two-workspaces.json");
+    let launches = fixture["sequences"][2]["launches"].array();
+    let probe = Probe::new();
+    let home = probe.home.clone();
+    let child = home.join("child");
+    fs::create_dir(&child).unwrap();
+    fs::write(
+        probe.profile.join("settings.json"),
+        "{\"theme\": \"auto\"}\n",
+    )
+    .unwrap();
+    let seeded = probe.seed_profile(&[]);
+    let shown = home.to_string_lossy().into_owned();
+
+    // The home sentence wraps after 'session' with the comparator's 11-character name. With
+    // Ryuzi's 5-character name it fits on row 9, so every later row of homeDialogRows is one
+    // higher, where the plain dialog has it (the fixture's first normalization).
+    let home_rows = &fixture["homeDialogRows"]["rows"];
+    let sentence = format!(
+        "{} {}",
+        substitute(home_rows["9"].str(), SIZE.0, &shown),
+        home_rows["10"].str().trim()
+    );
+    assert!(sentence.chars().count() < SIZE.0, "{sentence:?}");
+    let home_dialog: Vec<(usize, String)> = fixture_rows(&plain["trustDialogRows"], SIZE.0, &shown)
+        .into_iter()
+        .map(|(row, text)| match row {
+            9 => (row, sentence.clone()),
+            _ => (row, text),
+        })
+        .collect();
+    for (fixture_row, row) in [(4, 4), (12, 11), (14, 13), (15, 14), (17, 16)] {
+        let text = substitute(
+            home_rows[fixture_row.to_string().as_str()].str(),
+            SIZE.0,
+            "",
+        )
+        .replace("{home}", &shown);
+        assert!(
+            home_dialog.contains(&(row, text.clone())),
+            "row {row} is not {text:?}"
+        );
+    }
+
+    assert_eq!(launches[0]["keys"].strings(), ["Down", "Enter"]);
+    let capture = probe.launch(&home, SIZE, &accept_steps());
+    assert_screen(capture.screen("dialog"), &home_dialog, "home dialog");
+    // The header shows the home directory's absolute path, not '~'.
+    assert_composer_then_clean_exit(&capture, &shown, "accept in home");
+    assert_eq!(fs::read(probe.global_state_path()).unwrap(), seeded);
+
+    let name = launches[1]["name"].str();
+    let capture = probe.launch(&home, SIZE, &interrupt_steps());
+    assert_screen(capture.screen("dialog"), &home_dialog, name);
+    assert_interrupted(&capture, &interrupted_rows(&home_dialog, 16), 20, name);
+    assert_eq!(
+        fs::read(probe.global_state_path()).unwrap(),
+        seeded,
+        "{name}"
+    );
+
+    let name = launches[2]["name"].str();
+    let capture = probe.launch(&child, SIZE, &interrupt_steps());
+    let dialog = fixture_rows(&plain["trustDialogRows"], SIZE.0, &child.to_string_lossy());
+    assert_screen(capture.screen("dialog"), &dialog, name);
+    assert_interrupted(&capture, &interrupted_rows(&dialog, 16), 20, name);
+    assert_eq!(
+        fs::read(probe.global_state_path()).unwrap(),
+        seeded,
+        "{name}"
+    );
+
+    assert_eq!(tree(&probe.profile), [".ryuzi.json", "settings.json"]);
+    assert_eq!(tree(&home), ["child"]);
+    assert_eq!(tree(&probe.temp), TEMPORARY);
     probe.assert_no_provider_request();
 }
