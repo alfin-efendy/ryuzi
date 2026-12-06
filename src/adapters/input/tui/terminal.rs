@@ -118,6 +118,12 @@ impl Console {
     }
 }
 
+impl Drop for Console {
+    fn drop(&mut self) {
+        let _ = self.restore();
+    }
+}
+
 /// Writes mouse mode requests. The Windows console host forwards them to the hosting terminal
 /// only while its client reads input as VT sequences, so that mode is on during the write; the
 /// shell reads console key records otherwise.
@@ -125,12 +131,6 @@ fn write_mouse_modes(text: &str) -> io::Result<()> {
     #[cfg(windows)]
     let _vt_input = vt_input::On::new()?;
     write(text)
-}
-
-impl Drop for Console {
-    fn drop(&mut self) {
-        let _ = self.restore();
-    }
 }
 
 fn write(text: &str) -> io::Result<()> {
