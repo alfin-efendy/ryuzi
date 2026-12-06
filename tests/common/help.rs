@@ -25,7 +25,7 @@ const WORDING: &[(&str, &str)] = &[
     ),
     ("CLAUDE_CODE_SAFE_MODE=1", "RYUZI_SAFE_MODE=1"),
     ("~/.claude.json", "~/.ryuzi.json"),
-    ("Claude subscription", "account plan"),
+    ("Claude subscription", "an account plan"),
 ];
 
 /// Help lines that the comparator laid out `columns` wide, with each identity span replaced by

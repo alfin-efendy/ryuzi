@@ -117,7 +117,7 @@ const COMMANDS: &[Row] = &[
     ("purge [options] [path]", "Delete a project's Ryuzi data (transcripts, tasks, file history, and its entry in ~/.ryuzi.json) from this computer only"),
     ("respawn [options] [id]", "Restart a background session, or all of them with --all, so it runs the current Ryuzi version"),
     ("rm <id>", "If it's safe, remove a background session from the list and delete its worktree. Its conversation is kept: `ryuzi --resume` lists it. Works on sessions that have already exited"),
-    ("setup-token", "Set up a long-lived authentication token (requires account plan)"),
+    ("setup-token", "Set up a long-lived authentication token (requires an account plan)"),
     ("stop|kill <id>", "Stop a background session. Its conversation is kept: `ryuzi attach <id>` opens it again, `ryuzi --resume` works once it is stopped"),
     ("ultrareview [options] [target]", "Run a cloud-hosted multi-agent code review of the current branch (or a PR number / base branch) and print the findings"),
     ("update|upgrade", "Check for updates and install if available; package-manager installs update through the package manager"),
