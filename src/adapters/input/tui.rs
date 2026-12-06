@@ -155,6 +155,7 @@ fn ask(dialog: &Dialog) -> io::Result<Answer> {
     let height = dialog.rows(width, 0, false).len() + 1;
     let viewport = Viewport::Inline(u16::try_from(height).unwrap_or(u16::MAX));
     let mut terminal = Terminal::with_options(backend(), TerminalOptions { viewport })?;
+    let choices = dialog.choices();
     let mut focus = 0;
     let mut armed: Option<Instant> = None;
     let answer = loop {
@@ -165,8 +166,9 @@ fn ask(dialog: &Dialog) -> io::Result<Answer> {
         })?;
         match next_key(armed.map(|pressed| pressed + EXIT_WINDOW))? {
             None => armed = None,
-            Some(Key::Up) => focus = focus.saturating_sub(1),
-            Some(Key::Down) => focus = (focus + 1).min(dialog.choices() - 1),
+            // Focus wraps from either end to the other.
+            Some(Key::Up) => focus = (focus + choices - 1) % choices,
+            Some(Key::Down) => focus = (focus + 1) % choices,
             Some(Key::Enter) => {
                 if let Some(answer) = dialog.choose(focus) {
                     break answer;
