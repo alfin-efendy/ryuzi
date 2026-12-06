@@ -38,7 +38,7 @@ All entries share these conditions, unless an entry says otherwise:
 
 - The comparator binary's pin was checked before the first probe, around each batch and after the last probe; it never changed.
 - Profile (`CLAUDE_CONFIG_DIR`), home (`HOME`, `USERPROFILE`), app data, `TEMP`, `TMP` and the workspaces `ws-a` and `ws-b` are new for each run, under one probe root on a drive other than the system drive and outside the account's home directory. Home is the workspaces' parent. Before each batch the driver confirmed that no directory between the probe root and the drive root holds `.claude`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `.git`. The workspaces are empty and not git repositories.
-- The environment is built from scratch with a minimal `PATH` without git, `NO_COLOR=1`, telemetry, nonessential traffic and the autoupdater off, `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` and `NO_PROXY=127.0.0.1,localhost`. `HTTPS_PROXY` and `HTTP_PROXY` point at `127.0.0.1:19130`, where nothing listened (checked before each batch), so any proxied connection was refused.
+- The environment is built from scratch with a minimal `PATH` without git, `NO_COLOR=1`, telemetry, nonessential traffic and the autoupdater off, `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` and `NO_PROXY=127.0.0.1,localhost`. `HTTPS_PROXY` and `HTTP_PROXY` point at the node's assigned loopback port, where nothing listened (checked before each batch), so any proxied connection was refused.
 - A fresh dummy key is supplied and the base URL points at the [loopback mock](../../../tools/mock-provider/README.md). Every Provider request recorded went to the mock. No real credential was used.
 - Windows Credential Manager target names (names only) were listed before and after each batch; no target was added or removed.
 - Print mode (entries 1–6): stdin empty and piped, stdout and stderr piped, the comparator in a hidden console. Each step starts its own mock answering with that step's reply (`Reply one.`, `Reply two.`, ...), 12 input and 5 output tokens. Steps of one run share the profile and run one after another.
@@ -53,7 +53,7 @@ All entries share these conditions, unless an entry says otherwise:
    - Invocation: `claude -p "First prompt." --output-format json` in `ws-a`. Mode: print, piped. Preconditions: empty profile.
    - Static: the session file lives at `{profile}/projects/{projectKey}/{sessionId}.jsonl`; the project key is the working directory with every character outside `[A-Za-z0-9]` replaced by `-`, cut to 200 characters plus `-` and a base-36 hash when longer (`chunk-s76dz0sg.js`).
    - Observed: one fresh UUID is the JSON `session_id`, the `X-Claude-Code-Session-Id` header, `metadata.user_id.session_id`, every record's `sessionId` and the file name.
-   - Observed: 24 JSON Lines records (LF, no BOM): request-route, two queue operations, the user record (`parentUuid` null, `entrypoint` `sdk-cli`, content a plain string), ten attachments with one `atis-latch` between them, request shape and two blobs, the request, the assistant, an attachment, `last-prompt`, `atis-latch`, request-route, `cost-state`. The 12 records with a `uuid` form one `parentUuid` chain in file order.
+   - Observed: 24 JSON Lines records (LF, no BOM): request-route, two queue operations, the user record (`parentUuid` null, `entrypoint` `sdk-cli`, content a plain string), nine attachments with an `atis-latch` after the fifth, request shape and two blobs, the request, the assistant, a tenth attachment, `last-prompt`, `atis-latch`, request-route, `cost-state`. The 12 records with a `uuid` form one `parentUuid` chain in file order.
    - Profile after exit: `.claude.json` (no `projects` key), a backup, `plugins/store/...json`, the session file, an empty `projects/{key}/memory/`, an empty `sessions/`. No `history.jsonl`: print prompts are not added to prompt history. Workspace unchanged.
    - Negative path: entries 3 and 5.
 2. **Print continue.** [print-continue](../../../fixtures/sessions/print-continue.json), evidence `db244beb-e0a8-444e-9c2c-d1dffcad53f5`.
@@ -89,13 +89,30 @@ All entries share these conditions, unless an entry says otherwise:
    - Observed: each interactive prompt makes a `claude-haiku-5-5` title request and the turn request. The mock's plain-text reply is not valid JSON, so no title is stored. Each session file holds 30 records (`entrypoint` `cli`, plus `mode`, `permission-mode`, `file-history-snapshot` and a `turn_duration` system record). `history.jsonl` gets one line per prompt.
    - Observed: `--resume` opens a full-screen picker on the alternate screen. It lists the project's sessions newest first, titled by the last prompt, with age, branch and size (KiB, shown as `KB`). Down wraps from last to first. Up from the first entry focuses the search field. Space shows a preview with the transcript and `{age} · N messages · HEAD`. Enter shows the transcript in the normal view. The next prompt appends to the same session file with the full history and no new title request.
    - Observed: `/resume` draws the same picker at the bottom of the main view. Enter switches to the chosen session; the launch's own session keeps only a 5-record file. `--continue` opens the session whose file was written last, without a picker.
+   - Observed: the picker sets the composer's full mode set: the alternate screen, mouse 1000, 1002, 1003 and 1006, bracketed paste, focus reporting, 2031, kitty keyboard flags 5 and modifyOtherKeys 2. Every `turn_duration` and `local_command` system record has `isMeta` false. Re-measured after verification in `26a23e64-d0ca-4fcc-8312-19c082045acc` (see [Re-measurement](#re-measurement-after-verification)).
    - Negative path: Esc in the `--resume` picker exits 1 with an empty main screen. Esc in `/resume` shows `Resume cancelled`. `--continue` with no session prints `No conversation found to continue` and exits 1. `--resume` with no session shows `No sessions in this project yet`, and Esc exits 1. Print-mode sessions are neither listed nor continued interactively.
 8. **Interactive `/clear` and `/export`.** [clear-and-export-120x40](../../../fixtures/sessions/clear-and-export-120x40.json), evidence `21d76a21-8107-424e-975e-250d78b5b560`.
    - Invocation: one turn, then `/export conv`, `/export conv.txt`, `/export sub/conv.md`, `/clear` and a second turn, then a relaunch with `--continue`. Mode: interactive, conhost 120x40.
    - Static: `/export` is in `chunk-6wm56x2x.js`. With an argument it writes at once, refuses an existing file and appends `.txt` when the name has no extension. Without an argument it opens a dialog (not measured).
    - Observed: `/export conv` writes `ws-a/conv.txt`. It is a plain-text rendering of the transcript with the header (UTF-8, LF, no final LF), wrapped at or before column 80, without the auto-mode notice. `/export sub/conv.md` creates `sub/` and writes no Markdown formatting. Each export's result line, with the absolute path, is also recorded in the session as command records.
    - Observed: `/clear` empties the transcript to `❯ /clear`. The next prompt gets a new session ID and file, and a new title request. Its first request holds the `/clear` command record but none of the old session. The old file is kept. `history.jsonl` records `/clear` under the old ID. The exit hint and a later `--continue` name the new session, and `--continue` shows `/clear` and the new turn.
+   - Observed: rows 35 (the effort notice) and 39 (the footer's `· ← for agents` suffix) are timed. They expire about 10 s after the composer's first frame, whether or not `/clear` came before that, so the `/clear` step shows them only when it comes early. The `/clear` system record has `isMeta` false; only the caveat user records have `isMeta` true. Re-measured after verification in `26a23e64-d0ca-4fcc-8312-19c082045acc` (see [Re-measurement](#re-measurement-after-verification)).
    - Negative path: `/export conv.txt` onto the existing file prints `Couldn't export conversation: the file already exists · run /export to overwrite it` and leaves the file unchanged.
+
+### Re-measurement after verification
+
+An independent check of the first commit rejected four values in entries 7 and 8, all now corrected:
+
+- Entry 7 listed only the alternate screen and mouse modes for the picker; the full set now matches the composer's.
+- Entry 7 described the `turn_duration` record as `isMeta`.
+- Entry 8 gave the `/clear` step's row 39 as a fixed value. Rows 35 and 39 are timed: a `/clear` entered before the expiry still shows the effort notice and the suffix.
+- Entry 8 described S2's `local_command` record as `isMeta`.
+
+Evidence `26a23e64-d0ca-4fcc-8312-19c082045acc` holds the re-measurement, under the probe conditions above, in a fresh probe root. The first runs' driver was reused with the same scenarios; only its probe root and labels changed, and one shorter-wait scenario was added:
+- Two more runs of the picker case and two of the `/clear` and `/export` case. They agreed with each other and with the first runs on every compared value, apart from the animated logo cells, the hidden cursor, timed rows and run-specific paths.
+- Two `/clear` runs with shorter waits. `/clear` came 3358 and 3440 ms after the composer's first frame. Both rows still showed after it and were erased within (9911, 10019] and (9923, 10031] ms after that frame (observed between 100 ms snapshots; compared only within the 9.5 to 10.5 s tolerance).
+
+The same check found the entry 1 record list one attachment too long; it now lists nine attachments before the request and ten in all. The probe conditions now name the node's assigned port instead of a fixed number.
 
 ### Still open after wave 5
 

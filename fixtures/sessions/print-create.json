@@ -7,7 +7,7 @@
   "host": "none: all three standard streams piped",
   "conditions": [
     "fresh profile, home, app data and temporary directories per run under a probe root on another drive than the account's home directory, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git between it and the drive root; the home directory holds the profile (CLAUDE_CONFIG_DIR), app data, temporary directory and the workspace ws-a, an empty directory that is not a git repository",
-    "the environment is built from scratch: minimal PATH without git, NO_COLOR=1, telemetry, nonessential traffic and the autoupdater off, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19130 with nothing listening there, NO_PROXY=127.0.0.1,localhost",
+    "the environment is built from scratch: minimal PATH without git, NO_COLOR=1, telemetry, nonessential traffic and the autoupdater off, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, HTTPS_PROXY and HTTP_PROXY at the node's assigned loopback port with nothing listening there, NO_PROXY=127.0.0.1,localhost",
     "a fresh dummy key in ANTHROPIC_API_KEY; ANTHROPIC_BASE_URL at the loopback recording mock (tools/mock-provider), answering every Messages request with 'Reply one.' (12 input and 5 output tokens)",
     "stdin empty and piped; stdout and stderr piped; the profile is empty before the launch"
   ],

@@ -62,10 +62,13 @@
             "10": "❯ /clear",
             "36": "{ruleFullWidth}",
             "37": "❯ ",
-            "38": "{ruleFullWidth}",
-            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+            "38": "{ruleFullWidth}"
           },
-          "note": "the turn and the three /export rows are gone; no result row follows '/clear'",
+          "timedRows": {
+            "35": "'{padTo118}◐ medium · /effort' before the effort notice expires; blank after it",
+            "39": "'  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents' before the suffix expires; '  ⏵⏵ auto mode on (shift+tab to cycle)' after it"
+          },
+          "note": "the turn and the three /export rows are gone; no result row follows '/clear'. Rows 35 and 39 follow timedEffects: /clear neither restarts nor ends their timers, which expire about 10 s after the composer's first frame. In the four runs of this step's scenario (evidenceId and remeasure) the /clear Enter came 12751 to 13235 ms after the first frame, after the expiry; in the two timedEffects runs it came 3358 and 3440 ms after it, and the frame drawn after it still showed the effort notice and the suffix",
           "requests": 0
         },
         {
@@ -86,8 +89,8 @@
         "workspace": ["conv.txt", "sub/", "sub/conv.md"],
         "profile": [
           "history.jsonl added: 'Alpha topic.', '/export conv', '/export conv.txt', '/export sub/conv.md' and '/clear', all with sessionId S1, then 'Bravo topic.' with S2",
-          "projects/{keyA}/S1.jsonl (41 records) kept after /clear. Each /export adds a file-history-snapshot and three user records: a local-command caveat (isMeta), the command name and arguments, and '<local-command-stdout>' holding the result line, the absolute path included",
-          "projects/{keyA}/S2.jsonl (32 records). Its chain starts with the /clear caveat user record (parentUuid null), then the /clear command record, a system local_command record (isMeta), then the 'Bravo topic.' turn",
+          "projects/{keyA}/S1.jsonl (41 records) kept after /clear. Each /export adds a file-history-snapshot and three user records: a local-command caveat (isMeta true), the command name and arguments, and '<local-command-stdout>' holding the result line, the absolute path included",
+          "projects/{keyA}/S2.jsonl (32 records). Its chain starts with the /clear caveat user record (parentUuid null, isMeta true), then the /clear command record, a system local_command record (isMeta false) holding an empty '<local-command-stdout>', then the 'Bravo topic.' turn. The caveat user records are the only records with isMeta true in S1 and S2",
           "projects/{keyA}/memory/", "sessions/ (empty)", ".claude.json modified"
         ]
       },
@@ -148,8 +151,40 @@
   "normalizations": [
     "Placeholders as in resume-picker-and-continue-120x40.json. {workspace} is the absolute path of ws-a with '\\' separators. S1, S2 and {keyA} are per run.",
     "The logo cells in the screen header and in the export files are the comparator's art and are not recorded; compare only that the header lines are present.",
-    "The animated logo cells, the hidden cursor position and byte sequences are not compared. transientFiles and .claude.json backups are observed, not compared (ADR 0015)."
+    "The animated logo cells, the hidden cursor position and byte sequences are not compared. transientFiles and .claude.json backups are observed, not compared (ADR 0015).",
+    "Rows 35 and 39 are timed in both launches: timedEffects below for launch 1, fixtures/terminal/relaunch-trusted-workspace.json timedEffects for launch 2. Compare each with the form that the time since that launch's composer first frame selects, within the stated tolerance; a fixed value given for them (launch 2) is the form before the expiry. The suffix of row 39 is also hidden while the draft holds text."
   ],
+  "timedEffects": {
+    "evidenceId": "26a23e64-d0ca-4fcc-8312-19c082045acc",
+    "conditions": [
+      "launch 1 of two further runs (clearfast/run-1 and run-2 of evidenceId) under this fixture's conditions: the same prompt, the three /export commands and /clear, each typed once the previous result was drawn instead of after a 1.5 to 2.5 s wait, then a snapshot every 100 ms for 8 s, then the 'Bravo topic.' turn and Ctrl+C twice",
+      "times are milliseconds from the arrival of the output chunk that holds the composer's first frame (the first chunk with 'auto mode on'); an expiry seen between two snapshots is written (from, to]"
+    ],
+    "effortNotice": {
+      "row": 35,
+      "text": "{padTo118}◐ medium · /effort",
+      "onset": "shown in the snapshot taken when the composer was first matched, 71 to 88 ms after the first frame in all six runs of launch 1 (the two clearfast runs, and the four runs of the step list: clearexport/run-1 and run-2 of the fixture's evidenceId and of this one)",
+      "expiry": "still shown in the frame drawn after /clear, whose Enter came 3440 and 3358 ms after the first frame (snapshots 3824 and 3742 ms after it); erased within (9911, 10019] and (9923, 10031]. Row 35 then stayed blank through the 'Bravo topic.' turn until Ctrl+C"
+    },
+    "agentsSuffix": {
+      "row": 39,
+      "text": "' · ← for agents' after '  ⏵⏵ auto mode on (shift+tab to cycle)'",
+      "onset": "shown in the same first snapshot; hidden while the draft holds text and shown again when it is empty",
+      "expiry": "still shown in the frame drawn after /clear; erased in the same snapshot interval as the effort notice, (9911, 10019] and (9923, 10031], leaving '  ⏵⏵ auto mode on (shift+tab to cycle)' until Ctrl+C"
+    },
+    "stepListRuns": "in the four runs of the step list, whose /clear Enter came 12751 to 13235 ms after the first frame, the effort notice was last seen 9806 to 9874 ms after the first frame and was gone in the next snapshot, 10379 to 10401 ms after it; the suffix was absent from the first snapshot with an empty draft after that, 10395 to 10860 ms after the first frame",
+    "tolerance": "expiry between 9.5 and 10.5 s after the first frame, as in fixtures/terminal/first-run-120x40.json",
+    "staticReading": "as in fixtures/terminal/first-run-120x40.json timedEffects"
+  },
   "timing": "observed, not compared (evidenceId): launch 1 exited 20265 to 20618 ms and launch 2 3586 to 3617 ms after launch",
-  "coverage": "Two runs in separate fresh profiles (clearexport/run-1 and run-2 of evidenceId) agreed on every step's rows after the normalizations, buffer, modes, title, exit code, requests, record sequences and file changes, except the animated logo cells, the hidden cursor position, the timed row 35 in one step, and export files one byte shorter in run 2 (the completion verb differs). Not measured: /export without an argument and its dialog, overwriting through that dialog, an absolute or '..' path, a name whose parent cannot be created, /clear with a conversation in progress, and Windows Terminal itself."
+  "remeasure": {
+    "evidenceId": "26a23e64-d0ca-4fcc-8312-19c082045acc",
+    "reason": "an independent check found row 39 of the /clear step given as a fixed value although it is timed (its /clear came before the expiry and showed the suffix and the effort notice), and S2's local_command record described as isMeta",
+    "conditions": [
+      "the step list of this fixture run twice more (clearexport/run-1 and run-2 of this evidence) with the same scenario and conditions, and the two clearfast runs of timedEffects; each run in a fresh profile, home, app data and temporary directory under another probe root, with the same checks of the probe root's ancestors, the proxy port and Credential Manager target names (none added or removed)"
+    ],
+    "result": "the two clearexport runs agreed with each other and with clearexport/run-1 and run-2 of evidenceId on every step's rows after the normalizations, buffer, modes, title, exit code, requests, record sequences, the export files after normalization (same lines, UTF-8 without BOM, LF, no final LF) and file changes, apart from the animated logo cells, the hidden cursor position, the timed row 35 while '/export sub/conv.md' was typed, and the absolute workspace path in the records. In all six runs of launch 1 every system record (local_command and turn_duration) had isMeta false, and the only records with isMeta true were the local-command caveat user records (three in S1, one in S2)",
+    "timing": "observed, not compared: launch 1 exited 20153 and 20661 ms after launch, launch 2 3565 and 3547 ms; the clearfast launches 16956 and 16812 ms"
+  },
+  "coverage": "Two runs in separate fresh profiles (clearexport/run-1 and run-2 of evidenceId) agreed on every step's rows after the normalizations, buffer, modes, title, exit code, requests, record sequences and file changes, except the animated logo cells, the hidden cursor position, the timed row 35 in one step, and export files one byte shorter in run 2 (the completion verb differs). Two more runs (remeasure) agreed with them, and two runs with shorter waits (timedEffects) show the /clear step before the expiry of rows 35 and 39. Not measured: /export without an argument and its dialog, overwriting through that dialog, an absolute or '..' path, a name whose parent cannot be created, /clear with a conversation in progress, and Windows Terminal itself."
 }

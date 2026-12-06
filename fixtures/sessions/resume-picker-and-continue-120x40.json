@@ -7,7 +7,7 @@
   "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
   "conditions": [
     "fresh profile, home, app data and temporary directories per run under a probe root on another drive than the account's home directory, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git between it and the drive root; the home directory is the parent of the workspaces ws-a and ws-b, two empty directories that are not git repositories",
-    "the environment is built from scratch: minimal PATH without git, NO_COLOR=1, telemetry, nonessential traffic and the autoupdater off, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19130 with nothing listening there, NO_PROXY=127.0.0.1,localhost",
+    "the environment is built from scratch: minimal PATH without git, NO_COLOR=1, telemetry, nonessential traffic and the autoupdater off, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, HTTPS_PROXY and HTTP_PROXY at the node's assigned loopback port with nothing listening there, NO_PROXY=127.0.0.1,localhost",
     "a fresh dummy key in ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL at the loopback recording mock (tools/mock-provider). Requests for claude-opus-5-5 get 'Alpha reply.', 'Bravo reply.', 'Charlie reply.' and 'Delta reply.' in turn; any other request gets 'Mock title.'",
     "the profile's .claude.json is seeded with completed onboarding for this version, the key's last 20 characters approved and both workspaces trusted; there is no user settings file",
     "case picker: nine launches in one profile, one after another. Case pickerprint: a separate fresh profile in which two print-mode sessions are created in ws-a ('-p \"Alpha topic.\"' and '-p \"Bravo topic.\"', piped) before two interactive launches",
@@ -36,7 +36,7 @@
           "added": ["history.jsonl with one line {display: 'Alpha topic.', pastedContents: {}, timestamp, project: the workspace path, sessionId: S1}", "projects/{keyA}/S1.jsonl (30 records)", "projects/{keyA}/memory/", "sessions/ (empty)"],
           "modified": [".claude.json: projects[{workspaceFwd}] gains lastSessionId and the last-run statistics"]
         },
-        "sessionRecords": "mode, permission-mode {permissionMode: 'auto'}, atis-latch, api-request-route, file-history-snapshot, user (entrypoint 'cli', parentUuid null), attachment x10, api-request-shape, api-request-blob x2, api-request, assistant, attachment, system {subtype: 'turn_duration', isMeta}, last-prompt, mode, permission-mode, atis-latch, api-request-route, cost-state x2"
+        "sessionRecords": "mode, permission-mode {permissionMode: 'auto'}, atis-latch, api-request-route, file-history-snapshot, user (entrypoint 'cli', parentUuid null), attachment x10, api-request-shape, api-request-blob x2, api-request, assistant, attachment, system {subtype: 'turn_duration', isMeta: false}, last-prompt, mode, permission-mode, atis-latch, api-request-route, cost-state x2"
       }
     },
     {
@@ -57,7 +57,7 @@
           "input": { "waitFor": "Resume session" },
           "buffer": "alternate",
           "title": "{command} · resume",
-          "modesSet": ["alternate screen", "mouse 1000, 1002, 1003 and 1006"],
+          "modesSet": ["alternate screen (1049)", "mouse 1000, 1002, 1003 and 1006", "bracketed paste (2004)", "focus reporting (1004)", "2031", "kitty keyboard flags 5 pushed", "modifyOtherKeys 2"],
           "rows": {
             "1": "{ruleFullWidth}",
             "2": "  Resume session",
@@ -70,7 +70,7 @@
             "13": "  Space to preview · Enter to resume · ctrl+a to show all projects · ctrl+b to only show current branch · ctrl+r to",
             "14": "  rename · Esc to close"
           },
-          "note": "newest first; each entry is titled by its session's last prompt. Row 5 names the project by the workspace's folder name. {age} was '2 seconds ago' and '9 seconds ago'; {size} is the session file's size in units of 1024 bytes with one decimal and 'KB', here 167.1KB for 171103 bytes"
+          "note": "newest first; each entry is titled by its session's last prompt. Row 5 names the project by the workspace's folder name. {age} was '2 seconds ago' and '9 seconds ago'; {size} is the session file's size in units of 1024 bytes with one decimal and 'KB', here 167.1KB for 171103 bytes. modesSet is complete: the composer's set in fixtures/terminal/relaunch-trusted-workspace.json, and the same in the first step of launches 4, 5 and 9 and of the printSessionsOnly --resume"
         },
         { "input": { "keys": ["Down"] }, "rows": { "7": "    Bravo topic.", "10": "  ❯ Alpha topic." } },
         { "input": { "keys": ["Down"] }, "rows": { "7": "  ❯ Bravo topic.", "10": "    Alpha topic." }, "note": "Down on the last entry wraps to the first" },
@@ -256,5 +256,14 @@
     "The animated logo cells, the hidden cursor position and byte sequences are not compared. Rows 35 and 39 follow the timed effects of relaunch-trusted-workspace.json. transientFiles (sessions/{pid}.json, sessions/{pid}.{hash}.key, file-watch probes) and .claude.json backups are observed, not compared (ADR 0015)."
   ],
   "timing": "observed, not compared (evidenceId): exit after the closing Esc of launches 3 and 4 at 4313 to 4343 and 5832 to 5856 ms after launch; launch 8 exited 295 to 311 ms after launch, launch 9 2346 to 2384 ms, the pickerprint launches 2364 to 2395 (--resume) and 346 to 354 ms (--continue)",
-  "coverage": "Two runs in separate fresh profiles of each case (picker/run-1 and run-2, pickerprint/run-1 and run-2 of evidenceId) agreed on every step's rows after the normalizations, buffer, modes, title, exit code, requests and file changes, except the animated logo cells, the hidden cursor position, and the order of records without a uuid in launch 7. An earlier picker run whose scenario sent too few Esc keys was terminated by the harness and deleted; it is not evidence. Not measured: typing a search term, ctrl+a, ctrl+b, ctrl+r (rename), resume by title, more sessions than fit on screen, sessions in a git repository, Windows Terminal itself, and a title request answered with valid JSON."
+  "remeasure": {
+    "evidenceId": "26a23e64-d0ca-4fcc-8312-19c082045acc",
+    "reason": "an independent check found launch 3's modesSet incomplete (it named only the alternate screen and mouse modes) and launch 1's turn_duration record described as isMeta",
+    "conditions": [
+      "the picker case of this fixture run twice more (picker/run-1 and run-2 of this evidence) with the same scenario and conditions, each run in a fresh profile, home, app data and temporary directory under another probe root, with the same checks of the probe root's ancestors, the proxy port and Credential Manager target names (none added or removed)"
+    ],
+    "result": "the two runs agreed with each other and with picker/run-1 and run-2 of evidenceId on every step's rows after the normalizations, buffer, modes, title, exit code, requests, record sequences and file changes, apart from the animated logo cells, the hidden cursor position and, in launch 7, the order of records without a uuid (as the coverage notes). In all four picker runs the first step of launches 3, 4, 5 and 9 had the complete modesSet of launch 3, as did both pickerprint --resume launches of evidenceId, and every system record (turn_duration and local_command) had isMeta false",
+    "timing": "observed, not compared: launch 3 exited 4284 and 4369 ms after launch, launch 4 5870 and 5852 ms, launch 8 294 and 302 ms and launch 9 2386 and 2351 ms"
+  },
+  "coverage": "Two runs in separate fresh profiles of each case (picker/run-1 and run-2, pickerprint/run-1 and run-2 of evidenceId) agreed on every step's rows after the normalizations, buffer, modes, title, exit code, requests and file changes, except the animated logo cells, the hidden cursor position, and the order of records without a uuid in launch 7. Two more picker runs (remeasure) agreed with them; they back the corrected modesSet of launch 3 and the isMeta value of the turn_duration records. An earlier picker run whose scenario sent too few Esc keys was terminated by the harness and deleted; it is not evidence. Not measured: typing a search term, ctrl+a, ctrl+b, ctrl+r (rename), resume by title, more sessions than fit on screen, sessions in a git repository, Windows Terminal itself, and a title request answered with valid JSON."
 }
