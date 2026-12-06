@@ -51,6 +51,7 @@
         "providerRequests": 0,
         "files": {
           "profile": ["modified .claude.json by the first frame and again at exit", "sessions/{pid}.{hash}.key and sessions/{pid}.json added by the first frame and removed at exit"],
+          "temporary directory": "net unchanged; transient: claude/fswatch-probe-{hex12}/ and its file probe, added about 0.5 s after launch and removed 0.2 to 0.25 s later, before the first frame is snapshotted (temporaryTransient)",
           "workspaces": "unchanged"
         },
         "profileProjects": {
@@ -68,6 +69,7 @@
         "then": ["Ctrl+C", "Ctrl+C"],
         "exitCode": 0,
         "providerRequests": 0,
+        "files": "as in the previous launch, including the transient file-watch probe in the temporary directory",
         "profileProjects": "unchanged from the previous launch"
       }
     }
@@ -76,6 +78,12 @@
     "projects": "two keys, both absolute paths with forward slashes: ws with hasTrustDialogAccepted true, and ws/child with hasTrustDialogAccepted false. The child's entry is written by the launch in the child (session statistics such as lastGracefulShutdown, lastSessionId and lastVersionBase, with the default entry fields of trust-two-workspaces.json); it records no trust decision",
     "persistedForChild": "nothing grants trust to the child itself: its trust comes from the parent's entry at every launch",
     "leftInProbeRoot": "profile: .claude.json, backups/.claude.json.backup.{epochMs}, an empty sessions/ and the seeded settings.json; temporary directory: an empty claude/; the workspaces, app data and home directory otherwise unchanged"
+  },
+  "temporaryTransient": {
+    "evidenceId": "8222dcf0-1514-4100-a1d5-0f71f6554fe1",
+    "entry": "claude/fswatch-probe-{hex12}/ and its file probe in the temporary directory",
+    "observed": "a 50 ms poll of the temporary directory saw the entry in every launch of two fresh-profile runs: about 0.5 s after launch in the two child launches and about 3.5 to 3.8 s after launch in the accepting launch, each time for 0.2 to 0.25 s. It was gone well before exit, so the net change is none. An independent verifier saw it too. The step snapshots of evidence 9ed1c787 did not catch it",
+    "compared": "only its absence after exit; its timing is not compared"
   },
   "staticReading": "the trust check looks for an entry with hasTrustDialogAccepted true at the launch folder and then at each ancestor; outside a git repository the walk continues to the drive root. Inside a repository it stops at the repository root (trust-git-subfolder-and-home.json)",
   "negativePath": "A sibling of the trusted folder gets the dialog (trust-two-workspaces.json). A folder above the trusted one is not covered: in trust-git-subfolder-and-home.json the parent of a trusted repository shows the dialog.",

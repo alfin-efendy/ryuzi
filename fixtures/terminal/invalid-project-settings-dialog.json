@@ -9,7 +9,7 @@
     "fresh profile, home, app data and temporary directories per run; the home directory is the workspace's parent. The environment is built from scratch: minimal PATH without git, NO_COLOR=1, telemetry, nonessential traffic and the autoupdater off",
     "the profile's .claude.json is seeded with completed onboarding for this version and the dummy key's last 20 characters approved, so no onboarding screen or startup reachability check runs. The workspace is trusted through projects[{workspaceFwd}].hasTrustDialogAccepted. User settings hold only {\"theme\": \"auto\"}",
     "the project settings file holds the two lines {\"model\": \"claude-opus-4-6\", and an empty line: a JSON syntax error",
-    "dummy API key; ANTHROPIC_BASE_URL points at the loopback recording mock (tools/mock-provider), which replies 'Mock reply.'",
+    "dummy API key that starts with sk-ant-api03-; ANTHROPIC_BASE_URL points at the loopback recording mock (tools/mock-provider), which replies 'Mock reply.'. The key's form is a condition: it decides the model of the Fix launch's first request (see that launch's helperRequestModel)",
     "HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:9, which must refuse connections. Before each launch nothing had listened there for 5 s, and the port was polled about every 0.3 s during the launch with no listener seen. In an independent verification (evidence 5e052fad-d460-4823-a5df-bb23cd7b0228), launch 2 did not exit within 20 s of the second Ctrl+C and was killed by the harness in a run during which, the verifier reports, another probe's responder held the port; in its rerun with the port refusing, launch 2 exited 0. That is one paired comparison, so the link is observed, not proven",
     "the official marketplace auto-install is switched off (CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1), which the profile records as officialMarketplaceAutoInstallFailReason 'policy_blocked'",
     "the probe root lies in a dedicated probe directory outside the account's home directory, and no directory between it and the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git. Instruction-file discovery is also disabled (CLAUDE_CODE_DISABLE_CLAUDE_MDS=1), as in the first measurements. The PATH holds only the Windows, System32, Wbem and Windows PowerShell directories (no git)",
@@ -74,7 +74,7 @@
         "providerRequests": 0,
         "files": {
           "profile": ["modified .claude.json on Continue, about 10 s after the composer's first frame (C03's boot write, while the process still runs) and again at exit"],
-          "transient": ["sessions/{pid}.{hash}.key: added by the time the dialog is drawn", "sessions/{pid}.json: added on Continue", "both removed at exit"],
+          "transient": ["sessions/{pid}.{hash}.key: added by the time the dialog is drawn", "sessions/{pid}.json: added on Continue", "both removed at exit", "temporary directory: claude/fswatch-probe-{hex12}/ and its file probe, added about 1.9 s after launch, while the dialog was still shown in these runs, and removed about 0.25 s later. A 50 ms poll saw it (evidence 8222dcf0-1514-4100-a1d5-0f71f6554fe1); the step snapshots of the main evidence did not. The exit and escape launches, which end within about 2 s, showed none"],
           "temporary directory": "unchanged",
           "workspace": "unchanged; the invalid file is left as it was"
         }
@@ -115,15 +115,22 @@
         },
         "providerRequests": 2,
         "requests": [
-          "a request to claude-haiku-5-5 with no tools",
+          "a request with no tools to the helper model, which depends on the dummy key's form (helperRequestModel)",
           "the turn's request to the built-in default model (claude-opus-5-5) with tools; its prompt names the file and the problem"
         ],
+        "helperRequestModel": {
+          "evidenceId": "8222dcf0-1514-4100-a1d5-0f71f6554fe1",
+          "sk-ant-api03-…": "claude-haiku-5-5, as in every run of the main evidence and the sweep",
+          "sk-dummy-…": "claude-opus-5-5, the built-in default model",
+          "observed": "the four launches ran twice with each key form, in fresh profiles, with a 136-character settings path. Within each form the runs agreed; between the forms only this model differed. The rule is stated in settings-error-fix-prompt-wrap.json (helperRequestModel)",
+          "correction": "the earlier version stated claude-haiku-5-5 without the key-form condition"
+        },
         "then": ["Ctrl+C", "Ctrl+C"],
         "exitCode": 0,
         "afterExit": "main screen rows 1 and 2: 'Resume this session with:' and '{command} --resume {sessionId}', cursor visible at row 3, column 0",
         "files": {
           "profile": ["modified .claude.json, on submit and again at exit", "added history.jsonl, projects/, projects/{projectKey}/, projects/{projectKey}/{sessionId}.jsonl and projects/{projectKey}/memory/ on submit; the session file is written again at exit"],
-          "transient": ["sessions/{pid}.{hash}.key: added by the time the dialog is drawn", "sessions/{pid}.json: added on submit", "both removed at exit"],
+          "transient": ["sessions/{pid}.{hash}.key: added by the time the dialog is drawn", "sessions/{pid}.json: added on submit", "both removed at exit", "temporary directory: the file-watch probe of the continue launch, added about 1.05 s after launch and removed about 0.25 to 0.3 s later (same evidence)"],
           "temporary directory": "unchanged",
           "workspace": "unchanged: the mock replied with text only, so no edit was attempted"
         }

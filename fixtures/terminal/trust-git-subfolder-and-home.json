@@ -78,7 +78,7 @@
           "expect": {
             "firstFrame": "the plain trust dialog of trust-two-workspaces.json with {home}\\outer on row 4: trusting the repository does not cover the folder above it",
             "exitCode": 1,
-            "afterExit": "the dialog stays on the main screen with its hint row 16 replaced by 'Press Ctrl-C again to exit'; row 18 '{productName} didn't start because this folder isn't trusted.' and row 19 'Run {command} again and choose Yes, or run it in another folder.', cursor visible at row 20, column 0",
+            "afterExit": "the dialog stays on the main screen with its hint row 16 replaced by ' Press Ctrl-C again to exit'; row 18 '{productName} didn't start because this folder isn't trusted.' and row 19 'Run {command} again and choose Yes, or run it in another folder.', cursor visible at row 20, column 0",
             "profileProjects": "unchanged: still only {repoFwd}"
           }
         }
@@ -98,7 +98,7 @@
           "expect": {
             "firstFrame": "repositoryDialogRows for repo\\sub: a trusted folder above the repository does not cover folders inside it",
             "exitCode": 1,
-            "afterExit": "the dialog stays with its hint row 20 replaced by 'Press Ctrl-C again to exit'; rows 22 and 23 hold the two-line 'didn't start' message, cursor visible at row 24, column 0",
+            "afterExit": "the dialog stays with its hint row 20 replaced by ' Press Ctrl-C again to exit'; rows 22 and 23 hold the two-line 'didn't start' message, cursor visible at row 24, column 0",
             "profileProjects": "unchanged: only {outerFwd}"
           }
         }
@@ -125,7 +125,7 @@
           "expect": {
             "firstFrame": "homeDialogRows again",
             "exitCode": 1,
-            "afterExit": "the dialog stays with its hint row 17 replaced by 'Press Ctrl-C again to exit'; rows 19 and 20 hold the two-line 'didn't start' message, cursor visible at row 21, column 0",
+            "afterExit": "the dialog stays with its hint row 17 replaced by ' Press Ctrl-C again to exit'; rows 19 and 20 hold the two-line 'didn't start' message, cursor visible at row 21, column 0",
             "profileProjects": "unchanged"
           }
         },
@@ -135,7 +135,7 @@
           "expect": {
             "firstFrame": "the plain trust dialog of trust-two-workspaces.json with {home}\\child on row 4, without the home sentence",
             "exitCode": 1,
-            "afterExit": "the dialog stays with its hint row 16 replaced by 'Press Ctrl-C again to exit'; rows 18 and 19 hold the two-line 'didn't start' message, cursor visible at row 20, column 0",
+            "afterExit": "the dialog stays with its hint row 16 replaced by ' Press Ctrl-C again to exit'; rows 18 and 19 hold the two-line 'didn't start' message, cursor visible at row 20, column 0",
             "profileProjects": "unchanged: only the home entry, with hasTrustDialogAccepted false"
           }
         }
@@ -144,6 +144,12 @@
   ],
   "providerRequests": "0 in every launch",
   "filesEveryLaunch": "the profile gains sessions/{pid}.{hash}.key by the first frame, removed at exit; launches that reach the composer also add and remove sessions/{pid}.json and write .claude.json at start and at exit. The repository, its folders and the home folder child are unchanged. After each sequence the probe root holds, besides those, the profile's .claude.json, backups/.claude.json.backup.{epochMs}, an empty sessions/ and the seeded settings.json, and an empty claude/ in the temporary directory",
+  "temporaryTransient": {
+    "evidenceId": "8222dcf0-1514-4100-a1d5-0f71f6554fe1",
+    "entry": "claude/fswatch-probe-{hex12}/ and its file probe in the temporary directory",
+    "observed": "measured for the first sequence only, in two fresh-profile runs with a 50 ms poll of the temporary directory. The accepting launch in repo\\sub showed the entry about 3.5 to 3.8 s after launch, and the launches in repo and repo\\sub2, which open the composer directly, about 0.5 s after launch, before their first frame was snapshotted; each time it was gone 0.25 to 0.3 s later. The launch in outer, which ends at the trust dialog, showed none. An independent verifier saw it in the repo and repo\\sub2 launches too. The step snapshots of evidence 11a20c98 did not catch it. The second and third sequences were not polled",
+    "compared": "only its absence after exit; its timing is not compared"
+  },
   "staticReading": "the trust check walks from the launch folder to its ancestors, but inside a git repository it stops at the repository root, and the record that accepting writes is keyed by the repository root. The dialog's repository rows appear when that key differs from the launch folder (behind a feature gate that defaults on). For the home directory, accepting sets only a session flag, and the bundle's notices say the home folder's trust 'is never recorded'",
   "decisions": "input to D2 (how and under which key trust is stored): the comparator records repository trust under the repository root, and records nothing that trusts the home directory, although it writes a home entry. Input to D4: by static reading, a later print run in the home directory finds no saved trust and takes the untrusted path; print mode in the home directory was not measured. Not decided here",
   "negativePath": "Ctrl+C twice on any trust dialog exits 1 without a projects entry for that folder, as in trust-decline.json. Untrusted print-mode behavior is in untrusted-project-values.json.",

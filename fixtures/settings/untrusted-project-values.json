@@ -147,7 +147,7 @@
       "settingsPath": "the comparator's file is .claude/settings.json; Ryuzi's project settings location is not decided",
       "trustRemedy": "the stderr remedy names the comparator's .claude.json key; Ryuzi keeps its own profile format",
       "ANTHROPIC_CUSTOM_HEADERS": "the probe uses the comparator's custom-header variable only to make the env value visible at the provider",
-      "models": "claude-haiku-5-5 is the comparator's built-in helper model; the other IDs are probe inputs"
+      "models": "claude-haiku-5-5 is the comparator's built-in helper model, which serves the tool-less request here because the dummy key starts with sk-ant-api03- (invalid-project-settings-dialog.json, helperRequestModel); with another key form this request was not measured in this case. The other IDs are probe inputs"
     }
   },
   "normalizations": [

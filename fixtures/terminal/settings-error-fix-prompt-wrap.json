@@ -7,6 +7,7 @@
   "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
   "conditions": [
     "environment, seeded onboarding, trust and project settings file as in invalid-project-settings-dialog.json: the workspace is trusted and its project settings file holds the two-line syntax error. The proxy is 127.0.0.1:19100, a loopback port that refused connections (nothing had listened there for 5 s before each launch, and no listener appeared at any poll during it)",
+    "the dummy key starts with sk-ant-api03- (69 characters in evidence 6b1efe10, 68 in evidence 8222dcf0), and the seeded profile approves its last 20 characters. The key's form is a condition: it decides the model of the first request (helperRequestModel). In the key-form runs of evidence 8222dcf0-1514-4100-a1d5-0f71f6554fe1 (lengths 78, 221 and W150), a 33-character dummy key of the form sk-dummy-… changed only that model",
     "only the launch 'fix with the assistant' runs, as the first launch in a fresh profile. Its composer therefore shows the auto-mode notice on rows 5 to 8, and the submitted prompt starts on row 10 instead of row 6 as in invalid-project-settings-dialog.json, where earlier launches had shown the notice. The settings line starts 10 rows below the prompt's first row in both",
     "the probe root lies in a dedicated probe directory on another drive than the account's home directory, and no directory between it and the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git. The probe root's last folder is padded so that the project settings path has the stated length",
     "padding: 'L' lengths add letters only, so the path has no space. 'S' lengths add seven-letter words and 'W' lengths ten-letter words, each after one space, so the path is a first word of 36 characters, then the added words, then a last word ending in \\ws\\.claude\\settings.json",
@@ -50,13 +51,22 @@
   "expected": {
     "dialogFirst": "the Settings Error dialog of invalid-project-settings-dialog.json, with the path rows above",
     "providerRequests": 2,
-    "requests": ["a request to claude-haiku-5-5 with no tools", "the turn's request to the built-in default model (claude-opus-5-5) with 15 tools"],
+    "requests": ["a request with no tools to the helper model, which depends on the dummy key's form (helperRequestModel)", "the turn's request to the built-in default model (claude-opus-5-5) with 15 tools"],
+    "helperRequestModel": {
+      "evidenceId": "8222dcf0-1514-4100-a1d5-0f71f6554fe1",
+      "sk-ant-api03-…": "claude-haiku-5-5",
+      "sk-dummy-…": "claude-opus-5-5, the built-in default model, which is also the turn's model here because the invalid project file is skipped",
+      "observed": "two fresh-profile runs with each key form at lengths 78, 221 and W150. Every run with the sk-ant-api03- key sent claude-haiku-5-5, as did every run of evidence 6b1efe10; every run with the sk-dummy- key sent claude-opus-5-5, as an independent verifier saw at all 15 lengths. Within each form the runs agreed, and between the forms nothing else differed",
+      "staticReading": "the bundle picks the built-in Haiku model for this request when it recognizes the key as an Anthropic API key ('sk-ant-' followed by 'api') or another condition holds, such as a helper or Haiku model variable being set; otherwise it uses the main model. The other conditions were not traced",
+      "correction": "the earlier version stated claude-haiku-5-5 without the key-form condition"
+    },
     "exitCode": 0,
     "afterExit": "main screen rows 1 and 2: 'Resume this session with:' and '{command} --resume {sessionId}'",
     "files": {
       "profile": ".claude.json, backups/, backups/.claude.json.backup.{epochMs}, history.jsonl, projects/, projects/{projectKey}/, projects/{projectKey}/{sessionId}.jsonl, projects/{projectKey}/memory/, sessions/ and the seeded settings.json",
       "projectKey": "the workspace path with every character other than a letter or digit replaced by '-'. For workspace paths of 209 to 211 characters (settings paths of 231 to 233) the key is cut to its first 200 characters, followed by '-' and six lower-case letters or digits that differ between paths; a 199-character workspace path (L221) gives the full 199-character key",
       "temporary directory": "an empty claude/",
+      "temporaryTransient": "claude/fswatch-probe-{hex12}/ and its file probe appear about 1.1 s after launch and are gone about 0.3 s later. A 50 ms poll saw them in every run of evidence 8222dcf0; the step snapshots of evidence 6b1efe10 did not catch them",
       "workspace": "unchanged: .claude/settings.json only, byte for byte"
     }
   },
@@ -65,7 +75,7 @@
       "fixPrompt": "as in invalid-project-settings-dialog.json: the prompt is a bundled comparator text, not recorded; Ryuzi writes its own and keeps only the file-and-problem line",
       "projectSettingsPath": "the comparator's file is {workspace}\\.claude\\settings.json (D3)",
       "projectKey": "the profile's per-project folder name belongs to the comparator's profile layout (D2)",
-      "models": "claude-haiku-5-5 and claude-opus-5-5 are the comparator's built-in choices"
+      "models": "claude-haiku-5-5 and claude-opus-5-5 are the comparator's built-in choices; which one serves the helper request depends on the key form (helperRequestModel)"
     }
   },
   "normalizations": [
@@ -73,5 +83,5 @@
     "{spinnerVerb} and {time} as in invalid-project-settings-dialog.json; the hidden cursor position, byte sequences and timing are not compared.",
     "The project key's six-character suffix and {sessionId} differ between runs."
   ],
-  "coverage": "Every length ran twice in separate fresh profiles, and three ran a third time; the runs agreed on every dialog and prompt row, the reply and summary rows, the requests, the exit status, the rows after exit and every directory entry, after normalizing paths, session IDs, the key suffix, the spinner verb and clock times. Each run's rows matched the two rules above; the prompt rule was first written without the new-row case and failed at L221, which led to the L231 and L232 runs that fix the boundary. Not measured: the rule's second range (338 to 348 characters, beyond the probe's path lengths), a path with spaces in which a word longer than a row follows a space, a schema error, an untrusted workspace and other column counts."
+  "coverage": "Every length ran twice in separate fresh profiles, and three ran a third time; the runs agreed on every dialog and prompt row, the reply and summary rows, the requests, the exit status, the rows after exit and every directory entry, after normalizing paths, session IDs, the key suffix, the spinner verb and clock times. Each run's rows matched the two rules above; the prompt rule was first written without the new-row case and failed at L221, which led to the L231 and L232 runs that fix the boundary. The key-form runs (evidence 8222dcf0) repeated L078, L221 and W150 twice with each key form and agreed with these rows. Not measured: helper-model and Haiku-model variables, other key forms, the rule's second range (338 to 348 characters, beyond the probe's path lengths), a path with spaces in which a word longer than a row follows a space, a schema error, an untrusted workspace and other column counts."
 }
