@@ -69,7 +69,10 @@ impl Attrs {
     }
 
     fn erased(&self) -> Attrs {
-        Attrs { bg: self.bg, ..Attrs::default() }
+        Attrs {
+            bg: self.bg,
+            ..Attrs::default()
+        }
     }
 }
 
@@ -83,7 +86,11 @@ pub struct Cell {
 
 impl Cell {
     fn blank(attrs: Attrs) -> Cell {
-        Cell { text: " ".into(), width: 1, attrs }
+        Cell {
+            text: " ".into(),
+            width: 1,
+            attrs,
+        }
     }
 }
 
@@ -95,7 +102,10 @@ pub struct Line {
 
 impl Line {
     fn blank(columns: usize, attrs: Attrs) -> Line {
-        Line { cells: vec![Cell::blank(attrs); columns], wrapped: false }
+        Line {
+            cells: vec![Cell::blank(attrs); columns],
+            wrapped: false,
+        }
     }
 
     pub fn text(&self) -> String {
@@ -189,7 +199,10 @@ pub struct Screen {
 }
 
 fn param_list(params: &Params) -> Vec<u16> {
-    params.iter().map(|p| p.first().copied().unwrap_or(0)).collect()
+    params
+        .iter()
+        .map(|p| p.first().copied().unwrap_or(0))
+        .collect()
 }
 
 fn describe_csi(params: &Params, intermediates: &[u8], action: u8) -> String {
@@ -207,7 +220,12 @@ fn describe_csi(params: &Params, intermediates: &[u8], action: u8) -> String {
     s.push_str(&private);
     let ps: Vec<String> = params
         .iter()
-        .map(|p| p.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(":"))
+        .map(|p| {
+            p.iter()
+                .map(|v| v.to_string())
+                .collect::<Vec<_>>()
+                .join(":")
+        })
         .collect();
     s.push_str(&ps.join(";"));
     s.push_str(&inter);
@@ -216,7 +234,12 @@ fn describe_csi(params: &Params, intermediates: &[u8], action: u8) -> String {
 }
 
 impl Screen {
-    pub fn new(columns: usize, rows: usize, scrollback_limit: usize, reply_mode: Replies) -> Screen {
+    pub fn new(
+        columns: usize,
+        rows: usize,
+        scrollback_limit: usize,
+        reply_mode: Replies,
+    ) -> Screen {
         let attrs = Attrs::default();
         Screen {
             columns,
@@ -255,10 +278,10 @@ impl Screen {
     }
 
     pub fn dec(&self, mode: u16) -> bool {
-        self.dec_modes.get(&mode).copied().unwrap_or(match mode {
-            7 | 25 => true,
-            _ => false,
-        })
+        self.dec_modes
+            .get(&mode)
+            .copied()
+            .unwrap_or(matches!(mode, 7 | 25))
     }
 
     fn grid(&mut self) -> &mut Vec<Line> {
@@ -278,7 +301,8 @@ impl Screen {
     }
 
     fn log(&mut self, kind: &str, detail: Value) {
-        self.events.push(json!({ "offset": self.offset, "kind": kind, "detail": detail }));
+        self.events
+            .push(json!({ "offset": self.offset, "kind": kind, "detail": detail }));
     }
 
     fn origin_mode(&self) -> bool {
@@ -348,9 +372,17 @@ impl Screen {
         }
         let attrs = self.attrs;
         let line = &mut self.grid()[row];
-        line.cells[col] = Cell { text: c.to_string(), width: width as u8, attrs };
+        line.cells[col] = Cell {
+            text: c.to_string(),
+            width: width as u8,
+            attrs,
+        };
         if width == 2 {
-            line.cells[col + 1] = Cell { text: String::new(), width: 0, attrs };
+            line.cells[col + 1] = Cell {
+                text: String::new(),
+                width: 0,
+                attrs,
+            };
         }
         self.last_char = Some(c);
         if self.col + width >= self.columns {
@@ -527,7 +559,11 @@ impl Screen {
 
     fn move_to(&mut self, row: usize, col: usize) {
         self.pending_wrap = false;
-        let (min_row, max_row) = if self.origin_mode() { (self.top, self.bottom) } else { (0, self.rows - 1) };
+        let (min_row, max_row) = if self.origin_mode() {
+            (self.top, self.bottom)
+        } else {
+            (0, self.rows - 1)
+        };
         self.row = row.clamp(min_row, max_row);
         self.col = col.min(self.columns - 1);
     }
@@ -548,7 +584,11 @@ impl Screen {
     }
 
     fn restore_cursor(&mut self) {
-        let saved = if self.alt_active { self.saved_alt } else { self.saved_main };
+        let saved = if self.alt_active {
+            self.saved_alt
+        } else {
+            self.saved_main
+        };
         self.row = saved.row.min(self.rows - 1);
         self.col = saved.col.min(self.columns - 1);
         self.attrs = saved.attrs;
@@ -629,7 +669,9 @@ impl Screen {
                         let rgb = (list.get(*i + 2), list.get(*i + 3), list.get(*i + 4));
                         *i += 4;
                         match rgb {
-                            (Some(r), Some(g), Some(b)) => Some(Color::Rgb(r[0] as u8, g[0] as u8, b[0] as u8)),
+                            (Some(r), Some(g), Some(b)) => {
+                                Some(Color::Rgb(r[0] as u8, g[0] as u8, b[0] as u8))
+                            }
                             _ => None,
                         }
                     }
@@ -740,7 +782,30 @@ impl Screen {
         let other: BTreeMap<String, bool> = self
             .dec_modes
             .iter()
-            .filter(|(m, _)| !matches!(m, 1 | 6 | 7 | 25 | 47 | 1047 | 1048 | 1049 | 1004 | 2004 | 2026 | 9001 | 9 | 1000 | 1002 | 1003 | 1005 | 1006 | 1015 | 1016))
+            .filter(|(m, _)| {
+                !matches!(
+                    m,
+                    1 | 6
+                        | 7
+                        | 25
+                        | 47
+                        | 1047
+                        | 1048
+                        | 1049
+                        | 1004
+                        | 2004
+                        | 2026
+                        | 9001
+                        | 9
+                        | 1000
+                        | 1002
+                        | 1003
+                        | 1005
+                        | 1006
+                        | 1015
+                        | 1016
+                )
+            })
             .map(|(m, v)| (m.to_string(), *v))
             .collect();
         json!({
@@ -770,7 +835,12 @@ impl Screen {
                 styles.push(json!([r, start, end, attrs]));
             }
         }
-        let wrapped: Vec<usize> = grid.iter().enumerate().filter(|(_, l)| l.wrapped).map(|(r, _)| r).collect();
+        let wrapped: Vec<usize> = grid
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.wrapped)
+            .map(|(r, _)| r)
+            .collect();
         let wide: Vec<Value> = grid
             .iter()
             .enumerate()
@@ -800,8 +870,12 @@ impl Screen {
 
     /// Scrollback followed by the main grid, without trailing blank rows.
     pub fn main_transcript(&self) -> Vec<String> {
-        let mut lines: Vec<String> =
-            self.scrollback.iter().chain(self.main.iter()).map(|l| l.text()).collect();
+        let mut lines: Vec<String> = self
+            .scrollback
+            .iter()
+            .chain(self.main.iter())
+            .map(|l| l.text())
+            .collect();
         while lines.last().is_some_and(|l| l.is_empty()) {
             lines.pop();
         }
@@ -844,7 +918,10 @@ impl Perform for Screen {
     }
 
     fn csi_dispatch(&mut self, params: &Params, intermediates: &[u8], _ignore: bool, action: u8) {
-        let private = intermediates.first().copied().filter(|b| matches!(b, b'?' | b'>' | b'<' | b'='));
+        let private = intermediates
+            .first()
+            .copied()
+            .filter(|b| matches!(b, b'?' | b'>' | b'<' | b'='));
         let inter: Vec<u8> = intermediates
             .iter()
             .copied()
@@ -866,7 +943,11 @@ impl Perform for Screen {
                 self.move_to(r, self.col);
             }
             (None, [], b'B') | (None, [], b'e') => {
-                let bottom = if self.row <= self.bottom { self.bottom } else { self.rows - 1 };
+                let bottom = if self.row <= self.bottom {
+                    self.bottom
+                } else {
+                    self.rows - 1
+                };
                 let r = (self.row + p(0, 1)).min(bottom);
                 self.pending_wrap = false;
                 self.row = r;
@@ -967,7 +1048,11 @@ impl Perform for Screen {
                     _ => {}
                 }
             }
-            (Some(_), [], b'n') | (_, [], b'c') | (_, [b'$'], b'p') | (Some(b'>'), [], b'q') | (Some(b'?'), [], b'u') => {
+            (Some(_), [], b'n')
+            | (_, [], b'c')
+            | (_, [b'$'], b'p')
+            | (Some(b'>'), [], b'q')
+            | (Some(b'?'), [], b'u') => {
                 self.log("query", json!(seq));
             }
             (None, [b'!'], b'p') => {
@@ -1049,7 +1134,12 @@ impl Perform for Screen {
             ([], b'=') => self.keypad_application = true,
             ([], b'>') => self.keypad_application = false,
             ([], b'c') => {
-                let (columns, rows, limit, mode) = (self.columns, self.rows, self.scrollback_limit, self.reply_mode);
+                let (columns, rows, limit, mode) = (
+                    self.columns,
+                    self.rows,
+                    self.scrollback_limit,
+                    self.reply_mode,
+                );
                 let events = std::mem::take(&mut self.events);
                 let scrollback = std::mem::take(&mut self.scrollback);
                 let main = std::mem::take(&mut self.main);
@@ -1067,7 +1157,11 @@ impl Perform for Screen {
                 let (columns, rows) = (self.columns, self.rows);
                 for r in 0..rows {
                     for c in 0..columns {
-                        self.grid()[r].cells[c] = Cell { text: "E".into(), width: 1, attrs: Attrs::default() };
+                        self.grid()[r].cells[c] = Cell {
+                            text: "E".into(),
+                            width: 1,
+                            attrs: Attrs::default(),
+                        };
                     }
                 }
             }
@@ -1079,7 +1173,10 @@ impl Perform for Screen {
     }
 
     fn osc_dispatch(&mut self, params: &[&[u8]], _bell_terminated: bool) {
-        let parts: Vec<String> = params.iter().map(|p| String::from_utf8_lossy(p).into_owned()).collect();
+        let parts: Vec<String> = params
+            .iter()
+            .map(|p| String::from_utf8_lossy(p).into_owned())
+            .collect();
         let number = parts.first().cloned().unwrap_or_default();
         let rest = parts.get(1..).map(|r| r.join(";")).unwrap_or_default();
         match number.as_str() {
@@ -1088,7 +1185,10 @@ impl Perform for Screen {
                 self.log("title", json!(rest));
             }
             "1" => {}
-            "8" => self.log("osc", json!({ "number": 8, "uri": parts.get(2).cloned().unwrap_or_default() })),
+            "8" => self.log(
+                "osc",
+                json!({ "number": 8, "uri": parts.get(2).cloned().unwrap_or_default() }),
+            ),
             _ => {
                 let mut payload = rest;
                 if payload.len() > 200 {
@@ -1098,7 +1198,9 @@ impl Perform for Screen {
                     }
                     payload.truncate(cut);
                 }
-                let kind = if payload.contains('?') && matches!(number.as_str(), "4" | "10" | "11" | "12" | "52") {
+                let kind = if payload.contains('?')
+                    && matches!(number.as_str(), "4" | "10" | "11" | "12" | "52")
+                {
                     "query"
                 } else {
                     "osc"

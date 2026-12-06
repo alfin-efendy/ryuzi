@@ -98,6 +98,7 @@
         "22": "{ruleFullWidth}",
         "23": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
       },
+      "timedRows": "rows 19 and 23 as they stand from about 0.1 s to about 10 s after the composer's first frame; see timedEffects",
       "drawnCursor": { "row": 21, "column": 2, "style": "inverse cell" }
     },
     "exit": {
@@ -109,7 +110,30 @@
   "normalizations": [
     "Placeholders as in first-run-120x40.json. Row indices of the trust dialog after row 5 assume a workspace path that needs exactly two rows; shift them by the difference.",
     "{padTo78} pads with spaces so that the row is 78 cells wide. The composer prompt is ❯ followed by a no-break space (U+00A0).",
-    "The run-specific part of the wrapped workspace path differs between runs and is not compared; the hidden cursor position is not compared."
+    "The run-specific part of the wrapped workspace path differs between runs and is not compared; the hidden cursor position is not compared. Timing is compared only for the rows in timedEffects, within the stated tolerance."
   ],
+  "timedEffects": {
+    "evidenceId": "d79cd721-6084-4323-ad6a-7a245e45b1b0",
+    "conditions": [
+      "the first launch of this fixture at 80x24, re-run in two fresh profiles under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor. The workspace path is 43 characters long, so the trust dialog and row 3 are not cut as in the main evidence; the timed rows do not depend on it",
+      "after trust is accepted, no input: a snapshot every 200 ms for 14 s, then Ctrl+C twice",
+      "times are milliseconds from the arrival of the output chunk that holds the composer's first frame, on the harness clock; an onset or expiry is the arrival of the chunk that draws or erases the text"
+    ],
+    "effortNotice": {
+      "row": 19,
+      "text": "{padTo78}◐ medium · /effort",
+      "onset": "in the composer's first frame",
+      "expiry": "erased 9961 and 9959 ms after the first frame; row 19 stays blank afterwards"
+    },
+    "agentsSuffix": {
+      "row": 23,
+      "onset": "the first frame's footer reads '  ⏵⏵ auto mode on'; ' (shift+tab to cycle) · ← for agents' is added 106 and 103 ms later",
+      "expiry": "' · ← for agents' is erased 9982 and 9984 ms after the first frame, leaving '  ⏵⏵ auto mode on (shift+tab to cycle)'"
+    },
+    "bootWrite": ".claude.json is written once in the 200 ms snapshot interval in which both expire",
+    "notTimed": "the auto mode notice in rows 5-9 stays for the whole 14 s",
+    "tolerance": "onset within 0.2 s of the first frame; expiry between 9.5 and 10.5 s after it",
+    "staticReading": "as in fixtures/terminal/first-run-120x40.json timedEffects"
+  },
   "coverage": "Two runs in separate fresh profiles, each with a 102-character workspace path, agreed after the normalizations above. Other path lengths were not run, so the 78-character break is measured for this length only. The ticket expected a truncated trust-choice label at this width, but neither run showed one."
 }
