@@ -127,14 +127,14 @@
        39
       ],
       "33": "    + src\\app\\",
-      "34": "    + src\\app\\util.rs",
-      "35": "    + src\\app\\main.rs",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
       "36": "{ruleFullWidth}",
       "37": "❯ @app",
       "38": "{ruleFullWidth}",
       "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
      },
-     "note": "nested paths use backslashes, a directory ends with '\\'"
+     "note": "nested paths use backslashes, a directory ends with '\\'. src\\app\\util.rs and src\\app\\main.rs match equally well, and rows 34 and 35 hold them in either order ({tiedFile 1} and {tiedFile 2} in normalizations)"
     },
     {
      "input": {
@@ -145,9 +145,10 @@
      },
      "selected": [
       "+ src\\app\\",
-      "+ src\\app\\util.rs",
-      "+ src\\app\\main.rs"
-     ]
+      "+ {tiedFile 1}",
+      "+ {tiedFile 2}"
+     ],
+     "note": "each press selects the next row as drawn"
     },
     {
      "input": {
@@ -161,8 +162,8 @@
        39
       ],
       "33": "    + src\\app\\",
-      "34": "    + src\\app\\util.rs",
-      "35": "  ❯ + src\\app\\main.rs",
+      "34": "    + {tiedFile 1}",
+      "35": "  ❯ + {tiedFile 2}",
       "36": "{ruleFullWidth}",
       "37": "❯ @src\\app\\",
       "38": "{ruleFullWidth}",
@@ -172,7 +173,7 @@
       "row": 37,
       "column": 11
      },
-     "note": "Tab replaces the query with the longest common prefix of the suggestions, not with the selected entry, and keeps the list open"
+     "note": "Tab replaces the query with the longest common prefix of the suggestions, not with the selected entry, and keeps the list open; the rows keep their order and the selection stays on the third row"
     },
     {
      "input": {
@@ -302,6 +303,13 @@
     "modified sessions/{pid}.json",
     "removed sessions/{pid}.json",
     "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
    ],
    "mockRequests": [
     {
@@ -497,6 +505,13 @@
     "removed sessions/{pid}.json",
     "removed sessions/{pid}.{hash}.key"
    ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
+   ],
    "mockRequests": [
     {
      "request": "POST /v1/messages",
@@ -553,7 +568,8 @@
   "In mockRequests, {titleInstruction}, {attributionReminder}, {environmentBlock}, {gitStatusReminder}, {readCallReminder} and {readResultReminder} stand for comparator text that is not copied; the fields given inside the braces are the measured values. {runDirJson} is the run directory with each backslash doubled, as in JSON text. System prompts, tool definitions and metadata are not recorded.",
   "{verb}, {seconds} and {clock} in the completion line vary and are not compared.",
   "Git: the branch name is git's default for 'git init' in the probe's configuration.",
-  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch or step added, modified or removed. They are timed effects counted from the composer's first frame, observed but not compared (ADR 0015), and stay out of files. sessionFiles in fixtures/discovery/slash-menu-120x40.json gives their timeline: in a fullscreen relaunch the key file is written about 190 ms and sessions/{pid}.json about 120 ms before the first frame, sessions/{pid}.json is rewritten about 25 ms after it (status idle) and again when the status, the name or the session ID changes, and both are removed at exit. Whether a step's snapshot shows a rewrite depends on when the snapshot is taken."
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch or step added, modified or removed. They are timed effects counted from the composer's first frame, observed but not compared (ADR 0015), and stay out of files. sessionFiles in fixtures/discovery/slash-menu-120x40.json gives their timeline: in the fullscreen renderer the key file is written before the first screen (127 to 230 ms before the composer's first frame in a relaunch, just before the theme picker in a first launch), sessions/{pid}.json is created 95 to 171 ms before that frame without a status, in first launches too, and rewritten 19 to 54 ms after it (status idle) and again when the status, the name or the session ID changes, and both are removed at exit. Whether a step's snapshot shows a rewrite depends on when the snapshot is taken. timedTemp lists the file-watch probe in the temporary directory: claude/fswatch-probe-{hex12}/ and its file probe, where {hex12} is 12 hexadecimal digits. Every watched process of evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc added it 79 to 137 ms after the composer's first frame, changed the file once or twice and removed both 393 to 512 ms after that frame, before the first input, so no step lists it (sessionFiles.fswatchProbe in fixtures/discovery/slash-menu-120x40.json). It is observed but not compared (ADR 0015).",
+  "{tiedFile 1} and {tiedFile 2} stand for src\\app\\util.rs and src\\app\\main.rs, which the query matches equally well, in the order the list draws them; either order is accepted. Outside git the comparator indexes the workspace with an unsorted ripgrep file listing (static reading), and the tie keeps the order of that listing, which varies between processes. In evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc, 30 relaunches outside git drew the pair (the runs of this fixture among them): util.rs came first in 29 and main.rs in 1, and the comparator's embedded ripgrep, called 300 times on this workspace, listed main.rs first 6 times. The verifier of wave 4 saw main.rs first in 1 of 6 relaunches. Within a process the order stayed the same in every list drawn, and Down selected the rows in the order drawn."
  ],
- "coverage": "Two runs in fresh directories under a probe root outside the account's home directory (run-subnogit-1 of this evidence, first input 1 s after the composer was first seen, and run-subnogit-2, first input 12 s after, once the timed effects had expired) agreed on every captured screen row, cursor visibility, buffer, exit status, file change, mock request and proxy event of the measured launches, after the normalizations. The git case ran as run-subgit-1 and run-subgit-2 with the same agreement. Unverified: mentions of a directory, of a file with spaces in its name, of a line range, of a file outside the workspace, of a binary or large file, of an MCP resource or an agent; ignored files submitted outside git; and the model's use of the attachment."
+ "coverage": "Two runs in fresh directories under a probe root outside the account's home directory (run-subnogit-1 of this evidence, first input 1 s after the composer was first seen, and run-subnogit-2, first input 12 s after, once the timed effects had expired) agreed on every captured screen row, cursor visibility, buffer, exit status, file change, mock request and proxy event of the measured launches, after the normalizations. The git case ran as run-subgit-1 and run-subgit-2 with the same agreement. Unverified: mentions of a directory, of a file with spaces in its name, of a line range, of a file outside the workspace, of a binary or large file, of an MCP resource or an agent; ignored files submitted outside git; and the model's use of the attachment. The order of the tied rows was re-measured in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc (run-subnogit-1, run-subnogit-2, run-subgit-1 and run-subgit-2 repeated this fixture's launches, which agreed with this fixture after the tie normalization, and 24 relaunches of '@src' and '@app' at 80x24 and 120x40); see the tie normalization."
 }
