@@ -209,7 +209,7 @@
   "expected": {
     "noticeRule": "static reading (chunk-jweyq8hm.js, class LT and lm()): text and json output show a notice only when stderr is a terminal (and, for json, stdout is not); stream-json never does. A notice is written for an api_retry event when (time since the last non-retry event + retry_delay_ms) >= 5000 ms, at most once per attempt, as '{label} · retrying in {ceil(delay/1000)}s · attempt {n} of {max}'. The label is 'Rate limited' (429), 'API overloaded' (529), 'Authentication failed' (401, 403) or 'API error'",
     "consoleModes": "the console stream begins with DECSET 9001 and 1004, a clear, the title 'claude' and a cursor show, and ends with DECRST 9001 and 1004; these come from the pseudo console and cmd, not from the comparator's output",
-    "decisionInput": "D7: three consecutive 529s end a print Turn with exit 1 even though max_retries is 10"
+    "decisionInput": "Retries, settled by ADR 0009 (D7): three consecutive 529s end a print Turn with exit 1 even though max_retries is 10"
   },
   "identity": {
     "undecided": {

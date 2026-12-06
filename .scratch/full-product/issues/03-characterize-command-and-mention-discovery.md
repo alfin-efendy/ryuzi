@@ -16,7 +16,7 @@ Predecessors: none
 
 Clearance: characterization only
 
-Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for the entries below. Later modes: pending.
+Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for entries 1–8 below; b25784c69e886e37d4a3b49ce76369fe17f9032c for entries 9–16. Signed-in mode and later modes: pending.
 
 Blocked by: none for the measured entries; [D0](../../../plans/README.md) is Approved. The remaining unchecked item is blocked by an authorized real account (signed-in mode) and by the harness, which can launch only the inbox conhost (Windows Terminal itself). See that item.
 
@@ -120,7 +120,7 @@ Fixtures therefore list row 35 only when a menu row or a notice holds it, and th
 - Entries 9-16 also use the following placeholders:
   - `{profileDir}`, `{runDir}` and `{workspace}` stand for run paths.
   - In recorded requests, `{titleInstruction}`, `{attributionReminder}`, `{environmentBlock}`, `{gitStatusReminder}`, `{readCallReminder}` and `{readResultReminder}` stand for comparator prompt text. That text is not copied. Only its position is recorded, together with the measured fields named inside the braces.
-  - Probe-written contributions (commands, skills, agents, the plugin and the MCP server's prompts and resources) are recorded as written. Their directories follow D2 (profile layout) and D3 (project settings location).
+  - Probe-written contributions (commands, skills, agents, the plugin and the MCP server's prompts and resources) are recorded as written. Their directories follow [ADR 0004](../../../docs/adr/0004-own-profile-and-environment-namespace.md) (profile layout) and [ADR 0005](../../../docs/adr/0005-project-settings-under-ryuzi-directory.md) (project settings location).
 
 ### Entries
 
@@ -293,3 +293,8 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - Integrated: the entries above, with their 8 fixtures under `fixtures/discovery/` and the timed effects `09b62de4-…`.
   - These record the comparator's behavior; they are not a Ryuzi delivery. The final verifier re-measured only the slash menu (`5ae624ba-…`); the other seven fixtures rest on the round-2 check at `e9fdd98`, whose files are identical (wave 2 report, finding 5).
   - Still open: the unchecked Measurement item above.
+- 2026-12-07, integration under owner delegation: `c03/w3-c03-contributed-commands-and-mentions` (`3f3b98b`) was merged into `main` with `--no-ff` as `b25784c69e886e37d4a3b49ce76369fe17f9032c`, without conflict. The merge kept `main`'s copies of `fixtures/terminal/composer-editing-120x40.json` and ticket 02, so no merged file cites the deleted `789703f0-…` capture. On that commit the root crate and both tools pass `cargo fmt --check`, Clippy with `-D warnings` and their tests, and every fixture parses.
+  - Integrated: entries 9–16, with their 8 fixtures under `fixtures/discovery/`. The [register](../../../plans/compatibility-register.md) and the M0 exit cell of the [delivery map](../../../plans/README.md) list them. Their D2 and D3 references now cite [ADR 0004](../../../docs/adr/0004-own-profile-and-environment-namespace.md) and [ADR 0005](../../../docs/adr/0005-project-settings-under-ryuzi-directory.md).
+  - These record the comparator's behavior; they are not a Ryuzi delivery. The final verifier reproduced all 8 at `3f3b98b` (`fd6cff27-…`) and rejected none (wave 3 report, outcome table).
+  - Accepted with the integration and left for wave 4 (wave 3 report, finding 7): every launch's file list shows `modified sessions/{pid}.json` as a fixed change, although whether it is seen depends on when the observer looks; `slash-menu-120x40.json` uses `{pid}`, `{hash}` and `{timestamp}` without defining them; `user-commands-120x40.json` says `proxyConnections` where the others say `proxyEvents`; and the generators kept in the evidence `driver/` folders would undo two rounds of corrections if rerun.
+  - Still open: the unchecked Measurement item above (signed-in mode, Windows Terminal).

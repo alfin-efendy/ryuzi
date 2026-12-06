@@ -16,7 +16,7 @@ Predecessors: none
 
 Clearance: characterization only
 
-Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for entries 1–9 below. Later entries: pending.
+Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for entries 1–9 below; 1da560443a65f9314f830311e3b6b18018e1702f for entries 10 and 11 and the wave 3 re-measurement of entries 2, 3 and 7. Later entries: pending.
 
 Blocked by: none. [D0](../../../plans/README.md) is approved.
 
@@ -162,3 +162,8 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - Integrated: entries 1–9 above, with their 9 fixtures under `fixtures/terminal/` and the [conpty-capture](../../../tools/conpty-capture/README.md) harness.
   - These record the comparator's behavior; they are not a Ryuzi delivery. The final verifier confirmed 6 fixtures at `d56f17d` (`6c082fcb-…`) but did not re-measure the first-run `timedEffects`. Resize with a draft and the untimed rows of first run at 80x24 still rest on `c3a837d`, which no verifier has re-measured (wave 2 report, finding 5).
   - Still open: the unchecked Measurement item above (classic renderer, Windows Terminal).
+- 2026-12-07, integration under owner delegation: `c02/w3-c02-classic-composer-and-remeasure` (`dd5581d`) was merged into `main` with `--no-ff` as `1da560443a65f9314f830311e3b6b18018e1702f`, without conflict. On that commit the root crate and both tools pass `cargo fmt --check`, Clippy with `-D warnings` and their tests, and every fixture parses.
+  - Integrated: entries 10 and 11, with [composer-editing-classic-120x40](../../../fixtures/terminal/composer-editing-classic-120x40.json), [composer-editing-classic-80x24](../../../fixtures/terminal/composer-editing-classic-80x24.json) and [forced-kill-second-strike](../../../fixtures/terminal/forced-kill-second-strike.json), and the wave 3 re-measurement of entries 2, 3 and 7 in their fixtures. The [register](../../../plans/compatibility-register.md) and the M0 exit cell of the [delivery map](../../../plans/README.md) list them.
+  - These record the comparator's behavior; they are not a Ryuzi delivery. The final verifier confirmed the three fixtures changed in its round at `dd5581d` (`b0b08127-…`) and rejected none; the other three were accepted in round 2 (`8cde3183-…`) (wave 3 report, outcome table).
+  - Accepted with the integration and left for wave 4: `forced-kill-mid-frame.json` still states start-up times as approximate expectations (wave 3 report, finding 7), and relaunch and exit paths rest on runs that checked ancestors only for `.claude`, `CLAUDE.md` and `CLAUDE.local.md`.
+  - Still open: the unchecked Measurement item above (Windows Terminal).

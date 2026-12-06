@@ -146,11 +146,11 @@
   },
   "negativePath": "Esc after moving the effort keeps the model and discards the effort: no settings write, and the next opening shows the default effort again. Right at Max and Left at Low change nothing.",
   "staticOnly": "The effort range and the default level are per model in the comparator's catalog (claude-sonnet-4-6 shows '● High effort (default)', launch-model-flag-120x40.json; some models show 'Effort not supported', fixtures/terminal/model-origin-display.json). Effort keys on a non-default entry, 's' with a changed effort, /effort and a relaunch after saving were not measured.",
-  "multiProvider": "Effort is a request parameter of the comparator's Provider and is keyed by its model ID. ADR 0001 sends the chosen ID unchanged; which parameters Ryuzi exposes per Provider and how it stores them are not decided here. The /model records, including the effort result, are sent as history (input to D11).",
+  "multiProvider": "Effort is a request parameter of the comparator's Provider and is keyed by its model ID. ADR 0001 sends the chosen ID unchanged; which parameters Ryuzi exposes per Provider and how it stores them are not decided here. The /model records, including the effort result, are sent as history; Ryuzi does not send them (ADR 0013, D11).",
   "identity": {
     "undecided": {
       "catalog": "entry labels, descriptions, prices, model IDs and the effort levels and their default come from the comparator's built-in catalog",
-      "settingsKeys": "modelSettings and effortLevel are the comparator's settings keys (D2, D3 for Ryuzi's layout)"
+      "settingsKeys": "modelSettings and effortLevel are the comparator's settings keys (ADR 0004 and ADR 0005 for Ryuzi's layout)"
     }
   },
   "normalizations": [

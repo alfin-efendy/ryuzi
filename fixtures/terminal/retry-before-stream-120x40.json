@@ -156,7 +156,7 @@
   },
   "identity": {
     "undecided": {
-      "retryRow": "the row's wording is the comparator's; whether Ryuzi shows a countdown and attempt counter is a D7 input"
+      "retryRow": "the row's wording is the comparator's; retries before response content are parity under ADR 0009 (D7); the row is fixed with the entry that implements it"
     }
   },
   "normalizations": [

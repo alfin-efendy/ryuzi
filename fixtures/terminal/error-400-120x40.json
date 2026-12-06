@@ -97,7 +97,7 @@
       "home": "no entries outside the probe directories",
       "credentialManager": "no target added or removed"
     },
-    "decisionInput": "D7: a 400 is not retried as such, but it triggers up to eight requests that drop beta features in turn, all to the same destination. Whether Ryuzi re-sends with fewer features is a D7 input"
+    "decisionInput": "Retries, settled by ADR 0009 (D7): a 400 is not retried as such, but it triggers up to eight requests that drop beta features in turn, all to the same destination. ADR 0009 does not name this fallback; whether Ryuzi re-sends with fewer features is fixed with the entry that implements it"
   },
   "identity": {
     "undecided": {

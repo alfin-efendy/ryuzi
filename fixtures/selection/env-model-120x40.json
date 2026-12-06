@@ -77,11 +77,11 @@
   },
   "negativePath": "The control: without ANTHROPIC_MODEL the project settings model applies and its origin is named. Esc in the picker keeps the model in every case and writes nothing.",
   "staticOnly": "The bundle resolves the model from the session or --model, then ANTHROPIC_MODEL, then settings; it shows the origin notice only for project or managed settings and none when --model or ANTHROPIC_MODEL is set. ANTHROPIC_MODEL with an alias, an unknown ID or together with --model, and against local or managed settings, were not measured interactively (print-mode precedence is in fixtures/settings/model-precedence-print.json).",
-  "multiProvider": "The variable name is the comparator's (D2 for Ryuzi's namespace). ADR 0001 sends the chosen ID unchanged; the per-model parameters and labels come from the comparator's catalog. That the environment silently overrides a settings model without naming its origin is the reference behavior recorded here; F09 asks that a user can tell which setting applied.",
+  "multiProvider": "The variable name is the comparator's (ADR 0004 for Ryuzi's namespace). ADR 0001 sends the chosen ID unchanged; the per-model parameters and labels come from the comparator's catalog. That the environment silently overrides a settings model without naming its origin is the reference behavior recorded here; F09 asks that a user can tell which setting applied.",
   "identity": {
     "undecided": {
-      "variable": "ANTHROPIC_MODEL (D2)",
-      "projectSettingsPath": ".claude\\settings.json is the comparator's project file (D3)",
+      "variable": "ANTHROPIC_MODEL (provider-owned, unchanged under ADR 0004)",
+      "projectSettingsPath": ".claude\\settings.json is the comparator's project file (ADR 0005 for Ryuzi's)",
       "catalog": "labels, entries and the 'Newer version available' hint as in launch-model-flag-120x40.json"
     }
   },

@@ -160,7 +160,7 @@
       "home": "no entries outside the probe directories",
       "credentialManager": "no target added or removed"
     },
-    "decisionInput": "D7: an interrupt cancels a pending automatic retry"
+    "decisionInput": "Retries, settled by ADR 0009 (D7): an interrupt cancels a pending automatic retry"
   },
   "normalizations": [
     "As in print/interrupt-before-first-event.json; {delay1} and {delay2} are the jittered waits."

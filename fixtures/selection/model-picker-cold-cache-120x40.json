@@ -165,11 +165,11 @@
   },
   "negativePath": "The warm case shows the confirmation, and Esc there keeps the model (model-picker-populated-120x40.json). In the cold case there is no confirmation to cancel; Esc in the picker still keeps the model and writes nothing (model-picker-empty-120x40.json).",
   "staticOnly": "The bundle shows the confirmation only while less than the cache TTL has passed since the latest of the last assistant reply, the last main-thread request and the last cache renewal, and only when output tokens are above 0 and differ from the count at the last confirmed switch, and the target resolves to a different model from the current one and from the last reply's. The TTL is the one recorded for the last main-thread request: 300000 ms without a ttl, 3600000 ms when the one-hour TTL applies to the REPL main thread. Only about 3 to 8 s and more than 330 s after the reply were measured; the boundary at 300000 ms, the one-hour TTL and a PreModelSwitch hook are not.",
-  "multiProvider": "As in model-picker-populated-120x40.json: the comparator's confirmation is about cache and cost within one Provider, and the cold case shows it can disappear while the whole history is still sent to the new model. ADR 0001 requires informed consent before history goes to a different Provider regardless of cache state. Ryuzi keeps the same-Provider interaction as the reference; the consent trigger is an intentional difference. The /model records in the history are input to D11.",
+  "multiProvider": "As in model-picker-populated-120x40.json: the comparator's confirmation is about cache and cost within one Provider, and the cold case shows it can disappear while the whole history is still sent to the new model. ADR 0001 requires informed consent before history goes to a different Provider regardless of cache state. Ryuzi keeps the same-Provider interaction as the reference; the consent trigger is an intentional difference. Ryuzi does not send the /model records as history (ADR 0013, D11).",
   "identity": {
     "undecided": {
       "catalog": "entry labels, descriptions, prices and model IDs as in model-picker-empty-120x40.json",
-      "helperModel": "the session-naming request's small model (D5)"
+      "helperModel": "the session-naming request's small model (ADR 0007, D5)"
     }
   },
   "normalizations": [

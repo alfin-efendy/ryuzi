@@ -109,11 +109,11 @@
   },
   "negativePath": "Enter instead of 's' saves the alias to settings.json ('and saved as your default for new sessions', model-picker-empty-120x40.json); Esc keeps the model and writes nothing.",
   "staticOnly": "The picker also has a dim line 'Using <model> for this session only (base model: <model>). Picking a model here replaces both.', shown when the session holds a separate per-session model that resolves differently from the main one. 's' did not produce it in these runs, and what sets that per-session value was not identified. A new session after 's' was not launched; with settings unchanged it would start on the default model (static reading).",
-  "multiProvider": "ADR 0001 sends the chosen ID unchanged and keeps the Active Model per session; the comparator's session-only choice is the closest reference for a per-session selection that is not saved. Its catalog and alias are the comparator's. The /model records in the history, including the session-only one, are input to D11.",
+  "multiProvider": "ADR 0001 sends the chosen ID unchanged and keeps the Active Model per session; the comparator's session-only choice is the closest reference for a per-session selection that is not saved. Its catalog and alias are the comparator's. Ryuzi does not send the /model records, including the session-only one, as history (ADR 0013, D11).",
   "identity": {
     "undecided": {
       "catalog": "entry labels, descriptions, prices and model IDs as in model-picker-empty-120x40.json",
-      "helperModel": "the session-naming request's small model (D5)"
+      "helperModel": "the session-naming request's small model (ADR 0007, D5)"
     }
   },
   "normalizations": [

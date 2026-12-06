@@ -167,7 +167,7 @@
       "home": "no entries outside the probe directories",
       "credentialManager": "no target added or removed"
     },
-    "decisionInput": "D7: Esc cancels a pending automatic retry and withdraws the Turn"
+    "decisionInput": "Retries, settled by ADR 0009 (D7): Esc cancels a pending automatic retry and withdraws the Turn"
   },
   "normalizations": [
     "Placeholders as in terminal/stream-two-chunks-120x40.json: {spinner} is one animation frame of · ✢ ✳ ✶ ✻ ✽ *; {titleSpinner} is ◐ or ◑; {verb} is a random present-participle verb and {pastVerb} a random past-tense verb; {seconds} is elapsed whole seconds; {clock} is local time as h:mm AM/PM; {sessionId} is the session UUID; {productName} is the comparator's name in the title. {logo}, {version}, {activeModelLabel}, {billingLabel}, {workspace} ('~\\workspace' here), {command}, {ruleFullWidth} and {padTo118} are as in terminal/first-run-120x40.json.",

@@ -99,7 +99,7 @@
     "undecided": {
       "host": "api.anthropic.com and the /api/claude_code/ paths are the comparator's vendor endpoints",
       "userAgent": "claude-code/{version} is the comparator's product name and version",
-      "environment": "ANTHROPIC_API_KEY and NODE_EXTRA_CA_CERTS as named by the comparator (D2 for Ryuzi's namespace)"
+      "environment": "ANTHROPIC_API_KEY and NODE_EXTRA_CA_CERTS as named by the comparator (ADR 0004 for Ryuzi's namespace)"
     }
   },
   "normalizations": [

@@ -16,7 +16,7 @@ Predecessors: none
 
 Clearance: characterization only
 
-Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for the offline access and selection entries below. Account states and later entries: pending.
+Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for the offline access and selection entries 1–8 below; 76904eaa72402497252c275bcaf5f0f3472d79a1 for entries 9–15. Account states and later entries: pending.
 
 Blocked by: none. [D0](../../../plans/README.md) is Approved.
 
@@ -52,7 +52,7 @@ All entries share these conditions, unless an entry says otherwise:
   - Row 35, the footer suffix and `.claude.json` backups follow the C03 [timed effects](03-characterize-command-and-mention-discovery.md#timed-effects) and were left out of the comparison.
 - Every entry was run twice in separate fresh profiles, and the runs agreed on every compared value. Pilot runs are kept in the evidence and named in each fixture's `coverage`.
 - Raw captures and the probe drivers are stored outside the repository under each evidence ID.
-- Evidence hygiene left to D9 (wave 2 report, finding 3): the wave-2 directories `b385672f`, `d78c4f44` and `8e996f5c` still hold the machine host name in profile and session files and have no redaction record. The driver script `_driver/c04common.py` in `0e2d3a4f`, `5768873e`, `5780e890`, `57e29576`, `8e996f5c`, `b385672f`, `d78c4f44` and `fe3849e1` embeds the real-profile search terms. They were left untouched. The wave-3 directories redact the host name and keep their search terms outside the evidence.
+- Evidence hygiene (wave 2 report, finding 3), settled by [ADR 0011](../../../docs/adr/0011-tools-clearances-records-and-raw-captures.md) (D9): the D9 redaction pass of 2026-12-06, done under owner delegation and ratified at wave-3 integration, replaced the machine host name in the profile and session files of the wave-2 directories `b385672f`, `d78c4f44` and `8e996f5c` with `<host>`, and the real-profile search terms in `_driver/c04common.py` of `0e2d3a4f`, `5768873e`, `5780e890`, `57e29576`, `8e996f5c`, `b385672f`, `d78c4f44` and `fe3849e1` with `<profile-term>`. Each of those directories has a dated `REDACTIONS.md` listing the changes. The wave-3 directories redact the host name and keep their search terms outside the evidence.
 
 Entries 9 to 15 (wave 3) differ in these ways:
 
@@ -233,16 +233,16 @@ Measured in wave 3:
 - **Per-model parameters and effort.** Effort levels, their default, `max_tokens` and the system-message placement come from the built-in catalog, and the saved effort is keyed by the comparator's model ID (entries 13 to 15). Ryuzi has no built-in catalog.
 - **Origin display.** `--model` and `ANTHROPIC_MODEL` override a settings model without naming the origin anywhere on screen (entries 14 and 15). F09 asks that a user can tell which setting applied.
 
-### Inputs to open owner decisions
+### Inputs to settled decisions
 
-These records are inputs only; this ticket decides neither.
+These records are comparator observations; this ticket decides nothing.
 
-- **D11** (whether `/login` and `/model` records enter the session and the history sent to a Provider). Wave 3 adds four observations:
+- **D11** (whether `/login` and `/model` records enter the session and the history sent to a Provider), settled by [ADR 0013](../../../docs/adr/0013-command-records-are-not-turns.md): Ryuzi shows them in the transcript but never sends them. Wave 3 adds four observations of the comparator:
   - the session-only choice (``Set model to `Sonnet 5.5` for this session only``), its `Kept model as` record (entry 12) and the effort result (entry 13) are sent as history too;
   - so is the `Kept model as` record of a picker opened in a `--model` launch (entry 14);
   - in the cold case, the records go to the new model with no confirmation (entry 11);
   - in each request the records sit in the last user message before the prompt, each command name followed by its result. In all five cases a local-command caveat preceded the record that changed the model, and none preceded a `Kept model as` record.
-- **D7** (retry behaviors). The unknown-ID fallback is in entry 8: after one 404, a single non-streaming request goes to the same destination. With a persistent 404, both fail and the exit status is 1, with no further retry. Wave 3 adds no retry measurement; whether logout's second pair of remote-settings requests (entry 10) is a retry after the 403 is unidentified.
+- **D7** (retry behaviors), settled by [ADR 0009](../../../docs/adr/0009-retry-only-before-response-content.md), which matches the unknown-ID fallback. The fallback is in entry 8: after one 404, a single non-streaming request goes to the same destination. With a persistent 404, both fail and the exit status is 1, with no further retry. Wave 3 adds no retry measurement; whether logout's second pair of remote-settings requests (entry 10) is a retry after the 403 is unidentified.
 
 Unverified:
 
@@ -264,3 +264,9 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - Integrated: the offline entries above, with their 4 fixtures under `fixtures/access/` and 4 under `fixtures/selection/`.
   - These record the comparator's behavior; they are not a Ryuzi delivery. The independent verifier reproduced all 8 at `3051146` (`ead9183b-…`). The Credential Manager clean-up rests on the author's and the verifier's reports (wave 2 report, finding 5).
   - Still open: the unchecked Measurement items above.
+- 2026-12-07, integration under owner delegation: `c04/w3-c04-logout-picker-keys-and-connect` (`84adc38`) was merged into `main` with `--no-ff` as `76904eaa72402497252c275bcaf5f0f3472d79a1`, without conflict. On that commit the root crate and both tools pass `cargo fmt --check`, Clippy with `-D warnings` and their tests, and every fixture parses.
+  - Integrated: entries 9–15, with their 2 fixtures under `fixtures/access/` and 5 under `fixtures/selection/`. The [register](../../../plans/compatibility-register.md) and the M0 exit cell of the [delivery map](../../../plans/README.md) list them. Their D-number references now cite the ADRs that settle them.
+  - These record the comparator's behavior; they are not a Ryuzi delivery. Round 1 (`e6af4e13-…`) ran all seven cases at `6d37d91`; rounds 2 (`2c95ffbb-…`) and 3 (`bb72a125-…`) re-ran the effort fixture, the only one changed after round 1, and round 3 confirmed it at `84adc38`. No fixture was rejected. The six unchanged fixtures were last re-run in round 1 (wave 3 report, findings 6 and 7).
+  - Corrected with the integration: the evidence-hygiene line under the probe conditions said the wave-2 directories still held the host name and the driver scripts the real-profile search terms. The D9 pass of 2026-12-06 had already redacted both and recorded each change in a `REDACTIONS.md`; the line now says so.
+  - Accepted with the integration and left for wave 4: the effort fixture's "after the composer was first seen" counts from the settled composer step, 1.1 to 1.8 s after the first frame that the boot-write rule uses (wave 3 report, finding 7).
+  - Still open: the blocked Measurement item above (account states).

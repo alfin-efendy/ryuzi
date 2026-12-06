@@ -123,7 +123,7 @@
       "home": "no entries outside the probe directories",
       "credentialManager": "no target added or removed"
     },
-    "decisionInput": "D7: an invalid key is retried ten times over about three minutes before the Turn fails"
+    "decisionInput": "Retries, settled by ADR 0009 (D7): an invalid key is retried ten times over about three minutes before the Turn fails"
   },
   "identity": {
     "undecided": {

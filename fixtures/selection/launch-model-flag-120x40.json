@@ -165,12 +165,12 @@
   },
   "negativePath": "Esc in the picker keeps the launched model ('Kept model as …') and writes nothing. An unknown ID and a missing value are covered in print mode (print-model-alias-and-unknown.json, fixtures/cli/missing-model-value.json); interactively they were not measured.",
   "staticOnly": "The bundle builds the origin notice only for project or managed settings and returns none when --model or ANTHROPIC_MODEL is set; these runs agree. Choosing another entry in a --model session, and --model with a provider-qualified or unknown ID interactively, were not measured.",
-  "multiProvider": "ADR 0001 sends the chosen ID unchanged. The comparator resolves the alias to a catalog ID and applies per-model catalog parameters (max_tokens 32000 and effort 'high' for claude-sonnet-4-6; 128000 and 'medium' for the alias's claude-sonnet-5-5); the label, the 'Newer version available' hint and the sixth entry come from its built-in catalog, which Ryuzi does not have. The /model record sent as history is input to D11.",
+  "multiProvider": "ADR 0001 sends the chosen ID unchanged. The comparator resolves the alias to a catalog ID and applies per-model catalog parameters (max_tokens 32000 and effort 'high' for claude-sonnet-4-6; 128000 and 'medium' for the alias's claude-sonnet-5-5); the label, the 'Newer version available' hint and the sixth entry come from its built-in catalog, which Ryuzi does not have. Ryuzi does not send the /model record as history (ADR 0013, D11).",
   "identity": {
     "undecided": {
-      "catalog": "Sonnet 4.6, Sonnet 5.5, the entry rows, prices and 'Newer version available · select Sonnet for Sonnet 5.5' come from the comparator's catalog; the alias wording is open under D1",
+      "catalog": "Sonnet 4.6, Sonnet 5.5, the entry rows, prices and 'Newer version available · select Sonnet for Sonnet 5.5' come from the comparator's catalog; Ryuzi has no built-in alias (ADR 0003, D1)",
       "statusRows": "the 'Managed settings (remote)' and 'Organization policy' rows name the comparator's remote services (auth-status-connect-purpose.json)",
-      "helperModel": "the session-naming request's small model (D5)"
+      "helperModel": "the session-naming request's small model (ADR 0007, D5)"
     }
   },
   "normalizations": [
