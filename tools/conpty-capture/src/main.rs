@@ -1,0 +1,757 @@
+//! Run a scripted terminal scenario against a console program through a Windows
+//! pseudo console and record what a terminal would show after each step.
+//!
+//! Usage: conpty-capture <scenario.json> <new-output-dir>
+
+mod conpty;
+mod fsobs;
+mod keys;
+mod screen;
+
+use std::collections::BTreeMap;
+use std::env;
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Map, Value};
+
+use conpty::{Output, Session};
+use screen::{Replies, Screen};
+
+fn main() -> ExitCode {
+    let args: Vec<String> = env::args().collect();
+    if args.len() != 3 {
+        eprintln!("usage: conpty-capture <scenario.json> <new-output-dir>");
+        return ExitCode::from(2);
+    }
+    match run(Path::new(&args[1]), Path::new(&args[2])) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("conpty-capture: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+type Result<T> = std::result::Result<T, String>;
+
+fn str_field<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
+    v.get(key).and_then(Value::as_str)
+}
+
+fn u64_field(v: &Value, key: &str, default: u64) -> u64 {
+    v.get(key).and_then(Value::as_u64).unwrap_or(default)
+}
+
+fn masked_env(env: &BTreeMap<String, String>) -> Value {
+    let mut out = Map::new();
+    for (k, v) in env {
+        let upper = k.to_uppercase();
+        let secret = ["KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL"]
+            .iter()
+            .any(|s| upper.contains(s));
+        out.insert(k.clone(), json!(if secret { "<set>" } else { v.as_str() }));
+    }
+    Value::Object(out)
+}
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    needle.is_empty() || haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+/// Sends an empty POST to a loopback URL (for example a mock provider's tick
+/// route) and returns the response status. Other hosts are refused.
+fn post_loopback(url: &str) -> Result<u16> {
+    let rest = url
+        .strip_prefix("http://")
+        .ok_or("post: only http:// URLs")?;
+    let (authority, path) = match rest.find('/') {
+        Some(i) => (&rest[..i], &rest[i..]),
+        None => (rest, "/"),
+    };
+    let addr: std::net::SocketAddr = authority
+        .replace("localhost", "127.0.0.1")
+        .parse()
+        .map_err(|e| format!("post {url}: {e}"))?;
+    if !addr.ip().is_loopback() {
+        return Err(format!("post {url}: not a loopback address"));
+    }
+    let timeout = Duration::from_secs(5);
+    let mut stream = std::net::TcpStream::connect_timeout(&addr, timeout)
+        .map_err(|e| format!("post {url}: {e}"))?;
+    stream
+        .set_read_timeout(Some(timeout))
+        .map_err(|e| e.to_string())?;
+    write!(stream, "POST {path} HTTP/1.1\r\nHost: {authority}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        .map_err(|e| format!("post {url}: {e}"))?;
+    let mut line = String::new();
+    std::io::BufRead::read_line(&mut std::io::BufReader::new(&stream), &mut line)
+        .map_err(|e| format!("post {url}: {e}"))?;
+    line.split(' ')
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| format!("post {url}: bad status line {line:?}"))
+}
+
+struct Runner {
+    session: Session,
+    rx: Receiver<Output>,
+    screen: Screen,
+    parser: anstyle_parse::Parser,
+    out_dir: PathBuf,
+    raw: File,
+    chunks: File,
+    inputs: File,
+    steps: File,
+    raw_len: u64,
+    start: Instant,
+    last_output: Instant,
+    output_closed: bool,
+    exit: Option<(u32, u64)>,
+    observe: Vec<(String, PathBuf)>,
+    fs_state: Vec<BTreeMap<String, fsobs::Entry>>,
+    copy_limit: u64,
+    input_encoding: String,
+    quiet_ms: u64,
+    max_ms: u64,
+    step_index: usize,
+    last_raw: u64,
+    last_event: usize,
+    last_scrolled: u64,
+}
+
+impl Runner {
+    fn ms(&self) -> u64 {
+        self.start.elapsed().as_millis() as u64
+    }
+
+    fn ingest(&mut self, at: Instant, bytes: &[u8]) -> Result<()> {
+        self.raw.write_all(bytes).map_err(|e| e.to_string())?;
+        let at_ms = at.duration_since(self.start).as_millis() as u64;
+        writeln!(
+            self.chunks,
+            "{}",
+            json!({ "atMs": at_ms, "offset": self.raw_len, "len": bytes.len() })
+        )
+        .map_err(|e| e.to_string())?;
+        for (i, b) in bytes.iter().enumerate() {
+            self.screen.offset = self.raw_len + i as u64;
+            self.parser.advance(&mut self.screen, *b);
+        }
+        self.raw_len += bytes.len() as u64;
+        self.last_output = at;
+        if !self.screen.replies.is_empty() {
+            let reply = std::mem::take(&mut self.screen.replies);
+            self.send(&String::from_utf8_lossy(&reply), "reply")?;
+        }
+        Ok(())
+    }
+
+    fn check_exit(&mut self) {
+        if self.exit.is_none() {
+            if let Some(code) = self.session.exit_code() {
+                self.exit = Some((code, self.ms()));
+            }
+        }
+    }
+
+    fn pump_once(&mut self, wait: Duration) -> Result<()> {
+        if self.output_closed {
+            thread::sleep(wait);
+        } else {
+            match self.rx.recv_timeout(wait) {
+                Ok(Output::Data(at, bytes)) => self.ingest(at, &bytes)?,
+                Ok(Output::Closed) | Err(RecvTimeoutError::Disconnected) => {
+                    self.output_closed = true
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+        }
+        self.check_exit();
+        Ok(())
+    }
+
+    fn pump_for(&mut self, ms: u64) -> Result<()> {
+        let until = Instant::now() + Duration::from_millis(ms);
+        while Instant::now() < until {
+            self.pump_once(Duration::from_millis(10).min(until - Instant::now()))?;
+        }
+        Ok(())
+    }
+
+    fn settle(&mut self, quiet: u64, max: u64) -> Result<&'static str> {
+        let begin = Instant::now();
+        loop {
+            let since = self.last_output.max(begin);
+            if since.elapsed() >= Duration::from_millis(quiet) {
+                return Ok("quiet");
+            }
+            if begin.elapsed() >= Duration::from_millis(max) {
+                return Ok("max");
+            }
+            if self.output_closed && self.exit.is_some() {
+                return Ok("closed");
+            }
+            self.pump_once(Duration::from_millis(10))?;
+        }
+    }
+
+    fn screen_text(&self) -> String {
+        self.screen
+            .visible()
+            .iter()
+            .map(|l| l.text())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn wait_until(&mut self, timeout: u64, mut done: impl FnMut(&Runner) -> bool) -> Result<bool> {
+        let begin = Instant::now();
+        loop {
+            if done(self) {
+                return Ok(true);
+            }
+            if begin.elapsed() >= Duration::from_millis(timeout) {
+                return Ok(false);
+            }
+            if self.output_closed && self.exit.is_some() {
+                return Ok(done(self));
+            }
+            self.pump_once(Duration::from_millis(10))?;
+        }
+    }
+
+    /// Waits for output that arrives from now on until it contains `pattern`,
+    /// even across chunk boundaries, and returns the chunk that completed the
+    /// match. Returns `None` on timeout or when the output closes first.
+    fn wait_for_raw(&mut self, pattern: &[u8], timeout: u64) -> Result<Option<Value>> {
+        let begin = Instant::now();
+        let mut seen = Vec::new();
+        while !self.output_closed && begin.elapsed() < Duration::from_millis(timeout) {
+            match self.rx.recv_timeout(Duration::from_millis(10)) {
+                Ok(Output::Data(at, bytes)) => {
+                    let offset = self.raw_len;
+                    self.ingest(at, &bytes)?;
+                    seen.extend_from_slice(&bytes);
+                    if contains(&seen, pattern) {
+                        let at_ms = at.duration_since(self.start).as_millis() as u64;
+                        return Ok(Some(
+                            json!({ "atMs": at_ms, "offset": offset, "len": bytes.len() }),
+                        ));
+                    }
+                }
+                Ok(Output::Closed) | Err(RecvTimeoutError::Disconnected) => {
+                    self.output_closed = true
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+            self.check_exit();
+        }
+        Ok(None)
+    }
+
+    fn send(&mut self, data: &str, origin: &str) -> Result<()> {
+        let at = self.ms();
+        let written = self.session.write(data.as_bytes());
+        writeln!(
+            self.inputs,
+            "{}",
+            json!({ "atMs": at, "step": self.step_index, "origin": origin, "data": data, "error": written.as_ref().err().map(|e| e.to_string()) })
+        )
+        .map_err(|e| e.to_string())?;
+        written.map_err(|e| e.to_string())
+    }
+
+    fn win32(&self) -> bool {
+        match self.input_encoding.as_str() {
+            "vt" => false,
+            "win32" => true,
+            _ => self.screen.dec(9001),
+        }
+    }
+
+    fn fs_changes(&mut self) -> Result<Value> {
+        let mut out = Map::new();
+        for i in 0..self.observe.len() {
+            let (label, root) = self.observe[i].clone();
+            let now = fsobs::scan(&root);
+            let changes = fsobs::diff(&self.fs_state[i], &now);
+            for change in &changes {
+                let rel = change["path"].as_str().unwrap_or_default();
+                let copy = change["change"] != "removed"
+                    && change["kind"] == "file"
+                    && change["size"].as_u64().unwrap_or(u64::MAX) <= self.copy_limit;
+                if copy {
+                    let dest = self
+                        .out_dir
+                        .join("files")
+                        .join(format!("{:02}", self.step_index))
+                        .join(&label)
+                        .join(rel);
+                    if let Some(parent) = dest.parent() {
+                        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                    }
+                    let _ = fs::copy(root.join(rel), &dest);
+                }
+            }
+            if !changes.is_empty() {
+                out.insert(label, Value::Array(changes));
+            }
+            self.fs_state[i] = now;
+        }
+        Ok(Value::Object(out))
+    }
+
+    fn snapshot(&mut self, label: &str, action: &Value, outcome: Value) -> Result<Value> {
+        let new_lines = (self.screen.scrolled_total - self.last_scrolled) as usize;
+        let available = self.screen.scrollback.len();
+        let new_scrollback: Vec<String> = self.screen.scrollback
+            [available.saturating_sub(new_lines)..]
+            .iter()
+            .map(|l| l.text())
+            .collect();
+        let events: Vec<Value> = self.screen.events[self.last_event..].to_vec();
+        let record = json!({
+            "index": self.step_index,
+            "label": label,
+            "action": action,
+            "atMs": self.ms(),
+            "outcome": outcome,
+            "screen": self.screen.snapshot(),
+            "newScrollback": new_scrollback,
+            "rawRange": [self.last_raw, self.raw_len],
+            "events": events,
+            "process": match self.exit {
+                Some((code, at)) => json!({ "running": false, "exitCode": code, "exitedAtMs": at }),
+                None => json!({ "running": true }),
+            },
+            "filesystem": self.fs_changes()?,
+        });
+        writeln!(self.steps, "{record}").map_err(|e| e.to_string())?;
+        self.last_raw = self.raw_len;
+        self.last_event = self.screen.events.len();
+        self.last_scrolled = self.screen.scrolled_total;
+        Ok(record)
+    }
+
+    fn step(&mut self, step: &Value) -> Result<Value> {
+        let label = str_field(step, "label").unwrap_or("").to_string();
+        let mut outcome = Map::new();
+        let gap = u64_field(step, "gapMs", 60);
+        let timeout = u64_field(step, "timeoutMs", 15000);
+        let mut settle = true;
+        if let Some(keys) = step.get("keys").and_then(Value::as_array) {
+            for key in keys {
+                let spec = key.as_str().ok_or("keys must be strings")?;
+                let encoded = keys::encode_key(spec, self.win32(), self.screen.dec(1))?;
+                self.send(&encoded, &format!("key:{spec}"))?;
+                self.pump_for(gap)?;
+            }
+        } else if let Some(text) = str_field(step, "text") {
+            let char_gap = u64_field(step, "charGapMs", 0);
+            if char_gap == 0 {
+                let encoded = keys::encode_text(text, self.win32());
+                self.send(&encoded, "text")?;
+            } else {
+                for c in text.chars() {
+                    let encoded = keys::encode_text(&c.to_string(), self.win32());
+                    self.send(&encoded, "text")?;
+                    self.pump_for(char_gap)?;
+                }
+            }
+        } else if let Some(text) = str_field(step, "paste") {
+            let normalized = match str_field(step, "lineEndings").unwrap_or("cr") {
+                "lf" => text.replace("\r\n", "\n"),
+                "crlf" => text.replace("\r\n", "\n").replace('\n', "\r\n"),
+                _ => text.replace("\r\n", "\r").replace('\n', "\r"),
+            };
+            let bracketed = match str_field(step, "bracketed").unwrap_or("auto") {
+                "always" => true,
+                "never" => false,
+                _ => self.screen.dec(2004),
+            };
+            outcome.insert("bracketed".into(), json!(bracketed));
+            let data = if bracketed {
+                format!("\x1b[200~{normalized}\x1b[201~")
+            } else {
+                normalized
+            };
+            self.send(&data, "paste")?;
+        } else if let Some(raw) = str_field(step, "raw") {
+            self.send(raw, "raw")?;
+        } else if let Some(size) = step.get("resize") {
+            let columns = u64_field(size, "columns", 0) as usize;
+            let rows = u64_field(size, "rows", 0) as usize;
+            if columns < 2 || rows < 1 {
+                return Err("resize needs columns and rows".into());
+            }
+            self.screen.resize(columns, rows);
+            self.session
+                .resize(columns as u16, rows as u16)
+                .map_err(|e| e.to_string())?;
+        } else if let Some(url) = str_field(step, "post") {
+            let status = post_loopback(url)?;
+            outcome.insert("status".into(), json!(status));
+        } else if let Some(ms) = step.get("sleepMs").and_then(Value::as_u64) {
+            self.pump_for(ms)?;
+            settle = false;
+        } else if let Some(want) = step.get("waitFor") {
+            let texts: Vec<String> = match want {
+                Value::String(s) => vec![s.clone()],
+                Value::Array(a) => a
+                    .iter()
+                    .filter_map(|v| v.as_str().map(String::from))
+                    .collect(),
+                _ => return Err("waitFor must be a string or array".into()),
+            };
+            let found = self.wait_until(timeout, |r| {
+                let screen = r.screen_text();
+                texts.iter().any(|t| screen.contains(t.as_str()))
+            })?;
+            outcome.insert("matched".into(), json!(found));
+        } else if let Some(gone) = str_field(step, "waitForGone") {
+            let gone = gone.to_string();
+            let cleared = self.wait_until(timeout, |r| !r.screen_text().contains(gone.as_str()))?;
+            outcome.insert("matched".into(), json!(cleared));
+        } else if step.get("waitExit").is_some() {
+            let exited = self.wait_until(timeout, |r| r.exit.is_some())?;
+            outcome.insert("matched".into(), json!(exited));
+        } else if let Some(code) = step.get("terminate").and_then(Value::as_u64) {
+            if let Some(pattern) = str_field(step, "whenRaw") {
+                let chunk = self.wait_for_raw(pattern.as_bytes(), timeout)?;
+                outcome.insert("matched".into(), json!(chunk.is_some()));
+                outcome.insert("triggerChunk".into(), chunk.unwrap_or(Value::Null));
+            }
+            outcome.insert("terminatedAtMs".into(), json!(self.ms()));
+            outcome.insert("rawOffsetAtTerminate".into(), json!(self.raw_len));
+            outcome.insert(
+                "synchronizedOutputAtTerminate".into(),
+                json!(self.screen.dec(2026)),
+            );
+            self.session.terminate(code as u32);
+        } else if step.get("closeConsole").is_some() {
+            self.session.close_console();
+        } else if step.get("snapshot").is_none() {
+            return Err(format!("step has no action: {step}"));
+        }
+        if settle && step.get("settle") != Some(&Value::Bool(false)) {
+            let quiet = u64_field(step, "quietMs", self.quiet_ms);
+            let max = u64_field(step, "maxMs", self.max_ms);
+            let by = self.settle(quiet, max)?;
+            outcome.insert("settledBy".into(), json!(by));
+        }
+        let mut action = step.clone();
+        if let Some(obj) = action.as_object_mut() {
+            obj.remove("label");
+        }
+        self.snapshot(&label, &action, Value::Object(outcome))
+    }
+}
+
+fn run(scenario_path: &Path, out_dir: &Path) -> Result<()> {
+    let text = fs::read_to_string(scenario_path)
+        .map_err(|e| format!("{}: {e}", scenario_path.display()))?;
+    let scenario: Value = serde_json::from_str(&text).map_err(|e| format!("scenario: {e}"))?;
+    if out_dir.exists()
+        && fs::read_dir(out_dir)
+            .map_err(|e| e.to_string())?
+            .next()
+            .is_some()
+    {
+        return Err(format!("{} is not empty", out_dir.display()));
+    }
+    fs::create_dir_all(out_dir).map_err(|e| e.to_string())?;
+
+    let executable = str_field(&scenario, "executable").ok_or("scenario.executable is required")?;
+    let args: Vec<String> = scenario
+        .get("args")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect()
+        })
+        .unwrap_or_default();
+    let cwd = PathBuf::from(str_field(&scenario, "cwd").ok_or("scenario.cwd is required")?);
+    let mut environment = BTreeMap::new();
+    for name in scenario
+        .get("inheritEnv")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let name = name.as_str().ok_or("inheritEnv entries must be strings")?;
+        if let Ok(value) = env::var(name) {
+            environment.insert(name.to_string(), value);
+        }
+    }
+    if let Some(vars) = scenario.get("env").and_then(Value::as_object) {
+        for (k, v) in vars {
+            environment.insert(
+                k.clone(),
+                v.as_str().ok_or("env values must be strings")?.to_string(),
+            );
+        }
+    }
+    let size = scenario.get("size").ok_or("scenario.size is required")?;
+    let columns = u64_field(size, "columns", 120) as usize;
+    let rows = u64_field(size, "rows", 40) as usize;
+    let reply_mode = match str_field(&scenario, "replies").unwrap_or("none") {
+        "cursor" => Replies::Cursor,
+        _ => Replies::None,
+    };
+    let observe: Vec<(String, PathBuf)> = scenario
+        .get("observe")
+        .and_then(Value::as_object)
+        .map(|o| {
+            o.iter()
+                .filter_map(|(k, v)| v.as_str().map(|p| (k.clone(), PathBuf::from(p))))
+                .collect()
+        })
+        .unwrap_or_default();
+    let fs_state: Vec<_> = observe.iter().map(|(_, p)| fsobs::scan(p)).collect();
+    let initial_fs = fs_state.clone();
+
+    fs::write(out_dir.join("scenario.json"), &text).map_err(|e| e.to_string())?;
+    let create = |name: &str| File::create(out_dir.join(name)).map_err(|e| e.to_string());
+    let (raw, chunks, inputs, steps) = (
+        create("raw.vt")?,
+        create("chunks.jsonl")?,
+        create("input.jsonl")?,
+        create("steps.jsonl")?,
+    );
+
+    let start = Instant::now();
+    let (session, rx) = Session::spawn(
+        executable,
+        &args,
+        &cwd,
+        &environment,
+        columns as u16,
+        rows as u16,
+    )
+    .map_err(|e| format!("spawn {executable}: {e}"))?;
+    let pid = session.pid;
+    let settle = scenario.get("settle").cloned().unwrap_or(Value::Null);
+    let mut runner = Runner {
+        session,
+        rx,
+        screen: Screen::new(
+            columns,
+            rows,
+            u64_field(&scenario, "scrollback", 10000) as usize,
+            reply_mode,
+        ),
+        parser: anstyle_parse::Parser::default(),
+        out_dir: out_dir.to_path_buf(),
+        raw,
+        chunks,
+        inputs,
+        steps,
+        raw_len: 0,
+        start,
+        last_output: start,
+        output_closed: false,
+        exit: None,
+        observe,
+        fs_state,
+        copy_limit: u64_field(&scenario, "copyChangedFilesUpTo", 262144),
+        input_encoding: str_field(&scenario, "inputEncoding")
+            .unwrap_or("auto")
+            .to_string(),
+        quiet_ms: u64_field(&settle, "quietMs", 400),
+        max_ms: u64_field(&settle, "maxMs", 4000),
+        step_index: 0,
+        last_raw: 0,
+        last_event: 0,
+        last_scrolled: 0,
+    };
+
+    let mut step_failures = Vec::new();
+    let steps: Vec<Value> = scenario
+        .get("steps")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    for (i, step) in steps.iter().enumerate() {
+        runner.step_index = i;
+        match runner.step(step) {
+            Ok(record) => {
+                let matched = record["outcome"].get("matched").and_then(Value::as_bool);
+                if matched == Some(false) && step.get("required") == Some(&Value::Bool(true)) {
+                    step_failures
+                        .push(json!({ "step": i, "reason": "required wait did not match" }));
+                    break;
+                }
+            }
+            Err(e) => {
+                step_failures.push(json!({ "step": i, "reason": e }));
+                break;
+            }
+        }
+    }
+
+    // Cleanup is part of the record: say whether the program was still running.
+    runner.step_index = steps.len();
+    let still_running = runner.exit.is_none();
+    if still_running {
+        runner.session.terminate(0xC0DE);
+        runner.wait_until(5000, |r| r.exit.is_some())?;
+    }
+    runner.settle(500, 3000)?;
+    let cleanup_action =
+        json!({ "cleanup": if still_running { "terminated by harness" } else { "none" } });
+    runner.snapshot("after-exit", &cleanup_action, json!({}))?;
+    runner.step_index += 1;
+    runner.session.close_console();
+    runner.wait_until(5000, |r| r.output_closed)?;
+    runner.snapshot(
+        "after-console-close",
+        &json!({ "closeConsole": true }),
+        json!({}),
+    )?;
+    runner.session.join_reader();
+
+    let final_fs: Vec<Value> = runner
+        .observe
+        .iter()
+        .zip(initial_fs.iter())
+        .map(|((label, root), before)| {
+            let after = fsobs::scan(root);
+            let listing: Vec<Value> = after
+                .iter()
+                .map(|(p, e)| json!({ "path": p, "kind": if e.dir { "dir" } else { "file" }, "size": e.size }))
+                .collect();
+            json!({ "label": label, "changes": fsobs::diff(before, &after), "after": listing })
+        })
+        .collect();
+    let mut by_kind: BTreeMap<String, usize> = BTreeMap::new();
+    for e in &runner.screen.events {
+        *by_kind
+            .entry(e["kind"].as_str().unwrap_or("").to_string())
+            .or_default() += 1;
+    }
+    let unhandled: Vec<&Value> = runner
+        .screen
+        .events
+        .iter()
+        .filter(|e| {
+            e["kind"].as_str().is_some_and(|k| {
+                k.starts_with("unhandled") || k == "query" || k == "dcs" || k == "osc"
+            })
+        })
+        .collect();
+    let result = json!({
+        "harness": { "name": env!("CARGO_PKG_NAME"), "version": env!("CARGO_PKG_VERSION") },
+        "executable": executable,
+        "args": args,
+        "cwd": cwd.to_string_lossy(),
+        "environment": masked_env(&environment),
+        "initialSize": { "columns": columns, "rows": rows },
+        "pid": pid,
+        "exit": match runner.exit {
+            Some((code, at)) => json!({ "code": code, "atMs": at, "terminatedByHarness": still_running }),
+            None => json!(null),
+        },
+        "durationMs": runner.ms(),
+        "rawBytes": runner.raw_len,
+        "stepFailures": step_failures,
+        "finalScreen": runner.screen.snapshot(),
+        "mainTranscript": runner.screen.main_transcript(),
+        "eventCounts": by_kind,
+        "queriesAndUninterpreted": unhandled,
+        "filesystem": final_fs,
+    });
+    fs::write(
+        out_dir.join("result.json"),
+        serde_json::to_string_pretty(&result).unwrap(),
+    )
+    .map_err(|e| e.to_string())?;
+    let mut events = create("events.jsonl")?;
+    for e in &runner.screen.events {
+        writeln!(events, "{e}").map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::post_loopback;
+    use std::io::{Read, Write};
+
+    #[test]
+    fn post_reaches_only_loopback() {
+        assert!(post_loopback("http://192.0.2.1:80/x")
+            .unwrap_err()
+            .contains("not a loopback"));
+        assert!(post_loopback("https://127.0.0.1:1/x").is_err());
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut head = Vec::new();
+            let mut buf = [0u8; 256];
+            while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = stream.read(&mut buf).unwrap();
+                assert!(n > 0, "request head ended early");
+                head.extend_from_slice(&buf[..n]);
+            }
+            stream
+                .write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n")
+                .unwrap();
+            String::from_utf8_lossy(&head).into_owned()
+        });
+        assert_eq!(
+            post_loopback(&format!("http://127.0.0.1:{port}/__mock/tick?n=2")).unwrap(),
+            204
+        );
+        assert!(server
+            .join()
+            .unwrap()
+            .starts_with("POST /__mock/tick?n=2 HTTP/1.1\r\n"));
+    }
+
+    #[test]
+    fn terminate_when_raw_waits_for_the_output_then_kills() {
+        let dir = std::env::temp_dir().join(format!("conpty-capture-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let comspec =
+            std::env::var("ComSpec").unwrap_or_else(|_| r"C:\Windows\System32\cmd.exe".into());
+        // `pause` keeps cmd running, so only the timed termination can end it.
+        let scenario = serde_json::json!({
+            "executable": comspec,
+            "args": ["/d", "/s", "/c", "echo ready-marker&pause>nul"],
+            "cwd": dir.to_string_lossy(),
+            "inheritEnv": ["SystemRoot"],
+            "size": { "columns": 80, "rows": 24 },
+            "steps": [{ "label": "kill", "terminate": 7, "whenRaw": "ready-marker", "timeoutMs": 10000, "required": true }]
+        });
+        let scenario_path = dir.join("scenario.json");
+        std::fs::write(&scenario_path, scenario.to_string()).unwrap();
+        let out = dir.join("out");
+        super::run(&scenario_path, &out).unwrap();
+
+        let result: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(out.join("result.json")).unwrap())
+                .unwrap();
+        assert_eq!(result["exit"]["code"], 7);
+        assert_eq!(result["exit"]["terminatedByHarness"], false);
+        let steps = std::fs::read_to_string(out.join("steps.jsonl")).unwrap();
+        let step: serde_json::Value = serde_json::from_str(steps.lines().next().unwrap()).unwrap();
+        let outcome = &step["outcome"];
+        assert_eq!(outcome["matched"], true);
+        let chunk_end = outcome["triggerChunk"]["offset"].as_u64().unwrap()
+            + outcome["triggerChunk"]["len"].as_u64().unwrap();
+        assert!(outcome["rawOffsetAtTerminate"].as_u64().unwrap() >= chunk_end);
+        let raw = std::fs::read(out.join("raw.vt")).unwrap();
+        assert!(super::contains(&raw[..chunk_end as usize], b"ready-marker"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

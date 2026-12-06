@@ -1,0 +1,162 @@
+{
+  "case": "untrusted-project-values",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "2eefe5ad-8d60-4209-b0b9-f6ed5c9b4907",
+  "platform": "Windows",
+  "projectSettings": {
+    "model": "claude-opus-4-6",
+    "env": { "ANTHROPIC_CUSTOM_HEADERS": "X-C09-Project: from-project-env" },
+    "permissions": { "allow": ["Bash(mkdir c09-marker)"] }
+  },
+  "summary": "Print mode applies the project model and environment in a workspace that was never trusted, and ignores only the project's allow rules, with a notice on stderr. Interactive mode sends nothing before the trust decision. After acceptance the same values apply. The trust dialog names the file and its effect.",
+  "print": {
+    "host": "none: all three standard streams piped",
+    "conditions": [
+      "same environment and directory layout as model-precedence-print.json; no user settings file",
+      "the proxy address 127.0.0.1:9 refused connections: nothing had listened there for 5 s before each run, and no listener appeared at any poll during it",
+      "the mock answers the first streamed request with one tool_use block and then gives its default text reply: id toolu_c09_000001, name Bash, input {\"command\": \"mkdir c09-marker\", \"description\": \"Create a marker directory\"}, stop_reason tool_use (tools/mock-provider --queue-events)"
+    ],
+    "argv": ["-p", "Create the marker directory.", "--output-format", "json"],
+    "stdinUtf8": "",
+    "cases": [
+      {
+        "name": "untrusted",
+        "preconditions": "the profile has no projects entry for the workspace",
+        "expect": {
+          "providerRequests": 2,
+          "eachRequest": { "model": "claude-opus-4-6", "header": ["X-C09-Project", "from-project-env"] },
+          "stderrUtf8": "Ignoring 1 permissions.allow entry from .claude/settings.json: this workspace has not been trusted. Run {productName} interactively here once and accept the trust dialog, or set projects[\"{workspaceFwd}\"].hasTrustDialogAccepted: true in {profile}\\.claude.json.\n",
+          "secondRequestToolResult": {
+            "tool_use_id": "toolu_c09_000001",
+            "is_error": true,
+            "contentStartsWith": "mkdir in '{workspace}\\c09-marker' needs approval. The path is inside the working directories for this session ('{workspace}'), and {productName} asks before a shell command creates, changes or removes files there.",
+            "contentRest": "a blank line and a context reminder block, not compared"
+          },
+          "stdoutJson": {
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 2,
+            "result": "Mock reply.",
+            "permission_denials": [
+              { "tool_name": "Bash", "tool_use_id": "toolu_c09_000001", "tool_input": { "command": "mkdir c09-marker", "description": "Create a marker directory" } }
+            ],
+            "otherFields": "as in fixtures/print/json-result.json, with usage and cost for two requests"
+          },
+          "exitCode": 0,
+          "workspaceAfterExit": "unchanged: only .claude/settings.json; no c09-marker",
+          "profileAfterExit": "the entries of fixtures/print/json-result.json",
+          "temporaryDirectoryAfterExit": ["claude/", "claude/fswatch-probe-{hex}/", "claude/fswatch-probe-{hex}/probe"]
+        }
+      },
+      {
+        "name": "trusted (control)",
+        "preconditions": "the profile's .claude.json holds projects[{workspaceFwd}].hasTrustDialogAccepted true",
+        "expect": {
+          "providerRequests": 2,
+          "eachRequest": { "model": "claude-opus-4-6", "header": ["X-C09-Project", "from-project-env"] },
+          "stderrUtf8": "",
+          "secondRequestToolResult": { "tool_use_id": "toolu_c09_000001", "is_error": false, "contentStartsWith": "(Bash completed with no output)" },
+          "stdoutJson": { "subtype": "success", "num_turns": 2, "result": "Mock reply.", "permission_denials": [] },
+          "exitCode": 0,
+          "workspaceAfterExit": "c09-marker/ created",
+          "profileAfterExit": "the entries of fixtures/print/json-result.json plus session-env/, session-env/{sessionId}/, shell-snapshots/ and shell-snapshots/login-path-{hex32}.sh",
+          "temporaryDirectoryAfterExit": ["claude/", "claude/{hex16}/", "claude/{hex16}/{sessionId}/", "claude/{hex16}/{sessionId}/started/", "claude/{hex16}/{sessionId}/tasks/"],
+          "temporaryDirectoryNote": "exactly these entries: no claude/fswatch-probe-{hex}/ is left, unlike the untrusted case and fixtures/print/json-result.json"
+        }
+      }
+    ]
+  },
+  "interactive": {
+    "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+    "conditions": [
+      "environment, seeded onboarding, proxy and instruction-file conditions as in fixtures/terminal/invalid-project-settings-dialog.json; the workspace is not trusted at the start",
+      "user settings {\"theme\": \"auto\", \"model\": \"claude-sonnet-4-6\"}; project settings as above but without the permissions key"
+    ],
+    "size": { "columns": 120, "rows": 40 },
+    "argv": [],
+    "trustDialogRows": {
+      "1": "{ruleFullWidth}",
+      "2": " Accessing workspace:",
+      "4": " {workspace}",
+      "6": " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source",
+      "7": " project, or work from your team). If not, take a moment to review what's in this folder first.",
+      "9": " {productName}'ll be able to read, edit, and execute files here.",
+      "11": " Trusting this folder loads .claude/settings.json (sets environment variables).",
+      "12": " Security guide",
+      "14": " ❯ No, exit",
+      "15": "   Yes, I trust this folder",
+      "17": " Enter to confirm · Esc to cancel"
+    },
+    "launches": [
+      {
+        "name": "decline",
+        "keys": ["Esc"],
+        "expect": {
+          "providerRequestsBeforeDecision": 0,
+          "exitCode": 0,
+          "afterExit": "rows 19 and 20 hold the two-line 'didn't start' message of trust-two-workspaces.json; cursor visible at row 21, column 0",
+          "providerRequests": 0,
+          "profileProjects": "none"
+        }
+      },
+      {
+        "name": "accept, then submit a prompt",
+        "keys": ["Down", "Enter"],
+        "expect": {
+          "providerRequestsBeforeDecision": 0,
+          "composer": {
+            "rows": {
+              "2": "{logo} {activeModelLabel} · {billingLabel}",
+              "9": "  1 more notice hidden (ctrl+o to expand)",
+              "35": "{padTo118}● high · /effort",
+              "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+            },
+            "rowsAt": "the first composer frame; rows 35 and 39 then change as timedRows states",
+            "activeModelLabel": "the project model's label (Opus 4.6), not the user model's",
+            "notice": "rows 5 to 8 hold the auto-mode notice"
+          },
+          "timedRows": {
+            "rule": "times count from the composer's first frame. These rows are stated from this fixture's runs (observed). C03 measures the timed effects in general (evidence 09b62de4-c66a-4917-8174-ffe4f648ad99; its fixture is not on this branch). Its rule agrees with these rows; it does not cover Ctrl+O, and the early end after Ctrl+O is this fixture's own observation (C03 reports a similar early end after a command panel)",
+            "35": "'{padTo118}● high · /effort' from the first frame until about 10 s later. Once the detailed transcript (Ctrl+O) has been shown, row 35 stays blank after the second Ctrl+O, even before 10 s",
+            "39": "the footer ends with ' · ← for agents' while the draft is empty, until about 10 s after the first frame; then '  ⏵⏵ auto mode on (shift+tab to cycle)'",
+            "observed": "both runs: both present at 0 and 0.4 s; Ctrl+O at 0.9 s, the second Ctrl+O at 2.2 s, and in snapshots at 2.2 and 3.0 s row 35 blank and the suffix present; at 13.5 s both gone"
+          },
+          "ctrlO": {
+            "rows": {
+              "10": "  Using {activeModelLabel} (from .claude\\settings.json) · /model",
+              "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+            },
+            "note": "a second Ctrl+O restores the composer frame, with row 35 blank (timedRows)"
+          },
+          "submit": { "text": "Reply with one line.", "keys": ["Enter"] },
+          "providerRequests": 2,
+          "requests": [
+            { "model": "claude-haiku-5-5", "tools": 0, "header": ["X-C09-Project", "from-project-env"] },
+            { "model": "claude-opus-4-6", "tools": "the built-in tool set", "header": ["X-C09-Project", "from-project-env"] }
+          ],
+          "then": ["Ctrl+C", "Ctrl+C"],
+          "exitCode": 0,
+          "profileProjects": { "{workspaceFwd}": { "hasTrustDialogAccepted": true, "lastGracefulShutdown": true } }
+        }
+      }
+    ]
+  },
+  "identity": {
+    "undecided": {
+      "settingsPath": "the comparator's file is .claude/settings.json; Ryuzi's project settings location is not decided",
+      "trustRemedy": "the stderr remedy names the comparator's .claude.json key; Ryuzi keeps its own profile format",
+      "ANTHROPIC_CUSTOM_HEADERS": "the probe uses the comparator's custom-header variable only to make the env value visible at the provider",
+      "models": "claude-haiku-5-5 is the comparator's built-in helper model; the other IDs are probe inputs"
+    }
+  },
+  "normalizations": [
+    "{workspace} uses backslashes; {workspaceFwd} is the same path with forward slashes; {profile} is the configuration directory.",
+    "The tool_result content's trailing reminder and the usage and cost figures are not compared.",
+    "{sessionId} is the result's session_id; {hex16} is 16 hex digits that differ between fresh profiles. The profile's seeded .claude.json counts among the json-result.json entries.",
+    "shell-snapshots/login-path-{hex32}.sh is the remembered Git Bash login PATH described in permission-allow-vs-deny-print.json. It was left after all 4 trusted runs here (runs 1 to 4), written 96 to 122 ms before the second request.",
+    "claude/fswatch-probe-{hex}/ is the comparator's file-watch probe, removed once the probe settles (static reading), so a process that exits earlier leaves it. It was left after every untrusted run (about 0.6 s) and gone after every trusted run (about 1.0 to 1.2 s). Compare the temporary directory without it, as in permission-allow-vs-deny-print.json.",
+    "Interactive placeholders as in fixtures/terminal/first-run-120x40.json; byte sequences and timing are not compared."
+  ],
+  "coverage": "Two runs per mode in separate fresh profiles, and two more runs of the trusted print control, agreed on stdout, stderr, exit status, request models and headers, tool results, the drawn rows and the file effects. Not measured: project hooks, MCP servers and additionalDirectories before trust (the bundle drops additionalDirectories with the allow rules), and print mode in a child of a trusted folder."
+}

@@ -1,0 +1,15 @@
+{
+  "ticket": "P01",
+  "entry": "Root --output-format as the only argument, without a value, with piped EOF in a fresh workspace, profile and temporary directory.",
+  "seam": "S1",
+  "conditions": "Empty stdout; stderr exactly \"error: option '--output-format <format>' argument missing\" and LF; exit 1. No TUI, print mode, profile initialization or Provider access, and no entries in the observed directories. No parser library wording and no exit 2. The option signature in the diagnostic is the one root help advertises. --output-format with a value (including the characterized invalid choice in print mode), --output-format after other arguments, and other options missing their values are outside this cycle; such invocations stay non-successful. Builds on the P01 version entry (p01/version-query at ae4adde) and the root help and parser error entries (p01/w1-p01-root-help-and-parser-error at f013851), whose checks passed; their integration is pending with the owner, as is C01 wave 1 characterization.",
+  "evidence": { "F01": ["fixtures/cli/missing-output-format-value.json", "fixtures/cli/root-help.json"] },
+  "gates": [],
+  "predecessors": [],
+  "testName": "missing_output_format_value_in_a_fresh_pipe",
+  "read": ["fixtures/cli/missing-output-format-value.json"],
+  "tests": ["tests/common/mod.rs", "tests/cli_root.rs"],
+  "source": ["src/main.rs", "src/adapters.rs", "src/adapters/input.rs", "src/adapters/input/cli.rs", "src/adapters/input/cli/help.rs"],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-06)"
+}

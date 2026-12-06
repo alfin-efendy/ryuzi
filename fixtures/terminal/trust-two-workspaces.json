@@ -1,0 +1,90 @@
+{
+  "case": "trust-two-workspaces",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "13218946-a94a-4f69-ba23-df9de577b63c",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "environment, seeded onboarding, proxy and instruction-file conditions as in invalid-project-settings-dialog.json, except that no workspace is trusted at the start",
+    "two sibling workspaces A and B, both empty, under the same home directory and profile; neither is inside a git repository",
+    "the three launches run in order: A, B, then A again"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "trustDialogRows": {
+    "1": "{ruleFullWidth}",
+    "2": " Accessing workspace:",
+    "4": " {workspace}",
+    "6": " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source",
+    "7": " project, or work from your team). If not, take a moment to review what's in this folder first.",
+    "9": " {productName}'ll be able to read, edit, and execute files here.",
+    "11": " Security guide",
+    "13": " ❯ No, exit",
+    "14": "   Yes, I trust this folder",
+    "16": " Enter to confirm · Esc to cancel"
+  },
+  "launches": [
+    {
+      "name": "accept trust in A",
+      "cwd": "A",
+      "keys": ["Down", "Enter"],
+      "expect": {
+        "firstFrame": "the trust dialog with A's path, on the main screen; no settings line because A has no project files",
+        "afterAccept": "the alternate-screen composer: rows 1 to 3 hold the logo, '{activeModelLabel} · {billingLabel}' and the home-relative workspace, rows 5 to 8 the auto-mode notice (first composer in this profile)",
+        "then": ["Ctrl+C", "Ctrl+C"],
+        "exitCode": 0,
+        "afterExit": "main screen empty, cursor visible at row 0, column 0",
+        "providerRequests": 0,
+        "profileProjects": { "{workspaceAFwd}": { "hasTrustDialogAccepted": true, "lastGracefulShutdown": true } }
+      }
+    },
+    {
+      "name": "launch in B",
+      "cwd": "B",
+      "keys": ["Esc"],
+      "expect": {
+        "firstFrame": "the trust dialog again, with B's path: accepting A grants nothing to its sibling",
+        "exitCode": 0,
+        "afterExit": "the dialog stays; row 18 '{productName} didn't start because this folder isn't trusted.' and row 19 'Run {command} again and choose Yes, or run it in another folder.', cursor visible at row 20, column 0",
+        "providerRequests": 0,
+        "files": { "profile": ["sessions/{pid}.{hash}.key added at start and removed at exit; .claude.json not written"], "workspaces": "unchanged" }
+      }
+    },
+    {
+      "name": "relaunch in A",
+      "cwd": "A",
+      "keys": [],
+      "expect": {
+        "firstFrame": "the composer directly, with no trust dialog and no auto-mode notice; rows 1 to 3 as in the first launch. Row 35 and the footer on row 39 follow timedRows",
+        "timedRows": {
+          "rule": "times count from the composer's first frame. These rows are stated from this fixture's runs (observed). C03 measures the timed effects in general (evidence 09b62de4-c66a-4917-8174-ffe4f648ad99; its fixture is not on this branch); for a launch without input, as here, its rule gives the same rows",
+          "35": "'{padTo118}◐ medium · /effort' from the first frame until about 10 s later, then blank",
+          "39": "'  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents' while the draft is empty, until about 10 s after the first frame; then '  ⏵⏵ auto mode on (shift+tab to cycle)'",
+          "observed": "both runs: both present in the first frame, about 0.9 s after launch, and both gone in the snapshots 11.5 and 11.9 s later, by when .claude.json had been written once more"
+        },
+        "then": ["Ctrl+C", "Ctrl+C"],
+        "exitCode": 0,
+        "providerRequests": 0
+      }
+    }
+  ],
+  "profileAfterAllLaunches": {
+    "projects": "exactly one key, A's absolute path with forward slashes. Its entry has hasTrustDialogAccepted true. B has no entry, and nothing records the decline",
+    "entryKeysForA": "allowedTools [], mcpContextUris [], mcpServers {}, enabledMcpjsonServers [], disabledMcpjsonServers [], hasTrustDialogAccepted, the instruction-include flags and last-session statistics (lastGracefulShutdown, lastVersionBase, lastCost, lastDuration and similar). They are the comparator's private format, recorded and not prescribed"
+  },
+  "negativePath": "Declining B leaves no state, so the next launch in B shows the dialog again (as in fixtures/terminal/trust-decline.json).",
+  "identity": {
+    "undecided": {
+      "activeModelLabel": "the comparator's built-in default model label (Opus 5.5) for an API key",
+      "profileFormat": "trust is stored in the comparator's .claude.json; Ryuzi keeps its own profile format"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/first-run-120x40.json; {workspace} is the launch's absolute workspace path and {workspaceAFwd} is A's path with forward slashes.",
+    "The header row 3 shows the workspace relative to the home directory (~\\A) because the probe's home directory is the workspaces' parent.",
+    "The hidden cursor position, byte sequences, timing and the statistics values are not compared."
+  ],
+  "coverage": "Two runs in separate fresh profiles agreed on every step, row, exit code and file change. Only siblings were measured: trust inherited by a child directory of a trusted folder (the bundle checks ancestors), the home directory and git roots are unmeasured."
+}

@@ -1,0 +1,21 @@
+{
+  "case": "short-version",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "263188fe-90bf-448f-89c0-190858808ef8",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": ["fresh profile and workspace", "no provider keys supplied", "color disabled", "piped stdin, stdout and stderr"],
+  "argv": ["-v"],
+  "stdinUtf8": "",
+  "expected": {
+    "stdoutUtf8Template": "{packageVersion} (Ryuzi)\n",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "stillEmptyAfterExit": ["workspace", "home", "configuration", "local app data", "roaming app data", "temporary directory"]
+  },
+  "normalizations": [
+    "Substitute the Ryuzi package version and display name only; preserve punctuation, spacing and the final LF."
+  ],
+  "coverage": "Byte-identical to --version in the same evidence."
+}

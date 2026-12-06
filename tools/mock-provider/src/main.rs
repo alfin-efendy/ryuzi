@@ -1,0 +1,802 @@
+//! Loopback-only recording stand-in for the Anthropic Messages endpoint.
+//!
+//! Used to characterize print-mode behavior without credentials or network
+//! access. Every request is appended to a JSON Lines log before it is
+//! answered; streamed replies are released one event per tick.
+
+use std::collections::VecDeque;
+use std::env;
+use std::fs::{self, OpenOptions};
+use std::io::{self, BufRead, BufReader, Write};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::process::ExitCode;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+const USAGE: &str = "usage: mock-provider [--addr 127.0.0.1:0] [--log FILE] [--reply TEXT] \
+[--tick-ms N] [--manual-ticks] [--events FILE] [--queue-events FILE]... \
+[--target-model MODEL] [--respond PLAN]...";
+
+struct Config {
+    addr: SocketAddr,
+    log: Option<String>,
+    reply: String,
+    tick_ms: u64,
+    manual_ticks: bool,
+    events: Option<Vec<String>>,
+    queued: Vec<Vec<String>>,
+    target_model: Option<String>,
+    plans: Vec<Plan>,
+}
+
+/// How one targeted Messages request is answered. Plans are used in order;
+/// requests after the last plan get `Reply(None)`.
+#[derive(Clone, Debug, PartialEq)]
+enum Plan {
+    /// A normal reply; `Some` replaces the `--reply` text for this request.
+    Reply(Option<String>),
+    /// An API-style error with this status before any streaming.
+    Status(u16),
+    /// Close the connection in place of the event with this index.
+    Drop(usize),
+}
+
+struct Shared {
+    config: Config,
+    started: Instant,
+    seq: AtomicU64,
+    log: Mutex<Box<dyn Write + Send>>,
+    ticks: Mutex<u64>,
+    tick_ready: Condvar,
+    queued: Mutex<VecDeque<Vec<String>>>,
+    next_plan: AtomicU64,
+}
+
+struct Request {
+    method: String,
+    target: String,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+}
+
+fn main() -> ExitCode {
+    let mut config = match parse_args(env::args().skip(1).collect()) {
+        Ok(config) => config,
+        Err(message) => {
+            eprintln!("mock-provider: {message}\n{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    let listener = match TcpListener::bind(config.addr) {
+        Ok(listener) => listener,
+        Err(error) => {
+            eprintln!("mock-provider: cannot bind {}: {error}", config.addr);
+            return ExitCode::FAILURE;
+        }
+    };
+    let log: Box<dyn Write + Send> = match &config.log {
+        Some(path) => match OpenOptions::new().create(true).append(true).open(path) {
+            Ok(file) => Box::new(file),
+            Err(error) => {
+                eprintln!("mock-provider: cannot open log {path}: {error}");
+                return ExitCode::FAILURE;
+            }
+        },
+        None => Box::new(io::stderr()),
+    };
+    let local = listener.local_addr().expect("bound socket has an address");
+    println!("listening http://{local}");
+    let _ = io::stdout().flush();
+
+    let queued = Mutex::new(std::mem::take(&mut config.queued).into());
+    let shared = Arc::new(Shared {
+        config,
+        started: Instant::now(),
+        seq: AtomicU64::new(0),
+        log: Mutex::new(log),
+        ticks: Mutex::new(0),
+        tick_ready: Condvar::new(),
+        queued,
+        next_plan: AtomicU64::new(0),
+    });
+    for stream in listener.incoming().flatten() {
+        let shared = Arc::clone(&shared);
+        thread::spawn(move || {
+            let _ = serve(stream, &shared);
+        });
+    }
+    ExitCode::SUCCESS
+}
+
+fn parse_args(args: Vec<String>) -> Result<Config, String> {
+    let mut config = Config {
+        addr: "127.0.0.1:0".parse().unwrap(),
+        log: None,
+        reply: "Mock reply.".to_owned(),
+        tick_ms: 0,
+        manual_ticks: false,
+        events: None,
+        queued: Vec::new(),
+        target_model: None,
+        plans: Vec::new(),
+    };
+    let mut args = args.into_iter();
+    while let Some(flag) = args.next() {
+        let mut value = || args.next().ok_or_else(|| format!("{flag} needs a value"));
+        match flag.as_str() {
+            "--addr" => {
+                let addr: SocketAddr = value()?.parse().map_err(|e| format!("--addr: {e}"))?;
+                if !addr.ip().is_loopback() {
+                    return Err("--addr must be a loopback address".to_owned());
+                }
+                config.addr = addr;
+            }
+            "--log" => config.log = Some(value()?),
+            "--reply" => config.reply = value()?,
+            "--tick-ms" => {
+                config.tick_ms = value()?.parse().map_err(|e| format!("--tick-ms: {e}"))?
+            }
+            "--manual-ticks" => config.manual_ticks = true,
+            "--events" => {
+                let path = value()?;
+                let text =
+                    fs::read_to_string(&path).map_err(|e| format!("--events {path}: {e}"))?;
+                config.events = Some(split_events(&text));
+            }
+            "--queue-events" => {
+                let path = value()?;
+                let text =
+                    fs::read_to_string(&path).map_err(|e| format!("--queue-events {path}: {e}"))?;
+                config.queued.push(split_events(&text));
+            }
+            "--target-model" => config.target_model = Some(value()?),
+            "--respond" => config.plans.push(parse_plan(&value()?)?),
+            "-h" | "--help" => return Err("help requested".to_owned()),
+            other => return Err(format!("unknown argument {other}")),
+        }
+    }
+    Ok(config)
+}
+
+fn parse_plan(spec: &str) -> Result<Plan, String> {
+    let (kind, arg) = match spec.split_once(':') {
+        Some((kind, arg)) => (kind, Some(arg)),
+        None => (spec, None),
+    };
+    let number = |arg: Option<&str>| {
+        arg.and_then(|a| a.parse().ok())
+            .ok_or_else(|| format!("--respond {spec}: expected a number after ':'"))
+    };
+    match kind {
+        "reply" => Ok(Plan::Reply(arg.map(str::to_owned))),
+        "status" => Ok(Plan::Status(number(arg)? as u16)),
+        "drop" => Ok(Plan::Drop(number(arg)?)),
+        _ => Err(format!(
+            "--respond {spec}: expected reply[:TEXT], status:CODE or drop:N"
+        )),
+    }
+}
+
+/// An events file holds raw SSE events separated by blank lines.
+fn split_events(text: &str) -> Vec<String> {
+    text.replace("\r\n", "\n")
+        .split("\n\n")
+        .map(str::trim)
+        .filter(|block| !block.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn serve(stream: TcpStream, shared: &Shared) -> io::Result<()> {
+    let mut reader = BufReader::new(stream.try_clone()?);
+    let mut writer = stream;
+    while let Some(request) = read_request(&mut reader)? {
+        let close = header(&request, "connection").is_some_and(|v| v.eq_ignore_ascii_case("close"));
+        let path = request.target.split('?').next().unwrap_or("").to_owned();
+        if path.starts_with("/__mock/") {
+            control(&request, &path, &mut writer, shared)?;
+        } else {
+            let seq = shared.seq.fetch_add(1, Ordering::SeqCst) + 1;
+            log_request(shared, seq, &request, &path);
+            let (status, events, completed) = respond(&request, &path, seq, &mut writer, shared);
+            log_line(
+                shared,
+                &format!(
+                    "{{\"type\":\"response\",\"seq\":{seq},\"tMs\":{},\"status\":{status},\"eventsWritten\":{events},\"completed\":{completed}}}",
+                    shared.started.elapsed().as_millis()
+                ),
+            );
+            if !completed {
+                return Ok(());
+            }
+        }
+        if close {
+            return Ok(());
+        }
+    }
+    Ok(())
+}
+
+fn read_request(reader: &mut impl BufRead) -> io::Result<Option<Request>> {
+    let mut line = String::new();
+    if reader.read_line(&mut line)? == 0 {
+        return Ok(None);
+    }
+    let mut parts = line.trim_end().splitn(3, ' ');
+    let method = parts.next().unwrap_or("").to_owned();
+    let target = parts.next().unwrap_or("").to_owned();
+    let mut headers = Vec::new();
+    loop {
+        line.clear();
+        if reader.read_line(&mut line)? == 0 {
+            return Ok(None);
+        }
+        let text = line.trim_end_matches(['\r', '\n']);
+        if text.is_empty() {
+            break;
+        }
+        if let Some((name, value)) = text.split_once(':') {
+            headers.push((name.trim().to_owned(), value.trim().to_owned()));
+        }
+    }
+    let mut request = Request {
+        method,
+        target,
+        headers,
+        body: Vec::new(),
+    };
+    if header(&request, "transfer-encoding").is_some_and(|v| v.eq_ignore_ascii_case("chunked")) {
+        loop {
+            line.clear();
+            reader.read_line(&mut line)?;
+            let size = usize::from_str_radix(line.trim().split(';').next().unwrap_or("0"), 16)
+                .unwrap_or(0);
+            let mut chunk = vec![0; size + 2];
+            reader.read_exact(&mut chunk)?;
+            if size == 0 {
+                break;
+            }
+            request.body.extend_from_slice(&chunk[..size]);
+        }
+    } else if let Some(length) =
+        header(&request, "content-length").and_then(|v| v.parse::<usize>().ok())
+    {
+        request.body = vec![0; length];
+        reader.read_exact(&mut request.body)?;
+    }
+    Ok(Some(request))
+}
+
+fn header<'a>(request: &'a Request, name: &str) -> Option<&'a str> {
+    request
+        .headers
+        .iter()
+        .find(|(n, _)| n.eq_ignore_ascii_case(name))
+        .map(|(_, v)| v.as_str())
+}
+
+fn control(
+    request: &Request,
+    path: &str,
+    writer: &mut TcpStream,
+    shared: &Shared,
+) -> io::Result<()> {
+    match path {
+        "/__mock/tick" => {
+            let count = request
+                .target
+                .split_once("n=")
+                .and_then(|(_, n)| n.split('&').next()?.parse::<u64>().ok())
+                .unwrap_or(1);
+            log_line(
+                shared,
+                &format!(
+                    "{{\"type\":\"tick\",\"n\":{count},\"tMs\":{}}}",
+                    shared.started.elapsed().as_millis()
+                ),
+            );
+            *shared.ticks.lock().unwrap() += count;
+            shared.tick_ready.notify_all();
+            write_plain(writer, 204, "")
+        }
+        "/__mock/shutdown" => {
+            write_plain(writer, 204, "")?;
+            std::process::exit(0);
+        }
+        _ => write_plain(writer, 404, ""),
+    }
+}
+
+fn respond(
+    request: &Request,
+    path: &str,
+    seq: u64,
+    writer: &mut TcpStream,
+    shared: &Shared,
+) -> (u16, usize, bool) {
+    let body = String::from_utf8_lossy(&request.body);
+    let result = match (request.method.as_str(), path) {
+        ("POST", "/v1/messages") => {
+            let model = json_string_field(&body, "model").unwrap_or_else(|| "unknown".to_owned());
+            let targeted = shared
+                .config
+                .target_model
+                .as_deref()
+                .is_none_or(|target| target == model);
+            let plan = if targeted {
+                let index = shared.next_plan.fetch_add(1, Ordering::SeqCst) as usize;
+                shared.config.plans.get(index).cloned()
+            } else {
+                None
+            }
+            .unwrap_or(Plan::Reply(None));
+            let reply = match &plan {
+                Plan::Reply(Some(text)) => text.as_str(),
+                _ => shared.config.reply.as_str(),
+            };
+            match plan {
+                Plan::Status(status) => {
+                    write_json(writer, status, seq, &error_body(status)).map(|_| status)
+                }
+                Plan::Drop(_) | Plan::Reply(_) if json_bool_field(&body, "stream") == Some(true) => {
+                    let drop_at = match plan {
+                        Plan::Drop(index) => Some(index),
+                        _ => None,
+                    };
+                    let held = shared.config.manual_ticks && targeted;
+                    return stream_reply(writer, shared, seq, &model, reply, held, drop_at);
+                }
+                Plan::Drop(_) => {
+                    log_dropped(shared, seq, 0);
+                    let _ = writer.shutdown(Shutdown::Both);
+                    return (0, 0, false);
+                }
+                Plan::Reply(_) => {
+                    let message = message_json(seq, &model, reply);
+                    write_json(writer, 200, seq, &message).map(|_| 200)
+                }
+            }
+        }
+        ("POST", "/v1/messages/count_tokens") => {
+            write_json(writer, 200, seq, "{\"input_tokens\":12}").map(|_| 200)
+        }
+        _ => write_json(
+            writer,
+            404,
+            seq,
+            "{\"type\":\"error\",\"error\":{\"type\":\"not_found_error\",\"message\":\"mock-provider: no route\"}}",
+        )
+        .map(|_| 404),
+    };
+    match result {
+        Ok(status) => (status, 0, true),
+        Err(_) => (0, 0, false),
+    }
+}
+
+fn stream_reply(
+    writer: &mut TcpStream,
+    shared: &Shared,
+    seq: u64,
+    model: &str,
+    reply: &str,
+    held: bool,
+    drop_at: Option<usize>,
+) -> (u16, usize, bool) {
+    let queued = shared.queued.lock().unwrap().pop_front();
+    let events: VecDeque<String> = match queued.as_ref().or(shared.config.events.as_ref()) {
+        Some(script) => script
+            .iter()
+            .map(|e| e.replace("{{model}}", model))
+            .collect(),
+        None => default_events(seq, model, reply),
+    };
+    let total = events.len();
+    let head = format!(
+        "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream; charset=utf-8\r\ncache-control: no-cache\r\n\
+request-id: req_mock_{seq:06}\r\ntransfer-encoding: chunked\r\nconnection: keep-alive\r\n\r\n"
+    );
+    if writer
+        .write_all(head.as_bytes())
+        .and_then(|_| writer.flush())
+        .is_err()
+    {
+        return (200, 0, false);
+    }
+    let mut written = 0;
+    for event in events {
+        if !wait_tick(shared, writer, held) {
+            log_closed(shared, seq, written);
+            return (200, written, false);
+        }
+        if drop_at == Some(written) {
+            log_dropped(shared, seq, written);
+            let _ = writer.shutdown(Shutdown::Both);
+            return (200, written, false);
+        }
+        let data = format!("{event}\n\n");
+        let chunk = format!("{:x}\r\n{data}\r\n", data.len());
+        if writer
+            .write_all(chunk.as_bytes())
+            .and_then(|_| writer.flush())
+            .is_err()
+        {
+            return (200, written, false);
+        }
+        log_line(
+            shared,
+            &format!(
+                "{{\"type\":\"event\",\"seq\":{seq},\"index\":{written},\"tMs\":{}}}",
+                shared.started.elapsed().as_millis()
+            ),
+        );
+        written += 1;
+    }
+    if drop_at.is_some_and(|index| index >= total) {
+        if !wait_tick(shared, writer, held) {
+            log_closed(shared, seq, written);
+            return (200, written, false);
+        }
+        log_dropped(shared, seq, written);
+        let _ = writer.shutdown(Shutdown::Both);
+        return (200, written, false);
+    }
+    let done = writer
+        .write_all(b"0\r\n\r\n")
+        .and_then(|_| writer.flush())
+        .is_ok();
+    (200, written, done)
+}
+
+/// Waits for the next release. A held stream waits for a manual tick and
+/// returns false if the client closes the connection first.
+fn wait_tick(shared: &Shared, peer: &TcpStream, held: bool) -> bool {
+    if held {
+        let mut ticks = shared.ticks.lock().unwrap();
+        while *ticks == 0 {
+            if peer_closed(peer) {
+                return false;
+            }
+            ticks = shared
+                .tick_ready
+                .wait_timeout(ticks, Duration::from_millis(50))
+                .unwrap()
+                .0;
+        }
+        *ticks -= 1;
+    } else if shared.config.tick_ms > 0 {
+        thread::sleep(Duration::from_millis(shared.config.tick_ms));
+    }
+    true
+}
+
+/// True once the client has closed or reset its side of the connection.
+fn peer_closed(stream: &TcpStream) -> bool {
+    if stream.set_nonblocking(true).is_err() {
+        return true;
+    }
+    let mut byte = [0u8; 1];
+    let closed = match stream.peek(&mut byte) {
+        Ok(0) => true,
+        Ok(_) => false,
+        Err(error) => error.kind() != io::ErrorKind::WouldBlock,
+    };
+    let _ = stream.set_nonblocking(false);
+    closed
+}
+
+fn log_closed(shared: &Shared, seq: u64, written: usize) {
+    log_line(
+        shared,
+        &format!(
+            "{{\"type\":\"closed\",\"seq\":{seq},\"tMs\":{},\"eventsWritten\":{written}}}",
+            shared.started.elapsed().as_millis()
+        ),
+    );
+}
+
+fn log_dropped(shared: &Shared, seq: u64, written: usize) {
+    log_line(
+        shared,
+        &format!(
+            "{{\"type\":\"dropped\",\"seq\":{seq},\"tMs\":{},\"eventsWritten\":{written}}}",
+            shared.started.elapsed().as_millis()
+        ),
+    );
+}
+
+/// Error bodies in the shape the Messages API uses.
+fn error_body(status: u16) -> String {
+    let (kind, message) = match status {
+        400 => ("invalid_request_error", "mock-provider: invalid request"),
+        401 => ("authentication_error", "invalid x-api-key"),
+        403 => ("permission_error", "mock-provider: permission denied"),
+        404 => ("not_found_error", "mock-provider: not found"),
+        429 => ("rate_limit_error", "mock-provider: rate limited"),
+        529 => ("overloaded_error", "Overloaded"),
+        _ => ("api_error", "Internal server error"),
+    };
+    format!("{{\"type\":\"error\",\"error\":{{\"type\":\"{kind}\",\"message\":\"{message}\"}}}}")
+}
+
+fn default_events(seq: u64, model: &str, reply: &str) -> VecDeque<String> {
+    let model = escape(model);
+    let mut events = VecDeque::new();
+    events.push_back(format!(
+        "event: message_start\ndata: {{\"type\":\"message_start\",\"message\":{{\"id\":\"msg_mock_{seq:06}\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"{model}\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{{\"input_tokens\":12,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":1}}}}}}"
+    ));
+    events.push_back(
+        "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}".to_owned(),
+    );
+    for piece in split_words(reply) {
+        events.push_back(format!(
+            "event: content_block_delta\ndata: {{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{{\"type\":\"text_delta\",\"text\":\"{}\"}}}}",
+            escape(piece)
+        ));
+    }
+    events.push_back(
+        "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}".to_owned(),
+    );
+    events.push_back(
+        "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":5}}".to_owned(),
+    );
+    events.push_back("event: message_stop\ndata: {\"type\":\"message_stop\"}".to_owned());
+    events
+}
+
+/// Split after each run of whitespace so the pieces concatenate to the input.
+fn split_words(text: &str) -> Vec<&str> {
+    let mut pieces = Vec::new();
+    let mut start = 0;
+    let mut in_space = false;
+    for (i, ch) in text.char_indices() {
+        if ch.is_whitespace() {
+            in_space = true;
+        } else if in_space {
+            pieces.push(&text[start..i]);
+            start = i;
+            in_space = false;
+        }
+    }
+    if start < text.len() {
+        pieces.push(&text[start..]);
+    }
+    pieces
+}
+
+fn message_json(seq: u64, model: &str, reply: &str) -> String {
+    format!(
+        "{{\"id\":\"msg_mock_{seq:06}\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"{}\",\"content\":[{{\"type\":\"text\",\"text\":\"{}\"}}],\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"usage\":{{\"input_tokens\":12,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":5}}}}",
+        escape(model),
+        escape(reply)
+    )
+}
+
+fn write_json(writer: &mut TcpStream, status: u16, seq: u64, body: &str) -> io::Result<()> {
+    let head = format!(
+        "HTTP/1.1 {status} {}\r\ncontent-type: application/json\r\nrequest-id: req_mock_{seq:06}\r\ncontent-length: {}\r\nconnection: keep-alive\r\n\r\n",
+        reason(status),
+        body.len()
+    );
+    writer.write_all(head.as_bytes())?;
+    writer.write_all(body.as_bytes())?;
+    writer.flush()
+}
+
+fn write_plain(writer: &mut TcpStream, status: u16, body: &str) -> io::Result<()> {
+    let head = format!(
+        "HTTP/1.1 {status} {}\r\ncontent-length: {}\r\nconnection: keep-alive\r\n\r\n",
+        reason(status),
+        body.len()
+    );
+    writer.write_all(head.as_bytes())?;
+    writer.write_all(body.as_bytes())?;
+    writer.flush()
+}
+
+fn reason(status: u16) -> &'static str {
+    match status {
+        200 => "OK",
+        204 => "No Content",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
+        404 => "Not Found",
+        429 => "Too Many Requests",
+        500 => "Internal Server Error",
+        503 => "Service Unavailable",
+        529 => "Overloaded",
+        _ => "Status",
+    }
+}
+
+fn log_request(shared: &Shared, seq: u64, request: &Request, path: &str) {
+    let headers: Vec<String> = request
+        .headers
+        .iter()
+        .map(|(n, v)| format!("[\"{}\",\"{}\"]", escape(n), escape(v)))
+        .collect();
+    log_line(
+        shared,
+        &format!(
+            "{{\"type\":\"request\",\"seq\":{seq},\"tMs\":{},\"method\":\"{}\",\"target\":\"{}\",\"path\":\"{}\",\"headers\":[{}],\"bodyUtf8\":\"{}\"}}",
+            shared.started.elapsed().as_millis(),
+            escape(&request.method),
+            escape(&request.target),
+            escape(path),
+            headers.join(","),
+            escape(&String::from_utf8_lossy(&request.body))
+        ),
+    );
+}
+
+fn log_line(shared: &Shared, line: &str) {
+    let mut log = shared.log.lock().unwrap();
+    let _ = writeln!(log, "{line}");
+    let _ = log.flush();
+}
+
+/// Finds `"name": "<value>"` in a JSON object body without a full parser.
+fn json_string_field(body: &str, name: &str) -> Option<String> {
+    let rest = json_field_value(body, name)?;
+    let rest = rest.strip_prefix('"')?;
+    let mut value = String::new();
+    let mut chars = rest.chars();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '"' => return Some(value),
+            '\\' => value.push(chars.next()?),
+            _ => value.push(ch),
+        }
+    }
+    None
+}
+
+fn json_bool_field(body: &str, name: &str) -> Option<bool> {
+    let rest = json_field_value(body, name)?;
+    if rest.starts_with("true") {
+        Some(true)
+    } else if rest.starts_with("false") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+fn json_field_value<'a>(body: &'a str, name: &str) -> Option<&'a str> {
+    let key = format!("\"{name}\"");
+    let at = body.find(&key)? + key.len();
+    let rest = body[at..].trim_start().strip_prefix(':')?;
+    Some(rest.trim_start())
+}
+
+fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn word_pieces_concatenate_to_the_reply() {
+        assert_eq!(split_words("Mock reply."), ["Mock ", "reply."]);
+        assert_eq!(split_words(" a  b"), [" ", "a  ", "b"]);
+        assert_eq!(split_words("Mock reply.").concat(), "Mock reply.");
+    }
+
+    #[test]
+    fn request_fields_are_found_with_or_without_spaces() {
+        let body = r#"{"model": "m\"1", "stream":true}"#;
+        assert_eq!(json_string_field(body, "model").as_deref(), Some("m\"1"));
+        assert_eq!(json_bool_field(body, "stream"), Some(true));
+        assert_eq!(
+            json_bool_field(r#"{"stream": false}"#, "stream"),
+            Some(false)
+        );
+        assert_eq!(json_bool_field("{}", "stream"), None);
+    }
+
+    #[test]
+    fn header_names_keep_their_case_and_match_without_it() {
+        let raw = b"POST /v1/messages HTTP/1.1\r\nContent-Type: application/json\r\nx-app: cli\r\nContent-Length: 2\r\n\r\n{}";
+        let request = read_request(&mut &raw[..]).unwrap().unwrap();
+        let names: Vec<&str> = request.headers.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["Content-Type", "x-app", "Content-Length"]);
+        assert_eq!(header(&request, "content-type"), Some("application/json"));
+        assert_eq!(request.body, b"{}");
+    }
+
+    #[test]
+    fn plans_parse_with_and_without_arguments() {
+        assert_eq!(parse_plan("reply"), Ok(Plan::Reply(None)));
+        assert_eq!(
+            parse_plan("reply:Hello: world."),
+            Ok(Plan::Reply(Some("Hello: world.".to_owned())))
+        );
+        assert_eq!(parse_plan("status:529"), Ok(Plan::Status(529)));
+        assert_eq!(parse_plan("drop:3"), Ok(Plan::Drop(3)));
+        assert!(parse_plan("status").is_err());
+        assert!(parse_plan("drop:x").is_err());
+        assert!(parse_plan("hang").is_err());
+    }
+
+    #[test]
+    fn error_bodies_name_the_api_error_type() {
+        assert_eq!(
+            error_body(401),
+            r#"{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}"#
+        );
+        assert!(error_body(529).contains(r#""type":"overloaded_error""#));
+        assert!(error_body(500).contains(r#""type":"api_error""#));
+    }
+
+    #[test]
+    fn a_closed_client_is_seen_while_holding() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (server, _) = listener.accept().unwrap();
+        assert!(!peer_closed(&server));
+        drop(client);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !peer_closed(&server) {
+            assert!(Instant::now() < deadline, "closure not detected");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn events_file_blocks_split_on_blank_lines() {
+        let events = split_events("event: a\r\ndata: 1\r\n\r\n\r\nevent: b\ndata: 2\n");
+        assert_eq!(events, ["event: a\ndata: 1", "event: b\ndata: 2"]);
+    }
+
+    #[test]
+    fn queued_event_files_keep_their_order() {
+        let dir = env::temp_dir().join(format!("mock-provider-queue-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let first = dir.join("first.sse");
+        let second = dir.join("second.sse");
+        fs::write(&first, "event: a\ndata: 1\n\nevent: b\ndata: 2\n").unwrap();
+        fs::write(&second, "event: c\ndata: 3\n").unwrap();
+        let args = [
+            "--queue-events",
+            first.to_str().unwrap(),
+            "--queue-events",
+            second.to_str().unwrap(),
+        ];
+        let parsed = parse_args(args.map(str::to_owned).to_vec());
+        let missing = dir.join("missing.sse");
+        let error = parse_args(vec![
+            "--queue-events".to_owned(),
+            missing.display().to_string(),
+        ])
+        .err();
+        fs::remove_dir_all(&dir).unwrap();
+
+        let config = parsed.unwrap();
+        assert_eq!(
+            config.queued,
+            [
+                vec!["event: a\ndata: 1", "event: b\ndata: 2"],
+                vec!["event: c\ndata: 3"]
+            ]
+        );
+        assert!(config.events.is_none());
+        assert!(error.unwrap().starts_with("--queue-events "));
+    }
+}

@@ -1,0 +1,88 @@
+{
+  "case": "print-whitespace-only-input",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "b3341f5d-a5e7-40e6-b8ef-816a1531c1a7",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "fresh profile, workspace, home and temporary directories; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
+    "project instruction-file discovery disabled so no directory above the probe root can contribute",
+    "dummy API key; provider base URL at the loopback recording mock (tools/mock-provider) answering every Messages request with a streamed one-line reply",
+    "environment built from scratch: system variables and a minimal PATH; telemetry, nonessential traffic and updates disabled",
+    "HTTPS_PROXY and HTTP_PROXY at 127.0.0.1:9. Another process on the machine listened on that address during these runs, so it was not dead; connections to it were not observed",
+    "color disabled",
+    "piped stdin, stdout and stderr; stdin holds only spaces, tabs and CRLF line breaks, then EOF",
+    "the process shares the harness's console: no creation flag gives it a console of its own",
+    "the process starts suspended inside a job object, so every process that joins its job is counted"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "reply": "Mock reply.",
+    "usage": {
+      "input_tokens": 12,
+      "output_tokens": 5
+    }
+  },
+  "argv": [
+    "-p"
+  ],
+  "stdinUtf8": " \t \r\n\t\r\n  \r\n",
+  "expected": {
+    "stdoutUtf8": "",
+    "stderrUtf8": "Error: Input contained only whitespace. Provide a prompt with text through stdin or as a prompt argument when using --print\n",
+    "exitCode": 1,
+    "providerRequests": 0,
+    "processes": {
+      "created": 1,
+      "runningAfterExit": 0
+    },
+    "entriesAfterExit": {
+      "profile": [
+        ".claude.json",
+        "backups/",
+        "backups/.claude.json.backup.{epochMs}",
+        "sessions/"
+      ],
+      "temporary directory": [
+        "claude/"
+      ]
+    },
+    "stillEmptyAfterExit": [
+      "workspace",
+      "home (excluding the probe directories inside it)",
+      "local app data",
+      "roaming app data"
+    ]
+  },
+  "comparedWithNoInput": "Same stream, status, Provider silence and directory effects as fixtures/print/no-input.json; only the message differs. The profile is initialized first in both: .claude.json has the same 9 top-level keys in the same order, and the backup, sessions/ and the temporary claude/ directory match.",
+  "negativePaths": [
+    {
+      "argv": [
+        "-p",
+        " \t "
+      ],
+      "stdinUtf8": "",
+      "expect": "the same message, status and effects: a whitespace-only prompt argument is rejected the same way"
+    },
+    {
+      "argv": [
+        "-p"
+      ],
+      "stdinUtf8": "",
+      "expect": "fixtures/print/no-input.json: empty input gets the other message"
+    }
+  ],
+  "normalizations": [
+    "Profile entries are the comparator's own layout under its configuration directory. ADR 0001 gives Ryuzi its own data directory without naming it, so compare the workspace, home and temporary-directory effects; profile file names and formats are recorded, not prescribed.",
+    "{epochMs} is the backup time in milliseconds.",
+    "Static reading only: the prompt argument and stdin are joined with LF, and the result is rejected when it is not empty but trims to nothing. Trimming removes ECMAScript whitespace and line terminators, so other Unicode spaces would count as whitespace too; only spaces, tabs and CRLF were measured.",
+    "processes.created counts every process in the job. `-p` with whitespace on stdin was also measured, against the mock, twice in each of three other arrangements (evidence 4eafa4eb-ff2d-4863-ad2f-acaf84de12bf, console and console-rest groups). With DETACHED_PROCESS the count is 1. A harness that gives the process a console of its own (CREATE_NEW_CONSOLE or CREATE_NO_WINDOW) also finds the console host, conhost.exe, in the job, for a count of 2. The comparator starts no process of its own in any of them, and its output, status and entries are the same."
+  ],
+  "coverage": "Whitespace on stdin, and a whitespace prompt argument with empty stdin. Not covered: other Unicode whitespace, --input-format stream-json, and resumed or continued sessions, which take other branches (static reading)."
+}

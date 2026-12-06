@@ -1,0 +1,78 @@
+{
+  "case": "setting-sources-print",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "62dea566-546f-4b2d-83b5-62b2819b89ee",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "same environment and directory layout as model-precedence-print.json",
+    "all three files exist in every case: user {\"model\": \"claude-sonnet-4-6\"}, project {\"model\": \"claude-opus-4-6\"} and local {\"model\": \"claude-haiku-4-5\"}",
+    "the workspace is not trusted"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": { "tool": "tools/mock-provider", "reply": "Mock reply." },
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "argv": ["-p", "Reply with one line.", "--settings", "{\"model\":\"claude-opus-4-8\"}"],
+      "requestModel": "claude-opus-4-8",
+      "note": "inline settings win over user, project and local settings"
+    },
+    { "argv": ["-p", "Reply with one line.", "--setting-sources", "user"], "requestModel": "claude-sonnet-4-6" },
+    { "argv": ["-p", "Reply with one line.", "--setting-sources", "project"], "requestModel": "claude-opus-4-6" },
+    { "argv": ["-p", "Reply with one line.", "--setting-sources", "project,local"], "requestModel": "claude-haiku-4-5" },
+    {
+      "argv": ["-p", "Reply with one line.", "--setting-sources", "user", "--settings", "{\"model\":\"claude-opus-4-8\"}"],
+      "requestModel": "claude-opus-4-8",
+      "note": "--setting-sources does not filter inline --settings"
+    }
+  ],
+  "expected": {
+    "accepted": {
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "providerRequests": 1,
+      "settingsFiles": "unchanged byte for byte; sources that are filtered out are still left in place",
+      "profileAfterExit": "the entries listed in fixtures/print/json-result.json, plus the placed settings.json"
+    }
+  },
+  "negativePaths": [
+    {
+      "argv": ["-p", "Reply with one line.", "--setting-sources", "nope"],
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "Error processing --setting-sources: Invalid setting source: nope. Valid options are: user, project, local\n",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "directoriesAfterExit": "nothing is created: the profile holds only the placed settings.json, and the temporary directory stays empty"
+      }
+    },
+    {
+      "argv": ["-p", "Reply with one line.", "--settings", "{\"model\":}"],
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "Error: Invalid JSON provided to --settings\n",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "directoriesAfterExit": "nothing is created, as above"
+      }
+    }
+  ],
+  "identity": {
+    "undecided": {
+      "files": "project and local settings file names as in model-precedence-print.json",
+      "models": "probe inputs from the comparator's catalog, as in model-precedence-print.json"
+    }
+  },
+  "normalizations": [
+    "The rejected value is echoed exactly as given (nope).",
+    "Profile entries are the comparator's own layout and are recorded, not prescribed."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout, stderr, exit status, the request's model and every directory entry. Not measured: --settings with a file path, an empty --setting-sources value, repeated or differently cased names, interactive mode and managed settings, which the bundle always includes."
+}
