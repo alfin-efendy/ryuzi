@@ -467,7 +467,7 @@
           582,
           611
         ],
-        "requestShape": "the second request is not a retry: it follows the 400 within 4-7 ms with no wait, X-Stainless-Retry-Count 0, a byte-identical body and one beta fewer (thinking-token-count-2026-05-13), the first step of the 400 fallback (terminal/error-400-120x40.json); the reply answers it"
+        "requestShape": "the second request is not a retry: it follows the 400 with no retry wait, X-Stainless-Retry-Count 0, a byte-identical body and one beta fewer (thinking-token-count-2026-05-13), the first step of the 400 fallback (terminal/error-400-120x40.json); the reply answers it"
       }
     },
     {
@@ -656,7 +656,7 @@
           645,
           1199
         ],
-        "requestShape": "the second request is not a retry: it follows the 400 within 4-7 ms with no wait, X-Stainless-Retry-Count 0, a byte-identical body and one beta fewer (thinking-token-count-2026-05-13), the first step of the 400 fallback (terminal/error-400-120x40.json); the reply answers it"
+        "requestShape": "the second request is not a retry: it follows the 400 with no retry wait, X-Stainless-Retry-Count 0, a byte-identical body and one beta fewer (thinking-token-count-2026-05-13), the first step of the 400 fallback (terminal/error-400-120x40.json); the reply answers it"
       }
     },
     {
@@ -694,7 +694,7 @@
           596,
           590
         ],
-        "requestShape": "the second request is not a retry: it follows the 400 within 4-7 ms with no wait, X-Stainless-Retry-Count 0, a byte-identical body and one beta fewer (thinking-token-count-2026-05-13), the first step of the 400 fallback (terminal/error-400-120x40.json); the reply answers it"
+        "requestShape": "the second request is not a retry: it follows the 400 with no retry wait, X-Stainless-Retry-Count 0, a byte-identical body and one beta fewer (thinking-token-count-2026-05-13), the first step of the 400 fallback (terminal/error-400-120x40.json); the reply answers it"
       }
     },
     {
@@ -883,7 +883,7 @@
           562,
           618
         ],
-        "requestShape": "the second request is not a retry: it follows the 400 within 4-7 ms with no wait, X-Stainless-Retry-Count 0, a byte-identical body and one beta fewer (thinking-token-count-2026-05-13), the first step of the 400 fallback (terminal/error-400-120x40.json); the reply answers it"
+        "requestShape": "the second request is not a retry: it follows the 400 with no retry wait, X-Stainless-Retry-Count 0, a byte-identical body and one beta fewer (thinking-token-count-2026-05-13), the first step of the 400 fallback (terminal/error-400-120x40.json); the reply answers it"
       }
     },
     {
@@ -1029,7 +1029,7 @@
           173397,
           183844
         ],
-        "requestShape": "requests 1-6 are the print-mode 400 fallback, sent back to back with no wait (gaps 2-12 ms) and X-Stainless-Retry-Count 0: 1 the full request; 2 without the thinking-token-count-2026-05-13 beta; 3 also without thinking.display (and, in stream-json, without the thinking-display-updates-2026-08-18 beta); 4 the full request again without the advanced-tool-use-2025-11-20 beta, with every tool sent in full instead of a deferred placeholder (23 tool definitions instead of 14); 5 and 6 repeat the drops of 2 and 3 on that form. Requests 7-16 are 10 retries of request 6: byte-identical body and headers, X-Stainless-Retry-Count 0",
+        "requestShape": "requests 1-6 are the print-mode 400 fallback, sent back to back with no retry wait and X-Stainless-Retry-Count 0: 1 the full request; 2 without the thinking-token-count-2026-05-13 beta; 3 also without thinking.display (and, in stream-json, without the thinking-display-updates-2026-08-18 beta); 4 the full request again without the advanced-tool-use-2025-11-20 beta, with every tool sent in full instead of a deferred placeholder (23 tool definitions instead of 14); 5 and 6 repeat the drops of 2 and 3 on that form. Requests 7-16 are 10 retries of request 6: byte-identical body and headers, X-Stainless-Retry-Count 0",
         "retryRule": "after the fallback the 400 is retried 10 times with the backoff rule, min(500 ms x 2^(n-1), 32000 ms) plus 0-25 %, as for 529 and 500 (print/retry-before-stream.json): 500-625, 1000-1250, 2000-2500, 4000-5000, 8000-10000, 16000-20000 ms, then 32000-40000 ms for retries 7-10"
       }
     },
@@ -1503,7 +1503,7 @@
           177184,
           176679
         ],
-        "requestShape": "requests 1-6 are the print-mode 400 fallback, sent back to back with no wait (gaps 2-12 ms) and X-Stainless-Retry-Count 0: 1 the full request; 2 without the thinking-token-count-2026-05-13 beta; 3 also without thinking.display (and, in stream-json, without the thinking-display-updates-2026-08-18 beta); 4 the full request again without the advanced-tool-use-2025-11-20 beta, with every tool sent in full instead of a deferred placeholder (23 tool definitions instead of 14); 5 and 6 repeat the drops of 2 and 3 on that form. Requests 7-16 are 10 retries of request 6: byte-identical body and headers, X-Stainless-Retry-Count 0",
+        "requestShape": "requests 1-6 are the print-mode 400 fallback, sent back to back with no retry wait and X-Stainless-Retry-Count 0: 1 the full request; 2 without the thinking-token-count-2026-05-13 beta; 3 also without thinking.display (and, in stream-json, without the thinking-display-updates-2026-08-18 beta); 4 the full request again without the advanced-tool-use-2025-11-20 beta, with every tool sent in full instead of a deferred placeholder (23 tool definitions instead of 14); 5 and 6 repeat the drops of 2 and 3 on that form. Requests 7-16 are 10 retries of request 6: byte-identical body and headers, X-Stainless-Retry-Count 0",
         "retryRule": "after the fallback the 400 is retried 10 times with the backoff rule, min(500 ms x 2^(n-1), 32000 ms) plus 0-25 %, as for 529 and 500 (print/retry-before-stream.json): 500-625, 1000-1250, 2000-2500, 4000-5000, 8000-10000, 16000-20000 ms, then 32000-40000 ms for retries 7-10"
       }
     },
@@ -1600,7 +1600,7 @@
           644,
           664
         ],
-        "requestShape": "requests 1-6 are the print-mode 400 fallback, sent back to back with no wait (gaps 2-12 ms) and X-Stainless-Retry-Count 0: 1 the full request; 2 without the thinking-token-count-2026-05-13 beta; 3 also without thinking.display (and, in stream-json, without the thinking-display-updates-2026-08-18 beta); 4 the full request again without the advanced-tool-use-2025-11-20 beta, with every tool sent in full instead of a deferred placeholder (23 tool definitions instead of 14); 5 and 6 repeat the drops of 2 and 3 on that form; then the Turn ends: no retry"
+        "requestShape": "requests 1-6 are the print-mode 400 fallback, sent back to back with no retry wait and X-Stainless-Retry-Count 0: 1 the full request; 2 without the thinking-token-count-2026-05-13 beta; 3 also without thinking.display (and, in stream-json, without the thinking-display-updates-2026-08-18 beta); 4 the full request again without the advanced-tool-use-2025-11-20 beta, with every tool sent in full instead of a deferred placeholder (23 tool definitions instead of 14); 5 and 6 repeat the drops of 2 and 3 on that form; then the Turn ends: no retry"
       }
     },
     {
@@ -1831,7 +1831,7 @@
           626,
           591
         ],
-        "requestShape": "requests 1-6 are the print-mode 400 fallback, sent back to back with no wait (gaps 2-12 ms) and X-Stainless-Retry-Count 0: 1 the full request; 2 without the thinking-token-count-2026-05-13 beta; 3 also without thinking.display (and, in stream-json, without the thinking-display-updates-2026-08-18 beta); 4 the full request again without the advanced-tool-use-2025-11-20 beta, with every tool sent in full instead of a deferred placeholder (23 tool definitions instead of 14); 5 and 6 repeat the drops of 2 and 3 on that form; then the Turn ends: no retry"
+        "requestShape": "requests 1-6 are the print-mode 400 fallback, sent back to back with no retry wait and X-Stainless-Retry-Count 0: 1 the full request; 2 without the thinking-token-count-2026-05-13 beta; 3 also without thinking.display (and, in stream-json, without the thinking-display-updates-2026-08-18 beta); 4 the full request again without the advanced-tool-use-2025-11-20 beta, with every tool sent in full instead of a deferred placeholder (23 tool definitions instead of 14); 5 and 6 repeat the drops of 2 and 3 on that form; then the Turn ends: no retry"
       }
     }
   ],
@@ -1875,6 +1875,7 @@
     "{sessionId}, {uuid}, {isoTime}, \"{ms}\", {projectKey}, {epochMs}, {hash} and {packageVersion} are as in print/retry-before-stream.json. {mockPort} is the mock's loopback port, chosen per run. {hex12} is 12 lowercase hex digits.",
     "msg_mock_{seq} and req_mock_{seq} are the mock's own ids; {seq} counts the mock's requests from 1, zero-padded to six digits.",
     "retry_delay_ms and the request gaps are jittered; compare them against the delay rule, not as exact values. A gap is measured on the mock's clock from the end of one response to the next request, so it adds the client's scheduling time to the wait.",
+    "'No retry wait' before a 400 fallback request is a timed rule with a tolerance: its gap is compared as shorter than 500 ms, the shortest backoff wait, so it cannot be mistaken for a retry. The millisecond figures of these runs are observations (observedGapsMs, evidence 9930ffde-18f1-41c8-a7ac-877ec4171bf4: 4-7 ms before the second request of the 400-then-reply variants, 2-12 ms between requests 1-6 of the persistent variants) and depend on load; an independent re-run under eight-way parallel load (evidence f75c4b99-3428-47eb-bdd2-0a6712f1cf59) observed 5-6 ms and 4-28 ms for the same gaps.",
     "Every observed* value is per run, in the order of the variant's runs; observed values are not compared."
   ],
   "coverage": "Each variant ran twice in separate fresh profiles (the 500 text variant three times, its first run in a separate smoke session under the same conditions) and the runs agreed on stdout or record order and content, stderr, exit status, request count, responses and the pattern of request identity. Not covered: x-should-retry on 429, 401, 408 or 409; x-should-retry: true on a 2xx stream error; a claude.ai subscription login; a stderr on a terminal; interactive mode."
