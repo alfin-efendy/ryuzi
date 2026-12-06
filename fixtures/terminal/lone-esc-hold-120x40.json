@@ -64,7 +64,11 @@
           "18": "{productName} didn't start because this folder isn't trusted.",
           "19": "Run {command} again and choose Yes, or run it in another folder."
         },
-        "rule": "Esc cancels the dialog as 'No, exit' does: the dialog stays on screen, the two lines are printed below it and the process exits 0. The workspace stays untrusted; .claude.json is rewritten and the session key file removed, as in fixtures/terminal/trust-decline.json",
+        "rule": "Esc cancels the dialog as 'No, exit' does: the dialog stays on screen, the two lines are printed below it and the process exits 0. Esc records nothing: the workspace stays untrusted and the session key file is removed, as in fixtures/terminal/trust-decline.json",
+        "files": {
+          "profile": "the projects key stays the seeded empty object. .claude.json is still rewritten, by the seeded profile's first start and not by Esc: by the dialog's first frame the start-up adds firstStartTime, firstStartVersion, machineID, migrationVersion, opusProMigrationComplete, seenNotifications and hasResetAutoModeOptInForDefaultOffer and keeps the seed as one backup in backups/; userID, which the seed lacks, is added by the exit. A relaunch in a profile that has already started does not write .claude.json on Esc ('relaunch, decline with Esc' in fixtures/terminal/trust-decline.json)",
+          "observed": "the same keys in 40 of 40 launches (this context and its Ctrl+C window, in both renderers): the start-up keys and the backup at the dialog's first frame, userID first in the snapshot taken at the exit. When a write happens is not compared (ADR 0015)"
+        },
         "observed": "first output (the mouse-mode resets that start the exit) 51-52 ms after the write; the two lines 71-74 ms; exit 87-89 ms; in 10 of 10 launches. Down and Up in the same dialog are drawn 2-11 ms after their writes"
       },
       "inCtrlCWindow": {
@@ -80,6 +84,10 @@
         "buffer": "main",
         "rows": "unchanged: the dialog stays on screen and nothing is printed below it",
         "rule": "Esc exits 1, as in the escape path of fixtures/terminal/invalid-project-settings-dialog.json; the session key file is removed",
+        "files": {
+          "profile": "the workspace's trust entry stays as seeded. .claude.json is still rewritten, by the seeded profile's first start and not by Esc: it gains the keys the trust-dialog context lists, the start-up keys by the dialog's first frame and userID by the exit, and the seed is kept as one backup in backups/. That fixture's escape path shows 'no net change' because it ran third in a profile that had already started; its first launch, 'exit and fix manually', shows the same file effects as here (modified .claude.json, one backup, an empty sessions/)",
+          "observed": "the same keys after exit in 20 of 20 launches (both renderers); userID was already present at the dialog's first frame in 15 of them. When a write happens is not compared (ADR 0015)"
+        },
         "observed": "first output (the mouse-mode resets) 51-53 ms after the write; the cursor move and title reset 70-73 ms; exit 72-89 ms; in 10 of 10 launches. Down and Up are drawn 2-9 ms after their writes"
       }
     },
@@ -91,5 +99,5 @@
     "The logo cells of the composer's first snapshot were blank in 4 of the 10 draft launches and 4 of the 10 Ctrl+C-window launches (the start-up animation); that snapshot comes before every measured key and is not compared.",
     "Timings are stated as observed minimum-maximum over the launches named, with evidenceId; the 50 ms hold is the compared rule, the observed values are not. Byte sequences and repaint order are not compared."
   ],
-  "coverage": "Ten launches per context in separate fresh profiles agreed on every snapshot (visible rows with the run label normalized, drawn cursor, buffer, process state and exit code), except the logo cells noted above. Not covered: Windows Terminal itself, a lone Esc in other dialogs or pickers, an Esc during a Turn (see fixtures/terminal/esc-with-draft-120x40.json), and the classic renderer, which fixtures/terminal/lone-esc-hold-classic-120x40.json covers. What each run left: the profile's .claude.json, settings.json, one .claude.json backup, an empty sessions/ and, in the draft context, history.jsonl (the settings context's .claude.json.lock and .claude.json.tmp file are gone by the exit); an empty claude/ in the temporary directory; in home only the empty AppData/Local and AppData/Roaming the probe creates; no change in the workspace (the settings context's malformed .claude/settings.json is the probe's own). The loopback logger recorded no connection during these launches."
+  "coverage": "Ten launches per context in separate fresh profiles agreed on every snapshot (visible rows with the run label normalized, drawn cursor, buffer, process state and exit code), except the logo cells noted above. Not covered: Windows Terminal itself, a lone Esc in other dialogs or pickers, an Esc during a Turn (see fixtures/terminal/esc-with-draft-120x40.json), and the classic renderer, which fixtures/terminal/lone-esc-hold-classic-120x40.json covers. What each run left: the profile's .claude.json (the seed rewritten by the profile's first start; in the composer contexts also with what a composer launch records), settings.json, one .claude.json backup, an empty sessions/ and, in the draft context, history.jsonl (the settings context's .claude.json.lock and .claude.json.tmp file are gone by the exit); an empty claude/ in the temporary directory; in home only the empty AppData/Local and AppData/Roaming the probe creates; no change in the workspace (the settings context's malformed .claude/settings.json is the probe's own). The loopback logger recorded no connection during these launches."
 }
