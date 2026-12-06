@@ -128,8 +128,8 @@ fn parse_args(args: Vec<String>) -> Result<Config, String> {
             }
             "--queue-events" => {
                 let path = value()?;
-                let text = fs::read_to_string(&path)
-                    .map_err(|e| format!("--queue-events {path}: {e}"))?;
+                let text =
+                    fs::read_to_string(&path).map_err(|e| format!("--queue-events {path}: {e}"))?;
                 config.queued.push(split_events(&text));
             }
             "-h" | "--help" => return Err("help requested".to_owned()),
@@ -551,5 +551,40 @@ mod tests {
     fn events_file_blocks_split_on_blank_lines() {
         let events = split_events("event: a\r\ndata: 1\r\n\r\n\r\nevent: b\ndata: 2\n");
         assert_eq!(events, ["event: a\ndata: 1", "event: b\ndata: 2"]);
+    }
+
+    #[test]
+    fn queued_event_files_keep_their_order() {
+        let dir = env::temp_dir().join(format!("mock-provider-queue-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let first = dir.join("first.sse");
+        let second = dir.join("second.sse");
+        fs::write(&first, "event: a\ndata: 1\n\nevent: b\ndata: 2\n").unwrap();
+        fs::write(&second, "event: c\ndata: 3\n").unwrap();
+        let args = [
+            "--queue-events",
+            first.to_str().unwrap(),
+            "--queue-events",
+            second.to_str().unwrap(),
+        ];
+        let parsed = parse_args(args.map(str::to_owned).to_vec());
+        let missing = dir.join("missing.sse");
+        let error = parse_args(vec![
+            "--queue-events".to_owned(),
+            missing.display().to_string(),
+        ])
+        .err();
+        fs::remove_dir_all(&dir).unwrap();
+
+        let config = parsed.unwrap();
+        assert_eq!(
+            config.queued,
+            [
+                vec!["event: a\ndata: 1", "event: b\ndata: 2"],
+                vec!["event: c\ndata: 3"]
+            ]
+        );
+        assert!(config.events.is_none());
+        assert!(error.unwrap().starts_with("--queue-events "));
     }
 }

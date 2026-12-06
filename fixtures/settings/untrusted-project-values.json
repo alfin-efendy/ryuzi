@@ -2,7 +2,7 @@
   "case": "untrusted-project-values",
   "family": "F09",
   "status": "characterized",
-  "evidenceId": "30b2a291-f1aa-4d22-b010-6778c0f0028c",
+  "evidenceId": "2eefe5ad-8d60-4209-b0b9-f6ed5c9b4907",
   "platform": "Windows",
   "projectSettings": {
     "model": "claude-opus-4-6",
@@ -60,7 +60,7 @@
           "stdoutJson": { "subtype": "success", "num_turns": 2, "result": "Mock reply.", "permission_denials": [] },
           "exitCode": 0,
           "workspaceAfterExit": "c09-marker/ created",
-          "profileAfterExit": "the entries of fixtures/print/json-result.json plus session-env/, session-env/{sessionId}/ and shell-snapshots/",
+          "profileAfterExit": "the entries of fixtures/print/json-result.json plus session-env/, session-env/{sessionId}/, shell-snapshots/ and shell-snapshots/login-path-{hex32}.sh",
           "temporaryDirectoryAfterExit": ["claude/", "claude/{hex16}/", "claude/{hex16}/{sessionId}/", "claude/{hex16}/{sessionId}/started/", "claude/{hex16}/{sessionId}/tasks/"],
           "temporaryDirectoryNote": "exactly these entries: no claude/fswatch-probe-{hex}/ is left, unlike the untrusted case and fixtures/print/json-result.json"
         }
@@ -112,15 +112,22 @@
               "35": "{padTo118}● high · /effort",
               "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
             },
+            "rowsAt": "the first composer frame; rows 35 and 39 then change as timedRows states",
             "activeModelLabel": "the project model's label (Opus 4.6), not the user model's",
             "notice": "rows 5 to 8 hold the auto-mode notice"
+          },
+          "timedRows": {
+            "rule": "C03's timed effects (fixtures/discovery/slash-menu-120x40.json, timedEffects; evidence 99b4101d-d0d5-47c5-b19c-e974e65ec5b7). Times count from the composer's first frame",
+            "35": "'{padTo118}● high · /effort' from the first frame until about 10 s later. Once the detailed transcript (Ctrl+O) has been shown, row 35 stays blank after the second Ctrl+O, even before 10 s",
+            "39": "the footer ends with ' · ← for agents' while the draft is empty, until about 10 s after the first frame; then '  ⏵⏵ auto mode on (shift+tab to cycle)'",
+            "observed": "both runs: both present at 0 and 0.4 s; Ctrl+O at 0.9 s, the second Ctrl+O at 2.2 s, and in snapshots at 2.2 and 3.0 s row 35 blank and the suffix present; at 13.5 s both gone"
           },
           "ctrlO": {
             "rows": {
               "10": "  Using {activeModelLabel} (from .claude\\settings.json) · /model",
               "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
             },
-            "note": "a second Ctrl+O restores the composer frame"
+            "note": "a second Ctrl+O restores the composer frame, with row 35 blank (timedRows)"
           },
           "submit": { "text": "Reply with one line.", "keys": ["Enter"] },
           "providerRequests": 2,
@@ -147,8 +154,9 @@
     "{workspace} uses backslashes; {workspaceFwd} is the same path with forward slashes; {profile} is the configuration directory.",
     "The tool_result content's trailing reminder and the usage and cost figures are not compared.",
     "{sessionId} is the result's session_id; {hex16} is 16 hex digits that differ between fresh profiles. The profile's seeded .claude.json counts among the json-result.json entries.",
-    "claude/fswatch-probe-{hex}/ is the comparator's file-watch probe, removed once the probe settles (static reading), so a process that exits earlier leaves it. It was left after every untrusted run (about 0.7 s) and gone after every trusted run (about 1.1 to 1.2 s). Compare the temporary directory without it, as in permission-allow-vs-deny-print.json.",
+    "shell-snapshots/login-path-{hex32}.sh is the remembered Git Bash login PATH described in permission-allow-vs-deny-print.json. It was left after all 4 trusted runs here (runs 1 to 4), written 96 to 122 ms before the second request.",
+    "claude/fswatch-probe-{hex}/ is the comparator's file-watch probe, removed once the probe settles (static reading), so a process that exits earlier leaves it. It was left after every untrusted run (about 0.6 s) and gone after every trusted run (about 1.0 to 1.2 s). Compare the temporary directory without it, as in permission-allow-vs-deny-print.json.",
     "Interactive placeholders as in fixtures/terminal/first-run-120x40.json; byte sequences and timing are not compared."
   ],
-  "coverage": "Two runs per mode in separate fresh profiles agreed on stdout, stderr, exit status, request models and headers, tool results, the drawn rows and the file effects. Not measured: project hooks, MCP servers and additionalDirectories before trust (the bundle drops additionalDirectories with the allow rules), and print mode in a child of a trusted folder."
+  "coverage": "Two runs per mode in separate fresh profiles, and two more runs of the trusted print control, agreed on stdout, stderr, exit status, request models and headers, tool results, the drawn rows and the file effects. Not measured: project hooks, MCP servers and additionalDirectories before trust (the bundle drops additionalDirectories with the allow rules), and print mode in a child of a trusted folder."
 }

@@ -2,7 +2,7 @@
   "case": "invalid-project-settings-dialog",
   "family": "F09",
   "status": "characterized",
-  "evidenceId": "479badb6-8ebf-4b1a-a167-cef56bc865e5",
+  "evidenceId": "7ff4ab91-01e6-4daf-bf74-79c27a7d43d0",
   "platform": "Windows",
   "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
   "conditions": [
@@ -12,8 +12,9 @@
     "dummy API key; ANTHROPIC_BASE_URL points at the loopback recording mock (tools/mock-provider), which replies 'Mock reply.'",
     "HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:9, which must refuse connections. Before each launch nothing had listened there for 5 s, and the port was polled about every 0.3 s during the launch with no listener seen. In an independent verification (evidence 5e052fad-d460-4823-a5df-bb23cd7b0228), launch 2 did not exit within 20 s of the second Ctrl+C and was killed by the harness in a run during which, the verifier reports, another probe's responder held the port; in its rerun with the port refusing, launch 2 exited 0. That is one paired comparison, so the link is observed, not proven",
     "the official marketplace auto-install is switched off (CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1), which the profile records as officialMarketplaceAutoInstallFailReason 'policy_blocked'",
-    "the probe root lies under the account's home directory; instruction-file discovery is disabled (CLAUDE_CODE_DISABLE_CLAUDE_MDS=1) and no recorded request names an ancestor rule, skill or instruction file",
-    "the four launches run in order in one profile and workspace; the settings file is never changed between them"
+    "the probe root lies in a dedicated probe directory outside the account's home directory, and no directory between it and the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git. Instruction-file discovery is also disabled (CLAUDE_CODE_DISABLE_CLAUDE_MDS=1), as in the first measurements. The PATH holds only the Windows, System32, Wbem and Windows PowerShell directories (no git)",
+    "the four launches run in order in one profile and workspace; the settings file is never changed between them",
+    "runs 11 and 12 used a probe root long enough that the project settings path (136 characters) takes two dialog rows; runs 1 and 2 used a shorter root (an 85-character path, one row)"
   ],
   "size": { "columns": 120, "rows": 40 },
   "argv": [],
@@ -24,8 +25,8 @@
     "rows": {
       "1": "{ruleFullWidth}",
       "2": "  Settings Error",
-      "4": "  {projectSettingsPath, first 118 characters}",
-      "5": "  {projectSettingsPath, rest}",
+      "4": "  {projectSettingsPath, first 116 characters}",
+      "5": "  {projectSettingsPath, from character 117}",
       "6": "  └ Invalid or malformed JSON (line 2, column 1)",
       "8": "  Files with errors are skipped entirely, not just the invalid settings.",
       "10": "  ❯ 1. Fix with {assistantName}",
@@ -33,7 +34,7 @@
       "12": "    3. Continue without these settings",
       "14": "  Enter to confirm · Esc to cancel"
     },
-    "pathWrap": "the absolute path of the project settings file wraps by character at the right edge; the continuation row is indented by two spaces like the first. Row numbers after row 5 assume the path takes exactly two rows",
+    "pathWrap": "the absolute path of the project settings file wraps by character: each row holds the two-space indent and at most 116 characters of the path, 118 cells in all, and a continuation row is indented like the first. The rows listed assume the path takes exactly two rows (117 to 232 characters), as in runs 11 and 12, whose row 5 held the last 20 characters. A path of at most 116 characters takes row 4 alone; every later row, and the cursor left after exit, is then one row higher, as in runs 1 and 2",
     "selection": "Down moves the ❯ marker; unselected rows keep two extra leading spaces",
     "modes": "the alternate screen is not entered while the dialog is shown; bracketed paste, focus reporting, 2031, kitty keyboard flags 5 and modifyOtherKeys 2 are set and the title is '{command}'",
     "timing": "it is the first frame of every launch here, because onboarding and trust are already complete"
@@ -59,13 +60,19 @@
       "name": "continue without these settings",
       "keys": ["Down", "Down", "Enter"],
       "expect": {
-        "screen": "the alternate-screen composer. Row 2 shows the built-in default model's label, not the label of the project file's model: the whole file is skipped. Rows 5 to 8 hold the auto-mode notice, shown once per profile as in first-run-120x40.json; rows 35 to 39 are the effort row, the composer and the footer '  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents'",
+        "screen": "the alternate-screen composer. Row 2 shows the built-in default model's label, not the label of the project file's model: the whole file is skipped. Rows 5 to 8 hold the auto-mode notice, shown once per profile as in first-run-120x40.json; rows 36 to 38 are the composer. Row 35 and the footer on row 39 follow timedRows",
+        "timedRows": {
+          "rule": "C03's timed effects (fixtures/discovery/slash-menu-120x40.json, timedEffects; evidence 99b4101d-d0d5-47c5-b19c-e974e65ec5b7). Times count from the composer's first frame",
+          "35": "'{padTo118}◐ medium · /effort' from the first frame until about 10 s later, then blank",
+          "39": "'  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents' while the draft is empty, until about 10 s after the first frame; then '  ⏵⏵ auto mode on (shift+tab to cycle)'",
+          "observed": "all 4 runs: both present at 0 and 0.4 s after the composer first showed, both gone at 11.9 s"
+        },
         "then": ["Ctrl+C", "Ctrl+C"],
         "exitCode": 0,
         "afterExit": "main screen empty, cursor visible at row 0, column 0",
         "providerRequests": 0,
         "files": {
-          "profile": ["modified .claude.json, on Continue and again at exit"],
+          "profile": ["modified .claude.json on Continue, about 10 s after the composer's first frame (C03's boot write, while the process still runs) and again at exit"],
           "transient": ["sessions/{pid}.{hash}.key: added by the time the dialog is drawn", "sessions/{pid}.json: added on Continue", "both removed at exit"],
           "temporary directory": "unchanged",
           "workspace": "unchanged; the invalid file is left as it was"
@@ -118,9 +125,9 @@
   },
   "normalizations": [
     "Placeholders as in fixtures/terminal/first-run-120x40.json. {assistantName} is the assistant's name ('Claude' in the comparator).",
-    "{spinnerVerb} is a randomly chosen past-tense verb (the two runs drew 'Sautéed' and 'Cogitated'); {time} is the local clock time.",
+    "{spinnerVerb} is a randomly chosen past-tense verb (the four runs drew 'Brewed', 'Baked', 'Cogitated' and 'Worked'); {time} is the local clock time.",
     "The hidden cursor position, byte sequences and timing are not compared.",
     "File effects are listed for every launch in the same form: net changes per directory after exit, and transient entries seen in the snapshot taken after each step but gone at exit. {pid} is the comparator's process ID and {hash} 64 hex digits."
   ],
-  "coverage": "Two runs in separate fresh profiles agreed on every step, row, cursor, mode set, exit code, request count and file change, apart from {spinnerVerb}. Not measured: a schema error (wrong type) in the dialog, an invalid user or local file interactively, several invalid files, the dialog in an untrusted workspace (the bundle shows it after the trust dialog), the 'Settings Warning' variant and the edit the assistant would make with a real model."
+  "coverage": "Two runs with each path length, in separate fresh profiles, agreed on every step, row, cursor, mode set, exit code, request count and file change, apart from {spinnerVerb}, {time} and the hidden cursor position; the two path lengths differed only by the one-row shift that pathWrap states. Not measured: a schema error (wrong type) in the dialog, an invalid user or local file interactively, several invalid files, the dialog in an untrusted workspace (the bundle shows it after the trust dialog), the 'Settings Warning' variant and the edit the assistant would make with a real model."
 }
