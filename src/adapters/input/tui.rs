@@ -7,6 +7,7 @@ mod view;
 mod wrap;
 
 use std::env;
+use std::fs;
 use std::io::{self, Stdout};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -35,6 +36,7 @@ struct Ending {
 
 /// Runs the shell in the console that stdin and stdout are attached to.
 pub fn run<P: Profile>(opening: Opening<P>) -> ExitCode {
+    create_temporary_directory();
     let ended = Console::open().and_then(|mut console| {
         let ending = session(&mut console, opening)?;
         console.close(&ending.message, ending.spare_row)?;
@@ -223,4 +225,10 @@ fn composer(console: &mut Console, workspace: &str) -> io::Result<Ending> {
 
 fn backend() -> CrosstermBackend<Stdout> {
     CrosstermBackend::new(io::stdout())
+}
+
+/// Ryuzi's temporary directory, where the comparator keeps its own (ADR 0004, ADR 0015). It is
+/// left in place, empty, as the comparator leaves `claude/`.
+fn create_temporary_directory() {
+    let _ = fs::create_dir_all(env::temp_dir().join("ryuzi"));
 }
