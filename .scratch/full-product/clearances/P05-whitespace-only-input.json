@@ -1,0 +1,15 @@
+{
+  "ticket": "P05",
+  "entry": "-p with piped stdin holding only spaces, tabs and CRLF line breaks, and -p with the prompt argument ' \\t ' and stdin at EOF, in a fresh workspace, profile, home and temporary directory, with the adapter's environment pointing at a running tools/mock-provider.",
+  "seam": "S1, S3",
+  "conditions": "Stderr is 'Error: Input contained only whitespace. Provide a prompt with text through stdin or as a prompt argument when using --print' and LF, stdout is empty, the exit status is 1 and the mock records no request, for both argument lists (fixtures/print/whitespace-only-input.json); with empty stdin and no argument the no-input message of P05-no-input.json applies instead. Effects are those of P05-no-input.json. The input is the prompt argument and stdin joined with LF, leaving out an empty part (static reading), and it is rejected as whitespace when it is not empty but nothing is left after trimming ECMAScript's whitespace and line terminators. Only spaces, tabs and CRLF are measured; other Unicode whitespace, a prompt argument together with whitespace on stdin, --input-format stream-json and resumed or continued sessions are unverified. The comparator's job held one process in every run; Ryuzi starts no process of its own either.",
+  "evidence": { "F01": ["fixtures/print/whitespace-only-input.json", "fixtures/print/no-input.json", "docs/adr/0008-print-source-uses-the-anthropic-adapter.md", "docs/adr/0001-parity-contract.md", "docs/adr/0004-own-profile-and-environment-namespace.md", "docs/adr/0015-compare-persistent-files-not-transient-ones.md"] },
+  "gates": [],
+  "predecessors": ["P01"],
+  "testName": "print_whitespace_only_input_sends_nothing",
+  "read": ["fixtures/print/whitespace-only-input.json"],
+  "tests": ["tests/common/mod.rs", "tests/common/json.rs", "tests/common/help.rs", "tests/common/mock.rs", "tests/print.rs", "tools/mock-provider"],
+  "source": ["build.rs", "src/main.rs", "src/adapters.rs", "src/adapters/input.rs", "src/adapters/input/cli.rs", "src/adapters/input/print.rs"],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-07)"
+}

@@ -1,0 +1,15 @@
+{
+  "ticket": "P05",
+  "entry": "-p --output-format nope and -p --input-format nope, with piped stdin at EOF, in a fresh workspace, profile, home and temporary directory, with the adapter's environment pointing at a running tools/mock-provider.",
+  "seam": "S1, S3",
+  "conditions": "Stderr is \"error: option '--output-format <format>' argument 'nope' is invalid. Allowed choices are text, json, stream-json.\" or \"error: option '--input-format <format>' argument 'nope' is invalid. Allowed choices are text, stream-json.\" and LF, stdout is empty and the exit status is 1 (fixtures/print/invalid-output-format.json, fixtures/print/invalid-input-format.json). The argument list is rejected while it is parsed: the mock records no request and no observed directory gains an entry, the temporary directory included. Valid choices that this cycle does not implement, --output-format stream-json and --input-format stream-json, stay non-successful with 'ryuzi: unsupported invocation' and no request. Unverified: the choice check without -p, the --option=value spelling, other invalid values and several invalid options in one argument list.",
+  "evidence": { "F01": ["fixtures/print/invalid-output-format.json", "fixtures/print/invalid-input-format.json", "docs/adr/0001-parity-contract.md"] },
+  "gates": [],
+  "predecessors": ["P01"],
+  "testName": "print_invalid_formats_are_rejected_while_parsing",
+  "read": ["fixtures/print/invalid-output-format.json", "fixtures/print/invalid-input-format.json"],
+  "tests": ["tests/common/mod.rs", "tests/common/json.rs", "tests/common/help.rs", "tests/common/mock.rs", "tests/print.rs", "tools/mock-provider"],
+  "source": ["build.rs", "src/main.rs", "src/adapters.rs", "src/adapters/input.rs", "src/adapters/input/cli.rs", "src/adapters/input/cli/help.rs"],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-07)"
+}

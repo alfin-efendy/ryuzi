@@ -1,0 +1,15 @@
+{
+  "ticket": "P05",
+  "entry": "-p with no prompt argument and piped stdin at EOF, in a fresh workspace, profile, home and temporary directory, with the adapter's environment pointing at a running tools/mock-provider.",
+  "seam": "S1, S3",
+  "conditions": "Stderr is 'Error: Input must be provided either through stdin or as a prompt argument when using --print' and LF, stdout is empty, the exit status is 1, and the mock records no request (fixtures/print/no-input.json). The input is checked before the provider configuration, so the message and status do not depend on ANTHROPIC_MODEL. Effects (ADR 0015 with ADR 0004's naming): the comparator initializes its profile before it reports the missing input and leaves claude/ in the temporary directory; Ryuzi leaves ryuzi/ there, created before input is read, and the workspace, home and app data stay empty. The profile is the comparator's own layout and is not prescribed; Ryuzi writes nothing there. Resumed and continued sessions, which take other messages (static reading), are outside this cycle.",
+  "evidence": { "F01": ["fixtures/print/no-input.json", "docs/adr/0008-print-source-uses-the-anthropic-adapter.md", "docs/adr/0001-parity-contract.md", "docs/adr/0004-own-profile-and-environment-namespace.md", "docs/adr/0015-compare-persistent-files-not-transient-ones.md"] },
+  "gates": [],
+  "predecessors": ["P01"],
+  "testName": "print_no_input_sends_nothing",
+  "read": ["fixtures/print/no-input.json"],
+  "tests": ["tests/common/mod.rs", "tests/common/json.rs", "tests/common/help.rs", "tests/common/mock.rs", "tests/print.rs", "tools/mock-provider"],
+  "source": ["build.rs", "src/main.rs", "src/adapters.rs", "src/adapters/input.rs", "src/adapters/input/cli.rs", "src/adapters/input/print.rs"],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-07)"
+}

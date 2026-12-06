@@ -14,11 +14,11 @@ Requires gates: D0
 
 Predecessors: P01
 
-Clearance: pending
+Clearance: recorded
 
 Integrated: pending
 
-Blocked by: [Milestone entry](../../../plans/README.md); [P01: Query the native CLI](16-query-the-native-cli.md); accepted M0 contracts for this entry.
+Blocked by: none for the recorded entries: [`-p` with the prompt on stdin](../clearances/P05.json), [`-p "<prompt>" --output-format json`](../clearances/P05-json-result.json), [`-p` with no input](../clearances/P05-no-input.json), [`-p` with whitespace-only input](../clearances/P05-whitespace-only-input.json), [`-p --output-format nope` and `-p --input-format nope`](../clearances/P05-invalid-formats.json) and the [live smoke against the local Ollama server](../clearances/P05-live-ollama-smoke.json) (S6). Each runs with the model configured from `ANTHROPIC_MODEL`; the model Ryuzi uses when none is configured has no decision and stays a non-successful boundary. Every other print invocation ([P01: Query the native CLI](16-query-the-native-cli.md) for the CLI entries) requires its own scoped cycle and accepted M0 contract.
 
 ## Delivery
 
