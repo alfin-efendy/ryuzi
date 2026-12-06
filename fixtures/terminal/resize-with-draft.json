@@ -65,7 +65,7 @@
   ],
   "normalizations": [
     "Placeholders as in first-run-120x40.json; {padTo78} pads with spaces so that the row is 78 cells wide.",
-    "{indicator} is the row above the composer's top rule: either the transient hint '{padTo78}ctrl+g to edit in Notepad', shown after the Ctrl+J, or '{padTo78}◐ medium · /effort'. In every run the hint was still shown when the shrink settled and had been replaced by the effort indicator 3 seconds later; the moment of that change is timing-dependent and not compared.",
+    "{indicator} is the row above the composer's top rule: either the transient hint '{padTo78}ctrl+g to edit in Notepad' or '{padTo78}◐ medium · /effort'. Which one shows follows the editor-hint rule of fixtures/terminal/composer-editing-80x24.json (timedEffects.editorHint), timed from the Ctrl+J and not from the resize: the hint is drawn within 0.2 s of the Ctrl+J and shown until 5.0 s after it, and the effort notice it displaced then returns. Either value is accepted at the 80x24 snapshot; the moment of the change is compared only in the composer-editing fixtures. Observed in the four wave 3 runs (not compared): the shrink step settled 3.64-3.68 s after the Ctrl+J, a snapshot 4.15-4.20 s after it showed the hint, the hint was replaced 5018-5023 ms after it, and the snapshot 7.67-7.72 s after it showed the effort indicator.",
     "Rows of the alternate screen after a resize are compared only after the app's redraw settles; intermediate frames and byte sequences are not compared.",
     "This fixture lists no file changes. transientFiles is recorded, not compared (ADR 0015)."
   ],
