@@ -57,6 +57,12 @@ impl FreshDirs {
         &self.root
     }
 
+    /// The observed directory `name`, one of `OBSERVED`.
+    pub fn dir(&self, name: &str) -> &Path {
+        let index = OBSERVED.iter().position(|observed| *observed == name);
+        &self.observed[index.unwrap_or_else(|| panic!("no observed directory {name}"))]
+    }
+
     /// The scrubbed environment the S1 fixtures were measured with, pointing at these
     /// directories.
     pub fn environment(&self) -> Vec<(&'static str, OsString)> {
@@ -106,13 +112,17 @@ impl FreshDirs {
     /// The entries in the observed directory `name` (one of `OBSERVED`): paths relative to it,
     /// with `/` separators and a final `/` for directories, sorted.
     pub fn entries(&self, name: &str) -> Vec<String> {
-        let index = OBSERVED.iter().position(|observed| *observed == name);
-        let dir = &self.observed[index.unwrap_or_else(|| panic!("no observed directory {name}"))];
-        let mut entries = Vec::new();
-        collect_entries(dir, "", &mut entries);
-        entries.sort();
-        entries
+        entries_of(self.dir(name))
     }
+}
+
+/// The entries under `dir`: paths relative to it, with `/` separators and a final `/` for
+/// directories, sorted.
+pub fn entries_of(dir: &Path) -> Vec<String> {
+    let mut entries = Vec::new();
+    collect_entries(dir, "", &mut entries);
+    entries.sort();
+    entries
 }
 
 fn collect_entries(dir: &Path, prefix: &str, entries: &mut Vec<String>) {

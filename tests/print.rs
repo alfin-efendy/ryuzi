@@ -8,7 +8,7 @@ mod common;
 use std::io::Write;
 use std::process::{Output, Stdio};
 
-use common::json::Json;
+use common::json::{quote, Json};
 use common::mock::MockProvider;
 use common::FreshDirs;
 
@@ -213,6 +213,334 @@ fn print_stdin_text_against_the_local_ollama_server() {
     let stdout = String::from_utf8(output.stdout).expect("UTF-8 stdout");
     let reply = stdout.strip_suffix('\n').expect("a final LF");
     assert!(!reply.trim().is_empty(), "an empty reply");
+}
+
+/// The workspace's settings in `print-trust-home-and-repo-subfolder.json`: one project allow rule.
+const ALLOW_RULE: &str = "{\"permissions\": {\"allow\": [\"Bash(mkdir c09-marker)\"]}}\n";
+
+/// Print mode decides trust by one `projects` entry: the home directory's own entry when the
+/// workspace is the home directory, and the repository root's entry in a repository subfolder,
+/// where the subfolder's own entry does not count. Untrusted, the project allow rule is ignored
+/// with a one-line notice whose remedy names that entry, in Ryuzi's own files (ADR 0004, 0005).
+/// The mock replies with text, so there is one request: the fixture's Bash call and second
+/// request need the tool loop (M4).
+#[test]
+fn print_trust_comes_from_the_home_or_repository_root_entry() {
+    let fixture = common::fixture("settings/print-trust-home-and-repo-subfolder.json");
+    assert_eq!(fixture["argv"].strings(), ARGV);
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let layout = TrustLayout::new(case["layout"].str());
+        let home = forward(layout.dirs.dir("home"));
+        let repo = format!("{home}/outer/repo");
+        let keys: Vec<String> = match &case["profileProjects"] {
+            Json::Null => Vec::new(),
+            Json::Object(members) => members
+                .iter()
+                .map(|(key, _)| key.replace("{homeFwd}", &home).replace("{repoFwd}", &repo))
+                .collect(),
+            other => panic!("{name}: profileProjects {other:?}"),
+        };
+        if !keys.is_empty() {
+            layout.seed(&keys);
+        }
+        let expected = &case["expect"];
+        let stderr = match expected["stderrUtf8"].str() {
+            text if text.starts_with("as in the previous case") => previous_stderr(&fixture, case),
+            text => text.to_string(),
+        };
+        let run = layout.run(ALLOW_RULE, &[]);
+
+        assert_eq!(run.stderr(), layout.notice(&stderr), "{name}");
+        assert_eq!(run.output.status.code(), Some(0), "{name}");
+        assert_eq!(run.result()["result"].str(), "Mock reply.", "{name}");
+        assert_eq!(run.primary.len(), 1, "{name}: {:?}", run.primary);
+        layout.assert_untouched(&keys, name);
+    }
+}
+
+/// `untrusted-project-values.json`'s print cases without the project model, which waits for a
+/// print-mode model setting (ADR 0020): the project env applies before trust, here a header on
+/// every request, and only the allow rule is ignored, with the notice.
+#[test]
+fn print_applies_project_env_before_trust_and_ignores_its_allow_rules() {
+    let fixture = common::fixture("settings/untrusted-project-values.json");
+    let project = &fixture["projectSettings"];
+    let Json::Object(env) = &project["env"] else {
+        panic!("an env object")
+    };
+    let env: Vec<String> = env
+        .iter()
+        .map(|(name, value)| format!("{}: {}", quote(name), quote(value.str())))
+        .collect();
+    let allow: Vec<String> = project["permissions"]["allow"]
+        .strings()
+        .iter()
+        .map(|rule| quote(rule))
+        .collect();
+    let settings = format!(
+        "{{\"env\": {{{}}}, \"permissions\": {{\"allow\": [{}]}}}}\n",
+        env.join(", "),
+        allow.join(", ")
+    );
+    let [untrusted, trusted] = fixture["print"]["cases"].array() else {
+        panic!("two print cases")
+    };
+    for (case, trust) in [(untrusted, false), (trusted, true)] {
+        let name = case["name"].str();
+        let expected = &case["expect"];
+        let layout = TrustLayout::new("workspace");
+        let key = forward(&layout.cwd);
+        if trust {
+            layout.seed(std::slice::from_ref(&key));
+        }
+        let run = layout.run(&settings, &[]);
+
+        let stderr = expected["stderrUtf8"].str().replace("{workspaceFwd}", &key);
+        assert_eq!(run.stderr(), layout.notice(&stderr), "{name}");
+        assert_eq!(run.output.status.code(), Some(0), "{name}");
+        let header = expected["eachRequest"]["header"].strings();
+        assert_eq!(run.primary.len(), 1, "{name}");
+        assert_eq!(
+            request_header(&run.primary[0], &header[0]),
+            Some(header[1].as_str()),
+            "{name}"
+        );
+        let seeded = if trust { vec![key] } else { vec![] };
+        layout.assert_untouched(&seeded, name);
+    }
+}
+
+/// ADR 0006: untrusted, project env values that would change a request's destination or its
+/// credentials are not applied, with Ryuzi's one-line notice naming them; the request goes where
+/// the process environment says, with its key. Trusted, they apply, over the process environment,
+/// as the comparator applies them trusted or not (this cycle's differential).
+#[test]
+fn print_withholds_untrusted_destinations_and_credentials() {
+    let settings = "{\"env\": {\"ANTHROPIC_BASE_URL\": \"{mockB}\", \"ANTHROPIC_API_KEY\": \
+                    \"sk-ant-project-key-not-real\", \"ANTHROPIC_CUSTOM_HEADERS\": \"X-Project: \
+                    from-project-env\"}}\n";
+    let layout = TrustLayout::new("workspace");
+    let key = forward(&layout.cwd);
+    let run = layout.run(
+        settings,
+        &[("ANTHROPIC_CUSTOM_HEADERS", "X-Project: from-process")],
+    );
+    assert_eq!(
+        run.stderr(),
+        format!(
+            "Ignoring 2 env entries from .ryuzi/settings.json that would change where requests \
+             go or the credentials they carry (ANTHROPIC_BASE_URL, ANTHROPIC_API_KEY): this \
+             workspace has not been trusted. Run Ryuzi interactively here once and accept the \
+             trust dialog, or set projects[\"{key}\"].hasTrustDialogAccepted: true in {}.\n",
+            layout.state_file().display()
+        )
+    );
+    assert_eq!(run.output.status.code(), Some(0));
+    assert!(run.secondary.is_empty(), "{:?}", run.secondary);
+    assert_eq!(run.primary.len(), 1);
+    assert_eq!(
+        request_header(&run.primary[0], "x-api-key"),
+        Some(DUMMY_KEY)
+    );
+    assert_eq!(
+        request_header(&run.primary[0], "X-Project"),
+        Some("from-project-env")
+    );
+    layout.assert_untouched(&[], "untrusted");
+
+    let layout = TrustLayout::new("workspace");
+    let key = forward(&layout.cwd);
+    layout.seed(std::slice::from_ref(&key));
+    let run = layout.run(
+        settings,
+        &[("ANTHROPIC_CUSTOM_HEADERS", "X-Project: from-process")],
+    );
+    assert_eq!(run.stderr(), "");
+    assert_eq!(run.output.status.code(), Some(0));
+    assert!(run.primary.is_empty(), "{:?}", run.primary);
+    assert_eq!(run.secondary.len(), 1);
+    assert_eq!(
+        request_header(&run.secondary[0], "x-api-key"),
+        Some("sk-ant-project-key-not-real")
+    );
+    assert_eq!(
+        request_header(&run.secondary[0], "X-Project"),
+        Some("from-project-env")
+    );
+    layout.assert_untouched(&[key], "trusted");
+}
+
+/// The argv of the print trust fixtures.
+const ARGV: [&str; 4] = [
+    "-p",
+    "Create the marker directory.",
+    "--output-format",
+    "json",
+];
+
+/// The stderr of the case before `case`, for a case that says it is the same.
+fn previous_stderr(fixture: &Json, case: &Json) -> String {
+    let cases = fixture["cases"].array();
+    let index = cases
+        .iter()
+        .position(|other| std::ptr::eq(other, case))
+        .unwrap();
+    cases[index - 1]["expect"]["stderrUtf8"].str().to_string()
+}
+
+fn forward(path: &std::path::Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+/// The value of the request header `name`, by its exact spelling.
+fn request_header<'a>(request: &'a Json, name: &str) -> Option<&'a str> {
+    request["headers"]
+        .array()
+        .iter()
+        .find(|pair| pair[0].str() == name)
+        .map(|pair| pair[1].str())
+}
+
+/// The print fixtures' layouts in fresh directories: the workspace directory, the home directory
+/// itself, or the empty subfolder `sub` of a repository at home\outer\repo made as `git init`
+/// leaves it. The profile is the config directory, through `RYUZI_CONFIG_DIR`.
+struct TrustLayout {
+    dirs: FreshDirs,
+    cwd: std::path::PathBuf,
+    profile: std::path::PathBuf,
+}
+
+/// A print run against two mocks: the one the process environment names, and a second one that
+/// project settings can name as `{mockB}`.
+struct TrustRun {
+    output: Output,
+    primary: Vec<Json>,
+    secondary: Vec<Json>,
+}
+
+impl TrustRun {
+    fn stderr(&self) -> String {
+        String::from_utf8_lossy(&self.output.stderr).into_owned()
+    }
+
+    fn result(&self) -> Json {
+        Json::parse(
+            std::str::from_utf8(&self.output.stdout)
+                .expect("UTF-8 stdout")
+                .trim_end(),
+        )
+    }
+}
+
+impl TrustLayout {
+    fn new(kind: &str) -> TrustLayout {
+        let dirs = FreshDirs::new();
+        let cwd = match kind {
+            "workspace" => dirs.workspace.clone(),
+            "home" => dirs.dir("home").to_path_buf(),
+            "repoSubfolder" => {
+                let repo = dirs.dir("home").join(r"outer\repo");
+                for dir in [r".git\objects", r".git\refs\heads", "sub"] {
+                    std::fs::create_dir_all(repo.join(dir)).unwrap();
+                }
+                std::fs::write(repo.join(r".git\HEAD"), "ref: refs/heads/main\n").unwrap();
+                repo.join("sub")
+            }
+            other => panic!("no layout {other}"),
+        };
+        let profile = dirs.dir("config").to_path_buf();
+        TrustLayout { dirs, cwd, profile }
+    }
+
+    fn state_file(&self) -> std::path::PathBuf {
+        self.profile.join(".ryuzi.json")
+    }
+
+    /// A global state file that holds only these trusted entries.
+    fn seed(&self, keys: &[String]) {
+        let entries: Vec<String> = keys
+            .iter()
+            .map(|key| format!("\"{key}\": {{\"hasTrustDialogAccepted\": true}}"))
+            .collect();
+        let state = format!("{{\"projects\": {{{}}}}}\n", entries.join(", "));
+        std::fs::write(self.state_file(), state).unwrap();
+    }
+
+    /// The comparator's notice with Ryuzi's names: its project file (ADR 0005), its name, and its
+    /// global state file (ADR 0004).
+    fn notice(&self, text: &str) -> String {
+        text.replace(".claude/settings.json", ".ryuzi/settings.json")
+            .replace("{productName}", "Ryuzi")
+            .replace(
+                "{profile}\\.claude.json",
+                &self.state_file().display().to_string(),
+            )
+            .replace("{homeFwd}", &forward(self.dirs.dir("home")))
+            .replace(
+                "{repoFwd}",
+                &format!("{}/outer/repo", forward(self.dirs.dir("home"))),
+            )
+    }
+
+    /// Writes the project settings, with `{mockB}` naming the second mock, and runs the fixtures'
+    /// argv with stdin at end of file, a dummy key and a configured model (ADR 0020).
+    fn run(&self, settings: &str, env: &[(&str, &str)]) -> TrustRun {
+        let primary = MockProvider::start(self.dirs.harness(), "Mock reply.");
+        let secondary_dir = self.dirs.harness().join("secondary");
+        std::fs::create_dir(&secondary_dir).unwrap();
+        let secondary = MockProvider::start(&secondary_dir, "Mock reply.");
+        let project = self.cwd.join(".ryuzi");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(
+            project.join("settings.json"),
+            settings.replace("{mockB}", &secondary.base_url()),
+        )
+        .unwrap();
+        let mut command = self.dirs.command(&ARGV);
+        command
+            .current_dir(&self.cwd)
+            .env("RYUZI_CONFIG_DIR", &self.profile)
+            .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+            .env("ANTHROPIC_BASE_URL", primary.base_url())
+            .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+            .envs(env.iter().copied());
+        let output = feed(&mut command, "");
+        TrustRun {
+            output,
+            primary: primary.finish(),
+            secondary: secondary.finish(),
+        }
+    }
+
+    /// The run changed no file: the global state file still holds exactly the seeded entries,
+    /// the workspace only its settings, and the temporary directory only `ryuzi/` (ADR 0019).
+    fn assert_untouched(&self, keys: &[String], context: &str) {
+        let state = std::fs::read_to_string(self.state_file()).ok();
+        match keys {
+            [] => assert_eq!(state, None, "{context}: a state file was written"),
+            _ => {
+                let state = Json::parse(&state.unwrap());
+                let Json::Object(projects) = &state["projects"] else {
+                    panic!("{context}: no projects")
+                };
+                let names: Vec<&String> = projects.iter().map(|(name, _)| name).collect();
+                assert_eq!(names, keys.iter().collect::<Vec<_>>(), "{context}");
+            }
+        }
+        let settings = [".ryuzi/", ".ryuzi/settings.json"];
+        assert_eq!(common::entries_of(&self.cwd), settings, "{context}");
+        assert_eq!(self.dirs.entries("temp"), ["ryuzi/"], "{context}");
+        assert_eq!(
+            common::entries_of(&self.profile),
+            if keys.is_empty() {
+                vec![]
+            } else {
+                vec![".ryuzi.json".to_string()]
+            },
+            "{context}"
+        );
+    }
 }
 
 /// One run of the packaged binary in fresh directories, with the adapter's environment pointing at
