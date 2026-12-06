@@ -3,8 +3,8 @@
 //! identity substitutions (seams S2 and S4): the trust dialog, declining it, trust across two
 //! workspaces, the invalid project settings dialog and the composer's first frame.
 //!
-//! These tests are the pseudo-console lane. They build the harness with Cargo and need the inbox
-//! Windows console host, so they run only when asked for: `cargo test -- --ignored`.
+//! The pseudo-console tests build the harness with Cargo and need the inbox Windows console
+//! host, so they run only when asked for: `cargo test -- --ignored`.
 
 #![cfg(windows)]
 
@@ -20,6 +20,45 @@ use common::shell::{
 
 const TRUST_HEADING: &str = "Accessing workspace:";
 const SIZE: (usize, usize) = (120, 40);
+const UNSUPPORTED: &str = "ryuzi: unsupported invocation";
+
+/// Without a terminal the shell does not start, even in an onboarded profile.
+#[test]
+fn no_arguments_in_a_pipe_stay_unsupported() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    let seeded = probe.seed_profile(&[]);
+    let output = probe.run_piped(&workspace);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        format!("{UNSUPPORTED}\n")
+    );
+    assert_eq!(fs::read(probe.global_state_path()).unwrap(), seeded);
+    assert!(tree(&workspace).is_empty());
+    probe.assert_no_provider_request();
+}
+
+/// A profile that has not completed onboarding is outside this cycle: the shell exits before
+/// it sets a mode or writes a file.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_profile_without_onboarding_stays_unsupported() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    let capture = probe.launch(&workspace, SIZE, &[wait_exit("exit")]);
+    assert_eq!(capture.exit_code(), 1);
+    assert_eq!(capture.transcript(), [UNSUPPORTED]);
+    let after = capture.screen("after-exit");
+    let modes = &after["modes"];
+    assert!(!modes["bracketedPaste"].bool() && !modes["alternateScreen"].bool());
+    assert_eq!(modes["kittyKeyboardStack"], Json::parse("[]"));
+    for dir in [&probe.profile, &probe.home, &probe.temp, &workspace] {
+        assert!(tree(dir).is_empty(), "{dir:?} gained entries");
+    }
+    probe.assert_no_provider_request();
+}
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]

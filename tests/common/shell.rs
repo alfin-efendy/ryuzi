@@ -12,7 +12,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::process::{self, Command};
+use std::process::{self, Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -171,20 +171,36 @@ impl Probe {
         self.run(&cmd, &["/d", "/s", "/c", &line], cwd, size, steps)
     }
 
-    fn run(
-        &self,
-        executable: &str,
-        args: &[&str],
-        cwd: &Path,
-        size: (usize, usize),
-        steps: &[Step],
-    ) -> Capture {
-        static RUNS: AtomicUsize = AtomicUsize::new(0);
+    /// Runs the packaged binary with no arguments in `cwd`, with stdin, stdout and stderr piped
+    /// and stdin at EOF.
+    pub fn run_piped(&self, cwd: &Path) -> Output {
+        let mut binary = Command::new(env!("CARGO_BIN_EXE_ryuzi"));
+        binary.current_dir(cwd).env_clear().envs(self.environment());
+        for name in [
+            "SystemRoot",
+            "windir",
+            "SystemDrive",
+            "ComSpec",
+            "PATHEXT",
+            "OS",
+        ] {
+            if let Some(value) = env::var_os(name) {
+                binary.env(name, value);
+            }
+        }
+        binary
+            .stdin(Stdio::piped())
+            .output()
+            .expect("launch the packaged binary with piped EOF")
+    }
+
+    /// The scrubbed environment of every launch, pointing at the probe's directories.
+    fn environment(&self) -> Vec<(&'static str, String)> {
         let stand_in = format!("http://{}", self.stand_in.local_addr().unwrap());
         // A runner that guards the machine with its own refusing proxy names it here.
         let proxy = env::var("RYUZI_TEST_PROXY").unwrap_or_else(|_| stand_in.clone());
         let path = |dir: &Path| dir.to_string_lossy().into_owned();
-        let env = [
+        vec![
             ("PATH", r"C:\Windows\System32;C:\Windows".to_string()),
             ("WT_SESSION", "0c02f1c0-0000-4000-8000-0000000002f2".into()),
             ("NO_COLOR", "1".into()),
@@ -206,8 +222,21 @@ impl Probe {
             ("HTTPS_PROXY", proxy.clone()),
             ("HTTP_PROXY", proxy),
             ("NO_PROXY", "127.0.0.1,localhost".into()),
-        ];
-        let env: Vec<String> = env
+        ]
+    }
+
+    fn run(
+        &self,
+        executable: &str,
+        args: &[&str],
+        cwd: &Path,
+        size: (usize, usize),
+        steps: &[Step],
+    ) -> Capture {
+        static RUNS: AtomicUsize = AtomicUsize::new(0);
+        let path = |dir: &Path| dir.to_string_lossy().into_owned();
+        let env: Vec<String> = self
+            .environment()
             .iter()
             .map(|(name, value)| format!("{}: {}", quote(name), quote(value)))
             .collect();
