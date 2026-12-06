@@ -1,12 +1,17 @@
-//! Root help, its short aliases, version precedence, parser errors and early-closed readers,
-//! checked against the C01 fixtures.
+//! Root help, its short aliases, version precedence and the build commit, parser errors and
+//! early-closed readers, checked against the C01 fixtures.
 
 mod common;
 
-use std::io::Read;
-use std::process::{Output, Stdio};
+use std::env;
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output, Stdio};
 
 use common::json::Json;
+
+/// Root help's width when stdout is not a terminal (`fixtures/cli/root-help.json` layout).
+const PIPED_COLUMNS: usize = 80;
 
 #[test]
 fn root_help_in_a_fresh_pipe() {
@@ -14,7 +19,7 @@ fn root_help_in_a_fresh_pipe() {
     let output = common::run_in_fresh_pipe(&fixture.find("argv").strings());
 
     assert_status_and_stderr(&output, &fixture);
-    assert_text(&output.stdout, &fixture_lines(&fixture));
+    assert_text(&output.stdout, &ryuzi_help(&fixture));
 }
 
 #[test]
@@ -23,7 +28,9 @@ fn short_aliases_in_a_fresh_pipe() {
     let output = common::run_in_fresh_pipe(&short_help.find("argv").strings());
     assert_status_and_stderr(&output, &short_help);
     let long_help = fixture(short_help.find("stdoutSameAsFixture").str());
-    assert_text(&output.stdout, &fixture_lines(&long_help));
+    assert_text(&output.stdout, &ryuzi_help(&long_help));
+    let long_output = common::run_in_fresh_pipe(&long_help.find("argv").strings());
+    assert_eq!(output.stdout, long_output.stdout, "-h differs from --help");
 
     let short_version = fixture("short-version.json");
     let output = common::run_in_fresh_pipe(&short_version.find("argv").strings());
@@ -34,6 +41,94 @@ fn short_aliases_in_a_fresh_pipe() {
 #[test]
 fn short_capital_version_in_a_fresh_pipe() {
     assert_version_query("short-capital-version.json");
+}
+
+/// `--version --verbose`: the version line, then the commit the build was made from (ADR 0012).
+#[test]
+fn version_verbose_in_a_fresh_pipe() {
+    let fixture = fixture("version-verbose.json");
+    let expected = &fixture["expected"];
+    let output = common::run_in_fresh_pipe(&fixture["argv"].strings());
+
+    assert_eq!(
+        output.status.code().map(i64::from),
+        Some(expected["exitCode"].integer())
+    );
+    assert_text(&output.stderr, expected["stderrUtf8"].str());
+    assert_text(
+        &output.stdout,
+        &verbose_version(expected, source_commit().as_deref()),
+    );
+}
+
+/// `-v --verbose` and `-V --verbose` answer like `--version --verbose`; `--verbose --version`
+/// prints the version line only.
+#[test]
+fn version_verbose_forms_in_a_fresh_pipe() {
+    let fixture = fixture("version-verbose.json");
+    let verbose = common::run_in_fresh_pipe(&fixture["argv"].strings());
+    let verbose_text = verbose_version(&fixture["expected"], source_commit().as_deref());
+
+    for path in fixture["negativePaths"].array() {
+        let argv = path["argv"].strings();
+        let output = common::run_in_fresh_pipe(&argv);
+        match &path["expect"] {
+            Json::String(same) => {
+                assert_eq!(same, "the same bytes, status and effects");
+                assert_eq!(output.status.code(), Some(0), "{argv:?}");
+                assert_text(&output.stdout, &verbose_text);
+                assert_eq!(output.status.code(), verbose.status.code(), "{argv:?}");
+                assert_eq!(output.stdout, verbose.stdout, "{argv:?}");
+                assert_eq!(output.stderr, verbose.stderr, "{argv:?}");
+            }
+            expect => {
+                let code = expect["exitCode"].integer();
+                assert_eq!(output.status.code().map(i64::from), Some(code), "{argv:?}");
+                assert_text(&output.stderr, expect["stderrUtf8"].str());
+                assert_text(&output.stdout, &version_line(expect));
+            }
+        }
+    }
+}
+
+/// A build made without git metadata prints no commit line (ADR 0012). This package's root files
+/// and sources, copied outside any repository and built there, answer `--version --verbose` with
+/// the version line alone.
+#[test]
+fn version_verbose_without_git_metadata() {
+    let fixture = fixture("version-verbose.json");
+    let expected = &fixture["expected"];
+    let build = common::FreshDirs::new();
+    let package = build.harness().join("package");
+    copy_package(Path::new(env!("CARGO_MANIFEST_DIR")), &package);
+    let target = build.harness().join("target");
+    let status = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+        .args(["build", "--quiet", "--locked", "--offline"])
+        .arg("--manifest-path")
+        .arg(package.join("Cargo.toml"))
+        .arg("--target-dir")
+        .arg(&target)
+        .status()
+        .expect("run cargo to build the copy");
+    assert!(status.success(), "building the copy failed: {status}");
+    let binary = target
+        .join("debug")
+        .join(format!("ryuzi{}", env::consts::EXE_SUFFIX));
+
+    let dirs = common::FreshDirs::new();
+    let output = dirs
+        .command_of(&binary, &fixture["argv"].strings())
+        .stdin(Stdio::piped())
+        .output()
+        .expect("launch the copy's binary with piped EOF");
+    dirs.assert_untouched();
+
+    assert_eq!(
+        output.status.code().map(i64::from),
+        Some(expected["exitCode"].integer())
+    );
+    assert_text(&output.stderr, expected["stderrUtf8"].str());
+    assert_text(&output.stdout, &verbose_version(expected, None));
 }
 
 #[test]
@@ -98,6 +193,7 @@ fn near_miss_options_in_a_fresh_pipe() {
 #[cfg(windows)]
 #[test]
 fn help_reader_closes_early_in_a_fresh_pipe() {
+    use std::io::Read;
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -176,21 +272,18 @@ fn version_reader_closed_in_a_fresh_pipe() {
 }
 
 /// Argument lists next to cleared entries that stay uncleared, so they must not succeed or
-/// answer on stdout. `--version --verbose` waits for the ADR 0012 cycle (`fixtures/cli/version-verbose.json`);
-/// the others have no fixture.
+/// answer on stdout. None of them has a fixture.
 #[test]
 fn uncleared_boundaries_stay_non_successful_in_a_fresh_pipe() {
-    let version_verbose = fixture("version-verbose.json")["argv"].strings();
-    let boundaries = [
-        version_verbose,
-        strings(&["--version", "a", "b"]),
-        strings(&["a", "--version"]),
-        strings(&["-v", "--help"]),
-        strings(&["-h", "--version"]),
+    let boundaries: [&[&str]; 4] = [
+        &["--version", "a", "b"],
+        &["a", "--version"],
+        &["-v", "--help"],
+        &["-h", "--version"],
     ];
 
     for argv in boundaries {
-        let output = common::run_in_fresh_pipe(&argv);
+        let output = common::run_in_fresh_pipe(argv);
         assert!(!output.status.success(), "{argv:?} succeeded");
         assert!(
             output.stdout.is_empty(),
@@ -243,20 +336,89 @@ fn version_line(fixture: &Json) -> String {
         .replace("{packageVersion}", env!("CARGO_PKG_VERSION"))
 }
 
-/// The stdout bytes recorded as `stdoutUtf8Lines`: every line ends with LF.
-fn fixture_lines(fixture: &Json) -> String {
-    fixture
-        .find("stdoutUtf8Lines")
-        .strings()
+/// The stdout bytes Ryuzi prints for the help recorded as `stdoutUtf8Lines`: those lines with
+/// ADR 0003's wording in the identity rows, every line ending with LF.
+fn ryuzi_help(fixture: &Json) -> String {
+    let lines = fixture.find("stdoutUtf8Lines").strings();
+    common::help::with_ryuzi_identity(&lines, PIPED_COLUMNS)
         .into_iter()
         .map(|line| line + "\n")
         .collect()
 }
 
-fn fixture(name: &str) -> Json {
-    common::fixture(&format!("cli/{name}"))
+/// A `stdoutUtf8Template` with this package's version and `commit`, which must be 40 lowercase
+/// hexadecimal characters. Without a commit the template's commit line is left out, as a build
+/// without git metadata leaves it out.
+fn verbose_version(expect: &Json, commit: Option<&str>) -> String {
+    let template = expect["stdoutUtf8Template"]
+        .str()
+        .replace("{packageVersion}", env!("CARGO_PKG_VERSION"));
+    match commit {
+        Some(commit) => {
+            let hex = commit.len() == 40
+                && commit
+                    .bytes()
+                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+            assert!(
+                hex,
+                "not a 40-character lowercase hexadecimal commit: {commit:?}"
+            );
+            template.replace("{buildCommit}", commit)
+        }
+        None => template
+            .split_inclusive('\n')
+            .filter(|line| !line.contains("{buildCommit}"))
+            .collect(),
+    }
 }
 
-fn strings(items: &[&str]) -> Vec<String> {
-    items.iter().map(|item| item.to_string()).collect()
+/// The commit HEAD names in the git metadata of this package's own directory, which a build from
+/// here embeds. `None` without such metadata; directories above the package are not searched.
+fn source_commit() -> Option<String> {
+    let package = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let output = Command::new("git")
+        .args(["rev-parse", "--verify", "HEAD^{commit}"])
+        .current_dir(package)
+        .env("GIT_CEILING_DIRECTORIES", package.parent()?)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .output()
+        .ok()?;
+    output.status.success().then(|| {
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .trim_end()
+            .to_owned()
+    })
+}
+
+/// Copies the files at the package's root, except dot files such as a worktree's `.git`, and its
+/// `src/` tree: what Cargo builds this package from, without git metadata.
+fn copy_package(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let hidden = entry.file_name().to_string_lossy().starts_with('.');
+        if entry.file_type().unwrap().is_file() && !hidden {
+            fs::copy(entry.path(), to.join(entry.file_name())).unwrap();
+        }
+    }
+    copy_tree(&from.join("src"), &to.join("src"));
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let destination = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &destination);
+        } else {
+            fs::copy(entry.path(), destination).unwrap();
+        }
+    }
+}
+
+fn fixture(name: &str) -> Json {
+    common::fixture(&format!("cli/{name}"))
 }

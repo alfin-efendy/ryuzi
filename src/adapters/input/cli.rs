@@ -10,9 +10,15 @@ use std::fmt;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
+/// The commit `build.rs` found in the package's git metadata; empty for a build without it.
+const BUILD_COMMIT: &str = env!("RYUZI_BUILD_COMMIT");
+
 /// A root request this build answers without opening a session.
 pub enum Invocation {
-    Version,
+    /// The version line, followed with `verbose` by the build commit line.
+    Version {
+        verbose: bool,
+    },
     Help,
     /// Not implemented yet; it must not report success.
     Unsupported,
@@ -52,11 +58,15 @@ impl fmt::Display for UsageError {
 /// Classifies the arguments that follow the executable name.
 pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
     let args: Option<Vec<&str>> = args.iter().map(|arg| arg.to_str()).collect();
+    let version = |verbose| Ok(Invocation::Version { verbose });
     match args.as_deref() {
-        Some(["--version" | "-v" | "-V"]) => Ok(Invocation::Version),
+        Some(["--version" | "-v" | "-V"]) => version(false),
+        // Only a version flag followed by --verbose adds the commit; the reverse order does not.
+        Some(["--version" | "-v" | "-V", "--verbose"]) => version(true),
+        Some(["--verbose", "--version"]) => version(false),
         // The version query wins over help in either order, and over one trailing operand.
-        Some(["--version", "--help"] | ["--help", "--version"]) => Ok(Invocation::Version),
-        Some(["--version", operand]) if !operand.starts_with('-') => Ok(Invocation::Version),
+        Some(["--version", "--help"] | ["--help", "--version"]) => version(false),
+        Some(["--version", operand]) if !operand.starts_with('-') => version(false),
         Some(["--help" | "-h"]) => Ok(Invocation::Help),
         Some(["--model"]) => Err(UsageError::MissingValue(help::MODEL)),
         Some(["--output-format"]) => Err(UsageError::MissingValue(help::OUTPUT_FORMAT)),
@@ -73,6 +83,16 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
         }
         _ => Ok(Invocation::Unsupported),
     }
+}
+
+/// The version query's answer: the package version and display name, then with `verbose` the
+/// commit the build was made from, if it records one. Each line ends with LF.
+pub fn version(verbose: bool) -> String {
+    let mut text = format!("{} (Ryuzi)\n", env!("CARGO_PKG_VERSION"));
+    if verbose && !BUILD_COMMIT.is_empty() {
+        text.push_str(&format!("Commit: {BUILD_COMMIT}\n"));
+    }
+    text
 }
 
 /// Root help, laid out for the terminal stdout is attached to, or 80 columns wide otherwise.

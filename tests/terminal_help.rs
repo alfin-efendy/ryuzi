@@ -1,5 +1,6 @@
 //! Root help with all three standard streams on a Windows pseudo console, driven through
-//! `tools/conpty-capture` and checked against the C01 terminal fixtures (seam S2).
+//! `tools/conpty-capture` and checked against the C01 terminal fixtures (seam S2), with ADR
+//! 0003's wording in the identity rows.
 //!
 //! These tests are the pseudo-console lane. They build the harness with Cargo and need the inbox
 //! Windows console host, so they run only when asked for: `cargo test -- --ignored`.
@@ -14,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 
+use common::help::with_ryuzi_identity;
 use common::json::{quote, Json};
 
 #[test]
@@ -22,27 +24,49 @@ fn help_on_an_80x24_pseudo_console() {
     let fixture = common::fixture("terminal/help-80x24.json");
     let expect = &fixture["steps"][0]["expect"];
     let columns = fixture["size"]["columns"].integer() as usize;
-    // The piped help lines, each split where the terminal wraps it.
+    // The piped help lines, each split where the terminal wraps it: the comparator's rows, then
+    // Ryuzi's.
     let help = common::fixture("cli/root-help.json")["expected"]["stdoutUtf8Lines"].strings();
-    let transcript: Vec<String> = help
-        .iter()
-        .flat_map(|line| soft_wrapped(line, columns))
-        .collect();
+    let rows = |lines: &[String]| -> Vec<String> {
+        lines
+            .iter()
+            .flat_map(|line| soft_wrapped(line, columns))
+            .collect()
+    };
     assert_eq!(
-        transcript.len() as i64,
+        rows(&help).len() as i64,
         expect["transcript"]["rowCount"].integer()
     );
+    let transcript = rows(&with_ryuzi_identity(&help, columns));
 
-    run(&fixture).assert_matches(expect, &transcript);
+    run(&fixture, &fixture["argv"].strings()).assert_matches(expect, &transcript);
 }
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn help_on_a_120x40_pseudo_console() {
     let fixture = common::fixture("terminal/help-120x40.json");
-    let expect = &fixture["steps"][0]["expect"];
 
-    run(&fixture).assert_matches(expect, &expect["transcriptLines"].strings());
+    help_at_120x40(&fixture, &fixture["argv"].strings());
+}
+
+/// `-h` takes the path of `--help` (`fixtures/cli/short-help.json`), so on a 120x40 pseudo
+/// console it shows the `--help` transcript.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn short_help_on_a_120x40_pseudo_console() {
+    let fixture = common::fixture("terminal/help-120x40.json");
+    let short_help = common::fixture("cli/short-help.json");
+
+    help_at_120x40(&fixture, &short_help["argv"].strings());
+}
+
+fn help_at_120x40(fixture: &Json, argv: &[String]) {
+    let expect = &fixture["steps"][0]["expect"];
+    let columns = fixture["size"]["columns"].integer() as usize;
+    let transcript = with_ryuzi_identity(&expect["transcriptLines"].strings(), columns);
+
+    run(fixture, argv).assert_matches(expect, &transcript);
 }
 
 /// What the harness recorded for one run.
@@ -53,9 +77,9 @@ struct Capture {
     events: Vec<Json>,
 }
 
-/// Runs the fixture's argv under the fixture's console size in fresh directories, with no input
-/// and no terminal query answered, and fails if any observed directory gained an entry.
-fn run(fixture: &Json) -> Capture {
+/// Runs `argv` under the fixture's console size in fresh directories, with no input and no
+/// terminal query answered, and fails if any observed directory gained an entry.
+fn run(fixture: &Json, argv: &[String]) -> Capture {
     let dirs = common::FreshDirs::new();
     let mut env: Vec<String> = dirs
         .environment()
@@ -67,11 +91,7 @@ fn run(fixture: &Json) -> Capture {
         quote("WT_SESSION"),
         quote("6a1d3c52-0d3e-4c3b-9b8e-2f9d7f0c1a11")
     ));
-    let args: Vec<String> = fixture["argv"]
-        .strings()
-        .iter()
-        .map(|arg| quote(arg))
-        .collect();
+    let args: Vec<String> = argv.iter().map(|arg| quote(arg)).collect();
     let size = &fixture["size"];
     let scenario = format!(
         r#"{{"executable": {executable}, "args": [{args}], "cwd": {cwd}, "inheritEnv": [], "env": {{{env}}},
