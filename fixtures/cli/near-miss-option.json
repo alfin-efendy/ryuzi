@@ -12,7 +12,8 @@
     "no provider keys supplied",
     "color disabled",
     "piped stdin, stdout and stderr; stdin at EOF",
-    "the process starts suspended inside a job object, so every process in its tree is counted"
+    "the process shares the harness's console: no creation flag gives it a console of its own",
+    "the process starts suspended inside a job object, so every process that joins its job is counted"
   ],
   "stdinUtf8": "",
   "cases": [
@@ -86,6 +87,8 @@
     "rule": "Only an unknown `--` option gets suggestions. Candidates are the long names of the options listed in help, compared without the leading dashes. The distance is the optimal string alignment distance: insertions, deletions, substitutions and adjacent transpositions each cost 1. A candidate shorter than 2 characters is skipped. So is one farther than 3 edits, or one whose similarity, (longer length - distance) / longer length, is 0.4 or less. Only candidates at the smallest distance found are listed.",
     "unmeasured": "which spelling of an option with two long names (for example `--bg, --background`) is a candidate"
   },
-  "normalizations": [],
+  "normalizations": [
+    "processes.created counts every process in the job. `--verison` was also measured twice in each of three other arrangements (evidence 4eafa4eb-ff2d-4863-ad2f-acaf84de12bf, console and console-rest groups). With DETACHED_PROCESS the count is 1. A harness that gives the process a console of its own (CREATE_NEW_CONSOLE or CREATE_NO_WINDOW) also finds the console host, conhost.exe, in the job, for a count of 2. The comparator starts no process of its own in any of them, and its output, status and entries are the same."
+  ],
   "coverage": "Four near misses, two of them ties, plus a short option. Unknown commands and near-miss values of options with fixed choices are not covered."
 }

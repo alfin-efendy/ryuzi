@@ -13,7 +13,8 @@
     "color disabled",
     "stdin at EOF; stderr read to its end",
     "the read end of the stdout pipe is closed before the process is created, so its first write has no reader",
-    "the process starts suspended inside a job object, so every process in its tree is counted"
+    "the process shares the harness's console: no creation flag gives it a console of its own",
+    "the process starts suspended inside a job object, so every process that joins its job is counted"
   ],
   "argv": [
     "--version"
@@ -36,6 +37,8 @@
       "temporary directory"
     ]
   },
-  "normalizations": [],
+  "normalizations": [
+    "processes.created counts every process in the job. `--version` with the read end closed before the start was also measured twice in each of three other arrangements (evidence 4eafa4eb-ff2d-4863-ad2f-acaf84de12bf, console and console-rest groups). With DETACHED_PROCESS the count is 1. A harness that gives the process a console of its own (CREATE_NEW_CONSOLE or CREATE_NO_WINDOW) also finds the console host, conhost.exe, in the job, for a count of 2. The comparator starts no process of its own in any of them, and its output, status and entries are the same."
+  ],
   "coverage": "The failed write is ignored: no diagnostic and the same status as with a reader. `--help` under the same condition also exits 0 silently (negative path in fixtures/cli/help-reader-closes-early.json)."
 }

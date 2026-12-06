@@ -13,7 +13,8 @@
     "HTTPS_PROXY and HTTP_PROXY at 127.0.0.1:9. Another process on the machine listened on that address during these runs, so it was not dead; connections to it were not observed",
     "color disabled",
     "piped stdin, stdout and stderr; stdin holds only spaces, tabs and CRLF line breaks, then EOF",
-    "the process starts suspended inside a job object, so every process in its tree is counted"
+    "the process shares the harness's console: no creation flag gives it a console of its own",
+    "the process starts suspended inside a job object, so every process that joins its job is counted"
   ],
   "comparatorEnvironment": {
     "ANTHROPIC_API_KEY": "{dummyKey}",
@@ -80,7 +81,8 @@
   "normalizations": [
     "Profile entries are the comparator's own layout under its configuration directory. ADR 0001 gives Ryuzi its own data directory without naming it, so compare the workspace, home and temporary-directory effects; profile file names and formats are recorded, not prescribed.",
     "{epochMs} is the backup time in milliseconds.",
-    "Static reading only: the prompt argument and stdin are joined with LF, and the result is rejected when it is not empty but trims to nothing. Trimming removes ECMAScript whitespace and line terminators, so other Unicode spaces would count as whitespace too; only spaces, tabs and CRLF were measured."
+    "Static reading only: the prompt argument and stdin are joined with LF, and the result is rejected when it is not empty but trims to nothing. Trimming removes ECMAScript whitespace and line terminators, so other Unicode spaces would count as whitespace too; only spaces, tabs and CRLF were measured.",
+    "processes.created counts every process in the job. `-p` with whitespace on stdin was also measured, against the mock, twice in each of three other arrangements (evidence 4eafa4eb-ff2d-4863-ad2f-acaf84de12bf, console and console-rest groups). With DETACHED_PROCESS the count is 1. A harness that gives the process a console of its own (CREATE_NEW_CONSOLE or CREATE_NO_WINDOW) also finds the console host, conhost.exe, in the job, for a count of 2. The comparator starts no process of its own in any of them, and its output, status and entries are the same."
   ],
   "coverage": "Whitespace on stdin, and a whitespace prompt argument with empty stdin. Not covered: other Unicode whitespace, --input-format stream-json, and resumed or continued sessions, which take other branches (static reading)."
 }
