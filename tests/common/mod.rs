@@ -10,9 +10,10 @@ pub mod shell;
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::{self, Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use json::Json;
@@ -36,8 +37,7 @@ impl FreshDirs {
             .unwrap()
             .as_nanos();
         let run = RUNS.fetch_add(1, Ordering::Relaxed);
-        let parent = fresh_root();
-        fs::create_dir_all(&parent).unwrap();
+        let parent = test_root();
         let root = parent.join(format!("ryuzi-cli-{}-{run}-{nonce}", process::id()));
         fs::create_dir(&root).unwrap();
         let observed = OBSERVED.map(|name| {
@@ -134,24 +134,39 @@ impl Drop for FreshDirs {
     }
 }
 
-/// Where fresh directories are made: the system temporary directory, unless it lies inside the
-/// user's home, as it does on Windows, where a product that looks for files in the directories
-/// above its workspace would reach the real profile's. Then a `ryuzi-tests` directory at the root
-/// of the temporary directory's volume.
-fn fresh_root() -> PathBuf {
-    let temp = env::temp_dir();
-    let inside_home = ["USERPROFILE", "HOME"]
-        .into_iter()
-        .filter_map(env::var_os)
-        .any(|home| !home.is_empty() && temp.starts_with(home));
-    if !inside_home {
-        return temp;
-    }
-    let volume: PathBuf = temp
-        .components()
-        .take_while(|part| matches!(part, Component::Prefix(_) | Component::RootDir))
-        .collect();
-    volume.join("ryuzi-tests")
+/// Where fresh directories are made: `RYUZI_TEST_ROOT` when it is set, and otherwise the system
+/// temporary directory. Fails, instead of choosing another directory, when that directory lies
+/// in the user's home, as the temporary directory does by default on Windows, or below a
+/// directory that holds a project or profile marker: a product that looks for files in the
+/// directories above its workspace would reach the real profile's there.
+pub fn test_root() -> PathBuf {
+    static ROOT: OnceLock<PathBuf> = OnceLock::new();
+    ROOT.get_or_init(|| {
+        let root = env::var_os("RYUZI_TEST_ROOT").map_or_else(env::temp_dir, PathBuf::from);
+        fs::create_dir_all(&root).unwrap_or_else(|error| panic!("create {root:?}: {error}"));
+        let root = root.canonicalize().unwrap();
+        for name in ["USERPROFILE", "HOME"] {
+            let home = env::var_os(name).filter(|home| !home.is_empty());
+            if let Some(home) = home.and_then(|home| Path::new(&home).canonicalize().ok()) {
+                assert!(
+                    !root.starts_with(&home),
+                    "{root:?} lies in the home directory: set RYUZI_TEST_ROOT, TEMP and TMP \
+                     outside it"
+                );
+            }
+        }
+        for dir in root.ancestors() {
+            for marker in ["AGENTS.md", ".ryuzi", ".ryuzi.json", ".git"] {
+                assert!(
+                    !dir.join(marker).exists(),
+                    "{dir:?} holds {marker}: set RYUZI_TEST_ROOT elsewhere"
+                );
+            }
+        }
+        // `canonicalize` adds the verbatim prefix, which a program never sees in its cwd.
+        PathBuf::from(root.to_string_lossy().trim_start_matches(r"\\?\"))
+    })
+    .clone()
 }
 
 /// Runs the packaged binary as the S1 fixtures were measured: piped stdin at EOF, a scrubbed

@@ -1,11 +1,10 @@
 //! Interactive launches of the packaged binary on a Windows pseudo console, driven through
 //! `tools/conpty-capture` (seam S2), and the profile and workspace effects they leave (S4).
 //!
-//! Every launch runs in probe directories outside the account's home directory: under
-//! `RYUZI_TEST_ROOT` when it is set, and otherwise under `ryuzi-tests` at the root of the drive
-//! that holds this package. Nothing between a probe and the drive root may hold `AGENTS.md`,
-//! `.ryuzi`, `.ryuzi.json` or `.git`. `HTTPS_PROXY` and `HTTP_PROXY` point at the stand-in
-//! below unless `RYUZI_TEST_PROXY` names another loopback address.
+//! Every launch runs in probe directories under the test root (`super::test_root`): outside the
+//! account's home directory, with nothing between a probe and the drive root that holds
+//! `AGENTS.md`, `.ryuzi`, `.ryuzi.json` or `.git`. `HTTPS_PROXY` and `HTTP_PROXY` point at the
+//! stand-in below unless `RYUZI_TEST_PROXY` names another loopback address.
 
 use std::env;
 use std::fs;
@@ -75,7 +74,7 @@ pub struct Probe {
 impl Probe {
     pub fn new() -> Probe {
         static PROBES: AtomicUsize = AtomicUsize::new(0);
-        let base = probe_base();
+        let base = super::test_root();
         let nonce = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
@@ -468,46 +467,6 @@ pub fn tree(dir: &Path) -> Vec<String> {
 /// A path with forward slashes, as the global state file keys workspaces.
 pub fn forward(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
-}
-
-/// The directory that holds this run's probes, checked to lie outside the account's home and
-/// below no project or profile marker.
-fn probe_base() -> PathBuf {
-    static BASE: OnceLock<PathBuf> = OnceLock::new();
-    BASE.get_or_init(|| {
-        let base = env::var_os("RYUZI_TEST_ROOT").map_or_else(
-            || {
-                let drive = Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .ancestors()
-                    .last()
-                    .unwrap()
-                    .to_path_buf();
-                drive.join("ryuzi-tests")
-            },
-            PathBuf::from,
-        );
-        fs::create_dir_all(&base).unwrap();
-        let base = base.canonicalize().unwrap();
-        if let Some(home) =
-            env::var_os("USERPROFILE").and_then(|h| Path::new(&h).canonicalize().ok())
-        {
-            assert!(
-                !base.starts_with(&home),
-                "{base:?} lies in the home directory; set RYUZI_TEST_ROOT elsewhere"
-            );
-        }
-        for dir in base.ancestors() {
-            for marker in ["AGENTS.md", ".ryuzi", ".ryuzi.json", ".git"] {
-                assert!(
-                    !dir.join(marker).exists(),
-                    "{dir:?} holds {marker}; set RYUZI_TEST_ROOT elsewhere"
-                );
-            }
-        }
-        // `canonicalize` adds the verbatim prefix, which the program never sees in its cwd.
-        PathBuf::from(base.to_string_lossy().trim_start_matches(r"\\?\"))
-    })
-    .clone()
 }
 
 /// Builds `tools/conpty-capture` into its own target directory once per test run.
