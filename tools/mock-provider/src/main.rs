@@ -345,8 +345,7 @@ fn respond(
                         Plan::Drop(index) => Some(index),
                         _ => None,
                     };
-                    let held = shared.config.manual_ticks && targeted;
-                    return stream_reply(writer, shared, seq, &model, reply, held, drop_at);
+                    return stream_reply(writer, shared, seq, &model, reply, targeted, drop_at);
                 }
                 Plan::Drop(_) => {
                     log_dropped(shared, seq, 0);
@@ -382,10 +381,15 @@ fn stream_reply(
     seq: u64,
     model: &str,
     reply: &str,
-    held: bool,
+    targeted: bool,
     drop_at: Option<usize>,
 ) -> (u16, usize, bool) {
-    let queued = shared.queued.lock().unwrap().pop_front();
+    // Only targeted requests are held or take a queued script; side requests
+    // such as session titles get the plain reply at once.
+    let held = shared.config.manual_ticks && targeted;
+    let queued = targeted
+        .then(|| shared.queued.lock().unwrap().pop_front())
+        .flatten();
     let events: VecDeque<String> = match queued.as_ref().or(shared.config.events.as_ref()) {
         Some(script) => script
             .iter()
@@ -798,5 +802,48 @@ mod tests {
         );
         assert!(config.events.is_none());
         assert!(error.unwrap().starts_with("--queue-events "));
+    }
+
+    /// Answers one streamed Messages request for `model` and returns the raw response.
+    fn answer_stream(shared: &Shared, seq: u64, model: &str) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut server, _) = listener.accept().unwrap();
+        let request = Request {
+            method: "POST".to_owned(),
+            target: "/v1/messages".to_owned(),
+            headers: Vec::new(),
+            body: format!(r#"{{"model":"{model}","stream":true}}"#).into_bytes(),
+        };
+        respond(&request, "/v1/messages", seq, &mut server, shared);
+        drop(server);
+        let mut response = String::new();
+        io::Read::read_to_string(&mut client, &mut response).unwrap();
+        response
+    }
+
+    #[test]
+    fn queued_scripts_answer_only_targeted_requests() {
+        let mut config = parse_args(vec!["--target-model".to_owned(), "main".to_owned()]).unwrap();
+        config.queued = vec![vec!["event: queued\ndata: {}".to_owned()]];
+        let queued = Mutex::new(std::mem::take(&mut config.queued).into());
+        let shared = Shared {
+            config,
+            started: Instant::now(),
+            seq: AtomicU64::new(0),
+            log: Mutex::new(Box::new(io::sink())),
+            ticks: Mutex::new(0),
+            tick_ready: Condvar::new(),
+            queued,
+            next_plan: AtomicU64::new(0),
+        };
+
+        let other = answer_stream(&shared, 1, "title");
+        let targeted = answer_stream(&shared, 2, "main");
+        let after = answer_stream(&shared, 3, "main");
+
+        assert!(other.contains("event: message_start") && !other.contains("event: queued"));
+        assert!(targeted.contains("event: queued") && !targeted.contains("event: message_start"));
+        assert!(after.contains("event: message_start") && !after.contains("event: queued"));
     }
 }
