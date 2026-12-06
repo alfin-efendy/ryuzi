@@ -102,16 +102,16 @@
       },
       "settingsAfter": { "modelSettings": { "claude-opus-5-5": { "effortLevel": "high" } }, "theme": "auto" },
       "settingsBytes": "{\n  \"modelSettings\": {\n    \"claude-opus-5-5\": {\n      \"effortLevel\": \"high\"\n    }\n  },\n  \"theme\": \"auto\"\n}\n",
-      "note": "the effort is saved under the resolved model ID, not under the 'Default' entry, and no model key is written. Row 35 shows '● high · /effort' from here on: it was still present at the last snapshot, 26 s after launch, past the about-10 s timed window"
+      "note": "the effort is saved under the resolved model ID, not under the 'Default' entry, and no model key is written. Row 35 is the effort notice posted by the save: a timed notice that ends about 10 s after the Enter, then leaves row 35 blank (timedEffects.effortNotice). The header suffix 'with high effort' stays"
     },
     {
       "input": { "text": "Reply with one line.", "then": ["Enter"] },
       "rows": {
         "16": "❯ Reply with one line.",
         "18": "● Mock reply.",
-        "20": "✻ {verb} for {seconds}s · done {clock}",
-        "35": "{padTo118}● high · /effort"
+        "20": "✻ {verb} for {seconds}s · done {clock}"
       },
+      "note": "row 35 follows timedEffects.effortNotice: the turn neither ends nor renews the notice, so it shows '● high · /effort' when this step comes less than about 10 s after the save and is blank after",
       "requests": [
         { "model": "claude-haiku-5-5", "tools": 0, "purpose": "session naming", "effort": "medium", "note": "the helper request keeps effort 'medium'" },
         {
@@ -135,7 +135,8 @@
   "expected": {
     "providerRequests": 2,
     "modelIdsInOrder": ["claude-haiku-5-5", "claude-opus-5-5"],
-    "displayedEffort": "the picker's effort row; after saving, the header suffix 'with high effort' and row 35 '● high · /effort'",
+    "displayedEffort": "the picker's effort row; after saving, the header suffix 'with high effort'",
+    "timedNotice": "after saving, row 35 shows '{padTo118}● high · /effort' for about 10 s and is then blank (timedEffects.effortNotice); it is not a lasting display",
     "savedValue": "modelSettings[\"claude-opus-5-5\"].effortLevel = \"high\" in user settings.json",
     "requestParameter": "output_config.effort \"high\" on the turn request only",
     "proxyRequests": 0,
@@ -155,7 +156,23 @@
   "normalizations": [
     "Placeholders and row conventions as in fixtures/access/login-menu-cancel-120x40.json; rowsChanged lists only changed rows, and an empty rowsChanged means the screen did not change.",
     "Request bodies are compared only in the fields listed; bundled system text, tool definitions and path-bearing fields are not recorded.",
-    "Row 35 before the save, the footer suffix ' · ← for agents' and .claude.json backups follow timedEffects in fixtures/discovery/slash-menu-120x40.json."
+    "Row 35 depends on elapsed time: before the save it follows timedEffects in fixtures/discovery/slash-menu-120x40.json, and after the save it follows timedEffects.effortNotice of this fixture. The save step lists row 35 because that step falls inside the notice's window; at later steps row 35 is not compared per step, only against that timed rule. The footer suffix ' · ← for agents' and .claude.json backups follow timedEffects in fixtures/discovery/slash-menu-120x40.json."
   ],
-  "coverage": "Runs 2 and 3 in separate fresh profiles agreed on every captured screen, cursor visibility, exit status, file change (apart from the timed boot write), settings content and request after the timed normalizations; row 35 after the save was also identical in both runs without normalization. Pilot run-1 matched them up to the exit step, where the probe driver itself killed the comparator through a reused process ID (exit 1); it is kept as evidence but not compared."
+  "coverage": "Runs 2 and 3 in separate fresh profiles agreed on every captured screen, cursor visibility, exit status, file change (apart from the timed boot write), settings content and request after the timed normalizations. Their last snapshot came only about 8.2 s after the save, so they did not show the end of the effort notice; timedEffects has its own evidence for it. In the four runs of that evidence, every step up to the reply matched run-2 of this evidence row for row and in cursor visibility, apart from the clock in row 20 and, in case 'idle', row 35 at the prompt steps, where the notice had already ended. The settings bytes and the requests also matched (only path-bearing fields and metadata.user_id differ), with no proxy request, no connection beyond loopback and no credential target added or removed. Pilot run-1 matched them up to the exit step, where the probe driver itself killed the comparator through a reused process ID (exit 1); it is kept as evidence but not compared.",
+  "timedEffects": {
+    "evidenceId": "b5f5084e-0f5f-4d83-8961-26b3af2287d3",
+    "conditions": [
+      "the environment, seeded profile, proxy guard at 127.0.0.1:19130 and endpoint sampling of this fixture; two runs per case in separate fresh profiles",
+      "case 'idle': this fixture's steps up to the Enter that saves High, then a snapshot every 500 ms for 16 s with no input, then the prompt and exit",
+      "case 'turn': this fixture's exact steps (Enter, 2 s, the prompt, 3 s after the reply), then a snapshot every 500 ms for 12 s, then exit",
+      "times are measured from the moment the Enter key was written to the console"
+    ],
+    "effortNotice": "the save posts a new effort notice: row 35 shows '{padTo118}● high · /effort' (ending at cell 117) from the first frame after the Enter until about 10 s later, then row 35 is blank. Submitting a prompt and the turn that follows neither end the notice nor renew it, and it does not return after it expires. The header suffix 'with high effort' is not timed",
+    "observed": [
+      "idle, both runs: shown at +0.51 s and in every snapshot up to +9.63 or +9.66 s; blank from +10.15 or +10.17 s through the prompt (+17.7 s), the reply and exit",
+      "turn, both runs: the prompt was submitted at +3.8 s and the reply settled at +8.2 s with the notice still shown; last shown at +9.70 s, blank from +10.21 s to the last snapshot at +20.5 s",
+      "the end of the notice changed no file: after the save, files changed only when the prompt was submitted and at exit. No request reached the proxy, no connection went beyond loopback, and no credential target was added or removed"
+    ],
+    "staticReading": "when the displayed effort text changes, the bundle removes the effort-level notification and posts it again with a 10000 ms timeout, the same timeout as the start-up notice in fixtures/discovery/slash-menu-120x40.json"
+  }
 }

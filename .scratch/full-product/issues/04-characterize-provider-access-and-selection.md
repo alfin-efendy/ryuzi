@@ -52,6 +52,7 @@ All entries share these conditions, unless an entry says otherwise:
   - Row 35, the footer suffix and `.claude.json` backups follow the C03 [timed effects](03-characterize-command-and-mention-discovery.md#timed-effects) and were left out of the comparison.
 - Every entry was run twice in separate fresh profiles, and the runs agreed on every compared value. Pilot runs are kept in the evidence and named in each fixture's `coverage`.
 - Raw captures and the probe drivers are stored outside the repository under each evidence ID.
+- Evidence hygiene left to D9 (wave 2 report, finding 3): the wave-2 directories `b385672f`, `d78c4f44` and `8e996f5c` still hold the machine host name in profile and session files and have no redaction record. The driver script `_driver/c04common.py` in `0e2d3a4f`, `5768873e`, `5780e890`, `57e29576`, `8e996f5c`, `b385672f`, `d78c4f44` and `fe3849e1` embeds the real-profile search terms. They were left untouched. The wave-3 directories redact the host name and keep their search terms outside the evidence.
 
 Entries 9 to 15 (wave 3) differ in these ways:
 
@@ -184,12 +185,13 @@ Measured in wave 3:
     - Observed: the resume hint after exit is `claude --resume <id>`, without the session model.
     - Negative path: Enter instead of `s` saves the alias (entry 5); Esc writes nothing.
     - Static reading: the "base model" line needs a separate per-session model that resolves differently from the main one. `s` did not set one, and what sets it was not identified. A relaunch after `s` was not measured.
-13. **Effort keys in the picker.** [model-picker-effort-120x40](../../../fixtures/selection/model-picker-effort-120x40.json), evidence `724fb162-03ae-4292-8fa0-0d299f6eeaab`.
+13. **Effort keys in the picker.** [model-picker-effort-120x40](../../../fixtures/selection/model-picker-effort-120x40.json), evidence `724fb162-03ae-4292-8fa0-0d299f6eeaab`; the timed notice after the save, `b5f5084e-0f5f-4d83-8961-26b3af2287d3`.
     - Invocation: `/model` in an empty session with Default focused; Right ×5, Left ×6 and Esc. Then `/model`, Right and Enter. Then one prompt.
     - Observed: the effort row steps through `○ Low effort`, `◐ Medium effort (default)`, `● High effort`, `◉ xHigh effort` and `◈ Max effort`, each followed by `←/→ to adjust`. Right clamps at Max and Left at Low; there is no wrap.
     - Observed: Max adds the line `May use excessive tokens resulting in long response times or overthinking. Use sparingly for the hardest tasks.` and the panel moves up one row until it closes.
     - Observed: Esc adds `⎿  Kept model as Opus 5.5 (default)`. The effort is discarded, nothing is written, and the next opening shows Medium (default) again.
-    - Observed: Enter with High adds `⎿  Set model to Opus 5.5 (default) and saved as your default for new sessions with high effort`. The header becomes `Opus 5.5 with high effort · API Usage Billing`, and row 35 shows `● high · /effort` beyond the 10 s timed window.
+    - Observed: Enter with High adds `⎿  Set model to Opus 5.5 (default) and saved as your default for new sessions with high effort`. The header becomes `Opus 5.5 with high effort · API Usage Billing` and keeps that suffix.
+    - Observed, timed: the save also posts a new effort notice. Row 35 shows `● high · /effort` for about 10 s after the Enter, then stays blank. A prompt sent before then neither ends nor renews the notice. In four runs it was last shown 9.63 to 9.70 s after the Enter key and was gone by 10.15 to 10.21 s, both with no input and with the fixture's prompt at 3.8 s. The bundle posts this notice with a 10000 ms timeout (static reading). The first runs' last snapshot came only about 8.2 s after the save, so they had not shown its end.
     - Observed: user settings become `{"modelSettings": {"claude-opus-5-5": {"effortLevel": "high"}}, "theme": "auto"}`. The effort is keyed by the resolved ID, and no model key is written.
     - Observed: the turn request to `claude-opus-5-5` carries `output_config.effort` `"high"`; every other top-level field is the same as at the default effort, including `max_tokens` 128000 and adaptive thinking. The session-naming request stays at `"medium"`. The history record puts the effort in backticks (``with `high` effort``).
     - Negative path: Esc after moving the effort; Right at Max and Left at Low change nothing.
