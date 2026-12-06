@@ -88,7 +88,14 @@
         ],
         "dropped": "the reply's analysis section is not stored anywhere in the transcript"
       },
-      "timedRows": "row 35 '◐ medium · /effort' (right-aligned) and the footer suffix ' · ← for agents' are shown in this step (row 35 already while the instructions were typed) and are gone in the snapshot 6 s later; timed rows as in timedEffects of fixtures/discovery/slash-menu-120x40.json"
+      "timedRows": {
+        "rule": "row 35 '◐ medium · /effort' (right-aligned) and the footer suffix ' · ← for agents' follow effortNotice and agentsSuffix in timedEffects of fixtures/discovery/slash-menu-120x40.json: they depend on the time since the composer's first frame, not on this step, so no step of this fixture compares them",
+        "observed": [
+          "times are measured from the composer's first frame, the arrival of the output chunk carrying the first 'auto mode on', and are step snapshot times",
+          "4386c10c-cd58-41ab-8ee8-927a7fe0c736, 4 runs: both were shown in the snapshot after Enter on the command, 9.18-9.62 s after the frame, and gone from the next snapshot, 15.19-15.63 s after it, onward. While the command was typed the non-empty draft hid the suffix; with '/compact' alone the menu's second row (/autocompact) took row 35, and with the instructions typed (no menu) row 35 showed the notice in every snapshot, the last at 8.67-8.76 s",
+          "bba750f2-a2dc-4421-b03e-87ca616919c3, a verifier's 2 runs with longer pauses: both were last seen in the snapshot after the second reply, 9.19-9.36 s after the frame, and were absent from the snapshot after the command was typed, 10.18-10.78 s after it, and from every later snapshot, the one after Enter (10.67-11.26 s) included"
+        ]
+      }
     },
     {
       "input": { "text": "Third probe prompt.", "then": ["Enter"] },
@@ -151,6 +158,7 @@
   ],
   "normalizations": [
     "Placeholders and row conventions as in memory-and-context-120x40.json; marker(tag), {instructionsReminder} and {attributionReminder} as in instruction-files-print.json. {verb}, {seconds} and {clock} in completion rows vary; {sessionId} varies.",
+    "Row 35 (the effort notice) and the footer suffix ' · ← for agents' depend on elapsed time (timedRows in the /compact step) and are not compared in any step; footer rows are listed without the suffix.",
     "Request bodies are compared in the fields listed; system prompts, tool definitions, the compaction instructions, reminders and the summary preamble are bundled text and are not recorded. compactMetadata token counts and durations depend on the mock and timing and are not compared."
   ],
   "coverage": "Two runs per case (run-1 and run-2), each in a fresh home under its own probe directory, agreed on every captured screen after the normalizations, exit status, every request's model, tool count, message roles, block kinds and probe text, and the whole transcript's sequence of entry types, subtypes, roles, summary and meta flags and leading text. No listener appeared on the proxy port, the Credential Manager target names did not change, and the comparator's sha256 matched the pin before the first and after the last run. Not measured: automatic compaction, /compact during a running turn, a session with tool calls (the tools-used element was empty), ctrl+o on the 'Compacted' row, resume after compaction, other sizes and Windows Terminal itself."

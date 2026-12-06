@@ -45,12 +45,13 @@
         "messages[1]": "the same environment lines; the content is now a plain string and its cache_control moved to the last user block",
         "messages[2]": "the assistant tool_use: Read with the file_path above",
         "messages[3]": [
-          { "type": "tool_result", "tool_use_id": "toolu_c07read1", "content": "1\tchild note line 1\n2\tchild note line 2\n3\t", "is_error": false },
+          { "tool_use_id": "toolu_c07read1", "type": "tool_result", "content": "1\tchild note line 1\n2\tchild note line 2\n3\t" },
           { "type": "text", "kind": "{nestedReminder}", "path": "{ws}\\child\\CLAUDE.md", "content": "marker(child-CLAUDE.md)", "cache_control": "ephemeral" }
         ]
       },
       "stdoutUtf8": "Mock reply.\n",
-      "note": "the child folder's CLAUDE.md arrives only after a tool reads a file in that folder, as a text block right after the tool_result, with no source label; messages[0] is not changed"
+      "note": "the child folder's CLAUDE.md arrives only after a tool reads a file in that folder, as a text block right after the tool_result, with no source label; messages[0] is not changed. The Read tool_result has exactly the members tool_use_id, type and content, in that order: no is_error and no cache_control",
+      "remeasuredIn": "c09808f9-7405-4b7d-afeb-bf4a83599111"
     },
     {
       "name": "negative: CLAUDE_CODE_DISABLE_CLAUDE_MDS=1",
@@ -101,8 +102,17 @@
       "a counterpart of CLAUDE_CODE_DISABLE_CLAUDE_MDS"
     ]
   },
+  "remeasure": {
+    "evidenceId": "c09808f9-7405-4b7d-afeb-bf4a83599111",
+    "cases": ["child folder file read by a tool"],
+    "conditions": [
+      "the conditions, layout, argv and queued tool_use turn of this case, two runs (run-1 and run-2), each in a fresh home under its own probe directory"
+    ],
+    "observed": "both runs agreed with each other and with every expectation of this case: the same request 1 and request 2, the tool_result with the members tool_use_id, type and content in that order and no is_error, the child file's reminder after it with cache_control, exit 0, 'Mock reply.\\n', an empty stderr and the same directory entries, except that run-2 also left the temporary directory's file-watch probe (claude/fswatch-probe-{hex12}/ and its probe file) behind, a transient file that is not compared (ADR 0015)",
+    "correction": "the first version of this fixture gave the tool_result the key order type, tool_use_id, content and an is_error member set to false. The wire form in both runs of the main evidence was already tool_use_id, type, content without is_error; an earlier analysis script had filled in is_error false when it was absent. A verifier's run showed the same wire form"
+  },
   "normalizations": [
-    "As in instruction-files-print.json. The tool_result is compared with its key order type, tool_use_id, content, is_error and without cache_control."
+    "As in instruction-files-print.json. The tool_result is compared member for member and in its wire order tool_use_id, type, content; it has no is_error member and no cache_control."
   ],
   "coverage": "Two runs per case (run-1 and run-2), each in a fresh home under its own probe directory, agreed on stdout, stderr, exit status, request count, model, tool count, block kinds and order, instruction paths, label kinds and text, the tool_result and the attached child file, environment lines and directory entries. The two user-level AGENTS.md cases were added in the same wave as an input to the open decision above. No listener appeared on the proxy port, the Credential Manager target names did not change, and the comparator's sha256 matched the pin before the first and after the last run. Not measured: a CLAUDE.md in the home directory itself as an ancestor, a grandparent beyond {home}\\proj, CLAUDE.local.md in an ancestor, the same file reached twice, and trusted or interactive runs."
 }

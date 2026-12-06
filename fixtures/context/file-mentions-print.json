@@ -52,7 +52,7 @@
     {
       "name": "oversized text file",
       "argv": ["-p", "Summarize @big.txt please"],
-      "files": { "{ws}\\big.txt": "300000 bytes: 3750 lines of 80 bytes, 'big line NNNNN ' followed by 63 'x' and a LF" },
+      "files": { "{ws}\\big.txt": "300042 bytes: 3798 lines of 79 bytes, each 'big line NNNNN ' (15 bytes; NNNNN is the line number from 00001, in five digits) followed by 63 'x' and a LF" },
       "messageRoles": ["user", "system"],
       "messages[0]": ["{attributionReminder}", "Summarize @big.txt please"],
       "messages[1]": "the system-role message starts with {oversizedMentionNotice}, then a blank line and the environment text",

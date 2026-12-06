@@ -87,12 +87,23 @@
       "request2": {
         "messageRoles": ["user", "system", "assistant", "user"],
         "messages[3]": [
-          { "type": "tool_result", "tool_use_id": "toolu_c07read2", "content": "1\tpub fn probe() {}\n2\t", "is_error": false },
+          { "tool_use_id": "toolu_c07read2", "type": "tool_result", "content": "1\tpub fn probe() {}\n2\t" },
           { "type": "text", "kind": "{nestedReminder}", "path": "{ws}\\.claude\\rules\\scoped.md", "content": "marker(rule-scoped.md): the front matter is removed", "cache_control": "ephemeral" }
         ]
-      }
+      },
+      "note": "the Read tool_result has exactly the members tool_use_id, type and content, in that order: no is_error and no cache_control",
+      "remeasuredIn": "c09808f9-7405-4b7d-afeb-bf4a83599111"
     }
   ],
+  "remeasure": {
+    "evidenceId": "c09808f9-7405-4b7d-afeb-bf4a83599111",
+    "cases": ["a path-scoped rule after a matching read"],
+    "conditions": [
+      "the conditions, files, argv and queued tool_use turn of this case, two runs (run-1 and run-2), each in a fresh home under its own probe directory"
+    ],
+    "observed": "both runs agreed with each other and with every expectation of this case: request 1 without {instructionsReminder}, request 2 with the tool_result (members tool_use_id, type and content in that order, no is_error) followed by the scoped rule's reminder without its front matter and with cache_control, exit 0, 'Mock reply.\\n', an empty stderr and the same directory entries",
+    "correction": "the first version of this fixture gave the tool_result the key order type, tool_use_id, content and an is_error member set to false. The wire form in both runs of the main evidence was already tool_use_id, type, content without is_error; an earlier analysis script had filled in is_error false when it was absent. A verifier's run showed the same wire form"
+  },
   "expected": {
     "everyCase": {
       "model": "claude-opus-5-5",
@@ -113,7 +124,7 @@
     "imports": "instruction-files-print.json shows that the comparator expands an @path import inside AGENTS.md as well. Whether Ryuzi's AGENTS.md supports @path imports, with this depth limit and these silent drops, is undecided."
   },
   "normalizations": [
-    "As in instruction-files-print.json and ancestor-local-user-print.json. The temporary directory's file-watch probe is not compared (ADR 0015); it was the only difference between runs of the rules case before that rule was applied."
+    "As in instruction-files-print.json and ancestor-local-user-print.json: the tool_result is compared member for member and in its wire order tool_use_id, type, content, with no is_error and no cache_control member. The temporary directory's file-watch probe is not compared (ADR 0015); it was the only difference between runs of the rules case before that rule was applied."
   ],
   "coverage": "Two runs per case (run-1 and run-2), each in a fresh home under its own probe directory, agreed on stdout, stderr, exit status, request count, block kinds and order, every instruction path, label kind and text, the tool_result and the attached rule, and every directory entry after normalization. No listener appeared on the proxy port, the Credential Manager target names did not change, and the comparator's sha256 matched the pin before the first and after the last run. Not measured: rules in ancestor or user directories, a scoped rule matched by Write or Edit, several matching rules, and interactive mode."
 }
