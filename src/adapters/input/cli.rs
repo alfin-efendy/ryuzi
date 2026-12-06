@@ -10,10 +10,12 @@ use std::fmt;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-/// A root request this build answers without opening a session.
+/// A root request.
 pub enum Invocation {
     Version,
     Help,
+    /// No arguments: the interactive shell.
+    Interactive,
     /// Not implemented yet; it must not report success.
     Unsupported,
 }
@@ -53,6 +55,7 @@ impl fmt::Display for UsageError {
 pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
     let args: Option<Vec<&str>> = args.iter().map(|arg| arg.to_str()).collect();
     match args.as_deref() {
+        Some([]) => Ok(Invocation::Interactive),
         Some(["--version" | "-v" | "-V"]) => Ok(Invocation::Version),
         // The version query wins over help in either order, and over one trailing operand.
         Some(["--version", "--help"] | ["--help", "--version"]) => Ok(Invocation::Version),
