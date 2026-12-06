@@ -1,0 +1,30 @@
+# mock-provider
+
+A loopback-only recording stand-in for the Anthropic Messages API. It lets characterization and offline checks exercise print and streaming paths with a dummy key and no network access. It is a test tool, never a Provider offered to users.
+
+```sh
+cargo build --release --manifest-path tools/mock-provider/Cargo.toml
+tools/mock-provider/target/release/mock-provider --log requests.jsonl --reply "Mock reply."
+```
+
+The first stdout line is `listening http://127.0.0.1:<port>`. Point the client's base URL at it (for the comparator: `ANTHROPIC_BASE_URL`) and supply a dummy key. Binding a non-loopback address is refused.
+
+| Option | Effect |
+| --- | --- |
+| `--addr 127.0.0.1:0` | Loopback address to bind; port 0 picks a free port. |
+| `--log FILE` | Append the JSON Lines log here (default: stderr). |
+| `--reply TEXT` | Text of the canned reply (default `Mock reply.`). |
+| `--tick-ms N` | Wait N ms before each streamed event. |
+| `--manual-ticks` | Hold each streamed event until `POST /__mock/tick?n=K` releases K events. Releases accumulate across streams. |
+| `--events FILE` | Replace the default stream with raw SSE events separated by blank lines. `{{model}}` becomes the requested model. |
+
+Routes:
+
+- `POST /v1/messages` (any query string): an SSE stream when the body has `"stream": true`, otherwise one JSON message. The default stream is `message_start`, `content_block_start`, one `text_delta` per word, `content_block_stop`, `message_delta` (`end_turn`) and `message_stop`. Usage is 12 input and 5 output tokens; IDs are `msg_mock_NNNNNN` and `req_mock_NNNNNN` by request sequence.
+- `POST /v1/messages/count_tokens`: `{"input_tokens":12}`.
+- Any other path: 404 with an API-style error body.
+- `POST /__mock/tick?n=K` and `POST /__mock/shutdown` are control routes and are not logged.
+
+Each request is logged before it is answered as `{"type":"request","seq","tMs","method","target","path","headers","bodyUtf8"}`, with headers in arrival order. Header names keep the case the client sent; the mock itself matches names without regard to case. A `{"type":"response","seq","status","eventsWritten","completed"}` record follows; `completed: false` means the client went away mid-response.
+
+The log holds whatever the client sent, including system prompts and keys. Keep it with raw captures outside the repository.
