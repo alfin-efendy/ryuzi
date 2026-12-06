@@ -748,5 +748,32 @@ fn invalid_project_settings_dialog_exit_escape_and_continue() {
         "the dialog stayed in the transcript"
     );
     unchanged("ctrl-c");
+
+    // Below earlier output, Ctrl+C twice erases only the dialog (cmd.exe after 45 shell lines,
+    // evidence e80112a8-9148-49fe-986d-415a1d29a895).
+    let capture = probe.launch_under_cmd(
+        &workspace,
+        SIZE,
+        &[
+            wait_for("dialog", "Settings Error"),
+            keys("ctrl-c-1", &["Ctrl+C"]),
+            keys("ctrl-c-2", &["Ctrl+C"]),
+            wait_exit("exit"),
+        ],
+    );
+    assert_eq!(capture.exit_code(), 1);
+    let shell: Vec<String> = (1..=45).map(|n| format!("shell-line-{n}")).collect();
+    assert_eq!(capture.transcript(), shell, "main transcript under cmd");
+    let after = capture.screen("after-exit");
+    assert_restored(after, "after Ctrl+C twice under cmd");
+    let rows = after["rows"].strings();
+    let last = rows
+        .iter()
+        .position(|text| text.trim_end() == "shell-line-45")
+        .expect("the shell lines stay on screen");
+    assert_eq!(after["cursor"]["row"].integer() as usize, last + 1);
+    assert_eq!(after["cursor"]["col"].integer(), 0);
+    assert!(rows[last + 1..].iter().all(|text| text.trim().is_empty()));
+    unchanged("ctrl-c under cmd");
     probe.assert_no_provider_request();
 }
