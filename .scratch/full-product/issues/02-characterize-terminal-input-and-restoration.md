@@ -16,7 +16,7 @@ Predecessors: none
 
 Clearance: characterization only
 
-Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for entries 1–9 below; 1da560443a65f9314f830311e3b6b18018e1702f for entries 10 and 11 and the wave 3 re-measurement of entries 2, 3 and 7. Later entries: pending.
+Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for entries 1–9 below; 1da560443a65f9314f830311e3b6b18018e1702f for entries 10 and 11 and the wave 3 re-measurement of entries 2, 3 and 7; 3dbc9eaa57ea36e1749c273746d1bb39b54a0ba9 for entries 12–16 and the wave 4 re-measurement of entries 5 and 8 and restatement of entry 9. Later entries: pending.
 
 Blocked by: none. [D0](../../../plans/README.md) is approved.
 
@@ -217,3 +217,8 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - These record the comparator's behavior; they are not a Ryuzi delivery. The final verifier confirmed the three fixtures changed in its round at `dd5581d` (`b0b08127-…`) and rejected none; the other three were accepted in round 2 (`8cde3183-…`) (wave 3 report, outcome table).
   - Accepted with the integration and left for wave 4: `forced-kill-mid-frame.json` still states start-up times as approximate expectations (wave 3 report, finding 7), and relaunch and exit paths rest on runs that checked ancestors only for `.claude`, `CLAUDE.md` and `CLAUDE.local.md`.
   - Still open: the unchecked Measurement item above (Windows Terminal).
+- 2026-12-07, integration under owner delegation: `w4/tip` (`033ad69`), which carries `c02/w4-relaunch-exit-full-ancestors` (`e9572d5`) and the [wave 4 report](../waves/w4.md), was merged into `main` with `--no-ff` as `3dbc9eaa57ea36e1749c273746d1bb39b54a0ba9`, without conflict. On that commit the root crate passes `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` and `cargo test --locked`, with the ignored pseudo-console and live print lanes; both tools pass fmt, Clippy with `-D warnings` and their tests; and every fixture and clearance parses.
+  - Integrated: entries 12–16, with [header-path-overflow](../../../fixtures/terminal/header-path-overflow.json) and [fullscreen-pending-expiry](../../../fixtures/terminal/fullscreen-pending-expiry.json); the re-measurement of entries 5 and 8 under the full ancestor check (`325ce115-…`); entry 9's start-up times and trigger intervals as observed fields; and the session files restated as timed effects. This settles the two items the wave 3 integration left for wave 4. The [register](../../../plans/compatibility-register.md) and the M0 exit cell of the [delivery map](../../../plans/README.md) list them.
+  - These record the comparator's behavior; they are not a Ryuzi delivery. Round 1 (`e272b6d1-…`) at `5de0e9d` and round 2 (`e9c9eb09-…`) at `e9572d5` rejected no fixture, and round 1's three hygiene notes were fixed (wave 4 report, outcome table).
+  - Accepted with the integration: 14 capture directories from 2026-12-06 that C02 fixtures cite record their replacements in `redactions.json` and have no `REDACTIONS.md` (wave 4 report, finding 9). They were left unchanged; a redaction plan for them under [ADR 0011](../../../docs/adr/0011-tools-clearances-records-and-raw-captures.md) is an owner action.
+  - Still open: the unchecked Measurement item above (Windows Terminal, P50), and the items the wave 4 report lists as not yet measured: a reused process ID, the classic header, paths with wide characters, widths below 80 columns and the lone-ESC hold P02 found.

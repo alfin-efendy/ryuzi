@@ -16,7 +16,7 @@ Predecessors: none
 
 Clearance: characterization only
 
-Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for the wave 1 and wave 2 entries below. Later entries: pending.
+Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for the wave 1 and wave 2 entries below; 3dbc9eaa57ea36e1749c273746d1bb39b54a0ba9 for the wave 4 entries. Later entries: pending.
 
 Blocked by: none. [D0](../../../plans/README.md) is Approved.
 
@@ -121,3 +121,8 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - Integrated: the wave 1 and wave 2 entries above, with their 23 fixtures (15 under `fixtures/cli/`, the 6 print fixtures named in the tables, and [help-80x24](../../../fixtures/terminal/help-80x24.json) and [help-120x40](../../../fixtures/terminal/help-120x40.json)), and the [mock provider](../../../tools/mock-provider/README.md).
   - These record the comparator's behavior; they are not a Ryuzi delivery. The wave 1 fix `186fa34` had no second verification pass (wave 1 report, finding 1); the wave 2 entries were reproduced by an independent verifier (`250fea6a-…`).
   - Still open: the unchecked Measurement items and the static readings listed above.
+- 2026-12-07, integration under owner delegation: `w4/tip` (`033ad69`), which carries `c01/w4-stderr-close-hidden-options-narrow-help` (`3250ad2`) and the [wave 4 report](../waves/w4.md), was merged into `main` with `--no-ff` as `3dbc9eaa57ea36e1749c273746d1bb39b54a0ba9`, without conflict. On that commit the root crate passes `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` and `cargo test --locked`, with the ignored pseudo-console and live print lanes; both tools pass fmt, Clippy with `-D warnings` and their tests; and every fixture and clearance parses.
+  - Integrated: the seven wave 4 entries above, with their 10 fixtures (5 under `fixtures/cli/` and 5 under `fixtures/terminal/`). The [register](../../../plans/compatibility-register.md) and the M0 exit cell of the [delivery map](../../../plans/README.md) list them.
+  - These record the comparator's behavior; they are not a Ryuzi delivery. Round 1 (`61d1ad1e-…`) confirmed all 10 fixtures at `42d707e`, once per case. Round 2 ran every case twice at `3250ad2`, which changed only this ticket, and confirmed all 10, but kept no capture because its debug output held the host name (wave 4 report, finding 7). No fixture was rejected.
+  - Accepted with the integration and left for P01 cycle 5 or a C01 node (wave 4 report, findings 5 and 8): `root-help.json`, `help-80x24.json` and `help-120x40.json` still say the 11 identity spans wait for the owner, although [ADR 0003](../../../docs/adr/0003-substitute-identity-in-root-help.md) decided them and P01 now delivers them; the five `186fa34` print fixtures still cite wave-1 captures taken below the home directory, which `82576cf7-…` re-measured in a clean probe root with every case matching.
+  - Still open: the unchecked Measurement items, the static readings above, and the wave 4 report's unmeasured C01 items (`--debug-to-stderr` byte for byte, each hidden option under its own preconditions, combined registered short flags and two unknown options, the input mode after a bare interactive launch, and the print argument forms no fixture records). The wording of the nine hidden-option messages that name a vendor-hosted service waits for D20.

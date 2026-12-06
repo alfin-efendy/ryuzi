@@ -27,3 +27,12 @@ The committed design and fixture baseline predates implementation. Characterizat
 Managed settings and signed-in comparator states stay blocked until the orchestrator's end-of-parity pass. Windows Terminal comparisons belong to P50; until then conhost is the S2 comparison terminal ([ADR 0001](../docs/adr/0001-parity-contract.md)).
 
 **Release applicability.** An entry is applicable if it is an intentional product contract or publicly reachable under a platform, mode and capability combination claimed for the release. A missing test account or backend is a blocker, not evidence that a feature is inapplicable. M7 requires an explicit disposition for every candidate in the claimed scope; blocked or unverified applicable entries prevent a full-parity claim.
+
+**Open decisions.** D1–D15 are settled by ADRs 0003–0017, and no earlier wave report leaves a decision open. An entry that depends on one of these stays blocked or unverified and names it.
+
+- **D16, the model origin display and M1** (P02 entry 7): move it out of P02 and M1 into M2, or require a partial M1 form without Provider resolution. Source: [wave 4 report](../.scratch/full-product/waves/w4.md#decisions).
+- **D17, Ryuzi's temporary directory:** ratify the empty `ryuzi/` that P02 and P05 leave, or require that Ryuzi leave nothing; and whether `RYUZI_TMPDIR` and TEMP before TMP are part of the contract. Source: [wave 4 report](../.scratch/full-product/waves/w4.md#decisions).
+- **D18, print mode without a configured Model:** Ryuzi's answer where the comparator uses its built-in default, whether reading `ANTHROPIC_MODEL` before M2's selection is accepted, and Ryuzi's catalog-derived JSON values and `fast_mode_*`. Source: [wave 4 report](../.scratch/full-product/waves/w4.md#decisions).
+- **D19, the start-up reachability check:** none, per Provider, or only on login; P02's onboarding entries need the answer. Source: [wave 4 report](../.scratch/full-product/waves/w4.md#decisions).
+- **D20, vendor-hosted wording in hidden-option messages:** Ryuzi's wording for the nine messages that ADR 0003 does not cover, before P01 clears the hidden options. Source: [wave 4 report](../.scratch/full-product/waves/w4.md#decisions).
+- **D21, the trust dialog's "Security guide" link:** a recorded deliberate difference or a named target for the OSC 8 link. Source: [wave 4 report](../.scratch/full-product/waves/w4.md#decisions).

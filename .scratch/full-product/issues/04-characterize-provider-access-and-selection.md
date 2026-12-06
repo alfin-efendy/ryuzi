@@ -16,7 +16,7 @@ Predecessors: none
 
 Clearance: characterization only
 
-Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for the offline access and selection entries 1–8 below; 76904eaa72402497252c275bcaf5f0f3472d79a1 for entries 9–15. Account states and later entries: pending.
+Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for the offline access and selection entries 1–8 below; 76904eaa72402497252c275bcaf5f0f3472d79a1 for entries 9–15; 3dbc9eaa57ea36e1749c273746d1bb39b54a0ba9 for entries 16–21 and the wave 4 restatement of entry 13. Account states and later entries: pending.
 
 Blocked by: none. [D0](../../../plans/README.md) is Approved.
 
@@ -359,3 +359,7 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - Evidence `9f0046b3-c1e5-4051-8417-56bbd5798a77` holds the first-frame analysis of the earlier effort captures and of this wave's captures; it re-reads the earlier captures and changes none of them.
   - The comparator's hash matched the pin before the first probe and after the last. No run added or removed a Credential Manager target, sent a request to the proxy or connected beyond loopback.
   - These record the comparator's behavior; they are not a Ryuzi delivery.
+- 2026-12-07, integration under owner delegation: `w4/tip` (`033ad69`), which carries `c04/w4-effort-time-ref-and-key-form` (`98a9df6`) and the [wave 4 report](../waves/w4.md), was merged into `main` with `--no-ff` as `3dbc9eaa57ea36e1749c273746d1bb39b54a0ba9`, without conflict. On that commit the root crate passes `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` and `cargo test --locked`, with the ignored pseudo-console and live print lanes; both tools pass fmt, Clippy with `-D warnings` and their tests; and every fixture and clearance parses.
+  - Integrated: entries 16–21, with their 6 new fixtures under `fixtures/selection/`; entry 13's times restated from the composer's first frame, which settles the item the previous integration left for wave 4; and the `keyForm` field in the seven fixtures of entry 16. The [register](../../../plans/compatibility-register.md) and the M0 exit cell of the [delivery map](../../../plans/README.md) list them.
+  - These record the comparator's behavior; they are not a Ryuzi delivery. Round 1 (`e43ddf20-…`) at `98a9df6` confirmed all 13 new and changed fixtures and rejected none (wave 4 report, outcome table).
+  - Still open: the blocked Measurement item above (account states), and the items the wave 4 report lists as not yet measured: a relaunch after `s`; `/effort` with `medium`, `high`, `xhigh` or `ultracode`, Tab below Max and `s` at Max; a save at an unsupported level, and why closing a panel ends the notice; and the helper model under `ANTHROPIC_SMALL_FAST_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` or `ANTHROPIC_AUTH_TOKEN`.
