@@ -48,7 +48,7 @@
         ],
         "scrollback": "shell-line-1 to shell-line-43, each exactly once. The onboarding screens are gone because the trust dialog replaced them in place",
         "modesAfterExit": "the alternate screen is never entered. Bracketed paste, 2031 and the kitty keyboard flags are reset, modifyOtherKeys is reset, the title is cleared and the cursor is shown. Focus reporting (1004) stays set until the console host closes",
-        "files": { "profile": ["modified .claude.json: onboarding completed, and no projects key at all", "removed sessions/{pid}.{hash}.key", "settings.json with theme \"auto\""], "workspace": "unchanged (empty)", "home": "unchanged", "temp": "an empty claude directory" },
+        "files": { "profile": ["modified .claude.json: onboarding completed, and no projects key at all", "settings.json with theme \"auto\"", "an empty sessions/ directory"], "workspace": "unchanged (empty)", "home": "unchanged", "temp": "an empty claude directory" },
         "network": "the two startup reachability checks only; nothing after the decision"
       }
     },
@@ -60,7 +60,7 @@
         "firstFrame": "the trust dialog, with no welcome, theme, API key or security screens. It starts two rows below the shell output: one blank row, then the rule",
         "exitCode": 0,
         "afterExit": "the dialog stays on the main screen exactly as drawn, followed by a blank row and the same two-line message as the first launch, with the cursor visible in column 0 of the next row",
-        "files": { "profile": ["sessions/{pid}.{hash}.key added at start and removed at exit; .claude.json is not written"], "trust": "still not recorded" },
+        "files": { "profile": [".claude.json is not written; no other compared change"], "trust": "still not recorded" },
         "network": "none"
       }
     },
@@ -72,7 +72,7 @@
         "afterFirstCtrlC": "the footer line 'Enter to confirm · Esc to cancel' becomes ' Press Ctrl-C again to exit'; the dialog stays",
         "exitCode": 1,
         "afterExit": "the dialog remains with the ' Press Ctrl-C again to exit' footer, then a blank row, then the same two-line message, with the cursor visible in column 0 of the next row",
-        "files": { "profile": ["sessions/{pid}.{hash}.key added at start and removed at exit; .claude.json is not written"] }
+        "files": { "profile": [".claude.json is not written; no other compared change"] }
       }
     },
     {
@@ -89,7 +89,18 @@
   "normalizations": [
     "Placeholders as in first-run-120x40.json; {command} is Ryuzi's command name.",
     "The shell marker lines stand in for whatever the shell printed before the launch. The expectation is that they are neither lost nor duplicated.",
-    "The hidden cursor position before exit, byte sequences and timing are not compared."
+    "The hidden cursor position before exit, byte sequences and timing are not compared. transientFiles is recorded, not compared (ADR 0015)."
   ],
+  "transientFiles": {
+    "rule": "ADR 0015: observed, not compared; only the files left after exit are compared",
+    "evidenceId": "cd3bef0d-7249-4dfe-aa3b-71feb9f69aa5",
+    "reReadIn": "325ce115-577a-4221-b1f8-1dc7e26da03f, _ana/existing-trust-decline.json (wave 4 re-read of the two runs; no new probe)",
+    "reference": "no launch reaches the composer, so times are milliseconds from the arrival of the chunk holding the trust dialog's first frame, which came 4037 and 4012 ms after start in launch 1 and 278-296 ms after start in launches 2-4. A change seen in a snapshot is written (previous snapshot, this snapshot]",
+    "observed": {
+      "sessions/{pid}.{hash}.key": "launch 1: added by the first snapshot, the theme picker's, within (-4037, -3260] and (-4012, -3248]; removed in the exit step, within (2281, 2772] and (2287, 2755]. Launches 2-4: added by the first snapshot, taken 408-415 ms after the dialog's first frame; removed in the exit step, between 1837 and 2806 ms after it",
+      "sessions/{pid}.json": "never created: no launch reaches the composer",
+      "temp claude/fswatch-probe-{hex12}/probe": "not seen. The empty claude/ directory remains"
+    }
+  },
   "coverage": "Two runs in separate fresh profiles agreed on every step, exit code, file change and proxy request after the normalizations. The message is printed in all three decline paths; only the exit code differs (Enter 1, Esc 0, Ctrl+C twice 1). Windows Terminal itself and the 80x24 dialog after a decline are unverified."
 }

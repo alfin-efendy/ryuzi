@@ -130,10 +130,10 @@
       },
       "footer": { "timed": "after the reply, '  ⏵⏵ auto mode on (shift+tab to cycle)', with ' · ← for agents' while the suffix has not expired, then {pad}◐ medium · /effort", "observed": "the effort notice in all four runs; at pacing B the editor hint was still showing at Enter and the effort notice replaced it with the request frame" },
       "note": "the placeholder is expanded on submit and the echo uses an ordinary space after ❯. The echo wraps so that no row is wider than 119 cells, as in the fullscreen renderer",
-      "provider": "two requests at submit, as in fixtures/terminal/composer-editing-120x40.json: the small model (claude-haiku-5-5 here) with the draft inside '<session>' and '</session>' lines, then the main model (claude-opus-5-5 here). Both carry the expansion as '\\n\\n<pasted_content id=\"{pasteId}\">\\n' + the five lines + '\\n</pasted_content id=\"{pasteId}\">\\n\\n'. {pasteId} is four lowercase hexadecimal digits, the same in both tags and in all four requests of a run, and different in every run (3d2a, 6f2c, 576c, 9059)",
+      "provider": "two requests at submit, as in fixtures/terminal/composer-editing-120x40.json: the small model (claude-haiku-5-5 here, under the key form in keyForm) with the draft inside '<session>' and '</session>' lines, then the main model (claude-opus-5-5 here). Both carry the expansion as '\\n\\n<pasted_content id=\"{pasteId}\">\\n' + the five lines + '\\n</pasted_content id=\"{pasteId}\">\\n\\n'. {pasteId} is four lowercase hexadecimal digits, the same in both tags and in all four requests of a run, and different in every run (3d2a, 6f2c, 576c, 9059)",
       "files": {
-        "profile": ["added projects/{workspaceKey}/memory/ (empty)", "added projects/{workspaceKey}/{sessionId}.jsonl", "modified history.jsonl (created by the /tui classic submission in launch 2)", "modified .claude.json", "modified sessions/{pid}.json"],
-        "transientNotCompared": "history.jsonl.lock appeared with the reply and was gone by the next snapshot; in the pacing B runs a temp/claude/fswatch-probe-{hex12}/probe file appeared with the composer and was gone by the next step"
+        "profile": ["added projects/{workspaceKey}/memory/ (empty)", "added projects/{workspaceKey}/{sessionId}.jsonl", "modified history.jsonl (created by the /tui classic submission in launch 2)", "modified .claude.json"],
+        "transientNotCompared": "history.jsonl.lock appeared with the reply and was gone by the next snapshot. The session files and the file-watch probe are in transientFiles"
       }
     },
     { "input": { "text": "shift" }, "draftRows": ["❯\u00a0shift"], "drawnCursor": { "row": 23, "column": 7 } },
@@ -181,7 +181,7 @@
       "inverseCellsLeft": [{ "row": 29, "column": 2 }],
       "modesReset": ["bracketed paste", "2031", "kitty keyboard flags popped", "modifyOtherKeys reset (CSI >4m)", "title cleared"],
       "modesLeftSet": ["focus reporting (1004), until the console host closes"],
-      "files": { "profile": ["modified .claude.json", "modified projects/{workspaceKey}/{sessionId}.jsonl", "removed sessions/{pid}.json", "removed sessions/{pid}.{hash}.key"] },
+      "files": { "profile": ["modified .claude.json", "modified projects/{workspaceKey}/{sessionId}.jsonl"] },
       "note": "the last classic frame stays on the main screen, its drawn cursor cell still inverse, with the whole transcript above it. The main transcript holds every row once"
     }
   ],
@@ -213,18 +213,32 @@
     },
     "ctrlCHint": {
       "onset": "'  Press Ctrl-C again to exit' drawn 25 and 10 ms after the first Ctrl+C on an empty draft",
-      "expiry": "not measured in the classic renderer: the second Ctrl+C came 0.59 s later and exited"
+      "expiry": "here the second Ctrl+C came 0.59 s later and exited. The expiry in the classic renderer was measured in wave 4: about 0.81 s after the press, as in the fullscreen renderer (fixtures/terminal/exit-paths.json timedEffects.classicRenderer)"
     },
     "profile": "no .claude.json write about 10 s after the first frame: the classic renderer arms no boot check (contrast fixtures/terminal/first-run-120x40.json timedEffects.bootWrite). While idle, .claude.json was written only about 0.2 s after the first frame and at exit",
     "tolerance": "onsets within 0.2 s of the input or the first frame; the editor hint lasts 4.8 to 5.2 s, the paste hint 7.8 to 8.2 s, a returned effort notice 9.8 to 10.2 s; idle expiries between 9.5 and 10.5 s after the first frame",
     "staticReading": "as in fixtures/terminal/composer-editing-120x40.json timedEffects: the same notification queue and timers drive both renderers"
+  },
+  "keyForm": "as in fixtures/terminal/composer-editing-120x40.json keyForm: every launch of evidenceId had a dummy ANTHROPIC_API_KEY of the form 'sk-ant-api03-…', the loopback ANTHROPIC_BASE_URL and no ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL or ANTHROPIC_DEFAULT_HAIKU_MODEL, and each submit sent the title request to claude-haiku-5-5 (325ce115-577a-4221-b1f8-1dc7e26da03f, _ana/keyform.json)",
+  "transientFiles": {
+    "rule": "ADR 0015: observed, not compared. These files are left out of the step file lists above; only the files left after exit are compared",
+    "evidenceId": "cad40f79-973f-48f8-b81e-1f6a70c7f499",
+    "reReadIn": "325ce115-577a-4221-b1f8-1dc7e26da03f, _ana/existing-composer-classic-resize.json (wave 4 re-read of launches 2 and 3 of the four step runs and launches 3 and 4 of ct120-1 and ct120-2; no new probe)",
+    "reference": "milliseconds from the arrival of the chunk holding the composer's first frame (the fullscreen frame in launch 2, the classic frame in launches 3 and 4); a change seen in a snapshot is written (previous snapshot, this snapshot]",
+    "observed": {
+      "launch 2 (/tui classic)": "the pair present in the first snapshot, 593-609 ms after the first frame, is removed and a pair named after another process id is added within the Enter step, (1127, 2263], (1118, 2190], (1153, 2221] and (1124, 2213]; that pair is removed at exit",
+      "sessions/{pid}.{hash}.key": "launches 3 and 4: present in the first snapshot, 0-1 ms after the first classic frame; removed in the exit step",
+      "sessions/{pid}.json": "launches 3 and 4: not yet present in the first snapshot, 0-1 ms after the first classic frame, in every launch of evidenceId, unlike the fullscreen renderer (in one of the two classic timed launches of fixtures/terminal/exit-paths.json it was already present then). Added within (1, 1615] and (1, 1593] at pacing A, (1, 410] and (0, 403] at pacing B, (8, 73] and (9, 75] in launch 3 of the timed runs and (0, 218] and (0, 221] in their launch 4. Rewritten when the request starts, within (10371, 10418], (10352, 10414], (4956, 5018] and (4941, 5004]; after the reply; and in the Shift+Enter step. Removed in the exit step",
+      "temp claude/fswatch-probe-{hex12}/probe": "at pacing B added within (1, 410] and (0, 403] and removed within (410, 688] and (403, 683]; at pacing A not caught. Timed runs: added within (73, 292] and (75, 289] in launch 3, (0, 218] and (0, 221] in launch 4; removed within (298, 509], (296, 505], (439, 650] and (231, 449]. The empty claude/ directory remains",
+      ".claude.json boot write": "none in launches 3 and 4 (timedEffects.profile)"
+    }
   },
   "normalizations": [
     "Placeholders as in fixtures/terminal/composer-editing-120x40.json. {pad} pads with spaces so that the right-hand notice ends at cell 118; {titleSpinner} is the title's animation frame.",
     "The composer prompt is ❯ followed by a no-break space (U+00A0), written \\u00a0 in draftRows; the transcript echo uses an ordinary space. Trailing spaces, the no-break space included, are ignored in mainScreen rows.",
     "Rows are absolute screen rows; the frame starts at row 0 because the program is the first output in the pseudo console. Under a shell with earlier output, the frame starts below that output.",
     "A step field written as {timed, observed} depends on elapsed time and is compared by its 'timed' rule at the step's own time. Byte sequences are not compared.",
-    "Start-up time is not compared. An 'observed' value, whether a step's own field or the second half of a {timed, observed} pair, records what the evidence runs showed, in milliseconds on the harness clock from process start or from the named input; it varies with machine load and is never compared."
+    "Start-up time is not compared. An 'observed' value, whether a step's own field or the second half of a {timed, observed} pair, records what the evidence runs showed, in milliseconds on the harness clock from process start or from the named input; it varies with machine load and is never compared. keyForm and transientFiles are recorded, not compared (ADR 0015 for the files)."
   ],
-  "coverage": "Four runs of launch 3 in separate fresh profiles, two per pacing, agreed on every step after the normalizations: rows, drawn cursor, footer, transcript, buffer, modes, title, exit code, file changes and model requests. Within a pacing the runs differed only in the transient files named above; between pacings only the timed fields differ. Two further runs measured timedEffects and agreed within tolerance. Unverified: Windows Terminal itself, the Ctrl+C hint's expiry in this renderer, and a header path too long for the row."
+  "coverage": "Four runs of launch 3 in separate fresh profiles, two per pacing, agreed on every step after the normalizations: rows, drawn cursor, footer, transcript, buffer, modes, title, exit code, file changes and model requests. Within a pacing the runs differed only in the transient files named above; between pacings only the timed fields differ. Two further runs measured timedEffects and agreed within tolerance. Unverified: Windows Terminal itself. Wave 4 measured the Ctrl+C hint's expiry in this renderer (fixtures/terminal/exit-paths.json timedEffects.classicRenderer) and a header path too long for the row, in the fullscreen renderer only (fixtures/terminal/header-path-overflow.json); a cut header path in the classic renderer remains unverified."
 }
