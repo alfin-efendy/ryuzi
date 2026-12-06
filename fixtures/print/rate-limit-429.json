@@ -1,0 +1,1191 @@
+{
+  "case": "print-rate-limit-429",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "61f7fc77-199f-4dcd-a337-7e5de57d26a9",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor (checked before each run); the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
+    "the environment is built from scratch: SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS, a minimal PATH (system32, Windows, Wbem, WindowsPowerShell), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w4AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19140 and NO_COLOR=1; ProgramFiles is not set",
+    "127.0.0.1:19140 is owned by the probe for the whole session; it logs and refuses every connection, and it logged none during any print run",
+    "the comparator runs in its own hidden console with Ctrl+C processing enabled, inside a job object that ends it if the driver stops; stdin is piped, carries 'Say hello.' and LF and is then closed; stdout and stderr are piped separately",
+    "the loopback mock is tools/mock-provider as changed on this branch (status plans with response headers, the close plan), built outside the repository; it applies its --respond plans, in order, to requests for claude-opus-5-5. No print run requested any other model",
+    "an error status is answered at once, before any streaming, with the headers content-type (application/json), request-id, the plan's named headers, content-length and connection, and the mock's error body for that status: 429 {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"mock-provider: rate limited\"}}, 529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}, 500 {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"Internal server error\"}}. No anthropic-ratelimit-* or x-should-retry header is sent"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}"
+  },
+  "argv": "see variants",
+  "stdinUtf8": "Say hello.\n",
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "{providerPlan}"
+    ]
+  },
+  "expected": {
+    "allRequests": "every attempt goes to the same destination with a byte-identical body and identical headers, X-Stainless-Retry-Count: 0 included (checked in every run)",
+    "retryDelay": "without retry-after, the wait before retry n is min(500 ms x 2^(n-1), 32000 ms) plus 0-25 %, as for 529 and 500 (print/retry-before-stream.json): retry 1 500-625 ms, retry 2 1000-1250 ms; max_retries is 10, so a persistent 429 makes 11 requests",
+    "retryAfter": "with retry-after: S in whole seconds the wait is max(S x 1000 ms x (1 + 0-25 %), the computed backoff). Measured with S = 2 at retries 1 and 2, where the computed backoff is shorter; the max with a longer backoff is static reading only (qF in chunk-0efmjznq.js)",
+    "retryAfterMs": "retry-after-ms is not read by this retry loop: with retry-after-ms: 3000 and no retry-after the waits follow the backoff rule. Static reading: the main loop's delay reads only retry-after",
+    "retryAfterTooLong": "retry-after: 61 ends the Turn after the first 429 with no retry and no api_retry record. Static reading (chunk-apeq4vjx.js): a retry-after delay above 60000 ms is not waited for (retry_after_too_long)",
+    "errorCategory": "api_retry records carry error_status 429 and error 'rate_limit'"
+  },
+  "variants": [
+    {
+      "variant": "no-retry-after-text",
+      "argv": [
+        "-p"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p429-none-text-1",
+        "p429-none-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "Hello world.\n",
+        "retryNotice": "none: with stderr piped no retry line is written",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 3,
+        "responses": [
+          429,
+          429,
+          200
+        ],
+        "waitRule": "the wait before retry n is min(500 ms x 2^(n-1), 32000 ms) plus 0-25 %, as for 529 and 500 (print/retry-before-stream.json): retry 1 500-625 ms, retry 2 1000-1250 ms",
+        "observedGapsMs": {
+          "afterAttempt1": [
+            587,
+            535
+          ],
+          "afterAttempt2": [
+            1015,
+            1220
+          ]
+        },
+        "observedExitMs": [
+          2470,
+          2344
+        ]
+      }
+    },
+    {
+      "variant": "no-retry-after-sj",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p429-none-sj-1",
+        "p429-none-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 1,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 429,
+              "error": "rate_limit",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 2,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 429,
+              "error": "rate_limit",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "assistant",
+            "template": "the assistant record of print/retry-before-stream.json (variant 529-sj): msg_mock_000003, 'Hello world.', request_id req_mock_000003"
+          },
+          {
+            "record": "result/success",
+            "template": "the result/success record of print/retry-before-stream.json (variant 529-sj)"
+          }
+        ],
+        "apiRetryTiming": "each api_retry record is written a few milliseconds after the error response, before the wait; retry_delay_ms announces the wait",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 3,
+        "responses": [
+          429,
+          429,
+          200
+        ],
+        "waitRule": "the wait before retry n is min(500 ms x 2^(n-1), 32000 ms) plus 0-25 %, as for 529 and 500 (print/retry-before-stream.json): retry 1 500-625 ms, retry 2 1000-1250 ms",
+        "observedGapsMs": {
+          "afterAttempt1": [
+            602,
+            571
+          ],
+          "afterAttempt2": [
+            1025,
+            1151
+          ]
+        },
+        "observedAnnouncedDelayMs": {
+          "attempt1": [
+            583,
+            549
+          ],
+          "attempt2": [
+            1021,
+            1146
+          ]
+        },
+        "observedExitMs": [
+          2198,
+          2282
+        ]
+      }
+    },
+    {
+      "variant": "retry-after-2-text",
+      "argv": [
+        "-p"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:429;retry-after=2",
+        "--respond",
+        "status:429;retry-after=2",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p429-ra2-text-1",
+        "p429-ra2-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "Hello world.\n",
+        "retryNotice": "none: with stderr piped no retry line is written",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 3,
+        "responses": [
+          429,
+          429,
+          200
+        ],
+        "waitRule": "retry-after: 2 makes each wait max(2000 ms x (1 + 0-25 %), the computed backoff) = 2000-2500 ms at retries 1 and 2, where the backoff alone would be 500-625 and 1000-1250 ms",
+        "observedGapsMs": {
+          "afterAttempt1": [
+            2476,
+            2092
+          ],
+          "afterAttempt2": [
+            2074,
+            2035
+          ]
+        },
+        "observedExitMs": [
+          5492,
+          4768
+        ]
+      }
+    },
+    {
+      "variant": "retry-after-2-sj",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:429;retry-after=2",
+        "--respond",
+        "status:429;retry-after=2",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p429-ra2-sj-1",
+        "p429-ra2-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 1,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 429,
+              "error": "rate_limit",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 2,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 429,
+              "error": "rate_limit",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "assistant",
+            "template": "the assistant record of print/retry-before-stream.json (variant 529-sj): msg_mock_000003, 'Hello world.', request_id req_mock_000003"
+          },
+          {
+            "record": "result/success",
+            "template": "the result/success record of print/retry-before-stream.json (variant 529-sj)"
+          }
+        ],
+        "apiRetryTiming": "each api_retry record is written a few milliseconds after the error response, before the wait; retry_delay_ms announces the wait",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 3,
+        "responses": [
+          429,
+          429,
+          200
+        ],
+        "waitRule": "retry-after: 2 makes each wait max(2000 ms x (1 + 0-25 %), the computed backoff) = 2000-2500 ms at retries 1 and 2, where the backoff alone would be 500-625 and 1000-1250 ms",
+        "observedGapsMs": {
+          "afterAttempt1": [
+            2382,
+            2395
+          ],
+          "afterAttempt2": [
+            2236,
+            2293
+          ]
+        },
+        "observedAnnouncedDelayMs": {
+          "attempt1": [
+            2375,
+            2389
+          ],
+          "attempt2": [
+            2230,
+            2288
+          ]
+        },
+        "observedExitMs": [
+          5343,
+          5354
+        ]
+      }
+    },
+    {
+      "variant": "retry-after-ms-3000-text",
+      "argv": [
+        "-p"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:429;retry-after-ms=3000",
+        "--respond",
+        "status:429;retry-after-ms=3000",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p429-rams-text-1",
+        "p429-rams-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "Hello world.\n",
+        "retryNotice": "none: with stderr piped no retry line is written",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 3,
+        "responses": [
+          429,
+          429,
+          200
+        ],
+        "waitRule": "retry-after-ms is ignored: the wait before retry n is min(500 ms x 2^(n-1), 32000 ms) plus 0-25 %, as for 529 and 500 (print/retry-before-stream.json): retry 1 500-625 ms, retry 2 1000-1250 ms",
+        "observedGapsMs": {
+          "afterAttempt1": [
+            610,
+            522
+          ],
+          "afterAttempt2": [
+            1039,
+            1014
+          ]
+        },
+        "observedExitMs": [
+          2270,
+          2128
+        ]
+      }
+    },
+    {
+      "variant": "retry-after-ms-3000-sj",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:429;retry-after-ms=3000",
+        "--respond",
+        "status:429;retry-after-ms=3000",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p429-rams-sj-1",
+        "p429-rams-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 1,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 429,
+              "error": "rate_limit",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 2,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 429,
+              "error": "rate_limit",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "assistant",
+            "template": "the assistant record of print/retry-before-stream.json (variant 529-sj): msg_mock_000003, 'Hello world.', request_id req_mock_000003"
+          },
+          {
+            "record": "result/success",
+            "template": "the result/success record of print/retry-before-stream.json (variant 529-sj)"
+          }
+        ],
+        "apiRetryTiming": "each api_retry record is written a few milliseconds after the error response, before the wait; retry_delay_ms announces the wait",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 3,
+        "responses": [
+          429,
+          429,
+          200
+        ],
+        "waitRule": "retry-after-ms is ignored: the wait before retry n is min(500 ms x 2^(n-1), 32000 ms) plus 0-25 %, as for 529 and 500 (print/retry-before-stream.json): retry 1 500-625 ms, retry 2 1000-1250 ms",
+        "observedGapsMs": {
+          "afterAttempt1": [
+            621,
+            561
+          ],
+          "afterAttempt2": [
+            1204,
+            1244
+          ]
+        },
+        "observedAnnouncedDelayMs": {
+          "attempt1": [
+            602,
+            543
+          ],
+          "attempt2": [
+            1198,
+            1239
+          ]
+        },
+        "observedExitMs": [
+          2446,
+          2374
+        ]
+      }
+    },
+    {
+      "variant": "retry-after-61-text",
+      "argv": [
+        "-p"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:429;retry-after=61",
+        "--respond",
+        "status:429;retry-after=61",
+        "--respond",
+        "status:429;retry-after=61",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p429-ra61-text-1",
+        "p429-ra61-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "API Error: Request rejected (429) · mock-provider: rate limited\n",
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 1,
+        "responses": [
+          429
+        ],
+        "observedExitMs": [
+          626,
+          585
+        ]
+      }
+    },
+    {
+      "variant": "retry-after-61-sj",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:429;retry-after=61",
+        "--respond",
+        "status:429;retry-after=61",
+        "--respond",
+        "status:429;retry-after=61",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p429-ra61-sj-1",
+        "p429-ra61-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "assistant (synthetic)",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "diagnostics": null,
+                "id": "{uuid}",
+                "container": null,
+                "model": "<synthetic>",
+                "role": "assistant",
+                "stop_details": null,
+                "stop_reason": "stop_sequence",
+                "stop_sequence": "",
+                "type": "message",
+                "usage": {
+                  "output_tokens_details": null,
+                  "input_tokens": 0,
+                  "output_tokens": 0,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": null,
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": null,
+                  "iterations": null,
+                  "speed": null,
+                  "fallback_credit": null
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "API Error: Request rejected (429) · mock-provider: rate limited"
+                  }
+                ],
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "error": "rate_limit",
+              "request_id": "req_mock_{seq}",
+              "is_api_error_message": true,
+              "api_error_status": 429,
+              "api_error_type": "rate_limit_error"
+            }
+          },
+          {
+            "record": "result/success with is_error true",
+            "template": {
+              "duration_api_ms": 0,
+              "stop_reason": "stop_sequence",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0,
+              "usage": {
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "input_tokens": 0,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 0,
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {},
+              "permission_denials": [],
+              "terminal_reason": "api_error",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": "as in the result/success record of print/retry-before-stream.json",
+              "safety_stops": 0,
+              "is_error": true,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": 429,
+              "api_error_type": "rate_limit_error",
+              "result": "API Error: Request rejected (429) · mock-provider: rate limited",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {},
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 1,
+        "responses": [
+          429
+        ],
+        "observedExitMs": [
+          795,
+          654
+        ]
+      }
+    },
+    {
+      "variant": "persistent-text",
+      "argv": [
+        "-p"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p429x12-text-1",
+        "p429x12-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "API Error: Request rejected (429) · mock-provider: rate limited\n",
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 11,
+        "responses": [
+          429,
+          429,
+          429,
+          429,
+          429,
+          429,
+          429,
+          429,
+          429,
+          429,
+          429
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            567,
+            549
+          ],
+          "afterAttempt2": [
+            1029,
+            1194
+          ],
+          "afterAttempt3": [
+            2171,
+            2339
+          ],
+          "afterAttempt4": [
+            4167,
+            4677
+          ],
+          "afterAttempt5": [
+            9690,
+            9313
+          ],
+          "afterAttempt6": [
+            19519,
+            17782
+          ],
+          "afterAttempt7": [
+            32484,
+            36650
+          ],
+          "afterAttempt8": [
+            35977,
+            32979
+          ],
+          "afterAttempt9": [
+            32390,
+            34912
+          ],
+          "afterAttempt10": [
+            36216,
+            38339
+          ]
+        },
+        "observedExitMs": [
+          175084,
+          179620
+        ],
+        "waitRule": "the wait before retry n is min(500 ms x 2^(n-1), 32000 ms) plus 0-25 %, as for 529 and 500 (print/retry-before-stream.json); retries 7-10 wait 32000-40000 ms"
+      }
+    },
+    {
+      "variant": "persistent-sj",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p429x12-sj-1",
+        "p429x12-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 1,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 429,
+              "error": "rate_limit",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 2,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 429,
+              "error": "rate_limit",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 3,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 429,
+              "error": "rate_limit",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 4,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 429,
+              "error": "rate_limit",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 5,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 429,
+              "error": "rate_limit",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 6,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 429,
+              "error": "rate_limit",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 7,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 429,
+              "error": "rate_limit",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 8,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 429,
+              "error": "rate_limit",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 9,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 429,
+              "error": "rate_limit",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 10,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 429,
+              "error": "rate_limit",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "assistant (synthetic)",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "diagnostics": null,
+                "id": "{uuid}",
+                "container": null,
+                "model": "<synthetic>",
+                "role": "assistant",
+                "stop_details": null,
+                "stop_reason": "stop_sequence",
+                "stop_sequence": "",
+                "type": "message",
+                "usage": {
+                  "output_tokens_details": null,
+                  "input_tokens": 0,
+                  "output_tokens": 0,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": null,
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": null,
+                  "iterations": null,
+                  "speed": null,
+                  "fallback_credit": null
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "API Error: Request rejected (429) · mock-provider: rate limited"
+                  }
+                ],
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "error": "rate_limit",
+              "request_id": "req_mock_{seq}",
+              "is_api_error_message": true,
+              "api_error_status": 429,
+              "api_error_type": "rate_limit_error"
+            }
+          },
+          {
+            "record": "result/success with is_error true",
+            "template": {
+              "duration_api_ms": 0,
+              "stop_reason": "stop_sequence",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0,
+              "usage": {
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "input_tokens": 0,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 0,
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {},
+              "permission_denials": [],
+              "terminal_reason": "api_error",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": "as in the result/success record of print/retry-before-stream.json",
+              "safety_stops": 0,
+              "is_error": true,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": 429,
+              "api_error_type": "rate_limit_error",
+              "result": "API Error: Request rejected (429) · mock-provider: rate limited",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {},
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 11,
+        "responses": [
+          429,
+          429,
+          429,
+          429,
+          429,
+          429,
+          429,
+          429,
+          429,
+          429,
+          429
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            583,
+            596
+          ],
+          "afterAttempt2": [
+            1179,
+            1072
+          ],
+          "afterAttempt3": [
+            2322,
+            2386
+          ],
+          "afterAttempt4": [
+            4504,
+            4036
+          ],
+          "afterAttempt5": [
+            9130,
+            9886
+          ],
+          "afterAttempt6": [
+            18676,
+            17577
+          ],
+          "afterAttempt7": [
+            37616,
+            36188
+          ],
+          "afterAttempt8": [
+            32310,
+            33349
+          ],
+          "afterAttempt9": [
+            32446,
+            36894
+          ],
+          "afterAttempt10": [
+            32973,
+            32977
+          ]
+        },
+        "observedAnnouncedDelayMs": {
+          "attempt1": [
+            572,
+            589
+          ],
+          "attempt2": [
+            1173,
+            1066
+          ],
+          "attempt3": [
+            2316,
+            2382
+          ],
+          "attempt4": [
+            4499,
+            4032
+          ],
+          "attempt5": [
+            9125,
+            9881
+          ],
+          "attempt6": [
+            18671,
+            17571
+          ],
+          "attempt7": [
+            37611,
+            36184
+          ],
+          "attempt8": [
+            32305,
+            33345
+          ],
+          "attempt9": [
+            32441,
+            36889
+          ],
+          "attempt10": [
+            32969,
+            32972
+          ]
+        },
+        "observedExitMs": [
+          172470,
+          175696
+        ],
+        "waitRule": "the wait before retry n is min(500 ms x 2^(n-1), 32000 ms) plus 0-25 %, as for 529 and 500 (print/retry-before-stream.json); retries 7-10 wait 32000-40000 ms"
+      }
+    }
+  ],
+  "files": "entries left after exit are those of print/retry-before-stream.json (profile: .claude.json, backups/, plugins/store/cc-plugin-agents-md_builtin-{hash}.json, projects/{projectKey}/ with the session file and memory/, sessions/; temporary directory: claude/), with two timing-dependent additions that are never compared: the profile's .last-cleanup in runs that lived longer than about 5 s (see that fixture), and claude/fswatch-probe-{hex12}/probe in the temporary directory in runs that exited within about 1 s. Workspace, home outside the probe directories and both app data directories stay empty; no Credential Manager target was added or removed",
+  "identity": {
+    "undecided": {
+      "errorText": "'API Error: Request rejected (429) · {provider message}' is the comparator's wording and quotes the provider's message",
+      "apiRetry": "the error name 'rate_limit' is the comparator's own category",
+      "result": "the synthetic assistant record (model '<synthetic>', is_api_error_message, api_error_type) and the result's api_error_* fields are the comparator's stream-json schema"
+    }
+  },
+  "decisionInput": "ADR 0009 (D7) names 429 among the failures before response content for which Ryuzi matches the comparator's retries, and left retry-after unmeasured. This fixture supplies the measurement; it does not amend the ADR",
+  "normalizations": [
+    "{sessionId}, {uuid}, {isoTime}, \"{ms}\", {projectKey}, {epochMs}, {hash} and {packageVersion} are as in print/retry-before-stream.json. {mockPort} is the mock's loopback port, chosen per run. {hex12} is 12 lowercase hex digits.",
+    "msg_mock_{seq} and req_mock_{seq} are the mock's own ids; {seq} counts the mock's requests from 1, zero-padded to six digits.",
+    "retry_delay_ms and the request gaps are jittered; compare them against the delay rule, not as exact values. A gap is measured on the mock's clock from the end of one response to the next request, so it adds the client's scheduling time to the wait."
+  ],
+  "coverage": "Each variant ran twice in separate fresh profiles and the two runs agreed on stdout or record order and content, stderr, exit status, request count, responses and request identity. Not covered: x-should-retry, anthropic-ratelimit-* headers (static reading changes the interactive label and message with them), a retry-after longer than the computed backoff at later attempts (where the backoff could be longer), an HTTP-date retry-after, and a stderr on a terminal."
+}
