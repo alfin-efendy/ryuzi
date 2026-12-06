@@ -1,0 +1,150 @@
+{
+  "case": "exit-paths",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "ec0d9bd5-a089-4267-92fd-a5703eb2eba1",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "same environment as fixtures/terminal/first-run-120x40.json",
+    "every launch runs under cmd.exe after 45 marker lines (shell-line-1 to shell-line-45), and cmd returns the program's exit status",
+    "launch 1 is a first run that completes onboarding and trusts the workspace; launches 2-8 reuse that profile and workspace in order",
+    "until launch 5, the renderer setting is the default (fullscreen, in the alternate screen)"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "restoredTerminal": {
+    "description": "Clean exit from the fullscreen renderer. The exit codes below refer to it",
+    "modesReset": ["mouse 1000, 1002, 1003 and 1006", "alternate screen (1049)", "2031", "bracketed paste (2004)", "kitty keyboard flags popped", "modifyOtherKeys reset (CSI >4m)", "title cleared"],
+    "cursorVisible": true,
+    "notReset": ["focus reporting (1004): the app sets it and never resets it; the console host resets it when it closes"],
+    "mainScreen": "the main screen as it was before the launch: the shell lines, each exactly once, with the cursor visible in column 0 of the row after them",
+    "files": ["removed sessions/{pid}.json", "removed sessions/{pid}.{hash}.key", "modified .claude.json"]
+  },
+  "launches": [
+    {
+      "name": "Ctrl+C once, hint timeout, then Ctrl+D twice on an empty draft",
+      "steps": [
+        { "keys": ["Ctrl+C"], "expect": { "footer": "  Press Ctrl-C again to exit", "running": true } },
+        { "wait": "4 seconds", "expect": { "footer": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents", "note": "the hint expires and a later Ctrl+C would start over" } },
+        { "keys": ["Ctrl+D"], "expect": { "footer": "  Press Ctrl-D again to exit", "running": true } },
+        { "keys": ["Ctrl+D"], "expect": { "exitCode": 0, "terminal": "restoredTerminal", "stdoutAfterExit": "nothing" } }
+      ]
+    },
+    {
+      "name": "Ctrl+D and Ctrl+C with a non-empty draft",
+      "steps": [
+        { "text": "draft text", "expect": { "draftRows": ["❯ draft text"], "drawnCursor": { "column": 12 } } },
+        { "keys": ["Home"], "expect": { "drawnCursor": { "column": 2 } } },
+        { "keys": ["Ctrl+D"], "expect": { "draftRows": ["❯ raft text"], "running": true, "note": "with text in the draft, Ctrl+D deletes the character under the cursor and does not arm exit" } },
+        { "keys": ["Ctrl+C"], "expect": { "draftRows": ["❯ "], "footer": "  Press Ctrl-C again to exit", "note": "clears the draft and arms exit in one press" } },
+        { "keys": ["Ctrl+C"], "expect": { "exitCode": 0, "terminal": "restoredTerminal", "stdoutAfterExit": "nothing" } }
+      ]
+    },
+    {
+      "name": "/exit",
+      "steps": [
+        { "text": "/exit", "expect": { "draftRows": ["❯ /exit"], "menu": "the command menu opens with '  ❯ /exit' selected and 'Exit the CLI' at column 35" } },
+        { "keys": ["Enter"], "expect": { "exitCode": 0, "terminal": "restoredTerminal", "stdoutAfterExit": "nothing", "files": ["history.jsonl gains an entry whose display is \"/exit\""] } }
+      ]
+    },
+    {
+      "name": "/tui classic from the fullscreen renderer",
+      "steps": [
+        { "text": "/tui", "expect": { "menu": "'  ❯ /tui' selected, with the description 'Set the terminal UI renderer (classic | fullscreen)' at column 35" } },
+        { "text": " classic", "expect": { "draftRows": ["❯ /tui classic"] } },
+        {
+          "keys": ["Enter"],
+          "expect": {
+            "buffer": "main",
+            "modes": "the alternate screen and mouse modes are reset; bracketed paste, focus, 2031, the kitty flags and modifyOtherKeys stay set",
+            "mainScreenFromShellOutput": [
+              "{logo} {productName} v{version}",
+              "{logo} {activeModelLabel} · {billingLabel}",
+              "{logo} {workspace}",
+              "",
+              "  Switched back to the classic renderer",
+              "",
+              "",
+              "∷ Auto mode lets {assistantName} handle permission prompts automatically — {assistantName} checks each tool call for risky actions",
+              "  and prompt injection before executing. Actions {assistantName} identifies as safe are executed, while actions {assistantName}",
+              "  identifies as risky are blocked and {assistantName} may try a different approach. Ideal for long-running tasks.",
+              "  Sessions are slightly more expensive. {assistantName} can make mistakes that allow harmful commands to run, it's",
+              "  recommended to only use in isolated environments. Shift+Tab to change mode.",
+              "",
+              "{ruleFullWidth}",
+              "❯ ",
+              "{ruleFullWidth}",
+              "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents{pad}◐ medium · /effort"
+            ],
+            "note": "the classic frame is drawn inline after the shell lines, which scroll into scrollback. In classic layout the effort indicator shares the footer row and ends at cell 118",
+            "files": ["settings.json gains \"tui\": \"default\"", "a session transcript projects/{workspaceKey}/{sessionId}.jsonl is created", "history.jsonl gains \"/tui classic\""]
+          }
+        },
+        { "keys": ["Ctrl+C", "Ctrl+C"], "expect": { "exitCode": 0, "afterExit": "the classic frame stays on the main screen with the ' Press Ctrl-C again to exit' footer, followed by '', 'Resume this session with:' and '{command} --resume {sessionId}'; cursor visible in column 0 of the next row" } }
+      ]
+    },
+    {
+      "name": "relaunch in classic, then /tui fullscreen",
+      "steps": [
+        { "start": true, "expect": { "buffer": "main", "firstFrame": "the header, two blank rows, rule, '❯ ', rule, and the footer with the effort indicator on the same row, drawn inline after the shell lines; no alternate screen and no mouse modes", "cursorVisible": false } },
+        {
+          "text": "/tui fullscreen",
+          "keys": ["Enter"],
+          "expect": {
+            "buffer": "alternate",
+            "rows": {
+              "1": "{logo} {productName} v{version}",
+              "5": "  ✔ Using flicker-free rendering · if you want to go back, use /tui classic",
+              "6": "    · Click to move your cursor in the text input",
+              "7": "    · Click to expand collapsed tool results",
+              "8": "    · By default, text auto-copies when you select it (/config to change)",
+              "9": "    · Hold Shift while selecting to use your terminal's native copy instead",
+              "37": "❯ ",
+              "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+            },
+            "modesSet": ["alternate screen (1049)", "mouse 1000, 1002, 1003 and 1006"],
+            "files": ["settings.json \"tui\" becomes \"fullscreen\""]
+          }
+        },
+        { "keys": ["Ctrl+C", "Ctrl+C"], "expect": { "exitCode": 0, "afterExit": "the alternate screen is left. The main screen still shows the classic frame as it was when the switch happened: '❯ /tui fullscreen', a spinner row '✢ {spinnerVerb}…', and the footer '  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← for agents{pad}◐ medium · /effort'. No resume hint is printed" } }
+      ]
+    },
+    {
+      "name": "forced termination mid-session",
+      "steps": [
+        { "text": "abc", "then": "the job is terminated with exit code 1 at once, without waiting for output", "expect": {
+          "exitCode": 1,
+          "terminal": "nothing is restored: the alternate screen, mouse modes, bracketed paste, kitty keyboard flags, modifyOtherKeys and the hidden cursor all stay set. The main screen under the alternate screen keeps the 45 shell lines. The wrapping cmd.exe is killed with the program, so no shell prompt follows",
+          "files": [".claude.json keeps fullscreenBootPending for the killed process id, and sessions/{pid}.json and its key file remain"]
+        } }
+      ]
+    },
+    {
+      "name": "relaunch after forced termination",
+      "steps": [
+        { "start": true, "expect": {
+          "buffer": "main",
+          "rowsBeforeHeader": [
+            "{productName}'s fullscreen renderer didn't finish starting last time on this machine, so this launch is using the classic",
+            "renderer. It will try fullscreen again next launch; /tui classic keeps the classic renderer."
+          ],
+          "note": "then the classic frame follows. fullscreenBootPending is cleared, and the stale session files from the killed process are removed"
+        } },
+        { "keys": ["Ctrl+C", "Ctrl+C"], "expect": { "exitCode": 0, "afterExit": "the classic frame stays with the ' Press Ctrl-C again to exit' footer; no resume hint" } }
+      ]
+    }
+  ],
+  "tuiToggle": {
+    "reachableOffline": true,
+    "descriptor": "/tui [classic|fullscreen]: 'Set the terminal UI renderer (classic | fullscreen)'",
+    "fullscreen": "alternate screen with mouse reporting; the main screen is left untouched and is shown again at exit",
+    "classic": "drawn inline on the main screen; output stays in the shell scrollback after exit"
+  },
+  "normalizations": [
+    "Placeholders as in first-run-120x40.json. {spinnerVerb} is random; {pad} is the run of spaces that makes the row 118 cells wide.",
+    "Byte sequences and timing are not compared, except that the Ctrl+C hint expires within 4 seconds."
+  ],
+  "coverage": "Two runs in separate fresh profiles agreed on every step after the normalizations. A forced termination that arrives while a frame is half written was not timed precisely: the kill came about 2 seconds after the composer opened, before the typed text was drawn."
+}

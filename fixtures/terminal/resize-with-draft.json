@@ -1,0 +1,67 @@
+{
+  "case": "resize-with-draft",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "b1d0d36b-6f3b-458b-8fc4-30b10d835fec",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself. The harness screen does not reflow on resize, so these rows are what conhost and the app redrew",
+  "conditions": [
+    "same environment as fixtures/terminal/first-run-120x40.json",
+    "the program runs under cmd.exe after 45 marker lines (shell-line-1 to shell-line-45), so there is real shell scrollback",
+    "launch 1 is a first run that resizes while the theme picker is open; launch 2 reuses that profile and workspace"
+  ],
+  "argv": [],
+  "stdinUtf8": null,
+  "launches": [
+    {
+      "name": "resize while the theme picker is focused",
+      "keys": ["start at 120x40", "Down", "resize 80x24", "resize 120x40", "Up", "Enter"],
+      "expect": {
+        "at80x24": "the picker is redrawn in the narrow layout of first-run-80x24 (no welcome art; 'Welcome to {productName} v{version}' on row 0, ' Let's get started.' on row 2). The focus stays on the second option",
+        "backAt120x40": "the picker is redrawn with the art and the focus still on the second option, and Up then Enter continue onboarding as in first-run-120x40",
+        "scrollback": "the harness count grew by two at the shrink and did not change afterwards. Because the harness does not reflow, this count is not part of the expectation"
+      }
+    },
+    {
+      "name": "resize the composer with a two-line draft",
+      "size": { "columns": 120, "rows": 40 },
+      "keys": [{ "text": "first line 漢字 👍" }, "Ctrl+J", { "text": "second line followed by 'wrap-me ' fourteen times" }, "resize 80x24", "resize 120x40", "Left", "Ctrl+C", "Ctrl+C"],
+      "expect": {
+        "before": {
+          "draftRows": ["❯ first line 漢字 👍", "  second line wrap-me wrap-me wrap-me wrap-me wrap-me wrap-me wrap-me wrap-me wrap-me wrap-me wrap-me wrap-me wrap-me", "  wrap-me"],
+          "drawnCursor": { "row": 37, "column": 10 }
+        },
+        "at80x24": {
+          "buffer": "alternate",
+          "rows": {
+            "3": "{logo} {workspace, cut so that the row is 76 cells wide including a final …}",
+            "17": "{padTo78}ctrl+g to edit in Notepad",
+            "18": "{ruleFullWidth}",
+            "19": "❯ first line 漢字 👍",
+            "20": "  second line wrap-me wrap-me wrap-me wrap-me wrap-me wrap-me wrap-me wrap-me",
+            "21": "  wrap-me wrap-me wrap-me wrap-me wrap-me wrap-me",
+            "22": "{ruleFullWidth}",
+            "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "drawnCursor": { "row": 21, "column": 50 },
+          "note": "the draft is rewrapped to 76 cells and the drawn cursor stays at the end of the draft. Nothing is duplicated"
+        },
+        "backAt120x40": "identical to 'before', including the drawn cursor at row 37, column 10",
+        "afterLeft": { "drawnCursor": { "row": 37, "column": 9 } },
+        "afterFirstCtrlC": { "draftRows": ["❯ "], "footer": "  Press Ctrl-C again to exit" },
+        "afterSecondCtrlC": {
+          "exitCode": 0,
+          "buffer": "main",
+          "cursor": { "visible": true, "row": 39, "column": 0 },
+          "mainScreen": "shell-line-7 to shell-line-45 on rows 0-38",
+          "scrollback": "shell-line-1 to shell-line-6. All 45 marker lines appear exactly once and nothing from the session leaks onto the main screen; no resume hint, because nothing was submitted"
+        }
+      }
+    }
+  ],
+  "normalizations": [
+    "Placeholders as in first-run-120x40.json; {padTo78} pads with spaces so that the row is 78 cells wide.",
+    "Rows of the alternate screen after a resize are compared only after the app's redraw settles; intermediate frames and byte sequences are not compared."
+  ],
+  "coverage": "Two runs in separate fresh profiles agreed on every step. Unverified: how Windows Terminal itself reflows its own buffer and scrollback on resize, because the harness screen model truncates and pads instead of reflowing."
+}
