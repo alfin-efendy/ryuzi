@@ -18,7 +18,7 @@ Clearance: characterization only
 
 Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for the entries below. Later entries: pending.
 
-Blocked by: [D0 approval](../../../plans/README.md).
+Blocked by: none. [D0](../../../plans/README.md) is Approved.
 
 ## Measurement
 
@@ -95,6 +95,6 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
 ## Comments
 
 - 2026-12-06, integration under owner delegation: `w2/tip` (`1a6c29d`) was merged into `main` with `--no-ff` as `284630449fd9c4086bc951845389045381d7f1d5`, without conflict. On that commit the root crate and both tools pass `cargo fmt --check`, Clippy with `-D warnings` and their tests.
-  - Integrated: the entries below, with their 5 fixtures under `fixtures/settings/` and 3 under `fixtures/terminal/`.
+  - Integrated: the entries above, with their 5 fixtures under `fixtures/settings/` and 3 under `fixtures/terminal/`.
   - These record the comparator's behavior; they are not a Ryuzi delivery. The final verifier confirmed all 8 at `e8c9e57` (`48c03bb2-…`) but ran each print entry once rather than twice (wave 2 report, finding 5).
   - Still open: the merging, trust, rule and notice cases this ticket lists as unmeasured.

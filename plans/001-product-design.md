@@ -14,7 +14,7 @@ The target is observable parity, not just a working chat loop. The [compatibilit
 | Windows Terminal is the first baseline. | Linux and macOS require their own terminal, shell, credential and process-lifecycle checks. A cross-platform build is not a parity result. |
 | External capabilities must be real. | An installed extension, available model, authorized account, and reachable backend are different conditions. Never display a simulated success or borrow another application's identity to satisfy a contract. |
 
-The two [accepted decisions](../docs/adr/) take precedence over proposals here. Exact keybindings, public schemas, settings precedence, gated command visibility and exit codes must be characterized where not yet measured. This document specifies where those facts belong and how to test them; it does not turn an unmeasured behavior into an implementation fact.
+The [accepted decisions](../docs/adr/) take precedence over proposals here. Exact keybindings, public schemas, settings precedence, gated command visibility and exit codes must be characterized where not yet measured. This document specifies where those facts belong and how to test them; it does not turn an unmeasured behavior into an implementation fact.
 
 ## Architecture: one executable, dependencies pointing inward
 
@@ -62,7 +62,7 @@ Use the [project glossary](../GLOSSARY.md) for established terms. Additional mod
 
 ### Routing, access and consent
 
-API-key login for Anthropic and OpenAI is the first live integration. Offer account flows (including challenge, cancellation and refresh) only through authorized, functioning integrations. Login and catalog discovery carry no Session content. Model IDs come from the catalog or user configuration, not the binary.
+API-key login for Anthropic and OpenAI is the first live integration. Offer account flows (including challenge, cancellation and refresh) only through authorized, functioning integrations. Subscription login, OpenCode Free and their live proof follow [ADR 0014](../docs/adr/0014-providers-and-subscription-login.md). Login and catalog discovery carry no Session content. Model IDs come from the catalog or user configuration, not the binary.
 
 | State or event | Selection and allowed effect |
 | --- | --- |
@@ -81,7 +81,7 @@ After a protected selection, only dispatch of a **new, explicitly submitted user
 
 On resume or fork, revalidate the destination and preserve any outstanding first-prompt restriction. If routing state for inherited history cannot be established, leave the Active Model unset and require selection and consent. A subtask inheriting content cannot evade this check by starting an empty child Session.
 
-Keep secrets provider-scoped. On Windows, persisted credentials use current-user DPAPI; failure is an error, never a plaintext fallback. Environment credentials stay transient. Distinguish local disconnection from provider-side revocation. Proposed resolution when both sources exist: prefer the explicitly saved credential for that Provider and identify its source without displaying its value; confirm precedence before shipping.
+Keep secrets provider-scoped. On Windows, persisted credentials use current-user DPAPI; failure is an error, never a plaintext fallback. Environment credentials stay transient. Distinguish local disconnection from provider-side revocation. When both sources exist, the environment credential takes precedence after the interactive approval prompt and is never persisted ([ADR 0010](../docs/adr/0010-credentials-rejected-prompts-headless-consent-and-journal.md)).
 
 ## Ports that earn their place
 
@@ -127,7 +127,7 @@ Treat project files, remote content, model output and extension messages as data
 
 ### Detached work: owner and observers
 
-One owner at a time writes a Session journal. The foreground process can own it initially. A detach is successful only after a longer-lived supervisor takes exclusive ownership and acknowledges the handoff; the old owner can no longer append. An unconfirmed handoff is not reported as detached. Specify the ownership token, locking and recovery mechanism before freezing M3 storage; the supervisor can be another process of the same executable.
+One owner at a time writes a Session journal. The foreground process can own it initially. A detach is successful only after a longer-lived supervisor takes exclusive ownership and acknowledges the handoff; the old owner can no longer append. An unconfirmed handoff is not reported as detached. The ownership token, locking and recovery follow [ADR 0010](../docs/adr/0010-credentials-rejected-prompts-headless-consent-and-journal.md); the supervisor can be another process of the same executable.
 
 Attaching clients observe or submit commands *through* the owner. They resume after their last observed output sequence, without starting a new task or duplicating output. A disconnect removes the observer, not the owner. An explicit stop reaches the owner, which cancels work and cleans up its resources.
 
@@ -144,7 +144,7 @@ If a detached action requires a new human decision, pause without executing it. 
 
 See the [register](compatibility-register.md) for all feature families and the [interaction contract](interaction-contract.md) for user journeys. For each public entry, create a local tracker ticket with its family, prerequisites, alias/arguments, focus or I/O mode, expected result, side effects, failure/cancel case and evidence status. Static presence is not evidence of visibility, and a passing fixture is not evidence of a working live integration.
 
-Once implementation exists, CI should run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test --locked` (also `--offline` with cached dependencies). Keep deterministic provider, workspace and terminal tests independent of accounts. Add separate Windows pseudo-terminal and authorized live lanes. Compare stdout, stderr, exit codes, filesystem effects and screen cells, not just labels or a final screenshot. Keep raw captures outside the repo and record accepted differences explicitly. These are future gates: there is no Cargo manifest or running binary at this design baseline.
+Once implementation exists, CI should run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test --locked` (also `--offline` with cached dependencies), in the root crate and in each dev-only package under `tools/` ([ADR 0011](../docs/adr/0011-tools-clearances-records-and-raw-captures.md)). Keep deterministic provider, workspace and terminal tests independent of accounts. Add separate Windows pseudo-terminal and authorized live lanes. Compare stdout, stderr, exit codes, filesystem effects and screen cells, not just labels or a final screenshot. Keep raw captures outside the repo and record accepted differences explicitly. These are future gates: there is no Cargo manifest or running binary at this design baseline.
 
 ## Decisions and remaining measurements
 

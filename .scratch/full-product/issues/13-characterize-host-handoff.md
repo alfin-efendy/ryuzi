@@ -18,7 +18,7 @@ Clearance: characterization only
 
 Integrated: pending
 
-Blocked by: [D0 approval](../../../plans/README.md).
+Blocked by: none for D0, which is [Approved](../../../plans/README.md). Positive cases need a real host, device or authorized environment (see Measurement).
 
 ## Measurement
 
