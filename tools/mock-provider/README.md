@@ -18,14 +18,18 @@ The first stdout line is `listening http://127.0.0.1:<port>`. Point the client's
 | `--manual-ticks` | Hold each streamed event until `POST /__mock/tick?n=K` releases K events. Releases accumulate across streams. |
 | `--events FILE` | Replace the default stream with raw SSE events separated by blank lines. `{{model}}` becomes the requested model. |
 | `--queue-events FILE` | Repeatable. Each file, in order, answers one streamed request (same format as `--events`), for example a `tool_use` turn followed by the default text reply. Once the queue is empty, `--events` or the default stream applies. |
+| `--target-model MODEL` | Only Messages requests for this model are held by `--manual-ticks` and use `--respond` plans; others get the default reply at once. Without it, every Messages request is targeted. |
+| `--respond PLAN` | Repeatable. The Nth targeted Messages request uses the Nth plan; later ones get `reply`. Plans: `reply` (the `--reply` text), `reply:TEXT` (this text instead), `status:CODE` (an API-style error body with that status, before any streaming) and `drop:N` (stream, then close the connection in place of event N, counting from 0; a non-streaming request is closed unanswered). |
 
 Routes:
 
 - `POST /v1/messages` (any query string): an SSE stream when the body has `"stream": true`, otherwise one JSON message. The default stream is `message_start`, `content_block_start`, one `text_delta` per word, `content_block_stop`, `message_delta` (`end_turn`) and `message_stop`. Usage is 12 input and 5 output tokens; IDs are `msg_mock_NNNNNN` and `req_mock_NNNNNN` by request sequence.
 - `POST /v1/messages/count_tokens`: `{"input_tokens":12}`.
 - Any other path: 404 with an API-style error body.
-- `POST /__mock/tick?n=K` and `POST /__mock/shutdown` are control routes and are not logged.
+- `POST /__mock/tick?n=K` and `POST /__mock/shutdown` are control routes. A tick is logged as `{"type":"tick","n","tMs"}`; shutdown is not logged.
 
-Each request is logged before it is answered as `{"type":"request","seq","tMs","method","target","path","headers","bodyUtf8"}`, with headers in arrival order. Header names keep the case the client sent; the mock itself matches names without regard to case. A `{"type":"response","seq","status","eventsWritten","completed"}` record follows; `completed: false` means the client went away mid-response.
+Error bodies have the API shape `{"type":"error","error":{"type","message"}}`: 401 `authentication_error` / `invalid x-api-key`, 429 `rate_limit_error`, 529 `overloaded_error` / `Overloaded`, other 5xx `api_error` / `Internal server error`. No `retry-after` or `x-should-retry` header is sent.
+
+Each request is logged before it is answered as `{"type":"request","seq","tMs","method","target","path","headers","bodyUtf8"}`, with headers in arrival order. Header names keep the case the client sent; the mock itself matches names without regard to case. Each streamed event is logged after it is written, as `{"type":"event","seq","index","tMs"}`. A held stream checks for a closed connection while it waits; if the client has gone, `{"type":"closed","seq","tMs","eventsWritten"}` is logged. A `drop:N` plan logs `{"type":"dropped","seq","tMs","eventsWritten"}` when it closes the connection. A `{"type":"response","seq","tMs","status","eventsWritten","completed"}` record follows; `completed: false` means the response did not finish (the client went away, or the plan dropped it).
 
 The log holds whatever the client sent, including system prompts and keys. Keep it with raw captures outside the repository.

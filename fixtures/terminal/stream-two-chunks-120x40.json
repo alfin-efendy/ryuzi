@@ -1,0 +1,207 @@
+{
+  "case": "stream-two-chunks-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "a044a8ce-b9fa-4556-98e6-ff9c476a78c7",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the environment of fixtures/terminal/first-run-120x40.json, with two differences. The home directory is the workspace's parent, so the header shows the workspace as '~\\workspace'. The probe root lies under the account's own home directory, so project instruction-file discovery is disabled with CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, and no instruction file reached a request",
+    "relaunch in a profile and workspace prepared by a first launch in the same run: theme, key approval, security notes and workspace trust accepted, then Ctrl+C twice. Only the relaunch is described here",
+    "the loopback mock answers requests for other models (the session-title request) at once with a streamed 'ok'. It holds the stream of the main-model request and releases one SSE event per tick. The harness posts each tick with its 'post' step; the first tick follows the request by about 5 s, the others by 1.2-3.5 s",
+    "keys are win32-input-mode records; terminal queries are left unanswered",
+    "color disabled (NO_COLOR=1)"
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--manual-ticks", "--target-model", "claude-opus-5-5", "--respond", "reply:{reply}"],
+    "events": [
+      "message_start",
+      "content_block_start (text)",
+      "content_block_delta: first piece",
+      "content_block_delta: second piece",
+      "content_block_stop",
+      "message_delta: stop_reason end_turn",
+      "message_stop"
+    ]
+  },
+  "variants": [
+    {
+      "reply": "Hello world.",
+      "pieces": ["Hello ", "world."],
+      "replyRows": {
+        "8": "● Hello world."
+      },
+      "completionRow": 10
+    },
+    {
+      "reply": "Hello\nworld.",
+      "pieces": ["Hello\n", "world."],
+      "replyRows": {
+        "8": "● Hello",
+        "9": "  world."
+      },
+      "completionRow": 11,
+      "note": "the first piece ends a complete line, and that line is still not drawn before the block stops"
+    }
+  ],
+  "steps": [
+    {
+      "at": "idle composer",
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\workspace",
+        "35": "{padTo118}◐ medium · /effort",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "title": "✳ {productName}"
+    },
+    {
+      "input": {
+        "text": "Say hello."
+      },
+      "rows": {
+        "37": "❯ Say hello.",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 12
+      }
+    },
+    {
+      "input": {
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "6": "❯ Say hello.",
+        "34": "{spinner} {verb}…",
+        "35": "{padTo118}◐ medium · /effort",
+        "37": "❯ ",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← for agents"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "title": "{titleSpinner} {productName}",
+      "focus": "the composer stays focused with an empty draft while the Turn runs",
+      "provider": "two requests arrive before the first tick: the session-title request (claude-haiku-5-5, answered at once, nothing on screen) and the main request (claude-opus-5-5, held)"
+    },
+    {
+      "after": "message_start",
+      "rows": "unchanged"
+    },
+    {
+      "after": "content_block_start",
+      "rows": {
+        "35": "",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+      },
+      "note": "the effort indicator and '· ← for agents' disappear and do not return for the rest of this launch"
+    },
+    {
+      "after": "first text delta",
+      "rows": {
+        "34": "{spinner} {verb}… ({seconds}s · ↓ 2 tokens)"
+      },
+      "replyRows": "none"
+    },
+    {
+      "after": "second text delta",
+      "rows": {
+        "34": "{spinner} {verb}… ({seconds}s · ↓ 3 tokens)"
+      },
+      "replyRows": "none"
+    },
+    {
+      "after": "content_block_stop",
+      "rows": {
+        "6": "❯ Say hello.",
+        "34": "{spinner} {verb}… ({seconds}s · ↓ 3 tokens)"
+      },
+      "replyRows": "the variant's replyRows, starting at row 8"
+    },
+    {
+      "after": "message_delta",
+      "rows": "unchanged apart from {seconds}"
+    },
+    {
+      "after": "message_stop",
+      "rows": {
+        "6": "❯ Say hello.",
+        "{completionRow}": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "34": "",
+        "35": "",
+        "37": "❯ ",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "replyRows": "the variant's replyRows",
+      "title": "✳ {productName}",
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      }
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C"]
+      },
+      "rows": {
+        "39": "  Press Ctrl-C again to exit"
+      }
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C"]
+      },
+      "exitCode": 0,
+      "buffer": "main",
+      "cursorVisible": true,
+      "mainScreen": {
+        "1": "Resume this session with:",
+        "2": "{command} --resume {sessionId}"
+      },
+      "cursor": {
+        "row": 3,
+        "column": 0
+      }
+    }
+  ],
+  "expected": {
+    "firstChunkVisibleBeforeFinal": false,
+    "streamingIndicator": "While the Turn runs, row 34 shows the spinner and verb. From the first text delta on, it adds the elapsed seconds and '↓ N tokens', where N is the received text length divided by 4 and rounded (6 characters: 2, 12 characters: 3). It is the only row that changes as deltas arrive.",
+    "committedReply": "The reply is drawn once, when its content block stops: '● ' before the first line, two spaces before later lines, starting two rows below the prompt echo. A blank row separates the reply from the completion row that replaces the spinner when the message stops.",
+    "providerRequests": "two per submitted prompt: the title request and the main request; the main request's stream was read to its terminating chunk",
+    "files": {
+      "workspace": "no entries",
+      "home": "no entries outside the probe directories"
+    }
+  },
+  "identity": {
+    "undecided": {
+      "titleRequest": "the session-title request goes to the comparator's built-in small model (claude-haiku-5-5); which model Ryuzi uses for titles, if any, is a provider decision",
+      "words": "the spinner verbs, completion verbs and 'Press Ctrl-C again to exit' come from the comparator's own word lists and strings"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in first-run-120x40.json. {spinner} is one animation frame of · ✢ ✳ ✶ ✻ ✽ *; {titleSpinner} is ◐ or ◑; {verb} is a random present-participle verb (for example 'Moonwalking'), {pastVerb} a random past-tense verb (for example 'Brewed'); {seconds} is the elapsed whole seconds; {clock} is the local time as h:mm AM/PM; {sessionId} is the session UUID.",
+    "{completionRow} is the variant's completionRow. Rows not listed are blank or unchanged from the previous step. The composer prompt is ❯ followed by a no-break space (U+00A0). Trailing spaces are ignored.",
+    "Frames are compared after the screen settled following each tick; byte sequences, repaint order and timing within a step are not compared."
+  ],
+  "coverage": "Two runs in separate fresh profiles agreed on every listed row, title, cursor and exit status for each variant. The frames show no reply text before its block stops. Static reading agrees: the bundle shows the streaming-text preview only when reduced motion is off and a build flag is off, and in this build the function that supplies the flag always returns true, so the preview never shows. Only the default reduced-motion setting was run. Not covered: thinking blocks, tool use, a reply longer than the screen, the classic renderer, 80x24, and Windows Terminal itself."
+}
