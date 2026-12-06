@@ -2,11 +2,11 @@
   "case": "unavailable-commands",
   "family": "F03",
   "status": "characterized",
-  "evidenceId": "30ea7256-1b0a-4acc-8328-814f44801e2a",
+  "evidenceId": "aa66389b-d319-46f2-8880-15f9b9d5e7a1",
   "platform": "Windows",
   "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
   "conditions": [
-    "the environment of fixtures/terminal/first-run-120x40.json: fresh profile, home, app data and temporary directories; a workspace outside the account's home directory that has no ancestor holding a .claude directory, CLAUDE.md or CLAUDE.local.md; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; a dummy API key; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok'); a loopback responder on the mandated proxy address that answers only the two startup reachability checks",
+    "the environment of fixtures/terminal/first-run-120x40.json: fresh profile, home, app data, temporary and workspace directories for each run, all under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; a dummy API key; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok'); a loopback responder on the mandated proxy address that answers only the two startup reachability checks",
     "every measured launch is a relaunch in a profile and workspace prepared by a first launch that completed onboarding (theme Auto, key approved) and trusted the workspace",
     "API key profile without a claude.ai account; default model and effort; default fullscreen renderer; only built-in commands and bundled skills",
     "keys are win32-input-mode records; typed text is sent in one write",
@@ -254,5 +254,5 @@
     "{wallSeconds} is the session's wall time in whole seconds.",
     "'ANTHROPIC_API_KEY' names the comparator's key variable; Ryuzi names its own provider's key source here."
   ],
-  "coverage": "Two runs in separate fresh profiles (run-1 and run-2 of this evidence) agreed on every captured screen, file change and on zero requests, after the timed normalizations. The first measurement (evidence d7bf73e0-1dc9-4c9f-bea0-7ad1adc07430, run-4 and run-5) agrees with these runs except where elapsed time decided row 35, the footer suffix, the boot write or a backup (its run-3 also agreed). Unverified: profiles signed in to an account, the Status, Config and Stats tabs, and --disable-slash-commands combined with skills."
+  "coverage": "Two runs in fresh directories under a probe root outside the account's home directory (run-disabled-1 of this evidence, first input 1.4 s after the composer was first seen, and run-disabled-2, first input 12.4 s after, once the timed effects had expired) agreed on every captured screen, file change and on zero requests, after the timed normalizations. Earlier evidence (30ea7256-1b0a-4acc-8328-814f44801e2a, and the first measurement d7bf73e0-1dc9-4c9f-bea0-7ad1adc07430) kept the profile, home and temporary directories under the account's home directory, outside the probe discipline; it is superseded, and the account name has been redacted from it. Unverified: profiles signed in to an account, the Status, Config and Stats tabs, and --disable-slash-commands combined with skills."
 }

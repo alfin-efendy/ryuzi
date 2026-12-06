@@ -1,0 +1,140 @@
+{
+  "case": "login-menu-cancel-120x40",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "8e996f5c-5c7d-4573-9be5-a11656dd72ee",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "fresh profile, home, app data and temporary directories per run under a probe root outside the account's home directory, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git between it and the drive root; the home directory is the workspace's parent",
+    "the environment is built from scratch: minimal PATH without git, NO_COLOR=1, telemetry, nonessential traffic and the autoupdater off, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:9, NO_PROXY=127.0.0.1,localhost",
+    "a fresh dummy key in ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL at the loopback recording mock (tools/mock-provider)",
+    "the profile's .claude.json is seeded with completed onboarding for this version, the key's last 20 characters approved and projects[{workspaceFwd}].hasTrustDialogAccepted; user settings hold only {\"theme\": \"auto\"}. The workspace is empty and not a git repository",
+    "during each launch a loopback guard held 127.0.0.1:9, logging each request line with its client process and answering 403 without forwarding; process TCP endpoints of the comparator's process tree were sampled every 25 ms",
+    "one launch per run; no login method is ever selected"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "/login opens a three-option method menu with the first option focused. Up and Down move the focus and wrap; Esc closes it before any selection with 'Login interrupted'. No request, no connection outside loopback, no credential and no settings write.",
+  "steps": [
+    {
+      "input": { "waitFor": "composer" },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\workspace",
+        "5": "▎ Auto mode is now {productName}'s default permission mode.",
+        "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ {permissionModesDocsUrl}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "drawnCursor": { "row": 37, "column": 2 },
+      "note": "{activeModelLabel} was 'Opus 5.5' and {billingLabel} 'API Usage Billing'. Row 3 shows the workspace relative to the home directory"
+    },
+    {
+      "input": { "text": "/login" },
+      "rows": {
+        "rowRange": [32, 39],
+        "32": "  ❯ /login                      Switch Anthropic accounts",
+        "33": "    /plugin-authoring           {bundledSkillDescription '/plugin-authoring'}",
+        "34": "    /plugin                     Manage {productName} plugins",
+        "35": "    /reload-plugins             Activate pending plugin changes in the current session",
+        "36": "{ruleFullWidth}",
+        "37": "❯ /login",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "drawnCursor": { "row": 37, "column": 8 }
+    },
+    {
+      "input": { "keys": ["Enter"] },
+      "rows": {
+        "rowRange": [28, 39],
+        "28": "{overlineFullWidth}",
+        "29": "  Login",
+        "31": "  {productName} can be used with your {assistantName} subscription or billed based on API usage through your Console account.",
+        "33": "  Select login method:",
+        "35": "  ❯ 1. {assistantName} account with subscription · Individual, Team, or Enterprise",
+        "36": "    2. Anthropic Console account · API usage billing",
+        "37": "    3. 3rd-party platform · Bedrock, Microsoft Foundry, Google Vertex AI",
+        "39": "  Esc to cancel"
+      },
+      "drawnCursor": null,
+      "modes": "alternate screen, bracketed paste, focus reporting, mouse 1000/1002/1003/1006, win32-input, 2031, kitty keyboard flags 5 and modifyOtherKeys 2 stay set; the title is '✳ {productName}'",
+      "note": "the menu replaces the composer, footer and rules; the transcript rows above are unchanged. Focus is shown only by ❯ under NO_COLOR (no inverse cell). The prompt input is not drawn"
+    },
+    { "input": { "keys": ["Down"] }, "focus": 2, "rowsChanged": { "35": "    1. {assistantName} account with subscription · Individual, Team, or Enterprise", "36": "  ❯ 2. Anthropic Console account · API usage billing" } },
+    { "input": { "keys": ["Down"] }, "focus": 3 },
+    { "input": { "keys": ["Down"] }, "focus": 1, "note": "Down on the last option wraps to the first" },
+    { "input": { "keys": ["Up"] }, "focus": 3, "note": "Up on the first option wraps to the last" },
+    { "input": { "keys": ["Up"] }, "focus": 2 },
+    { "input": { "keys": ["Up"] }, "focus": 1 },
+    {
+      "input": { "keys": ["Esc"] },
+      "rows": {
+        "10": "❯ /login",
+        "11": "  ⎿  Login interrupted",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "drawnCursor": { "row": 37, "column": 2 },
+      "files": {
+        "profile": [
+          "modified .claude.json",
+          "added projects",
+          "added projects/{projectKey}",
+          "added projects/{projectKey}/{sessionId}.jsonl",
+          "modified sessions/{pid}.json"
+        ]
+      },
+      "note": "the menu closes, the empty composer has focus, and the command and its result are added to the transcript. The session file records them as user-role records: a local-command caveat, the /login command and '<local-command-stdout>Login interrupted</local-command-stdout>', plus an api-request-route record (provider 'customEndpoint', credential 'key'). Prompt history (history.jsonl) gained '/login' when it was submitted"
+    },
+    {
+      "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+      "exitCode": 0,
+      "afterExit": "main screen: 'Resume this session with:' and '{command} --resume {sessionId}'; the cursor is shown",
+      "modesAfterExit": "the alternate screen, bracketed paste, mouse, 2031 and the kitty keyboard flags are reset, modifyOtherKeys is reset and the title is cleared; focus reporting and win32-input stay set until the console host closes",
+      "files": {
+        "profile": [
+          "modified .claude.json",
+          "modified projects/{projectKey}/{sessionId}.jsonl",
+          "removed sessions/{pid}.json",
+          "removed sessions/{pid}.{hash}.key"
+        ]
+      }
+    }
+  ],
+  "expected": {
+    "providerRequests": 0,
+    "proxyRequests": 0,
+    "nonLoopbackConnections": 0,
+    "credentialStore": "no Windows Credential Manager entry whose target starts with this profile's service name",
+    "settings": "settings.json is unchanged ({\"theme\": \"auto\"})",
+    "workspace": "unchanged (empty)",
+    "temporaryDirectory": "claude/ added at startup, as in every launch"
+  },
+  "negativePath": "Esc before any selection: no browser, no OAuth listener, no request and no stored credential; the existing key and active model are unchanged. Selecting a method was not exercised because it starts a browser or OAuth flow.",
+  "staticOnly": "Selecting option 3 moves to a platform setup screen; selecting option 1 or 2 starts the OAuth flow. Organization policy (allowedProviders, forced login method) can remove options or add an organization row. None of these was measured.",
+  "multiProvider": "ADR 0001: '/login [provider]' adds Provider access without changing a usable Active Model, and Ryuzi lists Providers rather than this account-type menu. The comparator's menu offers its own account types and third-party clouds; record it as an intentional difference in options and wording, while the interaction pattern (focused first option, wrapping Up/Down, Esc cancels with a transcript note) is the reference. The comparator also writes the cancelled command into the conversation history that later requests carry (see model-picker-populated-120x40.json); the glossary says signing in is not a conversation turn.",
+  "identity": {
+    "undecided": {
+      "menuOptions": "account types and the third-party list name the comparator's vendor products",
+      "commandDescription": "'Switch Anthropic accounts' in the command menu",
+      "billingLabel": "'API Usage Billing' comes from the comparator's credential type"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/first-run-120x40.json and fixtures/discovery/unknown-command.json ({logo}, {productName}, {version}, {assistantName}, {activeModelLabel}, {billingLabel}, {command}, {ruleFullWidth}, {sessionId}, {projectKey}, {pid}, {hash}); {overlineFullWidth} is ▔ repeated to the full width; {permissionModesDocsUrl} is the comparator's documentation link.",
+    "Rows follow the conventions of fixtures/discovery/unknown-command.json: rowRange limits the rows described, rowsChanged lists only changed rows, and 'focus' is the option marked with ❯ (the other rows keep two extra leading spaces). The composer prompt is ❯ followed by a no-break space; '⎿' is followed by a space and a no-break space.",
+    "Row 35 (the effort notice), the footer suffix ' · ← for agents' and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json; they are not compared per step. The .claude.json write that follows Esc landed in the same step in one run and in the next step in the other.",
+    "The hidden terminal cursor, byte sequences, repaint order and timing are not compared."
+  ],
+  "coverage": "Two runs in separate fresh profiles agreed on every captured screen, buffer, cursor visibility, exit status and file change after the timed normalizations. The guard and the endpoint sampling saw no attempt beyond loopback in either run; a connection shorter than the 25 ms sampling interval would not be seen by the sampling, but any proxied attempt would reach the guard."
+}

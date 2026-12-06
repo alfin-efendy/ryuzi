@@ -2,11 +2,14 @@
   "case": "resize-with-draft",
   "family": "F02",
   "status": "characterized",
-  "evidenceId": "b9993f29-67b4-40a7-8e70-9e4241ac5180",
+  "evidenceId": "d952aba5-dd8e-4af8-a720-4179c4ce58ff",
+  "earlierEvidence": {
+    "b9993f29-67b4-40a7-8e70-9e4241ac5180": "the first measurement, four runs with the same two path lengths. Only .claude, CLAUDE.md and CLAUDE.local.md were ruled out in its ancestors. The wave 3 runs (evidenceId) agree with every expectation it backed"
+  },
   "platform": "Windows",
   "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself. The harness screen does not reflow on resize, so these rows are what conhost and the app redrew",
   "conditions": [
-    "same environment as fixtures/terminal/first-run-120x40.json",
+    "same environment as fixtures/terminal/first-run-120x40.json. In the wave 3 runs every directory of a run lies under one probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in that root or any ancestor",
     "the program runs under cmd.exe after 45 marker lines (shell-line-1 to shell-line-45), so there is real shell scrollback",
     "launch 1 is a first run that resizes while the theme picker is open; launch 2 reuses that profile and workspace",
     "the case was run with two workspace path lengths: 93 characters, so that '{logo} {workspace}' is wider than 76 cells at 80 columns, and 27 characters, so that it fits"
@@ -65,5 +68,5 @@
     "{indicator} is the row above the composer's top rule: either the transient hint '{padTo78}ctrl+g to edit in Notepad', shown after the Ctrl+J, or '{padTo78}◐ medium · /effort'. In every run the hint was still shown when the shrink settled and had been replaced by the effort indicator 3 seconds later; the moment of that change is timing-dependent and not compared.",
     "Rows of the alternate screen after a resize are compared only after the app's redraw settles; intermediate frames and byte sequences are not compared."
   ],
-  "coverage": "Four runs in separate fresh profiles, two per path length, agreed on every step. Unverified: how Windows Terminal itself reflows its own buffer and scrollback on resize, because the harness screen model truncates and pads instead of reflowing."
+  "coverage": "Wave 3 re-measured the case in four runs in separate fresh profiles under the probe root, two per path length (evidenceId). They agreed with every expectation above and with each other on every step; the earlier evidence b9993f29 agrees. Unverified: how Windows Terminal itself reflows its own buffer and scrollback on resize, because the harness screen model truncates and pads instead of reflowing."
 }

@@ -176,7 +176,7 @@ fn version_reader_closed_in_a_fresh_pipe() {
 }
 
 /// Argument lists next to cleared entries that stay uncleared, so they must not succeed or
-/// answer on stdout. `--version --verbose` waits for D10 (`fixtures/cli/version-verbose.json`);
+/// answer on stdout. `--version --verbose` waits for the ADR 0012 cycle (`fixtures/cli/version-verbose.json`);
 /// the others have no fixture.
 #[test]
 fn uncleared_boundaries_stay_non_successful_in_a_fresh_pipe() {

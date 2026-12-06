@@ -1,0 +1,17 @@
+# Retry like the comparator before response content, and never re-send after content has streamed
+
+Accepted 2026-12-06 under owner delegation. Source: D7 in the [wave 1](../../.scratch/full-product/waves/w1.md#decisions) and [wave 2](../../.scratch/full-product/waves/w2.md#decisions) reports. Kind: parity for failures before response content and for the unknown-model request; deliberate difference after content has streamed.
+
+The comparator retries a 529 or 500 that arrives before streaming, to the same destination with a byte-identical request. Waits are min(500·2^(n−1), 32000) ms plus 0–25%, up to 10 retries ([retry before streaming](../../fixtures/print/retry-before-stream.json)). A 401 is retried the same way: a persistent 401 makes 11 requests over about 3 minutes, then prints "Invalid API key · Fix external API key" and exits 1 ([invalid key](../../fixtures/print/invalid-key-401.json)). After an unknown model's 404, it sends one non-streaming request to the same destination ([alias and unknown ID](../../fixtures/selection/print-model-alias-and-unknown.json)). When the connection drops after HTTP 200 and a text delta, it re-sends the request once, discards the partial text and bills both attempts ([dropped connection](../../fixtures/print/connection-dropped-mid-stream.json)). F05 in the [acceptance spec](../../.scratch/full-product/spec.md) requires no duplicate chargeable retry.
+
+- **Parity.** Ryuzi matches the comparator's retries for failures before any response content: 429, 5xx, 529 or overloaded, connection errors, and the 401 retry count. It also matches the single non-streaming request to the same destination after an unknown-model 404.
+- **Deliberate difference.** No automatic re-send once any content has streamed. The Turn ends with exactly one terminal outcome.
+
+Rationale: F05 forbids a duplicate chargeable retry, and a re-send after content has streamed repeats a request the Provider has already served.
+
+## Consequences
+
+- Every retry goes to the same destination. A retry never reroutes ([ADR 0001](0001-parity-contract.md)).
+- 429, connection errors before a response and `retry-after` headers were not measured. Parity for them waits on characterization.
+- After content has streamed, a failure ends the Turn as failed, and retrying is a new explicit action ([interaction contract](../../plans/interaction-contract.md#transition-table)). The dropped-connection fixture is therefore a known difference; Ryuzi's output and exit status for it are fixed by the entry that implements it.
+- The boundary for a failure after the response started but before its first content block is settled with that entry.

@@ -4,7 +4,9 @@
 //! sent as `CSI Vk;Sc;Uc;Kd;Cs;Rc _` records, which carry modifiers that plain VT
 //! cannot express (for example Shift+Enter). Otherwise xterm-style bytes are sent.
 
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{MapVirtualKeyW, VkKeyScanW, MAPVK_VK_TO_VSC};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    MapVirtualKeyW, VkKeyScanW, MAPVK_VK_TO_VSC,
+};
 
 const SHIFT: u32 = 0x10;
 const LEFT_CTRL: u32 = 0x08;
@@ -36,7 +38,11 @@ fn scan_code(vk: u16) -> u16 {
 fn press(vk: u16, sc: u16, uc: u16, extra: u32, mods: Mods) -> String {
     let mut out = String::new();
     let mut held = 0u32;
-    let modifier_keys = [(mods.ctrl, 0x11u16, 0x1du16, LEFT_CTRL), (mods.alt, 0x12, 0x38, LEFT_ALT), (mods.shift, 0x10, 0x2a, SHIFT)];
+    let modifier_keys = [
+        (mods.ctrl, 0x11u16, 0x1du16, LEFT_CTRL),
+        (mods.alt, 0x12, 0x38, LEFT_ALT),
+        (mods.shift, 0x10, 0x2a, SHIFT),
+    ];
     for (on, mvk, msc, flag) in modifier_keys {
         if on {
             held |= flag;
@@ -70,7 +76,14 @@ enum Vt {
 }
 
 fn named(name: &str) -> Option<Named> {
-    let n = |vk, uc, enhanced, vt| Some(Named { vk, uc, enhanced, vt });
+    let n = |vk, uc, enhanced, vt| {
+        Some(Named {
+            vk,
+            uc,
+            enhanced,
+            vt,
+        })
+    };
     match name.to_ascii_lowercase().as_str() {
         "enter" | "return" => n(0x0d, 13, false, Vt::Bytes("\r")),
         "esc" | "escape" => n(0x1b, 27, false, Vt::Bytes("\x1b")),
@@ -139,7 +152,11 @@ pub fn encode_key(spec: &str, win32: bool, application_cursor: bool) -> Result<S
                     ("\x7f", _, true) => "\x08".to_string(),
                     _ => b.to_string(),
                 };
-                if mods.alt { format!("\x1b{core}") } else { core }
+                if mods.alt {
+                    format!("\x1b{core}")
+                } else {
+                    core
+                }
             }
             Vt::Cursor(f) if m == 1 => {
                 if application_cursor && matches!(f, 'A' | 'B' | 'C' | 'D' | 'H' | 'F') {
@@ -190,7 +207,11 @@ pub fn encode_key(spec: &str, win32: bool, application_cursor: bool) -> Result<S
     } else {
         c.to_string()
     };
-    Ok(if mods.alt { format!("\x1b{core}") } else { core })
+    Ok(if mods.alt {
+        format!("\x1b{core}")
+    } else {
+        core
+    })
 }
 
 /// Encode typed text. Each UTF-16 unit is one key press in win32-input-mode.

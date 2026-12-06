@@ -1,0 +1,20 @@
+# Prefer environment credentials, keep rejected first prompts, refuse headless transfers and fence the journal
+
+Accepted 2026-12-06 under owner delegation. Source: D8 in the [wave 1](../../.scratch/full-product/waves/w1.md#decisions) and [wave 2](../../.scratch/full-product/waves/w2.md#decisions) reports. Kind: given per part below.
+
+The [acceptance spec](../../.scratch/full-product/spec.md#open-inputs-and-limits) left four inputs open: saved-versus-environment credential precedence, the result of a first prompt rejected before transport, headless consent, and the journal's writer fencing, unknown-outcome record and stale cursors. The [design](../../plans/001-product-design.md#routing-access-and-consent) proposed preferring the saved credential, pending confirmation. On a first interactive run with `ANTHROPIC_API_KEY` set, the comparator asks "Do you want to use this API key?" with "No (recommended)" focused. It shows the key's last 20 characters and records an approval as those 20 characters in its global state file ([first run](../../fixtures/terminal/first-run-120x40.json)). Print mode uses the environment key without asking ([auth status with a key](../../fixtures/access/auth-status-env-key.json)). By static reading, an interactive launch uses that key only once approved, and otherwise falls back to a stored key or helper.
+
+1. **Credentials: parity, with one deliberate difference.** An environment credential for a Provider takes precedence over the saved one, matching the comparator's custom-API-key approval prompt in interactive mode. There, a new environment key is used once approved, and a declined key leaves the saved credential in effect. It is never persisted ([ADR 0002](0002-user-bound-credentials.md)). Unlike the comparator, Ryuzi stores no part of the key, not even to remember the answer.
+2. **First prompt rejected before transport: deliberate difference, with no comparator equivalent.** It stays in history as a failed Turn, with no request and no reroute.
+3. **Headless consent: deliberate difference.** Headless modes cannot grant history consent. A run that would send existing history to a different Provider fails before dispatch, with exit 1 and a stderr message naming the destination. A consent channel in the control protocol is deferred to [P19](../../.scratch/full-product/issues/33-authorize-a-history-transfer-without-a-tui.md).
+4. **Journal: Ryuzi's own storage; the comparator's private format is not mirrored.** An exclusive writer holds a lock file with owner PID and nonce, created atomically, and takes over only after the owner is verified dead. Records are append-only JSONL, each with a checksum, flushed durably. An Action whose start was recorded without a result is reported as "outcome unknown" and never replayed. A cursor older than retained output returns an explicit gap marker and the first available cursor.
+
+Rationale: an environment credential is an explicit choice for this process, and the approval prompt keeps a stray variable from switching accounts silently. Storing part of a key would copy a secret to disk. Headless runs have no channel bound to the Session, revision and destination, so they cannot give the consent [ADR 0001](0001-parity-contract.md) requires. A journal that cannot fence a stale writer or tell a missing result from a failed one would replay effects.
+
+## Consequences
+
+- The design's proposal to prefer the saved credential is superseded. How Ryuzi remembers an approval without storing the key is settled by the entry that implements the prompt.
+- A failed first Turn leaves the selection unchanged; the user retries explicitly.
+- A refused headless transfer sends nothing and leaves the selection unchanged. The stderr wording is Ryuzi's own.
+- A torn final record fails its checksum and is reported as a damaged tail; the valid prefix is kept ([design](../../plans/001-product-design.md#data-recovery-and-trust)).
+- The open inputs in the acceptance spec and the M3 journal note in the [delivery map](../../plans/README.md) are settled.

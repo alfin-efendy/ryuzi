@@ -1,0 +1,174 @@
+{
+  "case": "print-interrupt-during-tool-call",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "90461d06-3149-4ae2-bfe3-14f4660f8477",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor; the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
+    "the environment is built from scratch: a minimal PATH (system32, Windows, Wbem, WindowsPowerShell), the home, profile, app data and temp variables above, a random dummy key in ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19140 and NO_COLOR=1",
+    "127.0.0.1:19140 is owned by the probe, logs every connection and refuses it with 403; it saw no connection in any run",
+    "the comparator runs in its own hidden console (CREATE_NEW_CONSOLE, SW_HIDE) inside a kill-on-close job object, with stdin piped and already at EOF, stdout and stderr piped separately, and Ctrl+C processing enabled as a shell would start it. Console control events come from a helper that attaches to that console and raises CTRL_C_EVENT for all of its processes. The helper records the shared QueryPerformanceCounter time just before and after GenerateConsoleCtrlEvent; the call returned within 1 ms in every run",
+    "the profile's settings.json holds a probe-local allow rule: {\"permissions\":{\"allow\":[\"Bash(ping -n 30 127.0.0.1)\",\"Bash(echo c05w3-marker)\"]}}",
+    "the mock answers the claude-opus-5-5 request at once with a queued script of six events: message_start (msg_c05w3_tool_ping), a tool_use block (toolu_c05w3_000001, Bash) whose single input_json_delta is {\"command\": \"ping -n 30 127.0.0.1\", \"description\": \"Ping the loopback address for thirty seconds\"}, content_block_stop, message_delta (stop_reason tool_use, output_tokens 20) and message_stop",
+    "the helper starts 2 s after the driver reads the tool_use record from stdout and raises CTRL_C_EVENT 2.08-2.10 s after it, while ping runs",
+    "a process sampler (Toolhelp32 snapshots, 25 ms requested, about 35 ms achieved) records every descendant of the comparator with the last time it was seen and the first time it was missing"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}"
+  },
+  "argv": [
+    "-p",
+    "Ping the loopback address.",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+  ],
+  "stdinUtf8": "",
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "tool_ping.sse"
+    ]
+  },
+  "expected": {
+    "records": [
+      {
+        "record": "system/init",
+        "template": "as in print/stream-json-two-deltas.json"
+      },
+      {
+        "record": "assistant",
+        "message": "id msg_c05w3_tool_ping, one tool_use block {id toolu_c05w3_000001, name Bash, input as streamed}, stop_reason null, the message-start usage",
+        "extraKeys": [
+          "request_id"
+        ]
+      },
+      {
+        "record": "user",
+        "message": {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.",
+              "is_error": true,
+              "tool_use_id": "toolu_c05w3_000001"
+            }
+          ]
+        },
+        "fields": {
+          "tool_use_result": "User rejected tool use",
+          "tool_result_meta": [
+            {
+              "id": "toolu_c05w3_000001",
+              "non_execution_kind": "user-rejected"
+            }
+          ]
+        }
+      },
+      {
+        "record": "user",
+        "message": {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "[Request interrupted by user for tool use]"
+            }
+          ]
+        }
+      },
+      {
+        "record": "result/error_during_execution",
+        "fields": {
+          "is_error": true,
+          "terminal_reason": "aborted_tools",
+          "stop_reason": "tool_use",
+          "num_turns": 3,
+          "errors": [
+            "[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=tool_use"
+          ]
+        },
+        "note": "the result record's keys, in order: duration_api_ms, stop_reason, session_id, total_cost_usd, usage, modelUsage, permission_denials, terminal_reason, fast_mode_state, fast_mode_disabled_reason, subagent_stats, safety_stops, is_error, num_turns, subtype, errors, type, duration_ms, uuid, queued_turn_count, result_index, model_usage_since_last_result, written_at; usage and modelUsage count the one request (input 12, output 20)"
+      }
+    ],
+    "timing": {
+      "anchor": "measured from the return of the helper's GenerateConsoleCtrlEvent call, on the QueryPerformanceCounter clock that the driver and the helper share; a stdout record is timed when the driver read it, and the exit when the driver's wait on the process returned",
+      "expected": "the tool_result record, the marker record, the result record, then exit; the delays are not compared",
+      "observedMs": {
+        "sj-int-tool-1": {
+          "toolUseRecordToControlEvent": 2102.2,
+          "toolResultRecord": 17.0,
+          "markerRecord": 18.8,
+          "resultRecord": 29.4,
+          "exit": 65.3,
+          "pingLastSeen": 23.9,
+          "pingFirstMissing": 57.9
+        },
+        "sj-int-tool-2": {
+          "toolUseRecordToControlEvent": 2075.8,
+          "toolResultRecord": 18.0,
+          "markerRecord": 19.6,
+          "resultRecord": 39.8,
+          "exit": 64.1,
+          "pingLastSeen": 43.3,
+          "pingFirstMissing": 77.3
+        }
+      },
+      "correction": "the first version of this fixture gave 82-89 ms to the tool_result, 132-135 ms to exit and 49-103 ms to ping's last sighting, measured from the helper's launch with 100 ms sampling; an independent re-run measured 18-22 ms, 61-86 ms and 27-47 ms from the event"
+    },
+    "process": "PING.EXE ran under the comparator's bash.exe and was no longer active when the comparator's exit was seen, and no process was active in the job 1 s later. Whether the control event, which reaches every process attached to the console, or the comparator ended ping is not distinguished",
+    "processObserved": "not compared. The job's active-process count, read as soon as the driver's wait on the comparator returned, was 1 in both runs here and 0 in both runs of an independent re-run; here the one process was the console host, which the sampler still saw about 0.23 s later, so ping was not active. The sampler's bounds alone place ping's end before the exit only in sj-int-tool-1 (first missing at 57.9 ms, exit at 65.3 ms); in sj-int-tool-2 ping was first missing at 77.3 ms, after the exit at 64.1 ms, and the job count is what shows it had ended",
+    "providerRequests": "one; the tool result is not sent",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "files": {
+      "profile": [
+        ".claude.json",
+        "backups/",
+        "backups/.claude.json.backup.{epochMs}",
+        "plugins/",
+        "plugins/store/",
+        "plugins/store/cc-plugin-agents-md_builtin-{hash}.json",
+        "projects/",
+        "projects/{projectKey}/",
+        "projects/{projectKey}/{sessionId}.jsonl",
+        "projects/{projectKey}/memory/",
+        "session-env/",
+        "session-env/{sessionId}/",
+        "sessions/",
+        "settings.json",
+        "shell-snapshots/",
+        "shell-snapshots/login-path-{hash}.sh"
+      ],
+      "temporary directory": [
+        "claude/",
+        "claude/{hash}/",
+        "claude/{hash}/{sessionId}/",
+        "claude/{hash}/{sessionId}/started/",
+        "claude/{hash}/{sessionId}/tasks/"
+      ],
+      "workspace": "no entries",
+      "home": "no entries outside the probe directories",
+      "credentialManager": "no target added or removed"
+    }
+  },
+  "identity": {
+    "undecided": {
+      "rejectionText": "the tool_result text and marker are the comparator's provider-facing strings"
+    }
+  },
+  "normalizations": [
+    "As in print/interrupt-before-first-event.json, plus request_id and the costs."
+  ],
+  "coverage": "Two runs in separate fresh profiles (runs sj-int-tool-1 and sj-int-tool-2) agreed on every record except the fields above, on the key order, stderr, exit status, the request count, the process ending and the profile entries. They re-measure evidence 09b428ea-9ee6-4c2b-8ef5-9d7109657b1e, whose records agree and whose timing was anchored on the helper's launch. Not covered: text output, a command that ignores termination, and tools other than Bash. The interactive marker ends with a line break (terminal/esc-during-tool-call-120x40.json); this record's text does not."
+}

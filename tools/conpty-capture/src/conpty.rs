@@ -129,13 +129,22 @@ impl Session {
             let (mut in_read, mut in_write): (HANDLE, HANDLE) = (ptr::null_mut(), ptr::null_mut());
             let (mut out_read, mut out_write): (HANDLE, HANDLE) =
                 (ptr::null_mut(), ptr::null_mut());
-            check(CreatePipe(&mut in_read, &mut in_write, ptr::null(), 0), "CreatePipe(in)")?;
-            check(CreatePipe(&mut out_read, &mut out_write, ptr::null(), 0), "CreatePipe(out)")?;
+            check(
+                CreatePipe(&mut in_read, &mut in_write, ptr::null(), 0),
+                "CreatePipe(in)",
+            )?;
+            check(
+                CreatePipe(&mut out_read, &mut out_write, ptr::null(), 0),
+                "CreatePipe(out)",
+            )?;
             let (in_read, in_write) = (Handle(in_read), Handle(in_write));
             let (out_read, out_write) = (Handle(out_read), Handle(out_write));
 
             let mut console: HPCON = 0;
-            let size = COORD { X: columns as i16, Y: rows as i16 };
+            let size = COORD {
+                X: columns as i16,
+                Y: rows as i16,
+            };
             let hr = CreatePseudoConsole(size, in_read.raw(), out_write.raw(), 0, &mut console);
             if hr < 0 {
                 return Err(io::Error::other(format!("CreatePseudoConsole: 0x{hr:08x}")));
@@ -207,7 +216,10 @@ impl Session {
                 let err = io::Error::last_os_error();
                 windows_sys::Win32::System::Threading::TerminateProcess(process.raw(), 1);
                 ClosePseudoConsole(console);
-                return Err(io::Error::new(err.kind(), format!("CreateJobObjectW: {err}")));
+                return Err(io::Error::new(
+                    err.kind(),
+                    format!("CreateJobObjectW: {err}"),
+                ));
             }
             let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
             limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
@@ -243,7 +255,10 @@ impl Session {
                     if ok == 0 || n == 0 {
                         break;
                     }
-                    if tx.send(Output::Data(Instant::now(), buf[..n as usize].to_vec())).is_err() {
+                    if tx
+                        .send(Output::Data(Instant::now(), buf[..n as usize].to_vec()))
+                        .is_err()
+                    {
                         break;
                     }
                 }
@@ -290,7 +305,15 @@ impl Session {
         let Some(console) = self.console else {
             return Err(io::Error::other("pseudo console is closed"));
         };
-        let hr = unsafe { ResizePseudoConsole(console, COORD { X: columns as i16, Y: rows as i16 }) };
+        let hr = unsafe {
+            ResizePseudoConsole(
+                console,
+                COORD {
+                    X: columns as i16,
+                    Y: rows as i16,
+                },
+            )
+        };
         if hr < 0 {
             return Err(io::Error::other(format!("ResizePseudoConsole: 0x{hr:08x}")));
         }

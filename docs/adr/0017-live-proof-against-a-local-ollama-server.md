@@ -1,0 +1,22 @@
+# Prove the adapters live against a local Ollama server, and never imitate another client
+
+Accepted 2026-12-07 under owner delegation, as an owner ruling. Source: D15, relayed by the orchestrator on 2026-12-07. It amends the Providers and Live testing parts of [ADR 0014](0014-providers-and-subscription-login.md) and settles that ADR's open question about the OpenCode Free lane. Kind: a test-process decision for seam S6, plus a product rule that Ryuzi never imitates another client; neither is parity.
+
+ADR 0014 made OpenCode Free the lane for live end-to-end proof at S6 and left one question open: if the lane refused Ryuzi's own User-Agent, the owner would decide how to proceed. On 2026-12-06 the orchestrator measured that OpenCode Free lists 110 models but refuses chat from clients other than OpenCode, with 429 `FreeUsageLimitError` ("Free models work in OpenCode"). That measurement was not repeated at integration, because the probe rules allow no network beyond loopback. A local third-party router corroborates the refusal: it records that the free lane answers 429 `FreeUsageLimitError` unless a request carries OpenCode's own tool definitions, a system-prompt marker and the TLS fingerprint of the OpenCode CLI (`reference/9router`, `open-sse/utils/opencodeFingerprint.js` and `open-sse/services/opencodeTlsClient.js`).
+
+A local Ollama server runs in the Docker container `ryuzi-ollama`: Ollama 0.40.21 at `http://127.0.0.1:11434`, with the model `qwen3:0.6b`. On 2026-12-07 one request to `/v1/messages`, with thinking disabled, and one to `/v1/chat/completions`, with `reasoning_effort` `none`, each answered 200 with a text reply.
+
+- Ryuzi never imitates another client. It sends no other client's User-Agent, headers, tool definitions, prompt markers or TLS fingerprint.
+- Live proof at S6 uses the local Ollama server: the Anthropic Messages adapter through `/v1/messages` and the OpenAI-compatible adapter through `/v1/chat/completions`, each with its Provider's base URL set to the local server.
+- The live three-prompt route runs on the same server: the Anthropic Provider receives the first two prompts, and the OpenAI Provider receives the third, with the history, after consent.
+- Subscription logins are tested only by the orchestrator at the end of the parity work: login succeeds and one prompt gets a reply.
+- OpenCode remains an ordinary Provider option. Ryuzi sends it its own identity and does not work around a refusal.
+
+Rationale: using another client's free allowance by imitating that client would misrepresent Ryuzi to the service, and the gate it would have to match keeps changing. A local server gives repeatable live proof with no account, no cost and no traffic beyond loopback.
+
+## Consequences
+
+- ADR 0014's allowance for "client headers required by the lane" and its Live testing bullets are replaced by this decision. Its other rules (Providers, subscription login, the Claude subscription warning) stand.
+- Ollama's compatibility endpoints are not Anthropic's or OpenAI's services. Live proof against them shows that each adapter streams and routes against a real server speaking its format, not that a hosted Provider accepts Ryuzi's requests. The orchestrator's end-of-parity subscription checks cover that limit.
+- Tests use the container as they find it and never stop, remove or reconfigure it.
+- P08, P09 and P11 follow this decision; P11 no longer needs a subscription account or network access to OpenCode. P12's live checks stay at login plus one reply and run at the end. The [multi-provider scenario](../../.scratch/multi-provider-chat/spec.md) and the S6 wording of the [acceptance spec](../../.scratch/full-product/spec.md#testing-decisions-acceptance-seams) follow it too.
