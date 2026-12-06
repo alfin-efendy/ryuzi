@@ -1,0 +1,15 @@
+{
+  "ticket": "P01",
+  "entry": "Negative boundaries at piped EOF in a fresh workspace, profile and temporary directory: --version --verbose, --version a b, a --version, -v --help and -h --version.",
+  "seam": "S1",
+  "conditions": "Each argument list stays non-successful: a nonzero status, nothing on stdout and no entries in the observed directories. These pin the edges of the cleared version and help entries; they are not parity claims. --version --verbose waits for the P01 cycle that implements ADR 0012, because the comparator adds a Commit line that ADR 0012 settles as parity (fixtures/cli/version-verbose.json). Two operands after --version, an operand before it and the short forms in the precedence pairs have no fixture, so they stay uncleared even where the comparator prints the version (static reading); the differential records what the comparator does with each. The stderr wording of a non-successful invocation is not pinned. Builds on the P01 entries of waves 1 and 2 (p01/w1-p01-root-help-and-parser-error at f013851, p01/w2-p01-precedence-and-parser-errors at e00fb5d), whose checks passed, and on C01 wave 2 characterization (c01/w2-c01-early-close-and-terminal-help at 887c9b0); their integration is pending with the owner.",
+  "evidence": { "F01": ["fixtures/cli/version-verbose.json", "fixtures/cli/version-extra-operand.json", "fixtures/cli/version-then-help.json", "fixtures/cli/help-then-version.json", "docs/adr/0001-parity-contract.md"] },
+  "gates": [],
+  "predecessors": [],
+  "testName": "uncleared_boundaries_stay_non_successful_in_a_fresh_pipe",
+  "read": ["fixtures/cli/version-verbose.json"],
+  "tests": ["tests/common/mod.rs", "tests/common/json.rs", "tests/cli_root.rs"],
+  "source": ["src/main.rs", "src/adapters.rs", "src/adapters/input.rs", "src/adapters/input/cli.rs"],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-06)"
+}

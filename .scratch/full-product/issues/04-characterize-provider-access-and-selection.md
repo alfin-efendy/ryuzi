@@ -16,15 +16,257 @@ Predecessors: none
 
 Clearance: characterization only
 
-Integrated: pending
+Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for the offline access and selection entries 1–8 below; 76904eaa72402497252c275bcaf5f0f3472d79a1 for entries 9–15. Account states and later entries: pending.
 
-Blocked by: [D0 approval](../../../plans/README.md).
+Blocked by: none. [D0](../../../plans/README.md) is Approved.
 
 ## Measurement
 
 Compare access status, cancelled login and model discovery in empty vs populated Sessions.
 
-- [ ] Record access vs selection separately. Mark multi-provider differences against the [parity decision](../../../docs/adr/0001-parity-contract.md); never submit a real key to a fixture.
-- [ ] For each entry, record invocation, mode, preconditions, observable result, negative path and an opaque evidence ID or a specific blocker. Keep raw captures and pins external. A measured reference is not an implementation.
+- [x] Record access vs selection separately. Mark multi-provider differences against the [parity decision](../../../docs/adr/0001-parity-contract.md); never submit a real key to a fixture. Done for an API key profile without an account, offline, on Windows: access in `fixtures/access/`, selection in `fixtures/selection/`. Each fixture's `multiProvider` field names its difference.
+- [x] For each entry, record invocation, mode, preconditions, observable result, negative path and an opaque evidence ID or a specific blocker. Keep raw captures and pins external. A measured reference is not an implementation.
+- [ ] Measure the access states that need a real account: a signed-in Claude account, a key stored by a completed Console login, and organization restrictions on login methods or models. Blocked by: authorized real accounts, which the probe rules exclude (no real credentials; see "To open M2" in the wave 1 report).
+- [x] Measure two states this offline profile can reach: `auth logout` with no stored credential (entry 9), and `/model` in a populated session opened after the prompt cache has gone cold (entry 11). Wave 3 also measured the purpose of the `CONNECT` attempts (entry 10), `s` and the effort keys in the picker (entries 12 and 13), and interactive `--model` and `ANTHROPIC_MODEL` (entries 14 and 15).
+
+### Probe conditions
+
+All entries share these conditions, unless an entry says otherwise:
+
+- The comparator is the pinned build. Its hash was checked before the first probe and after the last.
+- Each run used new profile, home, app data and `TEMP` directories under a probe root outside the account's home directory. No directory between that root and the drive root holds `.claude`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `.git`. The home directory is the workspace's parent.
+- The environment was built from scratch. It had:
+  - minimal `PATH` without git;
+  - `NO_COLOR=1`;
+  - telemetry, nonessential traffic and the autoupdater off;
+  - `HTTPS_PROXY` and `HTTP_PROXY` at `http://127.0.0.1:9`, with `NO_PROXY=127.0.0.1,localhost`.
+- Keys were fresh random dummies. No real credential was used, and nothing was sent beyond loopback.
+- A loopback guard held 127.0.0.1:9 during each launch. It logged each request line with its client process and answered 403 without forwarding.
+  - This differs from the earlier probes, where that address refused connections. Other agents' responders held the port between launches, so each launch waited until the guard could bind it.
+  - The comparator's process tree had its TCP endpoints sampled every 25 ms. No sample showed an endpoint beyond loopback in any run.
+- After each run, the Windows Credential Manager was searched for entries whose target starts with the profile's service name. None was found, so none was removed.
+- Print-mode and `auth` cases were piped, with stdin at EOF. Print-mode cases also set `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` and pointed the base URL at the [loopback mock](../../../tools/mock-provider/README.md).
+- Interactive cases ran in conpty-capture from C02 on the inbox Windows pseudo console (conhost) at 120x40, with `WT_SESSION` set. They are not Windows Terminal.
+  - The profile was seeded with completed onboarding for this version, the dummy key approved and the empty workspace trusted. User settings held only `{"theme": "auto"}`.
+  - The base URL pointed at the loopback mock, which answers `Mock reply.`.
+  - Row 35, the footer suffix and `.claude.json` backups follow the C03 [timed effects](03-characterize-command-and-mention-discovery.md#timed-effects) and were left out of the comparison.
+- Every entry was run twice in separate fresh profiles, and the runs agreed on every compared value. Pilot runs are kept in the evidence and named in each fixture's `coverage`.
+- Raw captures and the probe drivers are stored outside the repository under each evidence ID.
+- Evidence hygiene (wave 2 report, finding 3), settled by [ADR 0011](../../../docs/adr/0011-tools-clearances-records-and-raw-captures.md) (D9): the D9 redaction pass of 2026-12-06, done under owner delegation and ratified at wave-3 integration, replaced the machine host name in the profile and session files of the wave-2 directories `b385672f`, `d78c4f44` and `8e996f5c` with `<host>`, and the real-profile search terms in `_driver/c04common.py` of `0e2d3a4f`, `5768873e`, `5780e890`, `57e29576`, `8e996f5c`, `b385672f`, `d78c4f44` and `fe3849e1` with `<profile-term>`. Each of those directories has a dated `REDACTIONS.md` listing the changes. The wave-3 directories redact the host name and keep their search terms outside the evidence.
+
+Entries 9 to 15 (wave 3) differ in these ways:
+
+- The proxy address was `http://127.0.0.1:19130`, held by this task's own guard for the whole batch, so no launch had to wait for the port.
+- Before and after each run, the Windows Credential Manager target names were listed (names and types only). A run would delete only targets it added under its profile's service name; none was added or removed.
+- Entry 10 replaced the refusing guard with a TLS-terminating one (see that entry). The probe CA was trusted only by the comparator, through `NODE_EXTRA_CA_CERTS`; nothing was forwarded upstream.
+- The probe driver of the first batch tracked processes by ID and, through a reused ID, killed one of its own comparator runs (the effort pilot). It was stopped and replaced by one that compares process creation times and never kills. Four long runs it had started (two each of the cold and warm-then-cold cases of entry 11) were completed by the same capture harness and a finisher. Their endpoint sampling covers only the time after the finisher started, 268 to 277 s after launch, and their credential check was by service name. The compared runs of entry 11 are two later runs with the fixed driver.
+
+### Access
+
+1. **`auth status` without a credential.** [auth-status-no-key](../../../fixtures/access/auth-status-no-key.json), evidence `5768873e-dbbf-43a3-aaae-a30213185fe5`.
+   - Invocation: `auth status`, piped, without a key or base URL.
+   - Observed: two-space-indented JSON on stdout, with `loggedIn: false`, `authMethod: "none"`, `apiProvider: "firstParty"`, `analyticsDisabled`, the projects and configuration directories, `loginExpiresAt: null` and `consoleProfileSignInOffered: true`. Stderr is empty and the exit status is 1.
+   - Observed: the profile gets `.claude.json` and one backup. Nothing else is written, and no request or proxy attempt is made.
+   - Negative path: this is the negative path of entry 2.
+2. **`auth status` with an environment key.** [auth-status-env-key](../../../fixtures/access/auth-status-env-key.json), evidence `0e2d3a4f-74eb-4f71-8929-722b702a1f20`.
+   - Invocation: `auth status` with a dummy `ANTHROPIC_API_KEY`.
+   - Observed: the same JSON with `loggedIn: true`, `authMethod: "api_key"` and a final `apiKeySource: "ANTHROPIC_API_KEY"`. Exit 0.
+   - Observed: no part of the key is printed, and the key is not written to the profile or the credential store.
+   - Observed: two `CONNECT api.anthropic.com:443` attempts went to the proxy in each run and got 403. The output did not wait for them. Their purpose was identified in wave 3 (entry 10).
+   - The count is not contractual: across the four keyed runs here and in entry 3 it was 2, 2, 2 and 3, and the third came near process exit.
+   - Negative path: entry 1.
+3. **`auth status --text`.** [auth-status-text](../../../fixtures/access/auth-status-text.json), evidence `fe3849e1-2c18-4d6c-8f56-cbca48d7e7d1`.
+   - Invocation: `auth status --text` without and with the dummy key.
+   - Observed, no key: `Proxy: http://127.0.0.1:9`, then `Not logged in. Run claude auth login to authenticate.`. Exit 1.
+   - Observed, with the key: `API key: ANTHROPIC_API_KEY`, then the Proxy line. Exit 0, with the same proxy attempts as entry 2 (2 and 3 in the two runs).
+   - The Proxy line comes from the proxy environment.
+   - Negative path: the no-key case.
+4. **`/login` cancelled before a selection.** [login-menu-cancel-120x40](../../../fixtures/access/login-menu-cancel-120x40.json), evidence `8e996f5c-5c7d-4573-9be5-a11656dd72ee`.
+   - Invocation: `/login` with Enter in a trusted workspace; Down ×3 and Up ×3; then Esc.
+   - Observed: a Login panel replaces the composer, with "Select login method:" and three options:
+     - a Claude account with subscription;
+     - an Anthropic Console account;
+     - a 3rd-party platform (Bedrock, Microsoft Foundry, Google Vertex AI).
+   - Observed: the first option is focused, marked only by `❯`. Up and Down wrap at both ends.
+   - Observed: Esc closes the panel and adds `❯ /login` and `⎿  Login interrupted` to the transcript. The empty composer gets focus.
+   - Observed: the session file records the command and its result as user-role records. `settings.json` is unchanged. There is no request, no proxy attempt, no connection beyond loopback and no credential entry.
+   - Negative path: this whole entry is the cancel path. No method was selected, because a selection starts a browser or OAuth flow.
+
+Measured in wave 3:
+
+9. **`auth logout` with no stored credential.** [auth-logout-no-credential](../../../fixtures/access/auth-logout-no-credential.json), evidence `91ea82dd-b939-41fa-a8cf-c167492f0f6f`.
+   - Invocation: `auth logout`, piped with stdin at EOF, in four cases: an empty profile without a key, the same with a dummy `ANTHROPIC_API_KEY`, a seeded profile (onboarding done, key tail approved, workspace trusted, no credential) without a key, and `auth logout --json` without a key.
+   - Observed: `Successfully logged out from your Anthropic account.` and LF on stdout; with `--json`, `{"message":"Successfully logged out from your Anthropic account."}` and LF. Empty stderr, exit 0, about 0.3 s.
+   - Observed: an empty profile gets `.claude.json` (the same keys as `auth status` without a key) and one backup. The environment key is not recorded.
+   - Observed: in the seeded profile, logout keeps onboarding, the approved key tail and the trusted workspace. The backup is a byte copy of the seeded `.claude.json`, and `settings.json` is not rewritten.
+   - Observed: no Credential Manager target with the profile's service name before or after, and no target added or removed.
+   - Observed: without a key, no proxy attempt. With the key, four `CONNECT api.anthropic.com:443` attempts in two pairs about 60 ms apart, each answered 403; the output does not wait for them (entry 10 identifies them).
+   - Negative path: none reachable offline. With nothing stored, logout still reports success. `Couldn't log out: …` with exit 1, when the configuration cannot be saved, is static reading only.
+   - Logout with a stored OAuth credential or a stored key needs a real account; it stays under the blocked checkbox above.
+10. **Purpose of the `CONNECT` attempts.** [auth-status-connect-purpose](../../../fixtures/access/auth-status-connect-purpose.json), evidence `549f9f72-77f9-4dbb-8e96-73bda4656476`.
+    - Invocation: `auth status`, `auth status --text` and `auth logout`, piped, with a dummy `ANTHROPIC_API_KEY` and no base URL.
+    - Preconditions: the guard at 127.0.0.1:19130 answered `CONNECT` with 200 and completed TLS itself, with a leaf for `api.anthropic.com` from a probe CA made for this run. It logged each inner request, answered it 403 with an empty body and never dialed out. The probe CA reached only the comparator, through `NODE_EXTRA_CA_CERTS`.
+    - Observed: two connections at start, each with TLS 1.3 and one request. One is `GET /api/claude_code/settings`; the other is `GET /api/claude_code/policy_limits`. Both are HTTP/1.1 to host `api.anthropic.com`, with no body.
+    - Observed, header names in order:
+      - settings: Accept, x-api-key, User-Agent, Cache-Control, Pragma, Accept-Encoding, Host, Connection;
+      - policy limits: Accept, User-Agent, Cache-Control, Pragma, anthropic-client-capabilities, x-api-key, Accept-Encoding, Host, Connection.
+    - Observed: `x-api-key` carries the environment key (same length and prefix; the value was masked in the log). User-Agent is `claude-code/2.1.337`, and `anthropic-client-capabilities` is `computer_use_apps_v1`.
+    - Observed: the 403 answers change nothing visible. Stdout, stderr, exit status and profile effects are those of entries 2, 3 and 9. With `NODE_EXTRA_CA_CERTS` set, `--text` adds `Additional CA cert(s): <path>` after the Proxy line.
+    - Observed: logout repeats the same pair about 60 ms later. In the `--text` runs, a third connection opened then and closed before sending a request line.
+    - This matches the interactive `/status` rows `Managed settings (remote)` and `Organization policy`, which say "not fetched" when a custom `ANTHROPIC_BASE_URL` is set. With the base URL at the mock, no interactive run in this wave made a `CONNECT` attempt.
+    - Negative path: without a key, no attempt is made (entry 1).
+    - Unmeasured: what a 200 response holds and how it changes settings or policy, and whether the second pair is a retry after the 403. Nothing was forwarded upstream.
+
+### Selection
+
+5. **`/model` in an empty session.** [model-picker-empty-120x40](../../../fixtures/selection/model-picker-empty-120x40.json), evidence `b385672f-451e-4b8a-8dec-211c9d3b404d`.
+   - Invocation: `/model` with Enter before any prompt. Then Up, Down, Down, Down, Up, Up and Esc. Then `/model` again, Down ×3 and Enter.
+   - Observed: a "Select model" picker with five built-in entries:
+     - Default (recommended), checked `✔` and focused;
+     - Opus;
+     - Fable;
+     - Sonnet;
+     - Haiku.
+   - Observed: each entry shows a label, a description and a price. The picker also has an effort row and the footer `↑/↓ to navigate · s to use this session only · Enter to save · Esc to cancel`. Up and Down wrap.
+   - Observed: Esc adds `⎿  Kept model as Opus 5.5 (default)` and writes no setting.
+   - Observed: Enter on Sonnet applies it at once, with no confirmation. It adds `⎿  Set model to Sonnet 5.5 and saved as your default for new sessions`, writes `"model": "sonnet"` (the alias) to user `settings.json` and changes the header label.
+   - Observed: no request is made.
+   - Negative path: Esc, and moving the focus without Enter, write nothing.
+6. **`/model` in a populated session.** [model-picker-populated-120x40](../../../fixtures/selection/model-picker-populated-120x40.json), evidence `d78c4f44-1573-4b10-8db9-bb99d01f587f`.
+   - Invocation: one prompt answered by the mock, then `/model` with Esc. Then `/model`, Sonnet, Enter, and in the confirmation Down, Up and Esc. Then Sonnet again, Enter and Enter. Then a second prompt.
+   - Observed: the picker is identical, row for row, to entry 5.
+   - Observed: choosing a different model first shows "Switch model?" ("Your next response will be slower and use more tokens"; "This conversation is cached for the current model…"). It offers "Yes, switch to Sonnet 5.5" (focused) and "No, go back".
+   - Observed: Esc in the confirmation returns to the picker, with the focus back on the current model, and writes nothing. Confirming gives the same result line and settings write as entry 5.
+   - Observed: requests, in order:
+     - `claude-haiku-5-5` (session naming, no tools) and `claude-opus-5-5` (the turn) for prompt 1;
+     - `claude-haiku-5-5` and `claude-sonnet-5-5` for prompt 2.
+   - Observed: the `claude-sonnet-5-5` request carries the whole history, including both `/model` command records (the cancelled "Kept model as" one too). A system message names the new model.
+   - Static reading, not measured: the confirmation appears only while the cache is warm (less than the TTL since the last reply, request or cache renewal), when output tokens are above 0 and no switch was confirmed at the current count, and when the target is a different model from the current one and from the last reply's. The TTL here is 300000 ms: the main-thread requests carried `cache_control` without a `ttl`, the 5-minute default. The bundle uses 3600000 ms when the one-hour TTL applies to the REPL main thread. This entry measured `/model` about 3 s after the reply; entry 11 measures it after more than 330 s.
+   - Negative path: Esc in the confirmation, then Esc in the picker. No setting is written, and no request is made until a prompt is submitted.
+7. **`-p --model <full ID>`.** [print-model-full-id](../../../fixtures/selection/print-model-full-id.json), evidence `5780e890-c19f-45c3-9e7d-59b89f2e4936`.
+   - Invocation: `-p --model claude-sonnet-4-6 "Reply with one line."`, and the same with `anthropic::claude-sonnet-4-6`.
+   - Observed: `Mock reply.` and LF on stdout, empty stderr, exit 0. Exactly one request, the main turn, with the ID unchanged; print mode makes no helper request.
+   - Observed: the request parameters follow the comparator's catalog entry. For this ID: `max_tokens` 32000, effort `high`, and an `anthropic-beta` list without `per-turn-control` and `mid-conversation-tool-changes`. The default model gets 128000, `medium` and both betas.
+   - Observed: `anthropic::claude-sonnet-4-6` is sent whole, as the model string, with no warning.
+   - Observed: no setting is written. The temporary directory gets `claude/`. The file-watch probe directory under it is timed and is not compared: the bundle removes it once the probe settles, so a process that exits first leaves it. Every run of entries 7 and 8 (0.47 to 0.56 s) left it.
+   - Negative path: entry 8 (unknown ID); `--model` without a value is in `fixtures/cli/missing-model-value.json`.
+8. **`-p --model <alias>` and `<unknown ID>`.** [print-model-alias-and-unknown](../../../fixtures/selection/print-model-alias-and-unknown.json), evidence `57e29576-c1f7-425c-9407-66ed6c0a918f`.
+   - Invocation: `-p --model <value> "Reply with one line."` for each of the comparator's nine aliases, and for `no-such-model-c04` with the mock accepting it, refusing it once with 404, and refusing it every time.
+   - Observed, aliases: one request each, to these models:
+     - `sonnet`, `sonnet[1m]` and `opusplan` to `claude-sonnet-5-5`;
+     - `opus`, `opus[1m]` and `best` to `claude-opus-5-5`;
+     - `haiku` to `claude-haiku-5-5`;
+     - `fable` and `fable[1m]` to `claude-fable-5-2`.
+   - Observed: all aliases get `max_tokens` 128000 and effort `medium`. The `[1m]` requests are identical to the plain alias, and the suffix is not sent. Haiku sends the same betas in another order.
+   - Observed: a system-role message in the request names the resolved label and ID, not the alias. `Mock reply.`, exit 0, and nothing is written to settings.
+   - Observed, unknown ID: it is sent unchanged, with no check against a list, and the system-role message names only the ID. Stderr gets `Claude Code doesn't recognize the model "no-such-model-c04", so it assumes a context window of 1m tokens. …` and a `[claude-code:unrecognized_model]` line.
+   - Observed: with the mock accepting the ID, the result is `Mock reply.` and exit 0.
+   - Observed: after a single 404, one non-streaming request goes to the same destination, and its reply is printed. Exit 0.
+   - Negative path: with a persistent 404, the streamed request and the non-streaming fallback both fail. Stdout gets `There's an issue with the selected model (no-such-model-c04). It may not exist or you may not have access to it. Run --model to pick a different model.`. Exit 1 after about 0.5 s, with no further retry.
+
+Measured in wave 3:
+
+11. **`/model` after the cache has gone cold.** [model-picker-cold-cache-120x40](../../../fixtures/selection/model-picker-cold-cache-120x40.json), evidence `082dfa90-0a76-4449-8d9b-5dabbfafa977`.
+    - Invocation, case "cold": one prompt answered by the mock, 330000 ms without input, then `/model`, Down ×3 and Enter, about 338.6 s after the reply. Then a second prompt.
+    - Invocation, case "warm then cold": the same choice about 8 s after the reply shows "Switch model?", which is cancelled with Esc and Esc. After 315000 ms more, the same choice is made again, about 334.5 s after the reply.
+    - Preconditions: the main-thread request of prompt 1 carried `cache_control` `{"type": "ephemeral"}` without a `ttl`, so the TTL in effect is 300000 ms. No request reached the mock during the idle period.
+    - Observed: the picker is the one of entries 5 and 6. Enter on Sonnet applies it at once, with no confirmation, and adds `⎿  Set model to Sonnet 5.5 and saved as your default for new sessions`.
+    - Observed: `"model": "sonnet"` is written to user `settings.json`, which is rewritten with LF line endings. The header changes to Sonnet 5.5.
+    - Observed: a cancelled warm confirmation does not change the cold result; its `Kept model as Opus 5.5 (default)` line stays in the transcript.
+    - Observed: the next prompt sends `claude-haiku-5-5` (session naming) and then `claude-sonnet-5-5` with the whole history. That history includes the `/model` records (the cancelled one too, in the second case) and a final system-role message naming the new model. Requests: haiku, opus, haiku, sonnet.
+    - Negative path: the warm case of entry 6, where the confirmation appears and Esc keeps the model.
+    - Unmeasured: the boundary at 300000 ms itself, the one-hour TTL and a PreModelSwitch hook.
+12. **`s` (this session only) in the picker.** [model-picker-session-only-120x40](../../../fixtures/selection/model-picker-session-only-120x40.json), evidence `9858189d-eb93-4818-a7f3-99b03b2be7ce`.
+    - Invocation: `/model` in an empty session, Down ×3 to Sonnet, then `s`. Then `/model` again and Esc. Then one prompt.
+    - Observed: the picker closes on the key itself and adds `⎿  Set model to Sonnet 5.5 for this session only`. The header changes to Sonnet 5.5, and the footer names no model.
+    - Observed: `settings.json` is not written (bytes unchanged), and `.claude.json` gains no model key.
+    - Observed: the reopened picker shows `❯ 4. Sonnet ✔` checked and focused, with Default unchecked. No "for this session only (base model: …)" line appears. Esc adds `⎿  Kept model as Sonnet 5.5`.
+    - Observed: the next prompt sends `claude-haiku-5-5` and then `claude-sonnet-5-5` (effort `medium`, `max_tokens` 128000). The user message carries both `/model` records, ``Set model to `Sonnet 5.5` for this session only`` and ``Kept model as `Sonnet 5.5` ``.
+    - Observed: the resume hint after exit is `claude --resume <id>`, without the session model.
+    - Negative path: Enter instead of `s` saves the alias (entry 5); Esc writes nothing.
+    - Static reading: the "base model" line needs a separate per-session model that resolves differently from the main one. `s` did not set one, and what sets it was not identified. A relaunch after `s` was not measured.
+13. **Effort keys in the picker.** [model-picker-effort-120x40](../../../fixtures/selection/model-picker-effort-120x40.json), evidence `724fb162-03ae-4292-8fa0-0d299f6eeaab`; the timed notice after the save, `b5f5084e-0f5f-4d83-8961-26b3af2287d3`.
+    - Invocation: `/model` in an empty session with Default focused; Right ×5, Left ×6 and Esc. Then `/model`, Right and Enter. Then one prompt.
+    - Observed: the effort row steps through `○ Low effort`, `◐ Medium effort (default)`, `● High effort`, `◉ xHigh effort` and `◈ Max effort`, each followed by `←/→ to adjust`. Right clamps at Max and Left at Low; there is no wrap.
+    - Observed: Max adds the line `May use excessive tokens resulting in long response times or overthinking. Use sparingly for the hardest tasks.` and the panel moves up one row until it closes.
+    - Observed: Esc adds `⎿  Kept model as Opus 5.5 (default)`. The effort is discarded, nothing is written, and the next opening shows Medium (default) again.
+    - Observed: Enter with High adds `⎿  Set model to Opus 5.5 (default) and saved as your default for new sessions with high effort`. The header becomes `Opus 5.5 with high effort · API Usage Billing` and keeps that suffix.
+    - Observed, timed: the save also posts a new effort notice. Row 35 shows `● high · /effort` for about 10 s after the Enter, then stays blank. A prompt sent before then neither ends nor renews the notice. In four runs it was last shown 9.63 to 9.70 s after the Enter key and was gone by 10.15 to 10.21 s, both with no input and with the fixture's prompt at 3.8 s. The bundle posts this notice with a 10000 ms timeout (static reading). The first runs' last snapshot came only about 8.2 s after the save, so they had not shown its end.
+    - Observed: user settings become `{"modelSettings": {"claude-opus-5-5": {"effortLevel": "high"}}, "theme": "auto"}`. The effort is keyed by the resolved ID, and no model key is written.
+    - Observed: the save step also writes `.claude.json` itself (tip-history entries) in every run. C03's boot write at about 10 s is separate: in these runs it came about 7 s before the save, and when the save came about 8 s after the composer it fell in the save step or up to 2.5 s after the Enter (independent verification runs, evidence `2c95ffbb-3633-4d02-998a-e281e3e9a9d6`). The fixture leaves it out of file lists.
+    - Observed: the turn request to `claude-opus-5-5` carries `output_config.effort` `"high"`; every other top-level field is the same as at the default effort, including `max_tokens` 128000 and adaptive thinking. The session-naming request stays at `"medium"`. The history record puts the effort in backticks (``with `high` effort``).
+    - Negative path: Esc after moving the effort; Right at Max and Left at Low change nothing.
+    - Unmeasured: effort keys on a non-default entry, `s` with a changed effort, `/effort`, and a relaunch after saving.
+14. **Interactive `--model`.** [launch-model-flag-120x40](../../../fixtures/selection/launch-model-flag-120x40.json), evidence `f4e0d346-6809-49f6-a4a3-de69debb4a69`.
+    - Invocation: an interactive launch with `--model claude-sonnet-4-6` or `--model sonnet`. Then Ctrl+O twice, `/status` and Esc, `/model` and Esc, one prompt, and Ctrl+C twice.
+    - Observed: the header shows the resolved label (`Sonnet 4.6` or `Sonnet 5.5`), and the footer shows no model.
+    - Observed: neither launch shows an origin. There is no "1 more notice hidden" row and no `Using …` line under Ctrl+O.
+    - Observed: `/status` shows `Model: claude-sonnet-4-6`, or `sonnet (claude-sonnet-5-5)` for the alias, with `Setting sources: User settings`. The remote rows read `not fetched — not available with a custom ANTHROPIC_BASE_URL`.
+    - Observed: for the full ID, the picker adds `❯ 6. Sonnet 4.6 ✔  Newer version available · select Sonnet for Sonnet 5.5` with `● High effort (default)`. For the alias, it checks and focuses `4. Sonnet`.
+    - Observed: Esc adds `Kept model as Sonnet 4.6` or `Kept model as Sonnet 5.5`.
+    - Observed, turn request: `claude-sonnet-4-6` with effort `high` and `max_tokens` 32000, or `claude-sonnet-5-5` with effort `medium` and 128000. Nothing is saved.
+    - Observed: the resume hint after exit repeats the launch value: `claude --model claude-sonnet-4-6 --resume <id>` or `claude --model sonnet --resume <id>`.
+    - Negative path: Esc in the picker keeps the launched model and writes nothing. Unknown IDs and a missing value are covered in print mode (entries 7 and 8) and were not measured interactively.
+15. **`ANTHROPIC_MODEL` in an interactive launch.** [env-model-120x40](../../../fixtures/selection/env-model-120x40.json), evidence `df24dfe1-abb2-43dd-90ec-a7bc750fc4a0`.
+    - Invocation: the steps of entry 14 without `--model`, and with `ANTHROPIC_MODEL=claude-sonnet-4-6` in three cases:
+      - alone;
+      - with user settings `"model": "claude-opus-4-6"`;
+      - with project settings `"model": "claude-opus-4-6"`.
+    - A control case has the project settings without the variable.
+    - Observed: all three cases match the full-ID case of entry 14 step for step. The variable wins over both settings files; the turn request goes to `claude-sonnet-4-6` (effort `high`, `max_tokens` 32000); and no origin is shown.
+    - Observed, the only differences from entry 14: in the project case, `/status` lists `Setting sources: User settings, Shared project settings`; and the resume hint is `claude --resume <id>`, without `--model`.
+    - Observed, control: the header shows `Opus 4.6`, row 9 `1 more notice hidden (ctrl+o to expand)`, and Ctrl+O `Using Opus 4.6 (from .claude\settings.json) · /model`. The request goes to `claude-opus-4-6` (effort `high`, `max_tokens` 64000).
+    - Observed: no settings file is written in any case.
+    - Negative path: the control.
+    - Unmeasured interactively: `ANTHROPIC_MODEL` with an alias, an unknown ID, together with `--model`, or against local or managed settings.
+
+### Multi-provider differences (ADR 0001)
+
+- **Provider list.** Status reports one provider and one credential source, and `/login` offers the comparator's own account types and clouds. Ryuzi reports and adds access per Provider (`/login [provider]`).
+- **Built-in models.** The `/model` entries, labels, prices and alias resolution come from a built-in catalog, and so do the request parameters per model. ADR 0001 forbids a built-in list: Ryuzi offers Provider-catalog or configured IDs and sends the chosen ID unchanged.
+- **Saved value.** The comparator saves the alias (`"model": "sonnet"`), not an ID. The alias wording is open under D1.
+- **Provider-qualified IDs.** The comparator does not parse `provider::model`; Ryuzi routes it to the named Provider and sends only the model part.
+- **Consent.** The populated-session confirmation is about cache and cost and appears within one Provider. ADR 0001 requires informed consent before history goes to a different Provider. The comparator also sends `/model` and `/login` command records as conversation history, and a session-naming request with each prompt to a small model (compare D5 and the glossary's "choosing a Model is not a turn").
+- **Cold cache.** More than the TTL after the last reply, the comparator applies a different model at once and still sends the whole history to it (entry 11). Under ADR 0001, consent before history goes to a different Provider does not depend on cache state.
+- **Logout scope.** The comparator logs out of its one account, with one message (entry 9). Ryuzi manages access per Provider; the ADRs do not yet say what logout removes or prints per Provider.
+- **Remote settings and policy.** With a key, the comparator fetches `/api/claude_code/settings` and `/api/claude_code/policy_limits` from `api.anthropic.com`, sending the key. It does so with nonessential traffic off, and even for `auth status` and `auth logout` (entry 10). Settled as a deliberate difference by [ADR 0016](../../../docs/adr/0016-no-remote-managed-settings-or-policy-requests.md) (D14): Ryuzi never requests remote managed settings or policy limits.
+- **Per-model parameters and effort.** Effort levels, their default, `max_tokens` and the system-message placement come from the built-in catalog, and the saved effort is keyed by the comparator's model ID (entries 13 to 15). Ryuzi has no built-in catalog.
+- **Origin display.** `--model` and `ANTHROPIC_MODEL` override a settings model without naming the origin anywhere on screen (entries 14 and 15). F09 asks that a user can tell which setting applied.
+
+### Inputs to settled decisions
+
+These records are comparator observations; this ticket decides nothing.
+
+- **D11** (whether `/login` and `/model` records enter the session and the history sent to a Provider), settled by [ADR 0013](../../../docs/adr/0013-command-records-are-not-turns.md): Ryuzi shows them in the transcript but never sends them. Wave 3 adds four observations of the comparator:
+  - the session-only choice (``Set model to `Sonnet 5.5` for this session only``), its `Kept model as` record (entry 12) and the effort result (entry 13) are sent as history too;
+  - so is the `Kept model as` record of a picker opened in a `--model` launch (entry 14);
+  - in the cold case, the records go to the new model with no confirmation (entry 11);
+  - in each request the records sit in the last user message before the prompt, each command name followed by its result. In all five cases a local-command caveat preceded the record that changed the model, and none preceded a `Kept model as` record.
+- **D7** (retry behaviors), settled by [ADR 0009](../../../docs/adr/0009-retry-only-before-response-content.md), which matches the unknown-ID fallback. The fallback is in entry 8: after one 404, a single non-streaming request goes to the same destination. With a persistent 404, both fail and the exit status is 1, with no further retry. Wave 3 adds no retry measurement; whether logout's second pair of remote-settings requests (entry 10) is a retry after the 403 is unidentified.
+
+Unverified:
+
+- every state in the blocked checkbox above, including logout with a stored credential;
+- what the remote settings and policy endpoints return, and how a successful response changes behavior (nothing was forwarded upstream);
+- the 300000 ms boundary itself, the one-hour TTL and a PreModelSwitch hook (entry 11);
+- the "for this session only (base model: …)" picker line and what sets it (entry 12);
+- a relaunch after `s` or after saving an effort; effort keys on a non-default entry; `/effort`;
+- `--model` or `ANTHROPIC_MODEL` with an unknown or provider-qualified ID interactively, `ANTHROPIC_MODEL` with an alias or together with `--model`, and against local or managed settings;
+- for four runs of entry 11 completed by the finisher, endpoint sampling before 268 to 277 s after launch;
+- UDP and DNS traffic, and TCP connections shorter than the 25 ms sampling interval that bypass the proxy;
+- colors, Windows Terminal itself, other sizes and the classic renderer.
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
+
+## Comments
+
+- 2026-12-06, integration under owner delegation: `w2/tip` (`1a6c29d`) was merged into `main` with `--no-ff` as `284630449fd9c4086bc951845389045381d7f1d5`, without conflict. On that commit the root crate and both tools pass `cargo fmt --check`, Clippy with `-D warnings` and their tests.
+  - Integrated: the offline entries above, with their 4 fixtures under `fixtures/access/` and 4 under `fixtures/selection/`.
+  - These record the comparator's behavior; they are not a Ryuzi delivery. The independent verifier reproduced all 8 at `3051146` (`ead9183b-…`). The Credential Manager clean-up rests on the author's and the verifier's reports (wave 2 report, finding 5).
+  - Still open: the unchecked Measurement items above.
+- 2026-12-07, integration under owner delegation: `c04/w3-c04-logout-picker-keys-and-connect` (`84adc38`) was merged into `main` with `--no-ff` as `76904eaa72402497252c275bcaf5f0f3472d79a1`, without conflict. On that commit the root crate and both tools pass `cargo fmt --check`, Clippy with `-D warnings` and their tests, and every fixture parses.
+  - Integrated: entries 9–15, with their 2 fixtures under `fixtures/access/` and 5 under `fixtures/selection/`. The [register](../../../plans/compatibility-register.md) and the M0 exit cell of the [delivery map](../../../plans/README.md) list them. Their D-number references now cite the ADRs that settle them.
+  - These record the comparator's behavior; they are not a Ryuzi delivery. Round 1 (`e6af4e13-…`) ran all seven cases at `6d37d91`; rounds 2 (`2c95ffbb-…`) and 3 (`bb72a125-…`) re-ran the effort fixture, the only one changed after round 1, and round 3 confirmed it at `84adc38`. No fixture was rejected. The six unchanged fixtures were last re-run in round 1 (wave 3 report, findings 6 and 7).
+  - Corrected with the integration: the evidence-hygiene line under the probe conditions said the wave-2 directories still held the host name and the driver scripts the real-profile search terms. The D9 pass of 2026-12-06 had already redacted both and recorded each change in a `REDACTIONS.md`; the line now says so.
+  - Accepted with the integration and left for wave 4: the effort fixture's "after the composer was first seen" counts from the settled composer step, 1.1 to 1.8 s after the first frame that the boot-write rule uses (wave 3 report, finding 7).
+  - Still open: the blocked Measurement item above (account states).

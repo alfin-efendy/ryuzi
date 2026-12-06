@@ -2,12 +2,16 @@
   "case": "first-run-120x40",
   "family": "F02",
   "status": "characterized",
-  "evidenceId": "15cfed00-848f-437a-b3d8-866f96c50475",
+  "evidenceId": "2217b26e-49f6-4fdf-8660-c9250c4b0589",
+  "earlierEvidence": {
+    "15cfed00-848f-437a-b3d8-866f96c50475": "the first measurement of the steps and the negative path. Its workspaces lay outside the account's home directory, but only .claude, CLAUDE.md and CLAUDE.local.md were ruled out in their ancestors. The wave 3 runs (evidenceId) agree with every row, mode, title, exit code and file change it backed",
+    "d79cd721-6084-4323-ad6a-7a245e45b1b0": "the earlier timed-row runs; the wave 3 runs agree with them within the tolerance"
+  },
   "platform": "Windows",
   "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
   "conditions": [
     "fresh profile: the profile directory override, USERPROFILE, HOME, APPDATA, LOCALAPPDATA, TEMP and TMP point at new empty directories",
-    "fresh workspace directory that is not inside a git repository and has never been trusted. It lies outside the account's home directory, and none of its ancestors holds a .claude directory, CLAUDE.md or CLAUDE.local.md, so the comparator loads only its built-in commands and no project instructions",
+    "fresh workspace directory that is not inside a git repository and has never been trusted. In the wave 3 runs every directory of a run (profile, home, app data, temporary directory and workspace) lies under one probe root on another drive than the account's home, and neither that root nor any ancestor holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git, so the comparator loads only its built-in commands and no project instructions. The workspace path is 31 characters long",
     "environment built from scratch: system variables, a minimal PATH without git, WT_SESSION set, NO_COLOR=1, telemetry, nonessential traffic and the autoupdater disabled",
     "dummy API key in ANTHROPIC_API_KEY; ANTHROPIC_BASE_URL points at a loopback mock provider",
     "HTTPS_PROXY and HTTP_PROXY point at a loopback responder. It answers only the two startup reachability checks, with HTTP 200 under a probe CA trusted through NODE_EXTRA_CA_CERTS, and refuses every other destination",
@@ -136,6 +140,7 @@
               "38": "{ruleFullWidth}",
               "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
             },
+            "note": "rows 35 and 39 as they stand from about 0.1 s to about 10 s after the composer's first frame; see timedEffects for their onset and expiry",
             "drawnCursor": { "row": 37, "column": 2, "style": "inverse cell" },
             "modesSet": ["alternate screen (1049)", "mouse 1000, 1002, 1003 and 1006"],
             "files": { "profile": ["modified .claude.json: projects[{workspace}].hasTrustDialogAccepted true", "added sessions/{pid}.json"] },
@@ -164,7 +169,7 @@
   ],
   "negativePaths": [
     {
-      "condition": "the proxy at 127.0.0.1:9 is not listening, so both startup reachability checks fail",
+      "condition": "nothing listens at the configured proxy address, so both startup reachability checks fail (127.0.0.1:9 in the first measurement, the probe's own proxy port with no responder started in wave 3)",
       "expect": {
         "exitCode": 1,
         "buffer": "main",
@@ -179,7 +184,8 @@
           "27": " {supportedCountriesUrl}"
         },
         "note": "this appears before the theme picker and exits without input. The cursor is visible at row 28, column 0. The mouse modes, bracketed paste, 2031 and the kitty keyboard flags are reset, and modifyOtherKeys is reset to its default (CSI >4m). Focus reporting (1004) stays set until the console closes, and the title stays '{command}'"
-      }
+      },
+      "observed": "the process exited 475 and 464 ms after start in the two wave 3 runs"
     }
   ],
   "normalizations": [
@@ -188,7 +194,29 @@
     "{keyTail20} is the last 20 characters of the supplied key; {ruleFullWidth} is ─ repeated to the full width; {padTo118} pads with spaces so that the row is 118 cells wide. The composer prompt is ❯ followed by a no-break space (U+00A0).",
     "Rows not listed are blank or belong to the named region. Trailing spaces are ignored.",
     "The terminal cursor's position while it is hidden is not compared; only its visibility and the drawn inverse cell are.",
-    "Byte sequences, repaint order and timing are not compared."
+    "Byte sequences and repaint order are not compared. Timing is compared only for the rows in timedEffects, within the stated tolerance; an 'observed' value records what the evidence runs showed, in milliseconds on the harness clock from process start, and is never compared."
   ],
-  "coverage": "Two runs in separate fresh profiles agreed on every listed row, cursor visibility, buffer, mode set, title, exit code and file change; the negative path was run twice more and agreed. Colors other than the inverse cursor cell, and Windows Terminal's own input translation and reflow, are unverified."
+  "timedEffects": {
+    "evidenceId": "2217b26e-49f6-4fdf-8660-c9250c4b0589",
+    "conditions": [
+      "the first launch of this fixture in the two wave 3 runs of evidenceId, which also back the steps: after trust is accepted, no input; a snapshot every 200 ms for 14 s, then Ctrl+C twice",
+      "times are milliseconds from the arrival of the output chunk that holds the composer's first frame, on the harness clock; an onset or expiry is the arrival of the chunk that draws or erases the text. The first frame came 6.7-6.8 s after the process started, because each onboarding key waits for the output to settle (about 5.6 s in the earlier evidence d79cd721)"
+    ],
+    "effortNotice": {
+      "row": 35,
+      "text": "{padTo118}◐ medium · /effort",
+      "onset": "in the composer's first frame",
+      "expiry": "erased (CSI K from its first cell) 9959 and 9949 ms after the first frame (9968 and 9960 in d79cd721); row 35 stays blank afterwards"
+    },
+    "agentsSuffix": {
+      "row": 39,
+      "onset": "the first frame's footer reads '  ⏵⏵ auto mode on'. ' (shift+tab to cycle) · ← for agents' is added by the next frame, 100 and 121 ms later (91 and 111 in d79cd721)",
+      "expiry": "' · ← for agents' is erased 9992 and 9976 ms after the first frame (9997 and 9994 in d79cd721); the footer then reads '  ⏵⏵ auto mode on (shift+tab to cycle)'. The suffix shows only while the draft is empty (see fixtures/discovery/slash-menu-120x40.json)"
+    },
+    "bootWrite": ".claude.json is written once within about 0.2 s of both expiries: the write showed in the snapshot taken 10148 and 9974 ms after the first frame. It removes fullscreenBootPending. No other write happens while the composer is idle",
+    "notTimed": "the auto mode notice in rows 5-8 stays for the whole 14 s",
+    "tolerance": "onset within 0.2 s of the first frame; expiry between 9.5 and 10.5 s after it",
+    "staticReading": "the effort notice is a notification with a 10000 ms timeout and the suffix has its own 10000 ms timer; the boot check turns healthy 10000 ms after the first frame (see fixtures/discovery/slash-menu-120x40.json timedEffects)"
+  },
+  "coverage": "Wave 3 re-measured this fixture in two runs in separate fresh profiles under the probe root (evidenceId). They agreed with every listed row, cursor visibility, buffer, mode set, title, exit code and file change, and with each other on every snapshot outside the 200 ms interval in which the timed rows expire; the timed rows fell within the tolerance. The negative path was run twice more and agreed. The earlier evidence 15cfed00 and d79cd721 agrees. Colors other than the inverse cursor cell, and Windows Terminal's own input translation and reflow, are unverified."
 }

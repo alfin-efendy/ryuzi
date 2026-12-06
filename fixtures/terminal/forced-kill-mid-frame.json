@@ -1,0 +1,107 @@
+{
+  "case": "forced-kill-mid-frame",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "750c0244-999e-49fe-88d4-d4eb06c315d0",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the environment of fixtures/terminal/first-run-120x40.json. Each run has its own profile, home, app data, temporary directory and workspace under a probe root on another drive than the account's home; no ancestor of them holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git",
+    "every launch runs under cmd.exe after 45 marker lines (shell-line-1 to shell-line-45). The forced termination ends the whole job, cmd.exe included, so no shell prompt follows",
+    "launch 1 completes onboarding and trusts the workspace, then exits with Ctrl+C twice; launches 2-5 reuse that profile and workspace in order",
+    "the default fullscreen renderer; keys are win32-input-mode records; terminal queries go unanswered"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--manual-ticks", "--target-model", "claude-opus-5-5", "--respond", "reply:{reply}"],
+    "reply": "30 lines, line N being 'kill-line-NN ' followed by 'lorem ipsum dolor sit amet ' three times",
+    "held": "only the main-model request is held; the session-title request to the small model is answered at once with 'ok'",
+    "ticks": "after the prompt is submitted and the spinner shows: one tick for message_start, one for content_block_start, one releasing all 480 text deltas, then one for content_block_stop. The kill is timed against the output that follows the last tick"
+  },
+  "outputFraming": {
+    "observed": "in the fullscreen renderer the console host forwards each frame's synchronized-update markers at once as an empty pair, CSI ?2026h CSI ?2026l, and sends the frame's content afterwards as a separate chunk, outside any synchronized update. The first fullscreen frame's pair comes at the end of a 76-byte chunk, after CSI ?1049h, CSI 2J and the keyboard and mouse mode sets; every later frame's pair is a 16-byte chunk of its own. The 30-row reply frame's pair was such a 16-byte chunk, and its content arrived as one chunk, 0-16 ms after the pair. The content's size varies with the spinner verb drawn in it (4364 and 4374 bytes in these runs) and is not compared. After content_block_stop, a first frame updates the spinner row's token count, and the reply frame follows about 20 ms later. On the main screen (the onboarding of launch 1 and the classic relaunch) the first one or two frames instead arrived as one chunk each, with their content between the two markers; that framing is not compared",
+    "consequence": "no chunk ended inside a synchronized update, so a terminal behind this console host never saw one left open, and no frame arrived in parts. Whether the app can leave a frame half drawn cannot be observed through this host"
+  },
+  "triggers": [
+    {
+      "name": "kill on the reply frame's content",
+      "whenRaw": "kill-line-01",
+      "result": "the kill is issued 0-1 ms after the content chunk arrives, and nothing follows from the app. The whole reply is on screen: the header has scrolled away, row 1 holds '❯ Write the lines.', row 3 '● kill-line-01 …' and rows 4-32 '  kill-line-02 …' to '  kill-line-30 …'. Row 34 is the spinner row '{spinner} {verb}… ({seconds}s · ↓ 712 tokens)', and rows 36-39 the composer with an empty draft. The footer reads '  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt', followed by ' · ← for agents' at the early kill only, and row 35 holds the effort notice at the early kill and is blank at the late one, as the timedEffects of fixtures/terminal/relaunch-trusted-workspace.json predict"
+    },
+    {
+      "name": "kill on the first synchronized-update marker after content_block_stop",
+      "whenRaw": "CSI ?2026h",
+      "result": "the marker pair arrives 8-12 ms after the tick, and the kill is issued in the same millisecond. The token-count frame's content chunk still arrives in that millisecond; the reply frame never appears. The screen keeps the header in rows 1-3, '❯ Write the lines.' in row 6, the spinner row 34 with '↓ 712 tokens', and the composer rows as above"
+    }
+  ],
+  "launches": [
+    {
+      "name": "kill before the fullscreen boot check is healthy",
+      "preconditions": "the prompt 'Write the lines.' is typed as soon as the composer shows, about 0.4 s after start, and submitted; the kill comes about 3.5 s after start, about 3.0 s after the composer's first frame",
+      "expect": {
+        "exitCode": "the code the killer passes to TerminateJobObject (1 here); the app has no say",
+        "buffer": "alternate",
+        "modesLeftSet": ["alternate screen (1049)", "mouse 1000, 1002, 1003 and 1006", "bracketed paste (2004)", "focus reporting (1004), until the console host closes", "2031", "kitty keyboard flags 5 pushed", "modifyOtherKeys 2", "cursor hidden (25 reset)"],
+        "title": "{titleSpinner} {productName}, the title animation frame drawn last",
+        "mainScreen": "the 45 shell lines, each exactly once, under the alternate screen; no shell prompt and no resume hint",
+        "consoleClose": "closing the pseudo console resets 9001 and 1004 (written by the console host, not the app); every other mode above stays set",
+        "files": {
+          "profile": [".claude.json keeps fullscreenBootPending[{pid}] = {startedAt, version, host, platform}", "sessions/{pid}.json and sessions/{pid}.{hash}.key remain", "history.jsonl holds the prompt", "the session transcript holds the prompt and request records but no assistant message"],
+          "workspace": "unchanged (empty)"
+        },
+        "provider": "the main request's stream is cut after 483 events (message_start, content_block_start, 480 deltas, content_block_stop): the mock logs the connection as closed and the response as not completed"
+      }
+    },
+    {
+      "name": "relaunch after the early kill",
+      "expect": {
+        "buffer": "main",
+        "rowsAfterShellOutput": [
+          "{productName}'s fullscreen renderer didn't finish starting last time on this machine, so this launch is using the classic",
+          "renderer. It will try fullscreen again next launch; /tui classic keeps the classic renderer.",
+          "{logo} {productName} v{version}",
+          "{logo} {activeModelLabel} · {billingLabel}",
+          "{logo} {workspace}",
+          "",
+          "",
+          "{ruleFullWidth}",
+          "❯\u00a0",
+          "{ruleFullWidth}",
+          "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents{pad}◐ medium · /effort"
+        ],
+        "timing": "the notice comes about 0.26 s after start and the first classic frame about 0.39 s; ' (shift+tab to cycle) · ← for agents' is added about 0.1 s after that frame, as in the fullscreen composer. When the suffix and the effort indicator expire in the classic renderer was not timed; both still showed about 3.3 s after start",
+        "renderer": "classic: drawn inline on the main screen after the shell lines, no alternate screen and no mouse modes. The notice is written to stderr before the first frame",
+        "files": { "profile": [".claude.json: fullscreenBootPending removed, fullscreenBootStrikes {count: 1, version}", "the killed process's sessions/{pid} files are removed and the new process's pair is added"] },
+        "exit": "Ctrl+C twice exits 0; the classic frame stays with the footer '  Press Ctrl-C again to exit{pad}◐ medium · /effort'; no resume hint"
+      }
+    },
+    {
+      "name": "kill after the boot check turned healthy",
+      "preconditions": "the next launch, which is fullscreen again. The composer stays idle for 12 s; about 10 s after its first frame, .claude.json is written without fullscreenBootPending and without fullscreenBootStrikes. The prompt is then submitted and the kill comes about 15.6 s after start",
+      "expect": {
+        "terminal": "the same modes, title, main screen and exit code as the early kill",
+        "files": { "profile": [".claude.json has no fullscreenBootPending entry for the killed process", "its sessions/{pid} files remain"] }
+      }
+    },
+    {
+      "name": "relaunch after the late kill",
+      "expect": {
+        "buffer": "alternate",
+        "notice": "none",
+        "firstFrame": "the fullscreen composer frame of fixtures/terminal/relaunch-trusted-workspace.json, rows 35 and 39 following its timedEffects",
+        "files": { "profile": ["the killed process's sessions/{pid} files are removed"] },
+        "exit": "Ctrl+C twice exits 0 and leaves the main screen with the shell lines"
+      }
+    }
+  ],
+  "staticReading": "a fullscreen launch records itself in fullscreenBootPending before its first frame and removes the entry 10000 ms after that frame, or in its exit write. A later launch counts each entry whose process is gone as a strike: one strike selects the classic renderer for that launch and prints the notice above; a second strike for the same version turns fullscreen off on this machine with a different notice ('… has repeatedly failed to start on this machine, so it has been turned off here …'). A launch that turns healthy clears the strikes. The second strike was not measured",
+  "normalizations": [
+    "Placeholders as in first-run-120x40.json. {pid} and {hash} name the session files, {spinner} and {verb} are as in stream-two-chunks-120x40.json, {titleSpinner} is ◐ or ◑, {pad} pads the footer row to 118 cells, {reply} is the reply text above.",
+    "The composer prompt is ❯ followed by a no-break space (U+00A0), written \\u00a0, in the classic frame as in the fullscreen one; the transcript echo '❯ Write the lines.' uses an ordinary space.",
+    "Times are milliseconds measured by the harness from process start; chunk arrival and the kill call share that clock. Byte sequences other than the framing described above are not compared; of the framing, the reply frame's own empty 16-byte marker pair and its single content chunk are compared, not the content chunk's size."
+  ],
+  "coverage": "Two runs in separate fresh profiles for each trigger, each with an early and a late kill, agreed on every step's rows, modes, exit status, file changes and mock requests after the normalizations. A torn frame was not observed and could not be produced through conhost. Windows Terminal itself, which would keep the modes left set in its own state, is unverified; each launch here had a new pseudo console, so the next launch did not start in the modes the kill left set."
+}

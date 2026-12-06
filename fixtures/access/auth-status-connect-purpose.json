@@ -1,0 +1,110 @@
+{
+  "case": "auth-status-connect-purpose",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "549f9f72-77f9-4dbb-8e96-73bda4656476",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "directories and environment as in auth-status-env-key.json, with a fresh random dummy key in ANTHROPIC_API_KEY and no provider base URL, except that HTTPS_PROXY and HTTP_PROXY point at http://127.0.0.1:19130",
+    "a loopback TLS-terminating guard held 127.0.0.1:19130. It answered each CONNECT with 200, completed TLS itself with a leaf certificate for api.anthropic.com signed by a probe CA made for this run (valid two days), logged each inner request (method, path, header names, header values with secrets masked to length and prefix, body length and shape), answered it 403 with an empty body and closed the connection. It never dialed any address; nothing was forwarded upstream",
+    "the probe CA was trusted only by the comparator process, through NODE_EXTRA_CA_CERTS in its scrubbed environment; no system or user certificate store was changed",
+    "the TCP endpoints of the comparator's process tree were sampled every 25 ms; piped stdin at EOF, stdout and stderr"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "NODE_EXTRA_CA_CERTS": "{caPath}"
+  },
+  "cases": [
+    {
+      "name": "json",
+      "argv": ["auth", "status"],
+      "stdoutUtf8Template": "as auth-status-env-key.json, byte for byte after its placeholders",
+      "exitCode": 0
+    },
+    {
+      "name": "text",
+      "argv": ["auth", "status", "--text"],
+      "stdoutUtf8Template": "API key: ANTHROPIC_API_KEY\nProxy: http://127.0.0.1:19130\nAdditional CA cert(s): {caPath}\n",
+      "exitCode": 0,
+      "note": "the 'Additional CA cert(s)' line comes from NODE_EXTRA_CA_CERTS; without it the output is as in auth-status-text.json"
+    },
+    {
+      "name": "logout",
+      "argv": ["auth", "logout"],
+      "stdoutUtf8": "Successfully logged out from your Anthropic account.\n",
+      "exitCode": 0,
+      "note": "the same two requests as auth status, then the same pair again about 58 to 62 ms after the first (one run: both inner requests logged; other run: both handshakes cut off by process exit)"
+    }
+  ],
+  "stdinUtf8": "",
+  "expected": {
+    "stderrUtf8": "",
+    "keyEchoed": false,
+    "providerRequests": 0,
+    "nonLoopbackConnections": 0,
+    "connectRequests": "two 'CONNECT api.anthropic.com:443 HTTP/1.1' at start, header names Host and Proxy-Connection, within about 2 ms of each other; in the text runs a third connection opened about 60 to 68 ms later and closed before sending a request line",
+    "tls": "TLS 1.3 on both connections; no ALPN protocol was negotiated; the comparator accepted the probe CA leaf",
+    "innerRequests": [
+      {
+        "method": "GET",
+        "host": "api.anthropic.com",
+        "path": "/api/claude_code/settings",
+        "httpVersion": "HTTP/1.1",
+        "headerNamesInOrder": ["Accept", "x-api-key", "User-Agent", "Cache-Control", "Pragma", "Accept-Encoding", "Host", "Connection"],
+        "headerValues": {
+          "Accept": "application/json, text/plain, */*",
+          "x-api-key": "{dummyKey}: masked in the log; same length (105) and prefix (sk-ant-api03-) as the environment key",
+          "User-Agent": "claude-code/{version}",
+          "Cache-Control": "no-cache",
+          "Pragma": "no-cache",
+          "Accept-Encoding": "gzip, compress, deflate, br",
+          "Host": "api.anthropic.com",
+          "Connection": "close"
+        },
+        "body": "none (length 0)"
+      },
+      {
+        "method": "GET",
+        "host": "api.anthropic.com",
+        "path": "/api/claude_code/policy_limits",
+        "httpVersion": "HTTP/1.1",
+        "headerNamesInOrder": ["Accept", "User-Agent", "Cache-Control", "Pragma", "anthropic-client-capabilities", "x-api-key", "Accept-Encoding", "Host", "Connection"],
+        "headerValues": {
+          "Accept": "application/json, text/plain, */*",
+          "User-Agent": "claude-code/{version}",
+          "Cache-Control": "no-cache",
+          "Pragma": "no-cache",
+          "anthropic-client-capabilities": "computer_use_apps_v1",
+          "x-api-key": "as above",
+          "Accept-Encoding": "gzip, compress, deflate, br",
+          "Host": "api.anthropic.com",
+          "Connection": "close"
+        },
+        "body": "none (length 0)"
+      }
+    ],
+    "order": "one request per connection; which of the two connections carried which path, and which was logged first, varied between runs",
+    "effectOf403": "none observable: stdout, stderr and the exit status are those of the runs where the CONNECT itself was refused; nothing beyond .claude.json and one backup is written to the profile",
+    "entriesAfterExit": {
+      "profile": [".claude.json", "backups/", "backups/.claude.json.backup.{epochMs}"]
+    },
+    "credentialStore": "no Windows Credential Manager target starting with this profile's service name before or after; none added or removed"
+  },
+  "purpose": "The two attempts fetch remote managed settings (/api/claude_code/settings) and organization policy limits (/api/claude_code/policy_limits) from the first-party API host, authenticated with the environment key. This matches the interactive /status rows 'Managed settings (remote)' and 'Organization policy', which say 'not fetched' when a custom ANTHROPIC_BASE_URL is set; with the base URL at the loopback mock, the interactive cases of this wave made no CONNECT attempt.",
+  "negativePath": "Without a key (auth-status-no-key.json) no CONNECT is attempted and nothing is fetched. With a custom ANTHROPIC_BASE_URL the interactive /status reports both as not fetched (launch-model-flag-120x40.json).",
+  "staticOnly": "The bundle names these two URLs together and builds the settings URL from its base API URL. What a 200 response contains, how it changes settings or policy, whether the second pair in logout is a retry after the 403 or a second fetch, and any cache written after a successful fetch are unmeasured: nothing was forwarded upstream.",
+  "multiProvider": "This is a credentialed request to the vendor outside any conversation, made even with nonessential traffic disabled and for a command that only reports status. ADR 0016 (D14) settles it as a deliberate difference: Ryuzi never requests remote managed settings or policy limits from any Provider or gateway, so a comparison expects none of these requests.",
+  "identity": {
+    "undecided": {
+      "host": "api.anthropic.com and the /api/claude_code/ paths are the comparator's vendor endpoints",
+      "userAgent": "claude-code/{version} is the comparator's product name and version",
+      "environment": "ANTHROPIC_API_KEY and NODE_EXTRA_CA_CERTS as named by the comparator (ADR 0004 for Ryuzi's namespace)"
+    }
+  },
+  "normalizations": [
+    "{dummyKey} is a fresh random dummy per run (sk-ant-api03- prefix, 105 characters); the guard logged only its length and prefix. {caPath} is the probe CA file path. {version} is 2.1.337. {epochMs} as in auth-status-no-key.json.",
+    "Timing between the attempts, the number of late connections and which connection carries which path race process exit and are not contractual."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles (6 runs) agreed on stdout, stderr, exit status, directory listings and the method, path, header names, header values (secrets masked) and empty body of every inner request that was logged. The guard log and the public probe CA and leaf certificates are kept with the evidence; the private keys were deleted after the runs. The endpoint sampling saw nothing beyond loopback."
+}

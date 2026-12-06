@@ -18,7 +18,7 @@ Clearance: characterization only
 
 Integrated: pending
 
-Blocked by: [D0 approval](../../../plans/README.md).
+Blocked by: none. [D0](../../../plans/README.md) is Approved.
 
 ## Measurement
 

@@ -52,10 +52,50 @@ fn masked_env(env: &BTreeMap<String, String>) -> Value {
     let mut out = Map::new();
     for (k, v) in env {
         let upper = k.to_uppercase();
-        let secret = ["KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL"].iter().any(|s| upper.contains(s));
+        let secret = ["KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL"]
+            .iter()
+            .any(|s| upper.contains(s));
         out.insert(k.clone(), json!(if secret { "<set>" } else { v.as_str() }));
     }
     Value::Object(out)
+}
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    needle.is_empty() || haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+/// Sends an empty POST to a loopback URL (for example a mock provider's tick
+/// route) and returns the response status. Other hosts are refused.
+fn post_loopback(url: &str) -> Result<u16> {
+    let rest = url
+        .strip_prefix("http://")
+        .ok_or("post: only http:// URLs")?;
+    let (authority, path) = match rest.find('/') {
+        Some(i) => (&rest[..i], &rest[i..]),
+        None => (rest, "/"),
+    };
+    let addr: std::net::SocketAddr = authority
+        .replace("localhost", "127.0.0.1")
+        .parse()
+        .map_err(|e| format!("post {url}: {e}"))?;
+    if !addr.ip().is_loopback() {
+        return Err(format!("post {url}: not a loopback address"));
+    }
+    let timeout = Duration::from_secs(5);
+    let mut stream = std::net::TcpStream::connect_timeout(&addr, timeout)
+        .map_err(|e| format!("post {url}: {e}"))?;
+    stream
+        .set_read_timeout(Some(timeout))
+        .map_err(|e| e.to_string())?;
+    write!(stream, "POST {path} HTTP/1.1\r\nHost: {authority}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        .map_err(|e| format!("post {url}: {e}"))?;
+    let mut line = String::new();
+    std::io::BufRead::read_line(&mut std::io::BufReader::new(&stream), &mut line)
+        .map_err(|e| format!("post {url}: {e}"))?;
+    line.split(' ')
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| format!("post {url}: bad status line {line:?}"))
 }
 
 struct Runner {
@@ -93,8 +133,12 @@ impl Runner {
     fn ingest(&mut self, at: Instant, bytes: &[u8]) -> Result<()> {
         self.raw.write_all(bytes).map_err(|e| e.to_string())?;
         let at_ms = at.duration_since(self.start).as_millis() as u64;
-        writeln!(self.chunks, "{}", json!({ "atMs": at_ms, "offset": self.raw_len, "len": bytes.len() }))
-            .map_err(|e| e.to_string())?;
+        writeln!(
+            self.chunks,
+            "{}",
+            json!({ "atMs": at_ms, "offset": self.raw_len, "len": bytes.len() })
+        )
+        .map_err(|e| e.to_string())?;
         for (i, b) in bytes.iter().enumerate() {
             self.screen.offset = self.raw_len + i as u64;
             self.parser.advance(&mut self.screen, *b);
@@ -122,7 +166,9 @@ impl Runner {
         } else {
             match self.rx.recv_timeout(wait) {
                 Ok(Output::Data(at, bytes)) => self.ingest(at, &bytes)?,
-                Ok(Output::Closed) | Err(RecvTimeoutError::Disconnected) => self.output_closed = true,
+                Ok(Output::Closed) | Err(RecvTimeoutError::Disconnected) => {
+                    self.output_closed = true
+                }
                 Err(RecvTimeoutError::Timeout) => {}
             }
         }
@@ -156,7 +202,12 @@ impl Runner {
     }
 
     fn screen_text(&self) -> String {
-        self.screen.visible().iter().map(|l| l.text()).collect::<Vec<_>>().join("\n")
+        self.screen
+            .visible()
+            .iter()
+            .map(|l| l.text())
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     fn wait_until(&mut self, timeout: u64, mut done: impl FnMut(&Runner) -> bool) -> Result<bool> {
@@ -173,6 +224,35 @@ impl Runner {
             }
             self.pump_once(Duration::from_millis(10))?;
         }
+    }
+
+    /// Waits for output that arrives from now on until it contains `pattern`,
+    /// even across chunk boundaries, and returns the chunk that completed the
+    /// match. Returns `None` on timeout or when the output closes first.
+    fn wait_for_raw(&mut self, pattern: &[u8], timeout: u64) -> Result<Option<Value>> {
+        let begin = Instant::now();
+        let mut seen = Vec::new();
+        while !self.output_closed && begin.elapsed() < Duration::from_millis(timeout) {
+            match self.rx.recv_timeout(Duration::from_millis(10)) {
+                Ok(Output::Data(at, bytes)) => {
+                    let offset = self.raw_len;
+                    self.ingest(at, &bytes)?;
+                    seen.extend_from_slice(&bytes);
+                    if contains(&seen, pattern) {
+                        let at_ms = at.duration_since(self.start).as_millis() as u64;
+                        return Ok(Some(
+                            json!({ "atMs": at_ms, "offset": offset, "len": bytes.len() }),
+                        ));
+                    }
+                }
+                Ok(Output::Closed) | Err(RecvTimeoutError::Disconnected) => {
+                    self.output_closed = true
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+            self.check_exit();
+        }
+        Ok(None)
     }
 
     fn send(&mut self, data: &str, origin: &str) -> Result<()> {
@@ -207,7 +287,12 @@ impl Runner {
                     && change["kind"] == "file"
                     && change["size"].as_u64().unwrap_or(u64::MAX) <= self.copy_limit;
                 if copy {
-                    let dest = self.out_dir.join("files").join(format!("{:02}", self.step_index)).join(&label).join(rel);
+                    let dest = self
+                        .out_dir
+                        .join("files")
+                        .join(format!("{:02}", self.step_index))
+                        .join(&label)
+                        .join(rel);
                     if let Some(parent) = dest.parent() {
                         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
                     }
@@ -225,7 +310,8 @@ impl Runner {
     fn snapshot(&mut self, label: &str, action: &Value, outcome: Value) -> Result<Value> {
         let new_lines = (self.screen.scrolled_total - self.last_scrolled) as usize;
         let available = self.screen.scrollback.len();
-        let new_scrollback: Vec<String> = self.screen.scrollback[available.saturating_sub(new_lines)..]
+        let new_scrollback: Vec<String> = self.screen.scrollback
+            [available.saturating_sub(new_lines)..]
             .iter()
             .map(|l| l.text())
             .collect();
@@ -290,7 +376,11 @@ impl Runner {
                 _ => self.screen.dec(2004),
             };
             outcome.insert("bracketed".into(), json!(bracketed));
-            let data = if bracketed { format!("\x1b[200~{normalized}\x1b[201~") } else { normalized };
+            let data = if bracketed {
+                format!("\x1b[200~{normalized}\x1b[201~")
+            } else {
+                normalized
+            };
             self.send(&data, "paste")?;
         } else if let Some(raw) = str_field(step, "raw") {
             self.send(raw, "raw")?;
@@ -301,14 +391,22 @@ impl Runner {
                 return Err("resize needs columns and rows".into());
             }
             self.screen.resize(columns, rows);
-            self.session.resize(columns as u16, rows as u16).map_err(|e| e.to_string())?;
+            self.session
+                .resize(columns as u16, rows as u16)
+                .map_err(|e| e.to_string())?;
+        } else if let Some(url) = str_field(step, "post") {
+            let status = post_loopback(url)?;
+            outcome.insert("status".into(), json!(status));
         } else if let Some(ms) = step.get("sleepMs").and_then(Value::as_u64) {
             self.pump_for(ms)?;
             settle = false;
         } else if let Some(want) = step.get("waitFor") {
             let texts: Vec<String> = match want {
                 Value::String(s) => vec![s.clone()],
-                Value::Array(a) => a.iter().filter_map(|v| v.as_str().map(String::from)).collect(),
+                Value::Array(a) => a
+                    .iter()
+                    .filter_map(|v| v.as_str().map(String::from))
+                    .collect(),
                 _ => return Err("waitFor must be a string or array".into()),
             };
             let found = self.wait_until(timeout, |r| {
@@ -324,6 +422,17 @@ impl Runner {
             let exited = self.wait_until(timeout, |r| r.exit.is_some())?;
             outcome.insert("matched".into(), json!(exited));
         } else if let Some(code) = step.get("terminate").and_then(Value::as_u64) {
+            if let Some(pattern) = str_field(step, "whenRaw") {
+                let chunk = self.wait_for_raw(pattern.as_bytes(), timeout)?;
+                outcome.insert("matched".into(), json!(chunk.is_some()));
+                outcome.insert("triggerChunk".into(), chunk.unwrap_or(Value::Null));
+            }
+            outcome.insert("terminatedAtMs".into(), json!(self.ms()));
+            outcome.insert("rawOffsetAtTerminate".into(), json!(self.raw_len));
+            outcome.insert(
+                "synchronizedOutputAtTerminate".into(),
+                json!(self.screen.dec(2026)),
+            );
             self.session.terminate(code as u32);
         } else if step.get("closeConsole").is_some() {
             self.session.close_console();
@@ -345,9 +454,15 @@ impl Runner {
 }
 
 fn run(scenario_path: &Path, out_dir: &Path) -> Result<()> {
-    let text = fs::read_to_string(scenario_path).map_err(|e| format!("{}: {e}", scenario_path.display()))?;
+    let text = fs::read_to_string(scenario_path)
+        .map_err(|e| format!("{}: {e}", scenario_path.display()))?;
     let scenario: Value = serde_json::from_str(&text).map_err(|e| format!("scenario: {e}"))?;
-    if out_dir.exists() && fs::read_dir(out_dir).map_err(|e| e.to_string())?.next().is_some() {
+    if out_dir.exists()
+        && fs::read_dir(out_dir)
+            .map_err(|e| e.to_string())?
+            .next()
+            .is_some()
+    {
         return Err(format!("{} is not empty", out_dir.display()));
     }
     fs::create_dir_all(out_dir).map_err(|e| e.to_string())?;
@@ -356,11 +471,20 @@ fn run(scenario_path: &Path, out_dir: &Path) -> Result<()> {
     let args: Vec<String> = scenario
         .get("args")
         .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect()
+        })
         .unwrap_or_default();
     let cwd = PathBuf::from(str_field(&scenario, "cwd").ok_or("scenario.cwd is required")?);
     let mut environment = BTreeMap::new();
-    for name in scenario.get("inheritEnv").and_then(Value::as_array).into_iter().flatten() {
+    for name in scenario
+        .get("inheritEnv")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         let name = name.as_str().ok_or("inheritEnv entries must be strings")?;
         if let Ok(value) = env::var(name) {
             environment.insert(name.to_string(), value);
@@ -368,7 +492,10 @@ fn run(scenario_path: &Path, out_dir: &Path) -> Result<()> {
     }
     if let Some(vars) = scenario.get("env").and_then(Value::as_object) {
         for (k, v) in vars {
-            environment.insert(k.clone(), v.as_str().ok_or("env values must be strings")?.to_string());
+            environment.insert(
+                k.clone(),
+                v.as_str().ok_or("env values must be strings")?.to_string(),
+            );
         }
     }
     let size = scenario.get("size").ok_or("scenario.size is required")?;
@@ -381,24 +508,45 @@ fn run(scenario_path: &Path, out_dir: &Path) -> Result<()> {
     let observe: Vec<(String, PathBuf)> = scenario
         .get("observe")
         .and_then(Value::as_object)
-        .map(|o| o.iter().filter_map(|(k, v)| v.as_str().map(|p| (k.clone(), PathBuf::from(p)))).collect())
+        .map(|o| {
+            o.iter()
+                .filter_map(|(k, v)| v.as_str().map(|p| (k.clone(), PathBuf::from(p))))
+                .collect()
+        })
         .unwrap_or_default();
     let fs_state: Vec<_> = observe.iter().map(|(_, p)| fsobs::scan(p)).collect();
     let initial_fs = fs_state.clone();
 
     fs::write(out_dir.join("scenario.json"), &text).map_err(|e| e.to_string())?;
     let create = |name: &str| File::create(out_dir.join(name)).map_err(|e| e.to_string());
-    let (raw, chunks, inputs, steps) = (create("raw.vt")?, create("chunks.jsonl")?, create("input.jsonl")?, create("steps.jsonl")?);
+    let (raw, chunks, inputs, steps) = (
+        create("raw.vt")?,
+        create("chunks.jsonl")?,
+        create("input.jsonl")?,
+        create("steps.jsonl")?,
+    );
 
     let start = Instant::now();
-    let (session, rx) = Session::spawn(executable, &args, &cwd, &environment, columns as u16, rows as u16)
-        .map_err(|e| format!("spawn {executable}: {e}"))?;
+    let (session, rx) = Session::spawn(
+        executable,
+        &args,
+        &cwd,
+        &environment,
+        columns as u16,
+        rows as u16,
+    )
+    .map_err(|e| format!("spawn {executable}: {e}"))?;
     let pid = session.pid;
     let settle = scenario.get("settle").cloned().unwrap_or(Value::Null);
     let mut runner = Runner {
         session,
         rx,
-        screen: Screen::new(columns, rows, u64_field(&scenario, "scrollback", 10000) as usize, reply_mode),
+        screen: Screen::new(
+            columns,
+            rows,
+            u64_field(&scenario, "scrollback", 10000) as usize,
+            reply_mode,
+        ),
         parser: anstyle_parse::Parser::default(),
         out_dir: out_dir.to_path_buf(),
         raw,
@@ -413,7 +561,9 @@ fn run(scenario_path: &Path, out_dir: &Path) -> Result<()> {
         observe,
         fs_state,
         copy_limit: u64_field(&scenario, "copyChangedFilesUpTo", 262144),
-        input_encoding: str_field(&scenario, "inputEncoding").unwrap_or("auto").to_string(),
+        input_encoding: str_field(&scenario, "inputEncoding")
+            .unwrap_or("auto")
+            .to_string(),
         quiet_ms: u64_field(&settle, "quietMs", 400),
         max_ms: u64_field(&settle, "maxMs", 4000),
         step_index: 0,
@@ -423,14 +573,19 @@ fn run(scenario_path: &Path, out_dir: &Path) -> Result<()> {
     };
 
     let mut step_failures = Vec::new();
-    let steps: Vec<Value> = scenario.get("steps").and_then(Value::as_array).cloned().unwrap_or_default();
+    let steps: Vec<Value> = scenario
+        .get("steps")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     for (i, step) in steps.iter().enumerate() {
         runner.step_index = i;
         match runner.step(step) {
             Ok(record) => {
                 let matched = record["outcome"].get("matched").and_then(Value::as_bool);
                 if matched == Some(false) && step.get("required") == Some(&Value::Bool(true)) {
-                    step_failures.push(json!({ "step": i, "reason": "required wait did not match" }));
+                    step_failures
+                        .push(json!({ "step": i, "reason": "required wait did not match" }));
                     break;
                 }
             }
@@ -449,12 +604,17 @@ fn run(scenario_path: &Path, out_dir: &Path) -> Result<()> {
         runner.wait_until(5000, |r| r.exit.is_some())?;
     }
     runner.settle(500, 3000)?;
-    let cleanup_action = json!({ "cleanup": if still_running { "terminated by harness" } else { "none" } });
+    let cleanup_action =
+        json!({ "cleanup": if still_running { "terminated by harness" } else { "none" } });
     runner.snapshot("after-exit", &cleanup_action, json!({}))?;
     runner.step_index += 1;
     runner.session.close_console();
     runner.wait_until(5000, |r| r.output_closed)?;
-    runner.snapshot("after-console-close", &json!({ "closeConsole": true }), json!({}))?;
+    runner.snapshot(
+        "after-console-close",
+        &json!({ "closeConsole": true }),
+        json!({}),
+    )?;
     runner.session.join_reader();
 
     let final_fs: Vec<Value> = runner
@@ -472,13 +632,19 @@ fn run(scenario_path: &Path, out_dir: &Path) -> Result<()> {
         .collect();
     let mut by_kind: BTreeMap<String, usize> = BTreeMap::new();
     for e in &runner.screen.events {
-        *by_kind.entry(e["kind"].as_str().unwrap_or("").to_string()).or_default() += 1;
+        *by_kind
+            .entry(e["kind"].as_str().unwrap_or("").to_string())
+            .or_default() += 1;
     }
     let unhandled: Vec<&Value> = runner
         .screen
         .events
         .iter()
-        .filter(|e| e["kind"].as_str().is_some_and(|k| k.starts_with("unhandled") || k == "query" || k == "dcs" || k == "osc"))
+        .filter(|e| {
+            e["kind"].as_str().is_some_and(|k| {
+                k.starts_with("unhandled") || k == "query" || k == "dcs" || k == "osc"
+            })
+        })
         .collect();
     let result = json!({
         "harness": { "name": env!("CARGO_PKG_NAME"), "version": env!("CARGO_PKG_VERSION") },
@@ -501,10 +667,91 @@ fn run(scenario_path: &Path, out_dir: &Path) -> Result<()> {
         "queriesAndUninterpreted": unhandled,
         "filesystem": final_fs,
     });
-    fs::write(out_dir.join("result.json"), serde_json::to_string_pretty(&result).unwrap()).map_err(|e| e.to_string())?;
+    fs::write(
+        out_dir.join("result.json"),
+        serde_json::to_string_pretty(&result).unwrap(),
+    )
+    .map_err(|e| e.to_string())?;
     let mut events = create("events.jsonl")?;
     for e in &runner.screen.events {
         writeln!(events, "{e}").map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::post_loopback;
+    use std::io::{Read, Write};
+
+    #[test]
+    fn post_reaches_only_loopback() {
+        assert!(post_loopback("http://192.0.2.1:80/x")
+            .unwrap_err()
+            .contains("not a loopback"));
+        assert!(post_loopback("https://127.0.0.1:1/x").is_err());
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut head = Vec::new();
+            let mut buf = [0u8; 256];
+            while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = stream.read(&mut buf).unwrap();
+                assert!(n > 0, "request head ended early");
+                head.extend_from_slice(&buf[..n]);
+            }
+            stream
+                .write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n")
+                .unwrap();
+            String::from_utf8_lossy(&head).into_owned()
+        });
+        assert_eq!(
+            post_loopback(&format!("http://127.0.0.1:{port}/__mock/tick?n=2")).unwrap(),
+            204
+        );
+        assert!(server
+            .join()
+            .unwrap()
+            .starts_with("POST /__mock/tick?n=2 HTTP/1.1\r\n"));
+    }
+
+    #[test]
+    fn terminate_when_raw_waits_for_the_output_then_kills() {
+        let dir = std::env::temp_dir().join(format!("conpty-capture-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let comspec =
+            std::env::var("ComSpec").unwrap_or_else(|_| r"C:\Windows\System32\cmd.exe".into());
+        // `pause` keeps cmd running, so only the timed termination can end it.
+        let scenario = serde_json::json!({
+            "executable": comspec,
+            "args": ["/d", "/s", "/c", "echo ready-marker&pause>nul"],
+            "cwd": dir.to_string_lossy(),
+            "inheritEnv": ["SystemRoot"],
+            "size": { "columns": 80, "rows": 24 },
+            "steps": [{ "label": "kill", "terminate": 7, "whenRaw": "ready-marker", "timeoutMs": 10000, "required": true }]
+        });
+        let scenario_path = dir.join("scenario.json");
+        std::fs::write(&scenario_path, scenario.to_string()).unwrap();
+        let out = dir.join("out");
+        super::run(&scenario_path, &out).unwrap();
+
+        let result: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(out.join("result.json")).unwrap())
+                .unwrap();
+        assert_eq!(result["exit"]["code"], 7);
+        assert_eq!(result["exit"]["terminatedByHarness"], false);
+        let steps = std::fs::read_to_string(out.join("steps.jsonl")).unwrap();
+        let step: serde_json::Value = serde_json::from_str(steps.lines().next().unwrap()).unwrap();
+        let outcome = &step["outcome"];
+        assert_eq!(outcome["matched"], true);
+        let chunk_end = outcome["triggerChunk"]["offset"].as_u64().unwrap()
+            + outcome["triggerChunk"]["len"].as_u64().unwrap();
+        assert!(outcome["rawOffsetAtTerminate"].as_u64().unwrap() >= chunk_end);
+        let raw = std::fs::read(out.join("raw.vt")).unwrap();
+        assert!(super::contains(&raw[..chunk_end as usize], b"ready-marker"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

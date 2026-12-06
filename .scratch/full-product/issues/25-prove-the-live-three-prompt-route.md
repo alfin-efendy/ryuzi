@@ -22,11 +22,11 @@ Blocked by: [Milestone entry](../../../plans/README.md); [P07: Save, reload and 
 
 ## Delivery
 
-- [ ] In Windows Terminal, run the [same scenario](../../multi-provider-chat/spec.md) with real providers and observe streaming and recipients. Redact evidence. Offline transport success is not a substitute.
+- [ ] On the S2 terminal (conhost until [P50](64-close-the-release-scope-against-evidence.md), [ADR 0001](../../../docs/adr/0001-parity-contract.md)), run the [same scenario](../../multi-provider-chat/spec.md) live and observe streaming and recipients. Both Providers point at the local Ollama server: Anthropic, through `/v1/messages`, receives the first two prompts, and OpenAI, through `/v1/chat/completions`, receives the third after consent ([ADR 0017](../../../docs/adr/0017-live-proof-against-a-local-ollama-server.md)). Redact evidence. Offline transport success is not a substitute.
 - [ ] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
 
 Contract tracks: [C04](04-characterize-provider-access-and-selection.md), [C05](05-characterize-turn-streaming-and-interruption.md). A track being open or partially measured is not clearance for this slice.
 
-Additional prerequisites: [P07](21-save-reload-and-disconnect-one-provider.md), [P08](22-stream-an-anthropic-reply.md), [P09](23-stream-an-openai-reply.md); authorized accounts, network and non-sensitive data.
+Additional prerequisites: [P07](21-save-reload-and-disconnect-one-provider.md), [P08](22-stream-an-anthropic-reply.md), [P09](23-stream-an-openai-reply.md); the local Ollama server of ADR 0017 and non-sensitive data.
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
