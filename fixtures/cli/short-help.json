@@ -1,0 +1,19 @@
+{
+  "case": "short-help",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "263188fe-90bf-448f-89c0-190858808ef8",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": ["fresh profile and workspace", "no provider keys supplied", "color disabled", "piped stdin, stdout and stderr"],
+  "argv": ["-h"],
+  "stdinUtf8": "",
+  "expected": {
+    "stdoutSameAsFixture": "root-help.json",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "stillEmptyAfterExit": ["workspace", "home", "configuration", "local app data", "roaming app data", "temporary directory"]
+  },
+  "normalizations": ["Same normalizations as root-help.json."],
+  "coverage": "Byte-identical to --help in the same evidence and to the root-help capture."
+}

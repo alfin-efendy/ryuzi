@@ -1,0 +1,19 @@
+{
+  "case": "missing-output-format-value",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "67e9d317-ddf4-4adf-87e6-4b86f3869949",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": ["fresh profile and workspace", "no provider keys supplied", "color disabled", "piped stdin, stdout and stderr"],
+  "argv": ["--output-format"],
+  "stdinUtf8": "",
+  "expected": {
+    "stdoutUtf8": "",
+    "stderrUtf8": "error: option '--output-format <format>' argument missing\n",
+    "exitCode": 1,
+    "stillEmptyAfterExit": ["workspace", "home", "configuration", "local app data", "roaming app data", "temporary directory"]
+  },
+  "normalizations": [],
+  "coverage": "Same format and status as missing-model-value.json for a second required-value option."
+}
