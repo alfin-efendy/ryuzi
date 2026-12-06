@@ -6,7 +6,7 @@
   "platform": "Windows",
   "host": "none: all three standard streams piped",
   "conditions": [
-    "fresh profile, workspace, home and temporary directories; the home directory is the workspace's parent",
+    "fresh profile, workspace, home and temporary directories; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
     "project instruction-file discovery disabled so no directory above the probe root can contribute",
     "dummy API key; provider base URL at the loopback recording mock (tools/mock-provider) answering every Messages request with a streamed one-line reply",
     "telemetry, nonessential traffic and updates disabled; other outbound traffic sent to a dead loopback proxy",
@@ -34,7 +34,10 @@
     "exitCode": 1,
     "providerRequests": 0,
     "entriesAfterExit": {},
-    "stillEmptyAfterExit": ["workspace", "home", "local app data", "roaming app data", "profile", "temporary directory"]
+    "stillEmptyAfterExit": [
+      "workspace", "home (excluding the probe directories inside it)", "local app data", "roaming app data", "profile",
+      "temporary directory"
+    ]
   },
   "normalizations": [],
   "coverage": "Rejected while parsing arguments: no profile, workspace or temporary-directory entries and no Provider request."

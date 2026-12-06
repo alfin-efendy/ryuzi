@@ -6,7 +6,7 @@
   "platform": "Windows",
   "host": "none: all three standard streams piped",
   "conditions": [
-    "fresh profile, workspace, home and temporary directories; the home directory is the workspace's parent",
+    "fresh profile, workspace, home and temporary directories; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
     "project instruction-file discovery disabled so no directory above the probe root can contribute",
     "dummy API key; provider base URL at the loopback recording mock (tools/mock-provider) answering every Messages request with a streamed one-line reply",
     "telemetry, nonessential traffic and updates disabled; other outbound traffic sent to a dead loopback proxy",
@@ -37,7 +37,7 @@
       "profile": [".claude.json", "backups/", "backups/.claude.json.backup.{epochMs}", "sessions/"],
       "temporary directory": ["claude/"]
     },
-    "stillEmptyAfterExit": ["workspace", "home", "local app data", "roaming app data"]
+    "stillEmptyAfterExit": ["workspace", "home (excluding the probe directories inside it)", "local app data", "roaming app data"]
   },
   "normalizations": [
     "Profile entries are the comparator's own layout under its configuration directory. ADR 0001 gives Ryuzi its own data directory without naming it, so compare the workspace, home and temporary-directory effects; profile file names and formats are recorded, not prescribed.",

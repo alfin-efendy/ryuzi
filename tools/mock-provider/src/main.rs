@@ -187,7 +187,7 @@ fn read_request(reader: &mut impl BufRead) -> io::Result<Option<Request>> {
             break;
         }
         if let Some((name, value)) = text.split_once(':') {
-            headers.push((name.trim().to_ascii_lowercase(), value.trim().to_owned()));
+            headers.push((name.trim().to_owned(), value.trim().to_owned()));
         }
     }
     let mut request = Request {
@@ -222,7 +222,7 @@ fn header<'a>(request: &'a Request, name: &str) -> Option<&'a str> {
     request
         .headers
         .iter()
-        .find(|(n, _)| n == name)
+        .find(|(n, _)| n.eq_ignore_ascii_case(name))
         .map(|(_, v)| v.as_str())
 }
 
@@ -523,6 +523,16 @@ mod tests {
             Some(false)
         );
         assert_eq!(json_bool_field("{}", "stream"), None);
+    }
+
+    #[test]
+    fn header_names_keep_their_case_and_match_without_it() {
+        let raw = b"POST /v1/messages HTTP/1.1\r\nContent-Type: application/json\r\nx-app: cli\r\nContent-Length: 2\r\n\r\n{}";
+        let request = read_request(&mut &raw[..]).unwrap().unwrap();
+        let names: Vec<&str> = request.headers.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["Content-Type", "x-app", "Content-Length"]);
+        assert_eq!(header(&request, "content-type"), Some("application/json"));
+        assert_eq!(request.body, b"{}");
     }
 
     #[test]

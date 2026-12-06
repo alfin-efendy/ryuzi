@@ -25,6 +25,6 @@ Routes:
 - Any other path: 404 with an API-style error body.
 - `POST /__mock/tick?n=K` and `POST /__mock/shutdown` are control routes and are not logged.
 
-Each request is logged before it is answered as `{"type":"request","seq","tMs","method","target","path","headers","bodyUtf8"}`, with headers in arrival order. A `{"type":"response","seq","status","eventsWritten","completed"}` record follows; `completed: false` means the client went away mid-response.
+Each request is logged before it is answered as `{"type":"request","seq","tMs","method","target","path","headers","bodyUtf8"}`, with headers in arrival order. Header names keep the case the client sent; the mock itself matches names without regard to case. A `{"type":"response","seq","status","eventsWritten","completed"}` record follows; `completed: false` means the client went away mid-response.
 
 The log holds whatever the client sent, including system prompts and keys. Keep it with raw captures outside the repository.
