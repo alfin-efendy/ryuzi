@@ -588,17 +588,77 @@ Session files, evidence `3790c10e-7fdf-4a25-aa05-f410118b389d`, recorded as `ses
     - Observed, classic `/model`: the menu lists eight matches on rows 11-21, with the descriptions of `/update-config`, `/loop` and `/status` wrapped onto a second row at column 32. Enter opens `Select model` with the line `Your pick is the default for new sessions. For other models, use --model.`, five models on rows 8-18 (not copied), `◐ Medium effort (default) ←/→ to adjust`, and the hint `↑/↓ to navigate · s to use this session only · Enter to save · Esc to cancel`. Esc prints `⎿  Kept model as {activeModelLabel} (default)`.
     - Observed, classic submissions: the transcript grows on the main screen above the composer. The first submission shows the prompt, `⎿  Read README.md (3 lines)`, `● ok` and the completion line; the second shows `thanks` and `● ok`. Each submission sent a naming request and its turn within milliseconds, and they reached the mock in either order (`mockRequestOrder`). Both naming requests carry the first prompt as the session text. After exit, the main screen keeps the transcript and the resume line.
     - Negative path: Esc on the help panel and on the picker changes nothing but the transcript line. No proxy event in either measured launch.
+36. **Menu keys.** [menu-keys-120x40](../../../fixtures/discovery/menu-keys-120x40.json) and [menu-keys-80x24](../../../fixtures/discovery/menu-keys-80x24.json), evidence `3278d8a6-d4ff-4ca5-8a4d-d602692c543d` (`k120-1`, `k120-2`, `k80-1`, `k80-2`, launch 2).
+    - Mode: interactive, fullscreen, seeded onboarding, mock provider, no git; 120x40 and 80x24 from launch 1 on.
+    - Preconditions: a workspace with `README.md`, `notes.txt`, `alpha.txt`, `alpine/one.txt` and `docs/guide.md`; no contributions.
+    - Invocation:
+      - `/he`, then Down and Tab; again `/he`, Down and Enter, then Esc;
+      - `/he`, then Up, Down, Up, Up;
+      - `/`, then PageDown, PageDown, PageUp, Down, PageUp, Esc and Esc; `he` 3.9 s later;
+      - `/he`, then Backspace ×3; `hello`, Home, `/`, Backspace;
+      - `hello /`, then `sim` and Tab.
+    - Observed: Tab on the highlighted `/theme` inserts `/theme ` and closes the menu; nothing runs. Enter on it runs `/theme`, opening the theme picker. Esc closes the picker, adds nothing to the transcript and leaves the draft empty.
+    - Observed: Up on the first match wraps to the last (`/team-onboarding`), and Down on the last wraps to the first.
+    - Observed: PageDown and PageUp move neither the selection nor the window.
+    - Observed: Esc in the unfiltered menu closes it and keeps `/`, with no hint. A second Esc 1.4 s later draws `esc again to clear` and erases it before the reading: row 35, cells 100-117, at 120x40; row 19, cells 60-77, at 80x24. The draft stays, and `he` typed 3.9 s later reopens the menu for `/he`.
+    - Observed: Backspace on `/he` filters for `/h`, then shows the unfiltered menu for `/`, then deletes the `/` and closes the menu.
+    - Observed: `/` typed at the start of `hello` gives `/hello` and the row `No commands match "/hello"`, and Backspace removes both.
+    - Observed: a `/` after text opens nothing. `hello /sim` offers only the bundled `/simplify`, unselected; Tab makes `hello /simplify `.
+    - Observed: the 80x24 rows equal the 120x40 ones, shifted to the window at rows 15-19, with the 80-column wrapping of entry 20.
+    - Static reading: the Autocomplete keybinding context binds Tab, Esc, Up and Down. Enter belongs to the prompt. PageUp and PageDown are bound only in the Scroll context.
+    - Negative path: no request; the launch writes only `history.jsonl`, for `/theme`.
+37. **@ list keys.** [mention-keys-120x40](../../../fixtures/discovery/mention-keys-120x40.json) and [mention-keys-80x24](../../../fixtures/discovery/mention-keys-80x24.json), evidence `3278d8a6-…` (launch 3 of the same runs).
+    - Mode and preconditions: as entry 36.
+    - Invocation:
+      - `@alp` five times, ended by: Down then Tab; Down ×2 then Tab; Down then Enter; Down ×2 then Enter; Tab alone;
+      - `@alp`, then Up, Up, Down, Down;
+      - `look at @READ`, then Left, Left, Esc and `X`;
+      - `look at @no`, then Backspace ×3;
+      - `look at  please`, then Left ×7 and `@READ`, Down, Enter;
+      - `@READ`, then Enter.
+    - Observed: `@alp` offers `alpine\`, `alpha.txt` and `alpine\one.txt`, with nothing selected.
+    - Observed: on the folder, Tab and Enter both insert `@alpine\` with no trailing space and close the list. On the file, both insert `@alpha.txt ` with a space. With nothing selected, Tab inserts the first suggestion. Enter on a suggestion never submits.
+    - Observed: with nothing selected, Up selects the last suggestion; Down on the last wraps to the first.
+    - Observed: the list stays while Left moves inside the query. Esc closes it, keeps the draft and the cursor, and draws no hint. `X` goes in at the cursor (`@REXAD`, no suggestion).
+    - Observed: Backspace on `@no` gives `@n`, which offers `notes.txt` and the built-in agents. The next gives `@`, the workspace's top level. The third deletes the `@` and closes the list.
+    - Observed: an `@` typed mid-draft lists for the word at the cursor. Enter inserts `README.md ` there and keeps the rest, leaving two spaces before `please`.
+    - Observed: Enter on `@READ` with nothing selected submits `@READ` as typed. One request, holding the attribution reminder and `@READ` with nothing attached, and no naming request.
+    - Observed: the 80x24 rows equal the 120x40 ones in the window at rows 15-19.
+    - Negative path: no proxy event.
+38. **Contributed command clashes, invalid front matter and subfolders.** [contributed-commands-120x40](../../../fixtures/discovery/contributed-commands-120x40.json) and [contributed-commands-80x24](../../../fixtures/discovery/contributed-commands-80x24.json), evidence `3278d8a6-…` (`c120-1`, `c120-2`, `c80-1`, `c80-2`).
+    - Mode: as entry 36, with a workspace holding only `README.md`.
+    - Preconditions: the profile holds:
+      - user commands `help.md`, `simplify.md` and `probe-dup.md`, and the user skill `skills/probe-dup/SKILL.md`;
+      - `bad-front.md` (`description: [unclosed`) and `bad-quote.md` (`description: "unterminated quote`);
+      - `team/deploy-x.md` and `team/nested/leaf.md`;
+      - `probe-command-with-a-long-name.md` (30 characters), and `long-desc.md` with a long description.
+    - Invocation:
+      - launch 2: `/` with Down ×91, then Esc; `/hel`; `/simp`; `/probe-d` with Tab; `/bad` with Tab; `/team` with Down and Tab; `/leaf`; `/long`;
+      - launches 3-5: `/help`, `/simplify` and `/probe-dup`, each typed and run with Enter.
+    - Observed: the menu has 86 entries. The built-in commands come first, then the user's commands and skills sorted by name, each description followed by `(user)`, then the bundled skills.
+    - Observed, clashes:
+      - the bundled `/simplify` is gone, replaced by the user's;
+      - the built-in `/help` stays beside the user's. `/hel` lists both, the user's first and selected, and running `/help` runs the user's prompt command (no help panel opens);
+      - the user command and the user skill `probe-dup` make one entry, with the skill's description, and running it runs the skill (`Base directory for this skill: …`).
+    - Observed, front matter: `[unclosed` is read as the text `[unclosed`. The unterminated quote does not parse, so `/bad-quote`'s description is the body's first line. Tab on `/bad-front` shows the hint `<x>` after `/bad-front `.
+    - Observed, subfolders: `commands/team/deploy-x.md` is `/team:deploy-x` and `commands/team/nested/leaf.md` is `/team:nested:leaf`. `/leaf` finds the latter.
+    - Observed, description column:
+      - at 120x40, the 30-character name moves the whole menu's description column from 32 to 38;
+      - at 80x24 the column is 36, and that name is cut from the left to `…robe-command-with-a-long-name` (30 cells). Descriptions wrap at a word boundary onto a second row at the same column, or are cut with `…`.
+    - Static reading: a command's name is its path below `commands/`, with `:` between folders. When the YAML parse fails, values holding a YAML indicator are quoted and the parse is retried. Otherwise the file loads with empty front matter.
+    - Negative path: each run sends the naming request and the turn. No proxy event.
 
 Unverified:
 
 - colors;
 - Windows Terminal itself, and sizes other than 120x40 and 80x24;
-- at 80x24: contributed commands that push the description column past 32, Enter on an @ suggestion, and a submitted mention in a git repository;
+- at 80x24: a submitted mention in a git repository;
+- in the menu and the @ list: Home, End, Ctrl+P, Ctrl+N and Shift+Tab, quoted paths with spaces, and Tab when the suggestions share a prefix longer than the query outside git;
 - in the classic renderer: panels other than `/help` and `/model`, `/tui fullscreen`, scrollback after many turns, and a git workspace;
 - launch 1's marketplace record under load in a workspace without git, and whether git's own ssh connected in the git runs before entry 34;
 - profiles signed in to an account;
-- clashes of a contributed name with a built-in command or a bundled skill, between a command and a skill, and between an agent and a built-in agent;
-- invalid front matter, and commands in subdirectories of the profile's `commands/`;
+- clashes of a project command with a built-in command, of a plugin command with a user command, and of an agent with a built-in agent;
+- YAML errors other than an unclosed `[` and an unterminated `"`, and subfolders of a project's `.claude/commands/`;
 - running a skill, a plugin command or an MCP prompt (`prompts/get`), and what is sent for them;
 - plugin hooks and MCP servers, remote marketplaces, other install scopes, and disabling or uninstalling a plugin;
 - MCP tools, "Use this and all future MCP servers", user-scope and remote servers, a server that fails to start, and list-changed notifications;
