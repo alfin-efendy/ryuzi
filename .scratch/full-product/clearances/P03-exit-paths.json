@@ -13,5 +13,5 @@
   "tests": ["tests/common/shell.rs", "tests/terminal_exit.rs", "src/adapters/input/tui/composer.rs", "tools/conpty-capture"],
   "source": ["src/adapters/input/tui.rs", "src/adapters/input/tui/terminal.rs", "src/adapters/input/tui/composer.rs", "src/adapters/input/tui/view.rs", "src/adapters/output.rs", "src/adapters/output/settings.rs", "src/adapters/output/history.rs"],
   "bootstrap": false,
-  "clearedBy": "workflow under owner delegation (2026-12-07)"
+  "clearedBy": "workflow under owner delegation (2026-12-07; amended in 58363bf, 2026-12-07: the classic frame that '/tui fullscreen' leaves after exit, row by row, from the fixture's evidence 325ce115-577a-4221-b1f8-1dc7e26da03f and the parity check 2d8c94ed-f4f8-445c-b4d5-cdec42111118, the blank spinner row, and src/adapters/output.rs among the sources; amended again in a7fdbe4, 2026-12-07: the classic renderer's mode rewrite as that parity check observed it and fixtures/terminal/first-key-mode-rewrite-120x40.json records)"
 }

@@ -13,5 +13,5 @@
   "tests": ["tests/common/shell.rs", "tests/terminal_default_renderer.rs", "src/adapters/input/tui/view.rs", "tools/conpty-capture"],
   "source": ["src/adapters/input/tui.rs", "src/adapters/input/tui/view.rs", "src/adapters/input/tui/wrap.rs"],
   "bootstrap": false,
-  "clearedBy": "workflow under owner delegation (2026-12-07)"
+  "clearedBy": "workflow under owner delegation (2026-12-07; amended in 0efc78d, 2026-12-07: the test moved to tests/terminal_default_renderer.rs)"
 }

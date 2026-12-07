@@ -211,6 +211,7 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - Test first:
     - At `0efc78d`, 8 unit tests failed, and 5 of the 6 pseudo-console tests in `tests/terminal_default_renderer.rs` failed. `a_path_wider_than_the_screen_in_the_dialog_and_the_header` and `console_modes_after_ctrl_d_twice_and_a_forced_kill` passed at once, since the behavior was already there.
     - At `72979a1`, `the_no_op_result_follows_its_marker_with_a_space_and_a_no_break_space` failed: Ryuzi wrote two spaces after '⎿'.
+    - Added in the fix round of 2026-12-08: the editor name was covered first by the pseudo-console test `editor_name_paste_threshold_and_tui_noops`, which the Standards review of `1fb0f38` found failing at `0efc78d` on `[("VISUAL","code")]: row 34`. The unit test `the_editor_is_named_by_the_table_or_its_base_name` came with the implementation, `31dfd24`.
   - Changes:
     - The header:
       - The text column is columns - 11 cells. The name and version wrap at spaces, and the label row stays blank (ADR 0018).
@@ -268,4 +269,91 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
     - colors (all runs used `NO_COLOR`);
     - Windows Terminal and other hosts;
     - the cause of Ryuzi's later Esc draw.
+  - Integrated: pending until the owner integrates the branch.
+- 2026-12-08, workflow under owner delegation: fix round after the Standards and Spec reviews of `1fb0f38`, on `p03/w7-p03-default-renderer-m1-scope`.
+  - Commits:
+    - `e91ec9925b0a21af546df0dfb9fd29762f77b647`: failing tests;
+    - `9528dc32de5f486a5363497f447d20e1cb164c25`: implementation;
+    - the commit that adds this comment: the clearance amendments, ticket 02's new queue item and this comment.
+  - Test first, at `e91ec99`:
+    - `header_paths_are_cut_by_grapheme_and_cell` failed. emo-short's path row had a zero-width joiner where the fixture's row has a space.
+      - The assertion is again the strict one: the row as the pseudo console shows it, spaces, joiners and grapheme tails included.
+      - `31dfd24` had relaxed it with `without_split_tails` when it added the narrowing for these rows. This round removed both.
+    - `editor_name_paste_threshold_and_tui_noops` failed at 12 rows with three inserted lines. Ryuzi kept its footer row, so its frame sat one row higher than the comparator's.
+    - The new unit test `a_frame_on_a_short_screen_leaves_out_its_footer_row` failed at 12 rows with three draft lines.
+    - `meta_keys_delete_words_and_insert_a_newline` now expects the editor name that this process's `VISUAL` and `EDITOR` give, not 'Notepad'. The Standards review found that it failed whenever either variable was set. It passed at `e91ec99` and passes now with `VISUAL=code` and `EDITOR=vim` set (checks below).
+  - Changes:
+    - Joined emoji:
+      - Conhost draws a sequence that holds a zero-width joiner in more cells than the two the frame gives it: the joiner takes a cell of its own, and each emoji after it takes two. Ratatui writes only the cells it changed, so that tail stayed on screen.
+      - `src/adapters/input/tui/joined.rs` wraps the console backend of every terminal the shell opens: the fullscreen screen and the inline dialogs. Right after such a sequence it writes blank cells over the tail, then writes again what the frame shows in those cells.
+      - Flags and skin-tone sequences have no joiner and get no blanks. emo-short's row, which holds a flag and ends in a skin-tone sequence, matches that way.
+    - The fullscreen frame keeps its footer row only while the notice row, the two rules, the draft's rows and the footer row take at most half the screen, that is 2 × (draft rows + 4) ≤ rows. This fits every point that [paste-threshold-short-screens](../../../fixtures/terminal/paste-threshold-short-screens.json) measured. Elsewhere it is Ryuzi's own rule (unverified, queued in ticket 02).
+    - Standards cleanups:
+      - The history skips a draft equal to its last entry. The separate `kept` field is gone.
+      - The paste placeholder is made and read from one definition in `draft.rs`.
+      - The header tests no longer call `.to_vec()`.
+  - Records:
+    - Clearances amended, each with a dated note in `clearedBy` in the form of `P01-help-console-mode.json` and `P05-model-setting.json`:
+      - [P03-header-wide-and-emoji-paths](../clearances/P03-header-wide-and-emoji-paths.json): the narrowing is withdrawn and the emo rows are compared exactly. The flag, skin-tone and classic cases are named as unverified, and the comb-long frame rows stay narrowed with evidence `4e4f3d0e`.
+      - [P03-editor-paste-and-tui](../clearances/P03-editor-paste-and-tui.json):
+        - the footer row on short screens is now compared;
+        - the /tui result row's space and no-break space, as fixed in `5afa756`;
+        - the second paste is named as a gap.
+      - [P03-esc-pairs-and-pickers](../clearances/P03-esc-pairs-and-pickers.json): the joined keys are narrowed to the b, f, d and p measured. Other keys after Esc, and meta-d and meta-Backspace in the middle of a draft, are unverified.
+      - [P03-queued-keys](../clearances/P03-queued-keys.json): Esc on a draft typed after Ctrl+D has armed exit is unverified.
+      - [P03-lone-esc-and-meta-pairs](../clearances/P03-lone-esc-and-meta-pairs.json): its meta-key sentence points to the Esc-pairs clearance for the characters that join.
+      - The earlier amendments now have their notes: [P03-exit-paths](../clearances/P03-exit-paths.json) (`58363bf`, `a7fdbe4`), and [P03-header-path-overflow](../clearances/P03-header-path-overflow.json) and [P03-narrow-widths](../clearances/P03-narrow-widths.json) (`0efc78d`).
+    - Corrections to the comment above:
+      - Its "Kept from the clearances: how the console draws a split grapheme in a path" was wrong. `31dfd24` added that narrowing itself, without an evidence ID and together with the relaxed assertion. Both are withdrawn, and the rows now match.
+      - Its "Only a letter or digit, CR or DEL joins a held ESC" describes Ryuzi. The comparator was measured joining b, f, d, p, CR and DEL, and not joining a full stop, Esc or Left.
+      - Its Test first list now has the editor-name note.
+    - [Ticket 02](02-characterize-terminal-input-and-restoration.md) has a new queue item dated 2026-12-08. It lists the observations this scope relies on outside a fixture, following the ADR 0030 precedent.
+  - Checks at `9528dc3`, with TEMP, TMP and `RYUZI_TEST_ROOT` under the probe root. The records commit changes no code.
+    - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` pass.
+    - `cargo test --locked` passes 180 unit tests, 23 root tests, 1 version test, 25 print tests (1 ignored) and 1 shell test. It passes again with `VISUAL=code` and `EDITOR=vim` set.
+    - `cargo test --locked --no-fail-fast -- --ignored --test-threads=1` passes all 51 ignored tests under the serial lock (02:38:14 to 02:53:44, +07:00):
+      - the live print test against the local Ollama server;
+      - the pseudo-console tests: `terminal_composer` 8, `terminal_default_renderer` 6, `terminal_discovery` 8, `terminal_exit` 6, `terminal_help` 11 and `terminal_shell` 11.
+  - Replay, evidence `0361125f-0d5c-47d8-8a1d-aed08441c77b`:
+    - Setup: Ryuzi, a debug build of `9528dc3`, ran in ten cases of the differential `4e4f3d0e`: emoshort, emolong, comblong, cjklong, pt8–pt12 and n20x12. It used `4e4f3d0e`'s driver, moved to a fresh root of the same length, so every Workspace path kept the length the comparator's run had.
+    - Each run was compared with that evidence's stored comparator run. Two of `4e4f3d0e`'s masks were not applied: the path rows were compared exactly, and the footer row was not masked.
+    - Result: 0 differing steps in every case.
+      - emoshort shows 'ws-👩 é🇯 👍🏽' as the comparator does.
+      - emolong ends in '…' with no laptop after it.
+      - pt8–pt12 leave out the footer row where the comparator does.
+      - Every case exited 0, and history.jsonl and settings.json were equal.
+    - Hygiene:
+      - The comparator's hash was unchanged before and after the batch; the comparator was not launched.
+      - There were 41 Credential Manager target names before and 41 after.
+      - The refusing logger on 127.0.0.1:19240 saw no request.
+      - The scan found nothing to redact.
+  - Gaps for the owner:
+    - Not reported by the comment above (`4e4f3d0e`, escpick n=1, a Workspace with no files):
+      - The comparator's @ list for 'look @' showed agent rows: 'claude (agent)', 'claude-code-guide (agent)', 'Explore (agent)', 'general-purpose (agent)' and 'Plan (agent)'.
+      - Ryuzi opened no list. Its first Esc showed 'esc again to clear', its second cleared 'look @', and history.jsonl gained it. The comparator kept the draft.
+      - This is for P04 and the agent tickets. The n=3 run, with a file in the Workspace, matched once the list rows were masked.
+    - Still open, and queued in ticket 02:
+      - at 20 columns, the comparator wraps '  Press Ctrl-C again to exit' onto two rows, where Ryuzi cuts it;
+      - a second paste while 'paste again to expand' shows expands the placeholder in the comparator, where Ryuzi inserts another one.
+    - Still open: the comparator's 'Tip: ctrl+s to stash'.
+    - Closed by this round: two of the masks the comment above listed, the footer row the comparator leaves out on short screens and the split-grapheme path rows. Both now match without a mask (replay above).
+  - For C02 or the owner, not changed here: C02's fixtures [header-emoji-and-combining-paths-120x40](../../../fixtures/terminal/header-emoji-and-combining-paths-120x40.json) and [widths-below-40](../../../fixtures/terminal/widths-below-40.json) name the probe path `D:\\ryuzi-probes\\c02w7\\{case}\\{run}\\`, a machine path in a committed fixture.
+  - Unverified:
+    - The classic renderer's effects of this scope, left to the later cycle tracked under [P50](64-close-the-release-scope-against-evidence.md) (ADR 0030):
+      - the /tui classic no-op in the classic renderer;
+      - the 'History n/N' label in the classic frame's rule;
+      - the Esc pairs;
+      - placeholder deletion;
+      - history recall;
+      - the header's grapheme cut and its wrap below 40 columns.
+    - Esc on a draft typed after Ctrl+D on an empty draft has armed exit. Since `31dfd24` it shows the hint and then clears; before, Esc drew nothing while exit was armed.
+    - The footer-row rule beyond the measured points: a draft of more than rows / 2 − 4 rows on a taller screen.
+    - A joined emoji anywhere other than the two header path rows (a draft, the transcript, the trust dialog's path), and a flag or skin-tone sequence with text after it on the same row.
+    - Keys after Esc that were not measured: other lowercase letters, capitals, digits and Tab; meta-d and meta-Backspace in the middle of a draft.
+    - Still unverified from the comment above:
+      - an editor command that is exactly a key of the comparator's IDE table;
+      - history from earlier launches;
+      - colors;
+      - Windows Terminal and other hosts;
+      - the cause of Ryuzi's later Esc draw.
   - Integrated: pending until the owner integrates the branch.
