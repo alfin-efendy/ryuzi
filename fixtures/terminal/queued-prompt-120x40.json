@@ -1,0 +1,1593 @@
+{
+  "case": "queued-prompt-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "cbdefbe8-397d-4781-9cb5-20282274998d",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor (checked before each run); the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
+    "the environment is built from scratch: SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS, a minimal PATH (system32, Windows, Wbem, WindowsPowerShell), the home, profile, app data and temp variables above (HOME, USERPROFILE, HOMEDRIVE, HOMEPATH, APPDATA, LOCALAPPDATA, TEMP, TMP, CLAUDE_CONFIG_DIR), a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w7AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19150, WT_SESSION and NODE_EXTRA_CA_CERTS at a copy of the probe CA in the run's directories and NO_COLOR=1; ProgramFiles is not set",
+    "127.0.0.1:19150 is owned by the probe for the whole session: during a first launch it answers the two reachability checks under a probe CA (NODE_EXTRA_CA_CERTS) and refuses every other CONNECT; during every measured relaunch it refuses every connection, and it logged none",
+    "conpty-capture at 120x40 with 2000 lines of scrollback; a first launch completes onboarding (theme, custom key, security notes, trust) and exits by two Ctrl+C; the relaunch in the same directories is measured. The first prompt is typed 12.5 s after the composer's first frame, after the effort notice and the footer suffix have expired, and Enter follows the typed text",
+    "times are ms from the composer's first frame of the relaunch on the capture clock; mock times are aligned by a sync tick",
+    "the loopback mock is tools/mock-provider as changed on this branch (main's plans plus reset:N), built outside the repository; its --respond plans apply in order to requests for claude-opus-5-5, and requests for other models (the session-title request to claude-haiku-5-5) get the default reply",
+    "esc, up and send-now: the mock holds each stream and releases one event per tick (--manual-ticks); the first reply is a queued script of eight events ('Alpha\\n', 'Bravo\\n', 'Charlie.'), of which the driver releases three before typing; turn-fails: four 500s and a 500 with x-should-retry: false; 'Queued text' is typed 13 ms after 'attempt 4/10' is first captured and Enter follows 321-323 ms later, inside the fourth wait"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "{providerPlan}"
+    ]
+  },
+  "variants": [
+    {
+      "variant": "esc-with-queued-prompt",
+      "runs": [
+        "tty-q-esc-1",
+        "tty-q-esc-2"
+      ],
+      "providerPlan": [
+        "--manual-ticks",
+        "--queue-events",
+        "sse/abc.sse",
+        "--respond",
+        "reply",
+        "--respond",
+        "reply:Queued answer."
+      ],
+      "steps": [
+        {
+          "after": "the relaunch's composer, 12.5 s after its first frame (before typing)",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\workspace",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-esc-1": [
+              13039,
+              13456
+            ],
+            "tty-q-esc-2": [
+              13038,
+              13459
+            ]
+          }
+        },
+        {
+          "input": {
+            "text": "First prompt.",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "6": "❯ First prompt.",
+            "34": "{spinner} {verb}… ({seconds}s · ↓ {tokens} tokens)",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "{titleSpinner} {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-esc-1": [
+              15591,
+              15603
+            ],
+            "tty-q-esc-2": [
+              15589,
+              15600
+            ]
+          },
+          "note": "the driver then releases message_start, content_block_start and the delta 'Alpha\\n'; the rest of the first reply is held"
+        },
+        {
+          "input": {
+            "text": "Queued text"
+          },
+          "rows": {
+            "37": "❯ Queued text",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "{titleSpinner} {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 13
+          },
+          "observedMs": {
+            "tty-q-esc-1": [
+              15914,
+              15918
+            ],
+            "tty-q-esc-2": [
+              15908,
+              15912
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "8": "❯ Queued text",
+            "9": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "37": "❯ Press up to edit queued messages",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "{titleSpinner} {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-esc-1": [
+              15989,
+              17063
+            ],
+            "tty-q-esc-2": [
+              15984,
+              17267
+            ]
+          },
+          "note": "the prompt is queued while the Turn runs (terminal/draft-during-retry-wait-120x40.json)"
+        },
+        {
+          "input": {
+            "keys": [
+              "Esc"
+            ]
+          },
+          "rows": {
+            "8": "● Alpha",
+            "9": "",
+            "10": "∷ Interrupted · What should Claude do instead?",
+            "12": "❯ Queued text",
+            "34": "{spinner} {verb}…",
+            "37": "❯"
+          },
+          "title": "{titleSpinner} {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-esc-1": [
+              17401,
+              19856
+            ],
+            "tty-q-esc-2": [
+              17598,
+              19827
+            ]
+          },
+          "provider": "the client closes the first stream after 3 of 8 events, then sends a session-title request and the queued prompt's main request 156-395 ms after Esc",
+          "note": "the state 1.5-2.5 s after Esc, before the driver releases the second reply; whether the interruption rows or the cleared composer and new spinner row are drawn first right after Esc varies between runs"
+        },
+        {
+          "after": "the driver releases the second reply",
+          "rows": {
+            "14": "● Queued answer.",
+            "16": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "34": "",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-esc-1": [
+              20064,
+              23549
+            ],
+            "tty-q-esc-2": [
+              20033,
+              23532
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-esc-1": [
+              23623,
+              23626
+            ],
+            "tty-q-esc-2": [
+              23604,
+              23607
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "rows": {
+            "1": "Resume this session with:",
+            "2": "claude --resume {sessionId}"
+          },
+          "title": "",
+          "buffer": "main",
+          "observedMs": {
+            "tty-q-esc-1": [
+              23699,
+              24706
+            ],
+            "tty-q-esc-2": [
+              23682,
+              24690
+            ]
+          },
+          "note": "the process exits with status 0 and leaves the alternate screen; this step lists the main screen's non-blank rows, the others are blank"
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "model": "claude-haiku-5-5",
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 6
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "First prompt."
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "sameBodyAsFirstMain": true,
+            "stream": true,
+            "ends": [
+              {
+                "type": "closed",
+                "status": null,
+                "events": 3
+              },
+              {
+                "type": "response",
+                "status": 200,
+                "events": 3
+              }
+            ]
+          },
+          {
+            "model": "claude-haiku-5-5",
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 6
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "First prompt."
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              },
+              {
+                "role": "assistant",
+                "text": [
+                  "Alpha\n"
+                ]
+              },
+              {
+                "role": "user",
+                "text": [
+                  "[Request interrupted by user]\n",
+                  "Queued text"
+                ]
+              }
+            ],
+            "sameBodyAsFirstMain": false,
+            "stream": true,
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 7
+              }
+            ]
+          }
+        ],
+        "exitCode": 0,
+        "mainTranscriptAfterExit": [
+          "",
+          "Resume this session with:",
+          "claude --resume {sessionId}"
+        ],
+        "thirdCtrlC": "the driver sent a third Ctrl+C 77-80 ms after the second, after the main screen was back; no state change was captured after it",
+        "observedMainRequestMs": {
+          "tty-q-esc-1": [
+            14007,
+            17152
+          ],
+          "tty-q-esc-2": [
+            13980,
+            17429
+          ]
+        }
+      }
+    },
+    {
+      "variant": "up-with-queued-prompt",
+      "runs": [
+        "tty-q-up-1",
+        "tty-q-up-2"
+      ],
+      "providerPlan": [
+        "--manual-ticks",
+        "--queue-events",
+        "sse/abc.sse",
+        "--respond",
+        "reply",
+        "--respond",
+        "reply:Queued answer."
+      ],
+      "steps": [
+        {
+          "after": "the relaunch's composer, 12.5 s after its first frame (before typing)",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\workspace",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-up-1": [
+              13043,
+              13451
+            ],
+            "tty-q-up-2": [
+              13063,
+              13486
+            ]
+          }
+        },
+        {
+          "input": {
+            "text": "First prompt.",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "6": "❯ First prompt.",
+            "34": "{spinner} {verb}… ({seconds}s · ↓ {tokens} tokens)",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "{titleSpinner} {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-up-1": [
+              15624,
+              15638
+            ],
+            "tty-q-up-2": [
+              15749,
+              15763
+            ]
+          },
+          "note": "the driver then releases message_start, content_block_start and the delta 'Alpha\\n'; the rest of the first reply is held"
+        },
+        {
+          "input": {
+            "text": "Queued text"
+          },
+          "rows": {
+            "37": "❯ Queued text",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "{titleSpinner} {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 13
+          },
+          "observedMs": {
+            "tty-q-up-1": [
+              15948,
+              15954
+            ],
+            "tty-q-up-2": [
+              16073,
+              16078
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "8": "❯ Queued text",
+            "9": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "37": "❯ Press up to edit queued messages",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "{titleSpinner} {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-up-1": [
+              16026,
+              17166
+            ],
+            "tty-q-up-2": [
+              16149,
+              17177
+            ]
+          },
+          "note": "the prompt is queued while the Turn runs (terminal/draft-during-retry-wait-120x40.json)"
+        },
+        {
+          "input": {
+            "keys": [
+              "Up"
+            ]
+          },
+          "rows": {
+            "8": "",
+            "9": "",
+            "37": "❯ Queued text",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "{titleSpinner} {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 13
+          },
+          "observedMs": {
+            "tty-q-up-1": [
+              17334,
+              18856
+            ],
+            "tty-q-up-2": [
+              17256,
+              18940
+            ]
+          },
+          "provider": "no request; the first stream stays open",
+          "note": "the state 1.5 s after Up, before the driver releases the rest of the first reply"
+        },
+        {
+          "after": "the driver releases the rest of the first reply",
+          "rows": {
+            "8": "● Alpha",
+            "9": "  Bravo",
+            "10": "  Charlie.",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "34": ""
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 13
+          },
+          "observedMs": {
+            "tty-q-up-1": [
+              19073,
+              21040
+            ],
+            "tty-q-up-2": [
+              19151,
+              21105
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "14": "❯ Queued text",
+            "33": "{spinner} {verb}…",
+            "34": "  ⎿  {tip}",
+            "37": "❯",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-up-1": [
+              21109,
+              21109
+            ],
+            "tty-q-up-2": [
+              21173,
+              21173
+            ]
+          }
+        },
+        {
+          "after": "the driver releases the second reply",
+          "rows": {
+            "16": "● Queued answer.",
+            "18": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "33": "",
+            "34": "",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-up-1": [
+              22352,
+              25813
+            ],
+            "tty-q-up-2": [
+              22378,
+              25831
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-up-1": [
+              25886,
+              25890
+            ],
+            "tty-q-up-2": [
+              25906,
+              25909
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "rows": {
+            "1": "Resume this session with:",
+            "2": "claude --resume {sessionId}"
+          },
+          "title": "",
+          "buffer": "main",
+          "observedMs": {
+            "tty-q-up-1": [
+              25963,
+              26971
+            ],
+            "tty-q-up-2": [
+              25983,
+              26984
+            ]
+          },
+          "note": "the process exits with status 0 and leaves the alternate screen; this step lists the main screen's non-blank rows, the others are blank"
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "model": "claude-haiku-5-5",
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 6
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "First prompt."
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "sameBodyAsFirstMain": true,
+            "stream": true,
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 8
+              }
+            ]
+          },
+          {
+            "model": "claude-haiku-5-5",
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 6
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "First prompt."
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              },
+              {
+                "role": "assistant",
+                "text": [
+                  "Alpha\nBravo\nCharlie."
+                ]
+              },
+              {
+                "role": "user",
+                "text": [
+                  "Queued text"
+                ]
+              }
+            ],
+            "sameBodyAsFirstMain": false,
+            "stream": true,
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 7
+              }
+            ]
+          }
+        ],
+        "exitCode": 0,
+        "mainTranscriptAfterExit": [
+          "",
+          "Resume this session with:",
+          "claude --resume {sessionId}"
+        ],
+        "thirdCtrlC": "the driver sent a third Ctrl+C 77-79 ms after the second, after the main screen was back; no state change was captured after it",
+        "observedMainRequestMs": {
+          "tty-q-up-1": [
+            14052,
+            21098
+          ],
+          "tty-q-up-2": [
+            14318,
+            21168
+          ]
+        }
+      }
+    },
+    {
+      "variant": "send-now",
+      "runs": [
+        "tty-q-sendnow-1",
+        "tty-q-sendnow-2"
+      ],
+      "providerPlan": [
+        "--manual-ticks",
+        "--queue-events",
+        "sse/abc.sse",
+        "--respond",
+        "reply",
+        "--respond",
+        "reply:Queued answer."
+      ],
+      "steps": [
+        {
+          "after": "the relaunch's composer, 12.5 s after its first frame (before typing)",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\workspace",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-sendnow-1": [
+              13091,
+              13994
+            ],
+            "tty-q-sendnow-2": [
+              13049,
+              13466
+            ]
+          }
+        },
+        {
+          "input": {
+            "text": "First prompt.",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "6": "❯ First prompt.",
+            "34": "{spinner} {verb}… ({seconds}s · ↓ {tokens} tokens)",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "{titleSpinner} {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-sendnow-1": [
+              15630,
+              15644
+            ],
+            "tty-q-sendnow-2": [
+              15596,
+              15605
+            ]
+          },
+          "note": "the driver then releases message_start, content_block_start and the delta 'Alpha\\n'; the rest of the first reply is held"
+        },
+        {
+          "input": {
+            "text": "Queued text"
+          },
+          "rows": {
+            "37": "❯ Queued text",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "{titleSpinner} {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 13
+          },
+          "observedMs": {
+            "tty-q-sendnow-1": [
+              15953,
+              15959
+            ],
+            "tty-q-sendnow-2": [
+              15923,
+              15927
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "8": "❯ Queued text",
+            "9": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "37": "❯ Press up to edit queued messages",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "{titleSpinner} {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-sendnow-1": [
+              16030,
+              17033
+            ],
+            "tty-q-sendnow-2": [
+              16000,
+              17009
+            ]
+          },
+          "note": "the prompt is queued while the Turn runs (terminal/draft-during-retry-wait-120x40.json)"
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+X",
+              "Ctrl+S"
+            ]
+          },
+          "rows": {
+            "9": "",
+            "37": "❯"
+          },
+          "title": "{titleSpinner} {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-sendnow-1": [
+              17165,
+              17165
+            ],
+            "tty-q-sendnow-2": [
+              17142,
+              17142
+            ]
+          }
+        },
+        {
+          "after": "the first stream is closed",
+          "rows": {
+            "8": "● Alpha",
+            "10": "❯ Queued text",
+            "34": "{spinner} {verb}…"
+          },
+          "title": "{titleSpinner} {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-sendnow-1": [
+              17335,
+              19886
+            ],
+            "tty-q-sendnow-2": [
+              17312,
+              19813
+            ]
+          },
+          "provider": "the client closes the first stream after 3 of 8 events and sends a session-title request and the queued prompt's main request 55-69 ms after Ctrl+S"
+        },
+        {
+          "after": "the driver releases the second reply",
+          "rows": {
+            "12": "● Queued answer.",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "34": "",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-sendnow-1": [
+              20091,
+              23567
+            ],
+            "tty-q-sendnow-2": [
+              20024,
+              23483
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-sendnow-1": [
+              23636,
+              23640
+            ],
+            "tty-q-sendnow-2": [
+              23557,
+              23560
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "rows": {
+            "1": "Resume this session with:",
+            "2": "claude --resume {sessionId}"
+          },
+          "title": "",
+          "buffer": "main",
+          "observedMs": {
+            "tty-q-sendnow-1": [
+              23712,
+              24713
+            ],
+            "tty-q-sendnow-2": [
+              23634,
+              24638
+            ]
+          },
+          "note": "the process exits with status 0 and leaves the alternate screen; this step lists the main screen's non-blank rows, the others are blank"
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "model": "claude-haiku-5-5",
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 6
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "First prompt."
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "sameBodyAsFirstMain": true,
+            "stream": true,
+            "ends": [
+              {
+                "type": "closed",
+                "status": null,
+                "events": 3
+              },
+              {
+                "type": "response",
+                "status": 200,
+                "events": 3
+              }
+            ]
+          },
+          {
+            "model": "claude-haiku-5-5",
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 6
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "First prompt."
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              },
+              {
+                "role": "assistant",
+                "text": [
+                  "Alpha\n"
+                ]
+              },
+              {
+                "role": "user",
+                "text": [
+                  "Queued text"
+                ]
+              }
+            ],
+            "sameBodyAsFirstMain": false,
+            "stream": true,
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 7
+              }
+            ]
+          }
+        ],
+        "exitCode": 0,
+        "mainTranscriptAfterExit": [
+          "",
+          "Resume this session with:",
+          "claude --resume {sessionId}"
+        ],
+        "thirdCtrlC": "the driver sent a third Ctrl+C 78-79 ms after the second, after the main screen was back; no state change was captured after it",
+        "observedMainRequestMs": {
+          "tty-q-sendnow-1": [
+            14304,
+            17172
+          ],
+          "tty-q-sendnow-2": [
+            13998,
+            17134
+          ]
+        }
+      }
+    },
+    {
+      "variant": "turn-fails-with-queued-prompt",
+      "runs": [
+        "tty-q-fail-1",
+        "tty-q-fail-2"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:500",
+        "--respond",
+        "status:500",
+        "--respond",
+        "status:500",
+        "--respond",
+        "status:500",
+        "--respond",
+        "status:500;x-should-retry=false",
+        "--respond",
+        "reply:Queued answer."
+      ],
+      "steps": [
+        {
+          "after": "the relaunch's composer, 12.5 s after its first frame (before typing)",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\workspace",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-fail-1": [
+              13049,
+              13467
+            ],
+            "tty-q-fail-2": [
+              13091,
+              13508
+            ]
+          }
+        },
+        {
+          "input": {
+            "text": "Say hello.",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "6": "❯ Say hello.",
+            "34": "✻ 500 Internal server error · retrying in {n}s · attempt 4/10",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "{titleSpinner} {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-fail-1": [
+              18061,
+              18077
+            ],
+            "tty-q-fail-2": [
+              17793,
+              17809
+            ]
+          }
+        },
+        {
+          "input": {
+            "text": "Queued text"
+          },
+          "rows": {
+            "37": "❯ Queued text",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "{titleSpinner} {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 13
+          },
+          "observedMs": {
+            "tty-q-fail-1": [
+              18388,
+              18393
+            ],
+            "tty-q-fail-2": [
+              18120,
+              18126
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "8": "❯ Queued text",
+            "9": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "37": "❯ Press up to edit queued messages",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "{titleSpinner} {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-fail-1": [
+              18464,
+              22823
+            ],
+            "tty-q-fail-2": [
+              18198,
+              22306
+            ]
+          }
+        },
+        {
+          "after": "the fifth 500, with x-should-retry: false, ends the Turn",
+          "rows": {
+            "8": "∷ API Error: 500 Internal server error. This is a server-side issue, usually temporary — try again in a moment.",
+            "9": "  If it persists, check your inference gateway (127.0.0.1:{mockPort}).",
+            "11": "❯ Queued text",
+            "13": "● Queued answer.",
+            "15": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "34": "",
+            "37": "❯",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-fail-1": [
+              23033,
+              29089
+            ],
+            "tty-q-fail-2": [
+              22520,
+              28827
+            ]
+          },
+          "provider": "a session-title request and one main request 53-56 ms after the fifth 500; its user message holds the failed prompt and the queued text"
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-fail-1": [
+              29163,
+              29167
+            ],
+            "tty-q-fail-2": [
+              28900,
+              28903
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "rows": {
+            "1": "Resume this session with:",
+            "2": "claude --resume {sessionId}"
+          },
+          "title": "",
+          "buffer": "main",
+          "observedMs": {
+            "tty-q-fail-1": [
+              29239,
+              30252
+            ],
+            "tty-q-fail-2": [
+              28978,
+              29986
+            ]
+          },
+          "note": "the process exits with status 0 and leaves the alternate screen; this step lists the main screen's non-blank rows, the others are blank"
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "model": "claude-haiku-5-5",
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 6
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "Say hello."
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "sameBodyAsFirstMain": true,
+            "stream": true,
+            "ends": [
+              {
+                "type": "response",
+                "status": 500,
+                "events": 0
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "Say hello."
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "sameBodyAsFirstMain": true,
+            "stream": true,
+            "ends": [
+              {
+                "type": "response",
+                "status": 500,
+                "events": 0
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "Say hello."
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "sameBodyAsFirstMain": true,
+            "stream": true,
+            "ends": [
+              {
+                "type": "response",
+                "status": 500,
+                "events": 0
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "Say hello."
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "sameBodyAsFirstMain": true,
+            "stream": true,
+            "ends": [
+              {
+                "type": "response",
+                "status": 500,
+                "events": 0
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "Say hello."
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "sameBodyAsFirstMain": true,
+            "stream": true,
+            "ends": [
+              {
+                "type": "response",
+                "status": 500,
+                "events": 0
+              }
+            ]
+          },
+          {
+            "model": "claude-haiku-5-5",
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 6
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "Say hello.\n",
+                  "Queued text"
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "sameBodyAsFirstMain": false,
+            "stream": true,
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 7
+              }
+            ]
+          }
+        ],
+        "exitCode": 0,
+        "mainTranscriptAfterExit": [
+          "",
+          "Resume this session with:",
+          "claude --resume {sessionId}"
+        ],
+        "thirdCtrlC": "the driver sent a third Ctrl+C 77-80 ms after the second, after the main screen was back; no state change was captured after it",
+        "observedMainRequestMs": {
+          "tty-q-fail-1": [
+            14013,
+            14647,
+            15743,
+            18036,
+            22907,
+            22960
+          ],
+          "tty-q-fail-2": [
+            14028,
+            14623,
+            15702,
+            17772,
+            22345,
+            22401
+          ]
+        }
+      }
+    }
+  ],
+  "expected": {
+    "esc": "Esc with a queued prompt interrupts the Turn as with an empty composer ('● Alpha' and '∷ Interrupted · What should Claude do instead?') and then runs the queued prompt at once as the next Turn: its row moves below the interruption row and its request carries 'Alpha\\n', then '[Request interrupted by user]\\n' and 'Queued text' in one user message. The composer is empty afterwards",
+    "up": "Up moves the queued prompt into the composer as an editable draft (drawn cursor after it) and removes the queued row; the footer leaves out ' · esc to interrupt' while the draft is there. The Turn goes on; nothing is sent until Enter, which submits the draft as a new Turn after the first reply",
+    "sendNow": "ctrl+x ctrl+s ends the running Turn without an interruption row and sends the queued prompt at once: '● Alpha' is committed, then '❯ Queued text'; the request carries 'Alpha\\n' and 'Queued text' with no interruption marker",
+    "turnFails": "when the Turn fails ('∷ API Error: 500 …' under the prompt) the queued prompt runs at once; its request holds one user message with the failed prompt ('Say hello.\\n') and 'Queued text', so the failed prompt is sent again with the queued one",
+    "staticRule": "chunk-7efwbsvy.js: cancelAndDrainPending pops every editable queued prompt and joins them; popQueuedIntoDraft (Up) moves them into the draft; chunk-95501bc6.js: the queue's sendNow",
+    "files": {
+      "profile": [
+        ".claude.json",
+        "backups/",
+        "backups/.claude.json.backup.{epochMs}",
+        "history.jsonl",
+        "projects/",
+        "projects/{projectKey}/",
+        "projects/{projectKey}/memory/",
+        "projects/{projectKey}/{sessionId}.jsonl",
+        "sessions/",
+        "settings.json"
+      ],
+      "temporary directory": [
+        "claude/"
+      ],
+      "workspace": "no entries",
+      "app data (Roaming and Local)": "no entries",
+      "home": "no entries outside the probe directories",
+      "credentialManager": "no target added or removed",
+      "note": "backups/.claude.json.backup.{epochMs} entries follow the 60 s rule of terminal/rate-limit-429-120x40.json and are not compared"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in terminal/stream-two-chunks-120x40.json: {spinner} is one animation frame of · ✢ ✳ ✶ ✻ ✽ *; {titleSpinner} is ◐ or ◑; {verb} is a random present-participle verb and {pastVerb} a random past-tense verb; {seconds} and {minutes} are elapsed time; {tokens} is the spinner's token count; {elapsed} is the spinner's elapsed time when it shows no token count (Ns or Nm Ns); {clock} is local time as h:mm AM/PM; {sessionId} is the session UUID; {productName} is the comparator's name in the title; {n} is a countdown value; {tip} is a spinner tip; {mockPort} is the mock's loopback port; {ruleFullWidth} is a row of ─ across the whole width.",
+    "A step's rows are the rows that changed since the previous step's state; the first step lists its non-blank rows, and a step marked full lists every row. Trailing spaces are ignored. The composer prompt is ❯ followed by U+00A0, and in rows that start with '  ⎿' the space after ⎿ is U+00A0; both are compared as spaces.",
+    "observedMs gives, per run, the first and last capture times at which the step's state was seen; observed values are not compared.",
+    "requests lists every request of the relaunch in order: the model, for claude-opus-5-5 the history (role and text blocks, with {systemReminder} for the leading <system-reminder> block and {environment} for the environment block), whether the body equals the first main request's, and how the mock ended it.",
+    "A session-title request and the main request sent for the same prompt are started together and reach the mock on separate connections, so their arrival order is a race. Over the 84 such pairs in the evidence of the eight wave-7 terminal fixtures, the re-measurement 4af0bf53-88bd-4a36-a756-01b0affcca39 and the verifier's f6f9d984-21a5-494c-b3b4-3fce051cd045, the main request arrived from 2 ms before to 37 ms after the title request on the mock's clock, and first once (f6f9d984, run tra1-429-retry-after-60.5-1). requests lists each such pair title first and their relative order is not compared; the order of the main requests among themselves and each pair's place among the other requests are compared. Static reading (chunk-7efwbsvy.js): at the start of a Turn the client calls requestSessionTitle and goes on without awaiting it."
+  ],
+  "coverage": "Each variant ran twice in separate fresh profiles; the runs agreed on every listed row, title, drawn cursor, request sequence and history, main transcript after exit and exit status. Not covered: several queued prompts, a queued slash command, Esc twice, editing the draft taken back with Up, and send-now while a retry wait runs."
+}

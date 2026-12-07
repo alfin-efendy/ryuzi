@@ -46,6 +46,18 @@ enum Plan {
     Close,
     /// Like `Close`, but abortive: the connection ends with a TCP reset.
     Reset,
+    /// Like `Drop`, but the connection ends with a TCP reset in place of the
+    /// event with this index; index 0 resets right after the status line.
+    ResetAt(usize),
+}
+
+/// How a stream that a plan cuts short ends its connection.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Ending {
+    /// An orderly close (FIN).
+    Close,
+    /// A TCP reset (RST), sent when the last handle is dropped.
+    Reset,
 }
 
 struct Shared {
@@ -190,8 +202,9 @@ fn parse_plan(spec: &str) -> Result<Plan, String> {
         "drop" => Ok(Plan::Drop(number(arg)?)),
         "close" if arg.is_none() => Ok(Plan::Close),
         "reset" if arg.is_none() => Ok(Plan::Reset),
+        "reset" => Ok(Plan::ResetAt(number(arg)?)),
         _ => Err(format!(
-            "--respond {spec}: expected reply[:TEXT], status:CODE[;NAME=VALUE]..., drop:N, close or reset"
+            "--respond {spec}: expected reply[:TEXT], status:CODE[;NAME=VALUE]..., drop:N, close, reset or reset:N"
         )),
     }
 }
@@ -371,23 +384,27 @@ fn respond(
                     return (0, 0, false);
                 }
                 Plan::Reset => {
-                    // The reset is sent when the caller drops the last handle.
                     log_dropped(shared, seq, 0);
-                    if let Err(error) = set_linger_zero(writer) {
-                        eprintln!("mock-provider: cannot arm a reset: {error}");
-                    }
+                    end_connection(writer, Ending::Reset);
                     return (0, 0, false);
                 }
-                Plan::Drop(_) | Plan::Reply(_) if json_bool_field(&body, "stream") == Some(true) => {
-                    let drop_at = match plan {
-                        Plan::Drop(index) => Some(index),
+                Plan::Drop(_) | Plan::ResetAt(_) | Plan::Reply(_)
+                    if json_bool_field(&body, "stream") == Some(true) =>
+                {
+                    let cut_at = match plan {
+                        Plan::Drop(index) => Some((index, Ending::Close)),
+                        Plan::ResetAt(index) => Some((index, Ending::Reset)),
                         _ => None,
                     };
-                    return stream_reply(writer, shared, seq, &model, reply, targeted, drop_at);
+                    return stream_reply(writer, shared, seq, &model, reply, targeted, cut_at);
                 }
-                Plan::Drop(_) => {
+                Plan::Drop(_) | Plan::ResetAt(_) => {
+                    let ending = match plan {
+                        Plan::ResetAt(_) => Ending::Reset,
+                        _ => Ending::Close,
+                    };
                     log_dropped(shared, seq, 0);
-                    let _ = writer.shutdown(Shutdown::Both);
+                    end_connection(writer, ending);
                     return (0, 0, false);
                 }
                 Plan::Reply(_) => {
@@ -421,7 +438,7 @@ fn stream_reply(
     model: &str,
     reply: &str,
     targeted: bool,
-    drop_at: Option<usize>,
+    cut_at: Option<(usize, Ending)>,
 ) -> (u16, usize, bool) {
     // Only targeted requests are held or take a queued script; side requests
     // such as session titles get the plain reply at once.
@@ -454,9 +471,9 @@ request-id: req_mock_{seq:06}\r\ntransfer-encoding: chunked\r\nconnection: keep-
             log_closed(shared, seq, written);
             return (200, written, false);
         }
-        if drop_at == Some(written) {
+        if let Some((_, ending)) = cut_at.filter(|&(index, _)| index == written) {
             log_dropped(shared, seq, written);
-            let _ = writer.shutdown(Shutdown::Both);
+            end_connection(writer, ending);
             return (200, written, false);
         }
         let data = format!("{event}\n\n");
@@ -477,13 +494,13 @@ request-id: req_mock_{seq:06}\r\ntransfer-encoding: chunked\r\nconnection: keep-
         );
         written += 1;
     }
-    if drop_at.is_some_and(|index| index >= total) {
+    if let Some((_, ending)) = cut_at.filter(|&(index, _)| index >= total) {
         if !wait_tick(shared, writer, held) {
             log_closed(shared, seq, written);
             return (200, written, false);
         }
         log_dropped(shared, seq, written);
-        let _ = writer.shutdown(Shutdown::Both);
+        end_connection(writer, ending);
         return (200, written, false);
     }
     let done = writer
@@ -528,6 +545,21 @@ fn peer_closed(stream: &TcpStream) -> bool {
     };
     let _ = stream.set_nonblocking(false);
     closed
+}
+
+/// Ends a connection that a plan cuts short. A reset is sent when the caller
+/// drops the last handle to the socket.
+fn end_connection(writer: &TcpStream, ending: Ending) {
+    match ending {
+        Ending::Close => {
+            let _ = writer.shutdown(Shutdown::Both);
+        }
+        Ending::Reset => {
+            if let Err(error) = set_linger_zero(writer) {
+                eprintln!("mock-provider: cannot arm a reset: {error}");
+            }
+        }
+    }
 }
 
 /// Turns on SO_LINGER with a zero timeout, so closing the socket sends a TCP
@@ -866,10 +898,11 @@ mod tests {
         assert_eq!(parse_plan("drop:3"), Ok(Plan::Drop(3)));
         assert_eq!(parse_plan("close"), Ok(Plan::Close));
         assert_eq!(parse_plan("reset"), Ok(Plan::Reset));
+        assert_eq!(parse_plan("reset:1"), Ok(Plan::ResetAt(1)));
         assert!(parse_plan("status").is_err());
         assert!(parse_plan("drop:x").is_err());
         assert!(parse_plan("close:1").is_err());
-        assert!(parse_plan("reset:1").is_err());
+        assert!(parse_plan("reset:x").is_err());
         assert!(parse_plan("hang").is_err());
     }
 
@@ -1042,6 +1075,41 @@ mod tests {
         assert!(received.is_empty());
         assert_eq!(error.kind(), io::ErrorKind::ConnectionReset);
         assert!(answer(&shared, 2, "main", true).starts_with("HTTP/1.1 200 OK\r\n"));
+    }
+
+    #[test]
+    fn a_reset_at_plan_resets_the_stream_in_place_of_an_event() {
+        let shared = Arc::new(shared_with(&["--tick-ms", "200", "--respond", "reset:1"]));
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut server, _) = listener.accept().unwrap();
+        let server_shared = Arc::clone(&shared);
+        let serving = thread::spawn(move || {
+            let request = Request {
+                method: "POST".to_owned(),
+                target: "/v1/messages".to_owned(),
+                headers: Vec::new(),
+                body: br#"{"model":"main","stream":true}"#.to_vec(),
+            };
+            respond(&request, "/v1/messages", 1, &mut server, &server_shared)
+        });
+        // Read event 0 during the tick before the reset, so the reset cannot
+        // discard it unread.
+        let mut received = Vec::new();
+        let mut buffer = [0u8; 4096];
+        let error = loop {
+            match io::Read::read(&mut client, &mut buffer) {
+                Ok(0) => panic!("orderly end of stream instead of a reset"),
+                Ok(n) => received.extend_from_slice(&buffer[..n]),
+                Err(error) => break error,
+            }
+        };
+        let outcome = serving.join().unwrap();
+        let text = String::from_utf8(received).unwrap();
+        assert_eq!(outcome, (200, 1, false));
+        assert!(text.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(text.contains("event: message_start") && !text.contains("content_block_start"));
+        assert_eq!(error.kind(), io::ErrorKind::ConnectionReset);
     }
 
     #[test]

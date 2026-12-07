@@ -1,0 +1,690 @@
+{
+  "case": "three-prompts-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "500be5eb-e00f-4cd5-844c-585f87221b2a",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor (checked before each run); the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
+    "the environment is built from scratch: SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS, a minimal PATH (system32, Windows, Wbem, WindowsPowerShell), the home, profile, app data and temp variables above (HOME, USERPROFILE, HOMEDRIVE, HOMEPATH, APPDATA, LOCALAPPDATA, TEMP, TMP, CLAUDE_CONFIG_DIR), a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w7AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19150, WT_SESSION and NODE_EXTRA_CA_CERTS at a copy of the probe CA in the run's directories and NO_COLOR=1; ProgramFiles is not set",
+    "127.0.0.1:19150 is owned by the probe for the whole session: during a first launch it answers the two reachability checks under a probe CA (NODE_EXTRA_CA_CERTS) and refuses every other CONNECT; during every measured relaunch it refuses every connection, and it logged none",
+    "conpty-capture at 120x40 with 2000 lines of scrollback; a first launch completes onboarding (theme, custom key, security notes, trust) and exits by two Ctrl+C; the relaunch in the same directories is measured. The first prompt is typed 12.5 s after the composer's first frame, after the effort notice and the footer suffix have expired, and Enter follows the typed text",
+    "times are ms from the composer's first frame of the relaunch on the capture clock; mock times are aligned by a sync tick",
+    "the loopback mock is tools/mock-provider as changed on this branch (main's plans plus reset:N), built outside the repository; its --respond plans apply in order to requests for claude-opus-5-5, and requests for other models (the session-title request to claude-haiku-5-5) get the default reply",
+    "the mock answers the three main requests with queued scripts released without delay: 'Reply one, paragraph 1.' to 'Reply one, paragraph 8.' separated by blank lines, then the same for 'two' and 'three'; the second and third prompts are typed 1.5 s after the previous reply's last paragraph is drawn"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "{providerPlan}"
+    ]
+  },
+  "variants": [
+    {
+      "variant": "three-prompts",
+      "runs": [
+        "tty-three-120-1",
+        "tty-three-120-2"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "sse/reply_one.sse",
+        "--queue-events",
+        "sse/reply_two.sse",
+        "--queue-events",
+        "sse/reply_three.sse"
+      ],
+      "steps": [
+        {
+          "after": "the relaunch's composer, 12.5 s after its first frame (before typing)",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\workspace",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-three-120-1": [
+              13058,
+              13478
+            ],
+            "tty-three-120-2": [
+              13046,
+              13452
+            ]
+          }
+        },
+        {
+          "input": {
+            "text": "First prompt.",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "0": "",
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\workspace",
+            "4": "",
+            "5": "",
+            "6": "❯ First prompt.",
+            "7": "",
+            "8": "● Reply one, paragraph 1.",
+            "9": "",
+            "10": "  Reply one, paragraph 2.",
+            "11": "",
+            "12": "  Reply one, paragraph 3.",
+            "13": "",
+            "14": "  Reply one, paragraph 4.",
+            "15": "",
+            "16": "  Reply one, paragraph 5.",
+            "17": "",
+            "18": "  Reply one, paragraph 6.",
+            "19": "",
+            "20": "  Reply one, paragraph 7.",
+            "21": "",
+            "22": "  Reply one, paragraph 8.",
+            "23": "",
+            "24": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "25": "",
+            "26": "",
+            "27": "",
+            "28": "",
+            "29": "",
+            "30": "",
+            "31": "",
+            "32": "",
+            "33": "",
+            "34": "",
+            "35": "",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-three-120-1": [
+              14055,
+              15604
+            ],
+            "tty-three-120-2": [
+              15534,
+              15540
+            ]
+          }
+        },
+        {
+          "input": {
+            "text": "Second prompt.",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "0": "  Reply one, paragraph 2.",
+            "1": "",
+            "2": "  Reply one, paragraph 3.",
+            "3": "",
+            "4": "  Reply one, paragraph 4.",
+            "5": "",
+            "6": "  Reply one, paragraph 5.",
+            "7": "",
+            "8": "  Reply one, paragraph 6.",
+            "9": "",
+            "10": "  Reply one, paragraph 7.",
+            "11": "",
+            "12": "  Reply one, paragraph 8.",
+            "13": "",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "15": "",
+            "16": "❯ Second prompt.",
+            "17": "",
+            "18": "● Reply two, paragraph 1.",
+            "19": "",
+            "20": "  Reply two, paragraph 2.",
+            "21": "",
+            "22": "  Reply two, paragraph 3.",
+            "23": "",
+            "24": "  Reply two, paragraph 4.",
+            "25": "",
+            "26": "  Reply two, paragraph 5.",
+            "27": "",
+            "28": "  Reply two, paragraph 6.",
+            "29": "",
+            "30": "  Reply two, paragraph 7.",
+            "31": "",
+            "32": "  Reply two, paragraph 8.",
+            "33": "",
+            "34": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "35": "",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-three-120-1": [
+              17648,
+              17654
+            ],
+            "tty-three-120-2": [
+              16075,
+              17605
+            ]
+          }
+        },
+        {
+          "input": {
+            "text": "Third prompt.",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "0": "  Reply two, paragraph 2.",
+            "1": "",
+            "2": "  Reply two, paragraph 3.",
+            "3": "",
+            "4": "  Reply two, paragraph 4.",
+            "5": "",
+            "6": "  Reply two, paragraph 5.",
+            "7": "",
+            "8": "  Reply two, paragraph 6.",
+            "9": "",
+            "10": "  Reply two, paragraph 7.",
+            "11": "",
+            "12": "  Reply two, paragraph 8.",
+            "13": "",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "15": "",
+            "16": "❯ Third prompt.",
+            "17": "",
+            "18": "● Reply three, paragraph 1.",
+            "19": "",
+            "20": "  Reply three, paragraph 2.",
+            "21": "",
+            "22": "  Reply three, paragraph 3.",
+            "23": "",
+            "24": "  Reply three, paragraph 4.",
+            "25": "",
+            "26": "  Reply three, paragraph 5.",
+            "27": "",
+            "28": "  Reply three, paragraph 6.",
+            "29": "",
+            "30": "  Reply three, paragraph 7.",
+            "31": "",
+            "32": "  Reply three, paragraph 8.",
+            "33": "",
+            "34": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "35": "",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-three-120-1": [
+              18187,
+              19701
+            ],
+            "tty-three-120-2": [
+              18112,
+              19638
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "PageUp"
+            ]
+          },
+          "rows": {
+            "0": "❯ First prompt.",
+            "1": "  Reply one, paragraph 4.",
+            "2": "",
+            "3": "  Reply one, paragraph 5.",
+            "4": "",
+            "5": "  Reply one, paragraph 6.",
+            "6": "",
+            "7": "  Reply one, paragraph 7.",
+            "8": "",
+            "9": "  Reply one, paragraph 8.",
+            "10": "",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "",
+            "13": "❯ Second prompt.",
+            "14": "",
+            "15": "● Reply two, paragraph 1.",
+            "16": "",
+            "17": "  Reply two, paragraph 2.",
+            "18": "",
+            "19": "  Reply two, paragraph 3.",
+            "20": "",
+            "21": "  Reply two, paragraph 4.",
+            "22": "",
+            "23": "  Reply two, paragraph 5.",
+            "24": "",
+            "25": "  Reply two, paragraph 6.",
+            "26": "",
+            "27": "  Reply two, paragraph 7.",
+            "28": "",
+            "29": "  Reply two, paragraph 8.",
+            "30": "",
+            "31": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "32": "",
+            "33": "❯ Third prompt.",
+            "34": "                                               Jump to bottom (ctrl+End) ↓"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-three-120-1": [
+              20188,
+              20191
+            ],
+            "tty-three-120-2": [
+              20122,
+              20125
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "PageUp"
+            ]
+          },
+          "rows": {
+            "0": "",
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\workspace",
+            "5": "",
+            "6": "❯ First prompt.",
+            "7": "",
+            "8": "● Reply one, paragraph 1.",
+            "9": "",
+            "10": "  Reply one, paragraph 2.",
+            "11": "",
+            "12": "  Reply one, paragraph 3.",
+            "13": "",
+            "14": "  Reply one, paragraph 4.",
+            "15": "",
+            "16": "  Reply one, paragraph 5.",
+            "17": "",
+            "18": "  Reply one, paragraph 6.",
+            "19": "",
+            "20": "  Reply one, paragraph 7.",
+            "21": "",
+            "22": "  Reply one, paragraph 8.",
+            "23": "",
+            "24": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "25": "",
+            "26": "❯ Second prompt.",
+            "27": "",
+            "28": "● Reply two, paragraph 1.",
+            "29": "",
+            "30": "  Reply two, paragraph 2.",
+            "31": "",
+            "32": "  Reply two, paragraph 3.",
+            "33": "",
+            "34": "  Reply two, paragraph 4.                      Jump to bottom (ctrl+End) ↓"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-three-120-1": [
+              20677,
+              20681
+            ],
+            "tty-three-120-2": [
+              20602,
+              20606
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+End"
+            ]
+          },
+          "rows": {
+            "0": "  Reply two, paragraph 2.",
+            "1": "",
+            "2": "  Reply two, paragraph 3.",
+            "3": "",
+            "4": "  Reply two, paragraph 4.",
+            "6": "  Reply two, paragraph 5.",
+            "8": "  Reply two, paragraph 6.",
+            "10": "  Reply two, paragraph 7.",
+            "12": "  Reply two, paragraph 8.",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "16": "❯ Third prompt.",
+            "18": "● Reply three, paragraph 1.",
+            "20": "  Reply three, paragraph 2.",
+            "22": "  Reply three, paragraph 3.",
+            "24": "  Reply three, paragraph 4.",
+            "26": "  Reply three, paragraph 5.",
+            "28": "  Reply three, paragraph 6.",
+            "30": "  Reply three, paragraph 7.",
+            "32": "  Reply three, paragraph 8.",
+            "34": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-three-120-1": [
+              21157,
+              21160
+            ],
+            "tty-three-120-2": [
+              21080,
+              21083
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-three-120-1": [
+              21636,
+              21636
+            ],
+            "tty-three-120-2": [
+              21571,
+              21571
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "rows": {
+            "1": "Resume this session with:",
+            "2": "claude --resume {sessionId}"
+          },
+          "title": "",
+          "buffer": "main",
+          "observedMs": {
+            "tty-three-120-1": [
+              22126,
+              23070
+            ],
+            "tty-three-120-2": [
+              22052,
+              22988
+            ]
+          },
+          "note": "the process exits with status 0 and leaves the alternate screen; this step lists the main screen's non-blank rows, the others are blank"
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "model": "claude-haiku-5-5",
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 6
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "First prompt."
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "sameBodyAsFirstMain": true,
+            "stream": true,
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 20
+              }
+            ]
+          },
+          {
+            "model": "claude-haiku-5-5",
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 6
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "First prompt."
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              },
+              {
+                "role": "assistant",
+                "text": [
+                  "Reply one, paragraph 1.\n\nReply one, paragraph 2.\n\nReply one, paragraph 3.\n\nReply one, paragraph 4.\n\nReply one, paragraph 5.\n\nReply one, paragraph 6.\n\nReply one, paragraph 7.\n\nReply one, paragraph 8."
+                ]
+              },
+              {
+                "role": "user",
+                "text": [
+                  "Second prompt."
+                ]
+              }
+            ],
+            "sameBodyAsFirstMain": false,
+            "stream": true,
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 20
+              }
+            ]
+          },
+          {
+            "model": "claude-haiku-5-5",
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 6
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "First prompt."
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              },
+              {
+                "role": "assistant",
+                "text": [
+                  "Reply one, paragraph 1.\n\nReply one, paragraph 2.\n\nReply one, paragraph 3.\n\nReply one, paragraph 4.\n\nReply one, paragraph 5.\n\nReply one, paragraph 6.\n\nReply one, paragraph 7.\n\nReply one, paragraph 8."
+                ]
+              },
+              {
+                "role": "user",
+                "text": [
+                  "Second prompt."
+                ]
+              },
+              {
+                "role": "assistant",
+                "text": [
+                  "Reply two, paragraph 1.\n\nReply two, paragraph 2.\n\nReply two, paragraph 3.\n\nReply two, paragraph 4.\n\nReply two, paragraph 5.\n\nReply two, paragraph 6.\n\nReply two, paragraph 7.\n\nReply two, paragraph 8."
+                ]
+              },
+              {
+                "role": "user",
+                "text": [
+                  "Third prompt."
+                ]
+              }
+            ],
+            "sameBodyAsFirstMain": false,
+            "stream": true,
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 20
+              }
+            ]
+          }
+        ],
+        "exitCode": 0,
+        "mainTranscriptAfterExit": [
+          "",
+          "Resume this session with:",
+          "claude --resume {sessionId}"
+        ],
+        "observedMainRequestMs": {
+          "tty-three-120-1": [
+            13992,
+            16087,
+            18133
+          ],
+          "tty-three-120-2": [
+            13983,
+            16042,
+            18072
+          ]
+        }
+      }
+    }
+  ],
+  "expected": {
+    "layout": "each Turn adds its prompt row ('❯ …'), a blank row, the reply (first paragraph after '● ', the others indented two columns, blank rows between paragraphs), a blank row and its completion row; the header stays above the first prompt until the transcript no longer fits, then the view keeps the newest content at the bottom and the header and older rows move out of the top",
+    "history": "each main request carries the whole conversation: the first prompt with its system reminder, the environment message, then for every earlier Turn its reply and the next prompt; every prompt also sends one session-title request to claude-haiku-5-5",
+    "scrolling": "PageUp shows earlier Turns with the prompt row of the Turn at the top pinned on row 0; Ctrl+End returns to the bottom",
+    "afterExit": "only the resume hint remains on the main screen; nothing reaches the scrollback",
+    "files": {
+      "profile": [
+        ".claude.json",
+        "backups/",
+        "backups/.claude.json.backup.{epochMs}",
+        "history.jsonl",
+        "projects/",
+        "projects/{projectKey}/",
+        "projects/{projectKey}/memory/",
+        "projects/{projectKey}/{sessionId}.jsonl",
+        "sessions/",
+        "settings.json"
+      ],
+      "temporary directory": [
+        "claude/"
+      ],
+      "workspace": "no entries",
+      "app data (Roaming and Local)": "no entries",
+      "home": "no entries outside the probe directories",
+      "credentialManager": "no target added or removed",
+      "note": "backups/.claude.json.backup.{epochMs} entries follow the 60 s rule of terminal/rate-limit-429-120x40.json and are not compared"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in terminal/stream-two-chunks-120x40.json: {spinner} is one animation frame of · ✢ ✳ ✶ ✻ ✽ *; {titleSpinner} is ◐ or ◑; {verb} is a random present-participle verb and {pastVerb} a random past-tense verb; {seconds} and {minutes} are elapsed time; {tokens} is the spinner's token count; {elapsed} is the spinner's elapsed time when it shows no token count (Ns or Nm Ns); {clock} is local time as h:mm AM/PM; {sessionId} is the session UUID; {productName} is the comparator's name in the title; {n} is a countdown value; {tip} is a spinner tip; {mockPort} is the mock's loopback port; {ruleFullWidth} is a row of ─ across the whole width.",
+    "A step's rows are the rows that changed since the previous step's state; the first step lists its non-blank rows, and a step marked full lists every row. Trailing spaces are ignored. The composer prompt is ❯ followed by U+00A0, and in rows that start with '  ⎿' the space after ⎿ is U+00A0; both are compared as spaces.",
+    "observedMs gives, per run, the first and last capture times at which the step's state was seen; observed values are not compared.",
+    "requests lists every request of the relaunch in order: the model, for claude-opus-5-5 the history (role and text blocks, with {systemReminder} for the leading <system-reminder> block and {environment} for the environment block), whether the body equals the first main request's, and how the mock ended it.",
+    "A session-title request and the main request sent for the same prompt are started together and reach the mock on separate connections, so their arrival order is a race. Over the 84 such pairs in the evidence of the eight wave-7 terminal fixtures, the re-measurement 4af0bf53-88bd-4a36-a756-01b0affcca39 and the verifier's f6f9d984-21a5-494c-b3b4-3fce051cd045, the main request arrived from 2 ms before to 37 ms after the title request on the mock's clock, and first once (f6f9d984, run tra1-429-retry-after-60.5-1). requests lists each such pair title first and their relative order is not compared; the order of the main requests among themselves and each pair's place among the other requests are compared. Static reading (chunk-7efwbsvy.js): at the start of a Turn the client calls requestSessionTitle and goes on without awaiting it."
+  ],
+  "coverage": "Two runs in separate fresh profiles agreed on every listed row, title, drawn cursor, request sequence and history, main transcript after exit and exit status. Not covered: more Turns than the scrollback holds, a Turn with tools, and the classic renderer."
+}
