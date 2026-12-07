@@ -28,6 +28,10 @@ Invoke a CLI option without its required value; expand to positional inputs, ali
 - [x] [Root help](../../../fixtures/cli/root-help.json) and [root version](../../../fixtures/cli/root-version.json) each repeat byte-for-byte at piped EOF. Neither left entries in the observed workspace, profile or temporary directories. Help advertises public signatures; their effects are separate cases.
 - [ ] Characterize the remaining entries, recording both output channels, status and EOF behavior.
 - [ ] For each entry, record invocation, mode, preconditions, observable result, negative path and an opaque evidence ID or a specific blocker. Keep raw captures and pins external. A measured reference is not an implementation.
+- [ ] Queued by [P05](20-read-and-emit-a-single-print-result.md) on 2026-12-07. P05's cycle 3 clearances rely on comparator observations from its differential (`8072996c-b690-481a-8cd6-658132f34b57`) that no fixture records yet. Characterize them piped, with the conditions of [print-model-full-id](../../../fixtures/selection/print-model-full-id.json) or [input and value errors](../../../fixtures/print/input-and-value-errors.json):
+  - `-p --model` with no value: `error: option '--model <model>' argument missing`, exit 1, no request (cited by `P05-model-option.json`).
+  - `--model` composed with the other print options: `--model <ID> -p` with the prompt on stdin, `-p "<prompt>" --model <ID> --output-format json`, and a provider-qualified ID with the prompt on stdin (cited by `P05-model-option.json`).
+  - The input checks before an unusable Provider setting, with no Model: `-p` with stdin at EOF and `-p ""` with an empty `ANTHROPIC_API_KEY`, whitespace-only stdin with an `https://` base URL, and `-p --output-format stream-json` with an `https://` base URL (cited by `P05-no-model-conditions.json`).
 
 ### Wave 1: root queries and single print results
 

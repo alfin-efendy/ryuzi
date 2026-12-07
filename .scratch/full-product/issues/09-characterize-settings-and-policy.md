@@ -38,6 +38,10 @@ Wave 3 assignments, measured as entries 9 to 16:
 - [x] Trust in a subfolder of a git repository the run creates, and in the fresh home directory used as the workspace, interactive: entry 15.
 - [x] Fix-prompt word wrap of the Settings Error dialog for paths shorter than 85 characters, longer than 136 and containing spaces, interactive: entry 16.
 - [ ] Managed rules and the managed-settings notice: blocked, see [Blocked](#blocked).
+- [ ] Queued by [P05](20-read-and-emit-a-single-print-result.md) on 2026-12-07. P05's cycle 3 clearances rely on comparator observations from its differential (`8072996c-b690-481a-8cd6-658132f34b57`) that no fixture records yet. Characterize them in print mode, with the conditions of [model precedence](../../../fixtures/settings/model-precedence-print.json):
+  - The six source combinations in a trusted workspace, with the prompt on stdin (cited by `P05-model-setting.json`).
+  - `ANTHROPIC_MODEL` over all three settings files and over the user file alone, and `--model` over `ANTHROPIC_MODEL` and the settings (cited by `P05-model-setting.json`).
+  - An untrusted project's provider-qualified model, `anthropic::claude-opus-4-6`, which the comparator sends whole (cited by `P05-untrusted-project-model.json`).
 
 Wave 4 assignments:
 
