@@ -266,6 +266,10 @@ fn add_trust(state: &mut Map<String, Value>, workspace: &Path) {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc;
+    use std::thread;
+    use std::time::{Duration, SystemTime};
+
     use super::*;
 
     fn object(text: &str) -> Map<String, Value> {
@@ -360,6 +364,51 @@ mod tests {
             trusts(&state, Path::new(r"D:\w\B")),
             "the other grant was lost"
         );
+    }
+
+    #[test]
+    fn two_grants_whose_read_and_rename_interleave_are_both_kept() {
+        let scratch = Scratch::new("interleaved-grants");
+        let path = scratch.0.join(".ryuzi.json");
+        fs::write(&path, "{\n  \"hasCompletedOnboarding\": true\n}\n").unwrap();
+        let mut other = GlobalState::read(path.clone()).unwrap();
+        let (done, finished) = mpsc::channel();
+        let mut grant_b = None;
+        // Grant A has read the file again; grant B runs before A renames its new contents into
+        // place. B finishes at once unless A's write holds it back until after the rename.
+        update_file(&path, |state| {
+            add_trust(state, Path::new(r"D:\w\A"));
+            grant_b = Some(thread::spawn(move || {
+                let result = other.record_trust(Path::new(r"D:\w\B"));
+                let _ = done.send(());
+                result
+            }));
+            let _ = finished.recv_timeout(Duration::from_millis(500));
+        })
+        .unwrap();
+        grant_b.unwrap().join().unwrap().unwrap();
+
+        let state = object(&fs::read_to_string(&path).unwrap());
+        assert!(trusts(&state, Path::new(r"D:\w\A")), "grant A was lost");
+        assert!(trusts(&state, Path::new(r"D:\w\B")), "grant B was lost");
+        assert_eq!(scratch.names(), [".ryuzi.json"]);
+    }
+
+    #[test]
+    fn a_lock_left_by_a_stopped_launch_is_removed() {
+        let scratch = Scratch::new("stale-lock");
+        let path = scratch.0.join(".ryuzi.json");
+        fs::write(&path, "{\n  \"hasCompletedOnboarding\": true\n}\n").unwrap();
+        let lock = File::create(scratch.0.join(".ryuzi.json.lock")).unwrap();
+        lock.set_modified(SystemTime::now() - Duration::from_secs(60))
+            .unwrap();
+        drop(lock);
+        let mut launched = GlobalState::read(path.clone()).unwrap();
+
+        launched.record_trust(Path::new(r"D:\w\A")).unwrap();
+        let state = object(&fs::read_to_string(&path).unwrap());
+        assert!(trusts(&state, Path::new(r"D:\w\A")));
+        assert_eq!(scratch.names(), [".ryuzi.json"]);
     }
 
     #[test]

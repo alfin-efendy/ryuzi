@@ -533,10 +533,11 @@ const ALLOW_RULE: &str = "{\"permissions\": {\"allow\": [\"Bash(mkdir c09-marker
 
 /// Print mode decides trust by one `projects` entry: the home directory's own entry when the
 /// workspace is the home directory, and the repository root's entry in a repository subfolder,
-/// where the subfolder's own entry does not count. Untrusted, the project allow rule is ignored
-/// with a one-line notice whose remedy names that entry, in Ryuzi's own files (ADR 0004, 0005).
-/// The mock replies with text, so there is one request: the fixture's Bash call and second
-/// request need the tool loop (M4).
+/// where the subfolder's own entry does not count. Outside a repository, a trusted parent
+/// folder's entry does not trust the folder below it. Untrusted, the project allow rule is
+/// ignored with a one-line notice whose remedy names that entry, in Ryuzi's own files (ADR 0004,
+/// 0005). The mock replies with text, so there is one request: the fixture's Bash call and
+/// second request need the tool loop (M4).
 #[test]
 fn print_trust_comes_from_the_home_or_repository_root_entry() {
     let fixture = common::fixture("settings/print-trust-home-and-repo-subfolder.json");
@@ -546,11 +547,16 @@ fn print_trust_comes_from_the_home_or_repository_root_entry() {
         let layout = TrustLayout::new(case["layout"].str());
         let home = forward(layout.dirs.dir("home"));
         let repo = format!("{home}/outer/repo");
+        let parent = format!("{home}/outer");
         let keys: Vec<String> = match &case["profileProjects"] {
             Json::Null => Vec::new(),
             Json::Object(members) => members
                 .iter()
-                .map(|(key, _)| key.replace("{homeFwd}", &home).replace("{repoFwd}", &repo))
+                .map(|(key, _)| {
+                    key.replace("{homeFwd}", &home)
+                        .replace("{repoFwd}", &repo)
+                        .replace("{parentFwd}", &parent)
+                })
                 .collect(),
             other => panic!("{name}: profileProjects {other:?}"),
         };
@@ -684,6 +690,234 @@ fn print_withholds_untrusted_destinations_and_credentials() {
     layout.assert_untouched(&[key], "trusted");
 }
 
+/// `projectEnvOverProcess` in `untrusted-project-values.json`: the project's env value of a
+/// variable replaces the process value whole, untrusted and trusted, so the request carries
+/// only the project's custom header; without a project file the process value is sent.
+#[test]
+fn print_project_env_replaces_the_process_value() {
+    let fixture = common::fixture("settings/untrusted-project-values.json");
+    let record = &fixture["projectEnvOverProcess"];
+    let argv: Vec<String> = record["argv"].strings();
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let expect = &record["expect"];
+    let [untrusted, trusted, control] = record["cases"].array() else {
+        panic!("three cases")
+    };
+    let pair = |case: &Json| case["header"].strings();
+    let (project, process) = (pair(untrusted), pair(control));
+    let settings = format!(
+        "{{\"env\": {{\"ANTHROPIC_CUSTOM_HEADERS\": {}}}}}\n",
+        quote(&format!("{}: {}", project[0], project[1]))
+    );
+    let process_value = format!("{}: {}", process[0], process[1]);
+    for (case, trust, with_settings) in [
+        (untrusted, false, true),
+        (trusted, true, true),
+        (control, false, false),
+    ] {
+        let name = case["name"].str();
+        let layout = TrustLayout::new("workspace");
+        let key = forward(&layout.cwd);
+        let seeded = if trust { vec![key] } else { vec![] };
+        if trust {
+            layout.seed(&seeded);
+        }
+        let run = layout.run_with(
+            &argv,
+            "",
+            with_settings.then_some(settings.as_str()),
+            &[("ANTHROPIC_CUSTOM_HEADERS", &process_value)],
+        );
+
+        assert_eq!(run.stderr(), expect["stderrUtf8"].str(), "{name}");
+        assert_eq!(
+            String::from_utf8_lossy(&run.output.stdout),
+            expect["stdoutUtf8"].str(),
+            "{name}"
+        );
+        assert_eq!(
+            run.output.status.code().map(i64::from),
+            Some(expect["exitCode"].integer()),
+            "{name}"
+        );
+        assert_eq!(
+            run.primary.len() as i64,
+            expect["providerRequests"].integer(),
+            "{name}"
+        );
+        let header = pair(case);
+        let request = &run.primary[0];
+        assert_eq!(
+            request_header(request, &header[0]),
+            Some(header[1].as_str()),
+            "{name}"
+        );
+        let other = if with_settings {
+            &process[0]
+        } else {
+            &project[0]
+        };
+        assert_eq!(request_header(request, other), None, "{name}");
+        layout.assert_files(&seeded, with_settings, name);
+    }
+}
+
+/// `textOnlyNotice` in `untrusted-project-values.json`: untrusted, the allow notice is printed
+/// although the reply is text only and no tool is called, with JSON output too; trusted, stderr
+/// stays empty.
+#[test]
+fn print_allow_notice_with_a_text_only_reply() {
+    let fixture = common::fixture("settings/untrusted-project-values.json");
+    let record = &fixture["textOnlyNotice"];
+    let expect = &record["expect"];
+    let cases = record["cases"].array();
+    for case in cases {
+        let name = case["name"].str();
+        // The cases without settings of their own have the first case's one allow entry.
+        let settings = case
+            .get("projectSettings")
+            .unwrap_or(&cases[0]["projectSettings"])
+            .to_text();
+        let argv: Vec<String> = case["argv"].strings();
+        let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let json = argv.contains(&"json");
+        let trusted = name.contains("trusted (control)");
+        let layout = TrustLayout::new("workspace");
+        let seeded = if trusted {
+            vec![forward(&layout.cwd)]
+        } else {
+            vec![]
+        };
+        if trusted {
+            layout.seed(&seeded);
+        }
+        let run = layout.run_with(&argv, "", Some(&settings), &[]);
+
+        let stderr = match case["stderrUtf8"].str() {
+            "the one-entry notice above" => cases[0]["stderrUtf8"].str(),
+            text => text,
+        };
+        assert_eq!(run.stderr(), layout.notice(stderr), "{name}");
+        assert_eq!(
+            run.output.status.code().map(i64::from),
+            Some(expect["exitCode"].integer())
+        );
+        assert_eq!(
+            run.primary.len() as i64,
+            expect["providerRequests"].integer()
+        );
+        match json {
+            true => {
+                let result = run.result();
+                assert_eq!(result["subtype"].str(), "success", "{name}");
+                assert_eq!(result["num_turns"].integer(), 1, "{name}");
+                assert_eq!(result["result"].str(), "Mock reply.", "{name}");
+                assert_eq!(result["permission_denials"], Json::Array(vec![]), "{name}");
+            }
+            false => assert_eq!(
+                String::from_utf8_lossy(&run.output.stdout),
+                "Mock reply.\n",
+                "{name}"
+            ),
+        }
+        layout.assert_untouched(&seeded, name);
+    }
+}
+
+/// `custom-header-control-characters-print.json` with the prompt on stdin: a CR left in a
+/// custom header's value stops the turn before any request with the comparator's one-line
+/// message on stdout and exit 1; an LF ends the value; TAB and DEL are sent unchanged; a NUL
+/// in a project env value drops that entry. Each case runs with the value in the process
+/// environment and in a trusted project's env, as the fixture lists.
+#[test]
+fn print_custom_header_control_characters_as_measured() {
+    let fixture = common::fixture("settings/custom-header-control-characters-print.json");
+    let prompt = fixture["argv"].strings()[1].clone();
+    assert_eq!(fixture["argv"].strings(), ["-p", prompt.as_str()]);
+    let own = [
+        "Accept",
+        "Content-Type",
+        "User-Agent",
+        "anthropic-version",
+        "x-api-key",
+        "Host",
+        "Content-Length",
+    ];
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let control = name
+            .split("U+")
+            .nth(1)
+            .and_then(|code| u32::from_str_radix(&code[..4], 16).ok())
+            .and_then(char::from_u32)
+            .unwrap_or_else(|| panic!("{name}: no code point"));
+        let value = format!("X-C09-Ctl: a{control}b");
+        let expect = &case["expect"];
+        for source in case["sources"].strings() {
+            let context = format!("{name}, {source}");
+            let layout = TrustLayout::new("workspace");
+            let (settings, env, seeded) = match source.as_str() {
+                "process" => (
+                    None,
+                    vec![("ANTHROPIC_CUSTOM_HEADERS", value.as_str())],
+                    vec![],
+                ),
+                "project" => {
+                    let seeded = vec![forward(&layout.cwd)];
+                    layout.seed(&seeded);
+                    let settings = format!(
+                        "{{\"env\": {{\"ANTHROPIC_CUSTOM_HEADERS\": {}}}}}\n",
+                        quote(&value)
+                    );
+                    (Some(settings), vec![], seeded)
+                }
+                other => panic!("{context}: no source {other}"),
+            };
+            let run = layout.run_with(&["-p"], &prompt, settings.as_deref(), &env);
+
+            assert_eq!(
+                String::from_utf8_lossy(&run.output.stdout),
+                expect["stdoutUtf8"].str(),
+                "{context}"
+            );
+            assert_eq!(run.stderr(), expect["stderrUtf8"].str(), "{context}");
+            assert_eq!(
+                run.output.status.code().map(i64::from),
+                Some(expect["exitCode"].integer()),
+                "{context}"
+            );
+            assert_eq!(
+                run.primary.len() as i64,
+                expect["providerRequests"].integer(),
+                "{context}"
+            );
+            if let Some(request) = run.primary.first() {
+                let custom: Vec<String> = request["headers"]
+                    .array()
+                    .iter()
+                    .filter(|pair| {
+                        !own.iter()
+                            .any(|own| own.eq_ignore_ascii_case(pair[0].str()))
+                    })
+                    .map(|pair| format!("{}: {}", pair[0].str(), pair[1].str()))
+                    .collect();
+                match expect.get("headerLineHex") {
+                    Some(hex) => {
+                        assert_eq!(custom, [expect["headerLineReceived"].str()], "{context}");
+                        let bytes: String = custom[0]
+                            .bytes()
+                            .map(|byte| format!("{byte:02x}"))
+                            .collect();
+                        assert_eq!(bytes, hex.str(), "{context}");
+                    }
+                    None => assert!(custom.is_empty(), "{context}: sent {custom:?}"),
+                }
+            }
+            layout.assert_files(&seeded, settings.is_some(), &context);
+        }
+    }
+}
+
 /// The argv of the print trust fixtures.
 const ARGV: [&str; 4] = [
     "-p",
@@ -760,6 +994,11 @@ impl TrustLayout {
                 std::fs::write(repo.join(r".git\HEAD"), "ref: refs/heads/main\n").unwrap();
                 repo.join("sub")
             }
+            "parentFolder" => {
+                let workspace = dirs.dir("home").join(r"outer\ws");
+                std::fs::create_dir_all(&workspace).unwrap();
+                workspace
+            }
             other => panic!("no layout {other}"),
         };
         let profile = dirs.dir("config").to_path_buf();
@@ -794,23 +1033,42 @@ impl TrustLayout {
                 "{repoFwd}",
                 &format!("{}/outer/repo", forward(self.dirs.dir("home"))),
             )
+            .replace(
+                "{parentFwd}",
+                &format!("{}/outer", forward(self.dirs.dir("home"))),
+            )
+            .replace("{workspaceFwd}", &forward(&self.cwd))
     }
 
     /// Writes the project settings, with `{mockB}` naming the second mock, and runs the fixtures'
     /// argv with stdin at end of file, a dummy key and a configured model (ADR 0020).
     fn run(&self, settings: &str, env: &[(&str, &str)]) -> TrustRun {
+        self.run_with(&ARGV, "", Some(settings), env)
+    }
+
+    /// As `run`, with `argv` and `stdin`, and without a project settings file when `settings`
+    /// is `None`.
+    fn run_with(
+        &self,
+        argv: &[&str],
+        stdin: &str,
+        settings: Option<&str>,
+        env: &[(&str, &str)],
+    ) -> TrustRun {
         let primary = MockProvider::start(self.dirs.harness(), "Mock reply.");
         let secondary_dir = self.dirs.harness().join("secondary");
         std::fs::create_dir(&secondary_dir).unwrap();
         let secondary = MockProvider::start(&secondary_dir, "Mock reply.");
-        let project = self.cwd.join(".ryuzi");
-        std::fs::create_dir_all(&project).unwrap();
-        std::fs::write(
-            project.join("settings.json"),
-            settings.replace("{mockB}", &secondary.base_url()),
-        )
-        .unwrap();
-        let mut command = self.dirs.command(&ARGV);
+        if let Some(settings) = settings {
+            let project = self.cwd.join(".ryuzi");
+            std::fs::create_dir_all(&project).unwrap();
+            std::fs::write(
+                project.join("settings.json"),
+                settings.replace("{mockB}", &secondary.base_url()),
+            )
+            .unwrap();
+        }
+        let mut command = self.dirs.command(argv);
         command
             .current_dir(&self.cwd)
             .env("RYUZI_CONFIG_DIR", &self.profile)
@@ -818,7 +1076,7 @@ impl TrustLayout {
             .env("ANTHROPIC_BASE_URL", primary.base_url())
             .env("ANTHROPIC_MODEL", "claude-opus-5-5")
             .envs(env.iter().copied());
-        let output = feed(&mut command, "");
+        let output = feed(&mut command, stdin);
         TrustRun {
             output,
             primary: primary.finish(),
@@ -829,6 +1087,12 @@ impl TrustLayout {
     /// The run changed no file: the global state file still holds exactly the seeded entries,
     /// the workspace only its settings, and the temporary directory only `ryuzi/` (ADR 0019).
     fn assert_untouched(&self, keys: &[String], context: &str) {
+        self.assert_files(keys, true, context);
+    }
+
+    /// As `assert_untouched`, for a workspace that holds a project settings file only when
+    /// `settings` is set.
+    fn assert_files(&self, keys: &[String], settings: bool, context: &str) {
         let state = std::fs::read_to_string(self.state_file()).ok();
         match keys {
             [] => assert_eq!(state, None, "{context}: a state file was written"),
@@ -841,7 +1105,10 @@ impl TrustLayout {
                 assert_eq!(names, keys.iter().collect::<Vec<_>>(), "{context}");
             }
         }
-        let settings = [".ryuzi/", ".ryuzi/settings.json"];
+        let settings: &[&str] = match settings {
+            true => &[".ryuzi/", ".ryuzi/settings.json"],
+            false => &[],
+        };
         assert_eq!(common::entries_of(&self.cwd), settings, "{context}");
         assert_eq!(self.dirs.entries("temp"), ["ryuzi/"], "{context}");
         assert_eq!(
