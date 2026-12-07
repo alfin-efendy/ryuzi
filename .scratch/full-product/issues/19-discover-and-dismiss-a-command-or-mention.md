@@ -14,7 +14,7 @@ Requires gates: D0
 
 Predecessors: P03
 
-Clearance: pending
+Clearance: recorded
 
 Integrated: pending
 

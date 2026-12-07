@@ -1,0 +1,17 @@
+{
+  "ticket": "P04",
+  "entry": "Dismissal and negative paths (fixtures/discovery/esc-in-filtered-menu.json, unknown-command.json, unavailable-commands.json): Esc in a filtered menu closes it and keeps the draft, the cursor and focus; a later Esc arms 'esc again to clear' and a further one clears the draft into history; a query with no match shows 'No commands match'; Enter on an unknown command adds '∷ Unknown command: /name' and clears the draft; a lone '/' submitted with the menu closed adds the user row 'Commands are in the form /command [args]'; with --disable-slash-commands no menu opens and every command is unknown, so no selection can run one.",
+  "seam": "S2, S4",
+  "conditions": "As P04.json (seeded, trusted, fullscreen, 120x40, NO_COLOR, win32-input-mode keys; --disable-slash-commands as the only argument in its launch). Left and Right move the cursor with the menu open and leave the menu as it is; Esc with the menu open only closes it (two quick presses close and arm, three close, arm and clear; the cleared draft goes to history.jsonl). Typing reopens the menu for the new text. The no-match row '  No commands match \"/x\"' takes the menu's bottom row when the text after '/' is not empty and holds only letters, digits, '.', ':', '-' and '_'. Transcript rows start at row 6 with a blank row between entries: the notice '∷ Unknown command: /name' and the user row '❯ Commands are in the form /command [args]'; each records the draft in history.jsonl. Ryuzi sends no request for a lone '/' (ADR 0007), where the comparator made a session-naming request; that difference is ADR 0007's and the request is not compared. Narrowed out, with the reason: the /add-dir dialog and its transcript record, the /usage settings panel, and the session transcript records (M3) are not part of this entry. /upgrade's refusal names a hosted subscription ('needs a {assistantName} subscription'); whether Ryuzi offers or refuses hosted-subscription commands is an open scope decision that is not this ticket's to make, so Ryuzi reports /upgrade and /extra-usage as unknown commands and the /upgrade step is not compared. File effects (S4): history.jsonl gains each submitted or cleared draft; no session files (ADR 0015); the temporary directory keeps only the empty ryuzi/ (ADR 0019).",
+  "evidence": {
+    "F03": ["fixtures/discovery/esc-in-filtered-menu.json", "fixtures/discovery/unknown-command.json", "fixtures/discovery/unavailable-commands.json", "docs/adr/0007-no-model-request-before-a-submitted-prompt.md", "docs/adr/0015-compare-persistent-files-not-transient-ones.md", "docs/adr/0019-leave-at-most-an-empty-ryuzi-temporary-directory.md"]
+  },
+  "gates": [],
+  "predecessors": ["P03"],
+  "testName": "dismissing_the_menu_and_unknown_commands",
+  "read": ["fixtures/discovery/esc-in-filtered-menu.json", "fixtures/discovery/unknown-command.json", "fixtures/discovery/unavailable-commands.json"],
+  "tests": ["tests/common/shell.rs", "tests/terminal_discovery.rs", "src/adapters/input/tui/composer.rs", "tools/conpty-capture"],
+  "source": ["src/main.rs", "src/adapters/input/cli.rs", "src/adapters/input/tui.rs", "src/adapters/input/tui/composer.rs", "src/adapters/input/tui/menu.rs", "src/adapters/input/tui/view.rs"],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-07)"
+}

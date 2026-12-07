@@ -1,0 +1,17 @@
+{
+  "ticket": "P04",
+  "entry": "The @ list in git workspaces (fixtures/discovery/mention-list-git-commits-120x40.json, git-subfolder-and-worktree-120x40.json, and the git launches of file-mention.json and mention-file-kinds-120x40.json): with git on PATH a query searches git's tracked and untracked-but-not-ignored files, so an ignored file is offered only by the bare '@'.",
+  "seam": "S2, S4",
+  "conditions": "As P04-mention-list.json, with git on PATH. The index is 'git -c core.quotepath=false ls-files --recurse-submodules' run in the root of the repository that holds the launch folder (found from a .git folder or a .git file), then 'git ls-files --others --exclude-standard'; folders are derived from the paths and end with '\\'. At the repository root, which a linked worktree's root is, git's paths keep '/'; in a subfolder every path is relative to the launch folder with backslashes ('deep\\leaf.rs', '..\\README.md'). Whether the repository has commits changes nothing. With no untracked files the folders come before the files in the index, otherwise the tracked files, their folders, then the untracked files and theirs. Tab after '@src' with 'src\\' selected inserts 'src\\' and no list follows, since git's paths use '/'. The bare '@' reads only the launch folder's own entries, .git\\ (or a worktree's .git file, without '\\') included. Narrowed out, with the reason: the comparator also indexes the absolute paths of the configuration files it loads and their folders, so its @sec rows depend on the run directory's letters; the fixture records them as path-dependent and does not compare them, and Ryuzi, which does not index its configuration files, leaves them out; agent rows as in P04-mention-list.json. File effects (S4): nothing is written by Ryuzi; git may refresh its own index file in the repository, which is the workspace's and not compared.",
+  "evidence": {
+    "F03": ["fixtures/discovery/mention-list-git-commits-120x40.json", "fixtures/discovery/git-subfolder-and-worktree-120x40.json", "fixtures/discovery/file-mention.json", "fixtures/discovery/mention-file-kinds-120x40.json", "docs/adr/0005-project-settings-under-ryuzi-directory.md"]
+  },
+  "gates": [],
+  "predecessors": ["P03"],
+  "testName": "the_mention_list_in_git_workspaces",
+  "read": ["fixtures/discovery/mention-list-git-commits-120x40.json", "fixtures/discovery/git-subfolder-and-worktree-120x40.json"],
+  "tests": ["tests/common/shell.rs", "tests/terminal_discovery.rs", "src/adapters/output/files.rs", "tools/conpty-capture"],
+  "source": ["src/adapters/output/files.rs", "src/domain/mention.rs", "src/adapters/input/tui.rs"],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-07)"
+}
