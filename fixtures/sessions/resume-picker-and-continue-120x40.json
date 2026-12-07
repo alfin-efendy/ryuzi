@@ -215,7 +215,7 @@
         },
         {
           "input": { "text": "Delta topic.", "keys": ["Enter"] },
-          "requests": ["claude-opus-5-5 with header S1: [user: reminder, 'Alpha topic.'], [system], [assistant: 'Alpha reply.'], [user: 'Delta topic.']"],
+          "requests": ["claude-opus-5-5 with header S1: [user: reminder, 'Alpha topic.'], [system], [assistant: 'Alpha reply.'], [user: 'Delta topic.']. No title request"],
           "files": "S1.jsonl gains 13 records: file-history-snapshot, api-request-route, last-prompt, mode, permission-mode, atis-latch, api-request-route, user (parent: S1's previous leaf), api-request, assistant, system turn_duration, cost-state x2. The records without a uuid came in a different order relative to the turn's records in the two runs"
         },
         { "input": { "keys": ["Ctrl+C", "Ctrl+C"] }, "exitCode": 0, "mainScreenAfterExit": { "1": "Resume this session with:", "2": "{command} --resume {S1}" } }
