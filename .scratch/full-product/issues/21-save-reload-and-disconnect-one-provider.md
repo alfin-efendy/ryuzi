@@ -84,3 +84,57 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
     - The effort half of the relaunch and the relaunch after `s` (entry 7). The comparator's '● high · /effort' row is not shown by Ryuzi.
     - The comparator's 'not used here … /config' row and its 'Once fixed' placeholder.
   - Redaction: the scan found no account name, host name or home path. The comparator's `machineID` in the three copied `.claude.json` files was replaced with `<machine-id>`, and this is recorded in the capture's REDACTIONS.md.
+- 2026-12-08, workflow under owner delegation, fix round after the Standards review of `303abe8`. The review's verdict was changes: one blocking finding and four minor ones. The reviewer ran no comparator probe, so the review has no evidence ID of its own; it checked `303abe8` and, test first, `15544db`.
+  - Commits:
+    - `7937b39`: the key dialog's new place, three pseudo-console tests, the DPAPI copy guard, the doc comment and blank-line fixes, and the updated clearances ([P07-environment-key-approval](../clearances/P07-environment-key-approval.json), [P07](../clearances/P07.json)).
+    - This comment.
+  - Blocking (Standards): Ryuzi asked about the environment key before the trust dialog, where the comparator asks after it.
+    - Fixed in `7937b39`. `session()` now asks about the key once no trust decision is due: after the trust dialog, before the invalid settings dialog, or before the composer when neither dialog is due.
+    - The reviewer suggested asking after the whole decision loop. The comparator asks before the settings dialog instead (below), so the fix follows the comparator.
+  - Comparator observation: evidence `e589b20d-e9ad-4c97-970f-7129ef15f93b`.
+    - One run per case, the comparator beside Ryuzi built from the source committed as `7937b39`, in onboarded profiles with a key never answered before.
+    - Untrusted Workspace: the trust dialog comes first. Yes, then the key dialog drawn from row 1. Esc rejects the key, the composer opens, and the exit status is 0. Matched.
+    - Declining trust: exit 1 with the not-trusted message, no key dialog and no recorded answer. Matched, apart from the command name (identity).
+    - Trusted Workspace with a project settings file that does not parse: the key dialog, then Settings Error; Continue opens the composer. Matched.
+    - Ctrl+C on the key dialog: the footer row reads 'Press Ctrl-C again to exit'. The second Ctrl+C erases the dialog, leaves the cursor visible at row 0, column 0, and exits 1; no answer is recorded. Matched.
+    - Not matched, and narrowed out in the clearance: the hidden cursor's position on a dialog drawn after another dialog. Ryuzi leaves it at row 39, column 119; the comparator leaves it at the dialog's footer. The cursor is not visible there.
+    - Hygiene:
+      - The comparator's SHA-256 matched before the first run and after the last.
+      - The refusing logger on 127.0.0.1:19230 received no connection, and the mock received no request.
+      - Credential Manager target names were the same 41 before and after.
+      - The host name was replaced with `<host>` in 10 copied files and the comparator's `machineID` with `<machine-id>` in 15, 23 files in all, as the capture's REDACTIONS.md records. A second scan, ignoring case, found no account name, host name, home path or real-profile term, and the scan list was deleted.
+  - Test first for the blocking fix:
+    - With `303abe8`'s `src/adapters/input/tui.rs`, `trust_comes_before_the_environment_key` failed: the wait for the trust dialog did not match, because the key dialog came first.
+    - With the key asked after the whole decision loop (the reviewer's placement), `the_environment_key_is_asked_about_before_the_settings_dialog` failed.
+    - Both pass at `7937b39`.
+    - `ctrl_c_twice_on_the_key_dialog_ends_the_launch_and_records_nothing` passed at `303abe8` too. It pins behaviour that was already right and is now observed on the comparator.
+  - Minor findings:
+    - `/login` cannot replace a saved key (Standards). Narrowed in [P07](../clearances/P07.json):
+      - With a saved key, `/login <provider>` and the menu choice log in again with it, as P06's `/login <provider>` does.
+      - A login sends no request (ADR 0021), so a mistyped key is saved, reported as logged in and found at the first Turn.
+      - Replacing a saved key takes `/logout <provider>`, then `/login <provider>`.
+      - Offering to replace a saved key at `/login` would change P06's `/login <provider>` contract, so it waits on the per-Provider login methods of the subscription logins (ADR 0014).
+      - The slash menu's 'Switch Anthropic accounts' is the discovery fixture's description, not P07's.
+    - The misplaced doc comment on `Dialog::first_focus`: fixed.
+    - The DPAPI copy without a null guard: fixed. `take` returns an empty secret for a null buffer or a size of 0. The new test `an_empty_secret_round_trips_through_dpapi` passes with and without the guard, because DPAPI on this machine returned a buffer for the empty output. The null case is not reproduced.
+    - The two missing blank lines: fixed.
+  - Queued for characterize (C04), from evidence `e589b20d`, to be run twice per case for a fixture:
+    - the key dialog's order against the trust dialog and the invalid settings dialog after onboarding;
+    - declining trust with a key never answered;
+    - Ctrl+C twice on the key dialog.
+  - Checks at `7937b39`:
+    - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` pass.
+    - `cargo test --locked` passes: 235 unit, 4 cli_auth, 23 cli_root, 1 cli_version, 25 print (1 ignored) and 1 terminal_shell tests.
+    - The pseudo-console lane (`-- --ignored --test-threads=1`, under the serial lock, with `RYUZI_TEST_PROXY` at the refusing logger) passes: terminal_access 6, terminal_composer 8, terminal_discovery 8, terminal_exit 5, terminal_help 11, terminal_model 5 and terminal_shell 11. The S6 print test against the local Ollama container passes too.
+  - Unverified, replacing the list in the comment above:
+    - A real CryptProtectData failure: only a refusing stand-in was used.
+    - A blob moved to another Windows account: only a scrambling stand-in and a damaged real blob were used.
+    - A null output buffer from DPAPI.
+    - Print mode with a saved key.
+    - `auth login`.
+    - The approval dialog in the onboarding layout, where the comparator asks about the key before the trust dialog.
+    - The key dialog's order and Ctrl+C on it as a fixture: observed once per case only (queued above).
+    - Replacing a saved key at `/login`.
+    - Revocation reported by a Provider.
+    - The effort half of the relaunch and the relaunch after `s` (entry 7). The comparator's '● high · /effort' row is not shown by Ryuzi.
+    - The comparator's 'not used here … /config' row and its 'Once fixed' placeholder.
