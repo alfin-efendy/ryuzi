@@ -111,6 +111,20 @@ fn model(settings: &Value) -> Option<String> {
     Some(settings.get("model")?.as_str()?.to_owned())
 }
 
+/// Whether the local settings file of `workspace` loads: it parses as a JSON object whose
+/// `model`, if it has one, is a string. Other keys are not checked.
+pub fn local_settings_load(workspace: &Path) -> bool {
+    let file = workspace.join(".ryuzi").join("settings.local.json");
+    fs::read(file)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .is_some_and(|settings| loads(&settings))
+}
+
+fn loads(settings: &Value) -> bool {
+    settings.is_object() && settings.get("model").is_none_or(Value::is_string)
+}
+
 /// The `env` object's string values, in the file's order, and the number of allow rules.
 fn values(settings: &Value) -> ProjectValues {
     let env = settings
@@ -208,6 +222,16 @@ mod tests {
         assert_eq!(read(r#"{"model": 4}"#), None);
         assert_eq!(read(r#"{"env": {"ANTHROPIC_MODEL": "m"}}"#), None);
         assert_eq!(read(r#"["model"]"#), None);
+    }
+
+    #[test]
+    fn a_local_file_loads_as_an_object_with_a_string_model_if_any() {
+        let read = |text: &str| loads(&serde_json::from_str(text).unwrap());
+        assert!(read(r#"{"model": "claude-haiku-4-5"}"#));
+        assert!(read(r#"{"permissions": {"allow": ["Bash(ls)"]}}"#));
+        assert!(read("{}"));
+        assert!(!read(r#"{"model": 4}"#));
+        assert!(!read(r#"["model"]"#));
     }
 
     #[test]
