@@ -46,8 +46,9 @@ fn auth_status_without_a_credential_reports_each_provider_logged_out() {
     assert_eq!(text(&output.stdout), expected);
     assert_eq!(text(&output.stderr), "");
     assert_eq!(output.status.code(), Some(1));
-    let (json, _) = run(&["auth", "status", "--json"], &[]);
-    assert_eq!(text(&json.stdout), expected);
+    // `--json` asks for the same form; each run has its own directories.
+    let (json, other) = run(&["auth", "status", "--json"], &[]);
+    assert_eq!(text(&json.stdout), expected.replace(&data, &other));
 }
 
 #[test]

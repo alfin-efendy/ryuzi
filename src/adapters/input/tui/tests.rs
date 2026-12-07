@@ -1175,7 +1175,7 @@ fn a_key_entered_at_login_is_masked_saved_and_used() {
             line: "/login openai".into(),
             result: vec![
                 "Logged in to OpenAI · Using openai-default".into(),
-                "     Your OpenAI key is saved for this Windows account".into(),
+                "Your OpenAI key is saved for this Windows account".into(),
             ],
         })
     );
@@ -1217,7 +1217,7 @@ fn a_key_that_cannot_be_saved_is_reported_and_nothing_changes() {
     let file = scratch.0.join(credentials::FILE);
     let store = Box::new(Protected::at(Some(file.clone()), Refusing));
     let mut boot = Boot::default();
-    let (conversation, _) = talk(chat_over(&[openai.clone()], store));
+    let (conversation, _) = talk(chat_over(std::slice::from_ref(&openai), store));
     let mut shell = shell(&mut boot, conversation);
     let mut effects = shell.enter("/login openai");
     effects.extend(shell.input(

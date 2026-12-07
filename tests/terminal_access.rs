@@ -237,6 +237,7 @@ fn an_environment_key_is_asked_about_once_and_never_saved() {
         [
             ("ANTHROPIC_API_KEY", key.to_owned()),
             ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.to_owned()),
         ]
     };
     let dialog = |key: &str, yes: bool| -> Vec<(usize, String)> {

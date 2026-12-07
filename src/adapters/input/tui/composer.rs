@@ -511,9 +511,10 @@ impl Composer {
             ("exit", _) => Effect::Exit,
             ("tui", "classic") => Effect::Switch(Renderer::Classic, line.clone()),
             ("tui", "fullscreen") => Effect::Switch(Renderer::Fullscreen, line.clone()),
-            // Bare /login, /logout and /model are their own entries (P07, P12); with an argument
-            // they connect or disconnect a Provider or select a Model.
-            ("login", provider) if !provider.is_empty() => Effect::Login {
+            // Bare /login lists the Providers (P07); bare /logout and /model are their own
+            // entries (P12). With an argument they connect or disconnect a Provider or select a
+            // Model.
+            ("login", provider) => Effect::Login {
                 provider: provider.to_owned(),
                 line: line.clone(),
             },

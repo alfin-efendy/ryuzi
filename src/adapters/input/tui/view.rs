@@ -116,6 +116,34 @@ pub fn declined() -> [String; 2] {
     ]
 }
 
+/// The environment key dialog's rows, from the blank row above its rule to its footer, as the
+/// comparator draws it at a relaunch (fixtures/access/api-key-approval-relaunch-120x40.json):
+/// the key by its variable, the comparator's 'sk-ant-...' and its last characters `tail`. `focus`
+/// is 0 for Yes and 1 for No.
+pub fn api_key_dialog(
+    width: usize,
+    variable: &str,
+    tail: &str,
+    focus: usize,
+    armed: bool,
+) -> Vec<String> {
+    let marker = |index| if index == focus { "❯ " } else { "  " };
+    vec![
+        String::new(),
+        rule(width),
+        "  Detected a custom API key in your environment".into(),
+        String::new(),
+        format!("  {variable}: sk-ant-...{tail}"),
+        String::new(),
+        "  Do you want to use this API key?".into(),
+        String::new(),
+        format!("  {}Yes", marker(0)),
+        format!("  {}No (recommended)", marker(1)),
+        String::new(),
+        format!("  {}", if armed { CTRL_C_HINT } else { FOOTER }),
+    ]
+}
+
 /// The invalid settings dialog's rows, from the blank row above its rule to its footer. `focus`
 /// indexes 'Fix with Ryuzi', 'Exit and fix manually' and 'Continue without these settings'.
 pub fn settings_dialog(
