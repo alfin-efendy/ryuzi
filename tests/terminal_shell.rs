@@ -11,12 +11,13 @@
 mod common;
 
 use std::fs;
+use std::time::Duration;
 
 use common::json::Json;
 use common::shell::{
     assert_restored, assert_rows, assert_screen, assert_shell_modes, fixture_rows, forward,
-    header_row, keys, row, substitute, tree, wait_exit, wait_for, Probe, Step, COMMAND, PRODUCT,
-    TEMPORARY, VERSION,
+    header_row, keys, keys_apart, row, sleep, substitute, tree, wait_exit, wait_for, Probe, Step,
+    COMMAND, PRODUCT, TEMPORARY, VERSION,
 };
 
 const TRUST_HEADING: &str = "Accessing workspace:";
@@ -683,6 +684,78 @@ fn trust_in_a_workspace_grants_nothing_to_its_sibling() {
     assert!(tree(&a).is_empty() && tree(&b).is_empty());
     assert_eq!(tree(&probe.temp), TEMPORARY);
     probe.assert_no_provider_request();
+}
+
+/// Two launches in one profile, in sibling workspaces that are both untrusted, with their trust
+/// dialogs open at once, as `concurrentGrants` in fixtures/terminal/trust-two-workspaces.json
+/// measures them: B starts after A, A accepts after its dialog has shown for 3 s and B after
+/// 6 s while A's composer is open, and each exits with Ctrl+C twice, in either order. A third
+/// pair accepts in both launches at the same moment, which the fixture did not measure. Every
+/// time, both trust records are kept and the profile holds only the global state file
+/// (P02-trust-write-interleaving.json).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn two_launches_granting_trust_at_once_keep_both_records() {
+    let fixture = common::fixture("terminal/trust-two-workspaces.json");
+    let expect = &fixture["concurrentGrants"]["expect"];
+    assert_eq!(expect["providerRequests"].integer(), 0);
+    let steps = |hold: u64, stay: u64| {
+        vec![
+            wait_for("dialog", TRUST_HEADING),
+            sleep("hold", hold),
+            keys_apart("accept", &["Down", "Enter"], 50),
+            wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+            sleep("stay", stay),
+            keys_apart("ctrl-c", &["Ctrl+C", "Ctrl+C"], 100),
+            wait_exit("exit"),
+        ]
+    };
+    // B's start after A's, each dialog's hold before Down and Enter, and each composer's stay
+    // before Ctrl+C twice, in milliseconds.
+    let pairs = [
+        ("A exits first", 300, (3000, 6000), (6000, 12000)),
+        ("B exits first", 300, (3000, 6000), (13000, 3000)),
+        ("same moment", 0, (3000, 3000), (3000, 3000)),
+    ];
+    for (name, offset, (hold_a, hold_b), (stay_a, stay_b)) in pairs {
+        let probe = Probe::new();
+        let a = probe.home.join("A");
+        let b = probe.home.join("B");
+        fs::create_dir(&a).unwrap();
+        fs::create_dir(&b).unwrap();
+        probe.seed_profile(&[]);
+        let (in_a, in_b) = std::thread::scope(|scope| {
+            let in_a = scope.spawn(|| probe.launch(&a, SIZE, &steps(hold_a, stay_a)));
+            std::thread::sleep(Duration::from_millis(offset));
+            let in_b = scope.spawn(|| probe.launch(&b, SIZE, &steps(hold_b, stay_b)));
+            (in_a.join().unwrap(), in_b.join().unwrap())
+        });
+
+        for (capture, workspace, shown) in [(&in_a, &a, r"~\A"), (&in_b, &b, r"~\B")] {
+            let context = format!("{name}: {shown}");
+            let dialog = fixture_rows(
+                &fixture["trustDialogRows"],
+                SIZE.0,
+                &workspace.to_string_lossy(),
+            );
+            assert_screen(capture.screen("dialog"), &dialog, &context);
+            assert_composer_then_clean_exit(capture, shown, &context);
+        }
+        let mut trusted = probe.trusted_projects();
+        if name == "same moment" {
+            trusted.sort();
+        }
+        assert_eq!(trusted, [forward(&a), forward(&b)], "{name}");
+        let state = probe.global_state();
+        let Json::Object(projects) = &state["projects"] else {
+            panic!("{name}: projects is not an object")
+        };
+        assert_eq!(projects.len(), 2, "{name}");
+        assert!(tree(&a).is_empty() && tree(&b).is_empty(), "{name}");
+        assert_eq!(tree(&probe.temp), TEMPORARY, "{name}");
+        assert_eq!(tree(&probe.profile), [".ryuzi.json"], "{name}");
+        probe.assert_no_provider_request();
+    }
 }
 
 #[test]

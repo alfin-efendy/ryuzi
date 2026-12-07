@@ -61,6 +61,9 @@ Wave 6 assignments, measured as entries 18 to 25:
 - [x] P02's allow-rules notice with a text-only reply: entry 23.
 - [x] P02's concurrent grants, interactive: entry 24.
 - [x] Control characters in `ANTHROPIC_CUSTOM_HEADERS` values, from the process environment and a trusted project's env, print: entry 25.
+- [ ] Queued by [P02](17-open-a-trusted-or-restricted-workspace.md) on 2026-12-07. P02's wave 6 clearances rely on comparator observations that its own differential makes beyond the fixtures. Characterize them:
+  - Two grants within the same 20 ms: two launches at 120x40 in one profile whose Down and Enter are sent at the same moment, the case entry 24 left unmeasured ([P02-trust-write-interleaving.json](../clearances/P02-trust-write-interleaving.json)). Whether both entries are kept, and what the comparator's lock leaves in the profile while it is held. P02's differential (evidence `22c1ebed-c899-4877-98b8-66fcf9911d63`) came no closer than 21 ms. When the comparator's two launches started together, their Enter writes came 221 and 252 ms apart. Starting B 50 to 75 ms before A brought them to 21 to 43 ms. Both entries were kept each time, and at 21 ms the second appeared 996 ms after the first.
+  - Entry 25 with the prompt on stdin and `-p` alone, as [P02-custom-header-control-characters.json](../clearances/P02-custom-header-control-characters.json) clears it, and with `--output-format json` for the CR case, which no fixture records. In P02's differential, the stdin form matched the fixture. For JSON output the comparator wrote its JSON result with `is_error` true, `subtype` "success", `terminal_reason` "api_error", the message as `result`, and exit 1.
 
 ### Probe conditions
 

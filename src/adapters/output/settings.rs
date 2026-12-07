@@ -90,14 +90,18 @@ pub fn project_values(workspace: &Path) -> ProjectValues {
         .unwrap_or_default()
 }
 
-/// The `env` object's string values, in the file's order, and the number of allow rules.
+/// The `env` object's string values, in the file's order, and the number of allow rules. A value
+/// that holds a NUL, which no environment variable can, is left out.
 fn values(settings: &Value) -> ProjectValues {
     let env = settings
         .get("env")
         .and_then(Value::as_object)
         .map(|env| {
             env.iter()
-                .filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_owned())))
+                .filter_map(|(name, value)| {
+                    let value = value.as_str().filter(|value| !value.contains('\0'))?;
+                    Some((name.clone(), value.to_owned()))
+                })
                 .collect()
         })
         .unwrap_or_default();

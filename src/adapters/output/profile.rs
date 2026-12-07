@@ -6,6 +6,8 @@ use std::env;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
@@ -52,13 +54,15 @@ impl Profile for GlobalState {
 }
 
 /// Reads the global state file at `path` afresh, applies `change` and replaces the file when
-/// anything changed. Returns the state as changed. A failure names the file.
+/// anything changed, all while holding the file's lock, so that no other launch's write falls
+/// between the read and the replacement. Returns the state as changed. A failure names the file.
 fn update_file(
     path: &Path,
     change: impl FnOnce(&mut Map<String, Value>),
 ) -> io::Result<Map<String, Value>> {
     let named =
         |error: io::Error| io::Error::new(error.kind(), format!("{}: {error}", path.display()));
+    let _lock = Lock::take(path).map_err(named)?;
     let mut state = match serde_json::from_slice(&fs::read(path).map_err(named)?) {
         Ok(Value::Object(state)) => state,
         Ok(_) => return Err(named(io::Error::other("not a JSON object"))),
@@ -72,6 +76,66 @@ fn update_file(
         replace(path, |file| file.write_all(text.as_bytes())).map_err(named)?;
     }
     Ok(state)
+}
+
+/// How long a write may hold the lock of the global state file. A lock older than this was left
+/// by a launch that stopped while it held it.
+const LOCK_STALE: Duration = Duration::from_secs(10);
+
+/// The lock every write of a global state file holds: the file `<its name>.lock` beside it, which
+/// only one launch at a time can create. Removed when dropped.
+struct Lock(PathBuf);
+
+impl Lock {
+    /// Takes the lock of the file at `path`, waiting while another launch holds it. A lock older
+    /// than `LOCK_STALE` is removed first.
+    fn take(path: &Path) -> io::Result<Lock> {
+        let mut name = path.file_name().unwrap_or_default().to_os_string();
+        name.push(".lock");
+        let lock = path.with_file_name(name);
+        let started = Instant::now();
+        loop {
+            match File::create_new(&lock) {
+                Ok(_) => return Ok(Lock(lock)),
+                // Another launch holds the lock, or is removing it.
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::AlreadyExists | io::ErrorKind::PermissionDenied
+                    ) =>
+                {
+                    let age = match fs::metadata(&lock) {
+                        Ok(lock) => lock.modified().ok().and_then(|at| at.elapsed().ok()),
+                        // No lock to wait for: the folder refuses the file.
+                        Err(gone)
+                            if gone.kind() == io::ErrorKind::NotFound
+                                && error.kind() == io::ErrorKind::PermissionDenied =>
+                        {
+                            return Err(error)
+                        }
+                        Err(_) => None,
+                    };
+                    match age {
+                        Some(age) if age > LOCK_STALE => match fs::remove_file(&lock) {
+                            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                                return Err(error)
+                            }
+                            _ => {}
+                        },
+                        None if started.elapsed() > LOCK_STALE => return Err(error),
+                        _ => thread::sleep(Duration::from_millis(5)),
+                    }
+                }
+                Err(error) => return Err(error),
+            }
+        }
+    }
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
 }
 
 /// Applies `change` to the boot record of the global state file, read afresh, and writes the
@@ -266,6 +330,9 @@ fn add_trust(state: &mut Map<String, Value>, workspace: &Path) {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc;
+    use std::time::SystemTime;
+
     use super::*;
 
     fn object(text: &str) -> Map<String, Value> {
@@ -307,20 +374,40 @@ mod tests {
     }
 
     /// A directory of its own under the test root, removed with its contents when dropped.
-    /// `RYUZI_TEST_ROOT` when it is set, and otherwise the temporary directory; a root in the
-    /// home directory fails the test.
+    /// The root is `RYUZI_TEST_ROOT` when it is set, and otherwise the temporary directory, as in
+    /// `tests/common::test_root`: a root that lies in the home directory, is a drive root or is
+    /// below a folder holding a workspace or profile marker fails the test.
     struct Scratch(PathBuf);
 
     impl Scratch {
         fn new(name: &str) -> Scratch {
             let root = env::var_os("RYUZI_TEST_ROOT").map_or_else(env::temp_dir, PathBuf::from);
-            for home in ["USERPROFILE", "HOME"].into_iter().filter_map(env::var_os) {
-                assert!(
-                    home.is_empty() || !root.starts_with(&home),
-                    "{root:?} lies in the home directory: set RYUZI_TEST_ROOT, TEMP and TMP \
-                     outside it"
-                );
+            fs::create_dir_all(&root).unwrap_or_else(|error| panic!("create {root:?}: {error}"));
+            let root = root.canonicalize().unwrap();
+            for name in ["USERPROFILE", "HOME"] {
+                let home = env::var_os(name).filter(|home| !home.is_empty());
+                if let Some(home) = home.and_then(|home| Path::new(&home).canonicalize().ok()) {
+                    assert!(
+                        !root.starts_with(&home),
+                        "{root:?} lies in the home directory: set RYUZI_TEST_ROOT, TEMP and TMP \
+                         outside it"
+                    );
+                }
             }
+            assert!(
+                root.parent().is_some(),
+                "{root:?} is a drive root: set RYUZI_TEST_ROOT below it"
+            );
+            for dir in root.ancestors() {
+                for marker in ["AGENTS.md", ".ryuzi", ".ryuzi.json", ".git"] {
+                    assert!(
+                        !dir.join(marker).exists(),
+                        "{dir:?} holds {marker}: set RYUZI_TEST_ROOT elsewhere"
+                    );
+                }
+            }
+            // `canonicalize` adds the verbatim prefix, as in `test_root`.
+            let root = PathBuf::from(root.to_string_lossy().trim_start_matches(r"\\?\"));
             let dir = root.join(format!("ryuzi-unit-{}-{name}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).unwrap();
@@ -360,6 +447,51 @@ mod tests {
             trusts(&state, Path::new(r"D:\w\B")),
             "the other grant was lost"
         );
+    }
+
+    #[test]
+    fn two_grants_whose_read_and_rename_interleave_are_both_kept() {
+        let scratch = Scratch::new("interleaved-grants");
+        let path = scratch.0.join(".ryuzi.json");
+        fs::write(&path, "{\n  \"hasCompletedOnboarding\": true\n}\n").unwrap();
+        let mut other = GlobalState::read(path.clone()).unwrap();
+        let (done, finished) = mpsc::channel();
+        let mut grant_b = None;
+        // Grant A has read the file again; grant B runs before A renames its new contents into
+        // place. B finishes at once unless A's write holds it back until after the rename.
+        update_file(&path, |state| {
+            add_trust(state, Path::new(r"D:\w\A"));
+            grant_b = Some(thread::spawn(move || {
+                let result = other.record_trust(Path::new(r"D:\w\B"));
+                let _ = done.send(());
+                result
+            }));
+            let _ = finished.recv_timeout(Duration::from_millis(500));
+        })
+        .unwrap();
+        grant_b.unwrap().join().unwrap().unwrap();
+
+        let state = object(&fs::read_to_string(&path).unwrap());
+        assert!(trusts(&state, Path::new(r"D:\w\A")), "grant A was lost");
+        assert!(trusts(&state, Path::new(r"D:\w\B")), "grant B was lost");
+        assert_eq!(scratch.names(), [".ryuzi.json"]);
+    }
+
+    #[test]
+    fn a_lock_left_by_a_stopped_launch_is_removed() {
+        let scratch = Scratch::new("stale-lock");
+        let path = scratch.0.join(".ryuzi.json");
+        fs::write(&path, "{\n  \"hasCompletedOnboarding\": true\n}\n").unwrap();
+        let lock = File::create(scratch.0.join(".ryuzi.json.lock")).unwrap();
+        lock.set_modified(SystemTime::now() - Duration::from_secs(60))
+            .unwrap();
+        drop(lock);
+        let mut launched = GlobalState::read(path.clone()).unwrap();
+
+        launched.record_trust(Path::new(r"D:\w\A")).unwrap();
+        let state = object(&fs::read_to_string(&path).unwrap());
+        assert!(trusts(&state, Path::new(r"D:\w\A")));
+        assert_eq!(scratch.names(), [".ryuzi.json"]);
     }
 
     #[test]
