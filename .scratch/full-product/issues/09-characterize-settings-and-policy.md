@@ -82,7 +82,7 @@ Wave 7 assignments, measured as entries 26 to 33 (comparator only):
 - [x] The user file with `CLAUDE_CONFIG_DIR` unset, in `.claude` under the home directory and in the home directory itself: entry 29.
 - [ ] P02's same-moment grants, interactive: entry 30.
 - [x] Entry 25 with the prompt on stdin, and `--output-format json` for the CR case: entry 31.
-- [ ] Custom headers: repeated and case-variant names, U+0080 to U+00FF, the "header i of n" numbering and the comparator's own header names: entry 32.
+- [x] Custom headers: repeated and case-variant names, U+0080 to U+00FF, the "header i of n" numbering and the comparator's own header names: entry 32.
 - [x] Ask rules at the interactive permission prompt: entry 33.
 
 ### Probe conditions
@@ -421,7 +421,17 @@ All entries share these conditions, unless an entry says otherwise:
    - Negative path: CR in every form.
    - Two runs per case in fresh profiles agreed, JSON compared without session ID, UUID and timing.
    - Not measured: stream-json output, the other characters with JSON output, and interactive mode.
-32. Reserved for custom header names and Latin-1 values (below, measured separately).
+32. **Custom header names, Latin-1 values and the comparator's own names, print.** [custom-header-names-print](../../../fixtures/settings/custom-header-names-print.json), evidence `1a28aa11-6819-498f-8f73-0a506a1f02e7`.
+   - Invocation: `-p "Reply with one line."` with `ANTHROPIC_CUSTOM_HEADERS` in the process environment (one case in a trusted project's `env`), through entry 25's recording relay.
+   - Repeated name: the last value is sent once (`X-C09-Rep: second`). Case variants (`X-C09-Case`, then `x-c09-case`) go out as one header, the last spelling with the last value (`x-c09-case: lower`), placed where that spelling sorts in the code-point order of the header names.
+   - Numbering: the refusal message counts distinct names in order of first appearance. A middle CR of three gives `distinct header 2 of 3`. A repeated name whose later value holds the CR gives `1 of 2`. Case variants count as two (`2 of 2`).
+   - U+0080, U+00A0, U+00E9 and U+00FF, from the process or the project: each is sent as one Latin-1 byte (`80`, `A0`, `E9`, `FF`) on every connection. The loopback mock reads header lines as UTF-8 and drops the connection, so these runs end with the reset message and exit 1 after 11 connections (177.27 to 189.62 s, observed). That ending is the harness's, not a server's answer.
+   - U+0100 stops the run before any connection: `… it contains a non-ASCII character at character 2 (3 characters).`, exit 1.
+   - Own names: `User-Agent`, `anthropic-version`, `x-app` and `X-Claude-Code-Session-Id` spelled exactly as the comparator sends them replace its values in place. A repeated `x-app` sends the last value. `X-App` is not sent at all, and the own `x-app: cli` is kept.
+   - Files: as in entry 25. The three-minute Latin-1 runs also add `.last-cleanup`, and the file-watch probe is gone by their exit (both timed).
+   - Negative path: refused values (exit 1, no request); a case variant of an own name is dropped silently.
+   - Two runs per case (17 cases) in fresh profiles agreed on stdout, stderr, exit status, requests, recorded header bytes and order, and directory entries.
+   - Not measured: a server that accepts Latin-1 bytes, non-ASCII names, `Authorization` or `x-api-key` as custom names, an untrusted project's `env`, and interactive mode.
 33. **Ask rules at the interactive permission prompt, 120x40.** [permission-ask-rules-prompt-120x40](../../../fixtures/settings/permission-ask-rules-prompt-120x40.json), evidence `9ccdd6bd-d09c-42fb-90a7-dff48d3745e9`. Interactive counterpart of entry 21.
    - Invocation: no arguments (auto mode, the interactive default), or `--permission-mode default`. Trusted, onboarded profile; the prompt `Create the marker directory.`. The mock answers with a Bash `tool_use` for `mkdir c09-marker`, then `Done.`. Each rule is `Bash(mkdir c09-marker)` in the named source.
    - Ask alone (user, project, local): the call stops at a prompt with two choices, `1. Yes` and `2. No`. Above them it shows ` Rule Bash(mkdir c09-marker) from {source} overrides auto mode.` and ` /permissions to let auto mode decide`. The sources read `user settings`, `shared project settings` and `project local settings`.
