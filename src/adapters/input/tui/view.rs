@@ -285,6 +285,19 @@ pub fn classic_header(width: usize, workspace: &str, message: Option<&str>) -> V
     rows
 }
 
+/// The rows a command submitted in the classic renderer leaves above its composer: the command
+/// after '❯' and an ordinary space, a blank row, the row of the comparator's spinner and a blank
+/// row (fixtures/terminal/exit-paths.json). The comparator's spinner runs there while it relaunches
+/// itself for /tui fullscreen; Ryuzi switches in its own process, so the row stays blank.
+pub fn echo(command: &str) -> [String; 4] {
+    [
+        format!("❯ {command}"),
+        String::new(),
+        String::new(),
+        String::new(),
+    ]
+}
+
 /// The classic renderer's frame, drawn inline below its header: a rule, the draft growing
 /// downward with its cursor cell in inverse video, a rule, and the footer row, whose notice ends
 /// two cells before the right edge.
@@ -553,5 +566,13 @@ mod tests {
         let rows = classic_frame(40, &frame);
         assert_eq!(rows[1], "❯\u{a0}\x1b[7m漢\x1b[27m字 one");
         assert_eq!(rows[3], "  Press Ctrl-C again to exit");
+    }
+
+    #[test]
+    fn a_submitted_command_is_echoed_after_an_ordinary_space() {
+        assert_eq!(
+            echo("/tui fullscreen"),
+            ["❯ /tui fullscreen", "", "", ""].map(String::from)
+        );
     }
 }

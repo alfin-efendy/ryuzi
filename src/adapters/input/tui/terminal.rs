@@ -22,6 +22,8 @@ const MOUSE: &str = "\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h";
 const RESET_MOUSE: &str = "\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l";
 /// A key read longer than this after the previous read is preceded by `RESUMED_MODES`.
 const RESUME_AFTER: Duration = Duration::from_secs(5);
+/// Leaves one blank row below the cursor, scrolling the screen when the cursor is on its last row.
+pub const SPARE_ROW: &str = "\n\x1b[A";
 
 /// What the console reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -161,7 +163,7 @@ impl Console {
             text.push_str("\r\n");
         }
         if spare_row {
-            text.push_str("\n\x1b[A");
+            text.push_str(SPARE_ROW);
         }
         write(&text)
     }

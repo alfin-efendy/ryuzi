@@ -40,7 +40,8 @@ pub enum Effect {
     /// A trailing backslash and Enter inserted a newline.
     BackslashReturn,
     Exit,
-    Switch(Renderer),
+    /// Switches to this renderer, run by this command.
+    Switch(Renderer, String),
 }
 
 #[derive(Debug, Default)]
@@ -137,14 +138,15 @@ impl Composer {
             return vec![Effect::BackslashReturn];
         }
         let text = self.draft.text();
-        let command = match text.trim() {
+        let text = text.trim();
+        let command = match text {
             "/exit" => Effect::Exit,
-            "/tui classic" => Effect::Switch(Renderer::Classic),
-            "/tui fullscreen" => Effect::Switch(Renderer::Fullscreen),
+            "/tui classic" => Effect::Switch(Renderer::Classic, text.into()),
+            "/tui fullscreen" => Effect::Switch(Renderer::Fullscreen, text.into()),
             _ => return Vec::new(),
         };
         self.draft.clear();
-        vec![Effect::History(text.trim().to_owned()), command]
+        vec![Effect::History(text.into()), command]
     }
 
     /// Inserts a paste, or a placeholder for it when it is long.
@@ -369,7 +371,7 @@ mod tests {
             press(&mut composer, Key::Enter, start),
             [
                 Effect::History("/tui classic".into()),
-                Effect::Switch(Renderer::Classic)
+                Effect::Switch(Renderer::Classic, "/tui classic".into())
             ]
         );
         assert!(composer.draft().is_empty());

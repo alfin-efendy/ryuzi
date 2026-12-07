@@ -379,8 +379,8 @@ impl Shell<'_> {
                                 let _ = profile::record_backslash_return();
                             }
                             Effect::Exit => return Ok(quit(0)),
-                            Effect::Switch(target) => {
-                                drawing = self.switch(console, drawing, target)?;
+                            Effect::Switch(target, command) => {
+                                drawing = self.switch(console, drawing, target, &command)?;
                             }
                         }
                     }
@@ -429,6 +429,7 @@ impl Shell<'_> {
         console: &mut Console,
         drawing: Drawing,
         target: Renderer,
+        command: &str,
     ) -> io::Result<Drawing> {
         let _ = settings::set_user_renderer(target);
         if target == Renderer::Fullscreen {
@@ -441,59 +442,85 @@ impl Shell<'_> {
                 self.boot.end();
                 self.open(console, Renderer::Classic, Some(view::CLASSIC_ON))
             }
-            (Screen::Classic(_), Renderer::Fullscreen) => {
+            (Screen::Classic(mut drawn), Renderer::Fullscreen) => {
+                // The comparator relaunches itself here. The main screen keeps its last classic
+                // frame: the command echoed above the emptied composer, and a blank row below the
+                // cursor, as its exit and the new process's start leave it.
+                let (width, height) = size()?;
+                let (_, frame) = self.frame(drawing.message, width, height);
+                let rows = view::classic_frame(width, &frame);
+                rewrite_inline(&mut drawn, &view::echo(command), &rows)?;
+                terminal::write(terminal::SPARE_ROW)?;
                 self.open(console, Renderer::Fullscreen, Some(view::FULLSCREEN_ON))
             }
             (screen, _) => Ok(Drawing { screen, ..drawing }),
         }
     }
 
-    /// Draws the composer when anything it shows changed.
-    fn draw(&mut self, drawing: &mut Drawing) -> io::Result<()> {
-        let (width, height) = size()?;
+    /// What the composer shows on a screen `width` columns wide and `height` rows high, and its
+    /// frame.
+    fn frame(
+        &self,
+        message: Option<&'static str>,
+        width: usize,
+        height: usize,
+    ) -> (Shown, Frame<'_>) {
         let shown = Shown {
             size: (width, height),
             draft: DraftView::new(self.composer.draft(), width),
             notice: self.composer.notice(),
             footer: self.composer.footer(),
         };
-        if drawing.shown.as_ref() == Some(&shown) {
-            return Ok(());
-        }
         let frame = Frame {
             workspace: &self.shown,
-            message: drawing.message,
+            message,
             draft: shown.draft.clone(),
             notice: shown.notice.clone(),
             footer: shown.footer,
         };
+        (shown, frame)
+    }
+
+    /// Draws the composer when anything it shows changed.
+    fn draw(&mut self, drawing: &mut Drawing) -> io::Result<()> {
+        let (width, height) = size()?;
+        let (shown, frame) = self.frame(drawing.message, width, height);
+        if drawing.shown.as_ref() == Some(&shown) {
+            return Ok(());
+        }
         match &mut drawing.screen {
             Screen::Fullscreen(terminal) => {
                 terminal.draw(|area| area.render_widget(&frame, area.area()))?;
                 self.boot.drawn(Instant::now());
             }
             Screen::Classic(drawn) => {
-                let rows = view::classic_frame(width, &frame);
-                let mut text = String::new();
-                if *drawn > 0 {
-                    text.push_str(&format!("\x1b[{drawn}A"));
-                }
-                text.push('\r');
-                for row in &rows {
-                    text.push_str("\x1b[2K");
-                    text.push_str(row);
-                    text.push_str("\r\n");
-                }
-                if rows.len() < *drawn {
-                    text.push_str("\x1b[J");
-                }
-                *drawn = rows.len();
-                terminal::write(&text)?;
+                rewrite_inline(drawn, &[], &view::classic_frame(width, &frame))?;
             }
         }
         drawing.shown = Some(shown);
         Ok(())
     }
+}
+
+/// Rewrites a classic frame of `drawn` rows, which ends above the cursor, as `printed`, rows that
+/// stay above the frame from then on, and the frame's new `rows`. The cursor ends on the row below
+/// them, and `drawn` becomes the frame's new height.
+fn rewrite_inline(drawn: &mut usize, printed: &[String], rows: &[String]) -> io::Result<()> {
+    let mut text = String::new();
+    if *drawn > 0 {
+        text.push_str(&format!("\x1b[{drawn}A"));
+    }
+    text.push('\r');
+    for row in printed.iter().chain(rows) {
+        text.push_str("\x1b[2K");
+        text.push_str(row);
+        text.push_str("\r\n");
+    }
+    if printed.len() + rows.len() < *drawn {
+        text.push_str("\x1b[J");
+    }
+    *drawn = rows.len();
+    terminal::write(&text)
 }
 
 /// The screen's columns and rows.
