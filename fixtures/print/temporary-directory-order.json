@@ -67,7 +67,8 @@
   ],
   "unmeasured": {
     "temporaryVariables": {},
-    "reason": "With neither TEMP nor TMP set, the runtime's own fallback decides the root. The bundle takes it from the runtime's os.tmpdir(), whose Windows fallback (the Windows directory's temp folder by Node's rule, or the profile directory by the Win32 rule) cannot be shown from the extracted modules to stay inside the per-run directories, so this case was not run."
+    "reason": "With neither TEMP nor TMP set, the runtime's own fallback decides the root. The bundle takes it from the runtime's os.tmpdir(). The executable embeds that runtime module, whose Windows rule is TEMP, then TMP (an empty value counts as unset), then SystemRoot, else windir, followed by \\temp; with neither of those set either, the relative path undefined\\temp. It is Node's rule, not the Win32 order (TMP, TEMP, USERPROFILE, the Windows directory). Every probe sets SystemRoot to the Windows directory, which the socket layer needs for the case's loopback request, so claude/ would be created in the machine-wide Windows temp directory, outside the per-run directories. Pointing SystemRoot at a per-run directory would change the case. So this case was not run.",
+    "staticReadingEvidenceId": "66118c2d-87cd-4144-91c5-97712b3e6677"
   },
   "expected": {
     "stdoutUtf8": "Mock reply.\n",

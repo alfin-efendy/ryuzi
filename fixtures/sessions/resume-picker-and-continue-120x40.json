@@ -1,0 +1,313 @@
+{
+  "case": "resume-picker-and-continue-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "e3efda01-d101-4207-b561-f98ffb8cb54e",
+  "relatedEvidence": {
+    "sizeForm": "8e1f5cd3-6f23-480b-b960-f4aecc2c7550: the third independent check of this fixture, at commit cc5f0e3. Its picker runs run1 and rn4 used 41- and 40-character workspace paths and showed sizes whose trailing '.0' is dropped (sizeObserved in launch 6); its timed run run3 showed 167KB and 168.7KB (171027 and 172701 bytes). Read again in wave 6 without a new probe",
+    "checkStepTiming": "e4127bd2-4a05-43d0-aab9-8b72847802b7: the second independent check, one run of the step list; launch 6 step 4's first snapshot came 5015 ms after the composer's first frame"
+  },
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "fresh profile, home, app data and temporary directories per run under a probe root on another drive than the account's home directory, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git between it and the drive root; the home directory is the parent of the workspaces ws-a and ws-b, two empty directories that are not git repositories",
+    "the environment is built from scratch: minimal PATH without git, NO_COLOR=1, telemetry, nonessential traffic and the autoupdater off, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, HTTPS_PROXY and HTTP_PROXY at the node's assigned loopback port with nothing listening there, NO_PROXY=127.0.0.1,localhost",
+    "a fresh dummy key in ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL at the loopback recording mock (tools/mock-provider). Requests for claude-opus-5-5 get 'Alpha reply.', 'Bravo reply.', 'Charlie reply.' and 'Delta reply.' in turn; any other request gets 'Mock title.'",
+    "the profile's .claude.json is seeded with completed onboarding for this version, the key's last 20 characters approved and both workspaces trusted; there is no user settings file",
+    "case picker: nine launches in one profile, one after another. Case pickerprint: a separate fresh profile in which two print-mode sessions are created in ws-a ('-p \"Alpha topic.\"' and '-p \"Bravo topic.\"', piped) before two interactive launches",
+    "keys are sent only after the screen named in each step has been drawn"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--resume"],
+  "stdinUtf8": null,
+  "summary": "--resume without an ID and /resume open a session picker listing the sessions of the working directory's project, newest first, titled by the last prompt. Enter resumes the focused session in place: its transcript is shown and the next prompt is appended to the same session file with the full history. Esc closes the picker: from --resume the process exits 1 with nothing printed; from /resume the transcript shows 'Resume cancelled'. --continue opens the newest session directly. Print-mode sessions are neither listed nor continued interactively",
+  "launches": [
+    {
+      "n": 1,
+      "label": "create-alpha",
+      "workingDirectory": "ws-a",
+      "argv": [],
+      "input": "wait for the composer, type 'Alpha topic.', Enter, wait for 'Alpha reply.', Ctrl+C twice",
+      "expected": {
+        "exitCode": 0,
+        "requests": [
+          "claude-haiku-5-5 with no tools: a session-title request whose user text wraps the prompt in <session> tags and asks for JSON with a title field (bundled wording, not recorded). The mock's plain-text reply is not valid JSON, so no title is stored",
+          "claude-opus-5-5: [user: reminder, 'Alpha topic.'], [system]"
+        ],
+        "transcript": "rows of the first launch as in login-menu-cancel-120x40.json (header, the auto-mode notice in rows 5 to 8), then '❯ Alpha topic.', '● Alpha reply.' and '✻ {verb} for 0s · done {clock}'",
+        "mainScreenAfterExit": { "1": "Resume this session with:", "2": "{command} --resume {S1}" },
+        "files": {
+          "added": ["history.jsonl with one line {display: 'Alpha topic.', pastedContents: {}, timestamp, project: the workspace path, sessionId: S1}", "projects/{keyA}/S1.jsonl (30 records)", "projects/{keyA}/memory/", "sessions/ (empty)"],
+          "modified": [".claude.json: projects[{workspaceFwd}] gains lastSessionId and the last-run statistics"]
+        },
+        "sessionRecords": "mode, permission-mode {permissionMode: 'auto'}, atis-latch, api-request-route, file-history-snapshot, user (entrypoint 'cli', parentUuid null), attachment x10, api-request-shape, api-request-blob x2, api-request, assistant, attachment, system {subtype: 'turn_duration', isMeta: false}, last-prompt, mode, permission-mode, atis-latch, api-request-route, cost-state x2"
+      }
+    },
+    {
+      "n": 2,
+      "label": "create-bravo",
+      "workingDirectory": "ws-a",
+      "argv": [],
+      "input": "as launch 1 with 'Bravo topic.'",
+      "expected": { "exitCode": 0, "result": "session S2 with the same 30-record layout; history.jsonl gains 'Bravo topic.'; the auto-mode notice is not shown again" }
+    },
+    {
+      "n": 3,
+      "label": "resume-flag-esc",
+      "workingDirectory": "ws-a",
+      "argv": ["--resume"],
+      "steps": [
+        {
+          "input": { "waitFor": "Resume session" },
+          "buffer": "alternate",
+          "title": "{command} · resume",
+          "modesSet": ["alternate screen (1049)", "mouse 1000, 1002, 1003 and 1006", "bracketed paste (2004)", "focus reporting (1004)", "2031", "kitty keyboard flags 5 pushed", "modifyOtherKeys 2"],
+          "rows": {
+            "1": "{ruleFullWidth}",
+            "2": "  Resume session",
+            "4": "  ⌕ type to search",
+            "5": "    ws-a",
+            "7": "  ❯ Bravo topic.",
+            "8": "    {age} · HEAD · {size}",
+            "10": "    Alpha topic.",
+            "11": "    {age} · HEAD · {size}",
+            "13": "  Space to preview · Enter to resume · ctrl+a to show all projects · ctrl+b to only show current branch · ctrl+r to",
+            "14": "  rename · Esc to close"
+          },
+          "note": "newest first; each entry is titled by its session's last prompt. Row 5 names the project by the workspace's folder name. {age} is a relative age such as '2 seconds ago'. {size} is the session file's size in bytes divided by 1024, written with one decimal place, then 'KB' with no space; a trailing '.0' is dropped. 171103 bytes (167.0928 units) are shown as 167.1KB, 171027 bytes (167.0186) and 171004 bytes (166.9961) as 167KB, and 177198 bytes (173.0449) as 173KB, never 167.0KB or 173.0KB. The size depends on the run, because the records repeat the workspace path: see sizeObserved in launch 6. modesSet is complete: the composer's set in fixtures/terminal/relaunch-trusted-workspace.json, and the same in the first step of launches 4, 5 and 9 and of the printSessionsOnly --resume"
+        },
+        { "input": { "keys": ["Down"] }, "rows": { "7": "    Bravo topic.", "10": "  ❯ Alpha topic." } },
+        { "input": { "keys": ["Down"] }, "rows": { "7": "  ❯ Bravo topic.", "10": "    Alpha topic." }, "note": "Down on the last entry wraps to the first" },
+        {
+          "input": { "keys": ["Up"] },
+          "rows": { "4": "  ⌕ type to search", "6": "  ❯ Bravo topic.", "7": "    {age} · HEAD · {size}", "9": "    Alpha topic.", "10": "    {age} · HEAD · {size}", "12": "  ↓ to navigate · Esc to go back" },
+          "note": "Up on the first entry focuses the search field: the project row disappears, the list moves up one row and the footer changes"
+        },
+        { "input": { "keys": ["Esc"] }, "rows": "the list of the first step again, Bravo focused" },
+        {
+          "input": { "keys": ["Esc"] },
+          "exitCode": 1,
+          "buffer": "main",
+          "mainScreen": "empty, cursor at row 0, column 0 and shown; nothing is printed",
+          "files": "only .claude.json is modified; no session file changes"
+        }
+      ],
+      "requests": 0
+    },
+    {
+      "n": 4,
+      "label": "resume-flag-preview",
+      "workingDirectory": "ws-a",
+      "argv": ["--resume"],
+      "steps": [
+        { "input": { "waitFor": "Resume session" }, "rows": "as launch 3, first step" },
+        {
+          "input": { "keys": ["Space"] },
+          "rows": {
+            "0": "{logo} {productName} v{version}",
+            "1": "{logo} {activeModelLabel} · {billingLabel}",
+            "2": "{logo} ~\\ws-a",
+            "5": "❯ Bravo topic.",
+            "7": "{padTo119}{clock12} claude-opus-5-5",
+            "8": "● Bravo reply.",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "11": "{ruleFullWidth}",
+            "12": "  {age} · 2 messages · HEAD",
+            "13": "  ↑/↓ to scroll · Enter to resume · Esc to go back"
+          },
+          "note": "the preview renders the session's transcript one row higher than the main view, with a right-aligned row naming the reply's time and model. {age} here is short ('13s ago')"
+        },
+        { "input": { "keys": ["Esc"] }, "rows": "the list again" },
+        { "input": { "keys": ["Esc"] }, "exitCode": 1, "mainScreen": "empty, as launch 3" }
+      ],
+      "requests": 0
+    },
+    {
+      "n": 5,
+      "label": "resume-flag-select",
+      "workingDirectory": "ws-a",
+      "argv": ["--resume"],
+      "steps": [
+        { "input": { "waitFor": "Resume session" }, "rows": "as launch 3, Bravo focused" },
+        {
+          "input": { "keys": ["Enter"] },
+          "title": "✳ {productName}",
+          "rows": {
+            "1": "{logo} {productName} v{version}",
+            "2": "{logo} {activeModelLabel} · {billingLabel}",
+            "3": "{logo} ~\\ws-a",
+            "6": "❯ Bravo topic.",
+            "8": "● Bravo reply.",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}"
+          },
+          "timedRows": {
+            "35": "'{padTo118}◐ medium · /effort' before the effort notice expires; blank after it",
+            "39": "'  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents' before the suffix expires; '  ⏵⏵ auto mode on (shift+tab to cycle)' after it"
+          },
+          "note": "the composer's first frame comes after Enter, and rows 35 and 39 follow timedEffects counted from that frame, not from the launch. In the six runs of the step list this step's snapshots came 453 to 2927 ms after that frame and showed both rows before the expiry"
+        },
+        {
+          "input": { "text": "Charlie topic.", "keys": ["Enter"] },
+          "rows": { "12": "❯ Charlie topic.", "14": "● Charlie reply.", "16": "✻ {verb} for 0s · done {clock}" },
+          "requests": ["claude-opus-5-5 with header S2: [user: reminder, 'Bravo topic.'], [system], [assistant: 'Bravo reply.'], [user: 'Charlie topic.']. No title request"],
+          "files": "S2.jsonl gains 10 records: file-history-snapshot, api-request-route, user (parent: the previous leaf), api-request, assistant, system turn_duration, cost-state, last-prompt, api-request-route, cost-state. history.jsonl gains 'Charlie topic.' with sessionId S2"
+        },
+        { "input": { "keys": ["Ctrl+C", "Ctrl+C"] }, "exitCode": 0, "mainScreenAfterExit": { "1": "Resume this session with:", "2": "{command} --resume {S2}" } }
+      ]
+    },
+    {
+      "n": 6,
+      "label": "resume-slash",
+      "workingDirectory": "ws-a",
+      "argv": [],
+      "steps": [
+        {
+          "input": { "text": "/resume", "keys": ["Enter"] },
+          "rows": {
+            "26": "{overlineFullWidth}",
+            "27": "  Resume session",
+            "29": "  ⌕ type to search",
+            "30": "    ws-a",
+            "32": "  ❯ Charlie topic.",
+            "33": "    {age} · HEAD · {size}",
+            "35": "    Alpha topic.",
+            "36": "    {age} · HEAD · {size}",
+            "38": "  Space to preview · Enter to resume · ctrl+a to show all projects · ctrl+b to only show current branch · ctrl+r to",
+            "39": "  rename · Esc to close"
+          },
+          "note": "the picker replaces the composer and footer at the bottom of the main view, under an overline ('▔' across the width). S2 is now titled by its last prompt. Rows 35 and 39 are picker rows here, not the timed composer rows",
+          "sizeObserved": "observed, not compared ({size} is compared only for its form). Rows 33 (S2) and 36 (S1): 173.2KB (177308 bytes) and 167.1KB (171103 bytes) in the four runs with a 44-character workspace path (picker/run-1 and run-2 of evidenceId and of the first remeasure); 173.2KB (177334) and 167.1KB (171126) with 45 characters (picker/run-1 of the second remeasure); 174.3KB (178478) and 168.1KB (172138) with 89 characters (picker/run-2 of the second remeasure, whose launch 3 also showed 168.1KB on rows 8 and 11). Each extra character of the workspace path added exactly 26 bytes to S2 and 23 bytes to S1, which accounts for every byte of difference between these runs. The independent check's run (evidence e4127bd2-4a05-43d0-aab9-8b72847802b7) showed 167.2KB on row 36. The third independent check (evidence 8e1f5cd3-6f23-480b-b960-f4aecc2c7550) ran the step list with shorter workspace paths and showed the trailing '.0' dropped: 173.1KB (177224 bytes) and 167KB (171027) with 41 characters (run1), 173KB (177198) and 167KB (171004) with 40 characters (rn4); launch 3 of both runs showed 167KB on rows 8 and 11"
+        },
+        {
+          "input": { "keys": ["Esc"] },
+          "rows": { "6": "❯ /resume", "7": "  ⎿  Resume cancelled", "35": "", "36": "{ruleFullWidth}", "37": "❯ ", "38": "{ruleFullWidth}" },
+          "timedRows": { "39": "'  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents' before the suffix expires; '  ⏵⏵ auto mode on (shift+tab to cycle)' after it" },
+          "note": "row 35 is blank: the command menu took that row while '/resume' was typed, and the effort notice did not come back. Row 39 follows timedEffects; in the six runs of the step list this step's snapshots came 3404 to 4941 ms after the composer's first frame and showed the suffix"
+        },
+        { "input": { "text": "/resume", "keys": ["Enter", "Down"] }, "rows": { "32": "    Charlie topic.", "35": "  ❯ Alpha topic." } },
+        {
+          "input": { "keys": ["Enter"] },
+          "rows": { "6": "❯ Alpha topic.", "8": "● Alpha reply.", "10": "✻ {verb} for 0s · done {clock}", "35": "", "36": "{ruleFullWidth}", "37": "❯ ", "38": "{ruleFullWidth}" },
+          "timedRows": { "39": "'  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents' before the suffix expires; '  ⏵⏵ auto mode on (shift+tab to cycle)' after it" },
+          "note": "the launch's own transcript (the cancelled /resume) is replaced by S1's. Row 35 stays blank. Row 39 follows timedEffects: selecting a session does not restart the suffix's timer. In the six runs of the step list the first snapshot after this Enter came 8693 to 8730 ms after the composer's first frame and still showed the suffix; the snapshot 4 s later, 12698 to 12745 ms after that frame, showed it gone. In the independent check's one run (evidence e4127bd2-4a05-43d0-aab9-8b72847802b7) the first snapshot after this Enter came 5015 ms after that frame, and every snapshot up to 6443 ms after it showed the suffix"
+        },
+        { "input": { "keys": ["Ctrl+C", "Ctrl+C"] }, "exitCode": 0, "mainScreenAfterExit": { "1": "Resume this session with:", "2": "{command} --resume {S1}" } }
+      ],
+      "requests": 0,
+      "files": {
+        "added": ["projects/{keyA}/S3.jsonl: the launch's own session, 5 records: mode, permission-mode, system {subtype: 'local_command', content: the /resume command}, system {subtype: 'local_command', content: '<local-command-stdout>Resume cancelled</local-command-stdout>'}, cost-state"],
+        "modified": ["S1.jsonl gains 4 records at exit: last-prompt, api-request-route, cost-state x2", "history.jsonl gains one '/resume' entry with sessionId S3 (the second /resume added none)", ".claude.json"]
+      }
+    },
+    {
+      "n": 7,
+      "label": "continue-flag",
+      "workingDirectory": "ws-a",
+      "argv": ["--continue"],
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "rows": { "6": "❯ Alpha topic.", "8": "● Alpha reply.", "10": "✻ {verb} for 0s · done {clock}", "37": "❯ " },
+          "note": "--continue opens S1, the session whose file was written last (at launch 6's exit), without a picker"
+        },
+        {
+          "input": { "text": "Delta topic.", "keys": ["Enter"] },
+          "requests": ["claude-opus-5-5 with header S1: [user: reminder, 'Alpha topic.'], [system], [assistant: 'Alpha reply.'], [user: 'Delta topic.']. No title request"],
+          "files": "S1.jsonl gains 13 records: file-history-snapshot, api-request-route, last-prompt, mode, permission-mode, atis-latch, api-request-route, user (parent: S1's previous leaf), api-request, assistant, system turn_duration, cost-state x2. The records without a uuid came in a different order relative to the turn's records in the two runs"
+        },
+        { "input": { "keys": ["Ctrl+C", "Ctrl+C"] }, "exitCode": 0, "mainScreenAfterExit": { "1": "Resume this session with:", "2": "{command} --resume {S1}" } }
+      ]
+    },
+    {
+      "n": 8,
+      "label": "continue-flag-empty",
+      "workingDirectory": "ws-b",
+      "argv": ["--continue"],
+      "expected": {
+        "exitCode": 1,
+        "buffer": "main",
+        "title": "{command}",
+        "rows": { "0": "No conversation found to continue" },
+        "cursor": "row 1, column 0, shown",
+        "requests": 0,
+        "files": "only .claude.json is modified"
+      }
+    },
+    {
+      "n": 9,
+      "label": "resume-flag-empty",
+      "workingDirectory": "ws-b",
+      "argv": ["--resume"],
+      "steps": [
+        {
+          "input": { "waitFor": "Resume session" },
+          "rows": { "1": "{ruleFullWidth}", "2": "  Resume session", "4": "  ⌕ type to search", "5": "    ws-b", "7": "  No sessions in this project yet", "9": "  ctrl+a to show all projects · ctrl+b to only show current branch · Esc to close" }
+        },
+        { "input": { "keys": ["Esc"] }, "exitCode": 1, "mainScreen": "empty, as launch 3" }
+      ],
+      "requests": 0
+    }
+  ],
+  "printSessionsOnly": {
+    "case": "pickerprint",
+    "preconditions": "two print-mode sessions in ws-a (entrypoint 'sdk-cli'), no interactive session",
+    "resume": "--resume shows the empty picker of launch 9 (row 5 '    ws-a', row 7 '  No sessions in this project yet'); Esc exits 1",
+    "continue": "--continue prints 'No conversation found to continue' on row 0 and exits 1, as launch 8",
+    "files": "both print sessions unchanged; no request"
+  },
+  "negativePath": "launches 8 and 9 (no session in the project) and printSessionsOnly; Esc in launches 3 and 4 and the first /resume of launch 6",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/first-run-120x40.json and login-menu-cancel-120x40.json; {command} is the comparator's command name, {overlineFullWidth} is '▔' repeated 120 times, {padToN} pads with spaces so that the row is N cells wide. {clock} is the local time as 'h:mm AM'; {clock12} is 'hh:mm AM'. {verb} is one of the comparator's random completion verbs.",
+    "S1, S2, S3, {keyA} and {workspaceFwd} are per run. {age} and {size} are compared only for their form. The form of {size} is the size in bytes divided by 1024 with one decimal place, a trailing '.0' dropped, then 'KB': one or more digits, then optionally '.' and one digit from 1 to 9, then 'KB' (167.1KB or 167KB, never 167.0KB). Read from the bundle and not measured: a tie is rounded up, a file under 1024 bytes is shown as '{n} bytes', a size whose rounded KB value reaches 1024 is written in MB by the same rule, and one whose rounded MB value reaches 1024 in GB.",
+    "The composer prompt is ❯ followed by a no-break space (U+00A0); the '⎿' result rows put a space and a no-break space after '⎿'. Transcript rows use an ordinary space after ❯ and ●.",
+    "The animated logo cells, the hidden cursor position and byte sequences are not compared. transientFiles (sessions/{pid}.json, sessions/{pid}.{hash}.key, file-watch probes) and .claude.json backups are observed, not compared (ADR 0015).",
+    "Rows 35 and 39 of the composer view are timed in launch 5 step 2 and launch 6 steps 2 and 4: timedRows give the form before and after the expiry, and timedEffects below say when it falls. Compare each with the form that the time since that launch's composer first frame selects, within the stated tolerance. The suffix of row 39 is also hidden while the draft holds text. The fixed values of rows 35 and 39 are not timed: '' for row 35 in launch 6 steps 2 and 4 (the effort notice does not come back after the command menu), and the picker rows of launch 6 steps 1 and 3."
+  ],
+  "timedEffects": {
+    "evidenceId": "40ec6394-bef9-4e9b-9ad2-7253ef005182",
+    "conditions": [
+      "two runs (pickertimed/run-1 and run-2 of evidenceId) under this fixture's conditions, each in a fresh profile: launches 1 and 2 of the step list, then launch 3, '--resume' in ws-a with the picker held 6 s before Enter (as launch 5), and launch 4, no argument in ws-a with '/resume' typed and entered at once, then Down and Enter (as launch 6); each followed by a snapshot every 100 ms for 13 s, then Ctrl+C twice",
+      "times are milliseconds from the arrival of the output chunk that holds the composer's first frame (the first chunk that draws 'auto mode on'); an expiry seen between two snapshots is written (from, to]"
+    ],
+    "afterPickerEnter": {
+      "launch": "pickertimed launch 3, as launch 5",
+      "firstFrame": "drawn 108 and 96 ms after the picker's Enter, 6488 and 6480 ms after the launch",
+      "effortNotice": "row 35 '{padTo118}◐ medium · /effort' shown in the first snapshot after the first frame; erased within (9943, 10052] and (9956, 10064]",
+      "agentsSuffix": "row 39 ' · ← for agents' after '  ⏵⏵ auto mode on (shift+tab to cycle)' shown in the same snapshot; erased in the same intervals, leaving '  ⏵⏵ auto mode on (shift+tab to cycle)'",
+      "reading": "both timers count from the composer's first frame, not from the launch: counted from the launch they would have expired 3512 and 3520 ms after the first frame (10 s after the launch)"
+    },
+    "afterSlashResume": {
+      "launch": "pickertimed launch 4, as launch 6",
+      "selection": "Enter on the picker came 668 and 656 ms after the first frame",
+      "effortNotice": "shown in the first snapshot; the command menu took row 35 while '/resume' was typed, and from the first snapshot after the selection (745 and 742 ms after the first frame) row 35 stayed blank until Ctrl+C",
+      "agentsSuffix": "shown again after the selection; erased within (9992, 10108] and (9991, 10098], leaving '  ⏵⏵ auto mode on (shift+tab to cycle)'. The selection did not restart the timer, which would have put the expiry after 10.6 s"
+    },
+    "stepListRuns": "in the six runs of the step list (picker/run-1 and run-2 of the fixture's evidenceId, of remeasure 1 and of remeasure 2), launch 5's snapshots after Enter came 453 to 2927 ms after the first frame and showed both rows before the expiry. In launch 6 the snapshots of step 2 (Esc) came 3404 to 4941 ms after it and the first snapshot of step 4 (the selecting Enter) 8693 to 8730 ms after it, all with the suffix; the snapshot 4 s later, 12698 to 12745 ms after it, showed the suffix gone. Row 35 was blank in all of these launch 6 snapshots",
+    "tolerance": "expiry between 9.5 and 10.5 s after the first frame, as in fixtures/terminal/first-run-120x40.json",
+    "staticReading": "as in fixtures/terminal/first-run-120x40.json timedEffects"
+  },
+  "timing": "observed, not compared (evidenceId): exit after the closing Esc of launches 3 and 4 at 4313 to 4343 and 5832 to 5856 ms after launch; launch 8 exited 295 to 311 ms after launch, launch 9 2346 to 2384 ms, the pickerprint launches 2364 to 2395 (--resume) and 346 to 354 ms (--continue)",
+  "remeasure": [{
+    "round": 1,
+    "evidenceId": "26a23e64-d0ca-4fcc-8312-19c082045acc",
+    "reason": "an independent check found launch 3's modesSet incomplete (it named only the alternate screen and mouse modes) and launch 1's turn_duration record described as isMeta",
+    "conditions": [
+      "the picker case of this fixture run twice more (picker/run-1 and run-2 of this evidence) with the same scenario and conditions, each run in a fresh profile, home, app data and temporary directory under another probe root, with the same checks of the probe root's ancestors, the proxy port and Credential Manager target names (none added or removed)"
+    ],
+    "result": "the two runs agreed with each other and with picker/run-1 and run-2 of evidenceId on every step's rows after the normalizations, buffer, modes, title, exit code, requests, record sequences and file changes, apart from the animated logo cells, the hidden cursor position and, in launch 7, the order of records without a uuid (as the coverage notes). In all four picker runs the first step of launches 3, 4, 5 and 9 had the complete modesSet of launch 3, as did both pickerprint --resume launches of evidenceId, and every system record (turn_duration and local_command) had isMeta false",
+    "timing": "observed, not compared: launch 3 exited 4284 and 4369 ms after launch, launch 4 5870 and 5852 ms, launch 8 294 and 302 ms and launch 9 2386 and 2351 ms"
+  }, {
+    "round": 2,
+    "evidenceId": "40ec6394-bef9-4e9b-9ad2-7253ef005182",
+    "reason": "a second independent check found launch 6 step 1's sizes given as literals ('173.2KB' and '167.1KB') although the size depends on the run: its run, with a longer workspace path, showed 167.2KB on row 36. It also asked which form the fixed values of rows 35 and 39 in launch 5 step 2 and launch 6 steps 2 and 4 are; in its one run (evidence e4127bd2-4a05-43d0-aab9-8b72847802b7) the first snapshot of launch 6 step 4 came 5015 ms after the composer's first frame and showed the suffix that the fixture gave as expired",
+    "conditions": [
+      "the picker case of this fixture run twice more (picker/run-1 and run-2 of this evidence) with the same scenario and conditions, run-1 under a probe root that gives a 45-character workspace path and run-2 under a longer one that gives 89 characters, and the two timedEffects runs; each run in a fresh profile, home, app data and temporary directory, with the same checks of the probe root's ancestors, the proxy port and Credential Manager target names (none added or removed)"
+    ],
+    "result": "the two picker runs agreed with each other and with picker/run-1 and run-2 of evidenceId and of remeasure 1 on every step's rows after the normalizations (with {size} compared for its form), buffer, modes, title, exit code, record sequences, file changes and the requests and their contents apart from the workspace path, except the animated logo cells, the hidden cursor position and, against picker/run-1 of evidenceId, the order of launch 7's records without a uuid. The shown sizes followed the workspace path length (sizeObserved in launch 6 step 1). The forms of rows 35 and 39 in all six runs of the step list followed timedEffects",
+    "timing": "observed, not compared: launch 3 exited 4319 and 4279 ms after launch, launch 4 5847 and 5873 ms, launch 8 289 and 324 ms and launch 9 2345 and 2346 ms"
+  }],
+  "coverage": "Two runs in separate fresh profiles of each case (picker/run-1 and run-2, pickerprint/run-1 and run-2 of evidenceId) agreed on every step's rows after the normalizations, buffer, modes, title, exit code, requests and file changes, except the animated logo cells, the hidden cursor position, and the order of records without a uuid in launch 7. Two more picker runs in each remeasure round agreed with them; round 1 backs the corrected modesSet of launch 3 and the isMeta value of the turn_duration records, round 2 the {size} form of launch 6 step 1 under two workspace path lengths, and its two timedEffects runs back the timed rows 35 and 39 of launches 5 and 6. The third independent check's captures (relatedEvidence.sizeForm), with shorter workspace paths, back the dropped trailing '.0' of {size}; wave 6 restated the form from them without a new probe. An earlier picker run whose scenario sent too few Esc keys was terminated by the harness and deleted; it is not evidence. Not measured: typing a search term, ctrl+a, ctrl+b, ctrl+r (rename), resume by title, more sessions than fit on screen, sessions in a git repository, Windows Terminal itself, and a title request answered with valid JSON."
+}

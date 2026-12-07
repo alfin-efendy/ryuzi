@@ -1,0 +1,111 @@
+{
+  "case": "print-session-id",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "00c1ea93-a042-464f-b578-b974a646f9dc",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "the conditions of print-create.json, with a second empty workspace ws-b beside ws-a",
+    "case sessionid: seven steps in one profile, one after another, each with its own loopback mock answering with that step's reply",
+    "cases sessionid-fresh-invalid and sessionid-fresh-continue: one step each in an otherwise empty profile",
+    "{U} and {V} are fresh random lowercase UUID v4 values chosen by the probe; {UPPER} is a fresh UUID v4 written in uppercase hex"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["--session-id", "{U}", "-p", "First prompt.", "--output-format", "json"],
+  "stdinUtf8": "",
+  "steps": [
+    {
+      "n": 1,
+      "workingDirectory": "ws-a",
+      "argv": ["--session-id", "{U}", "-p", "First prompt.", "--output-format", "json"],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "sessionId": "{U} in the JSON result, the request header, metadata and every record",
+        "sessionFile": "projects/{keyA}/{U}.jsonl with the 24 records of print-create.json"
+      }
+    },
+    {
+      "n": 2,
+      "workingDirectory": "ws-a",
+      "argv": ["--session-id", "{U}", "-p", "Second prompt.", "--output-format", "json"],
+      "expected": { "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "Error: Session ID {U} is already in use.\n", "providerRequests": 0, "files": "no change" }
+    },
+    {
+      "n": 3,
+      "workingDirectory": "ws-a",
+      "argv": ["--session-id", "not-a-uuid", "-p", "Second prompt.", "--output-format", "json"],
+      "expected": { "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "Error: Invalid session ID. Must be a valid UUID.\n", "providerRequests": 0, "files": "no change" }
+    },
+    {
+      "n": 4,
+      "workingDirectory": "ws-a",
+      "argv": ["--session-id", "{V}", "--resume", "{U}", "-p", "Second prompt.", "--output-format", "json"],
+      "expected": { "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "Error: --session-id with --continue or --resume also needs --fork-session.\n", "providerRequests": 0, "files": "no change" }
+    },
+    {
+      "n": 5,
+      "workingDirectory": "ws-a",
+      "argv": ["--session-id", "{V}", "--resume", "{U}", "--fork-session", "-p", "Third prompt.", "--output-format", "json"],
+      "expected": {
+        "exitCode": 0,
+        "sessionId": "{V}",
+        "result": "'Reply three.', total_cost_usd 0.00029600000000000004",
+        "requestMessages": "[user: reminder, 'First prompt.'], [system], [assistant: 'Reply one.'], [user: 'Third prompt.']",
+        "files": "projects/{keyA}/{V}.jsonl added with 28 records laid out as the fork file of print-fork.json step 2; {U}.jsonl unchanged"
+      }
+    },
+    {
+      "n": 6,
+      "workingDirectory": "ws-b",
+      "argv": ["--session-id", "{U}", "-p", "Fourth prompt.", "--output-format", "json"],
+      "expected": {
+        "exitCode": 0,
+        "sessionId": "{U}: the in-use check looks only at the working directory's project, so the same ID is accepted in another workspace",
+        "result": "'Reply four.', total_cost_usd 0.00014800000000000002",
+        "requestMessages": "[user: reminder, 'Fourth prompt.'], [system]: no history from ws-a's {U}",
+        "files": "projects/{keyB}/{U}.jsonl (24 records) and projects/{keyB}/memory/ added; projects/{keyA}/{U}.jsonl unchanged. The profile now holds two session files with the same name in two project directories"
+      }
+    },
+    {
+      "n": 7,
+      "workingDirectory": "ws-a",
+      "argv": ["--session-id", "{UPPER}", "-p", "Fifth prompt.", "--output-format", "json"],
+      "expected": {
+        "exitCode": 0,
+        "sessionId": "{UPPER} exactly as given: the JSON result, the request header, metadata, the records and the file name keep the uppercase form",
+        "files": "projects/{keyA}/{UPPER}.jsonl added with 24 records"
+      }
+    }
+  ],
+  "freshProfileNegatives": {
+    "sessionid-fresh-invalid": {
+      "argv": ["--session-id", "not-a-uuid", "-p", "First prompt."],
+      "expected": "exit 1, stdout empty, stderr 'Error: Invalid session ID. Must be a valid UUID.' and LF, no request",
+      "profileAfterExit": [".claude.json", "backups/.claude.json.backup.{epochMs}"],
+      "temporaryDirectoryAfterExit": "unchanged (empty)"
+    },
+    "sessionid-fresh-continue": {
+      "argv": ["--session-id", "{U}", "-c", "-p", "First prompt."],
+      "expected": "exit 1, stdout empty, stderr 'Error: --session-id with --continue or --resume also needs --fork-session.' and LF, no request",
+      "profileAfterExit": [".claude.json", "backups/.claude.json.backup.{epochMs}"],
+      "temporaryDirectoryAfterExit": "unchanged (empty)"
+    }
+  },
+  "expected": {
+    "summary": "--session-id sets the new session's ID. It must be a UUID (any case is kept as given), must not name a session file of the working directory's project, and needs --fork-session when combined with --resume or -c. Each refusal is one stderr line, exit 1 and empty stdout, before any request",
+    "staticReading": "Read from the bundle and not measured: the in-use check is skipped when --fork-session resumes the same ID that --session-id names"
+  },
+  "negativePath": "steps 2 to 4 and the two fresh-profile cases",
+  "normalizations": [
+    "{U}, {V}, {UPPER}, {keyA}, {keyB} and {epochMs} are per run. Record field values other than those listed are not compared; transient files as in print-create.json."
+  ],
+  "timing": "observed, not compared (evidenceId): successful steps exited 401 to 492 ms after launch; refusals 183 to 201 ms in the populated profile and 256 to 290 ms in a fresh one",
+  "coverage": "Two runs in separate fresh profiles of each case (sessionid, sessionid-fresh-invalid and sessionid-fresh-continue, run-1 and run-2 of evidenceId) agreed on every step's exit code, streams after normalization, request messages, record types and order, sessionId values, parentUuid chains and file changes. A non-v4 UUID, a UUID with braces or surrounding spaces, --session-id with -c and --fork-session, and interactive --session-id were not measured."
+}

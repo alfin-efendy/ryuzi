@@ -8,8 +8,11 @@ mod terminal;
 
 use std::ffi::OsString;
 use std::fmt;
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
+
+use super::print;
+use crate::adapters::output::temporary;
 
 /// The commit `build.rs` found in the package's git metadata; empty for a build without it.
 const BUILD_COMMIT: &str = env!("RYUZI_BUILD_COMMIT");
@@ -50,13 +53,13 @@ pub enum Invocation {
 pub const CLOUD_NEEDS_TERMINAL: &str = hidden::CLOUD_NEEDS_TERMINAL;
 /// `--rc` alone with stdout not on a terminal, in a Workspace no trust record trusts.
 pub const REMOTE_CONTROL_UNTRUSTED: &str = hidden::REMOTE_CONTROL_UNTRUSTED;
-/// `--pool` with a self-hosted environment ID and no prompt.
-pub const ENVIRONMENT_NEEDS_PROMPT: &str = hidden::ENVIRONMENT_NEEDS_PROMPT;
 
 /// What `-p` was given besides stdin.
 pub struct PrintOptions {
     /// The prompt argument, if there is one.
     pub prompt: Option<String>,
+    /// The `--model` value, if there is one.
+    pub model: Option<String>,
     pub output: OutputFormat,
 }
 
@@ -189,22 +192,35 @@ const STREAM_JSON_INPUT: &str =
     "Error: --input-format=stream-json requires output-format=stream-json.";
 
 /// A print argument list, read as the comparator's parser reads it: `-p` once or more, or
-/// `--print` once, at most one prompt argument, and `--output-format` and `--input-format` with a
-/// value each, in any order. Each format value is checked against its choices as it is read, so
-/// the first invalid one is reported before the rest of the list is looked at.
+/// `--print` once, at most one prompt argument, `--model` with a value, and `--output-format` and
+/// `--input-format` with a value each, in any order. Each format value is checked against its
+/// choices as it is read, so the first invalid one is reported before the rest of the list is
+/// looked at.
 ///
 /// The forms the print fixtures leave out are not implemented yet: `--print` repeated, with `-p`
 /// or with an output format other than text; two different output formats; a repeated input
-/// format; stream-json in any list but `-p` and that one format option; any other option, a
-/// format value that looks like an option, more than one prompt argument, and a prompt spelled
-/// like a command name, which the comparator's parser may hand to that command.
+/// format; stream-json in any list but `-p` and that one format option; `--model` repeated or
+/// with an empty value; any other option, a value that looks like an option, more than one
+/// prompt argument, and a prompt spelled like a command name, which the comparator's parser may
+/// hand to that command.
 fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let (mut flags, mut prompts, mut outputs, mut inputs) = (vec![], vec![], vec![], vec![]);
+    let mut models = vec![];
     let mut words = args.iter().copied();
     while let Some(word) = words.next() {
         let (values, option, choices) = match word {
             "-p" | "--print" => {
                 flags.push(word);
+                continue;
+            }
+            "--model" => {
+                match words.next() {
+                    None => return Err(UsageError::MissingValue(help::MODEL)),
+                    Some(model) if model.is_empty() || model.starts_with('-') => {
+                        return Ok(Invocation::Unsupported)
+                    }
+                    Some(model) => models.push(model),
+                }
                 continue;
             }
             "--output-format" => (&mut outputs, help::OUTPUT_FORMAT, OUTPUT_FORMATS),
@@ -231,6 +247,11 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let prompt = match prompts.as_slice() {
         [] => None,
         [prompt] if !hidden::may_name_command(prompt) => Some(prompt.to_string()),
+        _ => return Ok(Invocation::Unsupported),
+    };
+    let model = match models.as_slice() {
+        [] => None,
+        [model] => Some(model.to_string()),
         _ => return Ok(Invocation::Unsupported),
     };
     let long = match flags.as_slice() {
@@ -261,7 +282,11 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         (_, "json", "text", false) => OutputFormat::Json,
         _ => return Ok(Invocation::Unsupported),
     };
-    Ok(Invocation::Print(PrintOptions { prompt, output }))
+    Ok(Invocation::Print(PrintOptions {
+        prompt,
+        model,
+        output,
+    }))
 }
 
 /// Rejects an option value outside the option's choices. A valid one, or one that looks like an
@@ -293,10 +318,21 @@ pub fn refuse(message: &str, status: u8) -> ExitCode {
     ExitCode::from(status)
 }
 
-/// The line a hosted-service use earns (ADR 0022), naming `option` as the comparator's messages
-/// name it.
-pub fn unavailable(option: &str) -> String {
-    hidden::unavailable(option)
+/// `--pool` with a self-hosted environment ID and stdout not on a terminal. Its prompt is read as
+/// print mode reads its input, after which start-up sets up the temporary directory. Without a
+/// prompt the use is refused; with one it would start a session in a hosted environment, which
+/// Ryuzi does not have (ADR 0022). With no prompt argument and stdin on a terminal it is not
+/// implemented yet.
+pub fn environment(prompt: Option<String>) -> ExitCode {
+    if prompt.is_none() && io::stdin().is_terminal() {
+        return unsupported();
+    }
+    let prompt = print::read_input(prompt.as_deref());
+    temporary::create_directory();
+    match print::is_blank(&prompt) {
+        true => refuse(hidden::ENVIRONMENT_NEEDS_PROMPT, 1),
+        false => refuse(&hidden::unavailable("--environment"), 1),
+    }
 }
 
 /// Writes `message` and LF to stderr in one write. A failed write is ignored, so a diagnostic can

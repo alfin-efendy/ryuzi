@@ -1,0 +1,239 @@
+{
+  "case": "memory-and-context-120x40",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "e2a6ae34-a237-4015-a9b8-67ca9c51773d",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "per-run home {home}, profile {profile} = {home}\\profile, temporary directory, scrubbed environment, dummy key, loopback mock and proxy guard as in instruction-files-print.json; the workspace {ws} is {home}\\proj\\ws and the working directory",
+    "PATH holds the Windows system directories, Wbem and Windows PowerShell only (git not on PATH); CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1",
+    "seeded {profile}\\.claude.json: hasCompletedOnboarding true, lastOnboardingVersion '2.1.337', customApiKeyResponses.approved holding the dummy key's last 20 characters, and projects[{wsForwardSlashes}].hasTrustDialogAccepted true",
+    "the mock answers Messages requests with 'Mock reply.' and every /v1/messages/count_tokens request with {\"input_tokens\":12}; no prompt is submitted in this fixture",
+    "after the composer's first frame the driver waits 11.5 s before typing, so that timed startup rows settle"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "layouts": {
+    "all": {
+      "{profile}\\CLAUDE.md": "marker(user-CLAUDE.md)",
+      "{home}\\proj\\CLAUDE.md": "marker(parent-CLAUDE.md)",
+      "{ws}\\CLAUDE.md": "marker(ws-CLAUDE.md)",
+      "{ws}\\CLAUDE.local.md": "marker(ws-CLAUDE.local.md)",
+      "{ws}\\.claude\\rules\\style.md": "marker(rule-style.md)",
+      "{ws}\\child\\CLAUDE.md": "marker(child-CLAUDE.md)"
+    },
+    "agents": { "{ws}\\AGENTS.md": "marker(ws-AGENTS.md)" },
+    "note": "marker(tag) as in instruction-files-print.json"
+  },
+  "commonRows": {
+    "1": " ▐▛███▛█   Claude Code v2.1.337",
+    "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    "3": " ▝▝   ▝▝   ~\\proj\\ws",
+    "5": "▎ Auto mode is now Claude Code's default permission mode.",
+    "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+    "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+    "8": "▎ https://code.claude.com/docs/en/permission-modes",
+    "note": "rows 1-8 in every alternate-screen step below until /context all scrolls the screen"
+  },
+  "steps": [
+    {
+      "input": { "text": "/memory" },
+      "rows": {
+        "33": "  ❯ /memory                     Edit CLAUDE.md files and memory settings",
+        "36": "{ruleFullWidth}",
+        "37": "❯\u00a0/memory",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "note": "rows 34-35 hold the next menu entries (F03); the same rows in both layouts",
+      "requests": []
+    },
+    {
+      "input": { "keys": ["Enter"] },
+      "layout": "all",
+      "rows": {
+        "25": "{overlineFullWidth}",
+        "26": "  Memory",
+        "28": "  ❯ Auto-memory  on",
+        "30": "  ❯ User instructions      Saved in ~/profile/CLAUDE.md",
+        "31": "    ~\\proj\\CLAUDE.md",
+        "32": "    Project instructions   Saved in ./CLAUDE.md",
+        "33": "    .claude\\rules\\style.md",
+        "34": "    CLAUDE.local.md",
+        "35": "    Open auto-memory folder",
+        "37": "  Learn more: https://code.claude.com/docs/en/memory",
+        "39": "  ↑/↓ to navigate · Enter to select · Esc to close"
+      },
+      "listed": "the user file appears as the 'User instructions' row and the workspace CLAUDE.md as the 'Project instructions' row; the parent's CLAUDE.md, the rule and CLAUDE.local.md get rows of their own; the child folder's CLAUDE.md is not listed",
+      "requests": []
+    },
+    {
+      "input": { "keys": ["Down"] },
+      "layout": "all",
+      "rows": { "30": "    User instructions      Saved in ~/profile/CLAUDE.md", "31": "  ❯ ~\\proj\\CLAUDE.md" },
+      "note": "the Auto-memory row keeps its ❯"
+    },
+    {
+      "input": { "keys": ["Enter"] },
+      "layout": "agents",
+      "rows": {
+        "27": "{overlineFullWidth}",
+        "28": "  Memory",
+        "30": "  ❯ Auto-memory  on",
+        "32": "  ❯ AGENTS.md",
+        "33": "    User instructions      Saved in ~/profile/CLAUDE.md",
+        "34": "    Project instructions   Saved in ./CLAUDE.md",
+        "35": "    Open auto-memory folder",
+        "37": "  Learn more: https://code.claude.com/docs/en/memory",
+        "39": "  ↑/↓ to navigate · Enter to select · Esc to close"
+      },
+      "listed": "AGENTS.md has its own row, focused, above the User and Project instruction rows, which still name CLAUDE.md files that do not exist"
+    },
+    {
+      "input": { "keys": ["Down"] },
+      "layout": "agents",
+      "rows": { "32": "    AGENTS.md", "33": "  ❯ User instructions      Saved in ~/profile/CLAUDE.md" }
+    },
+    {
+      "input": { "keys": ["Esc"] },
+      "rows": {
+        "10": "❯ /memory",
+        "11": "  ⎿ \u00a0Closed memory",
+        "36": "{ruleFullWidth}",
+        "37": "❯\u00a0",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "requests": [],
+      "note": "both layouts; no instruction file is opened or changed"
+    },
+    {
+      "input": { "text": "/context", "then": ["Enter"] },
+      "layout": "all",
+      "rows": {
+        "13": "❯ /context",
+        "14": "  ⎿ \u00a0Context usage",
+        "15": "     ⛀ ⛀ ⛀ ⛀ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   Opus 5.5",
+        "16": "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   claude-opus-5-5",
+        "17": "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   2.3k/400k tokens (0.6%)",
+        "18": "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶",
+        "19": "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   Estimated tokens by category",
+        "20": "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   ⛁ System prompt: 120 (<0.1%)",
+        "21": "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   ⛁ Memory files: 60 (<0.1%)",
+        "22": "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   ⛁ Skills: 2.1k (0.5%)",
+        "23": "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   ⛁ Messages: 12 (<0.1%)",
+        "24": "     ⛶ ⛶ ⛝ ⛝ ⛝ ⛝ ⛝ ⛝ ⛝ ⛝   ⛶ Free space: 364.7k (91%)",
+        "25": "                           ⛝ Autocompact buffer: 33k (8%)",
+        "27": "     Auto-compact window:  auto (400k tokens)",
+        "29": "     5 memory files · 13 skills",
+        "30": "     /context all to expand",
+        "37": "❯\u00a0"
+      },
+      "agentsLayoutDifferences": {
+        "17": "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   2.2k/400k tokens (0.6%)",
+        "21": "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   ⛁ Memory files: 12 (<0.1%)",
+        "24": "     ⛶ ⛶ ⛝ ⛝ ⛝ ⛝ ⛝ ⛝ ⛝ ⛝   ⛶ Free space: 364.8k (91%)",
+        "29": "     1 memory file · 13 skills"
+      },
+      "requests": {
+        "path": "/v1/messages/count_tokens",
+        "count": { "all": 32, "agents": 28 },
+        "every": { "model": "claude-opus-5-5", "bodyKeys": ["model", "messages", "tools"], "messages": "one user message" },
+        "order": "sent concurrently; the arrival order is not stable and is compared as a multiset",
+        "multiset": [
+          { "count": 1, "tools": 0, "content": "the conversation so far: the /memory command record and its 'Closed memory' output" },
+          { "count": 10, "tools": 0, "content": "one bundled system-prompt section each (not recorded)" },
+          { "count": "one per loaded memory file: 5 (all) or 1 (agents)", "tools": 0, "content": "exactly the file's text: marker(user-CLAUDE.md), marker(parent-CLAUDE.md), marker(ws-CLAUDE.md), marker(rule-style.md) and marker(ws-CLAUDE.local.md); or marker(ws-AGENTS.md)" },
+          { "count": 1, "tools": 0, "content": "'foo'" },
+          { "count": 1, "tools": 14, "content": "'foo' with the loaded tool set" },
+          { "count": 14, "tools": 1, "content": "'foo' with one tool each: the skill tool and the 13 deferred tools" }
+        ],
+        "notSent": "no /v1/messages request, no session-naming request and no request to another model"
+      },
+      "figures": "System prompt 120 = 10 × 12, Memory files 60 = 5 × 12 (12 = 1 × 12 with AGENTS.md) and Messages 12 follow the mock's count of 12 per request; the Skills figure and the per-skill '~' figures do not"
+    },
+    {
+      "input": { "keys": ["Esc"] },
+      "rows": "unchanged: the /context output stays in the transcript and the composer is empty"
+    },
+    {
+      "input": { "text": "/context all", "then": ["Enter"] },
+      "layout": "all",
+      "rows": {
+        "0": "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   2.3k/400k tokens (0.6%)",
+        "1": "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶",
+        "2": "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   Estimated tokens by category",
+        "3": "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   ⛁ System prompt: 120 (<0.1%)",
+        "4": "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   ⛁ Memory files: 60 (<0.1%)",
+        "5": "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   ⛁ Skills: 2.1k (0.5%)",
+        "6": "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   ⛁ Messages: 12 (<0.1%)",
+        "7": "     ⛶ ⛶ ⛝ ⛝ ⛝ ⛝ ⛝ ⛝ ⛝ ⛝   ⛶ Free space: 364.7k (91%)",
+        "8": "                           ⛝ Autocompact buffer: 33k (8%)",
+        "10": "     Auto-compact window:  auto (400k tokens)",
+        "12": "     Memory files · /memory",
+        "13": "     ├ ~\\profile\\CLAUDE.md: 12 tokens",
+        "14": "     ├ ~\\proj\\CLAUDE.md: 12 tokens",
+        "15": "     ├ CLAUDE.md: 12 tokens",
+        "16": "     ├ .claude\\rules\\style.md: 12 tokens",
+        "17": "     └ CLAUDE.local.md: 12 tokens",
+        "19": "     Skills · /skills",
+        "21": "     Built-in",
+        "22-34": "thirteen built-in skill rows, '     ├ {name}: ~{n} tokens', the last with └ (bundled skills, F10)",
+        "36": "{ruleFullWidth}",
+        "37": "❯\u00a0",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "agentsLayout": {
+        "rows": {
+          "1": "  ⎿ \u00a0Context usage",
+          "16": "     Memory files · /memory",
+          "17": "     └ AGENTS.md: 12 tokens"
+        },
+        "note": "the view is scrolled four rows less: row 1 is the 'Context usage' row and rows 2-14 the grid and categories of the /context step, then the memory list and the same skill rows 19-34"
+      },
+      "listed": "the memory files in load order: user, parent, workspace CLAUDE.md, the rule, CLAUDE.local.md; paths are relative to the home directory when outside the workspace, otherwise relative to the workspace",
+      "requests": {
+        "path": "/v1/messages/count_tokens",
+        "count": 1,
+        "content": "the conversation so far: the /memory record and output, the /context record and the first /context's output as markdown text (bundled format, not recorded)"
+      }
+    },
+    {
+      "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+      "exitCode": 0,
+      "afterExit": "'Resume this session with:' and '{executable} --resume {sessionId}' on the main screen"
+    }
+  ],
+  "expected": {
+    "messagesRequests": 0,
+    "countTokensRequests": { "all": 33, "agents": 29 },
+    "proxyRequests": 0,
+    "nonLoopbackConnections": 0,
+    "credentialStore": "the Windows Credential Manager target names were the same before and after",
+    "workspace": "unchanged; no instruction file is changed",
+    "profileAfterExit": ["modified .claude.json", "backups/", "backups/.claude.json.backup.{epochMs}", "history.jsonl", "projects/", "projects/{projectKey}/", "projects/{projectKey}/memory/", "projects/{projectKey}/{sessionId}.jsonl", "sessions/"],
+    "temporaryDirectoryAfterExit": ["claude/"],
+    "note": "unlike the print runs, no plugins/store/ entry is written"
+  },
+  "negativePath": "Esc closes /memory with 'Closed memory' and changes nothing; no request is sent by /memory. A child folder's CLAUDE.md is neither listed nor counted.",
+  "decided": [
+    "The token counts: docs/adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md (ADR 0026) puts /context outside ADR 0007's rule, because submitting the command is the explicit request. Where the Provider has a token-count endpoint, the Anthropic Messages count_tokens endpoint, Ryuzi's /context counts through it as the comparator does (parity); otherwise it counts with a local estimate and the view labels the figures as an estimate (deliberate difference). The count of the conversation carries Session content, so the design's history dispatch rule applies to it. /memory, a lone '/' and a command still being typed send nothing.",
+    "Command records: under ADR 0026, which extends ADR 0013, the /memory and /context records and the /context output are command records. Ryuzi shows them in the transcript and stores them as non-turn events, but never sends them to the Provider: not in later Messages requests and not in /context's counts. Its count of the conversation therefore carries neither the /memory record and its 'Closed memory' output nor, for /context all, the first /context's record and output, and its Messages figure differs from the comparator's by them (deliberate difference).",
+    "Rows that name files: under ADR 0026 the /memory and /context all rows name Ryuzi's files where the comparator names its own, AGENTS.md for CLAUDE.md (ADR 0001): the user file in Ryuzi's profile directory (~/.ryuzi/AGENTS.md, or ~/profile/AGENTS.md under this fixture's profile override), ./AGENTS.md for the workspace, .ryuzi\\rules\\style.md for the rule and AGENTS.local.md for the local file. The menu row's description names AGENTS.md where this one names CLAUDE.md. The 'agents' layout shows the comparator's fallback from CLAUDE.md to AGENTS.md, which has no separate Ryuzi counterpart because AGENTS.md is already Ryuzi's primary name (ADR 0026)."
+  ],
+  "recheck": {
+    "kind": "text only; no comparator run",
+    "evidenceIds": ["e2a6ae34-a237-4015-a9b8-67ca9c51773d", "50519160-0fab-4cb4-b1eb-0a42243e8c0c"],
+    "observed": "every row this fixture gives as an exact text, commonRows included, was compared with the matching snapshot after the placeholders and with trailing ASCII spaces removed: 358 rows in the main evidence's four runs (98 in each 'all' run, 81 in each 'agents' run) and 65 in the one 'agents' run of a wave-5 verifier (R3, 50519160), which ran /memory, Esc and /context only. All 423 were equal. Over every snapshot of the five runs, U+00A0 appeared at row 37 column 1 in each alternate-screen snapshot except those of the open memory dialog, which covers the composer; at column 4 of rows 11 and 14 from the snapshot where each result is drawn until /context all scrolls the view; and at column 4 of row 1 in the agents layout after /context all; nowhere else. Main-screen rows 1 and 2 after exit read 'Resume this session with:' and 'claude --resume {sessionId}' in all five runs",
+    "correction": "the earlier versions wrote U+0020 in rows 11, 14 and 37 and in row 1 of the agents layout where the comparator draws U+00A0, did not state the no-break-space rule, and named the executable in the resume hint {command}, the placeholder compact-120x40.json uses for the typed command; it is now {executable}"
+  },
+  "normalizations": [
+    "{overlineFullWidth} is 120 '▔' and {ruleFullWidth} 120 '─'. {sessionId} varies. {executable} is the command name the resume hint prints: 'claude' in every capture; Ryuzi prints its own command name (ADR 0001). Rows not listed in a step are blank or as in the previous step.",
+    "Trailing ASCII spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), also before a typed command, and in result rows that start with '  ⎿' the character after '⎿ ' is U+00A0; both are written \\u00a0 here: row 37 throughout, rows 11 ('Closed memory') and 14 ('Context usage'), and row 1 of the agents layout after /context all. The echoes of a submitted command (rows 10 and 13), the menu pointer (row 33) and the memory dialog's pointer use an ordinary space.",
+    "The order of the concurrent count_tokens requests is not compared; their contents are compared as a multiset.",
+    "Bundled system-prompt sections, tool definitions and the markdown form of /context's output are not recorded. The token figures depend on the mock's count reply."
+  ],
+  "coverage": "Two runs per layout (run-1 and run-2), each in a fresh home under its own probe directory, agreed on every captured screen (after {sessionId}), exit status, the count_tokens multiset and every directory entry. A first run-1 of the 'all' layout, made before the /context all step was added, was deleted and run again. No listener appeared on the proxy port, the Credential Manager target names did not change, and the comparator's sha256 matched the pin before the first and after the last run. Not measured: Enter on a /memory row, toggling Auto-memory, 'Open auto-memory folder', other sizes and Windows Terminal itself."
+}

@@ -32,16 +32,23 @@ const OWN_HEADERS: [&str; 9] = [
     "Connection",
 ];
 
+/// How the comparator's message for an `ANTHROPIC_CUSTOM_HEADERS` value it cannot send begins.
+const INVALID_CUSTOM_HEADERS: &str =
+    "Invalid ANTHROPIC_CUSTOM_HEADERS · Fix the environment variable";
+
 /// The Messages endpoint of one Anthropic-compatible server, with its key, the Model to ask and
-/// the user's custom headers.
+/// the user's custom headers, or the message that refuses them.
 pub struct Anthropic {
     endpoint: Endpoint,
     api_key: String,
     model: String,
-    custom_headers: Vec<(String, String)>,
+    custom_headers: Result<Vec<(String, String)>, String>,
 }
 
 impl Anthropic {
+    /// The Provider's ID (ADR 0020), as `<provider-id>::<model-id>` names it (ADR 0001).
+    pub const PROVIDER: &str = "anthropic";
+
     /// The adapter for `model` as `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and
     /// `ANTHROPIC_CUSTOM_HEADERS` configure it, looked up by `var`. `None` when one of the first
     /// two is missing or empty, or when the base URL is not a plain `http://` URL, which this
@@ -56,8 +63,13 @@ impl Anthropic {
         })
     }
 
-    /// Sends `prompt` as the only user message and reads the streamed reply to its end.
+    /// Sends `prompt` as the only user message and reads the streamed reply to its end. A custom
+    /// header value that cannot be sent refuses the turn before any request.
     pub fn reply(&self, prompt: &str) -> Result<Reply, TurnError> {
+        let custom_headers = self
+            .custom_headers
+            .as_ref()
+            .map_err(|message| TurnError::Invalid(message.clone()))?;
         let body = request_body(&self.model, prompt);
         let mut headers = vec![
             ("Accept", "application/json"),
@@ -67,7 +79,7 @@ impl Anthropic {
             ("x-api-key", self.api_key.as_str()),
         ];
         headers.extend(
-            self.custom_headers
+            custom_headers
                 .iter()
                 .map(|(name, value)| (name.as_str(), value.as_str())),
         );
@@ -95,23 +107,61 @@ fn failed(reason: String) -> TurnError {
     TurnError::Failed(reason)
 }
 
-/// `ANTHROPIC_CUSTOM_HEADERS`: one `Name: value` pair per line. A line without a colon, with a
-/// name that is not an HTTP token, or naming a header the adapter sets itself is skipped.
-fn custom_headers(text: &str) -> Vec<(String, String)> {
+/// `ANTHROPIC_CUSTOM_HEADERS`: one `Name: value` pair per line, at LF or CRLF. A line without a
+/// colon, with a name that is not an HTTP token, or naming a header the adapter sets itself is
+/// skipped. A value that keeps a line break (a lone CR) refuses the variable with the
+/// comparator's message, which numbers the header among the distinct names in the variable.
+fn custom_headers(text: &str) -> Result<Vec<(String, String)>, String> {
     let token = |name: &str| {
         !name.is_empty()
             && name
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte))
     };
-    text.lines()
-        .filter_map(|line| {
-            let (name, value) = line.split_once(':')?;
-            let (name, value) = (name.trim(), value.trim());
-            let own = OWN_HEADERS.iter().any(|own| own.eq_ignore_ascii_case(name));
-            (token(name) && !own).then(|| (name.to_owned(), value.to_owned()))
-        })
-        .collect()
+    let mut names: Vec<&str> = Vec::new();
+    let mut headers = Vec::new();
+    for line in text.lines() {
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        let (name, value) = (name.trim(), value.trim());
+        if name.is_empty() {
+            continue;
+        }
+        if !names.contains(&name) {
+            names.push(name);
+        }
+        let own = OWN_HEADERS.iter().any(|own| own.eq_ignore_ascii_case(name));
+        if token(name) && !own {
+            headers.push((name, value));
+        }
+    }
+    for (name, value) in &headers {
+        if let Some(problem) = line_break(value) {
+            let place = names.iter().position(|other| other == name).unwrap_or(0) + 1;
+            return Err(format!(
+                "{INVALID_CUSTOM_HEADERS} · Invalid value for distinct header {place} of {} parsed \
+                 from ANTHROPIC_CUSTOM_HEADERS: {problem}.",
+                names.len()
+            ));
+        }
+    }
+    Ok(headers
+        .into_iter()
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect())
+}
+
+/// Where the first line break in `value` is, as the comparator describes it: the place in
+/// characters, counted from 1, then the value's length in characters and its number of lines.
+/// An LF has already ended the value, so its line breaks are lone CRs. `None` without one.
+fn line_break(value: &str) -> Option<String> {
+    let place = value.chars().position(|c| c == '\r')? + 1;
+    let length = value.chars().count();
+    let lines = 1 + value.matches('\r').count();
+    Some(format!(
+        "it contains a line break at character {place} ({length} characters on {lines} lines)"
+    ))
 }
 
 /// The request: the Model ID unchanged, the prompt as the one text block of the one user message,
@@ -347,13 +397,51 @@ mod tests {
     fn custom_headers_are_name_value_lines_that_do_not_repeat_the_adapters_own() {
         assert_eq!(
             custom_headers("X-C09-Project: from-project-env\nAuthorization: Bearer t: u\r\nbad"),
-            [
+            Ok(vec![
                 ("X-C09-Project".to_string(), "from-project-env".to_string()),
                 ("Authorization".to_string(), "Bearer t: u".to_string()),
-            ]
+            ])
         );
-        assert!(custom_headers("x-api-key: k\nhost: h\nContent-length: 1\nBad Name: v").is_empty());
-        assert!(custom_headers("").is_empty());
+        let own = "x-api-key: k\nhost: h\nContent-length: 1\ntransfer-encoding: t\nCONNECTION: c";
+        assert_eq!(custom_headers(&format!("{own}\nBad Name: v")), Ok(vec![]));
+        assert_eq!(custom_headers(""), Ok(vec![]));
+        // An LF ends the value; TAB and DEL inside it are kept.
+        assert_eq!(
+            custom_headers("X-C09-Ctl: a\nb\nX-Tab: a\tb\nX-Del: a\u{7f}b"),
+            Ok(vec![
+                ("X-C09-Ctl".to_string(), "a".to_string()),
+                ("X-Tab".to_string(), "a\tb".to_string()),
+                ("X-Del".to_string(), "a\u{7f}b".to_string()),
+            ])
+        );
+    }
+
+    #[test]
+    fn a_custom_header_value_with_a_line_break_refuses_the_variable() {
+        let message = |place: &str, problem: &str| {
+            Err(format!(
+                "Invalid ANTHROPIC_CUSTOM_HEADERS · Fix the environment variable · Invalid value \
+                 for distinct header {place} parsed from ANTHROPIC_CUSTOM_HEADERS: it contains a \
+                 line break at character {problem}."
+            ))
+        };
+        assert_eq!(
+            custom_headers("X-C09-Ctl: a\rb"),
+            message("1 of 1", "2 (3 characters on 2 lines)")
+        );
+        // Every distinct name counts, the adapter's own and repeated ones once; the value is
+        // trimmed first, and its places count characters.
+        assert_eq!(
+            custom_headers("x-api-key: k\nX-A: 1\nX-A: 2\r\nX-B:  é\r\rz \r\nX-C: c"),
+            message("3 of 4", "2 (4 characters on 3 lines)")
+        );
+        let refused = Anthropic {
+            endpoint: Endpoint::parse("http://127.0.0.1:9").unwrap(),
+            api_key: "k".to_owned(),
+            model: "m".to_owned(),
+            custom_headers: custom_headers("X-C09-Ctl: a\rb"),
+        };
+        assert!(matches!(refused.reply("hi"), Err(TurnError::Invalid(_))));
     }
 
     #[test]

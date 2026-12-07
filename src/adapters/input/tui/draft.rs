@@ -1,0 +1,385 @@
+//! The composer's draft: its text, the cursor, and the rows it wraps into. Text wraps by cell
+//! width at word boundaries, breaking words longer than a row, as the comparator's input does
+//! (fixtures/terminal/composer-editing-120x40.json): a space stays at the end of the row it
+//! follows, and a word that would cross the edge starts the next row.
+
+use unicode_width::UnicodeWidthChar;
+
+/// One drawn row of the draft: the characters `start..end` of its text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Row {
+    pub start: usize,
+    pub end: usize,
+}
+
+/// The text being composed and the cursor in it, as a character index.
+#[derive(Debug, Clone, Default)]
+pub struct Draft {
+    text: Vec<char>,
+    cursor: usize,
+}
+
+/// The cells a character takes.
+pub fn cells(c: char) -> usize {
+    c.width().unwrap_or(0)
+}
+
+impl Draft {
+    pub fn is_empty(&self) -> bool {
+        self.text.is_empty()
+    }
+
+    pub fn text(&self) -> String {
+        self.text.iter().collect()
+    }
+
+    /// The number of lines, counting each newline.
+    pub fn lines(&self) -> usize {
+        1 + self.text.iter().filter(|c| **c == '\n').count()
+    }
+
+    pub fn clear(&mut self) {
+        self.text.clear();
+        self.cursor = 0;
+    }
+
+    /// Inserts `text` at the cursor and moves the cursor after it.
+    pub fn insert(&mut self, text: &str) {
+        let inserted: Vec<char> = text.chars().collect();
+        let count = inserted.len();
+        self.text.splice(self.cursor..self.cursor, inserted);
+        self.cursor += count;
+    }
+
+    /// The character before the cursor.
+    pub fn before_cursor(&self) -> Option<char> {
+        self.cursor.checked_sub(1).map(|index| self.text[index])
+    }
+
+    pub fn backspace(&mut self) {
+        if self.cursor > 0 {
+            self.cursor -= 1;
+            self.text.remove(self.cursor);
+        }
+    }
+
+    /// Deletes the character under the cursor.
+    pub fn delete(&mut self) {
+        if self.cursor < self.text.len() {
+            self.text.remove(self.cursor);
+        }
+    }
+
+    pub fn left(&mut self) {
+        self.cursor = self.cursor.saturating_sub(1);
+    }
+
+    pub fn right(&mut self) {
+        self.cursor = (self.cursor + 1).min(self.text.len());
+    }
+
+    /// To the start of the word before the cursor.
+    pub fn word_left(&mut self) {
+        while self.cursor > 0 && self.text[self.cursor - 1].is_whitespace() {
+            self.cursor -= 1;
+        }
+        while self.cursor > 0 && !self.text[self.cursor - 1].is_whitespace() {
+            self.cursor -= 1;
+        }
+    }
+
+    /// To the end of the word after the cursor.
+    pub fn word_right(&mut self) {
+        let length = self.text.len();
+        while self.cursor < length && self.text[self.cursor].is_whitespace() {
+            self.cursor += 1;
+        }
+        while self.cursor < length && !self.text[self.cursor].is_whitespace() {
+            self.cursor += 1;
+        }
+    }
+
+    /// To the row above at the same cell column, or that row's end when it is shorter.
+    pub fn up(&mut self, width: usize) {
+        let rows = self.rows(width);
+        let (row, column) = self.position(&rows);
+        if row > 0 {
+            self.cursor = column_in(&self.text, &rows, row - 1, column);
+        }
+    }
+
+    /// To the row below at the same cell column, or that row's end when it is shorter.
+    pub fn down(&mut self, width: usize) {
+        let rows = self.rows(width);
+        let (row, column) = self.position(&rows);
+        if row + 1 < rows.len() {
+            self.cursor = column_in(&self.text, &rows, row + 1, column);
+        }
+    }
+
+    /// To the start of the cursor's row.
+    pub fn home(&mut self, width: usize) {
+        let rows = self.rows(width);
+        self.cursor = rows[self.position(&rows).0].start;
+    }
+
+    /// To the end of the cursor's row.
+    pub fn end(&mut self, width: usize) {
+        let rows = self.rows(width);
+        self.cursor = limit(&rows, self.position(&rows).0);
+    }
+
+    /// The rows the text wraps into at `width` cells.
+    pub fn rows(&self, width: usize) -> Vec<Row> {
+        wrap(&self.text, width)
+    }
+
+    /// The text of `row`.
+    pub fn row_text(&self, row: Row) -> String {
+        self.text[row.start..row.end].iter().collect()
+    }
+
+    /// The cursor's row and cell column among `rows`.
+    pub fn position(&self, rows: &[Row]) -> (usize, usize) {
+        let row = rows
+            .iter()
+            .rposition(|row| row.start <= self.cursor)
+            .unwrap_or(0);
+        let column = self.text[rows[row].start..self.cursor]
+            .iter()
+            .map(|c| cells(*c))
+            .sum();
+        (row, column)
+    }
+}
+
+/// The last place the cursor can take in row `index`: its end, or before its last character
+/// when the next row continues it, since its end is the next row's start.
+fn limit(rows: &[Row], index: usize) -> usize {
+    let row = rows[index];
+    match rows.get(index + 1) {
+        Some(next) if next.start == row.end && row.end > row.start => row.end - 1,
+        _ => row.end,
+    }
+}
+
+/// The index in row `index` whose cells before it come closest to `column` without passing it.
+fn column_in(text: &[char], rows: &[Row], index: usize, column: usize) -> usize {
+    let start = rows[index].start;
+    let limit = limit(rows, index);
+    let mut used = 0;
+    let mut at = start;
+    while at < limit && used + cells(text[at]) <= column {
+        used += cells(text[at]);
+        at += 1;
+    }
+    at
+}
+
+/// Wraps `text` at `width` cells: each line on its own, at its spaces, and words wider than a row
+/// across rows.
+pub fn wrap(text: &[char], width: usize) -> Vec<Row> {
+    let width = width.max(1);
+    let mut rows = Vec::new();
+    let mut start = 0;
+    for line in text.split(|c| *c == '\n') {
+        wrap_line(text, start, start + line.len(), width, &mut rows);
+        start += line.len() + 1;
+    }
+    rows
+}
+
+fn wrap_line(text: &[char], start: usize, end: usize, width: usize, rows: &mut Vec<Row>) {
+    let row_width = |rows: &Vec<Row>| -> usize {
+        let row: &Row = rows.last().expect("a row");
+        text[row.start..row.end].iter().map(|c| cells(*c)).sum()
+    };
+    rows.push(Row { start, end: start });
+    let mut word_start = start;
+    let mut first = true;
+    while word_start <= end {
+        let word_end = text[word_start..end]
+            .iter()
+            .position(|c| *c == ' ')
+            .map_or(end, |at| word_start + at);
+        let mut used = row_width(rows);
+        if !first {
+            // The space before this word.
+            if used >= width {
+                rows.push(Row {
+                    start: word_start - 1,
+                    end: word_start - 1,
+                });
+                used = 0;
+            }
+            rows.last_mut().expect("a row").end = word_start;
+            used += 1;
+        }
+        first = false;
+        let length: usize = text[word_start..word_end].iter().map(|c| cells(*c)).sum();
+        if length > width {
+            let remaining = width.saturating_sub(used);
+            let breaks_here = 1 + (length - remaining - 1) / width;
+            let breaks_next = (length - 1) / width;
+            if breaks_next < breaks_here {
+                rows.push(Row {
+                    start: word_start,
+                    end: word_start,
+                });
+            }
+            break_word(text, word_start, word_end, width, rows);
+        } else {
+            if used + length > width && used > 0 && length > 0 {
+                rows.push(Row {
+                    start: word_start,
+                    end: word_start,
+                });
+            }
+            rows.last_mut().expect("a row").end = word_end;
+        }
+        word_start = word_end + 1;
+    }
+}
+
+/// Lays the word `start..end` out character by character, starting a row at the edge.
+fn break_word(text: &[char], start: usize, end: usize, width: usize, rows: &mut Vec<Row>) {
+    let last = rows.last().expect("a row");
+    let mut visible: usize = text[last.start..last.end].iter().map(|c| cells(*c)).sum();
+    for (at, c) in text.iter().enumerate().take(end).skip(start) {
+        let cell = cells(*c);
+        if visible + cell <= width {
+            rows.last_mut().expect("a row").end = at + 1;
+        } else {
+            rows.push(Row {
+                start: at,
+                end: at + 1,
+            });
+            visible = 0;
+        }
+        visible += cell;
+        if visible == width && at + 1 < end {
+            rows.push(Row {
+                start: at + 1,
+                end: at + 1,
+            });
+            visible = 0;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn typed(text: &str) -> Draft {
+        let mut draft = Draft::default();
+        draft.insert(text);
+        draft
+    }
+
+    fn shown(draft: &Draft, width: usize) -> Vec<String> {
+        draft
+            .rows(width)
+            .into_iter()
+            .map(|row| draft.row_text(row))
+            .collect()
+    }
+
+    #[test]
+    fn wide_characters_take_two_cells() {
+        let draft = typed("漢字テスト 👍 one");
+        let rows = draft.rows(116);
+        assert_eq!(draft.position(&rows), (0, 17));
+    }
+
+    #[test]
+    fn a_space_stays_on_its_row_and_a_word_that_crosses_the_edge_moves_down() {
+        let draft = typed(&format!("second line {}", "wrap-me ".repeat(14)));
+        assert_eq!(
+            shown(&draft, 76),
+            [
+                format!("second line {}", "wrap-me ".repeat(8)),
+                "wrap-me ".repeat(6),
+            ]
+        );
+        assert_eq!(draft.position(&draft.rows(76)), (1, 48));
+        assert_eq!(
+            shown(&draft, 116),
+            [
+                format!("second line {}", "wrap-me ".repeat(13)),
+                "wrap-me ".into(),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_long_word_breaks_at_the_edge_or_starts_a_row_when_that_saves_one() {
+        let draft = typed(&"x".repeat(800));
+        let rows = shown(&draft, 116);
+        assert_eq!(rows.len(), 7);
+        assert_eq!(rows[6].len(), 104);
+        assert_eq!(draft.position(&draft.rows(116)), (6, 104));
+
+        let letters = "ABCDEFGHIJ".repeat(14);
+        let draft = typed(&format!("thrpasted line one {letters}"));
+        // At 116 cells the word fills the first row; at 76 it would take three rows from there
+        // and two from a row of its own.
+        assert_eq!(
+            shown(&draft, 116),
+            [
+                format!("thrpasted line one {}", &letters[..97]),
+                letters[97..].to_owned()
+            ]
+        );
+        assert_eq!(
+            shown(&draft, 76),
+            [
+                "thrpasted line one ".to_owned(),
+                letters[..76].to_owned(),
+                letters[76..].to_owned()
+            ]
+        );
+    }
+
+    #[test]
+    fn lines_wrap_on_their_own() {
+        let draft = typed("one\n\ntwo");
+        assert_eq!(shown(&draft, 10), ["one", "", "two"]);
+        assert_eq!(draft.lines(), 3);
+        assert_eq!(draft.position(&draft.rows(10)), (2, 3));
+    }
+
+    #[test]
+    fn the_cursor_keys_move_by_rows_and_cells() {
+        let mut draft = typed("漢字テスト 👍 one\ntwo\nthree ✨");
+        draft.left();
+        draft.left();
+        assert_eq!(draft.position(&draft.rows(116)), (2, 5));
+        draft.home(116);
+        assert_eq!(draft.position(&draft.rows(116)), (2, 0));
+        draft.up(116);
+        assert_eq!(draft.position(&draft.rows(116)), (1, 0));
+        draft.end(116);
+        assert_eq!(draft.position(&draft.rows(116)), (1, 3));
+        draft.down(116);
+        assert_eq!(draft.position(&draft.rows(116)), (2, 3));
+        draft.up(116);
+        draft.up(116);
+        // Column 3 falls inside '字'; the cursor stays before it.
+        assert_eq!(draft.position(&draft.rows(116)), (0, 2));
+    }
+
+    #[test]
+    fn words_and_deletion() {
+        let mut draft = typed("hello world");
+        draft.word_left();
+        assert_eq!(draft.before_cursor(), Some(' '));
+        draft.word_left();
+        assert_eq!(draft.before_cursor(), None);
+        draft.delete();
+        assert_eq!(draft.text(), "ello world");
+        draft.word_right();
+        draft.backspace();
+        assert_eq!(draft.text(), "ell world");
+    }
+}

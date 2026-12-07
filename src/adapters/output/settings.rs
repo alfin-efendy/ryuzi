@@ -1,13 +1,80 @@
 //! A Workspace's project settings file, `.ryuzi/settings.json` (ADR 0005), read only as far as
 //! opening the Workspace needs: whether it parses and whether it sets environment variables, and
-//! in print mode its environment values and the number of its allow rules.
+//! in print mode its environment values and the number of its allow rules. Also the user settings
+//! file, `settings.json` in the global data directory (ADR 0004), as far as its `tui` setting, and
+//! in print mode the `model` setting of the local, project and user settings files.
 
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
+use super::profile;
+use crate::domain::renderer::Renderer;
 use crate::domain::workspace::{ProjectSettings, ProjectValues, SettingsError};
+
+/// The renderer the user settings file asks for. `"tui": "default"` is the classic renderer, as
+/// /tui classic writes it; anything else, and a missing or invalid file, is the fullscreen one.
+pub fn user_renderer() -> Renderer {
+    let tui = user_settings_file()
+        .and_then(|file| fs::read(file).ok())
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .and_then(|settings| Some(settings.get("tui")?.as_str()?.to_owned()));
+    renderer(tui.as_deref())
+}
+
+fn renderer(tui: Option<&str>) -> Renderer {
+    match tui {
+        Some("default") => Renderer::Classic,
+        _ => Renderer::Fullscreen,
+    }
+}
+
+/// Sets `tui` in the user settings file and keeps every other key in its place. A file that is
+/// not a JSON object is left as it is.
+pub fn set_user_renderer(renderer: Renderer) -> io::Result<()> {
+    match user_settings_file() {
+        Some(file) => set_renderer_in(&file, renderer),
+        None => Ok(()),
+    }
+}
+
+/// As `set_user_renderer`, in the settings file `file`. A missing directory for it is made.
+fn set_renderer_in(file: &Path, renderer: Renderer) -> io::Result<()> {
+    let mut settings = match fs::read(file) {
+        Ok(bytes) => match serde_json::from_slice(&bytes) {
+            Ok(Value::Object(settings)) => settings,
+            _ => {
+                return Err(io::Error::other(format!(
+                    "{}: not a JSON object",
+                    file.display()
+                )))
+            }
+        },
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Map::new(),
+        Err(error) => return Err(error),
+    };
+    set_tui(&mut settings, renderer);
+    let mut text = serde_json::to_string_pretty(&settings)?;
+    text.push('\n');
+    if let Some(directory) = file.parent() {
+        fs::create_dir_all(directory)?;
+    }
+    fs::write(file, text)
+}
+
+fn set_tui(settings: &mut Map<String, Value>, renderer: Renderer) {
+    let value = match renderer {
+        Renderer::Classic => "default",
+        Renderer::Fullscreen => "fullscreen",
+    };
+    settings.insert("tui".into(), value.into());
+}
+
+fn user_settings_file() -> Option<PathBuf> {
+    Some(profile::data_dir()?.join("settings.json"))
+}
 
 /// The project settings file of `workspace`, relative to it.
 pub const PROJECT_FILE: &str = ".ryuzi/settings.json";
@@ -32,14 +99,52 @@ pub fn project_values(workspace: &Path) -> ProjectValues {
         .unwrap_or_default()
 }
 
-/// The `env` object's string values, in the file's order, and the number of allow rules.
+/// The `model` setting of the local settings file of `workspace`, `.ryuzi/settings.local.json`,
+/// of its project settings file and of the user settings file, in that order. A missing,
+/// unreadable or invalid file, and a value that is not a string, set nothing.
+pub fn model_settings(workspace: &Path) -> [Option<String>; 3] {
+    let project = workspace.join(".ryuzi");
+    let files = [
+        Some(project.join("settings.local.json")),
+        Some(project.join("settings.json")),
+        user_settings_file(),
+    ];
+    files.map(|file| {
+        let settings = serde_json::from_slice::<Value>(&fs::read(file?).ok()?).ok()?;
+        model(&settings)
+    })
+}
+
+fn model(settings: &Value) -> Option<String> {
+    Some(settings.get("model")?.as_str()?.to_owned())
+}
+
+/// Whether the local settings file of `workspace` loads: it parses as a JSON object whose
+/// `model`, if it has one, is a string. Other keys are not checked.
+pub fn local_settings_load(workspace: &Path) -> bool {
+    let file = workspace.join(".ryuzi").join("settings.local.json");
+    fs::read(file)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .is_some_and(|settings| loads(&settings))
+}
+
+fn loads(settings: &Value) -> bool {
+    settings.is_object() && settings.get("model").is_none_or(Value::is_string)
+}
+
+/// The `env` object's string values, in the file's order, and the number of allow rules. A value
+/// that holds a NUL, which no environment variable can, is left out.
 fn values(settings: &Value) -> ProjectValues {
     let env = settings
         .get("env")
         .and_then(Value::as_object)
         .map(|env| {
             env.iter()
-                .filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_owned())))
+                .filter_map(|(name, value)| {
+                    let value = value.as_str().filter(|value| !value.contains('\0'))?;
+                    Some((name.clone(), value.to_owned()))
+                })
                 .collect()
         })
         .unwrap_or_default();
@@ -116,6 +221,62 @@ mod tests {
         );
         let empty = serde_json::from_str(r#"{"permissions": {"deny": ["a"]}}"#).unwrap();
         assert_eq!(values(&empty), ProjectValues::default());
+    }
+
+    #[test]
+    fn print_mode_reads_a_string_model_setting_only() {
+        let read = |text: &str| model(&serde_json::from_str(text).unwrap());
+        assert_eq!(
+            read(r#"{"model": "claude-opus-4-6"}"#),
+            Some("claude-opus-4-6".into())
+        );
+        assert_eq!(read(r#"{"model": ""}"#), Some(String::new()));
+        assert_eq!(read(r#"{"model": 4}"#), None);
+        assert_eq!(read(r#"{"env": {"ANTHROPIC_MODEL": "m"}}"#), None);
+        assert_eq!(read(r#"["model"]"#), None);
+    }
+
+    #[test]
+    fn a_local_file_loads_as_an_object_with_a_string_model_if_any() {
+        let read = |text: &str| loads(&serde_json::from_str(text).unwrap());
+        assert!(read(r#"{"model": "claude-haiku-4-5"}"#));
+        assert!(read(r#"{"permissions": {"allow": ["Bash(ls)"]}}"#));
+        assert!(read("{}"));
+        assert!(!read(r#"{"model": 4}"#));
+        assert!(!read(r#"["model"]"#));
+    }
+
+    #[test]
+    fn only_default_chooses_the_classic_renderer() {
+        assert_eq!(renderer(Some("default")), Renderer::Classic);
+        assert_eq!(renderer(Some("fullscreen")), Renderer::Fullscreen);
+        assert_eq!(renderer(Some("classic")), Renderer::Fullscreen);
+        assert_eq!(renderer(None), Renderer::Fullscreen);
+    }
+
+    #[test]
+    fn setting_the_renderer_keeps_the_other_keys_in_place() {
+        let Value::Object(mut settings) =
+            serde_json::from_str(r#"{"tui": "default", "theme": "auto"}"#).unwrap()
+        else {
+            panic!("not an object")
+        };
+        set_tui(&mut settings, Renderer::Fullscreen);
+        assert_eq!(
+            serde_json::to_string_pretty(&settings).unwrap(),
+            "{\n  \"tui\": \"fullscreen\",\n  \"theme\": \"auto\"\n}"
+        );
+    }
+
+    #[test]
+    fn setting_the_renderer_makes_the_settings_files_directory() {
+        let scratch = profile::tests::Scratch::new("renderer-directory");
+        let file = scratch.0.join(".ryuzi").join("settings.json");
+        set_renderer_in(&file, Renderer::Classic).unwrap();
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            "{\n  \"tui\": \"default\"\n}\n"
+        );
     }
 
     #[test]

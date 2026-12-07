@@ -41,8 +41,7 @@ pub fn run(
     reply: Result<impl FnOnce(&str) -> Result<Reply, TurnError>, Unconfigured>,
 ) -> ExitCode {
     let started = Instant::now();
-    let stdin = read_stdin();
-    let prompt = join_input(options.prompt.as_deref().unwrap_or(""), &stdin);
+    let prompt = read_input(options.prompt.as_deref());
     if let Some(message) = input_error(&prompt) {
         temporary::create_directory();
         return cli::refuse(message, 1);
@@ -66,7 +65,12 @@ pub fn run(
             // Stream-json never gets here: it was refused above.
             OutputFormat::Text | OutputFormat::StreamJson => format!("{}\n", reply.text),
         }),
-        Err(TurnError::Failed(reason)) => {
+        // As the comparator does, the message is the turn's text result, and the run fails.
+        Err(TurnError::Invalid(message)) if options.output == OutputFormat::Text => {
+            let _ = cli::answer(&format!("{message}\n"));
+            ExitCode::FAILURE
+        }
+        Err(TurnError::Failed(reason) | TurnError::Invalid(reason)) => {
             cli::report(format_args!("ryuzi: {reason}"));
             ExitCode::FAILURE
         }
@@ -116,6 +120,11 @@ fn input_error(prompt: &str) -> Option<&'static str> {
     }
 }
 
+/// The input a prompt is read from: the prompt argument and piped stdin, joined.
+pub(super) fn read_input(argument: Option<&str>) -> String {
+    join_input(argument.unwrap_or(""), &read_stdin())
+}
+
 /// All of piped stdin, or nothing when stdin is a terminal or cannot be read.
 fn read_stdin() -> String {
     let stdin = io::stdin();
@@ -136,7 +145,7 @@ fn join_input(argument: &str, stdin: &str) -> String {
 }
 
 /// Whether `text` is only whitespace; an empty text is.
-fn is_blank(text: &str) -> bool {
+pub(super) fn is_blank(text: &str) -> bool {
     text.chars().all(is_whitespace)
 }
 

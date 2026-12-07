@@ -6,10 +6,13 @@ use std::env;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::{Duration, Instant};
 
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 use crate::application::workspace::Profile;
+use crate::domain::renderer::{BootRecord, Disabled, Pending, Strikes};
 
 /// The global state file as it was read at launch.
 pub struct GlobalState {
@@ -45,20 +48,209 @@ impl Profile for GlobalState {
     /// Reads the file again, so that what another launch wrote since this one read it is kept,
     /// adds the trust record and replaces the file. A failure names the file.
     fn record_trust(&mut self, folder: &Path) -> io::Result<()> {
-        let path = &self.path;
-        let named =
-            |error: io::Error| io::Error::new(error.kind(), format!("{}: {error}", path.display()));
-        let mut state = match serde_json::from_slice(&fs::read(path).map_err(named)?) {
-            Ok(Value::Object(state)) => state,
-            Ok(_) => return Err(named(io::Error::other("not a JSON object"))),
-            Err(error) => return Err(named(error.into())),
-        };
-        add_trust(&mut state, folder);
+        self.state = update_file(&self.path, |state| add_trust(state, folder))?;
+        Ok(())
+    }
+}
+
+/// Reads the global state file at `path` afresh, applies `change` and replaces the file when
+/// anything changed, all while holding the file's lock, so that no other launch's write falls
+/// between the read and the replacement. Returns the state as changed. A failure names the file.
+fn update_file(
+    path: &Path,
+    change: impl FnOnce(&mut Map<String, Value>),
+) -> io::Result<Map<String, Value>> {
+    let named =
+        |error: io::Error| io::Error::new(error.kind(), format!("{}: {error}", path.display()));
+    let _lock = Lock::take(path).map_err(named)?;
+    let mut state = match serde_json::from_slice(&fs::read(path).map_err(named)?) {
+        Ok(Value::Object(state)) => state,
+        Ok(_) => return Err(named(io::Error::other("not a JSON object"))),
+        Err(error) => return Err(named(error.into())),
+    };
+    let before = state.clone();
+    change(&mut state);
+    if state != before {
         let mut text = serde_json::to_string_pretty(&state)?;
         text.push('\n');
         replace(path, |file| file.write_all(text.as_bytes())).map_err(named)?;
-        self.state = state;
-        Ok(())
+    }
+    Ok(state)
+}
+
+/// How long a write may hold the lock of the global state file. A lock older than this was left
+/// by a launch that stopped while it held it.
+const LOCK_STALE: Duration = Duration::from_secs(10);
+
+/// The lock every write of a global state file holds: the file `<its name>.lock` beside it, which
+/// only one launch at a time can create. Removed when dropped.
+struct Lock(PathBuf);
+
+impl Lock {
+    /// Takes the lock of the file at `path`, waiting while another launch holds it. A lock older
+    /// than `LOCK_STALE` is removed first.
+    fn take(path: &Path) -> io::Result<Lock> {
+        let mut name = path.file_name().unwrap_or_default().to_os_string();
+        name.push(".lock");
+        let lock = path.with_file_name(name);
+        let started = Instant::now();
+        loop {
+            match File::create_new(&lock) {
+                Ok(_) => return Ok(Lock(lock)),
+                // Another launch holds the lock, or is removing it.
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::AlreadyExists | io::ErrorKind::PermissionDenied
+                    ) =>
+                {
+                    let age = match fs::metadata(&lock) {
+                        Ok(lock) => lock.modified().ok().and_then(|at| at.elapsed().ok()),
+                        // No lock to wait for: the folder refuses the file.
+                        Err(gone)
+                            if gone.kind() == io::ErrorKind::NotFound
+                                && error.kind() == io::ErrorKind::PermissionDenied =>
+                        {
+                            return Err(error)
+                        }
+                        Err(_) => None,
+                    };
+                    match age {
+                        Some(age) if age > LOCK_STALE => match fs::remove_file(&lock) {
+                            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                                return Err(error)
+                            }
+                            _ => {}
+                        },
+                        None if started.elapsed() > LOCK_STALE => return Err(error),
+                        _ => thread::sleep(Duration::from_millis(5)),
+                    }
+                }
+                Err(error) => return Err(error),
+            }
+        }
+    }
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+/// Applies `change` to the boot record of the global state file, read afresh, and writes the
+/// file when the record changed. Without a profile location, `change` sees an empty record and
+/// nothing is written.
+pub fn change_boot_record<T>(change: impl FnOnce(&mut BootRecord) -> T) -> io::Result<T> {
+    let Some(path) = state_file() else {
+        return Ok(change(&mut BootRecord::default()));
+    };
+    let mut change = Some(change);
+    let mut result = None;
+    update_file(&path, |state| {
+        let mut record = boot_record(state);
+        if let Some(change) = change.take() {
+            result = Some(change(&mut record));
+        }
+        set_boot_record(state, &record);
+    })?;
+    Ok(result.expect("the change ran"))
+}
+
+/// Records that a trailing backslash and Enter inserted a newline, as `hasUsedBackslashReturn`.
+pub fn record_backslash_return() -> io::Result<()> {
+    if let Some(path) = state_file() {
+        update_file(&path, |state| {
+            state.insert("hasUsedBackslashReturn".into(), Value::Bool(true));
+        })?;
+    }
+    Ok(())
+}
+
+const BOOT_PENDING: &str = "fullscreenBootPending";
+const BOOT_STRIKES: &str = "fullscreenBootStrikes";
+const AUTO_DISABLED: &str = "fullscreenAutoDisabled";
+
+/// The boot record as the state keeps it. Entries it cannot read are left out, and so dropped
+/// when the record is written back.
+fn boot_record(state: &Map<String, Value>) -> BootRecord {
+    let text = |value: &Value, key: &str| Some(value.get(key)?.as_str()?.to_owned());
+    let number = |value: &Value, key: &str| value.get(key)?.as_u64();
+    let pending = state
+        .get(BOOT_PENDING)
+        .and_then(Value::as_object)
+        .map(|entries| {
+            entries
+                .iter()
+                .filter_map(|(pid, entry)| {
+                    Some(Pending {
+                        pid: pid.parse().ok().filter(|pid| *pid >= 1)?,
+                        started_at: number(entry, "startedAt")?,
+                        version: text(entry, "version")?,
+                        host: text(entry, "host")?,
+                        platform: text(entry, "platform")?,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let strikes = state.get(BOOT_STRIKES).and_then(|strikes| {
+        Some(Strikes {
+            count: u32::try_from(number(strikes, "count")?).ok()?,
+            version: text(strikes, "version")?,
+        })
+    });
+    let disabled = state.get(AUTO_DISABLED).and_then(|disabled| {
+        Some(Disabled {
+            version: text(disabled, "version")?,
+            at: number(disabled, "at")?,
+            strikes: u32::try_from(number(disabled, "strikes")?).ok()?,
+        })
+    });
+    BootRecord {
+        pending,
+        strikes,
+        disabled,
+    }
+}
+
+/// Writes `record` into the state: each part under its key, and no key for an empty part. Keys
+/// already present keep their place.
+fn set_boot_record(state: &mut Map<String, Value>, record: &BootRecord) {
+    let pending = record.pending.iter().map(|entry| {
+        let value = json!({
+            "startedAt": entry.started_at,
+            "version": entry.version,
+            "host": entry.host,
+            "platform": entry.platform,
+        });
+        (entry.pid.to_string(), value)
+    });
+    let pending = Value::Object(pending.collect());
+    let strikes = record
+        .strikes
+        .as_ref()
+        .map(|strikes| json!({ "count": strikes.count, "version": strikes.version }));
+    let disabled = record.disabled.as_ref().map(|disabled| {
+        json!({ "version": disabled.version, "at": disabled.at, "strikes": disabled.strikes })
+    });
+    let parts = [
+        (
+            BOOT_PENDING,
+            (!record.pending.is_empty()).then_some(pending),
+        ),
+        (BOOT_STRIKES, strikes),
+        (AUTO_DISABLED, disabled),
+    ];
+    for (key, value) in parts {
+        match value {
+            Some(value) => {
+                state.insert(key.into(), value);
+            }
+            None => {
+                state.shift_remove(key);
+            }
+        }
     }
 }
 
@@ -85,12 +277,22 @@ pub fn state_file() -> Option<PathBuf> {
     Some(profile_dir()?.join(".ryuzi.json"))
 }
 
-/// The directory that holds the global state file.
-fn profile_dir() -> Option<PathBuf> {
+/// The directory that holds the global state file and the history: `RYUZI_CONFIG_DIR` when it is
+/// set, and otherwise the home directory.
+pub fn profile_dir() -> Option<PathBuf> {
+    config_dir().or_else(home_dir)
+}
+
+/// The global data directory, which holds the user settings file: `RYUZI_CONFIG_DIR` when it is
+/// set, and otherwise `.ryuzi` in the home directory (ADR 0004).
+pub fn data_dir() -> Option<PathBuf> {
+    config_dir().or_else(|| Some(home_dir()?.join(".ryuzi")))
+}
+
+fn config_dir() -> Option<PathBuf> {
     env::var_os("RYUZI_CONFIG_DIR")
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from)
-        .or_else(home_dir)
 }
 
 /// The user's home directory: `USERPROFILE` on Windows and `HOME` elsewhere.
@@ -137,7 +339,10 @@ fn add_trust(state: &mut Map<String, Value>, workspace: &Path) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
+    use std::sync::mpsc;
+    use std::time::SystemTime;
+
     use super::*;
 
     fn object(text: &str) -> Map<String, Value> {
@@ -179,20 +384,40 @@ mod tests {
     }
 
     /// A directory of its own under the test root, removed with its contents when dropped.
-    /// `RYUZI_TEST_ROOT` when it is set, and otherwise the temporary directory; a root in the
-    /// home directory fails the test.
-    struct Scratch(PathBuf);
+    /// The root is `RYUZI_TEST_ROOT` when it is set, and otherwise the temporary directory, as in
+    /// `tests/common::test_root`: a root that lies in the home directory, is a drive root or is
+    /// below a folder holding a workspace or profile marker fails the test.
+    pub(crate) struct Scratch(pub(crate) PathBuf);
 
     impl Scratch {
-        fn new(name: &str) -> Scratch {
+        pub(crate) fn new(name: &str) -> Scratch {
             let root = env::var_os("RYUZI_TEST_ROOT").map_or_else(env::temp_dir, PathBuf::from);
-            for home in ["USERPROFILE", "HOME"].into_iter().filter_map(env::var_os) {
-                assert!(
-                    home.is_empty() || !root.starts_with(&home),
-                    "{root:?} lies in the home directory: set RYUZI_TEST_ROOT, TEMP and TMP \
-                     outside it"
-                );
+            fs::create_dir_all(&root).unwrap_or_else(|error| panic!("create {root:?}: {error}"));
+            let root = root.canonicalize().unwrap();
+            for name in ["USERPROFILE", "HOME"] {
+                let home = env::var_os(name).filter(|home| !home.is_empty());
+                if let Some(home) = home.and_then(|home| Path::new(&home).canonicalize().ok()) {
+                    assert!(
+                        !root.starts_with(&home),
+                        "{root:?} lies in the home directory: set RYUZI_TEST_ROOT, TEMP and TMP \
+                         outside it"
+                    );
+                }
             }
+            assert!(
+                root.parent().is_some(),
+                "{root:?} is a drive root: set RYUZI_TEST_ROOT below it"
+            );
+            for dir in root.ancestors() {
+                for marker in ["AGENTS.md", ".ryuzi", ".ryuzi.json", ".git"] {
+                    assert!(
+                        !dir.join(marker).exists(),
+                        "{dir:?} holds {marker}: set RYUZI_TEST_ROOT elsewhere"
+                    );
+                }
+            }
+            // `canonicalize` adds the verbatim prefix, as in `test_root`.
+            let root = PathBuf::from(root.to_string_lossy().trim_start_matches(r"\\?\"));
             let dir = root.join(format!("ryuzi-unit-{}-{name}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).unwrap();
@@ -235,6 +460,51 @@ mod tests {
     }
 
     #[test]
+    fn two_grants_whose_read_and_rename_interleave_are_both_kept() {
+        let scratch = Scratch::new("interleaved-grants");
+        let path = scratch.0.join(".ryuzi.json");
+        fs::write(&path, "{\n  \"hasCompletedOnboarding\": true\n}\n").unwrap();
+        let mut other = GlobalState::read(path.clone()).unwrap();
+        let (done, finished) = mpsc::channel();
+        let mut grant_b = None;
+        // Grant A has read the file again; grant B runs before A renames its new contents into
+        // place. B finishes at once unless A's write holds it back until after the rename.
+        update_file(&path, |state| {
+            add_trust(state, Path::new(r"D:\w\A"));
+            grant_b = Some(thread::spawn(move || {
+                let result = other.record_trust(Path::new(r"D:\w\B"));
+                let _ = done.send(());
+                result
+            }));
+            let _ = finished.recv_timeout(Duration::from_millis(500));
+        })
+        .unwrap();
+        grant_b.unwrap().join().unwrap().unwrap();
+
+        let state = object(&fs::read_to_string(&path).unwrap());
+        assert!(trusts(&state, Path::new(r"D:\w\A")), "grant A was lost");
+        assert!(trusts(&state, Path::new(r"D:\w\B")), "grant B was lost");
+        assert_eq!(scratch.names(), [".ryuzi.json"]);
+    }
+
+    #[test]
+    fn a_lock_left_by_a_stopped_launch_is_removed() {
+        let scratch = Scratch::new("stale-lock");
+        let path = scratch.0.join(".ryuzi.json");
+        fs::write(&path, "{\n  \"hasCompletedOnboarding\": true\n}\n").unwrap();
+        let lock = File::create(scratch.0.join(".ryuzi.json.lock")).unwrap();
+        lock.set_modified(SystemTime::now() - Duration::from_secs(60))
+            .unwrap();
+        drop(lock);
+        let mut launched = GlobalState::read(path.clone()).unwrap();
+
+        launched.record_trust(Path::new(r"D:\w\A")).unwrap();
+        let state = object(&fs::read_to_string(&path).unwrap());
+        assert!(trusts(&state, Path::new(r"D:\w\A")));
+        assert_eq!(scratch.names(), [".ryuzi.json"]);
+    }
+
+    #[test]
     fn recording_trust_keeps_the_order_of_every_key() {
         let scratch = Scratch::new("key-order");
         let path = scratch.0.join(".ryuzi.json");
@@ -261,6 +531,51 @@ mod tests {
         assert!(result.is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), old);
         assert_eq!(scratch.names(), [".ryuzi.json"]);
+    }
+
+    #[test]
+    fn the_boot_record_is_read_and_written_under_its_three_keys() {
+        let state = object(
+            r#"{"a": 1, "fullscreenBootPending": {
+                "12": {"startedAt": 5, "version": "0.1.0", "host": "h", "platform": "windows"},
+                "0": {"startedAt": 5, "version": "0.1.0", "host": "h", "platform": "windows"},
+                "x": {}, "13": "not an object"},
+               "fullscreenBootStrikes": {"count": 1, "version": "0.1.0"}, "z": 2}"#,
+        );
+        let mut record = boot_record(&state);
+        assert_eq!(record.pending.len(), 1);
+        assert_eq!(record.pending[0].pid, 12);
+        assert_eq!(
+            record.strikes.as_ref().map(|strikes| strikes.count),
+            Some(1)
+        );
+        record.disarm(12);
+        record.disabled = Some(Disabled {
+            version: "0.1.0".into(),
+            at: 9,
+            strikes: 2,
+        });
+        let mut written = state.clone();
+        set_boot_record(&mut written, &record);
+        assert_eq!(
+            Value::Object(written).to_string(),
+            r#"{"a":1,"z":2,"fullscreenAutoDisabled":{"version":"0.1.0","at":9,"strikes":2}}"#
+        );
+    }
+
+    #[test]
+    fn an_unchanged_state_is_not_written() {
+        let scratch = Scratch::new("unchanged");
+        let path = scratch.0.join(".ryuzi.json");
+        let compact = r#"{"hasUsedBackslashReturn":true,"fullscreenBootStrikes":{"count":1,"version":"0.1.0"}}"#;
+        fs::write(&path, compact).unwrap();
+        update_file(&path, |state| {
+            state.insert("hasUsedBackslashReturn".into(), Value::Bool(true));
+            let record = boot_record(state);
+            set_boot_record(state, &record);
+        })
+        .unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), compact);
     }
 
     #[test]

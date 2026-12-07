@@ -4,7 +4,7 @@
 use std::ops::Index;
 
 /// A parsed JSON value. Object members keep their file order.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Json {
     Null,
     Bool(bool),
@@ -82,6 +82,28 @@ impl Json {
         match self {
             Json::Number(n) if n.fract() == 0.0 => *n as i64,
             other => panic!("not an integer: {other:?}"),
+        }
+    }
+
+    /// The value as compact JSON text.
+    pub fn to_text(&self) -> String {
+        match self {
+            Json::Null => "null".into(),
+            Json::Bool(b) => b.to_string(),
+            Json::Number(n) if n.fract() == 0.0 && n.abs() < 9.0e15 => (*n as i64).to_string(),
+            Json::Number(n) => n.to_string(),
+            Json::String(text) => quote(text),
+            Json::Array(items) => {
+                let items: Vec<String> = items.iter().map(Json::to_text).collect();
+                format!("[{}]", items.join(","))
+            }
+            Json::Object(members) => {
+                let members: Vec<String> = members
+                    .iter()
+                    .map(|(name, value)| format!("{}:{}", quote(name), value.to_text()))
+                    .collect();
+                format!("{{{}}}", members.join(","))
+            }
         }
     }
 

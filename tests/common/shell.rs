@@ -32,6 +32,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const TEMPORARY: [&str; 1] = ["ryuzi"];
 
 /// A launch step for the harness, as a JSON object.
+#[derive(Clone)]
 pub struct Step(String);
 
 /// Waits until `text` is visible, then lets the output settle.
@@ -50,6 +51,65 @@ pub fn keys(label: &str, names: &[&str]) -> Step {
         r#"{{"label": {}, "keys": [{}]}}"#,
         quote(label),
         names.join(", ")
+    ))
+}
+
+/// Sends keys `gap_ms` apart (the harness also waits that long after the last one), then lets
+/// the output settle.
+pub fn keys_apart(label: &str, names: &[&str], gap_ms: u64) -> Step {
+    let names: Vec<String> = names.iter().map(|name| quote(name)).collect();
+    Step(format!(
+        r#"{{"label": {}, "keys": [{}], "gapMs": {gap_ms}}}"#,
+        quote(label),
+        names.join(", ")
+    ))
+}
+
+/// Types `text` in one write, then lets the output settle.
+pub fn text(label: &str, text: &str) -> Step {
+    Step(format!(
+        r#"{{"label": {}, "text": {}}}"#,
+        quote(label),
+        quote(text)
+    ))
+}
+
+/// Pastes `text`, bracketed once the program has set bracketed paste, with CR line breaks.
+pub fn paste(label: &str, text: &str) -> Step {
+    Step(format!(
+        r#"{{"label": {}, "paste": {}}}"#,
+        quote(label),
+        quote(text)
+    ))
+}
+
+/// Writes `text` to the console input unchanged.
+pub fn raw(label: &str, text: &str) -> Step {
+    Step(format!(
+        r#"{{"label": {}, "raw": {}}}"#,
+        quote(label),
+        quote(text)
+    ))
+}
+
+/// Resizes the pseudo console, then lets the output settle.
+pub fn resize(label: &str, columns: usize, rows: usize) -> Step {
+    Step(format!(
+        r#"{{"label": {}, "resize": {{"columns": {columns}, "rows": {rows}}}}}"#,
+        quote(label)
+    ))
+}
+
+/// Waits `ms` milliseconds, then takes a snapshot.
+pub fn sleep(label: &str, ms: u64) -> Step {
+    Step(format!(r#"{{"label": {}, "sleepMs": {ms}}}"#, quote(label)))
+}
+
+/// Terminates the program's job with exit code 1, as a forced kill does.
+pub fn terminate(label: &str) -> Step {
+    Step(format!(
+        r#"{{"label": {}, "terminate": 1, "required": true}}"#,
+        quote(label)
     ))
 }
 
@@ -126,10 +186,15 @@ impl Probe {
                 )
             })
             .collect();
-        let text = format!(
-            "{{\n  \"hasCompletedOnboarding\": true,\n  \"projects\": {{\n{}\n  }}\n}}\n",
-            projects.join(",\n")
-        );
+        // Written as a serializer writes it, since a fullscreen session rewrites the file when
+        // it records and clears its boot entry.
+        let projects = if projects.is_empty() {
+            "{}".to_owned()
+        } else {
+            format!("{{\n{}\n  }}", projects.join(",\n"))
+        };
+        let text =
+            format!("{{\n  \"hasCompletedOnboarding\": true,\n  \"projects\": {projects}\n}}\n");
         fs::write(self.global_state_path(), &text).unwrap();
         text.into_bytes()
     }
@@ -140,6 +205,34 @@ impl Probe {
 
     pub fn global_state(&self) -> Json {
         Json::parse(&fs::read_to_string(self.global_state_path()).unwrap())
+    }
+
+    /// Rewrites the global state file with `change` applied to its top-level object.
+    pub fn edit_global_state(&self, change: impl FnOnce(&mut Vec<(String, Json)>)) {
+        let Json::Object(mut members) = self.global_state() else {
+            panic!("the global state file is not an object")
+        };
+        change(&mut members);
+        fs::write(self.global_state_path(), Json::Object(members).to_text()).unwrap();
+    }
+
+    /// Writes the profile's user settings file.
+    pub fn write_settings(&self, text: &str) {
+        fs::write(self.profile.join("settings.json"), text).unwrap();
+    }
+
+    /// The profile's user settings file, parsed.
+    pub fn settings(&self) -> Json {
+        Json::parse(&fs::read_to_string(self.profile.join("settings.json")).unwrap())
+    }
+
+    /// The records of the profile's prompt history, `history.jsonl`; none when it is missing.
+    pub fn history(&self) -> Vec<Json> {
+        match fs::read_to_string(self.profile.join("history.jsonl")) {
+            Ok(text) => text.lines().map(Json::parse).collect(),
+            Err(error) if error.kind() == ErrorKind::NotFound => Vec::new(),
+            Err(error) => panic!("read history.jsonl: {error}"),
+        }
     }
 
     /// The workspace keys of the global state file's `projects` object whose entry records
@@ -172,6 +265,20 @@ impl Probe {
             env!("CARGO_BIN_EXE_ryuzi").replace('/', "\\")
         );
         self.run(&cmd, &["/d", "/s", "/c", &line], cwd, size, steps)
+    }
+
+    /// Runs `executable` with `args` in `cwd` on a pseudo console of `size`, with this probe's
+    /// environment and `extra` added to it.
+    pub fn launch_program(
+        &self,
+        executable: &str,
+        args: &[&str],
+        cwd: &Path,
+        size: (usize, usize),
+        steps: &[Step],
+        extra: &[(&'static str, String)],
+    ) -> Capture {
+        self.run_with(executable, args, cwd, size, steps, extra)
     }
 
     /// Runs the packaged binary with no arguments in `cwd`, with stdin, stdout and stderr piped
@@ -236,10 +343,23 @@ impl Probe {
         size: (usize, usize),
         steps: &[Step],
     ) -> Capture {
+        self.run_with(executable, args, cwd, size, steps, &[])
+    }
+
+    fn run_with(
+        &self,
+        executable: &str,
+        args: &[&str],
+        cwd: &Path,
+        size: (usize, usize),
+        steps: &[Step],
+        extra: &[(&'static str, String)],
+    ) -> Capture {
         static RUNS: AtomicUsize = AtomicUsize::new(0);
         let path = |dir: &Path| dir.to_string_lossy().into_owned();
-        let env: Vec<String> = self
-            .environment()
+        let mut environment = self.environment();
+        environment.extend(extra.iter().cloned());
+        let env: Vec<String> = environment
             .iter()
             .map(|(name, value)| format!("{}: {}", quote(name), quote(value)))
             .collect();
@@ -274,6 +394,9 @@ impl Probe {
         let capture = Capture {
             result: Json::parse(&read("result.json")),
             records: read("steps.jsonl").lines().map(Json::parse).collect(),
+            inputs: read("input.jsonl").lines().map(Json::parse).collect(),
+            chunks: read("chunks.jsonl").lines().map(Json::parse).collect(),
+            raw: fs::read(out.join("raw.vt")).unwrap(),
         };
         let failures = capture.result["stepFailures"].array();
         assert!(failures.is_empty(), "steps failed: {failures:?}");
@@ -304,17 +427,84 @@ impl Drop for Probe {
 pub struct Capture {
     pub result: Json,
     records: Vec<Json>,
+    inputs: Vec<Json>,
+    chunks: Vec<Json>,
+    raw: Vec<u8>,
 }
 
 impl Capture {
-    /// The screen after the step with this label settled.
-    pub fn screen(&self, label: &str) -> &Json {
-        let record = self
-            .records
+    fn record(&self, label: &str) -> &Json {
+        self.records
             .iter()
             .find(|record| record["label"].str() == label)
-            .unwrap_or_else(|| panic!("no step {label}"));
-        &record["screen"]
+            .unwrap_or_else(|| panic!("no step {label}"))
+    }
+
+    /// The harness times, in milliseconds from start, of the input writes of the step `label`.
+    pub fn input_times(&self, label: &str) -> Vec<i64> {
+        let index = self.record(label)["index"].integer();
+        self.inputs
+            .iter()
+            .filter(|input| input["step"].integer() == index && input["origin"].str() != "reply")
+            .map(|input| input["atMs"].integer())
+            .collect()
+    }
+
+    /// The arrival times of output chunks, in milliseconds from start.
+    pub fn output_times(&self) -> Vec<i64> {
+        self.chunks
+            .iter()
+            .map(|chunk| chunk["atMs"].integer())
+            .collect()
+    }
+
+    /// The milliseconds from the last input write of step `label` to the first output after it.
+    pub fn first_output_delay(&self, label: &str) -> i64 {
+        let written = *self.input_times(label).last().expect("an input write");
+        let first = self
+            .output_times()
+            .into_iter()
+            .find(|at| *at >= written)
+            .unwrap_or_else(|| panic!("no output after step {label}"));
+        first - written
+    }
+
+    /// The arrival time of the output chunk that completes the first occurrence of `text` in
+    /// the output that arrives at or after `after` milliseconds.
+    pub fn output_time_of(&self, text: &str, after: i64) -> Option<i64> {
+        let first = self
+            .chunks
+            .iter()
+            .find(|chunk| chunk["atMs"].integer() >= after)?;
+        let start = first["offset"].integer() as usize;
+        let found = self.raw[start..]
+            .windows(text.len())
+            .position(|window| window == text.as_bytes())?;
+        let end = start + found + text.len();
+        self.chunks
+            .iter()
+            .find(|chunk| {
+                let offset = chunk["offset"].integer() as usize;
+                offset < end && end <= offset + chunk["len"].integer() as usize
+            })
+            .map(|chunk| chunk["atMs"].integer())
+    }
+
+    /// The raw output the step `label` recorded.
+    pub fn raw_of(&self, label: &str) -> &[u8] {
+        let range = self.record(label)["rawRange"].array();
+        let (start, end) = (range[0].integer(), range[1].integer());
+        &self.raw[start as usize..end as usize]
+    }
+
+    /// The harness time, in milliseconds from start, of the snapshot of step `label`.
+    pub fn snapshot_time(&self, label: &str) -> i64 {
+        self.record(label)["atMs"].integer()
+    }
+
+    /// The screen after the step with this label settled.
+    pub fn screen(&self, label: &str) -> &Json {
+        &self.record(label)["screen"]
     }
 
     /// Every recorded screen, in order, including the two taken after exit.
@@ -445,6 +635,68 @@ pub fn assert_restored(screen: &Json, context: &str) {
         "{context}: cursor hidden"
     );
     assert_eq!(screen["title"].str(), "", "{context}: title");
+}
+
+/// The composer header from row `first`: the logo with Ryuzi's name and version, the logo alone
+/// (its model and billing labels wait for M2, ADR 0018), and the logo with the workspace, cut so
+/// that the row is at most `columns - 4` cells wide, with a final '…' when cut.
+pub fn composer_header(first: usize, columns: usize, workspace: &str) -> Vec<(usize, String)> {
+    let room = columns - 4 - LOGO[2].chars().count() - 1;
+    let shown = match workspace.chars().count() <= room {
+        true => workspace.to_owned(),
+        false => {
+            let kept: String = workspace.chars().take(room - 1).collect();
+            format!("{kept}…")
+        }
+    };
+    vec![
+        (first, format!("{} {PRODUCT} v{VERSION}", LOGO[0])),
+        (first + 1, LOGO[1].trim_end().to_owned()),
+        (first + 2, format!("{} {shown}", LOGO[2])),
+    ]
+}
+
+/// The cells drawn in inverse video, as (row, column) of each run's first cell.
+pub fn inverse_cells(screen: &Json) -> Vec<(usize, usize)> {
+    screen["styles"]
+        .array()
+        .iter()
+        .filter(|run| run[3].str().split(',').any(|attr| attr == "inverse"))
+        .map(|run| (run[0].integer() as usize, run[1].integer() as usize))
+        .collect()
+}
+
+/// Requires the screen's only inverse cell, the composer's drawn cursor, at `row`, `column`.
+pub fn assert_drawn_cursor(screen: &Json, row: usize, column: usize, context: &str) {
+    assert_eq!(
+        inverse_cells(screen),
+        [(row, column)],
+        "{context}: drawn cursor"
+    );
+}
+
+/// `text` right-aligned so that it ends at cell `end` (exclusive), as the composer's indicator
+/// row and the classic footer's right part are.
+pub fn ending_at(text: &str, end: usize) -> String {
+    let width: usize = text.chars().map(cell_width).sum();
+    format!("{}{text}", " ".repeat(end - width))
+}
+
+/// The cells a character takes in the screen model: two for the wide characters these tests
+/// type, one otherwise.
+pub fn cell_width(c: char) -> usize {
+    match c {
+        '\u{1100}'..='\u{115f}'
+        | '\u{2e80}'..='\u{a4cf}'
+        | '\u{ac00}'..='\u{d7a3}'
+        | '\u{f900}'..='\u{faff}'
+        | '\u{fe30}'..='\u{fe4f}'
+        | '\u{ff00}'..='\u{ff60}'
+        | '\u{ffe0}'..='\u{ffe6}'
+        | '\u{1f300}'..='\u{1faff}'
+        | '\u{2728}' => 2,
+        _ => 1,
+    }
 }
 
 /// The entries of a directory tree, relative to it, with forward slashes, sorted.

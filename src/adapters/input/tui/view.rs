@@ -1,6 +1,7 @@
 //! What the shell draws: the trust dialog, the invalid settings dialog, the message after a
-//! declined trust dialog and the composer. Text follows the comparator's with Ryuzi's identity
-//! (ADR 0001) and project directory (ADR 0005).
+//! declined trust dialog and the composer in either renderer. Text follows the comparator's with
+//! Ryuzi's identity (ADR 0001) and project directory (ADR 0005). Rows that depend on an Active
+//! Model are left blank until M2 and M4 (ADR 0018).
 
 use std::path::Path;
 
@@ -9,12 +10,13 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::widgets::Widget;
 
+use super::draft::{self, Draft};
 use super::wrap;
 use crate::domain::workspace::{SettingsError, TrustRoot};
 
 pub const PRODUCT: &str = "Ryuzi";
 pub const COMMAND: &str = "ryuzi";
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Ryuzi's logo on the composer's first three rows: nine cells of art and one space.
 const LOGO: [&str; 3] = ["  █▀▀▄    ", "  █▀█     ", "  ▀  ▀    "];
@@ -85,6 +87,25 @@ pub fn trust_dialog(
     rows
 }
 
+/// The notice on stderr when a fullscreen start failed and this launch uses the classic
+/// renderer. The terminal wraps it.
+pub fn strike_notice() -> String {
+    format!(
+        "{PRODUCT}'s fullscreen renderer didn't finish starting last time on this machine, so this \
+         launch is using the classic renderer. It will try fullscreen again next launch; /tui \
+         classic keeps the classic renderer."
+    )
+}
+
+/// The notice on stderr when a second failed start turned the fullscreen renderer off.
+pub fn tripped_notice() -> String {
+    format!(
+        "{PRODUCT}'s fullscreen renderer has repeatedly failed to start on this machine, so it \
+         has been turned off here. Run /tui fullscreen to try it again (this also resets after \
+         an update)."
+    )
+}
+
 /// The message printed below a declined trust dialog.
 pub fn declined() -> [String; 2] {
     [
@@ -143,46 +164,189 @@ pub fn shown_workspace(workspace: &Path, home: Option<&Path>) -> String {
     }
 }
 
-/// The composer in the alternate screen: the header, the empty prompt between two rules with
-/// its drawn cursor, and the footer row.
-pub struct Composer<'a> {
-    pub workspace: &'a str,
-    pub armed: bool,
+/// The composer's header rows: the logo with the product and version, the logo, and the logo
+/// with the Workspace, cut to leave four columns free, with a final '…' when cut.
+fn header(width: usize, workspace: &str) -> [String; 3] {
+    let room = width.saturating_sub(4 + LOGO[2].chars().count() + 1);
+    [
+        format!("{} {PRODUCT} v{VERSION}", LOGO[0]),
+        LOGO[1].trim_end().to_string(),
+        format!("{} {}", LOGO[2], cut(workspace, room)),
+    ]
 }
 
-impl Widget for Composer<'_> {
-    fn render(self, area: Rect, buf: &mut Buffer) {
-        let width = usize::from(area.width);
-        // The header row is cut to leave four columns free, with a final '…' when cut.
-        let room = width.saturating_sub(4 + LOGO[2].chars().count() + 1);
-        let header = [
-            format!("{} {PRODUCT} v{VERSION}", LOGO[0]),
-            LOGO[1].to_string(),
-            format!("{} {}", LOGO[2], cut(self.workspace, room)),
-        ];
-        for (row, text) in (1..).zip(&header) {
-            if row < area.height {
-                buf.set_stringn(area.x, area.y + row, text, width, Style::default());
-            }
-        }
-        if area.height < 8 {
-            return;
-        }
-        let bottom = area.bottom();
-        let rule = rule(width);
-        buf.set_stringn(area.x, bottom - 4, &rule, width, Style::default());
-        buf.set_stringn(area.x, bottom - 3, "❯\u{a0}", width, Style::default());
-        if let Some(cell) = buf.cell_mut((area.x + 2, bottom - 3)) {
-            cell.set_style(Style::default().add_modifier(Modifier::REVERSED));
-        }
-        buf.set_stringn(area.x, bottom - 2, &rule, width, Style::default());
-        if self.armed {
-            let hint = format!("  {CTRL_C_HINT}");
-            buf.set_stringn(area.x, bottom - 1, hint, width, Style::default());
+/// The cells the draft's text wraps at on a screen `width` columns wide: two for the prompt or
+/// indent and two free at the right.
+pub fn text_width(width: usize) -> usize {
+    width.saturating_sub(4).max(1)
+}
+
+/// The draft as drawn: its rows, the first after '❯' and a no-break space and the others
+/// indented by two spaces, and the drawn cursor's row and cell column.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DraftView {
+    pub rows: Vec<String>,
+    pub cursor: (usize, usize),
+}
+
+impl DraftView {
+    pub fn new(draft: &Draft, width: usize) -> DraftView {
+        let rows = draft.rows(text_width(width));
+        let (row, column) = draft.position(&rows);
+        let rows = rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| {
+                let prompt = if index == 0 { "❯\u{a0}" } else { "  " };
+                format!("{prompt}{}", draft.row_text(*row))
+            })
+            .collect();
+        DraftView {
+            rows,
+            cursor: (row, column + 2),
         }
     }
 }
 
+/// What the composer shows: the Workspace, a message under the header, the draft, the notice on
+/// the right and the hint on the left of the footer row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Frame<'a> {
+    pub workspace: &'a str,
+    pub message: Option<&'static str>,
+    pub draft: DraftView,
+    pub notice: Option<String>,
+    pub footer: Option<&'static str>,
+}
+
+/// The message under the header after /tui fullscreen.
+pub const FULLSCREEN_ON: &str =
+    "  ✔ Using flicker-free rendering · if you want to go back, use /tui classic";
+/// The message under the header after /tui classic.
+pub const CLASSIC_ON: &str = "  Switched back to the classic renderer";
+
+/// The fullscreen renderer's frame: the header from row 1 and the message in row 5; at the
+/// bottom the footer row, a rule, the draft growing upward, a rule, and the notice row above it,
+/// whose text ends two cells before the right edge.
+impl Widget for &Frame<'_> {
+    fn render(self, area: Rect, buf: &mut Buffer) {
+        let width = usize::from(area.width);
+        let mut put = |row: usize, text: &str| {
+            if let Ok(row) = u16::try_from(row) {
+                if row < area.height {
+                    buf.set_stringn(area.x, area.y + row, text, width, Style::default());
+                }
+            }
+        };
+        for (row, text) in (1..).zip(header(width, self.workspace)) {
+            put(row, &text);
+        }
+        if let Some(message) = self.message {
+            put(5, message);
+        }
+        let height = usize::from(area.height);
+        let rows = &self.draft.rows;
+        let Some(top) = height.checked_sub(2 + rows.len()) else {
+            return;
+        };
+        for (index, text) in rows.iter().enumerate() {
+            put(top + index, text);
+        }
+        put(height - 2, &rule(width));
+        if let Some(above) = top.checked_sub(1) {
+            put(above, &rule(width));
+        }
+        if let (Some(notice), Some(row)) = (&self.notice, top.checked_sub(2)) {
+            put(row, &ending_at(notice, width.saturating_sub(2)));
+        }
+        if let Some(footer) = self.footer {
+            put(height - 1, footer);
+        }
+        let (row, column) = self.draft.cursor;
+        let at = (u16::try_from(column), u16::try_from(top + row));
+        if let (Ok(x), Ok(y)) = at {
+            if let Some(cell) = buf.cell_mut((area.x + x, area.y + y)) {
+                cell.set_style(Style::default().add_modifier(Modifier::REVERSED));
+            }
+        }
+    }
+}
+
+/// The classic renderer's rows printed once above its frame: the header, then the message, if
+/// any, between blank rows.
+pub fn classic_header(width: usize, workspace: &str, message: Option<&str>) -> Vec<String> {
+    let mut rows: Vec<String> = header(width, workspace).into();
+    rows.push(String::new());
+    if let Some(message) = message {
+        rows.push(message.into());
+        rows.push(String::new());
+    }
+    rows.push(String::new());
+    rows
+}
+
+/// The rows a command submitted in the classic renderer leaves above its composer: the command
+/// after '❯' and an ordinary space, a blank row, the row of the comparator's spinner and a blank
+/// row (fixtures/terminal/exit-paths.json). The comparator's spinner runs there while it relaunches
+/// itself for /tui fullscreen; Ryuzi switches in its own process, so the row stays blank.
+pub fn echo(command: &str) -> [String; 4] {
+    [
+        format!("❯ {command}"),
+        String::new(),
+        String::new(),
+        String::new(),
+    ]
+}
+
+/// The classic renderer's frame, drawn inline below its header: a rule, the draft growing
+/// downward with its cursor cell in inverse video, a rule, and the footer row, whose notice ends
+/// two cells before the right edge.
+pub fn classic_frame(width: usize, frame: &Frame) -> Vec<String> {
+    let mut rows = vec![rule(width)];
+    let (cursor_row, cursor_column) = frame.draft.cursor;
+    for (index, text) in frame.draft.rows.iter().enumerate() {
+        rows.push(match index == cursor_row {
+            true => inverse_at(text, cursor_column),
+            false => text.clone(),
+        });
+    }
+    rows.push(rule(width));
+    let left = frame.footer.unwrap_or_default();
+    let footer = match &frame.notice {
+        Some(notice) => {
+            let used = cells(left) + cells(notice);
+            match width.saturating_sub(2).checked_sub(used) {
+                Some(pad) => format!("{left}{}{notice}", " ".repeat(pad)),
+                None => left.to_owned(),
+            }
+        }
+        None => left.to_owned(),
+    };
+    rows.push(footer);
+    rows
+}
+
+/// `text` with the character at cell `column` in inverse video, or an inverse space after it.
+fn inverse_at(text: &str, column: usize) -> String {
+    let mut used = 0;
+    for (at, c) in text.char_indices() {
+        if used >= column {
+            let after = at + c.len_utf8();
+            return format!("{}\x1b[7m{c}\x1b[27m{}", &text[..at], &text[after..]);
+        }
+        used += draft::cells(c);
+    }
+    format!("{text}\x1b[7m \x1b[27m")
+}
+
+/// `text` right-aligned to end at cell `end`.
+fn ending_at(text: &str, end: usize) -> String {
+    format!("{}{text}", " ".repeat(end.saturating_sub(cells(text))))
+}
+
+fn cells(text: &str) -> usize {
+    text.chars().map(draft::cells).sum()
+}
 fn rule(width: usize) -> String {
     std::iter::repeat_n(RULE, width).collect()
 }
@@ -331,16 +495,25 @@ mod tests {
         assert_eq!(shown_workspace(Path::new(r"D:\ws"), None), r"D:\ws");
     }
 
+    fn draft(text: &str) -> Draft {
+        let mut draft = Draft::default();
+        draft.insert(text);
+        draft
+    }
+
     #[test]
-    fn the_composer_frame() {
+    fn the_fullscreen_frame() {
         let area = Rect::new(0, 0, 80, 24);
         let mut buf = Buffer::empty(area);
         let workspace = "w".repeat(102);
-        Composer {
+        let frame = Frame {
             workspace: &workspace,
-            armed: true,
-        }
-        .render(area, &mut buf);
+            message: None,
+            draft: DraftView::new(&draft("one\ntwo"), 80),
+            notice: Some("ctrl+g to edit in Notepad".into()),
+            footer: Some("  Press Ctrl-C again to exit"),
+        };
+        (&frame).render(area, &mut buf);
         let row = |y: u16| -> String {
             (0..80)
                 .map(|x| buf[(x, y)].symbol().to_string())
@@ -352,10 +525,54 @@ mod tests {
         assert_eq!(row(2), "  █▀█");
         assert_eq!(row(3).chars().count(), 76);
         assert!(row(3).ends_with('…'));
-        assert_eq!(row(20), rule(80));
-        assert_eq!(row(21), "❯\u{a0}");
+        assert_eq!(
+            row(18),
+            format!("{}ctrl+g to edit in Notepad", " ".repeat(53))
+        );
+        assert_eq!(row(19), rule(80));
+        assert_eq!(row(20), "❯\u{a0}one");
+        assert_eq!(row(21), "  two");
         assert_eq!(row(22), rule(80));
         assert_eq!(row(23), "  Press Ctrl-C again to exit");
-        assert!(buf[(2, 21)].modifier.contains(Modifier::REVERSED));
+        assert!(buf[(5, 21)].modifier.contains(Modifier::REVERSED));
+    }
+
+    #[test]
+    fn the_classic_frame() {
+        let frame = Frame {
+            workspace: r"D:\ws",
+            message: None,
+            draft: DraftView::new(&draft("漢字 one"), 40),
+            notice: Some("esc again to clear".into()),
+            footer: None,
+        };
+        assert_eq!(
+            classic_header(40, frame.workspace, Some(CLASSIC_ON))[3..],
+            ["", CLASSIC_ON, "", ""]
+        );
+        let rows = classic_frame(40, &frame);
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows[0], rule(40));
+        assert_eq!(rows[1], "❯\u{a0}漢字 one\x1b[7m \x1b[27m");
+        assert_eq!(rows[3], format!("{}esc again to clear", " ".repeat(20)));
+        let mut moved = draft("漢字 one");
+        moved.home(text_width(40));
+        let frame = Frame {
+            draft: DraftView::new(&moved, 40),
+            notice: None,
+            footer: Some("  Press Ctrl-C again to exit"),
+            ..frame
+        };
+        let rows = classic_frame(40, &frame);
+        assert_eq!(rows[1], "❯\u{a0}\x1b[7m漢\x1b[27m字 one");
+        assert_eq!(rows[3], "  Press Ctrl-C again to exit");
+    }
+
+    #[test]
+    fn a_submitted_command_is_echoed_after_an_ordinary_space() {
+        assert_eq!(
+            echo("/tui fullscreen"),
+            ["❯ /tui fullscreen", "", "", ""].map(String::from)
+        );
     }
 }

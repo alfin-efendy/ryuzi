@@ -1,0 +1,79 @@
+{
+  "case": "print-no-session-persistence",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "17d7389f-f5f6-4faf-9ca5-6fd4cbc507d7",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "the conditions of print-create.json",
+    "four steps in one profile and one workspace (ws-a), one after another, each with its own loopback mock answering with that step's reply"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["--no-session-persistence", "-p", "First prompt.", "--output-format", "json"],
+  "stdinUtf8": "",
+  "steps": [
+    {
+      "n": 1,
+      "argv": ["--no-session-persistence", "-p", "First prompt.", "--output-format", "json"],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "sessionId": "S1, a fresh UUID v4 in the JSON result, the request header and metadata; no file ever carries it",
+        "result": "'Reply one.', total_cost_usd 0.00014800000000000002",
+        "profileAfterExit": [
+          ".claude.json", "backups/.claude.json.backup.{epochMs}", "plugins/", "plugins/store/", "plugins/store/cc-plugin-agents-md_builtin-{hash}.json",
+          "projects/", "projects/{keyA}/", "projects/{keyA}/memory/ (empty)", "sessions/ (empty)"
+        ],
+        "absent": "no .jsonl file anywhere in the profile; the project directory and its memory/ directory are still created"
+      }
+    },
+    {
+      "n": 2,
+      "argv": ["-c", "-p", "Second prompt.", "--output-format", "json"],
+      "expected": {
+        "exitCode": 0,
+        "sessionId": "S2, a fresh UUID v4 (not S1): nothing was saved to continue, so -c starts a new session without notice",
+        "result": "'Reply two.', total_cost_usd 0.00014800000000000002",
+        "requestMessages": "[user: reminder, 'Second prompt.'], [system]: no history",
+        "files": "projects/{keyA}/S2.jsonl added with the 24 records of print-create.json"
+      }
+    },
+    {
+      "n": 3,
+      "argv": ["--no-session-persistence", "-c", "-p", "Third prompt.", "--output-format", "json"],
+      "expected": {
+        "exitCode": 0,
+        "sessionId": "S2",
+        "result": "'Reply three.', total_cost_usd 0.00029600000000000004",
+        "requestMessages": "[user: reminder, 'Second prompt.'], [system], [assistant: 'Reply two.'], [user: 'Third prompt.']: the saved history is read",
+        "files": "S2.jsonl unchanged byte for byte: the turn is not written"
+      }
+    },
+    {
+      "n": 4,
+      "argv": ["-c", "-p", "Fourth prompt.", "--output-format", "json"],
+      "expected": {
+        "exitCode": 0,
+        "sessionId": "S2",
+        "result": "'Reply four.', total_cost_usd 0.00029600000000000004: the unsaved turn 3 is not counted",
+        "requestMessages": "[user: reminder, 'Second prompt.'], [system], [assistant: 'Reply two.'], [user: 'Fourth prompt.']: turn 3 is missing",
+        "files": "S2.jsonl gains the 10 records of print-continue.json step 2, the mode record included"
+      }
+    }
+  ],
+  "expected": {
+    "summary": "--no-session-persistence still assigns and reports a session ID and reads a saved session when combined with -c, but writes no session record. A later -c cannot see the unsaved turn"
+  },
+  "negativePath": "-c after a run with persistence disabled finds nothing to continue and silently starts a new session (step 2)",
+  "normalizations": [
+    "S1, S2, {keyA} and {epochMs} are per run. Record field values other than those listed are not compared; transient files as in print-create.json."
+  ],
+  "timing": "steps exited 403 to 477 ms after launch (observed, not compared; evidenceId)",
+  "coverage": "Two runs in separate fresh profiles (nopersist/run-1 and run-2 of evidenceId) agreed on every step's exit code, streams after normalization, request messages, record types and order, sessionId values and file changes. --no-session-persistence with --resume, --fork-session or --session-id, and its effect on interactive sessions (the option is documented for print mode only) were not measured."
+}
