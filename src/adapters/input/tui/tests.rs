@@ -646,7 +646,12 @@ fn the_spinner_shows_the_elapsed_seconds_after_16_seconds_without_reply_text() {
     shell.enter("/login anthropic");
     shell.key(Key::Char('H'));
     let start = Instant::now();
-    shell.input(Input::Key(Key::Enter), start, view::text_width(WIDTH), HEIGHT);
+    shell.input(
+        Input::Key(Key::Enter),
+        start,
+        view::text_width(WIDTH),
+        HEIGHT,
+    );
     let at = |ms| start + Duration::from_millis(ms);
     for (ms, suffix) in [
         (16_000, "Working…"),

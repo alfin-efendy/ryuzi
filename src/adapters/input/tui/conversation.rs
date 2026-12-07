@@ -24,6 +24,10 @@ use crate::domain::turn::TurnError;
 /// fixtures/terminal/stream-two-chunks-120x40.json), one every [`SPIN`], a period of Ryuzi's own.
 const SPINNER: [char; 12] = ['·', '✢', '*', '✶', '✻', '✽', '✽', '✻', '✶', '*', '✢', '·'];
 const SPIN: Duration = Duration::from_millis(120);
+/// How long a Turn runs before the spinner shows its elapsed seconds with no reply text yet, as
+/// the comparator's did (evidence 4732bd02-3b6b-4d20-b5b0-cdd6bd633eed, claude-b-stream-one-line
+/// run 2; its bundle's spinner, static reading).
+const TIMER: Duration = Duration::from_millis(16_000);
 /// How often the shell looks for a running Turn's events.
 const POLL: Duration = Duration::from_millis(40);
 
@@ -359,6 +363,7 @@ impl Conversation {
 
     /// The spinner row of a running Turn at `now`: the frame and verb, and from the first reply
     /// text on the elapsed seconds and the received text's length divided by four and rounded.
+    /// Before any reply text, the elapsed seconds alone once [`TIMER`] has passed.
     pub fn spinner(&self, now: Instant) -> Option<String> {
         let running = self.running.as_ref()?;
         let elapsed = now.saturating_duration_since(running.started);
@@ -367,6 +372,8 @@ impl Conversation {
         if running.received > 0 {
             let tokens = (running.received + 2) / 4;
             row.push_str(&format!(" ({}s · ↓ {tokens} tokens)", elapsed.as_secs()));
+        } else if elapsed > TIMER {
+            row.push_str(&format!(" ({}s)", elapsed.as_secs()));
         }
         Some(row)
     }
