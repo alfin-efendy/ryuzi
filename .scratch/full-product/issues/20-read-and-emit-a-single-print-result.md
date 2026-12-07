@@ -479,3 +479,40 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - Notes for the owner:
     - The first owner note of the delivery comment is resolved for the user settings file. The history still uses `profile_dir()`, so without `RYUZI_CONFIG_DIR` it is `~/history.jsonl`, not `~/.ryuzi/history.jsonl` as ADR 0004's mapping suggests. That was already the case before this cycle, it belongs to P03's history entries, and it is not changed here.
   - Integrated: pending until the owner integrates the branch.
+- 2026-12-07, workflow under owner delegation: second fix round, after the parity check of `e70fca9` (evidence `6a809cc2-3c64-43a2-8184-7217739a151a`). That check found one mismatch, in P05-model-setting; the other five entries matched apart from the pinned differences.
+  - Mismatch, fixed: an empty `model` in a higher settings file over a lower file's model, in a trusted workspace with the prompt on stdin.
+    - The cases: s11, a local `{"model": ""}` over the project's `claude-opus-4-6`, and s13, a project `{"model": ""}` over the user's `claude-sonnet-4-6`.
+    - The comparator sent its built-in default `claude-opus-5-5` in 2/2 runs of each: the empty value wins the settings merge and leaves no model. Ryuzi skipped the empty value and sent the lower file's model with exit 0.
+    - `application::model::ModelSources::select` now merges the settings files before it picks a source: the first file that sets a model decides, so an empty one hides the lower files' models. An empty `ANTHROPIC_MODEL` still counts as unset, as s14 matched. An empty `--model` stays a pinned refusal in the parser.
+    - Under ADR 0020 both cases now give the no-model line and LF, exit 1, no request and no entry. In s11 the comparator, answering with its default, also wrote its git ignore rule. Ryuzi's no-model line leaves no entry (ADR 0019, Consequences), so it writes none; the record states this.
+    - The unit test `empty_values_count_as_unset` encoded the old reading, which the comparator contradicts. It is replaced by `an_empty_variable_counts_as_unset` and `an_empty_setting_hides_the_lower_files_and_configures_nothing`.
+  - Records:
+    - [P05-model-setting.json](../clearances/P05-model-setting.json) clears s11 and s13 and states s14, citing the evidence ID.
+    - [P05-no-model-line.json](../clearances/P05-no-model-line.json) now says that an empty `ANTHROPIC_MODEL` counts as unset and that an empty model setting hides the lower files' models.
+    - Ticket 09 queues s11, s13 and s14 for characterization.
+  - Commits:
+    - `ff16cec` adds the tests.
+    - `276dd40` fixes the selection.
+    - The commit that adds this comment updates the records.
+  - Tests:
+    - New: `print_an_empty_model_setting_hides_the_lower_files`, and the two unit tests above.
+    - Removed: the unit test `empty_values_count_as_unset`.
+  - Test first:
+    - At `ff16cec`, the new print test fails for the expected reason: with the local file's empty model, stderr is empty where ADR 0020's line is expected, because the project's model was sent.
+    - The new unit test fails with `Some(project)` where `None` is expected.
+    - All pass at `276dd40`.
+  - Checks at `276dd40`, with `RYUZI_TEST_ROOT`, TEMP and TMP under the probe root:
+    - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` pass.
+    - `cargo test --locked` passes in the dev and release profiles: 111 unit tests, `cli_root` 22, `cli_version` 1, `print` 22 (1 ignored) and `terminal_shell` 1 (10 ignored).
+    - The ignored lanes pass (`cargo test --locked -- --ignored`): `terminal_composer` 8/8, `terminal_exit` 5/5, `terminal_help` 10/10, `terminal_shell` 10/10, and the live `print` lane 1/1 against the local Ollama server with `qwen3:0.6b` (container used as found).
+    - No tool under `tools/` changed.
+  - Spot check, Ryuzi release at `276dd40` only. The comparator was not run, so no hash check was needed:
+    - Each run had fresh directories, an environment built from scratch, a dummy key and `tools/mock-provider`. The proxy variables named the node's assigned port, where nothing listened before or after any run.
+    - Each case ran twice, trusted, with the prompt on stdin.
+    - s11 and s13 gave ADR 0020's line and LF, empty stdout and exit 1. The mock logged no request, the placed files stayed unchanged, and no directory gained an entry.
+    - A control, a local `claude-haiku-4-5` over the project's `claude-opus-4-6`, sent `claude-haiku-4-5` and exited 0. It left `ryuzi/` in the temporary directory and the home's `.config/git/ignore`, which shows that the workspace was trusted.
+    - No evidence directory was written, so no timings are stated.
+  - Unverified, beyond the earlier lists:
+    - `ANTHROPIC_MODEL` or `--model` over an empty model setting. Ryuzi sends the higher source's model, as the comparator does by static reading; this is not measured.
+    - An empty model setting in an untrusted workspace, and one with no lower file's model to hide.
+  - Integrated: pending until the owner integrates the branch.
