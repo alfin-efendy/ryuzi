@@ -37,7 +37,7 @@
   },
   "staticReading": "not traced: the placeholder's deletion and the hint's lifetime were located only by observation",
   "normalizations": [
-    "Placeholders as in fixtures/terminal/composer-editing-120x40.json; {padToN} pads with spaces so that the row is N cells wide; the prompt ❯ is followed by U+00A0, compared as a space; trailing spaces are ignored except in the drafts given with a trailing space, where the drawn cursor column shows it. drawnCursor is the column of the one inverse cell on row 37. The snapshot compared is the one 150 ms after the key (0.3 s after the second key), and for ph-ctrlc also the one 1 s after it."
+    "Placeholders as in fixtures/terminal/composer-editing-120x40.json; {padToN} pads with spaces so that the text after it starts at cell N (counted from 0); the prompt ❯ is followed by U+00A0, compared as a space; trailing spaces are ignored except in the drafts given with a trailing space, where the drawn cursor column shows it. drawnCursor is the column of the one inverse cell on row 37. The snapshot compared is the one 150 ms after the key (0.3 s after the second key), and for ph-ctrlc also the one 1 s after it."
   ],
   "coverage": "Two runs per case agreed on every snapshot's draft, drawn cursor, indicator and footer rows. Timings are observed values (evidence _ana/p03-lat.json), not compared. Not covered: Left or Right across a placeholder (no step moved the cursor over one), word keys over a placeholder, two placeholders, the classic renderer, 'paste again' expanding the placeholder."
 }

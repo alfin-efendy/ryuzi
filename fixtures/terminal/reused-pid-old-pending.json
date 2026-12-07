@@ -1,0 +1,48 @@
+{
+  "case": "reused-pid-old-pending",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "8dcd4cb0-a2b3-4c4d-af68-d4b5bef45773",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the probe directories, environment, seeded onboarding and launch 1 of fixtures/terminal/reused-session-pid.json: trusted workspace, default fullscreen renderer, 120x40, the program run directly in the pseudo console, no connection opened (the loopback logger used as proxy and base URL logged none)",
+    "after launch 1 the probe starts a process of its own that sleeps for 180 s (a second Python interpreter) and seeds, for that process's id {reusedPid}, the files of fixtures/terminal/reused-session-pid.json but 11 minutes old: sessions/{reusedPid}.json, a copy of launch 1's session record with pid {reusedPid}, a new sessionId, startedAt and nameSince 11 minutes before the seed and procStart '134000000000000000'; and in .claude.json fullscreenBootPending {\"{reusedPid}\": {startedAt: now − 11 min, version: '{version}', host and platform as launch 1 wrote them}}",
+    "launch 2 waits for its first frame, idles 1.5 s and exits with Ctrl+C twice; the probe process is still alive after it. The probe then ends that process and runs launch 3 the same way",
+    "two runs in fresh profiles (reuse-old/r01 and r02 of evidenceId)"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "launch2": {
+      "renderer": "fullscreen: alternate screen from the first frame",
+      "notice": "none",
+      "frame": "the composer frame of fixtures/terminal/reused-session-pid.json launch 2",
+      "files": {
+        "fullscreenBootPending": "by the first frame it holds only this launch's own entry: the seeded 11-minute entry was removed without a strike; the exit removes the own entry, so .claude.json has no fullscreen* key afterwards",
+        "fullscreenBootStrikes": "absent",
+        "sessions/{reusedPid}.json": "kept, unchanged, through the launch and after its exit (the process is alive)",
+        "ownSessionFiles": "this launch's sessions/{pid}.json and key file appear by the first frame and are removed at exit"
+      },
+      "exit": 0,
+      "rule": "an entry older than 10 minutes whose process id belongs to a live process is removed without a strike, as the live 11-minute entry of fixtures/terminal/fullscreen-pending-expiry.json is; the session record of a live process is kept, as in fixtures/terminal/reused-session-pid.json"
+    },
+    "launch3": {
+      "renderer": "fullscreen, no notice",
+      "files": {
+        "fullscreenBootPending": "only this launch's own entry while it runs; none after the exit",
+        "fullscreenBootStrikes": "absent: the entry that would have counted was already removed by launch 2",
+        "sessions/{reusedPid}.json": "removed by the first frame: the record's process is gone",
+        "ownSessionFiles": "as in launch 2"
+      },
+      "exit": 0
+    },
+    "negativePath": "with a 2-minute entry for the same kind of live process, launch 2 keeps the entry and launch 3, after the process has ended, is classic with the first notice and one strike (fixtures/terminal/reused-session-pid.json)"
+  },
+  "staticReading": "the pending-entry check removes an entry of this host and platform whose process is alive once it is older than 10 minutes, without counting it; it counts an entry only when its process is gone. Liveness is signal 0 on the process id; procStart is not compared. See fixtures/terminal/reused-session-pid.json for the session registry",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/reused-session-pid.json. File effects are compared as present or absent at the first frame, at the snapshot 1.5 s later and after exit; the moment between snapshots is not compared. Byte sequences and timing are not compared."
+  ],
+  "coverage": "Two runs agreed on every snapshot of every launch (visible rows with the run label normalized, buffer, process state and exit code) and on the file effects (_ana/multi.json). Not covered: Windows Terminal itself, a record of another host, entry ages other than 11 minutes with a live reused id, and whether any later feature shows the kept record. What each run left: .claude.json with no fullscreen* key, settings.json, one backup and an empty sessions/; an empty claude/ in the temporary directory; home and workspace unchanged. The probe process was ended by the probe."
+}

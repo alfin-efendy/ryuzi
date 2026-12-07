@@ -37,7 +37,7 @@
   },
   "staticReading": "the double-press window for 'esc again to clear' is 800 ms (fixtures/terminal/lone-esc-hold-120x40.json); Ctrl+C's handler was not traced for whether it resets that window, and the observations show it does not",
   "normalizations": [
-    "Placeholders as in fixtures/terminal/composer-editing-120x40.json; {padToN} pads with spaces so that the row is N cells wide; the prompt ❯ is followed by U+00A0, compared as a space; trailing spaces are ignored. The rows are compared in order; when each change happens is an observed value with evidenceId, not compared."
+    "Placeholders as in fixtures/terminal/composer-editing-120x40.json; {padToN} pads with spaces so that the text after it starts at cell N (counted from 0); the prompt ❯ is followed by U+00A0, compared as a space; trailing spaces are ignored. The rows are compared in order; when each change happens is an observed value with evidenceId, not compared."
   ],
   "coverage": "Two runs per case agreed on the rows of every snapshot. Not covered: Ctrl+C before the Esc's hold flushes, a second Esc after the window on a new draft, the classic renderer (P50), Esc and Ctrl+C in dialogs."
 }
