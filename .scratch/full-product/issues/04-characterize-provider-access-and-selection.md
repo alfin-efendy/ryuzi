@@ -71,6 +71,14 @@ Entries 16 to 21 (wave 4) differ in these ways:
 - Entry 16 varied the dummy key's form; every other entry, and every earlier C04 driver, used `sk-ant-api03-…`.
 - Entry 21 did not wait for the screen to settle between keys.
 
+Entries 22 and later (wave 7) differ in these ways:
+
+- The proxy address was `http://127.0.0.1:19140`, held by this task's own guard for each batch. The probe root was checked for `.claude`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` and `.git` up to the drive root before each batch.
+- Entry 22 runs the first-run onboarding, which needs its two reachability checks answered (the negative path of `first-run-120x40.json`). For that batch the guard answered `CONNECT` to `api.anthropic.com:443` and `platform.claude.com:443`, terminated TLS with leaves from a probe CA that only the comparator trusted (`NODE_EXTRA_CA_CERTS`), answered `GET /api/hello` and `GET /v1/oauth/hello` with 200 `ok` and every other request with 403, and forwarded nothing. Every other batch used the refusing guard of wave 4.
+- Interactive cases set `WT_SESSION`, `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1` and `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`. The seeded `settings.json` was `{"theme": "auto"}`.
+- Requests were recorded with the shape of each credential header (scheme, length, form and which supplied dummy it equals), never the value. Credential Manager target names were compared before and after each launch (names only).
+- A pilot of entry 22 selected a login method by mistake and opened the system browser; see the wave 7 comment.
+
 ### Access
 
 1. **`auth status` without a credential.** [auth-status-no-key](../../../fixtures/access/auth-status-no-key.json), evidence `5768873e-dbbf-43a3-aaae-a30213185fe5`.
@@ -127,7 +135,22 @@ Measured in wave 3:
     - Negative path: without a key, no attempt is made (entry 1).
     - Unmeasured: what a 200 response holds and how it changes settings or policy, and whether the second pair is a retry after the 403. Nothing was forwarded upstream.
 
-### Selection
+Measured in wave 7:
+
+22. **Approving an environment key, and relaunching.** [api-key-approval-relaunch-120x40](../../../fixtures/access/api-key-approval-relaunch-120x40.json), evidence `7f4469cd-9096-4a6a-b63e-a61f2a34e6ca`.
+    - Invocation: launch 1 is a first run with a dummy `ANTHROPIC_API_KEY` (`sk-ant-api03-…`, 105 characters) and nothing seeded: Enter on the theme, then Yes (Up, Enter) or No (Enter) on "Do you want to use this API key?". After Yes: Security notes, trust, one prompt and Ctrl+C twice. After No: Esc, then Ctrl+C twice. Launch 2 reuses the profile with the same key, a new dummy key of the same form, or no key, and answers any dialog with Yes, or with No in case "yes, changed key declined"; then one prompt or, if the onboarding restarts, Ctrl+C twice.
+    - Preconditions: interactive, 120x40, the base URL at the loopback mock, the reachability guard above.
+    - Observed: after the theme, the onboarding shows `Detected a custom API key in your environment`, `ANTHROPIC_API_KEY: sk-ant-...` and the key's last 20 characters, the question, `Yes` and `❯ No (recommended)`, and `Enter to confirm · Esc to cancel`. No is focused.
+    - Observed: the answer is stored as the key's last 20 characters in `customApiKeyResponses.approved` or `.rejected` in `.claude.json`. The key is never written; `settings.json` holds only the theme.
+    - Observed, Yes: the onboarding skips its login step. Each prompt sends a session-naming request to `claude-haiku-5-5` and the turn to `claude-opus-5-5`, both with `x-api-key` equal to the environment key and no `Authorization`. Exit 0.
+    - Observed, relaunch: the same key is not asked about again and is used. A changed key is asked about again before the composer, in a dialog drawn from row 1 without the welcome art; Yes appends its tail to `approved`, and the new key is sent. No appends it to `rejected`; the prompt then shows `⎿  Not logged in · Please run /login` and `ANTHROPIC_API_KEY not used here · turn on "Use custom API key" in /config`, and no request is made, although the old key's tail stays approved. With the key removed, nothing is asked, the header still says `API Usage Billing`, and the prompt shows `Not logged in · Please run /login` without the second line.
+    - Observed, No at the first run: the login-method list of the onboarding appears at once (`Select login method:` with the account, Console and 3rd-party options). Esc does not leave it, and nothing offers to continue without a login. Ctrl+C shows `Press Ctrl-C again to exit` for under a second; a second Ctrl+C within that time exits with status 1 and prints nothing. The onboarding stays incomplete: `.claude.json` has `customApiKeyResponses` but no `hasCompletedOnboarding` and no project entry.
+    - Observed, relaunch after No: the onboarding restarts at the theme. With the same key or no key, the login-method list follows at once, with no dialog; with a changed key, the dialog is asked again, and No appends the new tail to `rejected`. Exit 1 each time, with no model request.
+    - Observed: every launch that ran the onboarding made the two reachability checks and nothing else through the proxy; launches after completed onboarding made none. No launch added or removed a Credential Manager target or connected beyond loopback (the pilot below aside).
+    - Negative path: No, a removed key and a changed key that is declined.
+    - Unsafe input: Enter, Space or a digit on the login-method list starts a sign-in that opens the browser; no compared run sends them.
+    - Unmeasured: Esc on the approval dialog, the "Use custom API key" setting in `/config`, and the first run with the key in a settings file instead of the environment.
+
 
 5. **`/model` in an empty session.** [model-picker-empty-120x40](../../../fixtures/selection/model-picker-empty-120x40.json), evidence `b385672f-451e-4b8a-8dec-211c9d3b404d`.
    - Invocation: `/model` with Enter before any prompt. Then Up, Down, Down, Down, Up, Up and Esc. Then `/model` again, Down ×3 and Enter.
@@ -363,3 +386,7 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - Integrated: entries 16–21, with their 6 new fixtures under `fixtures/selection/`; entry 13's times restated from the composer's first frame, which settles the item the previous integration left for wave 4; and the `keyForm` field in the seven fixtures of entry 16. The [register](../../../plans/compatibility-register.md) and the M0 exit cell of the [delivery map](../../../plans/README.md) list them.
   - These record the comparator's behavior; they are not a Ryuzi delivery. Round 1 (`e43ddf20-…`) at `98a9df6` confirmed all 13 new and changed fixtures and rejected none (wave 4 report, outcome table).
   - Still open: the blocked Measurement item above (account states), and the items the wave 4 report lists as not yet measured: a relaunch after `s`; `/effort` with `medium`, `high`, `xhigh` or `ultracode`, Tab below Max and `s` at Max; a save at an unsupported level, and why closing a panel ends the notice; and the helper model under `ANTHROPIC_SMALL_FAST_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` or `ANTHROPIC_AUTH_TOKEN`.
+- 2026-12-07, wave 7 characterization on `c04/w7-c04-relaunch-effort-helper-approval`, not integrated:
+  - Batch 1 measured entry 22, with 1 new fixture under `fixtures/access/`, evidence `7f4469cd-9096-4a6a-b63e-a61f2a34e6ca`.
+  - Incident in a pilot of entry 22 (evidence `7f4469cd-…`, directory `pilot-no`, with a note). After No, the pilot's next step sent Enter without waiting for a known screen. That selected "Claude account with subscription" on the login-method list. The comparator printed a sign-in URL and called `rundll32` to open it, which started the system browser under the probe's app-data directory. The browser created a fresh profile there and, judging by a seed file it wrote, reached at least one of its vendor's services beyond loopback. Whether it loaded the sign-in URL is unknown. No credential was entered and no sign-in completed. The browser had exited when checked 40 s later; its profile directory and the run's copy of the probe directories were deleted. This breaks the rule that nothing goes beyond loopback, and is reported as such. Since then every Enter waits for the screen it is meant for, and no driver sends Enter, Space or a digit on the login-method list.
+  - These record the comparator's behavior; they are not a Ryuzi delivery.
