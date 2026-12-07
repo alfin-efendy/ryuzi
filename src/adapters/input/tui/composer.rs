@@ -1395,9 +1395,11 @@ mod tests {
         typed(&mut composer, "world", start);
         assert!(feed(&mut composer, "\x1b\r", start).is_empty());
         assert_eq!(composer.draft().text(), "hello world\n");
+        // The editor's name follows this process's VISUAL and EDITOR; the names themselves are
+        // the_editor_is_named_by_the_table_or_its_base_name's.
         assert_eq!(
-            composer.notice().as_deref(),
-            Some("ctrl+g to edit in Notepad")
+            composer.notice(),
+            Some(format!("ctrl+g to edit in {}", editor_name()))
         );
     }
 

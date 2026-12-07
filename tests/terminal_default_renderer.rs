@@ -242,14 +242,6 @@ fn thumbs() -> Vec<Cluster> {
     cluster("\u{1f44d}\u{1f3fd}", 2, "\u{1f44d}\u{1f3fd}")
 }
 
-/// `row` without spaces and without the parts of a grapheme the console may draw on their own or
-/// drop: the zero-width joiner, the laptop after it and the second regional indicator.
-fn without_split_tails(row: &str) -> String {
-    row.chars()
-        .filter(|c| !matches!(c, ' ' | '\u{200d}' | '\u{1f4bb}' | '\u{1f1f5}'))
-        .collect()
-}
-
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn header_paths_are_cut_by_grapheme_and_cell() {
@@ -345,23 +337,13 @@ fn header_paths_are_cut_by_grapheme_and_cell() {
         let capture = probe.launch(&workspace, SIZE, &steps);
         let context = format!("{case}: {}", shown_path.replace(&root, "<root>"));
         let screen = capture.screen("idle");
-        let expected = format!("{} {shown_path}", LOGO[2]);
-        match case.starts_with("emo") {
-            // How the console draws a ZWJ sequence, a flag or a skin tone depends on how the
-            // program writes it, which the fixture did not trace (its 'reading'): the tails the
-            // console drops for the comparator, and the spaces it shifts, are not compared
-            // (P03-header-wide-and-emoji-paths.json). The cut is.
-            true => assert_eq!(
-                without_split_tails(&row(screen, 3)),
-                without_split_tails(&expected),
-                "{context}: the path row"
-            ),
-            false => assert_eq!(
-                row(screen, 3),
-                expected.trim_end(),
-                "{context}: the path row"
-            ),
-        }
+        // The row as the pseudo console shows it, spaces, joiners and tails included: for the
+        // emoji paths, what conhost made of the comparator's output.
+        assert_eq!(
+            row(screen, 3),
+            format!("{} {shown_path}", LOGO[2]).trim_end(),
+            "{context}: the path row"
+        );
         assert_rows(
             screen,
             &[
@@ -1010,9 +992,8 @@ fn editor_names() {
     }
 }
 
-/// paste-threshold-short-screens.json at 12 to 8 rows: the threshold and the numbering. Where
-/// the comparator leaves out the footer row on these screens is not compared (a gap of
-/// P03-editor-paste-and-tui.json): the rows are those of Ryuzi's own frame.
+/// paste-threshold-short-screens.json at 12 to 8 rows: the threshold, the numbering, and the
+/// frame without its footer row at 9 and 8 rows and when the inserted lines fill the screen.
 fn paste_threshold_on_short_screens() {
     let pastes = [
         "one line paste",
@@ -1065,19 +1046,37 @@ fn paste_threshold_on_short_screens() {
                     )
                 }
             };
-            let top = rows - 2 - draft.len();
+            // No footer row is drawn at 9 and 8 rows, nor when the inserted lines fill the
+            // screen: three at 12 rows and two at 11. The frame then ends with the lower rule on
+            // the last row (screens.layout and screens.inline).
+            let footer_row = rows >= 10 && !matches!((rows, draft.len()), (12, 3) | (11, 2));
+            let lower = match footer_row {
+                true => rows - 2,
+                false => rows - 1,
+            };
+            let top = lower - draft.len();
             let mut expected: Vec<(usize, String)> = (top..).zip(draft.iter().cloned()).collect();
             expected.push((top - 1, rule(120)));
-            expected.push((rows - 2, rule(120)));
+            expected.push((lower, rule(120)));
             let hint = match draft.len() > 1 {
                 true => ending_at(EDITOR_HINT, 118),
                 false => String::new(),
             };
             expected.push((top - 2, hint));
-            if rows >= 10 {
+            if footer_row {
                 expected.push((rows - 1, footer));
             }
             assert_rows(screen, &expected, &context);
+            // The emptied draft keeps its footer row only from 10 rows up.
+            let lower = match rows >= 10 {
+                true => rows - 2,
+                false => rows - 1,
+            };
+            assert_rows(
+                capture.screen(&format!("clear-{index}")),
+                &[(lower - 2, rule(120)), (lower, rule(120))],
+                &format!("{context}, after Ctrl+C"),
+            );
         }
         assert_eq!(capture.exit_code(), 0, "{rows} rows");
     }

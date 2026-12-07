@@ -708,7 +708,7 @@ mod tests {
         let path = format!("D:\\{}", "p".repeat(40));
         let pad = " ".repeat(11);
         assert_eq!(
-            header(20, &path).to_vec(),
+            header(20, &path),
             [
                 format!("{pad}{PRODUCT}"),
                 format!("{pad}v{VERSION}"),
@@ -719,7 +719,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            header(30, &path).to_vec(),
+            header(30, &path),
             [
                 format!("{pad}{PRODUCT} v{VERSION}"),
                 LOGO[0].trim_end().to_owned(),
@@ -780,6 +780,53 @@ mod tests {
         assert_eq!(row(22), rule(80));
         assert_eq!(row(23), "  Press Ctrl-C again to exit");
         assert!(buf[(5, 21)].modifier.contains(Modifier::REVERSED));
+    }
+
+    #[test]
+    fn a_frame_on_a_short_screen_leaves_out_its_footer_row() {
+        // fixtures/terminal/paste-threshold-short-screens.json: no footer row at 9 and 8 rows,
+        // nor when three draft lines fill 12 rows or two fill 11; the lower rule is then the
+        // last row.
+        let cases = [
+            (12, "a", true),
+            (12, "a\nb", true),
+            (12, "a\nb\nc", false),
+            (11, "a", true),
+            (11, "a\nb", false),
+            (10, "a", true),
+            (9, "a", false),
+            (8, "a", false),
+        ];
+        for (rows, text, footer) in cases {
+            let area = Rect::new(0, 0, 120, rows);
+            let mut buf = Buffer::empty(area);
+            let frame = Frame {
+                workspace: "w",
+                message: None,
+                transcript: &[],
+                menu: None,
+                draft: DraftView::new(&draft(text), 120),
+                notice: None,
+                footer: Some("  Press Ctrl-C again to exit"),
+            };
+            (&frame).render(area, &mut buf);
+            let row = |y: u16| -> String {
+                (0..120)
+                    .map(|x| buf[(x, y)].symbol().to_string())
+                    .collect::<String>()
+                    .trim_end_matches(' ')
+                    .to_string()
+            };
+            let lines = u16::try_from(text.lines().count()).unwrap();
+            let lower = if footer { rows - 2 } else { rows - 1 };
+            let context = format!("{rows} rows, {lines} lines");
+            assert_eq!(row(lower), rule(120), "{context}");
+            assert_eq!(row(lower - lines - 1), rule(120), "{context}");
+            assert_eq!(row(lower - lines), "❯\u{a0}a", "{context}");
+            if footer {
+                assert_eq!(row(rows - 1), "  Press Ctrl-C again to exit", "{context}");
+            }
+        }
     }
 
     #[test]
