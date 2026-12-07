@@ -187,3 +187,85 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
 
   Moved to a later P03 cycle tracked under [P50](64-close-the-release-scope-against-evidence.md): [classic-header-path](../../../fixtures/terminal/classic-header-path.json), C02's classic-renderer cases and the classic half of ticket 02's queued item. This includes the kept classic frame and the boot check under classic settings, on which `P03-exit-paths.json` and `P03-forced-termination.json` rely. They stay required for full parity. The other entries in the Unverified lists that ADR 0030 does not name stay in P03 for a later cycle. Examples are the editor name under `VISUAL` or `EDITOR`, colors, combining characters in header paths and an old pending entry with a reused live process ID.
   - Under [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md), a P03 cycle that clears the three fixtures may be cleared now. The C02 entries and key fixtures wait for wave 7's characterization. M1 stays In progress until this scope and P04 are integrated.
+- 2026-12-08, workflow under owner delegation: P03's M1 scope in the default renderer ([ADR 0030](../../../docs/adr/0030-close-p03s-m1-scope-in-the-default-renderer.md)), wave 7, on `p03/w7-p03-default-renderer-m1-scope`.
+  - Branch contents:
+    - It carries C02's wave 7 characterization, merged at `04cb9ce752c5582ef8a570b0ac5891b272803f20`.
+    - Beneath that is P04's branch, whose integration is pending, so P04's commits travel with this branch until the owner integrates P04.
+    - `main` (`b04ea3c70b40baa9b8b2def7db4ab76cf3b28c4b`) is unchanged.
+    - Classic-only entries stay with the later cycle tracked under P50 (ADR 0030).
+  - Entries and their new clearances:
+    - [header-path-overflow](../../../fixtures/terminal/header-path-overflow.json) in the default renderer: the trust dialog's wrap and the composer header's cut ([P03-header-path-overflow](../clearances/P03-header-path-overflow.json));
+    - [header-wide-and-space-paths-120x40](../../../fixtures/terminal/header-wide-and-space-paths-120x40.json) with the emoji and combining-character paths ([P03-header-wide-and-emoji-paths](../clearances/P03-header-wide-and-emoji-paths.json));
+    - [composer-narrow-widths](../../../fixtures/terminal/composer-narrow-widths.json) and widths below 40 ([P03-narrow-widths](../clearances/P03-narrow-widths.json));
+    - console modes after Ctrl+D twice and after a forced kill ([P03-console-modes-ctrld-and-kill](../clearances/P03-console-modes-ctrld-and-kill.json));
+    - the Esc pairs, the keys after Esc, and Esc in the dialogs and in the lists that exist ([P03-esc-pairs-and-pickers](../clearances/P03-esc-pairs-and-pickers.json));
+    - composer-keys-queued, paste-placeholder-keys and esc-window-ctrlc ([P03-queued-keys](../clearances/P03-queued-keys.json));
+    - the editor name under `VISUAL` or `EDITOR`, the paste threshold under 12 rows and the /tui no-ops ([P03-editor-paste-and-tui](../clearances/P03-editor-paste-and-tui.json));
+    - record fixes: [P03-exit-paths](../clearances/P03-exit-paths.json) now cites the first-key classic mode rewrite.
+  - Commits:
+    - `a7fdbe4642efe8604823be834f710601ccfab936`: clearances and record fixes;
+    - `0efc78d4748914635bc5a713bc9cbe865017363c`: failing tests;
+    - `31dfd24cac0f8a93c9dd9a9c2703b9a3d37b1ab8`: implementation;
+    - `72979a1e772daff4a254cb318ea5c92867113193`: a failing test from the differential;
+    - `5afa756555afc4d81825576cb40b3ffa88d0f95a`: its fix.
+  - Test first:
+    - At `0efc78d`, 8 unit tests failed, and 5 of the 6 pseudo-console tests in `tests/terminal_default_renderer.rs` failed. `a_path_wider_than_the_screen_in_the_dialog_and_the_header` and `console_modes_after_ctrl_d_twice_and_a_forced_kill` passed at once, since the behavior was already there.
+    - At `72979a1`, `the_no_op_result_follows_its_marker_with_a_space_and_a_no_break_space` failed: Ryuzi wrote two spaces after '⎿'.
+  - Changes:
+    - The header:
+      - The text column is columns - 11 cells. The name and version wrap at spaces, and the label row stays blank (ADR 0018).
+      - The path is cut to max(columns - 15, 20) cells by whole graphemes and broken by cells. A ZWJ sequence or a skin tone counts 2 cells; any other grapheme counts the sum of its code points.
+      - The logo stands beside the middle rows.
+    - Only a letter or digit, CR or DEL joins a held ESC.
+    - Backspace and Delete take a placeholder whole. Home at a row's start goes to the row above. Meta-d and meta-Backspace delete a word, and meta-Enter inserts a line break.
+    - Esc on a new draft in the Esc window after Ctrl+C is the second press.
+    - Up on the first row and Down on the last walk this launch's history, with 'History n/N' in the upper rule.
+    - The editor is named by the comparator's table or its base name.
+    - /tui naming the running renderer prints the command and '  ⎿ ' with U+00A0 before 'Already using the … renderer.'. It does not rewrite a settings.json that already names that renderer.
+  - Checks at `5afa756`, with TEMP, TMP and `RYUZI_TEST_ROOT` under the probe root:
+    - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` pass.
+    - `cargo test --locked` passes 174 unit tests, 23 root tests, 1 version test, 25 print tests (1 ignored) and 1 shell test.
+    - `cargo test --locked --no-fail-fast -- --ignored --test-threads=1`: passes all 51 ignored tests, under the serial lock: the live print test against the local Ollama server and the pseudo-console tests (`terminal_composer` 8, `terminal_default_renderer` 6, `terminal_discovery` 8, `terminal_exit` 6, `terminal_help` 11, `terminal_shell` 11).
+  - Differential, evidence `4e4f3d0e-81a2-4b98-afef-cd2d76cb2ef2`:
+    - Setup:
+      - Ryuzi ran as debug builds of `31dfd24` and `5afa756`; the comparator was the pinned `claude.exe`.
+      - Both ran in the pseudo console, in 40 cases with the same keys, sizes and timing. Each run had its own profile, home, temporary directory and Workspace, and an environment built from scratch. The proxy was a refusing loopback logger, which saw only the comparator's requests.
+    - Compared after the ADR 0001 substitutions and the ADR 0018 masks: the bottom frame exactly, the header by parts, the rows between them, the inverse cells and visible cursor, the exit status, history.jsonl, settings.json and the console-mode reports.
+    - Result: every entry matched. With the masks named in the evidence's README, no step differs.
+    - The /tui no-op row differed in the first batch and matched once `5afa756` was applied.
+    - The console-mode reports were equal:
+      - Ctrl+D twice: input 0x01F7 before and after, output 0x0007, exit 0;
+      - kill: input 0x0208 left set, output 0x0007, exit 1.
+    - Hygiene:
+      - The comparator hash was unchanged before the first and after the last probe of each batch.
+      - There were 41 Credential Manager target names before and 41 after, none added or removed.
+      - The scan found the home path only in one batch log's driver traceback, which was redacted (REDACTIONS.md). No real-profile content was found.
+  - Timings, observed, not compared (`4e4f3d0e`, escwincc and escwinnew):
+    - First output after a lone Esc on a draft: comparator 54 ms, Ryuzi 62-63 ms.
+    - The second Esc of escwinnew: comparator 58 ms, Ryuzi 62 ms.
+    - The Esc window's end: comparator 855 ms after the Esc, Ryuzi 868 ms.
+  - Gaps for the owner, masked in the differential:
+    - Found by this run, outside the clearances' compared conditions:
+      - At 20 columns the comparator wraps '  Press Ctrl-C again to exit' onto two rows, '  Press Ctrl-C' and '  again to exit', and its frame grows by one row. Ryuzi cuts it to '  Press Ctrl-C again'. The wrap width is not traced.
+      - A second paste while 'paste again to expand' shows expands the placeholder into its lines and inserts nothing more in the comparator. Ryuzi inserts another placeholder.
+    - Kept from the clearances:
+      - the comparator's 'Tip: ctrl+s to stash' (Ryuzi has no stash);
+      - the footer row the comparator leaves out on short screens (at 9 and 8 rows, and when inserted lines fill 11 or 12 rows);
+      - how the console draws a split grapheme in a path;
+      - the frame rows below a header of 61 combining sequences;
+      - the list rows of later tickets;
+      - the model picker on Esc then p, and Esc then Enter 100 ms later submitting a turn (M2);
+      - the resume line after /tui (M3).
+  - Proposed C02 queue items, for observations this run relies on outside a fixture:
+    - the footer hints at widths where they wrap;
+    - a second paste while the paste hint shows;
+    - the rule that leaves out the footer row on short screens;
+    - an editor command that names an IDE in the comparator's IDE table.
+  - Unverified:
+    - history from earlier launches and more than one entry;
+    - an editor command that is exactly the key of an IDE the comparator knows;
+    - the classic renderer's header, which now uses the same rule but is left to P50;
+    - colors (all runs used `NO_COLOR`);
+    - Windows Terminal and other hosts;
+    - the cause of Ryuzi's later Esc draw.
+  - Integrated: pending until the owner integrates the branch.
