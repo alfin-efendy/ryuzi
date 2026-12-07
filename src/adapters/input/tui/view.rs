@@ -232,9 +232,6 @@ pub struct Frame<'a> {
     pub footer: Option<&'static str>,
 }
 
-/// The first row of the fullscreen transcript (fixtures/discovery/unknown-command.json).
-const TRANSCRIPT_ROW: usize = 6;
-
 /// The message under the header after /tui fullscreen.
 pub const FULLSCREEN_ON: &str =
     "  ✔ Using flicker-free rendering · if you want to go back, use /tui classic";
@@ -242,10 +239,13 @@ pub const FULLSCREEN_ON: &str =
 pub const CLASSIC_ON: &str = "  Switched back to the classic renderer";
 
 /// The fullscreen renderer's frame: the header from row 1, the message in row 5 and the
-/// transcript from row 6, an entry and a blank row each, below the message when there is one;
+/// transcript from row 6 (fixtures/discovery/unknown-command.json), a blank row and an entry
+/// each, below the message when there is one;
 /// at the bottom the footer row, a rule, the draft growing upward, a rule, and above it the open
 /// list, ending on the notice row, or else the notice, whose text ends two cells before the
-/// right edge.
+/// right edge. Once everything above the notice row does not fit, it shows the end of it, the
+/// header scrolled away first; an open list does not move it, and hides the rows it covers and
+/// the row above it.
 impl Widget for &Frame<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let width = usize::from(area.width);
@@ -256,30 +256,29 @@ impl Widget for &Frame<'_> {
                 }
             }
         };
-        for (row, text) in (1..).zip(header(width, self.workspace)) {
-            put(row, &text);
-        }
-        if let Some(message) = self.message {
-            put(5, message);
+        let header = header(width, self.workspace);
+        let mut above: Vec<&str> = vec![""];
+        above.extend(header.iter().map(String::as_str));
+        above.push("");
+        above.extend(self.message);
+        for entry in self.transcript {
+            above.extend(["", entry.as_str()]);
         }
         let height = usize::from(area.height);
         let rows = &self.draft.rows;
         let Some(top) = height.checked_sub(2 + rows.len()) else {
+            for (row, text) in above.iter().enumerate() {
+                put(row, text);
+            }
             return;
         };
         for (index, text) in rows.iter().enumerate() {
             put(top + index, text);
         }
         put(height - 2, &rule(width));
-        if let Some(above) = top.checked_sub(1) {
-            put(above, &rule(width));
+        if let Some(rule_row) = top.checked_sub(1) {
+            put(rule_row, &rule(width));
         }
-        let first = TRANSCRIPT_ROW + if self.message.is_some() { 1 } else { 0 };
-        let entries: Vec<&str> = self
-            .transcript
-            .iter()
-            .flat_map(|entry| [entry.as_str(), ""])
-            .collect();
         // The open list, ending on the notice row, and its first row.
         let list = match (&self.menu, top.checked_sub(2)) {
             (Some(menu), Some(bottom)) => {
@@ -289,14 +288,12 @@ impl Widget for &Frame<'_> {
             }
             _ => None,
         };
-        // The latest entries, when they all do not fit above the notice row. An open list does not
-        // move them; it hides the rows it covers and the row above it.
-        let room = top.saturating_sub(2).saturating_sub(first);
-        let skipped = entries.len().saturating_sub(room);
+        let room = top.saturating_sub(2);
+        let skipped = above.len().saturating_sub(room);
         let end = list
             .as_ref()
-            .map_or(usize::MAX, |(from, _)| from.saturating_sub(1));
-        for (row, text) in (first..end).zip(&entries[skipped..]) {
+            .map_or(room, |(from, _)| from.saturating_sub(1).min(room));
+        for (row, text) in (0..end).zip(&above[skipped..]) {
             put(row, text);
         }
         match (list, top.checked_sub(2)) {
