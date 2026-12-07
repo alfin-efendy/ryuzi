@@ -379,18 +379,15 @@ fn bare_login_lists_the_providers_and_esc_interrupts_it() {
     ];
     assert_rows(capture.screen("menu"), &menu, "menu");
     assert_rows(capture.screen("wrapped"), &menu, "Down wraps on one option");
-    assert_rows(
-        capture.screen("idle"),
-        &[
-            (5, String::new()),
-            (6, "❯ /login".into()),
-            (7, "  ⎿ \u{a0}Login interrupted".into()),
-            (36, rule()),
-            (37, "❯\u{a0}".into()),
-            (38, rule()),
-        ],
-        "interrupted",
-    );
+    // The command menu stays closed after Esc (evidence 18f1a5d8, login-menu-cancel).
+    let mut interrupted = vec![
+        (5, String::new()),
+        (6, "❯ /login".into()),
+        (7, "  ⎿ \u{a0}Login interrupted".into()),
+    ];
+    interrupted.extend((8..36).map(|row| (row, String::new())));
+    interrupted.extend([(36, rule()), (37, "❯\u{a0}".into()), (38, rule())]);
+    assert_rows(capture.screen("idle"), &interrupted, "interrupted");
     assert_eq!(capture.exit_code(), 0);
     assert_eq!(fs::read(probe.global_state_path()).unwrap(), state);
     assert!(!probe.profile.join("credentials.json").exists());
