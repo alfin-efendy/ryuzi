@@ -58,6 +58,8 @@ pub const REMOTE_CONTROL_UNTRUSTED: &str = hidden::REMOTE_CONTROL_UNTRUSTED;
 pub struct PrintOptions {
     /// The prompt argument, if there is one.
     pub prompt: Option<String>,
+    /// The `--model` value, if there is one.
+    pub model: Option<String>,
     pub output: OutputFormat,
 }
 
@@ -190,22 +192,35 @@ const STREAM_JSON_INPUT: &str =
     "Error: --input-format=stream-json requires output-format=stream-json.";
 
 /// A print argument list, read as the comparator's parser reads it: `-p` once or more, or
-/// `--print` once, at most one prompt argument, and `--output-format` and `--input-format` with a
-/// value each, in any order. Each format value is checked against its choices as it is read, so
-/// the first invalid one is reported before the rest of the list is looked at.
+/// `--print` once, at most one prompt argument, `--model` with a value, and `--output-format` and
+/// `--input-format` with a value each, in any order. Each format value is checked against its
+/// choices as it is read, so the first invalid one is reported before the rest of the list is
+/// looked at.
 ///
 /// The forms the print fixtures leave out are not implemented yet: `--print` repeated, with `-p`
 /// or with an output format other than text; two different output formats; a repeated input
-/// format; stream-json in any list but `-p` and that one format option; any other option, a
-/// format value that looks like an option, more than one prompt argument, and a prompt spelled
-/// like a command name, which the comparator's parser may hand to that command.
+/// format; stream-json in any list but `-p` and that one format option; `--model` repeated or
+/// with an empty value; any other option, a value that looks like an option, more than one
+/// prompt argument, and a prompt spelled like a command name, which the comparator's parser may
+/// hand to that command.
 fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let (mut flags, mut prompts, mut outputs, mut inputs) = (vec![], vec![], vec![], vec![]);
+    let mut models = vec![];
     let mut words = args.iter().copied();
     while let Some(word) = words.next() {
         let (values, option, choices) = match word {
             "-p" | "--print" => {
                 flags.push(word);
+                continue;
+            }
+            "--model" => {
+                match words.next() {
+                    None => return Err(UsageError::MissingValue(help::MODEL)),
+                    Some(model) if model.is_empty() || model.starts_with('-') => {
+                        return Ok(Invocation::Unsupported)
+                    }
+                    Some(model) => models.push(model),
+                }
                 continue;
             }
             "--output-format" => (&mut outputs, help::OUTPUT_FORMAT, OUTPUT_FORMATS),
@@ -232,6 +247,11 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let prompt = match prompts.as_slice() {
         [] => None,
         [prompt] if !hidden::may_name_command(prompt) => Some(prompt.to_string()),
+        _ => return Ok(Invocation::Unsupported),
+    };
+    let model = match models.as_slice() {
+        [] => None,
+        [model] => Some(model.to_string()),
         _ => return Ok(Invocation::Unsupported),
     };
     let long = match flags.as_slice() {
@@ -262,7 +282,11 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         (_, "json", "text", false) => OutputFormat::Json,
         _ => return Ok(Invocation::Unsupported),
     };
-    Ok(Invocation::Print(PrintOptions { prompt, output }))
+    Ok(Invocation::Print(PrintOptions {
+        prompt,
+        model,
+        output,
+    }))
 }
 
 /// Rejects an option value outside the option's choices. A valid one, or one that looks like an

@@ -38,6 +38,15 @@ Wave 3 assignments, measured as entries 9 to 16:
 - [x] Trust in a subfolder of a git repository the run creates, and in the fresh home directory used as the workspace, interactive: entry 15.
 - [x] Fix-prompt word wrap of the Settings Error dialog for paths shorter than 85 characters, longer than 136 and containing spaces, interactive: entry 16.
 - [ ] Managed rules and the managed-settings notice: blocked, see [Blocked](#blocked).
+- [ ] Queued by [P05](20-read-and-emit-a-single-print-result.md) on 2026-12-07. P05's cycle 3 clearances rely on comparator observations from its differential (`8072996c-b690-481a-8cd6-658132f34b57`) that no fixture records yet. Characterize them in print mode, with the conditions of [model precedence](../../../fixtures/settings/model-precedence-print.json):
+  - The six source combinations in a trusted workspace, with the prompt on stdin, including the home directory's `.config/git/ignore` when a local file exists (cited by `P05-model-setting.json`).
+  - `ANTHROPIC_MODEL` over all three settings files and over the user file alone, and `--model` over `ANTHROPIC_MODEL` and the settings (cited by `P05-model-setting.json`).
+  - An untrusted project's provider-qualified model, `anthropic::claude-opus-4-6`, which the comparator sends whole (cited by `P05-untrusted-project-model.json`).
+- [ ] Queued by [P05](20-read-and-emit-a-single-print-result.md) on 2026-12-07, in the fix round after the spec review of `33858a7`. `P05-model-setting.json` now reads the user file without `RYUZI_CONFIG_DIR` from `.ryuzi` in the home directory, under ADR 0004 alone. Characterize the comparator's counterpart in print mode, with the conditions of model precedence and `CLAUDE_CONFIG_DIR` unset: a user file holding only a model key in `.claude` in the fresh home directory, and the same file in the home directory itself. Every probe so far has set `CLAUDE_CONFIG_DIR`, which also keeps the comparator's credential service name apart from the real profile's. So this needs another way to keep the comparator off the real credential store first. By static reading, `CLAUDE_SECURESTORAGE_CONFIG_DIR` sets that name's suffix; confirm this before relying on it.
+- [ ] Queued by [P05](20-read-and-emit-a-single-print-result.md) on 2026-12-07, after the parity check of `e70fca9`. `P05-model-setting.json` now relies on three comparator observations from that check (`6a809cc2-3c64-43a2-8184-7217739a151a`) that no fixture records yet. Characterize them in print mode, in a trusted workspace with the prompt on stdin, with the conditions of model precedence:
+  - A local file `{"model": ""}` over the project file's `claude-opus-4-6`: the comparator sent its built-in default `claude-opus-5-5` and wrote its rule to the home directory's `.config/git/ignore` (case s11).
+  - A project file `{"model": ""}` over the user file's `claude-sonnet-4-6`: the comparator sent its built-in default (case s13).
+  - An empty `ANTHROPIC_MODEL` over the user file's model: the comparator sent the user file's model (case s14).
 
 Wave 4 assignments:
 

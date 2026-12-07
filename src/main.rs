@@ -3,13 +3,15 @@ mod application;
 mod domain;
 
 use std::io::{self, IsTerminal};
+use std::path::{Path, PathBuf};
 use std::{env, process::ExitCode};
 
 use adapters::input::cli::{self, Invocation};
 use adapters::input::{print, tui};
 use adapters::output::anthropic::Anthropic;
 use adapters::output::profile::{self, GlobalState};
-use adapters::output::{repository, settings, temporary};
+use adapters::output::{git_ignore, repository, settings, temporary};
+use application::model::ModelSources;
 use application::workspace::{Opening, Profile};
 use domain::workspace::{ProjectValues, TrustRoot};
 
@@ -22,7 +24,7 @@ fn main() -> ExitCode {
             Some(opening) => tui::run(opening),
             None => cli::unsupported(),
         },
-        Ok(Invocation::Print(options)) => {
+        Ok(Invocation::Print(mut options)) => {
             let (project_env, notices) = print_settings();
             let var = |name: &str| {
                 let same = |other: &String| match cfg!(windows) {
@@ -35,17 +37,35 @@ fn main() -> ExitCode {
                     .map(|(_, value)| value.clone())
                     .or_else(|| env::var(name).ok())
             };
-            // ADR 0020: no built-in default; print mode's Model comes from ANTHROPIC_MODEL.
-            let provider = match var("ANTHROPIC_MODEL").filter(|model| !model.is_empty()) {
-                None => Err(print::Unconfigured::NoModel),
-                Some(model) => {
-                    Anthropic::from_vars(model, var).ok_or(print::Unconfigured::Unsupported)
-                }
+            // ADR 0020: no built-in default. Print mode reaches only the Anthropic adapter
+            // (ADR 0008), so a Model on another Provider is not supported yet.
+            let sources = ModelSources {
+                option: options.model.take(),
+                environment: var("ANTHROPIC_MODEL"),
+                settings: env::current_dir()
+                    .map(|workspace| settings::model_settings(&workspace))
+                    .unwrap_or_default(),
             };
+            let provider = match sources.select() {
+                None => Err(print::Unconfigured::NoModel),
+                Some(model) => model
+                    .id_for(Anthropic::PROVIDER)
+                    .and_then(|id| Anthropic::from_vars(id.to_owned(), var))
+                    .ok_or(print::Unconfigured::Unsupported),
+            };
+            let ignore_local_settings = print_ignores_local_settings();
             print::run(
                 options,
                 &notices,
-                provider.map(|provider| move |prompt: &str| provider.reply(prompt)),
+                provider.map(|provider| {
+                    move |prompt: &str| {
+                        if ignore_local_settings {
+                            // Housekeeping, as on the comparator: a failure does not stop the turn.
+                            let _ = git_ignore::ignore_local_settings();
+                        }
+                        provider.reply(prompt)
+                    }
+                }),
             )
         }
         Ok(Invocation::Refused {
@@ -106,8 +126,7 @@ fn open_workspace() -> Option<Opening<GlobalState>> {
 
 /// The env values print mode applies from the current directory's project settings file, over
 /// the process environment, and the notices about what an untrusted Workspace's file sets but
-/// print mode ignores. Print mode reads one trust record: the repository root's, or the
-/// Workspace's own.
+/// print mode ignores.
 fn print_settings() -> (Vec<(String, String)>, Vec<String>) {
     let Ok(workspace) = env::current_dir() else {
         return Default::default();
@@ -116,16 +135,33 @@ fn print_settings() -> (Vec<(String, String)>, Vec<String>) {
     if values == ProjectValues::default() {
         return Default::default();
     }
-    let home = profile::home_dir();
-    let root = TrustRoot::of(&workspace, repository::root(&workspace), home.as_deref());
-    let key = root.print_key(&workspace);
-    let trusted = GlobalState::load().is_some_and(|state| state.accepted(key));
+    let (key, trusted) = print_trust(&workspace);
     let values = values.in_print_mode(trusted);
     let state_file = profile::state_file().unwrap_or_else(|| ".ryuzi.json".into());
     let notices = print::untrusted_notices(
         &values,
-        &profile::project_key(key),
+        &profile::project_key(&key),
         &state_file.display().to_string(),
     );
     (values.env, notices)
+}
+
+/// Whether print mode lists the local settings file in the global git ignore file before its
+/// request: the comparator does so for its own when the Workspace is trusted and its local file
+/// loads (ADR 0004).
+fn print_ignores_local_settings() -> bool {
+    let Ok(workspace) = env::current_dir() else {
+        return false;
+    };
+    settings::local_settings_load(&workspace) && print_trust(&workspace).1
+}
+
+/// The folder whose trust record decides print mode in `workspace`, and whether that record
+/// trusts it. Print mode reads one trust record: the repository root's, or the Workspace's own.
+fn print_trust(workspace: &Path) -> (PathBuf, bool) {
+    let home = profile::home_dir();
+    let root = TrustRoot::of(workspace, repository::root(workspace), home.as_deref());
+    let key = root.print_key(workspace).to_path_buf();
+    let trusted = GlobalState::load().is_some_and(|state| state.accepted(&key));
+    (key, trusted)
 }

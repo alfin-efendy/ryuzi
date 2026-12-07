@@ -18,10 +18,13 @@ Clearance: recorded
 
 Integrated: 3dbc9eaa57ea36e1749c273746d1bb39b54a0ba9 for `-p` with the prompt on stdin, `-p "<prompt>" --output-format json`, `-p` with no input, `-p` with whitespace-only input, `-p --output-format nope` and `-p --input-format nope`, each with the model configured from `ANTHROPIC_MODEL` as its clearance scopes it, and the live S6 smoke against the local Ollama server, with the 20 refused argument lists pinned (a boundary, not parity). 1dcc292f037a8e782a179bba8cf8385d2d809551 for wave 5's entries: [ADR 0020](../../../docs/adr/0020-require-a-configured-model-in-print-mode.md)'s no-model line (a deliberate difference, not parity) and JSON values, the print argument forms, the argument-plus-stdin join and JSON with the prompt on stdin, the input and value errors and [ADR 0019](../../../docs/adr/0019-leave-at-most-an-empty-ryuzi-temporary-directory.md)'s temporary root, each answered entry with the Model configured from `ANTHROPIC_MODEL`, with the 17 refused argument lists and 5 Provider settings of the boundary record pinned (a boundary, not parity). `--model` and the `model` setting in print mode, the stream-json formats and every other entry: pending.
 
-Blocked by: none for the recorded entries: [`-p` with the prompt on stdin](../clearances/P05.json), [`-p "<prompt>" --output-format json`](../clearances/P05-json-result.json) with [ADR 0020](../../../docs/adr/0020-require-a-configured-model-in-print-mode.md)'s values, [`-p` with no input](../clearances/P05-no-input.json), [`-p` with whitespace-only input](../clearances/P05-whitespace-only-input.json), [`-p --output-format nope` and `-p --input-format nope`](../clearances/P05-invalid-formats.json), the [live smoke against the local Ollama server](../clearances/P05-live-ollama-smoke.json) (S6), and, in wave 5: [ADR 0020's no-model line](../clearances/P05-no-model-line.json), the [print argument forms](../clearances/P05-print-argument-forms.json) (`-p "<prompt>"` with text output, the explicit text formats, `--print`, `-p -p`, a prompt before `-p`, a reordered or repeated `--output-format json`, and `--output-format nope -p`), the [argument-plus-stdin join and JSON with the prompt on stdin](../clearances/P05-argument-and-stdin-join.json), the [input and value errors](../clearances/P05-input-and-value-errors.json) (`-p ""`, a whitespace argument with JSON, the missing values and the two stream-json requirement errors), and [ADR 0019's temporary root](../clearances/P05-temporary-root.json). Each answered entry runs with a Model configured from `ANTHROPIC_MODEL`. Every other print invocation ([P01: Query the native CLI](16-query-the-native-cli.md) for the CLI entries) requires its own scoped cycle and accepted M0 contract: the stream-json formats themselves ([P08](22-stream-an-anthropic-reply.md), [ADR 0028](../../../docs/adr/0028-close-m1-with-p01-cycle-6-and-p05-cycle-3.md)), `--model` and the `model` setting in print mode (cycle 3), a missing credential and a non-`http` base URL among them. Until then, it stays non-successful with `ryuzi: unsupported invocation`, no request and no entry, as the [print boundaries](../clearances/P05-uncleared-boundaries.json) pin, with one exception. A Model from the `model` setting alone is not read yet, so that run has no Model and gets ADR 0020's no-model line, as its Consequences say and [P05-no-model-line.json](../clearances/P05-no-model-line.json) records.
+Blocked by: none for the recorded entries: [`-p` with the prompt on stdin](../clearances/P05.json), [`-p "<prompt>" --output-format json`](../clearances/P05-json-result.json) with [ADR 0020](../../../docs/adr/0020-require-a-configured-model-in-print-mode.md)'s values, [`-p` with no input](../clearances/P05-no-input.json), [`-p` with whitespace-only input](../clearances/P05-whitespace-only-input.json), [`-p --output-format nope` and `-p --input-format nope`](../clearances/P05-invalid-formats.json), the [live smoke against the local Ollama server](../clearances/P05-live-ollama-smoke.json) (S6), and, in wave 5: [ADR 0020's no-model line](../clearances/P05-no-model-line.json), the [print argument forms](../clearances/P05-print-argument-forms.json) (`-p "<prompt>"` with text output, the explicit text formats, `--print`, `-p -p`, a prompt before `-p`, a reordered or repeated `--output-format json`, and `--output-format nope -p`), the [argument-plus-stdin join and JSON with the prompt on stdin](../clearances/P05-argument-and-stdin-join.json), the [input and value errors](../clearances/P05-input-and-value-errors.json) (`-p ""`, a whitespace argument with JSON, the missing values and the two stream-json requirement errors), and [ADR 0019's temporary root](../clearances/P05-temporary-root.json). In wave 6, for cycle 3: [`-p --model` with a full or provider-qualified ID](../clearances/P05-model-option.json); the [`model` setting in a trusted workspace, under `ANTHROPIC_MODEL` and `--model`](../clearances/P05-model-setting.json); an [untrusted workspace's same-Provider model](../clearances/P05-untrusted-project-model.json) under [ADR 0006](../../../docs/adr/0006-ignore-untrusted-routing-settings-in-print-mode.md); [ADR 0020's no-model line under the remaining Provider settings, and the check order](../clearances/P05-no-model-conditions.json); and [P05's other diagnostics with stderr closed](../clearances/P05-print-errors-stderr-closed.json). Each answered entry runs with a configured Model. Every other print invocation ([P01: Query the native CLI](16-query-the-native-cli.md) for the CLI entries) requires its own scoped cycle and accepted M0 contract. Among them are the stream-json formats themselves ([P08](22-stream-an-anthropic-reply.md), [ADR 0028](../../../docs/adr/0028-close-m1-with-p01-cycle-6-and-p05-cycle-3.md)), a Model on a Provider other than Anthropic, a missing credential and a non-`http` base URL. Until then, it stays non-successful with `ryuzi: unsupported invocation`, no request and no entry, as the [print boundaries](../clearances/P05-uncleared-boundaries.json) pin. Aliases and IDs outside the comparator's catalog are the exception: Ryuzi has no alias or catalog, so it sends them unchanged ([ADR 0001](../../../docs/adr/0001-parity-contract.md), [ADR 0003](../../../docs/adr/0003-substitute-identity-in-root-help.md)), which is pinned, not parity.
+
+M1 scope ([ADR 0028](../../../docs/adr/0028-close-m1-with-p01-cycle-6-and-p05-cycle-3.md)): the delivered entries plus cycle 3. Cycle 3 is `--model` and the `model` setting in print mode under [ADR 0020](../../../docs/adr/0020-require-a-configured-model-in-print-mode.md), with [ADR 0006](../../../docs/adr/0006-ignore-untrusted-routing-settings-in-print-mode.md) for an untrusted workspace's setting. It also covers closed stderr for P05's other diagnostics: the input and value errors beyond `-p` with no input, the two stream-json requirement errors and ADR 0020's no-model line. The stream-json formats leave P05 and M1 for [P08](22-stream-an-anthropic-reply.md) in M2, and [P05-uncleared-boundaries.json](../clearances/P05-uncleared-boundaries.json) now names P08 as their owner. Until P08 delivers them, they stay refused as that record pins. M1 is Complete once cycle 3 is integrated on `main` with P03, P04 and P01's cycle 6.
 
 ## Delivery
 
+- [x] Cycle 3 (M1, ADR 0028): `--model` and the `model` setting in print mode, an untrusted workspace's model under ADR 0006, ADR 0020's no-model line under the remaining Provider settings, and closed stderr for P05's other diagnostics, each compared at its seams.
 - [x] Exercise the production entry/codec with a controlled result and EOF; text and single-result JSON use the measured channels, malformed input adds no decoration or TUI. No test-only CLI. The result comes from the Anthropic Messages adapter, configured from `ANTHROPIC_API_KEY` and `ANTHROPIC_BASE_URL` and run against `tools/mock-provider` at S3 ([ADR 0008](../../../docs/adr/0008-print-source-uses-the-anthropic-adapter.md)).
 - [x] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
 
@@ -330,3 +333,266 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - Accepted with the integration (wave 5 report, findings 5, 6 and 9): this ticket's Blocked-by line and the preceding comments say a Model from the `model` setting alone stays pinned as `ryuzi: unsupported invocation`, while the code and [P05-no-model-line.json](../clearances/P05-no-model-line.json) give ADR 0020's line, which ADR 0020's Consequences support; aligning the line is an owner edit the report lists. Also accepted: grammar compositions beyond the 34 compared, model selection in `src/main.rs`, `provider` as a literal, and the no-model test reading ADR 0020's prose. ADR 0004's `CLAUDE_TMPDIR` mapping waits for D22, and ADR 0019's text for an owner edit. Carried from wave 4: no HTTP timeouts, a stdin read error reported as empty input, and argv-only refusals that wait for stdin's EOF.
   - Whether `--model`, the `model` setting in print mode, the stream-json formats and closed stderr for other diagnostics belong to M1 is D26 (wave 5 report), settled by [ADR 0028](../../../docs/adr/0028-close-m1-with-p01-cycle-6-and-p05-cycle-3.md). P05's M1 scope is its delivered entries plus cycle 3: `--model` and the `model` setting in print mode (ADR 0020), and closed stderr for its other diagnostics. The stream-json formats move to [P08](22-stream-an-anthropic-reply.md) in M2, so cycle 3 restates `P05-uncleared-boundaries.json`'s "whose records P18 owns" to name P08. ADR 0004's `CLAUDE_TMPDIR` mapping is settled by [ADR 0024](../../../docs/adr/0024-map-only-claude-code-tmpdir-to-ryuzi-tmpdir.md): only `CLAUDE_CODE_TMPDIR` maps to `RYUZI_TMPDIR`, which the code already follows.
   - Still unverified: the items in the preceding Unverified list.
+- 2026-12-07, workflow under owner delegation: delivered P05 cycle 3 (wave 6, M1 under [ADR 0028](../../../docs/adr/0028-close-m1-with-p01-cycle-6-and-p05-cycle-3.md)) on `p05/w6-p05-model-option-setting` at `821e01542cdbc798b25a625703cb763ee0092877`. The cycle has five entries:
+  - [`-p --model` with a full or provider-qualified ID](../clearances/P05-model-option.json);
+  - the [`model` setting in a trusted workspace, under `ANTHROPIC_MODEL` and `--model`](../clearances/P05-model-setting.json);
+  - an [untrusted workspace's same-Provider model](../clearances/P05-untrusted-project-model.json);
+  - [ADR 0020's line under the remaining Provider settings, and the check order](../clearances/P05-no-model-conditions.json);
+  - [P05's other diagnostics with stderr closed](../clearances/P05-print-errors-stderr-closed.json).
+
+  The [boundary record](../clearances/P05-uncleared-boundaries.json) now names P08 as the owner of the stream-json formats.
+  - Commits:
+    - `e624292fd1ea71a347ea1e2be96acfa649942128` records the clearances and queues the comparator observations outside any fixture in tickets 01 and 09.
+    - `a3516dea15609e3e4f992fb40ba0ce833ab793e1` adds the tests.
+    - `4c00fbd4788b95dd2a29b124845e3192c59d3978` keys the JSON template's `modelUsage` by the Model sent.
+    - `758aefe0c4e093a9dfedc0c7856f0b8d0c8c5924` selects the Model.
+    - `0fca46b86d1cc42371592fdfcc7d8a97fabd9e58` and `821e01542cdbc798b25a625703cb763ee0092877` add the global git ignore rule, test first.
+    - The commit that adds this comment records the delivery.
+  - Base: the branch starts at P03's verified `p03/w6-p03-composer-exit-esc-modes` (`e1febb0`), with C01's `c01/w6-c01-hidden-msgs-stderr-closed` (`b67fc30`) merged in as `e4112d0` for its new fixture. Neither is integrated yet. `main` is an ancestor.
+  - Design:
+    - The print grammar reads `--model <value>`. Without a value it gives the parser's `error: option '--model <model>' argument missing`. A repeated, empty or option-like value, and `--model=<id>`, stay `ryuzi: unsupported invocation`.
+    - `application::model::ModelSources::select` takes the first non-empty value, in this order:
+      - `--model`;
+      - `ANTHROPIC_MODEL`, the project env over the process environment;
+      - the `model` setting of the local, project and user settings files.
+
+      Model selection has moved out of `src/main.rs` (wave 5 finding).
+    - `domain::model::SelectedModel` splits an ID at its first `::` (ADR 0001). Print mode reaches only the Anthropic adapter (ADR 0008), so it sends a bare ID, or the model part after `anthropic::`, unchanged. Another Provider, or an empty part, is unsupported.
+    - The settings adapter reads `model` as a string from `.ryuzi/settings.local.json`, `.ryuzi/settings.json` and the user file. A missing or invalid file, and a value that is not a string, set nothing.
+    - In a trusted workspace whose local file loads, print mode appends `**/.ryuzi/settings.local.json` to the global git ignore file before the request. A file loads when it is a JSON object whose `model`, if any, is a string. The ignore file is `git/ignore` under `XDG_CONFIG_HOME`, else `.config/git/ignore` in the home directory. This is the comparator's write, which ADR 0004 makes parity, and this cycle's differential found it (see Parity).
+    - The trust lookup is shared between the project values and this check.
+  - Tests:
+    - New:
+      - `print_model_option_sends_the_selected_id_to_its_provider`
+      - `print_model_setting_local_over_project_over_user_under_the_variable_and_the_option`
+      - `print_applies_an_untrusted_workspaces_same_provider_model`
+      - `print_reports_a_missing_model_after_the_input_checks_and_before_the_provider_settings`
+      - `print_errors_with_stderr_closed_as_measured`
+    - Changed: `print_boundaries_stay_non_successful_without_a_request` now pins the 7 `--model` forms this cycle leaves out and a trusted project's `openai::gpt-5`, and drops `-p --model`.
+    - 9 new unit tests cover the ID split, the precedence, the settings reads and the ignore-file text.
+  - Test first:
+    - At `a3516de`, four tests fail for the expected reason. The option gets `ryuzi: unsupported invocation`. The trusted setting, the untrusted model and the boundary's settings case get ADR 0020's line.
+    - The no-model-order and closed-stderr tests already pass. They pin behavior that the change must keep: the Model check already follows the input checks, and `cli::report` already ignores a failed write.
+    - At `0fca46b`, the model-setting test fails on the missing home `.config/git/ignore`.
+    - All pass at `821e015`.
+  - Checks at `821e015`, with `RYUZI_TEST_ROOT`, TEMP and TMP under the probe root:
+    - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` pass.
+    - `cargo test --locked` passes in the dev and release profiles: 109 unit tests, `cli_root` 22, `cli_version` 1, `print` 20 (1 ignored) and `terminal_shell` 1 (10 ignored).
+    - The ignored lanes pass: `terminal_composer` 8/8, `terminal_exit` 5/5, `terminal_help` 10/10, `terminal_shell` 10/10, and the live `print` lane 1/1 against the local Ollama server.
+    - No tool under `tools/` changed.
+  - Parity, evidence `8072996c-b690-481a-8cd6-658132f34b57`:
+    - The comparator's SHA-256 was `22c67de3…a9a` before the first probe and after the last.
+    - Probe discipline:
+      - Fresh per-run directories under a probe root on another drive than the account's home, with no guarded file in any ancestor. HOME, USERPROFILE, `CLAUDE_CONFIG_DIR`, `RYUZI_CONFIG_DIR`, the cwd, TEMP, TMP and app data were all inside.
+      - The environment was built from scratch: git was not on PATH and XDG_CONFIG_HOME was unset.
+      - A refusing proxy on the node's assigned port was never contacted, and the dummy key was used with a fresh mock per run.
+      - Each run held one process in a kill-on-close job. Credential Manager target names were unchanged (41 and 41) in every batch.
+    - The comparator ran 46 cases twice. Ryuzi release ran them twice and Ryuzi debug once, at `821e015`.
+    - After mapping names, `compare.py` compares, run by run:
+      - stdout, stderr and the exit status;
+      - JSON key order and values, with `modelUsage` keyed by the Model sent;
+      - the request count, models and the project header;
+      - the workspace, temporary, home and app-data entries, and the home's git ignore text;
+      - the placed settings files.
+    - 41 cases match in every pair. The other five differ as pinned:
+      - `sonnet` is sent unchanged where the comparator resolves `claude-sonnet-5-5`.
+      - The comparator's unrecognized-model warning is absent.
+      - `anthropic::<id>` is split, three cases. The comparator sends the whole string; the fixture's multiProvider note asks for routing.
+    - The first pass, at `758aefe`, found the git ignore difference in the five trusted cases with a local file. `821e015` fixes it.
+    - Ryuzi alone, 21 cases twice each:
+      - ADR 0020's line with an empty or missing key, a missing or `https://` base URL, an empty `ANTHROPIC_MODEL`, and JSON output;
+      - the same line under the three stderr readers;
+      - the alias `opus` sent unchanged;
+      - the 11 pinned refusals.
+
+      Both runs agreed. None sent a request or left an entry, except the answered alias, which left `ryuzi/`.
+    - Live (S6), Ryuzi release with `qwen3:0.6b`, each exiting 0 with empty stderr:
+      - `-p --model qwen3:0.6b` with a prompt argument;
+      - `-p --model anthropic::qwen3:0.6b` with stdin;
+      - a trusted local setting with JSON output, where `modelUsage` is keyed by `qwen3:0.6b` and the home gains the ignore file.
+    - Observed timings, not compared (all `8072996c`):
+      - Comparator: answered runs 0.442-0.539 s, `-p --model` 0.119-0.120 s, other errors 0.229-1.197 s.
+      - Ryuzi release: answered 0.011-0.093 s, refused 0.007-0.057 s.
+      - Ryuzi debug: 0.008-0.128 s.
+      - Live: 0.156-0.251 s.
+    - Redaction: a scan of all 2970 files for the account name, host name and home path found nothing, so nothing was replaced (REDACTIONS.md).
+  - Unverified:
+    - The compositions of `--model` beyond the measured ones: before `-p` with stdin, with JSON, with a qualified ID on stdin, and after `ANTHROPIC_MODEL`.
+    - `ANTHROPIC_MODEL` set in the project file's env, and a user file without `RYUZI_CONFIG_DIR`.
+    - An invalid settings file. Ryuzi skips it silently, while the comparator prints a notice (the invalid-settings entries, still uncleared).
+    - For the global git ignore rule:
+      - git on PATH (`core.excludesfile`), a local file that git tracks, a workspace inside a repository;
+      - `XDG_CONFIG_HOME` set;
+      - an existing ignore file;
+      - error paths, where Ryuzi writes nothing.
+    - Closed stderr for `ryuzi: unsupported invocation` and the Provider failure lines, which have no comparator counterpart.
+    - The items carried from the earlier Unverified lists.
+  - Notes for the owner:
+    - Without `RYUZI_CONFIG_DIR`, `profile_dir()` falls back to the home directory itself, so the user settings file is `~/settings.json` and not `~/.ryuzi/settings.json` as ADR 0004 says. This was already the case before this cycle and was not changed here. The tests and probes set `RYUZI_CONFIG_DIR`.
+    - ADR 0006's notice for an untrusted project Model on another Provider is not implemented: that Model is a pinned refusal.
+    - The global git ignore write belongs to every trusted print run with a local file, not only to the `model` setting. Until P05's clearance, no product ticket cleared `settings-merge-print.json` or `permission-local-rules-print.json`.
+    - `print.rs` still writes `"anthropic"` as a literal, while `Anthropic::PROVIDER` now names it in the output adapter.
+    - The branch builds on the unintegrated P03 and C01 wave 6 branches, which must be integrated first.
+  - Integrated: pending until the owner integrates the branch.
+- 2026-12-07, workflow under owner delegation: fix round after the spec review of `33858a7`, which asked for changes for one blocking finding and five minor ones.
+  - Blocking, fixed. Without `RYUZI_CONFIG_DIR`, print mode read the user model from `settings.json` in the home directory itself, not from `~/.ryuzi/settings.json` as ADR 0004 says.
+    - `profile::data_dir()` now names the global data directory: `RYUZI_CONFIG_DIR` when set, else `.ryuzi` in the home directory. The user settings file is `settings.json` there.
+    - `profile_dir()` keeps the home directory as its fallback, for the global state file `~/.ryuzi.json` (ADR 0004, P02) and the history.
+    - The `/tui` setting reads and writes the same user file, so without `RYUZI_CONFIG_DIR` it moves from `~/settings.json` to `~/.ryuzi/settings.json`, and its write makes the directory when it is missing. With `RYUZI_CONFIG_DIR` set, as in every P03 test, nothing changes.
+    - [P05-model-setting.json](../clearances/P05-model-setting.json) now clears the user file's place: read in `.ryuzi` in the home directory without `RYUZI_CONFIG_DIR`, and not read in the home directory itself or, with `RYUZI_CONFIG_DIR` set, in the home's `.ryuzi`. This follows ADR 0004 alone and is unverified against the comparator. Every probe sets `CLAUDE_CONFIG_DIR` to keep it off the real credential store, so ticket 09 queues a characterization that needs another isolation first.
+  - Minor findings:
+    - The invalid-file sentence in P05-model-setting.json is narrowed. A file that is not valid JSON, or whose model is not a string, gives no model. The comparator skips the two kinds it measured as a whole and prints a notice; those entries stay uncleared. A file that is invalid only in another key still supplies its model in Ryuzi, which is not covered.
+    - The global git ignore trigger is stated in full in P05-model-setting.json. The write does not depend on the model key, as `permission-local-rules-print.json`'s and `settings-merge-print.json`'s trusted cases measured. The record clears only the write; the rest of those fixtures stays uncleared. A local file that is invalid only in another key, git on PATH and a tracked local file are not covered. The owner can still narrow the trigger in a Decide phase.
+    - An untrusted project file naming `openai::gpt-5` is now tested beside the trusted one, and [P05-uncleared-boundaries.json](../clearances/P05-uncleared-boundaries.json) names both.
+    - Left for other phases, as the review says:
+      - The empty, untracked `.scratch/full-product/clearances/P05-model-setting.json` in the main checkout was almost certainly a stray write by this node's first round. Nodes may not write in the main checkout, so it is still there. The Integrate phase must delete that one file before merging, or the merge stops on it.
+      - [P02-print-trust.json](../clearances/P02-print-trust.json) still says print mode reads no model setting and no local file. A Decide phase should update it.
+  - Commits:
+    - `c4f31e2738dc68437c3b8576c06f1b7f6e960bdd` adds the tests.
+    - `9c5fc2562ae0e8d74fcd3bcaa76176bb8d2d150e` fixes the user file's place.
+    - The commit that adds this comment updates the records.
+  - Tests:
+    - New: `print_reads_the_user_model_from_ryuzi_in_home_without_a_profile_override`, and the unit test `setting_the_renderer_makes_the_settings_files_directory`.
+    - Changed: `print_boundaries_stay_non_successful_without_a_request` runs the project's `openai::gpt-5` trusted and untrusted.
+  - Test first:
+    - At `c4f31e2`, the new print test fails for the expected reason: the home's `.ryuzi/settings.json` gives ADR 0020's line.
+    - The untrusted boundary case already passes. It adds coverage for code that was already there.
+    - With the directory creation removed, the new unit test fails with `NotFound`.
+    - All pass at `9c5fc25`.
+  - Checks at `9c5fc25`, with `RYUZI_TEST_ROOT`, TEMP and TMP under the probe root:
+    - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` pass.
+    - `cargo test --locked` passes in the dev and release profiles: 110 unit tests, `cli_root` 22, `cli_version` 1, `print` 21 (1 ignored) and `terminal_shell` 1 (10 ignored).
+    - The ignored lanes pass: `terminal_composer` 8/8, `terminal_exit` 5/5, `terminal_help` 10/10, `terminal_shell` 10/10, and the live `print` lane 1/1 against the local Ollama server with `qwen3:0.6b`.
+    - No tool under `tools/` changed.
+  - Spot check, Ryuzi release at `9c5fc25` only, so no comparator run and no hash check was needed:
+    - Each run had fresh directories, an environment built from scratch, a dummy key and `tools/mock-provider`.
+    - The proxy variables named the node's assigned port, where nothing listened before or after any run.
+    - Each case ran twice:
+      - Without `RYUZI_CONFIG_DIR`, `{"model":"from-home-ryuzi"}` in `home/.ryuzi/settings.json` sent `from-home-ryuzi` and exited 0, leaving `ryuzi/` in the temporary directory.
+      - `{"model":"from-home-root"}` in `home/settings.json` gave ADR 0020's line and exit 1, with no request.
+      - The first file with `RYUZI_CONFIG_DIR` set to an empty directory gave the same line.
+    - The settings files stayed unchanged, and no other directory gained an entry.
+  - Unverified, beyond the earlier lists:
+    - The comparator's user file without `CLAUDE_CONFIG_DIR` (queued in ticket 09).
+    - `/tui` without `RYUZI_CONFIG_DIR`, which no test or probe runs.
+    - A settings file that is invalid only in a key other than `model`, for the model and for the git ignore write.
+  - Notes for the owner:
+    - The first owner note of the delivery comment is resolved for the user settings file. The history still uses `profile_dir()`, so without `RYUZI_CONFIG_DIR` it is `~/history.jsonl`, not `~/.ryuzi/history.jsonl` as ADR 0004's mapping suggests. That was already the case before this cycle, it belongs to P03's history entries, and it is not changed here.
+  - Integrated: pending until the owner integrates the branch.
+- 2026-12-07, workflow under owner delegation: second fix round, after the parity check of `e70fca9` (evidence `6a809cc2-3c64-43a2-8184-7217739a151a`). That check found one mismatch, in P05-model-setting; the other five entries matched apart from the pinned differences.
+  - Mismatch, fixed: an empty `model` in a higher settings file over a lower file's model, in a trusted workspace with the prompt on stdin.
+    - The cases: s11, a local `{"model": ""}` over the project's `claude-opus-4-6`, and s13, a project `{"model": ""}` over the user's `claude-sonnet-4-6`.
+    - The comparator sent its built-in default `claude-opus-5-5` in 2/2 runs of each: the empty value wins the settings merge and leaves no model. Ryuzi skipped the empty value and sent the lower file's model with exit 0.
+    - `application::model::ModelSources::select` now merges the settings files before it picks a source: the first file that sets a model decides, so an empty one hides the lower files' models. An empty `ANTHROPIC_MODEL` still counts as unset, as s14 matched. An empty `--model` stays a pinned refusal in the parser.
+    - Under ADR 0020 both cases now give the no-model line and LF, exit 1, no request and no entry. In s11 the comparator, answering with its default, also wrote its git ignore rule. Ryuzi's no-model line leaves no entry (ADR 0019, Consequences), so it writes none; the record states this.
+    - The unit test `empty_values_count_as_unset` encoded the old reading, which the comparator contradicts. It is replaced by `an_empty_variable_counts_as_unset` and `an_empty_setting_hides_the_lower_files_and_configures_nothing`.
+  - Records:
+    - [P05-model-setting.json](../clearances/P05-model-setting.json) clears s11 and s13 and states s14, citing the evidence ID.
+    - [P05-no-model-line.json](../clearances/P05-no-model-line.json) now says that an empty `ANTHROPIC_MODEL` counts as unset and that an empty model setting hides the lower files' models.
+    - Ticket 09 queues s11, s13 and s14 for characterization.
+  - Commits:
+    - `ff16cec` adds the tests.
+    - `276dd40` fixes the selection.
+    - The commit that adds this comment updates the records.
+  - Tests:
+    - New: `print_an_empty_model_setting_hides_the_lower_files`, and the two unit tests above.
+    - Removed: the unit test `empty_values_count_as_unset`.
+  - Test first:
+    - At `ff16cec`, the new print test fails for the expected reason: with the local file's empty model, stderr is empty where ADR 0020's line is expected, because the project's model was sent.
+    - The new unit test fails with `Some(project)` where `None` is expected.
+    - All pass at `276dd40`.
+  - Checks at `276dd40`, with `RYUZI_TEST_ROOT`, TEMP and TMP under the probe root:
+    - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` pass.
+    - `cargo test --locked` passes in the dev and release profiles: 111 unit tests, `cli_root` 22, `cli_version` 1, `print` 22 (1 ignored) and `terminal_shell` 1 (10 ignored).
+    - The ignored lanes pass (`cargo test --locked -- --ignored`): `terminal_composer` 8/8, `terminal_exit` 5/5, `terminal_help` 10/10, `terminal_shell` 10/10, and the live `print` lane 1/1 against the local Ollama server with `qwen3:0.6b` (container used as found).
+    - No tool under `tools/` changed.
+  - Spot check, Ryuzi release at `276dd40` only. The comparator was not run, so no hash check was needed:
+    - Each run had fresh directories, an environment built from scratch, a dummy key and `tools/mock-provider`. The proxy variables named the node's assigned port, where nothing listened before or after any run.
+    - Each case ran twice, trusted, with the prompt on stdin.
+    - s11 and s13 gave ADR 0020's line and LF, empty stdout and exit 1. The mock logged no request, the placed files stayed unchanged, and no directory gained an entry.
+    - A control, a local `claude-haiku-4-5` over the project's `claude-opus-4-6`, sent `claude-haiku-4-5` and exited 0. It left `ryuzi/` in the temporary directory and the home's `.config/git/ignore`, which shows that the workspace was trusted.
+    - No evidence directory was written, so no timings are stated.
+  - Unverified, beyond the earlier lists:
+    - `ANTHROPIC_MODEL` or `--model` over an empty model setting. Ryuzi sends the higher source's model, as the comparator does by static reading; this is not measured.
+    - An empty model setting in an untrusted workspace, and one with no lower file's model to hide.
+  - Integrated: pending until the owner integrates the branch.
+- 2026-12-07, workflow under owner delegation: verified delivery of P05 cycle 3 (wave 6, M1 under [ADR 0028](../../../docs/adr/0028-close-m1-with-p01-cycle-6-and-p05-cycle-3.md)) on `p05/w6-p05-model-option-setting` at `f9b1890af4cbf0b1114d7d469a1480069a05c52a`, whose code is `276dd402843e5a76de93212e8c717c4daa4c47dc`. The Parity, Standards and Spec checks of this workflow passed. Parity matched all six entries in scope, apart from the differences the clearances pin and ADR 0020's recorded difference. Standards and Spec approved with minor findings only. All three Delivery boxes stay checked: each cycle 3 entry was compared at its seams and matched, and ADR 0020's difference and the pinned refusals were checked against their records. This is not integration.
+  - Entries, at S1 and S3 against `tools/mock-provider`, with the live S6 lane against the local Ollama server:
+    - [`-p --model` with a full ID and with `anthropic::<id>`](../clearances/P05-model-option.json), also `--model` before `-p` with stdin, with JSON and over `ANTHROPIC_MODEL`, and `-p --model` with no value;
+    - the [`model` setting in print mode](../clearances/P05-model-setting.json): local over project over user, `ANTHROPIC_MODEL` over the settings, `--model` over both, the user file's place, the global git ignore write, and, from the second fix round, an empty model setting that hides the lower files' models;
+    - an [untrusted workspace's same-Provider model](../clearances/P05-untrusted-project-model.json) under [ADR 0006](../../../docs/adr/0006-ignore-untrusted-routing-settings-in-print-mode.md);
+    - [ADR 0020's line under the remaining Provider settings, and the check order](../clearances/P05-no-model-conditions.json);
+    - [P05's other diagnostics with stderr closed](../clearances/P05-print-errors-stderr-closed.json);
+    - the [boundary record](../clearances/P05-uncleared-boundaries.json), restated so P08 owns the stream-json formats (ADR 0028): a pinned contract, not parity.
+    - Also amended on this branch: [P05-no-model-line.json](../clearances/P05-no-model-line.json) (an empty `ANTHROPIC_MODEL` counts as unset, and an empty model setting hides the lower files' models) and [P05-input-and-value-errors.json](../clearances/P05-input-and-value-errors.json) (closed stderr and the stream-json formats now point to their own records and owners).
+  - Commits:
+    - `e624292fd1ea71a347ea1e2be96acfa649942128` records the clearances and queues the comparator observations outside any fixture in tickets 01 and 09.
+    - `a3516dea15609e3e4f992fb40ba0ce833ab793e1` adds the failing tests.
+    - `4c00fbd4788b95dd2a29b124845e3192c59d3978` keys the JSON template's `modelUsage` by the Model sent, and `758aefe0c4e093a9dfedc0c7856f0b8d0c8c5924` selects the Model.
+    - `0fca46b86d1cc42371592fdfcc7d8a97fabd9e58` and `821e01542cdbc798b25a625703cb763ee0092877` add the global git ignore rule, test first.
+    - `44a7a0e3f19120593000a8ebc5e65c512dd7b6ff` and `33858a7636bc9929dacde03d38937058b5caefc9` record the delivery.
+    - First fix round: `c4f31e2738dc68437c3b8576c06f1b7f6e960bdd` (tests), `9c5fc2562ae0e8d74fcd3bcaa76176bb8d2d150e` (the user file's place) and `e70fca9dc8cf0715d1b7ddddf98bb8b53657c01c` (records).
+    - Second fix round: `ff16cecbe868d719e82efe1399195fb2e5f11d51` (tests), `276dd402843e5a76de93212e8c717c4daa4c47dc` (an empty model setting hides the lower files) and `f9b1890af4cbf0b1114d7d469a1480069a05c52a` (records only). `276dd40` is the verified code and carries the git note.
+    - The commit that adds this comment records the verified delivery. It also changes the fixed proxy port in the cycle 3 delivery comment to "the node's assigned port" (Standards).
+    - Base: P03's `p03/w6-p03-composer-exit-esc-modes` (`e1febb0`), with C01's `c01/w6-c01-hidden-msgs-stderr-closed` (`b67fc30`) merged in as `e4112d0`. Neither is integrated. `main` at `8c7c0a5` is an ancestor.
+  - Test first, reproduced by the Standards review in a temporary detached worktree:
+    - At `a3516de`, four tests fail for the expected reasons: the model option, the model setting, the untrusted model and the boundaries. The no-model-order and closed-stderr tests already pass there; they pin behavior the change had to keep, as the delivery comment states.
+    - At `0fca46b`, the model-setting test fails on the missing home `.config/git/ignore`.
+    - At `c4f31e2`, the test for the user file in the home's `.ryuzi` fails.
+    - At `ff16cec`, `print_an_empty_model_setting_hides_the_lower_files` fails with empty stderr where ADR 0020's line is expected, and the unit test `an_empty_setting_hides_the_lower_files_and_configures_nothing` fails with `Some(project)` where `None` is expected.
+    - All pass at `276dd40`.
+  - Checks at `f9b1890`, run independently with `RYUZI_TEST_ROOT`, TEMP and TMP under the probe root:
+    - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` pass (Parity, Standards).
+    - `cargo test --locked` passes: 111 unit tests, `cli_root` 22, `cli_version` 1, `print` 22 (1 ignored) and `terminal_shell` 1 (10 ignored). Parity ran the dev and release profiles and Standards the dev profile. Spec ran the `print` tests (22 passed, 1 ignored) and the model unit tests (8 passed).
+    - The ignored live `print` lane passes 1/1 against the local Ollama server with `qwen3:0.6b` (Parity; the container was used as found). The implementer's ignored lanes passed at `276dd40`: `terminal_composer` 8/8, `terminal_exit` 5/5, `terminal_help` 10/10 and `terminal_shell` 10/10.
+    - `Cargo.toml` and every tool under `tools/` are unchanged.
+  - Parity, evidence `ebbb1e08-2f14-4360-b88f-753b20b05a7d`, with a harness adapted from `6a809cc2`'s:
+    - Binaries: Ryuzi release and debug and `tools/mock-provider` were built from `f9b1890` with `--locked` into a target under the probe root. The comparator's sha256 was `22c67de3…a9a` before the first probe and after the last.
+    - Conditions: an environment built from scratch and the same on both sides, with no git on PATH and XDG_CONFIG_HOME unset. Fresh per-run directories under the probe root held HOME, USERPROFILE, `CLAUDE_CONFIG_DIR` and `RYUZI_CONFIG_DIR`, the cwd, TEMP, TMP and app data. The clean ancestor check ran before each batch and each run. Each run had a dummy key and a fresh loopback mock. The refusing logger on the node's assigned port recorded no connection. Credential Manager target names were 41 before and 41 after each batch, and none was read. Each process started suspended in a kill-on-close job: 1 process created and 0 left running in every run.
+    - Totals: the comparator ran 63 cases twice; Ryuzi release ran 109 cases twice and Ryuzi debug once. The comparator's two runs of each case agreed on stdout and effects.
+    - Pairs, 2 comparator runs against 3 Ryuzi runs (6 pairs per case): 51 of the 57 pair cases in `comparison.json` match in all 6 pairs. The comparison covers stdout, stderr and exit status; JSON key order and values, with `modelUsage` keyed by the Model sent; the request count, models and project header; the workspace, temporary, home and app-data entries and the home's git ignore text; and the placed settings files. The other 6 differ only as pinned:
+      - `a01`: `sonnet` is sent unchanged where the comparator sends `claude-sonnet-5-5` (ADR 0001, ADR 0003);
+      - `a02`: no unrecognized-model warning;
+      - `m02`, `m06` and `u09`: `anthropic::<id>` is split, where the comparator sends the whole string;
+      - `s12`, a local model of 42: no invalid-settings notice on stderr, an uncleared entry; the model and effects match.
+    - The matched pair cases:
+      - `m01`, `m03`, `m04`, `m05` (`error: option '--model <model>' argument missing`, exit 1, no entry) and `m07`;
+      - `s01`-`s10` and `s14`, plus the new `s15`, `s16` and `s18`: `ANTHROPIC_MODEL` or `--model` over an empty local model, and `ANTHROPIC_MODEL` over an empty project model over a user model, with the home's `.config/git/ignore` text `**/.ryuzi/settings.local.json`;
+      - `u01`-`u08`, including the `X-C09-Project` header and the untrusted allow-rule notice after product-name and path mapping;
+      - the input-error-first no-model pairs `n01`-`n05`;
+      - `x1`-`x6` under each of the three stderr readers (18 cases). Under the first read both sides delivered exactly the fixture's first 64 bytes, and the process was still running when the read returned.
+    - ADR 0020 pairs, 6 cases and 36 pairs: `h1` and `h4` (the user file's place with the profile directory set), `s11` (a local `""` over the project's model), `s13` (a project `""` over the user's model), and the new `s17` (an empty local model alone) and `u10` (an untrusted workspace with a local `""` over the project's model). The comparator answered with its default `claude-opus-5-5` and exit 0 in every run and never sent the hidden model. Ryuzi wrote ADR 0020's line and LF, exited 1, sent nothing and left no entry. In `s11` and `s17` the comparator also created the home's `.config/git/ignore`, while Ryuzi writes nothing on the no-model path. The clearance records this under ADR 0020 and ADR 0019's Consequences: a deliberate difference, not a mismatch.
+    - Ryuzi only, 46 cases, all 327 runs met their records:
+      - the no-model conditions `n06`-`n09` and `n11`-`n17`: an unset base URL, an empty key, an `https://` base URL and an empty `ANTHROPIC_MODEL`, in plain, argument and JSON forms;
+      - `x7`, ADR 0020's line under the three stderr readers;
+      - `h2` and `h3`, the user file without `RYUZI_CONFIG_DIR`;
+      - the 30 pinned refusals `b01`-`b16`, `b21`-`b27`, `b28` and `b29` (a trusted and an untrusted project's `openai::gpt-5`) and `b31`-`b35` (the Provider settings). Each wrote `ryuzi: unsupported invocation` and LF, with exit 1, empty stdout, no request and no entry. These are a boundary, not parity.
+    - Counts: the Parity report tallies 54 of 61 pair cases with 7 pinned, and 31 refusals. Its own `comparison.json` holds 57 pair cases (51 matched, 6 pinned), 6 ADR 0020 pairs and 46 Ryuzi-only cases with 30 refusals, which adds up to the 63 comparator and 109 Ryuzi cases. This record uses the file's counts. No case's outcome differs.
+    - Observed timings, not compared (evidence `ebbb1e08`): the comparator took 0.451-1.281 s for answered runs, 0.118-0.141 s for parser errors and 0.237-1.168 s for other errors. Ryuzi release took 0.010-0.061 s, 0.007-0.011 s and 0.007-0.019 s, and Ryuzi debug 0.012-0.126 s, 0.007-0.010 s and 0.007-0.019 s.
+    - Redaction: a scan of the capture's 3127 files found nothing, so its REDACTIONS.md records none.
+    - The implementer's differentials `8072996c-b690-481a-8cd6-658132f34b57` (cycle 3 at `821e015`) and `6a809cc2-3c64-43a2-8184-7217739a151a` (at `e70fca9`, which found the empty-setting mismatch that `276dd40` fixes) were not modified.
+  - Reviews: Standards and Spec approved in this workflow with no blocking finding.
+    - Standards: Model identity is in `src/domain/model.rs` and Model selection in `src/application/model.rs`. File I/O and the git ignore write are in output adapters, and the CLI grammar is in the input adapter. Non-test code has no unwrap or panic on user input or I/O, and no unused import is left. The diff holds no secret, account or host name, raw capture or copied reference code, and every changed JSON file parses.
+    - Spec: all six entries are covered by cleared records and tests. Every evidence, read, test and source path in the eight touched clearance files exists. `s11`, `s13` and `s14` are queued in ticket 09. The Integrated line and every gate Status are unchanged, and nothing is implemented outside the cleared scope.
+  - Minor follow-ups for a later cycle, a Decide phase or the owner. Only the first was changed in this record.
+    - The fixed proxy port in the cycle 3 delivery comment (Standards): it now reads "the node's assigned port".
+    - `Unconfigured::Unsupported`'s doc comment in `src/adapters/input/print.rs` does not mention a Model on another Provider or with an empty Provider or model part (Standards).
+    - The git ignore trigger (`print_ignores_local_settings`) and the effect order around `provider.reply` stay in `src/main.rs`, while plans/001-product-design.md gives effect ordering to `src/application/`. ADR 0028 says such `main.rs` notes do not gate M1 (Standards).
+    - The local settings path is built and read twice per print run, the project path is rebuilt beside `PROJECT_FILE`, and `env::current_dir()` is called three times on the print path. This has no effect on behavior (Standards).
+    - [P05-no-model-line.json](../clearances/P05-no-model-line.json) (Standards, Spec): its `clearedBy` has no amendment note for wave 6, its `source` list leaves out `src/application/model.rs` and `src/adapters/output/settings.rs`, and its closing sentences still describe the wave 5 base, since integrated as `1dcc292`.
+    - [P05-model-setting.json](../clearances/P05-model-setting.json) says the git ignore rule is written "before the request". The code writes it only after the input, Model and Provider checks pass, so a trusted local file with an input error, the stream-json requirement error or a pinned refusal writes nothing. The comparator's write in those cases was not measured (Spec).
+    - [P02-print-trust.json](../clearances/P02-print-trust.json) still says print mode reads no model setting and no local file. A Decide phase should restate it (Spec, implementer).
+    - Carried from the implementer: ADR 0006's notice for an untrusted model on another Provider is not implemented (that Model is a pinned refusal); `print.rs` still writes the `"anthropic"` literal; the history path without `RYUZI_CONFIG_DIR` belongs to P03.
+  - Unverified:
+    - The comparator without `CLAUDE_CONFIG_DIR` (its user file's place, queued in ticket 09), and with `ANTHROPIC_BASE_URL` unset, where it would use a non-loopback default.
+    - The invalid-settings notices (those entries stay uncleared), and a settings file invalid only in a key other than `model`, for the model and for the git ignore write.
+    - The global git ignore rule with git on PATH (`core.excludesfile`), a tracked local file, a workspace inside a repository, `XDG_CONFIG_HOME` set, an existing ignore file and error paths, and its timing against input errors and refusals (above).
+    - `ANTHROPIC_MODEL` in the project file's env, and `--model` compositions beyond those measured.
+    - Closed stderr for `ryuzi: unsupported invocation` and the Provider failure lines, which have no comparator counterpart.
+    - `/tui` without `RYUZI_CONFIG_DIR`.
+    - Carried: stdin that stays open or is a terminal, the stdin size limit, HTTP timeouts and retries, non-UTF-8 input, a temporary root with neither TEMP nor TMP set, request body fields beyond those compared, and the items of the earlier Unverified lists.
+  - Notes for the owner:
+    - The Integrate phase must delete exactly the empty, untracked `.scratch/full-product/clearances/P05-model-setting.json` in the main checkout before merging this branch, or git stops on it. `main` itself is untouched at `8c7c0a5`.
+    - The branch builds on the unintegrated P03 (`e1febb0`) and C01 (`b67fc30`, merged in as `e4112d0`) wave 6 branches, which must be integrated first.
+    - In `s11` and `s17` the comparator writes its git ignore rule while answering with its default, and Ryuzi's no-model line writes nothing. If the owner wants the write before the no-model line, that is a Decide-phase change.
+  - Integrated: pending until the owner integrates the branch.
