@@ -1,0 +1,364 @@
+{
+  "case": "hooks-panel-120x40",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "38313e63-57de-4bce-a9db-3c90050c0781",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
+    "the environment is built from scratch: a minimal PATH (system32, Windows, Wbem, WindowsPowerShell; no git), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c10w7probeA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19160, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and C10_HOOK_LOG={home}\\hooklog, a variable only the owned hook script reads",
+    "Git for Windows is installed at its default location and is not on PATH; the comparator finds its bash there and runs every command hook with it",
+    "127.0.0.1:19160 is held by a logger that refuses every request with 403; this is the only route off the machine, so the panel has no marketplace network",
+    "the profile is seeded with completed onboarding (theme auto), the dummy key's approved tail and the trusted workspace; settings.json is {\"theme\": \"auto\"}; no --permission-mode is passed",
+    "the mock (tools/mock-provider --reply ok --target-model claude-opus-5-5 --respond \"reply:Mock reply.\") is running but nothing is submitted, so it gets no request",
+    "keys are win32-input-mode records; typed text is sent in one write; each settled snapshot is read 0.9 to 3 s after the input",
+    "Git for Windows is installed but not on PATH"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "C10_HOOK_LOG": "{home}\\hooklog",
+    "WT_SESSION": "{wtSession}"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "contributions": {
+    "workspace": {
+      ".claude/settings.json": "{\n  \"hooks\": {\n    \"SessionStart\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"bash .claude/hooks/c10-hook.sh SessionStart ok\"\n          }\n        ]\n      }\n    ],\n    \"UserPromptSubmit\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"bash .claude/hooks/c10-hook.sh UserPromptSubmit ok\"\n          }\n        ]\n      }\n    ],\n    \"PreToolUse\": [\n      {\n        \"matcher\": \"Bash\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"bash .claude/hooks/c10-hook.sh PreToolUse ok\"\n          }\n        ]\n      }\n    ],\n    \"PostToolUse\": [\n      {\n        \"matcher\": \"Bash\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"bash .claude/hooks/c10-hook.sh PostToolUse post\"\n          }\n        ]\n      }\n    ]\n  }\n}\n",
+      ".claude/hooks/c10-hook.sh": "the owned hook script of fixtures/extensions/session-start-and-prompt-submit-hooks-print.json"
+    }
+  },
+  "launches": [
+    {
+      "name": "project hooks on four events",
+      "steps": [
+        {
+          "input": {
+            "text": "/hooks"
+          },
+          "rows": {
+            "rowRange": [
+              31,
+              39
+            ],
+            "31": "  ❯ /hooks                      View hook configurations for tool events",
+            "32": "    /update-config              Change settings: hooks, permissions, environment variables",
+            "33": "    /doctor                     Health-check your setup and fix issues: installation, unused extensions, duplicated or",
+            "34": "                                bloated memory files, slow hooks, updates, permissions",
+            "35": "    /plugin-authoring           Write a mod: a live pane, view or behaviour change in Claude Code",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /hooks",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              8,
+              9
+            ]
+          ]
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              19,
+              39
+            ],
+            "19": "{overlineFullWidth}",
+            "20": "  Hooks",
+            "21": "  4 hooks on 4 events",
+            "23": "  This menu is read-only. To add or change a hook, edit settings.json or ask Claude. Learn more",
+            "25": "    PreToolUse  before tool execution",
+            "26": "  ❯ [Project] bash .claude/hooks/c10-hook.sh PreToolUse ok         Bash · command",
+            "28": "    PostToolUse  after tool execution",
+            "29": "    [Project] bash .claude/hooks/c10-hook.sh PostToolUse post      Bash · command",
+            "31": "    UserPromptSubmit  when the user submits a prompt",
+            "32": "    [Project] bash .claude/hooks/c10-hook.sh UserPromptSubmit ok   command",
+            "34": "    SessionStart  when a new session is started",
+            "35": "    [Project] bash .claude/hooks/c10-hook.sh SessionStart ok       command",
+            "37": "    All events",
+            "39": "  ↑/↓ to navigate · Enter to view · Esc to close"
+          },
+          "cursorVisible": false,
+          "note": "the list groups hooks by event in the order PreToolUse, PostToolUse, UserPromptSubmit, SessionStart, not in the file's order; each row names the source [Project], the command and, right-aligned, the matcher and the hook type; 'Learn more' is a link to the vendor's hooks documentation"
+        },
+        {
+          "input": {
+            "keys": [
+              "Down"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              19,
+              39
+            ],
+            "19": "{overlineFullWidth}",
+            "20": "  Hooks",
+            "21": "  4 hooks on 4 events",
+            "23": "  This menu is read-only. To add or change a hook, edit settings.json or ask Claude. Learn more",
+            "25": "    PreToolUse  before tool execution",
+            "26": "    [Project] bash .claude/hooks/c10-hook.sh PreToolUse ok         Bash · command",
+            "28": "    PostToolUse  after tool execution",
+            "29": "  ❯ [Project] bash .claude/hooks/c10-hook.sh PostToolUse post      Bash · command",
+            "31": "    UserPromptSubmit  when the user submits a prompt",
+            "32": "    [Project] bash .claude/hooks/c10-hook.sh UserPromptSubmit ok   command",
+            "34": "    SessionStart  when a new session is started",
+            "35": "    [Project] bash .claude/hooks/c10-hook.sh SessionStart ok       command",
+            "37": "    All events",
+            "39": "  ↑/↓ to navigate · Enter to view · Esc to close"
+          },
+          "cursorVisible": false,
+          "note": "Down skips the event headings"
+        },
+        {
+          "input": {
+            "keys": [
+              "Down"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              25,
+              37
+            ],
+            "25": "    PreToolUse  before tool execution",
+            "26": "    [Project] bash .claude/hooks/c10-hook.sh PreToolUse ok         Bash · command",
+            "28": "    PostToolUse  after tool execution",
+            "29": "    [Project] bash .claude/hooks/c10-hook.sh PostToolUse post      Bash · command",
+            "31": "    UserPromptSubmit  when the user submits a prompt",
+            "32": "  ❯ [Project] bash .claude/hooks/c10-hook.sh UserPromptSubmit ok   command",
+            "34": "    SessionStart  when a new session is started",
+            "35": "    [Project] bash .claude/hooks/c10-hook.sh SessionStart ok       command",
+            "37": "    All events"
+          },
+          "cursorVisible": false
+        },
+        {
+          "input": {
+            "keys": [
+              "Up"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              25,
+              37
+            ],
+            "25": "    PreToolUse  before tool execution",
+            "26": "    [Project] bash .claude/hooks/c10-hook.sh PreToolUse ok         Bash · command",
+            "28": "    PostToolUse  after tool execution",
+            "29": "  ❯ [Project] bash .claude/hooks/c10-hook.sh PostToolUse post      Bash · command",
+            "31": "    UserPromptSubmit  when the user submits a prompt",
+            "32": "    [Project] bash .claude/hooks/c10-hook.sh UserPromptSubmit ok   command",
+            "34": "    SessionStart  when a new session is started",
+            "35": "    [Project] bash .claude/hooks/c10-hook.sh SessionStart ok       command",
+            "37": "    All events"
+          },
+          "cursorVisible": false
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              26,
+              39
+            ],
+            "26": "{overlineFullWidth}",
+            "27": "  Command hook",
+            "28": "  PostToolUse · Bash",
+            "30": "  Source:  Project settings (.claude/settings.json)",
+            "32": "  Command",
+            "33": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+            "34": "   bash .claude/hooks/c10-hook.sh PostToolUse post",
+            "35": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+            "37": "  To change or remove this hook, edit .claude\\settings.json or ask Claude.",
+            "39": "  Esc to go back"
+          },
+          "cursorVisible": false,
+          "note": "Enter opens the selected hook's detail"
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              26,
+              39
+            ],
+            "26": "{overlineFullWidth}",
+            "27": "  Command hook",
+            "28": "  PostToolUse · Bash",
+            "30": "  Source:  Project settings (.claude/settings.json)",
+            "32": "  Command",
+            "33": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+            "34": "   bash .claude/hooks/c10-hook.sh PostToolUse post",
+            "35": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+            "37": "  To change or remove this hook, edit .claude\\settings.json or ask Claude.",
+            "39": "  Esc to go back"
+          },
+          "cursorVisible": false,
+          "note": "a second Enter changes nothing"
+        },
+        {
+          "input": {
+            "keys": [
+              "Esc"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              19,
+              39
+            ],
+            "19": "{overlineFullWidth}",
+            "20": "  Hooks",
+            "21": "  4 hooks on 4 events",
+            "23": "  This menu is read-only. To add or change a hook, edit settings.json or ask Claude. Learn more",
+            "25": "    PreToolUse  before tool execution",
+            "26": "    [Project] bash .claude/hooks/c10-hook.sh PreToolUse ok         Bash · command",
+            "28": "    PostToolUse  after tool execution",
+            "29": "  ❯ [Project] bash .claude/hooks/c10-hook.sh PostToolUse post      Bash · command",
+            "31": "    UserPromptSubmit  when the user submits a prompt",
+            "32": "    [Project] bash .claude/hooks/c10-hook.sh UserPromptSubmit ok   command",
+            "34": "    SessionStart  when a new session is started",
+            "35": "    [Project] bash .claude/hooks/c10-hook.sh SessionStart ok       command",
+            "37": "    All events",
+            "39": "  ↑/↓ to navigate · Enter to view · Esc to close"
+          },
+          "cursorVisible": false,
+          "note": "back to the list with the same row selected"
+        },
+        {
+          "input": {
+            "keys": [
+              "Esc"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              9,
+              39
+            ],
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "the panel closes and leaves no line in the transcript"
+        },
+        {
+          "input": {
+            "keys": [
+              "Esc",
+              "Esc"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              9,
+              39
+            ],
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "two more Esc presses on the empty composer change nothing"
+        }
+      ],
+      "hookRuns": [
+        "the SessionStart hook ran once at start (source startup); its output is not shown; no other hook ran"
+      ],
+      "providerRequests": 0,
+      "proxy": [
+        "CONNECT downloads.claude.ai:443 at start, refused by the logger"
+      ],
+      "exit": "two Ctrl+C presses; exit status 0"
+    }
+  ],
+  "entriesAfterExit": {
+    "workspace": [
+      ".claude/",
+      ".claude/hooks/",
+      ".claude/hooks/c10-hook.sh",
+      ".claude/settings.json"
+    ],
+    "profile": [
+      ".claude.json",
+      "backups/",
+      "backups/.claude.json.backup.{epochMs}",
+      "history.jsonl",
+      "session-env/",
+      "session-env/{sessionId}/",
+      "sessions/",
+      "settings.json"
+    ],
+    "profileNote": "no projects/ entry and no session file, and /hooks leaves no line in the transcript (fixtures/extensions/plugin-panel-offline-120x40.json, where /plugin does leave one, has a session file); session-env/{sessionId}/ is the SessionStart hook's folder, as in fixtures/extensions/session-start-and-prompt-submit-hooks-print.json",
+    "temporary directory": [
+      "claude/",
+      "claude/{hex16}/",
+      "claude/{hex16}/{sessionId}/",
+      "claude/{hex16}/{sessionId}/started/"
+    ],
+    "home": [
+      "hooklog/ with the SessionStart hook's .stdin and .meta"
+    ]
+  },
+  "staticReading": "the read-only notice and its 'Learn more' link to the vendor's hooks page (chunk-7wqc32pa.js)",
+  "identity": {
+    "substitutions": {
+      "projectSettingsPath": "'.claude/settings.json' and '.claude\\settings.json' in the detail become .ryuzi/settings.json (ADR 0005)",
+      "branding": "'ask Claude' names the assistant and the header follows Ryuzi's identity (ADR 0001, ADR 0003)"
+    },
+    "undecided": {
+      "hookEvents": "the event names and their descriptions are the comparator's hook vocabulary (raised in ticket C10)",
+      "docsLink": "the 'Learn more' target is the vendor's documentation"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in fixtures/discovery/plugin-contributions-120x40.json: {ruleFullWidth} and {overlineFullWidth} (▔ repeated to the full width).",
+    "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. inverse lists [row, from, to] cell spans drawn in reverse video inside the range; the composer's span is the drawn cursor.",
+    "Step inputs: text is typed in one write into the empty composer. then lists keys pressed after the text.",
+    "Rows 1 to 8 (header and the auto mode notice) are those of fixtures/extensions/plugin-dir-120x40.json in every snapshot and are not repeated.",
+    "{wtSession} is the fixed WT_SESSION value of the driver."
+  ],
+  "coverage": "Two runs in separate fresh profiles agreed on every settled snapshot's rows, cursor visibility and reverse-video spans, the exit status, the hook log, the proxy log and every directory entry except backups/ and sessions/ (ADR 0015). Not covered: user, local, plugin and managed hooks in the panel, the All events view, a hook with a timeout or other options, disableAllHooks, an untrusted workspace and 80x24."
+}

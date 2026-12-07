@@ -1,0 +1,346 @@
+{
+  "case": "plugin-panel-offline-120x40",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "38313e63-57de-4bce-a9db-3c90050c0781",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
+    "the environment is built from scratch: a minimal PATH (system32, Windows, Wbem, WindowsPowerShell; no git), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c10w7probeA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19160, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and C10_HOOK_LOG={home}\\hooklog, a variable only the owned hook script reads",
+    "Git for Windows is installed at its default location and is not on PATH; the comparator finds its bash there and runs every command hook with it",
+    "127.0.0.1:19160 is held by a logger that refuses every request with 403; this is the only route off the machine, so the panel has no marketplace network",
+    "the profile is seeded with completed onboarding (theme auto), the dummy key's approved tail and the trusted workspace; settings.json is {\"theme\": \"auto\"}; no --permission-mode is passed",
+    "the mock (tools/mock-provider --reply ok --target-model claude-opus-5-5 --respond \"reply:Mock reply.\") is running but nothing is submitted, so it gets no request",
+    "keys are win32-input-mode records; typed text is sent in one write; each settled snapshot is read 0.9 to 3 s after the input",
+    "Git for Windows is installed but not on PATH",
+    "no project contribution and no installed plugin"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "C10_HOOK_LOG": "{home}\\hooklog",
+    "WT_SESSION": "{wtSession}"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "contributions": {},
+  "launches": [
+    {
+      "name": "offline /plugin",
+      "steps": [
+        {
+          "input": {
+            "text": "/plugin"
+          },
+          "rows": {
+            "rowRange": [
+              31,
+              39
+            ],
+            "31": "  ❯ /plugin (plugins)           Manage Claude Code plugins",
+            "32": "    /plugin-authoring           Write a mod: a live pane, view or behaviour change in Claude Code",
+            "33": "    /reload-plugins             Activate pending plugin changes in the current session",
+            "34": "    /doctor                     Health-check your setup and fix issues: installation, unused extensions, duplicated or",
+            "35": "                                bloated memory files, slow hooks, updates, permissions",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /plugin",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              9,
+              10
+            ]
+          ],
+          "note": "the menu shows the alias as '/plugin (plugins)'"
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              30,
+              39
+            ],
+            "30": "{overlineFullWidth}",
+            "31": "  Plugins  Discover   Installed   Built-in   Marketplaces   Errors",
+            "33": "  ⚠ Couldn't load marketplace 'anthropic-plugin-directory': Anthropic Directory is unavailable: it could not be",
+            "34": "    reached; check your network connection.",
+            "36": "  Git is required to install marketplaces.",
+            "37": "  Install git and restart Claude Code.",
+            "39": "  ←/→ to switch · Esc to close"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              31,
+              10,
+              20
+            ]
+          ],
+          "note": "the panel opens on Discover; the official marketplace could not be reached and git is not on PATH"
+        },
+        {
+          "input": {
+            "keys": [
+              "Tab"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              32,
+              39
+            ],
+            "32": "{overlineFullWidth}",
+            "33": "  Plugins  Discover   Installed   Built-in   Marketplaces   Errors",
+            "35": "  ⌕ Search installed items…",
+            "37": "  ❯ All 10 built-in plugins →",
+            "39": "  ↑ to navigate · ←/→ to switch · / to search · Enter to select · Esc to close"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              33,
+              21,
+              32
+            ]
+          ]
+        },
+        {
+          "input": {
+            "keys": [
+              "Tab"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              14,
+              39
+            ],
+            "14": "{overlineFullWidth}",
+            "15": "  Plugins  Discover   Installed   Built-in   Marketplaces   Errors",
+            "17": "  ⌕ Search built-in plugins…",
+            "19": "    Interface",
+            "20": "  ❯ ✔ Example prompts    The example in an empty prompt",
+            "21": "    ✔ Spinner tips       The tip line under the spinner",
+            "22": "    ✔ Spinner verbs      The words beside the spinner",
+            "23": "    ✔ Tab title mark     The busy mark in the tab title",
+            "24": "    ✔ Terminal progress  The busy bar while Claude works",
+            "26": "    Commands",
+            "27": "    ✔ Diff               /diff, changed files and hunks",
+            "28": "    ✔ Extras             /stickers and other extras",
+            "30": "    What Claude sees",
+            "31": "    ✔ AGENTS.md          AGENTS.md as project instructions",
+            "33": "    Skills and agents",
+            "34": "    ✔ Plugin authoring   How to write and debug plugins",
+            "36": "    Security",
+            "37": "    ✔ Privacy            Blocks your email as a client ID",
+            "39": "  ↑/↓ to navigate · ←/→ to switch · Space to toggle · f to favorite · / to search · Enter to select · Esc to close"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              15,
+              33,
+              43
+            ]
+          ],
+          "note": "ten built-in plugins, all enabled"
+        },
+        {
+          "input": {
+            "keys": [
+              "Tab"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              29,
+              39
+            ],
+            "29": "{overlineFullWidth}",
+            "30": "  Plugins  Discover   Installed   Built-in   Marketplaces   Errors",
+            "32": "  ✘ Couldn't load marketplace 'anthropic-plugin-directory': Anthropic Directory is unavailable: it could not be",
+            "33": "    reached; check your network connection",
+            "35": "  ❯ + Add marketplace",
+            "36": "    ⚠ Anthropic Directory   not loaded",
+            "37": "      Built in",
+            "39": "  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to close"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              30,
+              44,
+              58
+            ]
+          ]
+        },
+        {
+          "input": {
+            "keys": [
+              "Tab"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              30,
+              39
+            ],
+            "30": "{overlineFullWidth}",
+            "31": "  Plugins  Discover   Installed   Built-in   Marketplaces   Errors",
+            "33": "  ❯ ✘ Anthropic Directory",
+            "35": "  ✘ Anthropic Directory is unavailable: it could not be reached; check your network connection",
+            "37": "  Reopen /plugin later to try again. Enter opens it in Marketplaces, where you can update it now or turn it off.",
+            "39": "  ←/→ to switch · Enter to resolve · Esc to close"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              31,
+              59,
+              67
+            ]
+          ],
+          "note": "the Errors label has no count here; the tab lists the marketplace error"
+        },
+        {
+          "input": {
+            "keys": [
+              "Tab"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              30,
+              39
+            ],
+            "30": "{overlineFullWidth}",
+            "31": "  Plugins  Discover   Installed   Built-in   Marketplaces   Errors",
+            "33": "  ⚠ Couldn't load marketplace 'anthropic-plugin-directory': Anthropic Directory is unavailable: it could not be",
+            "34": "    reached; check your network connection.",
+            "36": "  Git is required to install marketplaces.",
+            "37": "  Install git and restart Claude Code.",
+            "39": "  ←/→ to switch · Esc to close"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              31,
+              10,
+              20
+            ]
+          ],
+          "note": "Tab wraps from Errors to Discover"
+        },
+        {
+          "input": {
+            "keys": [
+              "Esc"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              9,
+              39
+            ],
+            "10": "❯ /plugin",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "the panel closes and leaves '❯ /plugin' in the transcript"
+        },
+        {
+          "input": {
+            "keys": [
+              "Esc"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              9,
+              39
+            ],
+            "10": "❯ /plugin",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ]
+        }
+      ],
+      "providerRequests": 0,
+      "proxy": [
+        "CONNECT downloads.claude.ai:443 at start",
+        "CONNECT api.anthropic.com:443, then CONNECT storage.googleapis.com:443 twice, after /plugin opened; all refused by the logger"
+      ],
+      "exit": "two Ctrl+C presses; exit status 0"
+    }
+  ],
+  "entriesAfterExit": {
+    "workspace": [],
+    "profile": [
+      ".claude.json",
+      "backups/",
+      "backups/.claude.json.backup.{epochMs}",
+      "history.jsonl",
+      "projects/",
+      "projects/{projectKey}/",
+      "projects/{projectKey}/{sessionId}.jsonl",
+      "sessions/",
+      "settings.json"
+    ],
+    "profileNote": "no plugins/ entry at all: opening the panel offline writes no marketplace, cache or install record; the session file holds the /plugin line",
+    "temporary directory": [
+      "claude/"
+    ]
+  },
+  "staticReading": "'Git is required to install marketplaces.' with the hint 'Install git and restart Claude Code.' is the git-not-installed state, and the Errors guidance is shown for the official marketplace (chunk-z1mp3hbr.js)",
+  "identity": {
+    "substitutions": {
+      "branding": "'restart Claude Code', the header and 'Claude' in the Built-in descriptions follow Ryuzi's identity (ADR 0001, ADR 0003)"
+    },
+    "undecided": {
+      "marketplace": "the official marketplace 'anthropic-plugin-directory' (Anthropic Directory), the hosts it is fetched from and the ten built-in plugins are the vendor's catalog; whether Ryuzi has a default marketplace or built-in plugins is not decided (raised in ticket C10)"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in fixtures/discovery/plugin-contributions-120x40.json: {ruleFullWidth} and {overlineFullWidth} (▔ repeated to the full width).",
+    "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. inverse lists [row, from, to] cell spans drawn in reverse video inside the range; the composer's span is the drawn cursor.",
+    "Step inputs: text is typed in one write into the empty composer. then lists keys pressed after the text.",
+    "Rows 1 to 8 (header and the auto mode notice) are those of fixtures/extensions/plugin-dir-120x40.json in every snapshot and are not repeated.",
+    "{wtSession} is the fixed WT_SESSION value of the driver."
+  ],
+  "coverage": "Two runs in separate fresh profiles agreed on every settled snapshot's rows, cursor visibility and reverse-video spans, the exit status, the proxy log and every directory entry except backups/ and sessions/ (ADR 0015). Not covered: Left and Right keys, Enter on a row, Space to toggle a built-in plugin, the search box, adding a marketplace, git on PATH, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL, a reachable marketplace and 80x24."
+}
