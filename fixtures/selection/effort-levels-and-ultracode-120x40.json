@@ -194,9 +194,10 @@
     "haikuOccurrences": "every claude-haiku-5-5 request here is a helper request and depends on the key form (session-naming-key-form-120x40.json)"
   },
   "normalizations": [
-    "{padToN} pads the notice so that it ends at column N; {pad29} is 29 spaces; {rule108} is 106 '─'. Other placeholders as in effort-command-120x40.json.",
+    "{padToN} pads the notice so that it ends at column N; {pad29} is 29 spaces; {rule108} is 108 '─', so that row 36 with Ultracode on fills the 120 columns. Other placeholders as in effort-command-120x40.json.",
     "Unlisted rows of a step are as in the previous step. Row 35's start-up notice, the footer suffix ' · ← for agents', the boot write and .claude.json backups follow timedEffects in fixtures/discovery/slash-menu-120x40.json.",
     "Request bodies are compared only in the fields listed; bundled system text is not recorded."
   ],
-  "coverage": "Each case ran twice in its own fresh directories. The runs agreed on every captured screen, cursor visibility, exit status, settings bytes, listings and request after the timed normalizations; the only file difference was the timed boot write of .claude.json, which fell on either side of a step boundary. No run sent a request to the proxy, connected beyond loopback, or added or removed a credential target."
+  "correction": "the first version said {rule108} is 106 '─'. Row 36 had 108 in every snapshot with Ultracode on in the runs of evidenceId, in both verify cases of evidence 1e8cc4fe-26fb-4ff6-8504-f39e89990183 and in the four runs of evidence 1c1c624f-fd89-4f3d-94c4-1755158b961a; the rows themselves are unchanged",
+  "coverage": "Each case ran twice in its own fresh directories. The runs agreed on every captured screen, cursor visibility, exit status, settings bytes, listings and request after the timed normalizations; the only file difference was the timed boot write of .claude.json, which fell on either side of a step boundary. No run sent a request to the proxy, connected beyond loopback, or added or removed a credential target. Evidence 1c1c624f-fd89-4f3d-94c4-1755158b961a re-ran both cases twice with the same driver: every row stated for the mapped steps (5 of 'arguments', 8 of 'panel keys'), the settings bytes after each step, the requests' model, effort and max_tokens, and the network and credential results matched in all four runs, and row 36 read 108 '─' and ' ultracode ─' in every snapshot from the step that turned Ultracode on until the exit or 'off', except while the /effort panel replaced the composer."
 }
