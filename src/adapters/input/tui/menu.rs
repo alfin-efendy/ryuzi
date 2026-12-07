@@ -354,7 +354,8 @@ mod tests {
     }
 
     #[test]
-    fn a_label_longer_than_the_held_column_is_cut() {
+    fn a_label_longer_than_the_held_column_keeps_its_end() {
+        // The comparator cuts a label that holds '/' from its start (menu80 run 2, '/zqx').
         let menu = Menu::Commands {
             items: items(&[("/zqx-differential-column-anchor", "Anchor the column")]),
             selected: 0,
@@ -362,7 +363,7 @@ mod tests {
         };
         assert_eq!(
             menu.fullscreen(80),
-            ["  ❯ /zqx-differential-column-anch…  Anchor the column"]
+            ["  ❯ …qx-differential-column-anchor  Anchor the column"]
         );
     }
 
