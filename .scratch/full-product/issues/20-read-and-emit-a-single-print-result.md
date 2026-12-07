@@ -434,3 +434,48 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
     - `print.rs` still writes `"anthropic"` as a literal, while `Anthropic::PROVIDER` now names it in the output adapter.
     - The branch builds on the unintegrated P03 and C01 wave 6 branches, which must be integrated first.
   - Integrated: pending until the owner integrates the branch.
+- 2026-12-07, workflow under owner delegation: fix round after the spec review of `33858a7`, which asked for changes for one blocking finding and five minor ones.
+  - Blocking, fixed. Without `RYUZI_CONFIG_DIR`, print mode read the user model from `settings.json` in the home directory itself, not from `~/.ryuzi/settings.json` as ADR 0004 says.
+    - `profile::data_dir()` now names the global data directory: `RYUZI_CONFIG_DIR` when set, else `.ryuzi` in the home directory. The user settings file is `settings.json` there.
+    - `profile_dir()` keeps the home directory as its fallback, for the global state file `~/.ryuzi.json` (ADR 0004, P02) and the history.
+    - The `/tui` setting reads and writes the same user file, so without `RYUZI_CONFIG_DIR` it moves from `~/settings.json` to `~/.ryuzi/settings.json`, and its write makes the directory when it is missing. With `RYUZI_CONFIG_DIR` set, as in every P03 test, nothing changes.
+    - [P05-model-setting.json](../clearances/P05-model-setting.json) now clears the user file's place: read in `.ryuzi` in the home directory without `RYUZI_CONFIG_DIR`, and not read in the home directory itself or, with `RYUZI_CONFIG_DIR` set, in the home's `.ryuzi`. This follows ADR 0004 alone and is unverified against the comparator. Every probe sets `CLAUDE_CONFIG_DIR` to keep it off the real credential store, so ticket 09 queues a characterization that needs another isolation first.
+  - Minor findings:
+    - The invalid-file sentence in P05-model-setting.json is narrowed. A file that is not valid JSON, or whose model is not a string, gives no model. The comparator skips the two kinds it measured as a whole and prints a notice; those entries stay uncleared. A file that is invalid only in another key still supplies its model in Ryuzi, which is not covered.
+    - The global git ignore trigger is stated in full in P05-model-setting.json. The write does not depend on the model key, as `permission-local-rules-print.json`'s and `settings-merge-print.json`'s trusted cases measured. The record clears only the write; the rest of those fixtures stays uncleared. A local file that is invalid only in another key, git on PATH and a tracked local file are not covered. The owner can still narrow the trigger in a Decide phase.
+    - An untrusted project file naming `openai::gpt-5` is now tested beside the trusted one, and [P05-uncleared-boundaries.json](../clearances/P05-uncleared-boundaries.json) names both.
+    - Left for other phases, as the review says:
+      - The empty, untracked `.scratch/full-product/clearances/P05-model-setting.json` in the main checkout was almost certainly a stray write by this node's first round. Nodes may not write in the main checkout, so it is still there. The Integrate phase must delete that one file before merging, or the merge stops on it.
+      - [P02-print-trust.json](../clearances/P02-print-trust.json) still says print mode reads no model setting and no local file. A Decide phase should update it.
+  - Commits:
+    - `c4f31e2738dc68437c3b8576c06f1b7f6e960bdd` adds the tests.
+    - `9c5fc2562ae0e8d74fcd3bcaa76176bb8d2d150e` fixes the user file's place.
+    - The commit that adds this comment updates the records.
+  - Tests:
+    - New: `print_reads_the_user_model_from_ryuzi_in_home_without_a_profile_override`, and the unit test `setting_the_renderer_makes_the_settings_files_directory`.
+    - Changed: `print_boundaries_stay_non_successful_without_a_request` runs the project's `openai::gpt-5` trusted and untrusted.
+  - Test first:
+    - At `c4f31e2`, the new print test fails for the expected reason: the home's `.ryuzi/settings.json` gives ADR 0020's line.
+    - The untrusted boundary case already passes. It adds coverage for code that was already there.
+    - With the directory creation removed, the new unit test fails with `NotFound`.
+    - All pass at `9c5fc25`.
+  - Checks at `9c5fc25`, with `RYUZI_TEST_ROOT`, TEMP and TMP under the probe root:
+    - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` pass.
+    - `cargo test --locked` passes in the dev and release profiles: 110 unit tests, `cli_root` 22, `cli_version` 1, `print` 21 (1 ignored) and `terminal_shell` 1 (10 ignored).
+    - The ignored lanes pass: `terminal_composer` 8/8, `terminal_exit` 5/5, `terminal_help` 10/10, `terminal_shell` 10/10, and the live `print` lane 1/1 against the local Ollama server with `qwen3:0.6b`.
+    - No tool under `tools/` changed.
+  - Spot check, Ryuzi release at `9c5fc25` only, so no comparator run and no hash check was needed:
+    - Each run had fresh directories, an environment built from scratch, a dummy key and `tools/mock-provider`.
+    - The proxy variables named the node's assigned port, where nothing listened before or after any run.
+    - Each case ran twice:
+      - Without `RYUZI_CONFIG_DIR`, `{"model":"from-home-ryuzi"}` in `home/.ryuzi/settings.json` sent `from-home-ryuzi` and exited 0, leaving `ryuzi/` in the temporary directory.
+      - `{"model":"from-home-root"}` in `home/settings.json` gave ADR 0020's line and exit 1, with no request.
+      - The first file with `RYUZI_CONFIG_DIR` set to an empty directory gave the same line.
+    - The settings files stayed unchanged, and no other directory gained an entry.
+  - Unverified, beyond the earlier lists:
+    - The comparator's user file without `CLAUDE_CONFIG_DIR` (queued in ticket 09).
+    - `/tui` without `RYUZI_CONFIG_DIR`, which no test or probe runs.
+    - A settings file that is invalid only in a key other than `model`, for the model and for the git ignore write.
+  - Notes for the owner:
+    - The first owner note of the delivery comment is resolved for the user settings file. The history still uses `profile_dir()`, so without `RYUZI_CONFIG_DIR` it is `~/history.jsonl`, not `~/.ryuzi/history.jsonl` as ADR 0004's mapping suggests. That was already the case before this cycle, it belongs to P03's history entries, and it is not changed here.
+  - Integrated: pending until the owner integrates the branch.

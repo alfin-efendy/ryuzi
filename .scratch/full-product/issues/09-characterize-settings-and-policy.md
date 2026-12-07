@@ -42,6 +42,7 @@ Wave 3 assignments, measured as entries 9 to 16:
   - The six source combinations in a trusted workspace, with the prompt on stdin, including the home directory's `.config/git/ignore` when a local file exists (cited by `P05-model-setting.json`).
   - `ANTHROPIC_MODEL` over all three settings files and over the user file alone, and `--model` over `ANTHROPIC_MODEL` and the settings (cited by `P05-model-setting.json`).
   - An untrusted project's provider-qualified model, `anthropic::claude-opus-4-6`, which the comparator sends whole (cited by `P05-untrusted-project-model.json`).
+- [ ] Queued by [P05](20-read-and-emit-a-single-print-result.md) on 2026-12-07, in the fix round after the spec review of `33858a7`. `P05-model-setting.json` now reads the user file without `RYUZI_CONFIG_DIR` from `.ryuzi` in the home directory, under ADR 0004 alone. Characterize the comparator's counterpart in print mode, with the conditions of model precedence and `CLAUDE_CONFIG_DIR` unset: a user file holding only a model key in `.claude` in the fresh home directory, and the same file in the home directory itself. Every probe so far has set `CLAUDE_CONFIG_DIR`, which also keeps the comparator's credential service name apart from the real profile's. So this needs another way to keep the comparator off the real credential store first. By static reading, `CLAUDE_SECURESTORAGE_CONFIG_DIR` sets that name's suffix; confirm this before relying on it.
 
 Wave 4 assignments:
 
