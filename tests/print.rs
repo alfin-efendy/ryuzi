@@ -1,13 +1,15 @@
 //! Print mode with piped streams: the prompt on stdin or as an argument, text and JSON results,
-//! the input and option errors, the no-model line (ADR 0020) and the temporary root (ADR 0019),
-//! checked against the C01 print fixtures (seams S1 and S3).
+//! the input and option errors with stderr read or closed, the Model from `--model`, the
+//! environment or the settings files, the no-model line (ADR 0020) and the temporary root
+//! (ADR 0019), checked against the C01, C04 and C09 print fixtures (seams S1 and S3).
 //! The reply comes from the Anthropic Messages adapter, configured from the environment and run
 //! against `tools/mock-provider` (ADR 0008).
 
 mod common;
 
-use std::io::Write;
-use std::process::{Output, Stdio};
+use std::io::{Read, Write};
+use std::path::PathBuf;
+use std::process::{Command, Output, Stdio};
 
 use common::json::{quote, Json};
 use common::mock::MockProvider;
@@ -375,6 +377,71 @@ fn print_no_input_with_stderr_closed() {
     }
 }
 
+/// P05's other diagnostics with stderr's reader closed before the start, closed after one read of
+/// at most 64 bytes, and read to its end (`print-errors-stderr-closed.json`): exit 1, empty stdout,
+/// the bytes the fixture lists as delivered, no request and the effects of a read stderr. ADR
+/// 0020's no-model line, which is Ryuzi's own, follows the same rule.
+#[test]
+fn print_errors_with_stderr_closed_as_measured() {
+    let fixture = common::fixture("print/print-errors-stderr-closed.json");
+    let expected = &fixture["expected"];
+    assert_eq!(expected["closedBefore"]["stderrDeliveredUtf8"].str(), "");
+    let check =
+        |argv: &[String], stdin: &str, message: &str, model: Option<&str>, entries: &str| {
+            let first_read = &message[..message.len().min(FIRST_READ)];
+            let readers = [
+                (StderrReader::ClosedBefore, "", &expected["closedBefore"]),
+                (StderrReader::FirstRead, first_read, &expected["firstRead"]),
+                (StderrReader::ToEnd, message, &expected["readToEnd"]),
+            ];
+            for (reader, delivered, expect) in readers {
+                for _ in 0..RUNS {
+                    let run = Run::launch(argv, stdin, model, &[], reader, &[], false);
+                    let context = format!("{argv:?} {reader:?}");
+                    assert_eq!(
+                        run.output.status.code().map(i64::from),
+                        Some(expect["exitCode"].integer()),
+                        "{context}"
+                    );
+                    assert_eq!(run.stdout(), expect["stdoutUtf8"].str(), "{context}");
+                    assert_eq!(run.stderr(), delivered, "{context}");
+                    run.assert_no_request();
+                    match entries {
+                        "initialized" => run.assert_effects(&expected["entriesInitialized"]),
+                        // Only the comparator's global configuration, or nothing: Ryuzi writes no
+                        // profile in print mode.
+                        "configWritten" | "none" => run.dirs.assert_untouched(),
+                        other => panic!("{context}: entries {other}"),
+                    }
+                }
+            }
+        };
+
+    let model = fixture["comparatorEnvironment"]["ANTHROPIC_MODEL"].str();
+    for case in fixture["cases"].array() {
+        let message = case["stderrUtf8"].str();
+        let first_read = case["firstRead"]["stderrDeliveredUtf8"].str();
+        assert_eq!(
+            first_read.as_bytes(),
+            &message.as_bytes()[..message.len().min(FIRST_READ)],
+            "the fixture's first read"
+        );
+        let argv = case["argv"].strings();
+        let entries = case["entries"].str();
+        check(
+            &argv,
+            case["stdinUtf8"].str(),
+            message,
+            Some(model),
+            entries,
+        );
+    }
+    let stdin_text = common::fixture("print/stdin-text.json");
+    let line = format!("{}\n", no_model_line());
+    let argv = stdin_text["argv"].strings();
+    check(&argv, stdin_text["stdinUtf8"].str(), &line, None, "none");
+}
+
 /// Whitespace on stdin, or a whitespace prompt argument with empty stdin: the whitespace error and
 /// no request. Empty input gets the no-input error instead.
 #[test]
@@ -433,19 +500,56 @@ fn print_invalid_formats_are_rejected_while_parsing() {
 }
 
 /// Print invocations beside the cleared entries that stay uncleared (P05-uncleared-boundaries.json):
-/// the stream-json formats themselves, and stream-json in other forms; the forms the fixtures
-/// leave out (`--print` repeated or with `-p`, the long name with JSON, two different output
-/// formats, a repeated input format, `--option=value`, the `--` separator, two prompt arguments,
-/// a prompt spelled like a command, `--model`); a format value that starts with `-`; and Provider
-/// settings this build cannot use (no key, an empty key, no base URL, a base URL that is not
-/// `http://`). Each must fail with `ryuzi: unsupported invocation` and exit 1, with no request,
-/// nothing on stdout and no entry in any observed directory. None of them is a parity claim.
+/// the stream-json formats themselves, which P08 owns (ADR 0028), and stream-json in other forms;
+/// the forms the fixtures leave out (`--print` repeated or with `-p`, the long name with JSON, two
+/// different output formats, a repeated input format, `--option=value`, the `--` separator, two
+/// prompt arguments, a prompt spelled like a command); a format value that starts with `-`; the
+/// `--model` forms this cycle leaves out and a Model on a Provider print mode cannot reach, from
+/// `--model` or a settings file; and Provider settings this build cannot use (no key, an empty key,
+/// no base URL, a base URL that is not `http://`). Each must fail with `ryuzi: unsupported
+/// invocation` and exit 1, with no request, nothing on stdout and no entry in any observed
+/// directory. None of them is a parity claim.
 #[test]
 fn print_boundaries_stay_non_successful_without_a_request() {
     let prompt = "Reply with one line.";
     let line = "Reply with one line.\n";
     let (output, input) = ("--output-format", "--input-format");
-    let lists: [(&[&str], &str); 17] = [
+    let models: [&[&str]; 7] = [
+        &["-p", "--model=claude-sonnet-4-6"],
+        &[
+            "-p",
+            "--model",
+            "claude-sonnet-4-6",
+            "--model",
+            "claude-opus-4-6",
+        ],
+        &["-p", "--model", "-x"],
+        &["-p", "--model", ""],
+        &["-p", "--model", "openai::gpt-5"],
+        &["-p", "--model", "::claude-sonnet-4-6"],
+        &["-p", "--model", "anthropic::"],
+    ];
+    for argv in models.map(strings) {
+        let run = Run::with(&argv, line, None);
+        assert_eq!(run.stderr(), "ryuzi: unsupported invocation\n", "{argv:?}");
+        assert_eq!(run.output.status.code(), Some(1), "{argv:?}");
+        assert_eq!(run.stdout(), "", "{argv:?}");
+        run.assert_no_request();
+        run.dirs.assert_untouched();
+    }
+    let settings = [(
+        "project".to_owned(),
+        "{\"model\": \"openai::gpt-5\"}\n".to_owned(),
+    )];
+    let argv = strings(&["-p"]);
+    let run = Run::launch(&argv, line, None, &[], StderrReader::Piped, &settings, true);
+    assert_eq!(run.stderr(), "ryuzi: unsupported invocation\n");
+    assert_eq!(run.output.status.code(), Some(1));
+    assert_eq!(run.stdout(), "");
+    run.assert_no_request();
+    run.assert_settings_untouched(&settings, true, &[]);
+
+    let lists: [(&[&str], &str); 16] = [
         (&["-p", output, "stream-json", "--verbose"], line),
         (
             &[
@@ -468,7 +572,6 @@ fn print_boundaries_stay_non_successful_without_a_request() {
         (&["-p", "--output-format=json", prompt], ""),
         (&["-p", prompt, "Another prompt."], ""),
         (&["-p", "mcp"], ""),
-        (&["-p", "--model", "claude-opus-5-5"], line),
         (&["-p", output, "--verbose"], line),
         (&["-p", input, "-t"], line),
         (&["-p", output, "-p"], line),
@@ -503,6 +606,287 @@ fn print_boundaries_stay_non_successful_without_a_request() {
         assert_eq!(run.stdout(), "", "{argv:?} {env:?}");
         run.assert_no_request();
         run.dirs.assert_untouched();
+    }
+}
+
+/// `-p --model` with a full ID and with a provider-qualified ID, the prompt as an argument and no
+/// `ANTHROPIC_MODEL` (`print-model-full-id.json`): the reply from one request. The full ID is sent
+/// unchanged. The qualified ID goes to the Provider it names, print mode's Anthropic adapter
+/// (ADR 0008), which is sent the Model ID after the first `::` (ADR 0001), where the comparator
+/// sends the whole string. Then the compositions this cycle's differential measured (evidence
+/// 8072996c): `--model` before `-p`, with JSON output, and without a value. Last, the pinned
+/// aliases and unknown IDs: with no built-in alias or catalog, Ryuzi sends them unchanged and warns
+/// about nothing (ADR 0001, ADR 0003), which is not parity.
+#[test]
+fn print_model_option_sends_the_selected_id_to_its_provider() {
+    let shape = common::fixture("print/stdin-text.json");
+    let fixture = common::fixture("selection/print-model-full-id.json");
+    assert!(fixture["comparatorEnvironment"]
+        .get("ANTHROPIC_MODEL")
+        .is_none());
+    for case in fixture["cases"].array() {
+        let argv = case["argv"].strings();
+        let expected = &case["expected"];
+        let sent = expected["requests"][0]["model"].str();
+        let model = match sent.split_once("::") {
+            Some((provider, model)) => {
+                assert_eq!(provider, "anthropic");
+                model
+            }
+            None => sent,
+        };
+        let run = Run::with(&argv, fixture["stdinUtf8"].str(), None);
+
+        run.assert_streams(expected);
+        assert_eq!(run.stdout(), expected["stdoutUtf8"].str(), "{argv:?}");
+        run.assert_request_with(&shape, model, argv.last().unwrap());
+        run.assert_entries(&shape["expected"]);
+    }
+
+    let id = "claude-sonnet-4-6";
+    let prompt = "Reply with one line.";
+    let line = shape["stdinUtf8"].str();
+    let run = Run::with(&strings(&["--model", id, "-p"]), line, None);
+    run.assert_streams(&shape["expected"]);
+    assert_eq!(run.stdout(), shape["expected"]["stdoutUtf8"].str());
+    run.assert_request_with(&shape, id, line);
+    run.assert_entries(&shape["expected"]);
+
+    let json = common::fixture("print/json-result.json");
+    let argv = strings(&["-p", prompt, "--model", id, "--output-format", "json"]);
+    let run = Run::with(&argv, "", None);
+    run.assert_streams(&json["expected"]);
+    assert_json_result(run.stdout(), &json["expected"]["stdoutJsonTemplate"], id);
+    run.assert_request_with(&shape, id, prompt);
+    run.assert_entries(&shape["expected"]);
+
+    let missing = common::fixture("cli/missing-model-value.json");
+    let run = Run::with(&strings(&["-p", "--model"]), line, None);
+    run.assert_streams(&missing["expected"]);
+    assert_eq!(run.stdout(), "");
+    run.assert_no_request();
+    run.dirs.assert_untouched();
+
+    let aliases = common::fixture("selection/print-model-alias-and-unknown.json");
+    let template = aliases["argvTemplate"].strings();
+    let unknown = &aliases["unknownId"]["value"];
+    for value in [&aliases["aliases"]["cases"][0]["value"], unknown].map(Json::str) {
+        let argv: Vec<String> = template
+            .iter()
+            .map(|arg| arg.replace("{value}", value))
+            .collect();
+        let run = Run::with(&argv, aliases["stdinUtf8"].str(), None);
+        run.assert_streams(&shape["expected"]);
+        assert_eq!(
+            run.stdout(),
+            shape["expected"]["stdoutUtf8"].str(),
+            "{value}"
+        );
+        run.assert_request_with(&shape, value, prompt);
+    }
+}
+
+/// The `model` setting in a trusted workspace with the prompt on stdin: the local file wins over
+/// the project file and the project file over the user file (`model-precedence-print.json`'s six
+/// cases), `ANTHROPIC_MODEL` wins over the settings (`env-model-120x40.json`, ADR 0020), and
+/// `--model` over both. The fixture measured the six cases untrusted with a prompt argument; this
+/// cycle's differential measured these conditions (evidence 8072996c). The files stay unchanged.
+#[test]
+fn print_model_setting_local_over_project_over_user_under_the_variable_and_the_option() {
+    let shape = common::fixture("print/stdin-text.json");
+    let expected = &shape["expected"];
+    let line = shape["stdinUtf8"].str();
+    let fixture = common::fixture("settings/model-precedence-print.json");
+    let sources = &fixture["sources"];
+    let files = |present: &[&str]| -> Vec<(String, String)> {
+        present
+            .iter()
+            .map(|source| {
+                let content = format!("{}\n", sources[*source]["content"].to_text());
+                (source.to_string(), content)
+            })
+            .collect()
+    };
+    let check = |argv: &[&str], model: Option<&str>, present: &[&str], sent: &str| {
+        let settings = files(present);
+        let argv = strings(argv);
+        let run = Run::launch(
+            &argv,
+            line,
+            model,
+            &[],
+            StderrReader::Piped,
+            &settings,
+            true,
+        );
+        let context = format!("{argv:?} {model:?} {settings:?}");
+
+        run.assert_streams(expected);
+        assert_eq!(run.stdout(), expected["stdoutUtf8"].str(), "{context}");
+        run.assert_request_with(&shape, sent, line);
+        run.assert_settings_untouched(&settings, true, &["ryuzi/"]);
+    };
+
+    for case in fixture["cases"].array() {
+        let present = case["present"].strings();
+        let present: Vec<&str> = present.iter().map(String::as_str).collect();
+        check(&["-p"], None, &present, case["requestModel"].str());
+    }
+    let variable = "claude-opus-5-5";
+    let all = ["user", "project", "local"];
+    check(&["-p"], Some(variable), &all, variable);
+    check(&["-p"], Some(variable), &["user"], variable);
+    let flag = "claude-sonnet-4-6";
+    check(&["-p", "--model", flag], Some(variable), &all, flag);
+}
+
+/// ADR 0006 withholds only untrusted values that change where a request goes or its credentials,
+/// so an untrusted workspace's same-Provider model applies, as on the comparator. Here that is
+/// `model-precedence-print.json` with its own argv and an untrusted workspace, and the print cases
+/// of `untrusted-project-values.json` without `ANTHROPIC_MODEL`. In the latter, the project's
+/// model goes with its header, the allow-rule notice comes only untrusted, and the JSON result is
+/// keyed by that model. The mock replies with text, so there is one request (the tool loop is M4).
+#[test]
+fn print_applies_an_untrusted_workspaces_same_provider_model() {
+    let shape = common::fixture("print/stdin-text.json");
+    let fixture = common::fixture("settings/model-precedence-print.json");
+    let expected = &fixture["expected"];
+    let argv = fixture["argv"].strings();
+    let sources = &fixture["sources"];
+    for case in fixture["cases"].array() {
+        let settings: Vec<(String, String)> = case["present"]
+            .strings()
+            .into_iter()
+            .map(|source| {
+                let content = format!("{}\n", sources[source.as_str()]["content"].to_text());
+                (source, content)
+            })
+            .collect();
+        let run = Run::launch(
+            &argv,
+            fixture["stdinUtf8"].str(),
+            None,
+            &[],
+            StderrReader::Piped,
+            &settings,
+            false,
+        );
+
+        run.assert_streams(expected);
+        assert_eq!(run.stdout(), expected["stdoutUtf8"].str(), "{settings:?}");
+        run.assert_request_with(&shape, case["requestModel"].str(), &argv[1]);
+        run.assert_settings_untouched(&settings, false, &["ryuzi/"]);
+    }
+
+    let values = common::fixture("settings/untrusted-project-values.json");
+    let settings = format!("{}\n", values["projectSettings"].to_text());
+    let json = common::fixture("print/json-result.json");
+    let template = &json["expected"]["stdoutJsonTemplate"];
+    let [untrusted, trusted] = values["print"]["cases"].array() else {
+        panic!("two print cases")
+    };
+    assert_eq!(values["print"]["argv"].strings(), ARGV);
+    for (case, trust) in [(untrusted, false), (trusted, true)] {
+        let name = case["name"].str();
+        let expected = &case["expect"];
+        let layout = TrustLayout::new("workspace");
+        let key = forward(&layout.cwd);
+        if trust {
+            layout.seed(std::slice::from_ref(&key));
+        }
+        let run = layout.run_with_model(&settings, &[], None);
+
+        let stderr = expected["stderrUtf8"].str().replace("{workspaceFwd}", &key);
+        assert_eq!(run.stderr(), layout.notice(&stderr), "{name}");
+        assert_eq!(run.output.status.code(), Some(0), "{name}");
+        let model = expected["eachRequest"]["model"].str();
+        let header = expected["eachRequest"]["header"].strings();
+        assert_eq!(run.primary.len(), 1, "{name}");
+        let body = Json::parse(run.primary[0]["bodyUtf8"].str());
+        assert_eq!(body["model"].str(), model, "{name}");
+        assert_eq!(
+            request_header(&run.primary[0], &header[0]),
+            Some(header[1].as_str()),
+            "{name}"
+        );
+        let stdout = std::str::from_utf8(&run.output.stdout).expect("UTF-8 stdout");
+        assert_json_result(stdout, template, model);
+        let seeded = if trust { vec![key] } else { vec![] };
+        layout.assert_untouched(&seeded, name);
+    }
+}
+
+/// ADR 0020's line under the Provider settings not yet tested, with no Model: an empty key, an
+/// unset base URL, an `https://` base URL and an empty `ANTHROPIC_MODEL`. Ryuzi checks the Model
+/// before the Provider's settings, so each gets the line, sends nothing and leaves no entry. The
+/// input errors and the stream-json requirement still come first, with their own effects, under
+/// the same settings, as on the comparator (evidence 8072996c).
+#[test]
+fn print_reports_a_missing_model_after_the_input_checks_and_before_the_provider_settings() {
+    let line = format!("{}\n", no_model_line());
+    let stdin_text = common::fixture("print/stdin-text.json");
+    let settings: [(&str, Option<&str>); 4] = [
+        ("ANTHROPIC_API_KEY", Some("")),
+        ("ANTHROPIC_BASE_URL", None),
+        ("ANTHROPIC_BASE_URL", Some("https://127.0.0.1:{mockPort}")),
+        ("ANTHROPIC_MODEL", Some("")),
+    ];
+    for setting in settings {
+        let env = [setting];
+        let argv = stdin_text["argv"].strings();
+        let run = Run::with_env(&argv, stdin_text["stdinUtf8"].str(), None, &env);
+
+        assert_eq!(run.stderr(), line, "{env:?}");
+        assert_eq!(run.output.status.code(), Some(1), "{env:?}");
+        assert_eq!(run.stdout(), "", "{env:?}");
+        run.assert_no_request();
+        run.dirs.assert_untouched();
+    }
+
+    let no_input = common::fixture("print/no-input.json");
+    let whitespace = common::fixture("print/whitespace-only-input.json");
+    let errors = common::fixture("print/input-and-value-errors.json");
+    let error = |argv: &[&str], stdin: &str| {
+        errors["cases"]
+            .array()
+            .iter()
+            .find(|case| case["argv"].strings() == argv && case["stdinUtf8"].str() == stdin)
+            .unwrap_or_else(|| panic!("no case {argv:?} with stdin {stdin:?}"))
+    };
+    let empty_argument = error(&["-p", ""], "");
+    let stream_json = error(
+        &["-p", "--output-format", "stream-json"],
+        "Reply with one line.\n",
+    );
+    for case in [empty_argument, stream_json] {
+        assert_eq!(case["expect"]["entries"].str(), "initialized");
+    }
+    let initialized = &errors["expected"]["entriesInitialized"];
+    let firsts = [
+        (
+            &no_input,
+            &no_input["expected"],
+            &no_input["expected"]["entriesAfterExit"],
+        ),
+        (
+            &whitespace,
+            &whitespace["expected"],
+            &whitespace["expected"]["entriesAfterExit"],
+        ),
+        (empty_argument, &empty_argument["expect"], initialized),
+        (stream_json, &stream_json["expect"], initialized),
+    ];
+    for setting in &settings[..3] {
+        for (case, expect, entries) in firsts {
+            let argv = case["argv"].strings();
+            let env = [*setting];
+            let run = Run::with_env(&argv, case["stdinUtf8"].str(), None, &env);
+
+            run.assert_streams(expect);
+            assert_eq!(run.stdout(), expect["stdoutUtf8"].str(), "{argv:?} {env:?}");
+            run.assert_no_request();
+            run.assert_effects(entries);
+        }
     }
 }
 
@@ -799,6 +1183,16 @@ impl TrustLayout {
     /// Writes the project settings, with `{mockB}` naming the second mock, and runs the fixtures'
     /// argv with stdin at end of file, a dummy key and a configured model (ADR 0020).
     fn run(&self, settings: &str, env: &[(&str, &str)]) -> TrustRun {
+        self.run_with_model(settings, env, Some("claude-opus-5-5"))
+    }
+
+    /// As `run`, with `ANTHROPIC_MODEL` set to `model`, or unset when it is `None`.
+    fn run_with_model(
+        &self,
+        settings: &str,
+        env: &[(&str, &str)],
+        model: Option<&str>,
+    ) -> TrustRun {
         let primary = MockProvider::start(self.dirs.harness(), "Mock reply.");
         let secondary_dir = self.dirs.harness().join("secondary");
         std::fs::create_dir(&secondary_dir).unwrap();
@@ -815,9 +1209,11 @@ impl TrustLayout {
             .current_dir(&self.cwd)
             .env("RYUZI_CONFIG_DIR", &self.profile)
             .env("ANTHROPIC_API_KEY", DUMMY_KEY)
-            .env("ANTHROPIC_BASE_URL", primary.base_url())
-            .env("ANTHROPIC_MODEL", "claude-opus-5-5")
-            .envs(env.iter().copied());
+            .env("ANTHROPIC_BASE_URL", primary.base_url());
+        if let Some(model) = model {
+            command.env("ANTHROPIC_MODEL", model);
+        }
+        command.envs(env.iter().copied());
         let output = feed(&mut command, "");
         TrustRun {
             output,
@@ -888,11 +1284,37 @@ impl Run {
         model: Option<&str>,
         env: &[(&str, Option<&str>)],
     ) -> Run {
+        Run::launch(argv, stdin, model, env, StderrReader::Piped, &[], false)
+    }
+
+    /// As `with_env`, with stderr read as `stderr` says, and with `settings` placed first: each a
+    /// source (`user`, `project` or `local`) and its file's content. The profile directory is the
+    /// config directory, through `RYUZI_CONFIG_DIR`, and with `trusted` its global state file
+    /// holds the workspace's trust record and nothing else. With a reader other than `Piped`, the
+    /// output's stderr is what the reader was delivered.
+    fn launch(
+        argv: &[String],
+        stdin: &str,
+        model: Option<&str>,
+        env: &[(&str, Option<&str>)],
+        stderr: StderrReader,
+        settings: &[(String, String)],
+        trusted: bool,
+    ) -> Run {
         let dirs = FreshDirs::new();
+        for (source, content) in settings {
+            let file = settings_file(&dirs, source);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, content).unwrap();
+        }
+        if trusted {
+            std::fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+        }
         let mock = MockProvider::start(dirs.harness(), "Mock reply.");
         let port = mock.port();
         let mut command = dirs.command(argv);
         command
+            .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
             .env("ANTHROPIC_API_KEY", DUMMY_KEY)
             .env("ANTHROPIC_BASE_URL", mock.base_url());
         if let Some(model) = model {
@@ -904,12 +1326,63 @@ impl Run {
                 None => command.env_remove(name),
             };
         }
-        let output = feed(&mut command, stdin);
+        let output = match stderr {
+            StderrReader::Piped => feed(&mut command, stdin),
+            reader => feed_with_stderr(&mut command, stdin, reader),
+        };
         Run {
             output,
             requests: mock.finish(),
             port,
             dirs,
+        }
+    }
+
+    /// The placed settings files and trust record are unchanged and alone in the workspace and
+    /// the profile, the temporary directory holds `temp`, and home and app data stay empty.
+    fn assert_settings_untouched(
+        &self,
+        settings: &[(String, String)],
+        trusted: bool,
+        temp: &[&str],
+    ) {
+        let mut placed = vec![];
+        for (source, content) in settings {
+            let file = settings_file(&self.dirs, source);
+            let now = std::fs::read_to_string(&file).unwrap();
+            assert_eq!(&now, content, "{file:?} changed");
+            placed.push(file);
+        }
+        if trusted {
+            let now = std::fs::read_to_string(state_file(&self.dirs)).unwrap();
+            assert_eq!(
+                now,
+                trust_record(&self.dirs),
+                "the global state file changed"
+            );
+            placed.push(state_file(&self.dirs));
+        }
+        for name in ["workspace", "config"] {
+            let dir = self.dirs.dir(name);
+            let mut expected: Vec<String> = placed
+                .iter()
+                .filter_map(|file| file.strip_prefix(dir).ok())
+                .flat_map(|file| {
+                    let file = file.to_string_lossy().replace('\\', "/");
+                    let parent = file
+                        .rsplit_once('/')
+                        .map(|(parent, _)| format!("{parent}/"));
+                    [Some(file), parent]
+                })
+                .flatten()
+                .collect();
+            expected.sort();
+            expected.dedup();
+            assert_eq!(self.dirs.entries(name), expected, "{name}");
+        }
+        assert_eq!(self.dirs.entries("temp"), temp, "temporary directory");
+        for name in ["home", "local", "roaming"] {
+            assert!(self.dirs.entries(name).is_empty(), "{name}");
         }
     }
 
@@ -1065,6 +1538,103 @@ fn feed(command: &mut std::process::Command, stdin: &str) -> Output {
     child
         .wait_with_output()
         .expect("wait for the packaged binary")
+}
+
+/// Every stderr reader case runs this many times, each in fresh directories, as the fixture did.
+const RUNS: usize = 2;
+/// The fixture reader's single read, in bytes (`fixtures/print/print-errors-stderr-closed.json`).
+const FIRST_READ: usize = 64;
+
+/// How a test reads the stderr of the process it starts.
+#[derive(Clone, Copy, Debug)]
+enum StderrReader {
+    /// A pipe read to its end together with stdout.
+    Piped,
+    /// The read end is closed before the process is created.
+    ClosedBefore,
+    /// One read of at most `FIRST_READ` bytes, then the read end is closed.
+    FirstRead,
+    /// A separate pipe, read to its end.
+    ToEnd,
+}
+
+/// As `feed`, with stderr's read end handled as `reader` says. The output's stderr holds the
+/// bytes the reader was delivered.
+fn feed_with_stderr(command: &mut Command, stdin: &str, reader: StderrReader) -> Output {
+    let (read_end, write_end) = std::io::pipe().unwrap();
+    let read_end = match reader {
+        StderrReader::ClosedBefore => {
+            drop(read_end);
+            None
+        }
+        _ => Some(read_end),
+    };
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(write_end)
+        .spawn()
+        .expect("launch the packaged binary");
+    // The command keeps its copy of the write end until it is given another stderr.
+    command.stderr(Stdio::null());
+    let mut pipe = child.stdin.take().unwrap();
+    match pipe.write_all(stdin.as_bytes()) {
+        Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => {
+            panic!("write stdin: {error}")
+        }
+        _ => drop(pipe),
+    }
+
+    let mut delivered = Vec::new();
+    let mut to_end = None;
+    match (reader, read_end) {
+        (StderrReader::FirstRead, Some(mut pipe)) => {
+            delivered.resize(FIRST_READ, 0);
+            let read = pipe.read(&mut delivered).expect("read stderr once");
+            delivered.truncate(read);
+        }
+        (StderrReader::ToEnd, Some(mut pipe)) => {
+            to_end = Some(std::thread::spawn(move || {
+                let mut all = Vec::new();
+                pipe.read_to_end(&mut all).map(|_| all)
+            }));
+        }
+        _ => {}
+    }
+    let mut output = child
+        .wait_with_output()
+        .expect("wait for the packaged binary");
+    if let Some(reading) = to_end {
+        delivered = reading.join().unwrap().expect("read stderr to its end");
+    }
+    output.stderr = delivered;
+    output
+}
+
+/// Where a run places the settings file of `source`: the user file in the profile directory
+/// (ADR 0004), and the project and local files in the workspace (ADR 0005).
+fn settings_file(dirs: &FreshDirs, source: &str) -> PathBuf {
+    match source {
+        "user" => dirs.dir("config").join("settings.json"),
+        "project" => dirs.workspace.join(r".ryuzi\settings.json"),
+        "local" => dirs.workspace.join(r".ryuzi\settings.local.json"),
+        other => panic!("no settings source {other}"),
+    }
+}
+
+/// The global state file in the profile directory (ADR 0004).
+fn state_file(dirs: &FreshDirs) -> PathBuf {
+    dirs.dir("config").join(".ryuzi.json")
+}
+
+/// A global state file whose one `projects` entry trusts the workspace.
+fn trust_record(dirs: &FreshDirs) -> String {
+    let key = forward(&dirs.workspace);
+    format!("{{\"projects\": {{\"{key}\": {{\"hasTrustDialogAccepted\": true}}}}}}\n")
+}
+
+fn strings(args: &[&str]) -> Vec<String> {
+    args.iter().map(|arg| arg.to_string()).collect()
 }
 
 fn header<'a>(headers: &[(&'a str, &'a str)], name: &str) -> Option<&'a str> {
