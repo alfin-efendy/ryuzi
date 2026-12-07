@@ -44,3 +44,24 @@ Extend M1's `ryuzi` binary, command registry and Ratatui shell; do not create a 
 - Release one stream chunk at a time. Use a Ratatui test backend to verify the first chunk is visible before the final chunk arrives and the completed stream yields one reply.
 - Show the Active Model and where it came from, moved here from P02 entry 7 by [ADR 0018](../../../docs/adr/0018-show-the-model-origin-with-the-active-model.md). Compare with the [model origin display](../../../fixtures/terminal/model-origin-display.json) (evidence `f5ede7c0-32b8-426b-91ee-f703951bfcf0`): the effective model on header row 2, the `1 more notice hidden (ctrl+o to expand)` row when the project file supplies the model, and the Ctrl+O view naming the file (`.ryuzi/settings.json`, ADR 0005). With `--model` or `ANTHROPIC_MODEL` no origin notice appears ([environment model](../../../fixtures/selection/env-model-120x40.json)). The model is shown as its ID, unchanged (ADR 0001).
 - With dependencies cached, `cargo test --offline` must pass without provider credentials. Real HTTP requests, Windows credential persistence, and live parity checks are separate work.
+
+## Comments
+
+- 2026-12-08, workflow under owner delegation: the eight cleared entries pass on `p06/w7-p06-offline-routing-and-consent`, built on P04's `p04/w7-p04-slash-menu-and-mentions` at `3c7360c`. This is not integration.
+  - Commits:
+    - `ca0333e` (clearances and this ticket's Clearance and Blocked by);
+    - `100c3fa` (failing tests, with the new types and the shell's wiring in place and the routing, consent, dispatch and conversation bodies left as `todo!()`);
+    - `2f68a3e` (implementation).
+  - Test first: at `100c3fa`, 30 of the 193 unit tests failed, each with 'not yet implemented: P06' or, for the adoption tests, a login that only added access. 21 of the 25 print tests failed there too, because print mode's model choice reached the stubbed resolution. The Anthropic adapter's streaming test and the composer's submit test were written with their code and passed there. The pseudo-console tests were not run at `100c3fa`.
+  - Checks at `2f68a3e`:
+    - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` pass;
+    - `cargo test --locked`: 193 unit, 23 cli_root, 1 cli_version, 25 print (1 ignored) and 1 terminal_shell tests pass;
+    - `cargo test --offline --locked` with every ANTHROPIC_*, OPENAI_*, CLAUDE*, AWS_* and GOOGLE_* variable removed: the same;
+    - the pseudo-console lane (`-- --ignored`, serial lock) on the same source: terminal_composer 8, terminal_discovery 8, terminal_exit 5, terminal_help 11, terminal_model 3 and terminal_shell 11 pass. The composer's editing tests changed with this ticket: Enter now submits, and with no Active Model the prompt is echoed with the no-model row and nothing is sent.
+  - Differential: evidence `4732bd02-3b6b-4d20-b5b0-cdd6bd633eed` (both targets: five origin cases, /model with a prompt, two prompts, and a one-line and a two-line stream released part by part, two runs each; the comparator alone: two key-order cases) and `9073b279-a8ab-44a8-8a15-b92411b8c6d4` (the comparator: /model over a project file and with an unknown ID). The comparator's sha256 matched its pin before the first probe and after the last; no probe used the proxy, a non-loopback address or the credential store.
+    - Matched, within the clearances' narrowings: header row 2, the origin notice on row 5, the Ctrl+O view's rows and no notice from the local or user file, --model or ANTHROPIC_MODEL; the /model echo and result rows; the prompt, reply and completion rows; the second request's history; the stream's order (token count before any reply text, the reply at its block's end, then the completion row).
+    - Not matched and narrowed: the key order of a rewritten user settings file. The comparator puts the keys it knows first, in its own order, so `{"theme", "model"}` is saved as `{"model", "theme"}`; Ryuzi keeps the file's order. Queued for C09. The spinner's tip row on a long Turn (bundled text) is also narrowed.
+    - Deliberate (ADR 0001, ADR 0007): the model shown as its ID, Ryuzi's own spinner verbs, no validation request on /model, and no title request.
+    - Entries 2 to 5 route between two Providers, which the comparator does not have: they are checked at S3 only. Entry 8 has no comparator contract.
+  - Open, each its own entry: bare /login, /logout and /model; credential entry; interrupts and queued prompts; error displays; the hidden-notice row (unreachable until Ryuzi shows a notice before the origin notice); the detailed view's other keys; and the classic renderer's conversation rows.
+  - Redaction: a second scan, ignoring letter case, found the host name in lower case in both evidence directories (boot records and session files) and replaced it with `<host>`, recorded in each REDACTIONS.md.
