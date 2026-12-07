@@ -578,6 +578,58 @@ mod tests {
     }
 
     #[test]
+    fn the_header_cuts_a_path_by_grapheme_and_cell() {
+        // fixtures/terminal/header-wide-and-space-paths-120x40.json and
+        // header-emoji-and-combining-paths-120x40.json: at most 105 cells, else whole graphemes
+        // in 104 cells and '…'; a wide character crossing the limit is dropped whole.
+        let narrow = "D".repeat(39);
+        let rows = header(120, &format!("{narrow}{}", "漢".repeat(40)));
+        assert_eq!(rows[2], format!("{} {narrow}{}…", LOGO[2], "漢".repeat(32)));
+        let woman = "\u{1f469}\u{200d}\u{1f4bb}";
+        let rows = header(120, &format!("{}{}", "D".repeat(41), woman.repeat(35)));
+        assert_eq!(
+            rows[2],
+            format!("{} {}{}…", LOGO[2], "D".repeat(41), woman.repeat(31))
+        );
+        let acute = "e\u{301}";
+        let rows = header(120, &format!("{}{}", "D".repeat(43), acute.repeat(70)));
+        assert_eq!(
+            rows[2],
+            format!("{} {}{}…", LOGO[2], "D".repeat(43), acute.repeat(61))
+        );
+        let short = format!("D:\\ws-{woman} {acute} \u{1f1ef}\u{1f1f5} \u{1f44d}\u{1f3fd}");
+        assert_eq!(header(120, &short)[2], format!("{} {short}", LOGO[2]));
+    }
+
+    #[test]
+    fn below_40_columns_the_header_wraps_its_text_beside_the_logo() {
+        // fixtures/terminal/widths-below-40.json: a text column of columns - 11 cells, the path
+        // cut to 20 cells and broken to the column, the logo beside the middle rows.
+        let path = format!("D:\\{}", "p".repeat(40));
+        let pad = " ".repeat(11);
+        assert_eq!(
+            header(20, &path).to_vec(),
+            [
+                format!("{pad}{PRODUCT}"),
+                format!("{pad}v{VERSION}"),
+                LOGO[0].trim_end().to_owned(),
+                format!("{} D:\\pppppp", LOGO[1]),
+                format!("{} ppppppppp", LOGO[2]),
+                format!("{pad}p…"),
+            ]
+        );
+        assert_eq!(
+            header(30, &path).to_vec(),
+            [
+                format!("{pad}{PRODUCT} v{VERSION}"),
+                LOGO[0].trim_end().to_owned(),
+                format!("{} D:\\pppppppppppppppp", LOGO[1]),
+                format!("{} …", LOGO[2]),
+            ]
+        );
+    }
+
+    #[test]
     fn the_header_shows_a_workspace_in_home_relative_to_it() {
         let home = Path::new(r"D:\p\home");
         assert_eq!(shown_workspace(&home.join("A"), Some(home)), r"~\A");

@@ -10,7 +10,7 @@
   "predecessors": ["P02"],
   "testName": "editor_name_paste_threshold_and_tui_noops",
   "read": ["fixtures/terminal/editor-name-hint-120x40.json", "fixtures/terminal/paste-threshold-short-screens.json", "fixtures/terminal/tui-noops-120x40.json"],
-  "tests": ["tests/common/shell.rs", "tests/terminal_composer.rs", "src/adapters/input/tui/composer.rs", "src/adapters/output/settings.rs", "tools/conpty-capture"],
+  "tests": ["tests/common/shell.rs", "tests/terminal_default_renderer.rs", "src/adapters/input/tui/composer.rs", "src/adapters/output/settings.rs", "tools/conpty-capture"],
   "source": ["src/adapters/input/tui.rs", "src/adapters/input/tui/composer.rs", "src/adapters/input/tui/view.rs", "src/adapters/output/settings.rs"],
   "bootstrap": false,
   "clearedBy": "workflow under owner delegation (2026-12-07)"

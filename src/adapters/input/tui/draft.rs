@@ -304,6 +304,49 @@ mod tests {
     }
 
     #[test]
+    fn a_placeholder_goes_whole_by_backspace_after_it_or_delete_before_it() {
+        // fixtures/terminal/paste-placeholder-keys-120x40.json.
+        let placeholder = "[Pasted text #1 +4 lines]";
+        let mut draft = typed(&format!("ab{placeholder}cd"));
+        draft.left();
+        draft.left();
+        draft.backspace();
+        assert_eq!((draft.text().as_str(), draft.cursor()), ("abcd", 2));
+
+        let mut draft = typed(&format!("ab{placeholder}cd"));
+        draft.cursor = 2;
+        draft.delete();
+        assert_eq!((draft.text().as_str(), draft.cursor()), ("abcd", 2));
+
+        // From the other side the neighbouring character goes, and the placeholder stays.
+        let mut draft = typed(&format!("ab{placeholder}cd"));
+        draft.cursor = 2;
+        draft.backspace();
+        assert_eq!(draft.text(), format!("a{placeholder}cd"));
+        let mut draft = typed(&format!("ab{placeholder}cd"));
+        draft.cursor = 27;
+        draft.delete();
+        assert_eq!(draft.text(), format!("ab{placeholder}d"));
+        // Text that only looks like the start of one is ordinary text.
+        let mut draft = typed("[Pasted text #x]");
+        draft.backspace();
+        assert_eq!(draft.text(), "[Pasted text #x");
+    }
+
+    #[test]
+    fn home_at_a_rows_start_goes_to_the_start_of_the_row_above() {
+        // fixtures/terminal/composer-keys-queued-120x40.json, keys-first-row.
+        let mut draft = typed("line one\nline two\nline three");
+        draft.home(116);
+        assert_eq!(draft.cursor(), 18);
+        draft.home(116);
+        assert_eq!(draft.cursor(), 9);
+        draft.home(116);
+        draft.home(116);
+        assert_eq!(draft.cursor(), 0);
+    }
+
+    #[test]
     fn wide_characters_take_two_cells() {
         let draft = typed("漢字テスト 👍 one");
         let rows = draft.rows(116);

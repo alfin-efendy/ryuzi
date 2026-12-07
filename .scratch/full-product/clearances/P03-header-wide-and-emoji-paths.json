@@ -10,8 +10,8 @@
   "predecessors": ["P02"],
   "testName": "header_paths_are_cut_by_grapheme_and_cell",
   "read": ["fixtures/terminal/header-wide-and-space-paths-120x40.json", "fixtures/terminal/header-emoji-and-combining-paths-120x40.json"],
-  "tests": ["tests/common/shell.rs", "tests/terminal_composer.rs", "src/adapters/input/tui/view.rs", "tools/conpty-capture"],
-  "source": ["src/adapters/input/tui/view.rs", "src/adapters/input/tui/wrap.rs", "Cargo.toml"],
+  "tests": ["tests/common/shell.rs", "tests/terminal_default_renderer.rs", "src/adapters/input/tui/view.rs", "tools/conpty-capture"],
+  "source": ["src/adapters/input/tui/view.rs", "src/adapters/input/tui/wrap.rs", "Cargo.toml", "Cargo.lock"],
   "bootstrap": false,
   "clearedBy": "workflow under owner delegation (2026-12-07)"
 }

@@ -312,6 +312,31 @@ mod tests {
     }
 
     #[test]
+    fn only_a_letter_digit_return_or_delete_joins_a_held_escape() {
+        // fixtures/terminal/esc-key-pairs-120x40.json: a full stop, Esc or Left after Esc ends
+        // the hold at once, and the Esc is the Escape key before it.
+        let pairs = [
+            ("\x1bB", vec![Key::Meta('B')]),
+            ("\x1b5", vec![Key::Meta('5')]),
+            ("\x1b.", vec![Key::Esc, Key::Char('.')]),
+            ("\x1bé", vec![Key::Esc, Key::Char('é')]),
+            ("\x1b\x1b[D", vec![Key::Esc, Key::Left]),
+        ];
+        for (text, expected) in pairs {
+            let expected: Vec<Input> = expected.into_iter().map(Input::Key).collect();
+            assert_eq!(keys(text), expected, "{text:?}");
+        }
+        assert_ne!(
+            keys("\x1b\r"),
+            [Input::Key(Key::Esc), Input::Key(Key::Enter)]
+        );
+        assert_ne!(
+            keys("\x1b\x7f"),
+            [Input::Key(Key::Esc), Input::Key(Key::Backspace)]
+        );
+    }
+
+    #[test]
     fn an_incomplete_sequence_flushes_as_escape_then_its_text() {
         let mut parser = Parser::default();
         assert!(parser.push("\x1b[").is_empty());

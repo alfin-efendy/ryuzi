@@ -10,7 +10,7 @@
   "predecessors": ["P02"],
   "testName": "a_path_wider_than_the_screen_in_the_dialog_and_the_header",
   "read": ["fixtures/terminal/header-path-overflow.json"],
-  "tests": ["tests/common/shell.rs", "tests/terminal_composer.rs", "src/adapters/input/tui/view.rs", "tools/conpty-capture"],
+  "tests": ["tests/common/shell.rs", "tests/terminal_default_renderer.rs", "src/adapters/input/tui/view.rs", "tools/conpty-capture"],
   "source": ["src/adapters/input/tui.rs", "src/adapters/input/tui/view.rs", "src/adapters/input/tui/wrap.rs"],
   "bootstrap": false,
   "clearedBy": "workflow under owner delegation (2026-12-07)"

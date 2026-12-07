@@ -10,7 +10,7 @@
   "predecessors": ["P02"],
   "testName": "esc_pairs_and_the_keys_after_esc",
   "read": ["fixtures/terminal/esc-key-pairs-120x40.json", "fixtures/terminal/esc-in-pickers-120x40.json"],
-  "tests": ["tests/common/shell.rs", "tests/terminal_composer.rs", "src/adapters/input/tui/keys.rs", "src/adapters/input/tui/composer.rs", "src/adapters/input/tui/draft.rs", "tools/conpty-capture"],
+  "tests": ["tests/common/shell.rs", "tests/terminal_default_renderer.rs", "src/adapters/input/tui/keys.rs", "src/adapters/input/tui/composer.rs", "src/adapters/input/tui/draft.rs", "tools/conpty-capture"],
   "source": ["src/adapters/input/tui/keys.rs", "src/adapters/input/tui/composer.rs", "src/adapters/input/tui/draft.rs"],
   "bootstrap": false,
   "clearedBy": "workflow under owner delegation (2026-12-07)"

@@ -1210,4 +1210,91 @@ mod tests {
         assert_eq!(composer.draft().text(), "look @src/app/util.rs ");
         assert_eq!(composer.menu(), None);
     }
+
+    /// Feeds `text` through the key parser, as the console sends it.
+    fn feed(composer: &mut Composer, text: &str, at: Instant) -> Vec<Effect> {
+        let inputs = super::super::keys::Parser::default().push(text);
+        inputs
+            .into_iter()
+            .flat_map(|input| composer.handle(input, at, WIDTH, ROWS))
+            .collect()
+    }
+
+    #[test]
+    fn meta_keys_delete_words_and_insert_a_newline() {
+        // fixtures/terminal/esc-key-pairs-120x40.json, one key.
+        let start = Instant::now();
+        let mut composer = fresh();
+        typed(&mut composer, "hello world", start);
+        feed(&mut composer, "\x1b\x7f", start);
+        assert_eq!(composer.draft().text(), "hello ");
+        assert_eq!(composer.draft().cursor(), 6);
+        typed(&mut composer, "world", start);
+        for meta in ["\x1bf", "\x1bd"] {
+            feed(&mut composer, meta, start);
+            assert_eq!(composer.draft().text(), "hello world");
+            assert_eq!(composer.notice(), None);
+        }
+        feed(&mut composer, "\x1bb", start);
+        feed(&mut composer, "\x1bd", start);
+        assert_eq!(composer.draft().text(), "hello ");
+        typed(&mut composer, "world", start);
+        assert!(feed(&mut composer, "\x1b\r", start).is_empty());
+        assert_eq!(composer.draft().text(), "hello world\n");
+        assert_eq!(
+            composer.notice().as_deref(),
+            Some("ctrl+g to edit in Notepad")
+        );
+    }
+
+    #[test]
+    fn an_esc_on_a_new_draft_in_the_esc_window_clears_it_after_ctrl_c() {
+        // fixtures/terminal/esc-window-ctrlc-120x40.json, escwin-new.
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut composer = fresh();
+        typed(&mut composer, "draft one", start);
+        press(&mut composer, Key::Esc, start);
+        press(&mut composer, Key::CtrlC, at(214));
+        typed(&mut composer, "two", at(351));
+        assert_eq!(composer.notice().as_deref(), Some("esc again to clear"));
+        let effects = press(&mut composer, Key::Esc, at(460));
+        assert_eq!(effects, [Effect::History("two".into())]);
+        assert!(composer.draft().is_empty());
+        assert_eq!(composer.notice(), None);
+        assert_eq!(composer.footer(), Some("  Press Ctrl-C again to exit"));
+        // A third Esc on the empty draft draws nothing.
+        composer.expire(at(1566));
+        assert!(press(&mut composer, Key::Esc, at(1566)).is_empty());
+        assert_eq!(composer.notice(), None);
+    }
+
+    #[test]
+    fn up_on_the_first_row_recalls_the_history_and_down_restores_the_draft() {
+        // fixtures/terminal/composer-keys-queued-120x40.json, keys-first-row.
+        let start = Instant::now();
+        let mut composer = fresh();
+        typed(&mut composer, "earlier entry", start);
+        press(&mut composer, Key::Esc, start);
+        press(&mut composer, Key::Esc, start);
+        typed(&mut composer, "line one", start);
+        press(&mut composer, Key::Newline, start);
+        typed(&mut composer, "line two", start);
+        press(&mut composer, Key::Up, start);
+        assert_eq!(composer.draft().cursor(), 8);
+        press(&mut composer, Key::Up, start);
+        assert_eq!(composer.draft().text(), "earlier entry");
+        assert_eq!(composer.draft().cursor(), 13);
+        press(&mut composer, Key::Up, start);
+        assert_eq!(composer.draft().text(), "earlier entry");
+        press(&mut composer, Key::Down, start);
+        assert_eq!(composer.draft().text(), "line one\nline two");
+        assert_eq!(composer.draft().cursor(), 0);
+        press(&mut composer, Key::Down, start);
+        press(&mut composer, Key::Down, start);
+        assert_eq!(composer.draft().cursor(), 9);
+        press(&mut composer, Key::CtrlHome, start);
+        press(&mut composer, Key::CtrlEnd, start);
+        assert_eq!(composer.draft().cursor(), 9);
+    }
 }

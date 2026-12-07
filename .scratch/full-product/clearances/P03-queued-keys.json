@@ -9,7 +9,7 @@
   "gates": [],
   "predecessors": ["P02"],
   "testName": "queued_composer_keys",
-  "tests": ["tests/common/shell.rs", "tests/terminal_composer.rs", "src/adapters/input/tui/composer.rs", "src/adapters/input/tui/draft.rs", "tools/conpty-capture"],
+  "tests": ["tests/common/shell.rs", "tests/terminal_default_renderer.rs", "src/adapters/input/tui/composer.rs", "src/adapters/input/tui/draft.rs", "tools/conpty-capture"],
   "read": ["fixtures/terminal/composer-keys-queued-120x40.json", "fixtures/terminal/paste-placeholder-keys-120x40.json", "fixtures/terminal/esc-window-ctrlc-120x40.json"],
   "source": ["src/adapters/input/tui.rs", "src/adapters/input/tui/composer.rs", "src/adapters/input/tui/draft.rs", "src/adapters/input/tui/view.rs"],
   "bootstrap": false,
