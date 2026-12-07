@@ -542,12 +542,22 @@ fn print_boundaries_stay_non_successful_without_a_request() {
         "{\"model\": \"openai::gpt-5\"}\n".to_owned(),
     )];
     let argv = strings(&["-p"]);
-    let run = Run::launch(&argv, line, None, &[], StderrReader::Piped, &settings, true);
-    assert_eq!(run.stderr(), "ryuzi: unsupported invocation\n");
-    assert_eq!(run.output.status.code(), Some(1));
-    assert_eq!(run.stdout(), "");
-    run.assert_no_request();
-    run.assert_settings_untouched(&settings, true, &[], &[]);
+    for trusted in [true, false] {
+        let run = Run::launch(
+            &argv,
+            line,
+            None,
+            &[],
+            StderrReader::Piped,
+            &settings,
+            trusted,
+        );
+        assert_eq!(run.stderr(), "ryuzi: unsupported invocation\n", "{trusted}");
+        assert_eq!(run.output.status.code(), Some(1), "{trusted}");
+        assert_eq!(run.stdout(), "", "{trusted}");
+        run.assert_no_request();
+        run.assert_settings_untouched(&settings, trusted, &[], &[]);
+    }
 
     let lists: [(&[&str], &str); 16] = [
         (&["-p", output, "stream-json", "--verbose"], line),
@@ -751,6 +761,61 @@ fn print_model_setting_local_over_project_over_user_under_the_variable_and_the_o
     check(&["-p"], Some(variable), &["user"], variable);
     let flag = "claude-sonnet-4-6";
     check(&["-p", "--model", flag], Some(variable), &all, flag);
+}
+
+/// Without `RYUZI_CONFIG_DIR`, the user settings file is `settings.json` in `.ryuzi` in the home
+/// directory, the global data directory that ADR 0004 maps from the comparator's `~/.claude/`.
+/// A `settings.json` in the home directory itself is not read, and with `RYUZI_CONFIG_DIR` set the
+/// home's `.ryuzi` is not read either. The file holds `model-precedence-print.json`'s user model;
+/// the workspace is untrusted and holds no settings. The comparator was not run without its config
+/// directory (its probes set `CLAUDE_CONFIG_DIR`), so this follows ADR 0004 and is not measured.
+#[test]
+fn print_reads_the_user_model_from_ryuzi_in_home_without_a_profile_override() {
+    let shape = common::fixture("print/stdin-text.json");
+    let expected = &shape["expected"];
+    let line = shape["stdinUtf8"].str();
+    let precedence = common::fixture("settings/model-precedence-print.json");
+    let user = &precedence["sources"]["user"]["content"];
+    let content = format!("{}\n", user.to_text());
+    let in_ryuzi: &[&str] = &[".ryuzi/", ".ryuzi/settings.json"];
+    // The file's place, whether `RYUZI_CONFIG_DIR` is set, the home's entries and whether the
+    // file is read.
+    let cases: [(&str, bool, &[&str], bool); 3] = [
+        ("home user", false, in_ryuzi, true),
+        ("home", false, &["settings.json"], false),
+        ("home user", true, in_ryuzi, false),
+    ];
+    for (source, profile_override, home, read) in cases {
+        let settings = [(source.to_owned(), content.clone())];
+        let argv = strings(&["-p"]);
+        let env: &[(&str, Option<&str>)] = match profile_override {
+            true => &[],
+            false => &[("RYUZI_CONFIG_DIR", None)],
+        };
+        let run = Run::launch(
+            &argv,
+            line,
+            None,
+            env,
+            StderrReader::Piped,
+            &settings,
+            false,
+        );
+        let context = format!("{source} {env:?}");
+
+        if read {
+            run.assert_streams(expected);
+            assert_eq!(run.stdout(), expected["stdoutUtf8"].str(), "{context}");
+            run.assert_request_with(&shape, user["model"].str(), line);
+            run.assert_settings_untouched(&settings, false, &["ryuzi/"], home);
+        } else {
+            assert_eq!(run.stderr(), format!("{}\n", no_model_line()), "{context}");
+            assert_eq!(run.output.status.code(), Some(1), "{context}");
+            assert_eq!(run.stdout(), "", "{context}");
+            run.assert_no_request();
+            run.assert_settings_untouched(&settings, false, &[], home);
+        }
+    }
 }
 
 /// ADR 0006 withholds only untrusted values that change where a request goes or its credentials,
@@ -1628,10 +1693,14 @@ fn feed_with_stderr(command: &mut Command, stdin: &str, reader: StderrReader) ->
 }
 
 /// Where a run places the settings file of `source`: the user file in the profile directory
-/// (ADR 0004), and the project and local files in the workspace (ADR 0005).
+/// (ADR 0004), and the project and local files in the workspace (ADR 0005). `home user` is the
+/// user file's place without `RYUZI_CONFIG_DIR`, `.ryuzi` in the home directory (ADR 0004), and
+/// `home` is the home directory itself.
 fn settings_file(dirs: &FreshDirs, source: &str) -> PathBuf {
     match source {
         "user" => dirs.dir("config").join("settings.json"),
+        "home user" => dirs.dir("home").join(r".ryuzi\settings.json"),
+        "home" => dirs.dir("home").join("settings.json"),
         "project" => dirs.workspace.join(r".ryuzi\settings.json"),
         "local" => dirs.workspace.join(r".ryuzi\settings.local.json"),
         other => panic!("no settings source {other}"),
