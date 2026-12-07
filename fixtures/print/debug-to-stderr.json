@@ -2,7 +2,11 @@
   "case": "debug-to-stderr",
   "family": "F01",
   "status": "characterized",
-  "evidenceId": "3df74cba-789a-41c5-921c-9e462e21b295",
+  "evidenceId": "3a9261ce-42a5-427d-a459-5ff2f6a18cf2",
+  "earlierEvidence": {
+    "3df74cba-789a-41c5-921c-9e462e21b295": "the first measurement, three runs per case. The first version of this fixture said the order of every line outside a list of three was fixed, and stated a normalization that removed no space before 'ms' while its lines showed '{n}ms' for 'within 30000 ms' and 'in 0.8 ms'. Its three print runs hold the 188 lines and pass this version's comparison",
+    "b4ff1ba2-8390-451b-a9cf-3e31cbcfeae7": "the independent check that rejected the first version: in its run dbg-print-b three configuration-save lines moved, two of them unlisted. Its two print runs hold the 188 lines and pass this version's comparison"
+  },
   "platform": "Windows",
   "host": "none: all three standard streams piped",
   "conditions": [
@@ -11,7 +15,7 @@
     "root queries: no key and no mock; stdin at EOF",
     "HTTPS_PROXY and HTTP_PROXY at a refusing logger on the node's assigned loopback port; NO_PROXY=127.0.0.1,localhost. The logger recorded no connection, and a 25 ms sample of the TCP table showed only loopback connections to the mock",
     "the process shares the harness's console and starts suspended inside a job object, so every process that joins its job is counted",
-    "three runs per case, each in fresh directories"
+    "the print case ran 14 times here in three batches: three runs interleaved with the root queries, five alone at a time when runs took 1198-4512 ms to exit, and six alone (476-548 ms); the root queries ran three times each; every run in fresh directories"
   ],
   "cases": [
     {
@@ -26,7 +30,7 @@
         "exitCode": 0,
         "providerRequests": 1,
         "request": "model claude-opus-5-5, stream true, max_tokens 128000, adaptive thinking with display omitted, effort medium, 14 tools, the claude-opus-5-5 beta list of fixtures/print/effort-levels.json, and the stdin text with its LF as the last user text block: the request of a run without the option",
-        "stderrLineCount": 188,
+        "stderrLineCount": "188 in 15 of the 19 runs of the three captures; 189 to 192 in the other 4, which hold the 188 lines and 1 to 4 lines of stderrTimingDependentLines",
         "stderrLevels": {
           "[DEBUG]": 184,
           "[ERROR]": 3,
@@ -98,7 +102,7 @@
           "{timestamp} [DEBUG] [STARTUP] Running setup()...",
           "{timestamp} [INFO] [uds-messaging] Listening: \\\\.\\pipe\\LOCAL\\cc-msg-{hex32}",
           "{timestamp} [DEBUG] [uds-messaging] Inject messages (auth line REQUIRED here; a pipe is not reachable via socat/AF_UNIX): node -e \"const c=require('net').connect(process.argv[1],()=>{c.write(JSON.stringify({type:'auth',token:[REDACTED]})+'\\n'+JSON.stringify({type:'user',message:{role:'user',content:'hello'}})+'\\n');c.end()})\" \"\\\\.\\pipe\\LOCAL\\cc-msg-{hex32}\"",
-          "{timestamp} [DEBUG] [uds-messaging] Connect when the data is ready (run the command first, then connect and write its output as ONE line, as in the node recipe above): a connection that sends no complete line within {n}ms is closed",
+          "{timestamp} [DEBUG] [uds-messaging] Connect when the data is ready (run the command first, then connect and write its output as ONE line, as in the node recipe above): a connection that sends no complete line within {n} ms is closed",
           "{timestamp} [DEBUG] Error log sink initialized",
           "{timestamp} [DEBUG] installed_plugins.json doesn't exist, returning empty V2 object",
           "{timestamp} [DEBUG] Loading skills from: managed=C:\\Program Files\\ClaudeCode\\.claude\\skills, user={run}\\config\\skills, project=[]",
@@ -161,7 +165,7 @@
           "{timestamp} [DEBUG] plugin.register: cc-plugin-verbs (builtin, cc-plugin-verbs@builtin), judged by core alone: admitted",
           "{timestamp} [DEBUG] plugin.register: cc-plugin-privacy (builtin, cc-plugin-privacy@builtin), judged by core alone: admitted",
           "{timestamp} [DEBUG] Registered 0 hooks from 4 plugins",
-          "{timestamp} [DEBUG] settings.read: the engine's merge was raised (the loaded plugins changed) in {n}ms; 0 keys answered otherwise than the files.",
+          "{timestamp} [DEBUG] settings.read: the engine's merge was raised (the loaded plugins changed) in {n} ms; 0 keys answered otherwise than the files.",
           "{timestamp} [DEBUG] settings.read: the engine's merge is not raised again (the loaded plugins changed): neither the loaded plugins nor the settings changed.",
           "{timestamp} [DEBUG] [ScheduledTasks] scheduler start() — enabled=false, hasTasks=false",
           "{timestamp} [DEBUG] session.start: raised (surface none, not interactive)",
@@ -176,20 +180,20 @@
           "{timestamp} [DEBUG] Failed to stat directory {run}\\config\\output-styles: ENOENT: no such file or directory, stat '{run}\\config\\output-styles'",
           "{timestamp} [DEBUG] Total plugin output styles loaded: 0",
           "{timestamp} [DEBUG] act_dont_rederive_arm_active source=growthbook",
-          "{timestamp} [DEBUG] installed_plugins.json doesn't exist, returning empty V2 object",
           "{timestamp} [DEBUG] LSP Diagnostics: getLSPDiagnosticAttachments called",
           "{timestamp} [DEBUG] LSP Diagnostics: Checking registry - 0 pending",
           "{timestamp} [DEBUG] Hooks: checkForNewResponses returning 0 responses, 0 hooks still pending",
           "{timestamp} [DEBUG] Sending 13 skills via attachment (initial)",
+          "{timestamp} [DEBUG] installed_plugins.json doesn't exist, returning empty V2 object",
           "{timestamp} [DEBUG] [sessionRegistry] sweep permitted (domain win32:{host})",
           "{timestamp} [DEBUG] Watching {run}\\workspace for {run}\\workspace\\.claude to appear",
           "{timestamp} [DEBUG] Watching for changes in setting files {run}\\config\\settings.json...",
           "{timestamp} [DEBUG] Preserving file permissions: 100666",
           "{timestamp} [DEBUG] Writing to temp file: {run}\\config\\.claude.json.tmp.{pid}.{hex12}",
-          "{timestamp} [DEBUG] $.store.set (cc-plugin-agents-md@builtin): usage-rows-queued",
           "{timestamp} [DEBUG] Applied original permissions to temp file",
           "{timestamp} [DEBUG] Temp file written successfully, size: {n} bytes",
           "{timestamp} [DEBUG] Renaming {run}\\config\\.claude.json.tmp.{pid}.{hex12} to {run}\\config\\.claude.json",
+          "{timestamp} [DEBUG] $.store.set (cc-plugin-agents-md@builtin): usage-rows-queued",
           "{timestamp} [DEBUG] File {run}\\config\\.claude.json written atomically",
           "{timestamp} [DEBUG] Fast mode unavailable: Fast mode is not available in the Agent SDK",
           "{timestamp} [DEBUG] [session-notices] advertise=false mode=default flag=false(disabled) pollChannel=false ownEventsOnly=false remote=false remoteEnv=false nonInteractive=true",
@@ -218,25 +222,80 @@
           "{timestamp} [DEBUG] Applied original permissions to temp file",
           "{timestamp} [DEBUG] Temp file written successfully, size: {n} bytes",
           "{timestamp} [DEBUG] Renaming {run}\\config\\.claude.json.tmp.{pid}.{hex12} to {run}\\config\\.claude.json",
-          "{timestamp} [DEBUG] File {run}\\config\\.claude.json written atomically",
           "{timestamp} [DEBUG] hooks module cc-plugin-agents-md@builtin turn.complete settled in {n}ms (native link, next() included)",
+          "{timestamp} [DEBUG] File {run}\\config\\.claude.json written atomically",
           "{timestamp} [DEBUG] [uds-messaging] Shutting down",
           "{timestamp} [DEBUG] LSP server manager shut down successfully"
         ],
-        "stderrLineCountNote": "188 lines in each run on the probe machine. Two of them (both [ERROR]) drop certificates of that machine's system store, so the count and the level counts follow the store: another machine gives other numbers for those lines only"
+        "stderrLineCountNote": "Two of the 188 lines (both [ERROR]) drop certificates of the probe machine's system store, so the count and the level counts follow the store: another machine gives other numbers for those lines only",
+        "stderrLevelsNote": "the levels of the 188 lines; each timing-dependent line adds one [DEBUG]",
+        "stderrLinesNormalizedNote": "every run holds these 188 normalized lines, as a multiset. They are listed in the order of one run (debug/debug-print/run-1 of the evidence); see runAgreement for which order is compared",
+        "stderrTimingDependentLines": {
+          "{timestamp} [DEBUG] Lock acquisition took longer than expected - another Claude instance may be running": "written each time taking the configuration file's lock lasted more than 100 ms (static reading); 0 times in 15 runs, 1 to 3 times in 4",
+          "{timestamp} [DEBUG] [fs.watch probe] verdict: delivers": "written when the file-watch probe finishes before the process exits (static reading), with the verdict the machine's file system gives; in 2 runs, the two that lasted longest"
+        }
       },
       "runAgreement": {
-        "sameLineCountAndBytes": "all three runs wrote 188 lines and the same number of bytes",
-        "sameMultiset": "after the normalizations the three runs hold the same 188 lines, byte for byte",
-        "sameOrder": "no: in two runs out of three, one or two lines sit at another position than in the first run. Each such line comes from work that runs concurrently with the turn (a configuration save, the plugin list read); the other lines keep their order in all three runs",
-        "linesWhosePositionVaried": [
-          "{timestamp} [DEBUG] Applied original permissions to temp file",
-          "{timestamp} [DEBUG] File {run}\\config\\.claude.json written atomically",
-          "{timestamp} [DEBUG] installed_plugins.json doesn't exist, returning empty V2 object"
+        "lineSet": "all 19 runs (14 here, 3 in 3df74cba-..., 2 in b4ff1ba2-...) hold the 188 listed lines. 15 hold nothing else; 4 hold 1 to 4 more lines, each one of stderrTimingDependentLines. Those 4 came from one batch in which runs took 1369-4512 ms to exit; the 15 runs with 188 lines exited after 448-1198 ms (observations, not compared)",
+        "bytes": "not compared: the byte count follows the run directory's path length and the width of the numbers normalized below, and differed between runs of one batch (23700-23717 bytes in debug/, 24100-24101 in debug-print-b/)",
+        "order": "not fixed. Against the first run, each other run had between 3 and 40 lines at other places; the lines in linesObservedOutOfPlace moved in at least one run. Only the anchor lines keep one order",
+        "anchorLinesInOrder": [
+          "[DEBUG] [STARTUP] Loading MCP configs...",
+          "[DEBUG] [STARTUP] Running setup()...",
+          "[DEBUG] [STARTUP] setup() completed in {n}ms",
+          "[DEBUG] [STARTUP] Loading commands and agents...",
+          "[DEBUG] [STARTUP] Commands and agents loaded in {n}ms",
+          "[DEBUG] [engine] turn 1 start",
+          "[DEBUG] [API:timing] dispatching to firstParty model=claude-opus-5-5",
+          "[DEBUG] [API REQUEST] /v1/messages source=sdk",
+          "[DEBUG] Stream started - received first chunk",
+          "[DEBUG] [API:timing] first byte after {n}ms",
+          "[DEBUG] [engine] turn 1 end (turns=1 usage in=12 out=5 cost=$0.0001 api={n}ms stop=end_turn resultLen=11)",
+          "[DEBUG] hooks module cc-plugin-agents-md@builtin turn.complete settled in {n}ms (native link, next() included)",
+          "[DEBUG] [uds-messaging] Shutting down",
+          "[DEBUG] LSP server manager shut down successfully"
         ],
-        "comparison": "compare the normalized lines as a multiset, and the order of every line not listed here"
+        "anchorNote": "matched from the level on, after the timestamp. Each appeared exactly once and in this order in all 19 runs. They are steps of one sequence: start-up, the turn and its request, the turn's end hook and the shutdown",
+        "comparison": "a run matches when (1) its normalized lines contain the 188 listed lines as a multiset, (2) each other line is one of stderrTimingDependentLines, and (3) each anchor line appears exactly once, in the listed order. The order of the other lines is not compared",
+        "linesObservedOutOfPlace": [
+          "{timestamp} [DEBUG] $.store.set (cc-plugin-agents-md@builtin): usage-rows-queued",
+          "{timestamp} [DEBUG] Applied original permissions to temp file",
+          "{timestamp} [DEBUG] Cleared mTLS configuration cache",
+          "{timestamp} [DEBUG] Error log sink initialized",
+          "{timestamp} [DEBUG] Failed to stat directory {run}\\config\\commands: ENOENT: no such file or directory, stat '{run}\\config\\commands'",
+          "{timestamp} [DEBUG] File {run}\\config\\.claude.json written atomically",
+          "{timestamp} [DEBUG] Found 4 plugins (4 enabled, 0 disabled)",
+          "{timestamp} [DEBUG] Loading skills from: managed=C:\\Program Files\\ClaudeCode\\.claude\\skills, user={run}\\config\\skills, project=[]",
+          "{timestamp} [DEBUG] Preserving file permissions: 100666",
+          "{timestamp} [DEBUG] Registered 0 hooks from 4 plugins",
+          "{timestamp} [DEBUG] Renaming {run}\\config\\.claude.json.tmp.{pid}.{hex12} to {run}\\config\\.claude.json",
+          "{timestamp} [DEBUG] Temp file written successfully, size: {n} bytes",
+          "{timestamp} [DEBUG] Writing to temp file: {run}\\config\\.claude.json.tmp.{pid}.{hex12}",
+          "{timestamp} [DEBUG] [STARTUP] Loading commands and agents...",
+          "{timestamp} [DEBUG] [STARTUP] setup() completed in {n}ms",
+          "{timestamp} [DEBUG] [uds-messaging] Connect when the data is ready (run the command first, then connect and write its output as ONE line, as in the node recipe above): a connection that sends no complete line within {n} ms is closed",
+          "{timestamp} [DEBUG] [uds-messaging] Inject messages (auth line REQUIRED here; a pipe is not reachable via socat/AF_UNIX): node -e \"const c=require('net').connect(process.argv[1],()=>{c.write(JSON.stringify({type:'auth',token:[REDACTED]})+'\\n'+JSON.stringify({type:'user',message:{role:'user',content:'hello'}})+'\\n');c.end()})\" \"\\\\.\\pipe\\LOCAL\\cc-msg-{hex32}\"",
+          "{timestamp} [DEBUG] cc-plugin-sec-default@builtin not seated: no managed settings and not a Team or Enterprise organization (none)",
+          "{timestamp} [DEBUG] engine.create: no plugin-provided interfaces; $ built for cc-plugin-agents-md,cc-plugin-plugin-authoring,cc-plugin-verbs,cc-plugin-privacy",
+          "{timestamp} [DEBUG] hooks module cc-plugin-agents-md@builtin loaded (native, environment 1, tier builtin); events: session.start,prompt.context,command.run,session.compact,prompt.submit,turn.start,turn.complete,agent.spawn,tool.call,prompt.mention",
+          "{timestamp} [DEBUG] hooks module cc-plugin-agents-md@builtin turn.complete settled in {n}ms (native link, next() included)",
+          "{timestamp} [DEBUG] hooks module cc-plugin-plugin-authoring@builtin loaded (native, environment 2, tier builtin); events: skill.prompt,tool.check,tool.call",
+          "{timestamp} [DEBUG] hooks module cc-plugin-privacy@builtin loaded (native, environment 4, tier builtin); events: tool.check,session.identity",
+          "{timestamp} [DEBUG] hooks module cc-plugin-verbs@builtin loaded (native, environment 3, tier builtin); events: ui.verbs",
+          "{timestamp} [DEBUG] hooks native host made (for the plugins the binary carries)",
+          "{timestamp} [DEBUG] installed_plugins.json doesn't exist, returning empty V2 object",
+          "{timestamp} [DEBUG] plugin cc-plugin-agents-md: no pluginConfigs[\"agents-md@builtin\" or \"cc-plugin-agents-md@builtin\"].options in user, --settings or managed settings (project settings are not read); every option is its default",
+          "{timestamp} [DEBUG] plugin cc-plugin-privacy: no pluginConfigs[\"cc-plugin-privacy@builtin\"].options in user, --settings or managed settings (project settings are not read); every option is its default",
+          "{timestamp} [DEBUG] plugin.register: cc-plugin-agents-md (builtin, cc-plugin-agents-md@builtin), judged by core alone: admitted",
+          "{timestamp} [DEBUG] plugin.register: cc-plugin-plugin-authoring (builtin, cc-plugin-plugin-authoring@builtin), judged by core alone: admitted",
+          "{timestamp} [DEBUG] plugin.register: cc-plugin-privacy (builtin, cc-plugin-privacy@builtin), judged by core alone: admitted",
+          "{timestamp} [DEBUG] plugin.register: cc-plugin-verbs (builtin, cc-plugin-verbs@builtin), judged by core alone: admitted",
+          "{timestamp} [DEBUG] settings.read: the engine's merge is not raised again (the loaded plugins changed): neither the loaded plugins nor the settings changed.",
+          "{timestamp} [DEBUG] settings.read: the engine's merge was raised (the loaded plugins changed) in {n} ms; 0 keys answered otherwise than the files.",
+          "{timestamp} [INFO] [uds-messaging] Listening: \\\\.\\pipe\\LOCAL\\cc-msg-{hex32}"
+        ]
       },
-      "effects": "the entries of fixtures/print/stdin-text.json expected.entriesAfterExit; no debug log file is written in the profile or elsewhere in the run's directories"
+      "effects": "the entries of fixtures/print/stdin-text.json expected.entriesAfterExit, except in the two runs that wrote the file-watch probe's verdict: there the probe had removed its claude/fswatch-probe-{hex}/ directory before the exit, so the temporary directory held only claude/. No debug log file is written in the profile or elsewhere in the run's directories"
     },
     {
       "name": "root query: version",
@@ -271,7 +330,7 @@
     }
   ],
   "normalizations": [
-    "Timestamps become {timestamp}; UUIDs {uuid}; the per-run directory {run}; the project key {projectKey}; temporary file names .tmp.{pid}.{hex12}; the messaging pipe name cc-msg-{hex32}; every number directly followed by 'ms' (durations and the stated constants alike) {n}ms; '+<number>ms' offsets +{n}ms; file sizes '{n} bytes'; loopback ports {port}; the host name {host}.",
+    "Applied to each LF-terminated line, in this order: the per-run directory becomes {run} (also with doubled backslashes) and its project key {projectKey}; the host name, and <host> in redacted captures, {host}; the leading '<ISO 8601 timestamp>Z ' becomes '{timestamp} '; UUIDs {uuid}; '.tmp.<pid>.<12 hex>' becomes '.tmp.{pid}.{hex12}'; 'cc-msg-<32 hex>' 'cc-msg-{hex32}'; '.backup.<13 digits>' '.backup.{epochMs}'; 'fswatch-probe-<12 hex>' 'fswatch-probe-{hex12}'; a decimal number followed by 'ms', directly or after one space, becomes {n} and the space is kept ('in 45ms' becomes 'in {n}ms', 'in 0.8 ms' 'in {n} ms', 'within 30000 ms' 'within {n} ms', '+120ms' '+{n}ms'); 'size: <n> bytes' becomes 'size: {n} bytes'; '127.0.0.1:<port>' '127.0.0.1:{port}'.",
     "Machine-dependent lines: the Git Bash path becomes {bashPath}; the system certificate store's counts become {n}, and each line that drops a certificate of that store becomes '[ERROR] CA certs: Dropped the certificate with SHA-256 fingerprint {systemStoreCertificate}'. Their number and text follow the machine's certificate store and installed software, not the invocation.",
     "C:\\Program Files\\ClaudeCode\\ paths are the comparator's fixed managed-settings location and are kept.",
     "The [sessionRegistry] line carries the host name in the comparator's output; the raw captures replace it with <host> (REDACTIONS.md in the evidence)."
@@ -279,5 +338,5 @@
   "identity": "The debug stream is the comparator's own diagnostic text: it names its product, its built-in plugins, its feature flags and its hosted services, and it describes its internal steps. It is recorded as the comparator's behavior, not as text Ryuzi reproduces; no ADR makes debug output a parity surface. What Ryuzi can match is the framing: debug lines on stderr only, stdout unchanged, the exit status unchanged, and no debug output from the root fast paths.",
   "relatedRows": "fixtures/cli/hidden-options.json records --debug-to-stderr with no input (146 to 151 stderr lines); this fixture records it with a prompt and a reply.",
   "observation": "--debug-to-stderr sends the debug log to stderr instead of a file. The version and help paths print nothing to stderr with it.",
-  "coverage": "One print case and two root queries, three runs each in fresh profiles. Not covered: --debug with a filter, --debug-file, debug output in JSON or stream-json modes, an interactive session, and a run on another machine (whose certificate-store and shell lines differ)."
+  "coverage": "One print case, 14 runs here and 5 in the earlier captures, and two root queries, three runs each, in fresh profiles. Not covered: --debug with a filter, --debug-file, debug output in JSON or stream-json modes, an interactive session, a run on another machine (whose certificate-store and shell lines differ), and timing-dependent lines other than the two observed in the slower runs."
 }
