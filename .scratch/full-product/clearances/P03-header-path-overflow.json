@@ -1,0 +1,17 @@
+{
+  "ticket": "P03",
+  "entry": "A workspace path wider than the screen in the default renderer (fixtures/terminal/header-path-overflow.json): the trust dialog's wrap and the composer header's cut, at 120x40 and 80x24.",
+  "seam": "S2, S4",
+  "conditions": "Onboarding seeded and the 170-character workspace untrusted, the program run directly in the pseudo console in the fullscreen renderer at 120x40 and 80x24; the trust dialog accepted with Down and Enter, the composer idle 2 s, then Ctrl+C twice. Compared: the dialog shows the whole path wrapped by characters, columns - 2 to a row, each row indented by one space (rows 4-5 at 120x40, rows 4-6 at 80x24), and the rows after it move down by the extra path rows (the safety paragraph's first row, the two choices and the footer at the fixture's rows); after Enter on the Yes choice the composer header's third row is the logo's third row and its gap (11 cells) and the path cut to columns - 15 cells, its first columns - 16 characters and '…', on the alternate screen, the same at its first frame and 2 s later; row 4 stays blank; the accepted trust is recorded under the path with forward slashes in the profile's global state file; Ctrl+C twice exits 0 with the terminal restored. The comparator's onboarding steps (theme, API key and security notes) are not run: the profile is seeded past them, as in P02's trust cases. Narrowed out: the header's model and billing labels on row 2 (ADR 0018), which are blank.",
+  "evidence": {
+    "F02": ["fixtures/terminal/header-path-overflow.json", "fixtures/terminal/trust-decline.json", "docs/adr/0001-parity-contract.md", "docs/adr/0018-show-the-model-origin-with-the-active-model.md", "docs/adr/0030-close-p03s-m1-scope-in-the-default-renderer.md"]
+  },
+  "gates": [],
+  "predecessors": ["P02"],
+  "testName": "a_path_wider_than_the_screen_in_the_dialog_and_the_header",
+  "read": ["fixtures/terminal/header-path-overflow.json"],
+  "tests": ["tests/common/shell.rs", "tests/terminal_composer.rs", "src/adapters/input/tui/view.rs", "tools/conpty-capture"],
+  "source": ["src/adapters/input/tui.rs", "src/adapters/input/tui/view.rs", "src/adapters/input/tui/wrap.rs"],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-07)"
+}
