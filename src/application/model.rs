@@ -3,8 +3,7 @@
 
 use crate::domain::model::SelectedModel;
 
-/// Where print mode's Model may come from, highest precedence first. An empty value counts as
-/// unset.
+/// Where print mode's Model may come from, highest precedence first.
 pub struct ModelSources {
     /// `--model`.
     pub option: Option<String>,
@@ -15,11 +14,13 @@ pub struct ModelSources {
 }
 
 impl ModelSources {
-    /// The Model the first non-empty source names. `None` when no Model is configured.
+    /// The Model the first non-empty source names. `None` when no Model is configured. The
+    /// settings files merge first, as on the comparator: the first file that sets a model decides,
+    /// so an empty one hides the lower files' models and configures nothing.
     pub fn select(self) -> Option<SelectedModel> {
-        [self.option, self.environment]
+        let setting = self.settings.into_iter().flatten().next();
+        [self.option, self.environment, setting]
             .into_iter()
-            .chain(self.settings)
             .flatten()
             .find(|id| !id.is_empty())
             .map(|id| SelectedModel::parse(&id))
