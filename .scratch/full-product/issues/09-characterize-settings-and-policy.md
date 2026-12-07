@@ -43,7 +43,7 @@ Wave 3 assignments, measured as entries 9 to 16:
   - `ANTHROPIC_MODEL` over all three settings files and over the user file alone, and `--model` over `ANTHROPIC_MODEL` and the settings (cited by `P05-model-setting.json`).
   - An untrusted project's provider-qualified model, `anthropic::claude-opus-4-6`, which the comparator sends whole (cited by `P05-untrusted-project-model.json`).
 - [ ] Queued by [P05](20-read-and-emit-a-single-print-result.md) on 2026-12-07, in the fix round after the spec review of `33858a7`. `P05-model-setting.json` now reads the user file without `RYUZI_CONFIG_DIR` from `.ryuzi` in the home directory, under ADR 0004 alone. Characterize the comparator's counterpart in print mode, with the conditions of model precedence and `CLAUDE_CONFIG_DIR` unset: a user file holding only a model key in `.claude` in the fresh home directory, and the same file in the home directory itself. Every probe so far has set `CLAUDE_CONFIG_DIR`, which also keeps the comparator's credential service name apart from the real profile's. So this needs another way to keep the comparator off the real credential store first. By static reading, `CLAUDE_SECURESTORAGE_CONFIG_DIR` sets that name's suffix; confirm this before relying on it.
-- [ ] Queued by [P05](20-read-and-emit-a-single-print-result.md) on 2026-12-07, after the parity check of `e70fca9`. `P05-model-setting.json` now relies on three comparator observations from that check (`6a809cc2-3c64-43a2-8184-7217739a151a`) that no fixture records yet. Characterize them in print mode, in a trusted workspace with the prompt on stdin, with the conditions of model precedence:
+- [x] Queued by [P05](20-read-and-emit-a-single-print-result.md) on 2026-12-07, after the parity check of `e70fca9` (wave 7: entry 28). `P05-model-setting.json` now relies on three comparator observations from that check (`6a809cc2-3c64-43a2-8184-7217739a151a`) that no fixture records yet. Characterize them in print mode, in a trusted workspace with the prompt on stdin, with the conditions of model precedence:
   - A local file `{"model": ""}` over the project file's `claude-opus-4-6`: the comparator sent its built-in default `claude-opus-5-5` and wrote its rule to the home directory's `.config/git/ignore` (case s11).
   - A project file `{"model": ""}` over the user file's `claude-sonnet-4-6`: the comparator sent its built-in default (case s13).
   - An empty `ANTHROPIC_MODEL` over the user file's model: the comparator sent the user file's model (case s14).
@@ -78,7 +78,7 @@ Wave 7 assignments, measured as entries 26 to 33 (comparator only):
 
 - [x] P05's queued points from `8072996c-…`, trusted with the prompt on stdin: the six source combinations with the home excludes file, `ANTHROPIC_MODEL` over all three files and over the user file alone, and `--model` over both: entry 26.
 - [x] An untrusted project's provider-qualified model `anthropic::claude-opus-4-6`: entry 27.
-- [ ] P05's cases s11, s13 and s14 from `6a809cc2-…`: entry 28.
+- [x] P05's cases s11, s13 and s14 from `6a809cc2-…`: entry 28.
 - [ ] The user file with `CLAUDE_CONFIG_DIR` unset, in `.claude` under the home directory and in the home directory itself: entry 29.
 - [ ] P02's same-moment grants, interactive: entry 30.
 - [ ] Entry 25 with the prompt on stdin, and `--output-format json` for the CR case: entry 31.
@@ -389,6 +389,17 @@ All entries share these conditions, unless an entry says otherwise:
    - Negative path: none here; another provider prefix was not measured.
    - Two runs per case in fresh profiles agreed on stdout (the JSON result without usage, cost, timing and identifiers), stderr, exit status, the request and every directory entry added.
    - Not measured: another prefix such as `openai::`, the qualified ID in the user or local file, in `ANTHROPIC_MODEL` or in `--model`, and interactive mode.
+28. **Empty model values, trusted, with the prompt on stdin, print.** [model-precedence-print](../../../fixtures/settings/model-precedence-print.json) (`emptyModelValues`), evidence `39520bdc-474e-4ee5-9688-ef5003675aea`. Queued by P05 from its parity check `6a809cc2-3c64-43a2-8184-7217739a151a`.
+   - Invocation: `-p` with the prompt on stdin; `-p --model claude-sonnet-4-6` for the option case. Entry 26's conditions.
+   - s11, a local `{"model": ""}` over the project's `claude-opus-4-6`: the request carries the built-in default `claude-opus-5-5`, and `{home}\.config\git\ignore` gets `**/.claude/settings.local.json` and LF.
+   - s13, a project `{"model": ""}` over the user's `claude-sonnet-4-6`: the default `claude-opus-5-5`; nothing is written to the home directory.
+   - s14, an empty `ANTHROPIC_MODEL` with the user's `claude-sonnet-4-6`: `claude-sonnet-4-6`. A check child with the same environment saw the variable present and empty.
+   - Controls: `ANTHROPIC_MODEL=claude-opus-4-8`, or `--model claude-sonnet-4-6`, over a project model and an empty local model send that value, and the git ignore rule is written.
+   - All cases: stdout `Mock reply.`, stderr empty, exit 0, one request, no warning; the settings files are unchanged and the seeded projects entry kept.
+   - These match P05's observations in `6a809cc2-…`. Ryuzi's differing answer (the no-model line, no git ignore write) is ADR 0020 and ADR 0019's Consequences, not this entry's to decide.
+   - Negative path: no case fails.
+   - Two runs per case in fresh profiles agreed on every compared field.
+   - Not measured: an empty user model alone, a whitespace-only or `null` model, P05's s18 (`ANTHROPIC_MODEL` over an empty project model over a user model), an empty `--model`, and untrusted workspaces.
 
 ### Blocked
 

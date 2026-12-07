@@ -60,7 +60,7 @@
     "{profile} is the configuration directory and {workspace} the absolute workspace path, both with backslashes.",
     "Profile entries are the comparator's own layout and are recorded, not prescribed."
   ],
-  "coverage": "Two runs per case, each in a separate fresh profile, agreed on stdout, stderr, exit status, the request's model and every directory entry. Only the model key was varied; merging of other keys, arrays and nested objects is unmeasured. Managed (policy) settings were not supplied. The same six cases in a trusted workspace with the prompt on stdin, ANTHROPIC_MODEL and --model are in trustedPromptOnStdin below.",
+  "coverage": "Two runs per case, each in a separate fresh profile, agreed on stdout, stderr, exit status, the request's model and every directory entry. Only the model key was varied; merging of other keys, arrays and nested objects is unmeasured. Managed (policy) settings were not supplied. The same six cases in a trusted workspace with the prompt on stdin, ANTHROPIC_MODEL and --model are in trustedPromptOnStdin below, and empty model values in emptyModelValues.",
   "trustedPromptOnStdin": {
     "evidenceId": "bfccc80f-d25e-44b4-bb48-b5c0967bd905",
     "summary": "In a trusted workspace with the prompt on stdin the model key follows the same order as above: local over project over user. ANTHROPIC_MODEL wins over every settings file, and --model wins over ANTHROPIC_MODEL and the settings. The winning ID is sent unchanged.",
@@ -102,5 +102,41 @@
     "observedNotCompared": "the request's message layout depends on the model: for claude-opus-5-5 and claude-opus-4-8 the environment block is a second, system-role message after the user message, while for the other IDs it is a reminder block inside the user message. The system prompt, tools and reminders are bundled comparator assets and are not recorded.",
     "negativePath": "None of these cases fails. With no source configured, the built-in default is sent (fixtures/print/json-result.json).",
     "coverage": "Two runs per case, each in a fresh profile under a new probe directory, agreed on stdout, stderr, exit status, the request's model, tool count, identity headers and last user text, the settings files, the projects entries, the home excludes file and every directory entry added, after normalizing paths and identifiers. Not measured: ANTHROPIC_MODEL or --model naming an ID outside the catalog, an untrusted workspace with the prompt on stdin, ANTHROPIC_MODEL set through a settings file's env, and --settings or --setting-sources together with the variable."
+  },
+  "emptyModelValues": {
+    "evidenceId": "39520bdc-474e-4ee5-9688-ef5003675aea",
+    "summary": "An empty model in a higher settings file hides the lower files' models: the request carries the built-in default claude-opus-5-5. An empty ANTHROPIC_MODEL counts as unset, so the files decide. ANTHROPIC_MODEL and --model still win over an empty local model.",
+    "conditions": [
+      "the conditions of trustedPromptOnStdin: trusted workspace, the prompt 'Reply with one line.' and LF on stdin, argv -p alone unless a case gives more, HTTPS_PROXY and HTTP_PROXY at 127.0.0.1:19130 with no listener seen",
+      "the files hold nothing but a model key: {\"model\": \"\"} where a case says empty, and the values of sources above otherwise"
+    ],
+    "argv": ["-p"],
+    "stdinUtf8": "Reply with one line.\n",
+    "cases": [
+      { "name": "s11", "files": { "project": "claude-opus-4-6", "local": "" }, "requestModel": "claude-opus-5-5", "homeGitIgnore": "**/.claude/settings.local.json\n" },
+      { "name": "s13", "files": { "user": "claude-sonnet-4-6", "project": "" }, "requestModel": "claude-opus-5-5", "homeGitIgnore": null },
+      { "name": "s14", "files": { "user": "claude-sonnet-4-6" }, "environment": { "ANTHROPIC_MODEL": "" }, "requestModel": "claude-sonnet-4-6", "homeGitIgnore": null, "note": "a check child started with the same environment saw ANTHROPIC_MODEL present and empty" },
+      { "name": "variable over an empty local model", "files": { "project": "claude-opus-4-6", "local": "" }, "environment": { "ANTHROPIC_MODEL": "claude-opus-4-8" }, "requestModel": "claude-opus-4-8", "homeGitIgnore": "**/.claude/settings.local.json\n" },
+      { "name": "option over an empty local model", "files": { "project": "claude-opus-4-6", "local": "" }, "argv": ["-p", "--model", "claude-sonnet-4-6"], "requestModel": "claude-sonnet-4-6", "homeGitIgnore": "**/.claude/settings.local.json\n" }
+    ],
+    "expect": {
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "providerRequests": 1,
+      "notice": "none: no warning about the empty value is printed",
+      "settingsFiles": "unchanged byte for byte",
+      "projects": "the seeded entry is kept with hasTrustDialogAccepted true",
+      "homeAfterExit": "{home}\\.config\\git\\ignore holding '**/.claude/settings.local.json' and LF whenever a local file exists, also when that file's model is empty and the default is sent; nothing otherwise",
+      "profileAfterExit": "as in trustedPromptOnStdin",
+      "workspaceAfterExit": "only the settings files that were placed there"
+    },
+    "identity": {
+      "undecided": {
+        "defaultModel": "the comparator answers an empty setting with its built-in default; Ryuzi has none and refuses with the no-model line (ADR 0020), writing no git ignore rule (ADR 0019, Consequences). This record is the comparator's behavior, not a Ryuzi target"
+      }
+    },
+    "negativePath": "No case fails or warns. An empty --model was not measured here.",
+    "coverage": "Two runs per case, each in a fresh profile under a new probe directory, agreed on stdout, stderr, exit status, the request's model, tool count, identity headers and last user text, the settings files, the projects entry, the home excludes file and every directory entry added. Not measured: an empty user model alone, a model value that is only whitespace or null, an empty model over a user model with ANTHROPIC_MODEL set (P05's s18), and untrusted workspaces."
   }
 }
