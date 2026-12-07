@@ -1,0 +1,37 @@
+{
+  "ticket": "P07",
+  "entry": "The /login menu, and cancelling it, with Ryuzi's Provider list (login-menu-cancel-120x40, ADR 0014).",
+  "seam": "S2 (Ratatui test backend at 120x40 and tools/conpty-capture)",
+  "conditions": "Eligibility as in P07.json: D0 Approved, M1 by ADR 0029, P06 passed at bda50d0 on p06/w7-p06-offline-routing-and-consent with its integration pending, C04 wave 7 merged for its fixtures. Fixture fixtures/access/login-menu-cancel-120x40.json (evidence 8e996f5c-5c7d-4573-9be5-a11656dd72ee): bare /login opens a menu that replaces the composer, its rules and footer from the bottom row up: the overline (▔ across the width), '  Login', a blank row, Ryuzi's sentence '  Ryuzi adds access to one provider at a time. A key you enter is saved for this Windows account only.', a blank row, '  Select a provider:', a blank row, one option per Provider of the build, '  ❯ 1. <Name> · API key' focused and '    <n>. <Name> · API key', a blank row and '  Esc to cancel'. The first option is focused, Up and Down wrap, a paste does not reach the hidden draft, Esc closes it and adds '❯ /login' and '  ⎿  Login interrupted' to the transcript, and the empty composer is back. The comparator's three account-type options are replaced by the build's Providers (ADR 0001 and ADR 0014: an option per Provider with an adapter; this build offers Anthropic; tests also list OpenAI's recording adapter), an intentional difference in options and wording recorded in the fixture's multiProvider note. Enter or the option's digit chooses a Provider: with a credential it logs in, without one it opens the key panel (P07.json); the comparator's selection starts an OAuth flow and was not measured. Prompt history gains '/login', as the comparator's did. No request, no credential and no settings write. The comparator's session transcript records of the command are M3's.",
+  "evidence": {
+    "F04": [
+      "docs/adr/0001-parity-contract.md",
+      "docs/adr/0014-providers-and-subscription-login.md",
+      "fixtures/access/login-menu-cancel-120x40.json",
+      "evidence 8e996f5c-5c7d-4573-9be5-a11656dd72ee"
+    ]
+  },
+  "testName": "bare_login_lists_the_providers_and_esc_interrupts_it",
+  "read": [
+    "fixtures/access/login-menu-cancel-120x40.json"
+  ],
+  "tests": [
+    "src/adapters/input/tui/tests.rs",
+    "tests/terminal_access.rs"
+  ],
+  "source": [
+    "src/adapters/input/tui/composer.rs",
+    "src/adapters/input/tui/conversation.rs",
+    "src/adapters/input/tui.rs"
+  ],
+  "gates": [
+    "D0",
+    "M1"
+  ],
+  "predecessors": [
+    "P06"
+  ],
+  "builtOn": "p06/w7-p06-offline-routing-and-consent at bda50d0 (integration pending with the owner)",
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-07)"
+}

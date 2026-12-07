@@ -192,6 +192,11 @@ impl Conversation {
             Err(LoginError::UnknownProvider(id)) => format!("Unknown provider: {id}"),
             Err(LoginError::NoCredential(name)) => format!("No credential for {name}"),
             Err(LoginError::Failed { name, reason }) => format!("Login to {name} failed: {reason}"),
+            Err(
+                LoginError::Unreadable { name, reason } | LoginError::NotSaved { name, reason },
+            ) => {
+                format!("Login to {name} failed: {reason}")
+            }
         };
         transcript.push(Entry::Submitted {
             line,
@@ -204,7 +209,7 @@ impl Conversation {
     pub fn logout(&mut self, provider: &str, line: String, transcript: &mut Vec<Entry>) {
         let result = match self.chat.name(provider).map(str::to_owned) {
             Some(name) => {
-                self.chat.logout(provider);
+                let _ = self.chat.logout(provider);
                 if self.chat.active().is_none() {
                     self.origin = None;
                 }
@@ -343,6 +348,16 @@ impl Conversation {
     /// When the shell next looks for a running Turn's events.
     pub fn deadline(&self, now: Instant) -> Option<Instant> {
         self.running.as_ref().map(|_| now + POLL)
+    }
+
+    /// Whether each Provider has a credential, saved or from the environment.
+    #[cfg(test)]
+    pub fn access_sources(&self) -> Vec<bool> {
+        self.chat
+            .access()
+            .iter()
+            .map(|access| matches!(access.source, Ok(Some(_))))
+            .collect()
     }
 
     /// Header row 2's label for the Active Model.

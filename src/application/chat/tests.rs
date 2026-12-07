@@ -4,7 +4,9 @@
 use std::sync::Arc;
 
 use super::*;
-use crate::adapters::output::credentials::Memory;
+use crate::adapters::output::credentials::tests::{Refusing, Scrambling};
+use crate::adapters::output::credentials::{self, Memory, Protected};
+use crate::adapters::output::profile::tests::Scratch;
 use crate::adapters::output::recording::Recording;
 
 const ANTHROPIC_KEY: &str = "test-anthropic-key-p06";
@@ -254,7 +256,7 @@ fn a_login_during_the_first_turn_adopts_no_default_model() {
     let mut f = fixture();
     f.chat.login("anthropic").unwrap();
     let first = f.chat.submit("First prompt.").unwrap();
-    f.chat.logout("anthropic");
+    f.chat.logout("anthropic").unwrap();
     assert_eq!(f.chat.login("openai").unwrap().login, Login::AccessOnly);
     assert_eq!(f.chat.active(), None);
     // The dispatched request still completes with the credential it was sent with.
@@ -424,7 +426,7 @@ fn a_removed_credential_unsets_the_model_and_a_second_login_adopts_nothing() {
     let mut f = fixture();
     f.chat.login("anthropic").unwrap();
     exchange(&mut f.chat, "First prompt.").unwrap();
-    f.chat.logout("anthropic");
+    f.chat.logout("anthropic").unwrap();
     assert_eq!(f.chat.active(), None);
     assert_eq!(f.chat.history().len(), 2);
     assert_eq!(f.chat.login("openai").unwrap().login, Login::AccessOnly);
@@ -532,4 +534,182 @@ fn an_unavailable_model_is_unset_and_no_longer_resolves() {
     assert_eq!(f.chat.active(), None);
     assert_eq!(f.openai.requests(), []);
     assert_eq!(f.anthropic.requests().len(), 1);
+}
+
+/// A chat with both recording Providers over `store`, and the Providers.
+fn chat_over(store: Box<dyn CredentialStore>) -> (Chat, Arc<Recording>, Arc<Recording>) {
+    let f = fixture();
+    let chat = Chat::new(
+        vec![f.anthropic.clone() as Arc<dyn Provider>, f.openai.clone()],
+        store,
+    );
+    (chat, f.anthropic, f.openai)
+}
+
+/// A credentials file under a fresh scratch folder, protected by the reversible stand-in.
+fn saved(name: &str) -> (Scratch, std::path::PathBuf) {
+    let scratch = Scratch::new(name);
+    let file = scratch.0.join(credentials::FILE);
+    (scratch, file)
+}
+
+fn scrambled(file: &std::path::Path) -> Box<dyn CredentialStore> {
+    Box::new(Protected::at(Some(file.to_path_buf()), Scrambling))
+}
+
+#[test]
+fn a_key_entered_at_login_is_saved_and_a_restart_logs_in_with_it() {
+    let (_scratch, file) = saved("chat-reload");
+    let (mut chat, anthropic, _) = chat_over(scrambled(&file));
+    let logged = chat
+        .save_login("anthropic", &Credential::api_key(ANTHROPIC_KEY))
+        .unwrap();
+    assert_eq!(
+        logged.login,
+        Login::Adopted(model("anthropic", "anthropic-default"))
+    );
+    assert_eq!(anthropic.logins(), [ANTHROPIC_KEY]);
+    assert_eq!(anthropic.requests(), []);
+    assert!(!std::fs::read_to_string(&file)
+        .unwrap()
+        .contains(ANTHROPIC_KEY));
+
+    // A restart: a new chat over the same file logs in with the saved key at launch.
+    let (mut chat, anthropic, openai) = chat_over(scrambled(&file));
+    assert_eq!(chat.login_all(), []);
+    assert_eq!(
+        chat.active(),
+        Some(&model("anthropic", "anthropic-default"))
+    );
+    assert_eq!(exchange(&mut chat, "Hello.").unwrap(), "Anthropic reply 1.");
+    assert_eq!(anthropic.keys(), [ANTHROPIC_KEY]);
+    assert_eq!(openai.logins(), Vec::<String>::new());
+    assert_eq!(
+        chat.access(),
+        [
+            Access {
+                id: "anthropic".into(),
+                name: "Anthropic".into(),
+                source: Ok(Some(Source::Saved)),
+            },
+            Access {
+                id: "openai".into(),
+                name: "OpenAI".into(),
+                source: Ok(None),
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_key_that_cannot_be_saved_changes_nothing() {
+    let (_scratch, file) = saved("chat-refused");
+    let (mut chat, anthropic, _) = chat_over(Box::new(Protected::at(Some(file.clone()), Refusing)));
+    let error = chat
+        .save_login("anthropic", &Credential::api_key(ANTHROPIC_KEY))
+        .unwrap_err();
+    let LoginError::NotSaved { name, reason } = error else {
+        panic!("{error:?}")
+    };
+    assert_eq!(name, "Anthropic");
+    assert!(reason.contains("the protector refused"), "{reason}");
+    assert!(!file.exists());
+    assert_eq!(anthropic.logins(), Vec::<String>::new());
+    assert_eq!(chat.active(), None);
+    assert_eq!(chat.submit("Hello.").unwrap_err(), Denied::NoModel);
+    assert_eq!(chat.access()[0].source, Ok(None));
+    assert_eq!(
+        chat.save_login("nowhere", &Credential::api_key(ANTHROPIC_KEY)),
+        Err(LoginError::UnknownProvider("nowhere".into()))
+    );
+}
+
+#[test]
+fn an_environment_key_comes_before_a_saved_one_and_is_never_saved() {
+    const ENVIRONMENT_KEY: &str = "test-anthropic-environment-key-p07";
+    let (_scratch, file) = saved("chat-environment");
+    let mut store = Protected::at(Some(file.clone()), Scrambling);
+    store
+        .save("anthropic", &Credential::api_key(ANTHROPIC_KEY))
+        .unwrap();
+    let before = std::fs::read(&file).unwrap();
+    let (mut chat, anthropic, _) = chat_over(Box::new(store));
+    chat.use_environment(
+        "anthropic",
+        "ANTHROPIC_API_KEY",
+        Credential::api_key(ENVIRONMENT_KEY),
+    );
+    assert_eq!(chat.login_all(), []);
+    assert_eq!(
+        chat.access()[0].source,
+        Ok(Some(Source::Environment("ANTHROPIC_API_KEY".into())))
+    );
+    exchange(&mut chat, "Hello.").unwrap();
+    assert_eq!(anthropic.logins(), [ENVIRONMENT_KEY]);
+    assert_eq!(anthropic.keys(), [ENVIRONMENT_KEY]);
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+
+    // Without the environment key, the saved one is in effect again.
+    let (mut chat, anthropic, _) = chat_over(scrambled(&file));
+    chat.login_all();
+    exchange(&mut chat, "Hello.").unwrap();
+    assert_eq!(anthropic.keys(), [ANTHROPIC_KEY]);
+}
+
+#[test]
+fn logging_out_of_one_provider_keeps_the_other_and_the_history() {
+    let (_scratch, file) = saved("chat-logout");
+    let (mut chat, anthropic, openai) = chat_over(scrambled(&file));
+    chat.save_login("anthropic", &Credential::api_key(ANTHROPIC_KEY))
+        .unwrap();
+    chat.save_login("openai", &Credential::api_key(OPENAI_KEY))
+        .unwrap();
+    exchange(&mut chat, "First prompt.").unwrap();
+
+    chat.logout("anthropic").unwrap();
+    assert_eq!(chat.active(), None);
+    assert_eq!(chat.history().len(), 2);
+    assert_eq!(chat.submit("Again.").unwrap_err(), Denied::NoModel);
+    assert_eq!(chat.access()[0].source, Ok(None));
+    assert_eq!(chat.access()[1].source, Ok(Some(Source::Saved)));
+
+    // OpenAI keeps its access, and a restart finds only its key.
+    assert!(matches!(
+        chat.choose("openai::openai-default"),
+        Ok(Choice::Confirm(_))
+    ));
+    let store = Protected::at(Some(file.clone()), Scrambling);
+    assert_eq!(store.load("anthropic"), Ok(None));
+    assert_eq!(
+        store.load("openai"),
+        Ok(Some(Credential::api_key(OPENAI_KEY)))
+    );
+    assert_eq!(anthropic.requests().len(), 1);
+    assert_eq!(openai.requests(), []);
+
+    // A logout with nothing saved succeeds; an unknown Provider is refused.
+    assert_eq!(chat.logout("anthropic"), Ok(()));
+    assert_eq!(
+        chat.logout("nowhere"),
+        Err(LogoutError::UnknownProvider("nowhere".into()))
+    );
+}
+
+#[test]
+fn a_saved_key_that_cannot_be_read_is_an_error_not_a_login() {
+    let (_scratch, file) = saved("chat-unreadable");
+    let mut store = Protected::at(Some(file.clone()), Scrambling);
+    store
+        .save("anthropic", &Credential::api_key(ANTHROPIC_KEY))
+        .unwrap();
+    // The blob was protected by another protector, which this one refuses to unprotect.
+    let (mut chat, anthropic, _) = chat_over(Box::new(Protected::at(Some(file), Refusing)));
+    let errors = chat.login_all();
+    assert!(
+        matches!(&errors[..], [LoginError::Unreadable { name, .. }] if name == "Anthropic"),
+        "{errors:?}"
+    );
+    assert!(chat.access()[0].source.is_err());
+    assert_eq!(anthropic.logins(), Vec::<String>::new());
+    assert_eq!(chat.active(), None);
 }

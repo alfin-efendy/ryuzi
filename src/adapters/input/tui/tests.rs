@@ -11,9 +11,11 @@ use ratatui::backend::TestBackend;
 use ratatui::Terminal;
 
 use super::*;
-use crate::adapters::output::credentials::Memory;
+use crate::adapters::output::credentials::tests::{Refusing, Scrambling};
+use crate::adapters::output::credentials::{self, Memory, Protected};
+use crate::adapters::output::profile::tests::Scratch;
 use crate::adapters::output::recording::Recording;
-use crate::application::chat::{Credential, Provider, Request};
+use crate::application::chat::{Credential, CredentialStore, Provider, Request};
 use crate::domain::session::Message;
 
 const WIDTH: usize = 120;
@@ -769,10 +771,13 @@ fn a_configured_model_without_access_is_shown_and_a_prompt_to_it_sends_nothing()
             Some(&result("Hello.", "Not logged in · Please run /login"))
         );
         assert!(!shell.conversation.busy());
+        // Without a credential, /login asks for a key (P07); Esc leaves everything as it was.
         shell.enter("/login anthropic");
+        assert_eq!(shell.screen()[39], "  Enter to save · Esc to cancel");
+        shell.key(Key::Esc);
         assert_eq!(
             shell.transcript.last(),
-            Some(&result("/login anthropic", "No credential for Anthropic"))
+            Some(&result("/login anthropic", "Login interrupted"))
         );
         assert_eq!(
             shell.screen()[2],
@@ -1024,4 +1029,252 @@ fn without_an_origin_there_is_no_notice_under_the_header() {
     let screen = shell.screen();
     assert_eq!(screen[2], model_row("claude-haiku-4-5 · API Usage Billing"));
     assert!(screen[4..36].iter().all(String::is_empty), "{screen:#?}");
+}
+
+/// A chat with `providers` over `store`.
+fn chat_over(providers: &[Arc<Recording>], store: Box<dyn CredentialStore>) -> Chat {
+    let providers = providers
+        .iter()
+        .map(|provider| provider.clone() as Arc<dyn Provider>)
+        .collect();
+    Chat::new(providers, store)
+}
+
+/// What a test may never find on screen, in the transcript or in the composer's history: the
+/// key, its first or last 20 characters, or its last 8.
+fn assert_no_key(shell: &Shell, effects: &[Effect], key: &str) {
+    let n = key.len();
+    let parts = [key, &key[..20], &key[n - 20..], &key[n - 8..]];
+    let screen = shell.screen().join("\n");
+    let transcript = format!("{:?}", shell.transcript);
+    let history = format!("{effects:?}");
+    for part in parts {
+        assert!(!screen.contains(part), "{part} on screen:\n{screen}");
+        assert!(!transcript.contains(part), "{part} in {transcript}");
+        assert!(!history.contains(part), "{part} in {history}");
+    }
+}
+
+/// The login menu: bare /login lists the build's Providers in the pattern of the comparator's
+/// login-method menu (fixtures/access/login-menu-cancel-120x40.json), with Ryuzi's own options
+/// and wording (ADR 0001, ADR 0014). It replaces the composer and its footer from the bottom; the
+/// first option is focused; Up and Down wrap; Esc closes it with 'Login interrupted' after the
+/// command's echo, and nothing is logged in, saved or sent.
+#[test]
+fn bare_login_lists_the_providers_and_esc_interrupts_it() {
+    let anthropic = anthropic().shared();
+    let openai = openai().shared();
+    let mut boot = Boot::default();
+    let (conversation, _) = talk(chat_over(
+        &[anthropic.clone(), openai.clone()],
+        Box::new(Memory::default()),
+    ));
+    let mut shell = shell(&mut boot, conversation);
+    let effects = shell.enter("/login");
+    assert!(
+        matches!(&effects[..], [Effect::History(line)] if line == "/login"),
+        "{effects:?}"
+    );
+    let menu = |first: char, second: char| {
+        vec![
+            "▔".repeat(WIDTH),
+            "  Login".to_owned(),
+            String::new(),
+            "  Ryuzi adds access to one provider at a time. A key you enter is saved for this \
+             Windows account only."
+                .to_owned(),
+            String::new(),
+            "  Select a provider:".to_owned(),
+            String::new(),
+            format!("  {first} 1. Anthropic · API key"),
+            format!("  {second} 2. OpenAI · API key"),
+            String::new(),
+            "  Esc to cancel".to_owned(),
+        ]
+        .into_iter()
+        .map(|row| row.trim_end().to_owned())
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(shell.rows(29, 39), menu('❯', ' '));
+    shell.key(Key::Down);
+    assert_eq!(shell.rows(29, 39), menu(' ', '❯'));
+    shell.key(Key::Down);
+    assert_eq!(shell.rows(29, 39), menu('❯', ' '), "Down wraps");
+    shell.key(Key::Up);
+    assert_eq!(shell.rows(29, 39), menu(' ', '❯'), "Up wraps");
+    shell.key(Key::Up);
+    // A paste does not reach the hidden draft.
+    shell.input(
+        Input::Paste("text".into()),
+        Instant::now(),
+        view::text_width(WIDTH),
+        HEIGHT,
+    );
+    assert!(shell.key(Key::Esc).is_empty());
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result("/login", "Login interrupted"))
+    );
+    assert_eq!(
+        shell.rows(5, 7),
+        ["", "❯ /login", "  ⎿ \u{a0}Login interrupted"]
+    );
+    assert_eq!(shell.screen()[37], "❯\u{a0}");
+    assert_eq!(anthropic.logins(), Vec::<String>::new());
+    assert_eq!(openai.logins(), Vec::<String>::new());
+    assert_eq!(shell.conversation.access_sources(), [false, false]);
+}
+
+/// /login for a Provider without a credential asks for its key with the input masked. Enter
+/// saves it, then logs in; the key never reaches the screen, the transcript or the prompt
+/// history. Choosing a Provider in the menu does the same.
+#[test]
+fn a_key_entered_at_login_is_masked_saved_and_used() {
+    const KEY: &str = "sk-test-p07-entered-key-NOT-REAL-0123456789abcdefghij";
+    let anthropic = anthropic().shared();
+    let openai = openai().shared();
+    let scratch = Scratch::new("tui-login-key");
+    let file = scratch.0.join(credentials::FILE);
+    let store = Box::new(Protected::at(Some(file.clone()), Scrambling));
+    let mut boot = Boot::default();
+    let (conversation, _) = talk(chat_over(&[anthropic.clone(), openai.clone()], store));
+    let mut shell = shell(&mut boot, conversation);
+    let mut effects = shell.enter("/login openai");
+    let panel = |dots: &str| {
+        vec![
+            "▔".repeat(WIDTH),
+            "  Log in to OpenAI".to_owned(),
+            String::new(),
+            "  Paste your OpenAI API key and press Enter. It is saved for this Windows account \
+             only."
+                .to_owned(),
+            String::new(),
+            format!("  ❯ {dots}").trim_end().to_owned(),
+            String::new(),
+            "  Enter to save · Esc to cancel".to_owned(),
+        ]
+    };
+    assert_eq!(shell.rows(32, 39), panel(""));
+    effects.extend(shell.input(
+        Input::Paste(format!("  {}", &KEY[..30])),
+        Instant::now(),
+        view::text_width(WIDTH),
+        HEIGHT,
+    ));
+    for c in KEY[30..].chars() {
+        effects.extend(shell.key(Key::Char(c)));
+    }
+    effects.extend(shell.key(Key::Char('x')));
+    effects.extend(shell.key(Key::Backspace));
+    assert_eq!(shell.rows(32, 39), panel(&"•".repeat(KEY.len() + 2)));
+    assert_no_key(&shell, &effects, KEY);
+    effects.extend(shell.key(Key::Enter));
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&Entry::Submitted {
+            line: "/login openai".into(),
+            result: vec![
+                "Logged in to OpenAI · Using openai-default".into(),
+                "     Your OpenAI key is saved for this Windows account".into(),
+            ],
+        })
+    );
+    assert_no_key(&shell, &effects, KEY);
+    assert_eq!(openai.logins(), [KEY]);
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(!text.contains(KEY) && !text.contains(&KEY[KEY.len() - 20..]));
+    shell.prompt("Hello.");
+    assert_eq!(openai.keys(), [KEY]);
+
+    // The menu's choice of a Provider without a credential asks for its key too; Esc there
+    // interrupts the login, and the saved key stays.
+    shell.enter("/login");
+    shell.key(Key::Char('1'));
+    assert_eq!(shell.screen()[33], "  Log in to Anthropic");
+    shell.key(Key::Esc);
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result("/login", "Login interrupted"))
+    );
+    assert_eq!(anthropic.logins(), Vec::<String>::new());
+    assert_eq!(shell.conversation.access_sources(), [false, true]);
+    // A Provider with a credential logs in with it at once.
+    shell.enter("/login");
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result("/login", "Logged in to OpenAI"))
+    );
+}
+
+/// A key that cannot be protected is reported, with no word of saving it, and changes nothing.
+#[test]
+fn a_key_that_cannot_be_saved_is_reported_and_nothing_changes() {
+    const KEY: &str = "sk-test-p07-refused-key-NOT-REAL-0123456789abcdefghij";
+    let openai = openai().shared();
+    let scratch = Scratch::new("tui-login-refused");
+    let file = scratch.0.join(credentials::FILE);
+    let store = Box::new(Protected::at(Some(file.clone()), Refusing));
+    let mut boot = Boot::default();
+    let (conversation, _) = talk(chat_over(&[openai.clone()], store));
+    let mut shell = shell(&mut boot, conversation);
+    let mut effects = shell.enter("/login openai");
+    effects.extend(shell.input(
+        Input::Paste(KEY.into()),
+        Instant::now(),
+        view::text_width(WIDTH),
+        HEIGHT,
+    ));
+    effects.extend(shell.key(Key::Enter));
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result(
+            "/login openai",
+            "Couldn't save your OpenAI key: the protector refused · Not logged in"
+        ))
+    );
+    assert_no_key(&shell, &effects, KEY);
+    assert!(!file.exists());
+    assert_eq!(openai.logins(), Vec::<String>::new());
+    assert_eq!(shell.screen()[2], "  █▀█");
+    shell.enter("Hello.");
+    assert_eq!(openai.requests(), []);
+}
+
+/// /logout removes one Provider's saved key and keeps the other's; a model there is unset and the
+/// history stays (P06's path).
+#[test]
+fn logout_removes_one_saved_key_and_keeps_the_other() {
+    let anthropic = anthropic().shared();
+    let openai = openai().shared();
+    let scratch = Scratch::new("tui-logout");
+    let file = scratch.0.join(credentials::FILE);
+    let mut store = Protected::at(Some(file.clone()), Scrambling);
+    store
+        .save("anthropic", &Credential::api_key(ANTHROPIC_KEY))
+        .unwrap();
+    store
+        .save("openai", &Credential::api_key(OPENAI_KEY))
+        .unwrap();
+    let mut chat = chat_over(&[anthropic.clone(), openai.clone()], Box::new(store));
+    assert_eq!(chat.login_all(), []);
+    let mut boot = Boot::default();
+    let (conversation, _) = talk(chat);
+    let mut shell = shell(&mut boot, conversation);
+    shell.prompt("First prompt.");
+    shell.enter("/logout anthropic");
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result("/logout anthropic", "Logged out of Anthropic"))
+    );
+    assert_eq!(shell.screen()[2], "  █▀█");
+    assert_eq!(shell.conversation.access_sources(), [false, true]);
+    let reopened = Protected::at(Some(file), Scrambling);
+    assert_eq!(reopened.load("anthropic"), Ok(None));
+    assert_eq!(
+        reopened.load("openai"),
+        Ok(Some(Credential::api_key(OPENAI_KEY)))
+    );
+    assert_eq!(anthropic.keys(), [ANTHROPIC_KEY]);
 }
