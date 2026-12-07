@@ -152,31 +152,35 @@ impl Drop for FreshDirs {
 pub fn test_root() -> PathBuf {
     static ROOT: OnceLock<PathBuf> = OnceLock::new();
     ROOT.get_or_init(|| {
-        let root = env::var_os("RYUZI_TEST_ROOT").map_or_else(env::temp_dir, PathBuf::from);
-        fs::create_dir_all(&root).unwrap_or_else(|error| panic!("create {root:?}: {error}"));
-        let root = root.canonicalize().unwrap();
-        for name in ["USERPROFILE", "HOME"] {
-            let home = env::var_os(name).filter(|home| !home.is_empty());
-            if let Some(home) = home.and_then(|home| Path::new(&home).canonicalize().ok()) {
-                assert!(
-                    !root.starts_with(&home),
-                    "{root:?} lies in the home directory: set RYUZI_TEST_ROOT, TEMP and TMP \
-                     outside it"
-                );
-            }
-        }
-        for dir in root.ancestors() {
-            for marker in ["AGENTS.md", ".ryuzi", ".ryuzi.json", ".git"] {
-                assert!(
-                    !dir.join(marker).exists(),
-                    "{dir:?} holds {marker}: set RYUZI_TEST_ROOT elsewhere"
-                );
-            }
-        }
-        // `canonicalize` adds the verbatim prefix, which a program never sees in its cwd.
-        PathBuf::from(root.to_string_lossy().trim_start_matches(r"\\?\"))
+        vetted_root(env::var_os("RYUZI_TEST_ROOT").map_or_else(env::temp_dir, PathBuf::from))
     })
     .clone()
+}
+
+/// `root`, created when it is missing and canonicalized, after the checks `test_root` makes.
+pub fn vetted_root(root: PathBuf) -> PathBuf {
+    fs::create_dir_all(&root).unwrap_or_else(|error| panic!("create {root:?}: {error}"));
+    let root = root.canonicalize().unwrap();
+    for name in ["USERPROFILE", "HOME"] {
+        let home = env::var_os(name).filter(|home| !home.is_empty());
+        if let Some(home) = home.and_then(|home| Path::new(&home).canonicalize().ok()) {
+            assert!(
+                !root.starts_with(&home),
+                "{root:?} lies in the home directory: set RYUZI_TEST_ROOT, TEMP and TMP \
+                 outside it"
+            );
+        }
+    }
+    for dir in root.ancestors() {
+        for marker in ["AGENTS.md", ".ryuzi", ".ryuzi.json", ".git"] {
+            assert!(
+                !dir.join(marker).exists(),
+                "{dir:?} holds {marker}: set RYUZI_TEST_ROOT elsewhere"
+            );
+        }
+    }
+    // `canonicalize` adds the verbatim prefix, which a program never sees in its cwd.
+    PathBuf::from(root.to_string_lossy().trim_start_matches(r"\\?\"))
 }
 
 /// Runs the packaged binary as the S1 fixtures were measured: piped stdin at EOF, a scrubbed
