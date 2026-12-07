@@ -1,0 +1,84 @@
+{
+  "case": "permission-ask-rules-print",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "41b0f6b4-fba5-4ad2-bc62-83f76857f7dd",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped, stdin at end of file",
+  "summary": "In print mode a matching permissions.ask rule denies the call, because print mode cannot ask: the tool_result says permission has not been granted yet. Ask outranks a matching allow from any source, in both directions; a matching deny outranks ask. An untrusted project's ask rule still applies.",
+  "conditions": [
+    "each run has a fresh probe root under a dedicated probe directory outside the account's home directory, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any directory between it and the drive root. HOME and USERPROFILE are the probe root; the workspace is {home}\\ws, not inside a git repository",
+    "the environment is built from scratch: PATH holds only the System32 and Windows directories (git is not on PATH), NO_COLOR=1, telemetry, nonessential traffic and the autoupdater off",
+    "HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19140, a loopback port assigned to this runner that nothing bound: no listener was seen before each run or at any poll during it",
+    "the dummy key has the form sk-ant-api03-… (68 characters); ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL are unset",
+    "the mock answers the first streamed request with the Bash tool_use of untrusted-project-values.json (mkdir c09-marker, id toolu_c09_000001), then gives its default text reply",
+    "trusted cases: the profile's .claude.json holds only projects[{workspaceFwd}].hasTrustDialogAccepted true. The untrusted case starts with no .claude.json",
+    "each rule is the single entry Bash(mkdir c09-marker) in the named list of the named file: {\"permissions\": {\"ask\": [\"Bash(mkdir c09-marker)\"]}}, and likewise for allow and deny. No file sets a model"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-p", "Create the marker directory.", "--output-format", "json"],
+  "stdinUtf8": "",
+  "toolResults": {
+    "ask": "Claude requested permissions to use Bash, but you haven't granted it yet.",
+    "deny": "Permission to use Bash with command mkdir c09-marker has been denied.",
+    "allowed": "(Bash completed with no output)"
+  },
+  "cases": [
+    { "name": "user ask", "rules": { "user": "ask" }, "result": "ask" },
+    { "name": "project ask", "rules": { "project": "ask" }, "result": "ask" },
+    { "name": "local ask", "rules": { "local": "ask" }, "result": "ask" },
+    { "name": "user ask, project allow", "rules": { "user": "ask", "project": "allow" }, "result": "ask" },
+    { "name": "user allow, project ask", "rules": { "user": "allow", "project": "ask" }, "result": "ask" },
+    { "name": "user ask, local allow", "rules": { "user": "ask", "local": "allow" }, "result": "ask" },
+    { "name": "user allow, local ask", "rules": { "user": "allow", "local": "ask" }, "result": "ask" },
+    { "name": "project ask, local allow", "rules": { "project": "ask", "local": "allow" }, "result": "ask" },
+    { "name": "project allow, local ask", "rules": { "project": "allow", "local": "ask" }, "result": "ask" },
+    { "name": "user ask, project deny", "rules": { "user": "ask", "project": "deny" }, "result": "deny" },
+    { "name": "user deny, project ask", "rules": { "user": "deny", "project": "ask" }, "result": "deny" },
+    { "name": "user deny, local ask", "rules": { "user": "deny", "local": "ask" }, "result": "deny" },
+    { "name": "user allow, project ask, untrusted", "rules": { "user": "allow", "project": "ask" }, "trusted": false, "result": "ask", "note": "the project's ask rule applies before trust; the project has no allow entry, so no 'Ignoring …' notice is printed" },
+    { "name": "user allow (control)", "rules": { "user": "allow" }, "result": "allowed" }
+  ],
+  "expected": {
+    "stdoutJson": {
+      "subtype": "success",
+      "is_error": false,
+      "num_turns": 2,
+      "result": "Mock reply.",
+      "permission_denials": "for ask and deny: [{\"tool_name\": \"Bash\", \"tool_use_id\": \"toolu_c09_000001\", \"tool_input\": {\"command\": \"mkdir c09-marker\", \"description\": \"Create a marker directory\"}}]; for the control: []",
+      "otherFields": "as in fixtures/print/json-result.json; usage, cost and timing not compared"
+    },
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "providerRequests": 2,
+    "requestModel": "claude-opus-5-5 in both requests (the built-in default)",
+    "secondRequestToolResult": {
+      "tool_use_id": "toolu_c09_000001",
+      "is_error": "true for ask and deny, false for the control",
+      "content": "exactly toolResults[result], a plain string with no reminder block",
+      "memberOrder": "ask and deny: type, content, is_error, tool_use_id, cache_control; the control: tool_use_id, type, content, is_error, cache_control (cache_control {\"type\": \"ephemeral\"} in both)"
+    },
+    "workspaceAfterExit": "no c09-marker for ask and deny; c09-marker/ created by the control",
+    "settingsFiles": "unchanged byte for byte",
+    "homeAfterExit": "{home}\\.config\\git\\ignore holding '**/.claude/settings.local.json\\n' in every case with a local file (all trusted), as in permission-local-rules-print.json; nothing in the other cases",
+    "profileAfterExit": "the entries of fixtures/print/json-result.json; the control adds session-env/ and shell-snapshots/ as in permission-allow-vs-deny-print.json"
+  },
+  "negativePath": "Every ask case is a negative path in print mode: the call is not run, the denial goes back to the provider as an error tool_result, and the run still ends with exit 0. The message differs from the 'needs approval' result of a call no rule covers (untrusted-project-values.json) and from a deny rule's.",
+  "identity": {
+    "undecided": {
+      "toolResultText": "the ask result names the assistant ('Claude requested permissions …'); Ryuzi's wording of the assistant's name follows its own identity rules, not decided here",
+      "toolName": "Bash is the comparator's tool name; the tool vocabulary belongs to F08",
+      "settingsPaths": "the comparator's files are {profile}\\settings.json, {workspace}\\.claude\\settings.json and {workspace}\\.claude\\settings.local.json; Ryuzi's are its own (ADR 0004 and ADR 0005)",
+      "rule": "the home excludes-file rule as in local-settings-git-ignore-write.json"
+    }
+  },
+  "normalizations": [
+    "{home} is the home directory, {workspace} and {workspaceFwd} the workspace with backslashes and forward slashes, {profile} the configuration directory.",
+    "The result object's usage, cost, timing, session_id and uuid fields are not compared; {sessionId}, {hex16}, login-path-{hex32}.sh and claude/fswatch-probe-{hex}/ as in permission-allow-vs-deny-print.json."
+  ],
+  "coverage": "Two runs per case, each in a fresh profile under a new probe directory, agreed on stdout (without usage, cost, timing and identifiers), stderr, exit status, both requests' models, tool counts and headers, the last tool result, the settings files and every directory entry added, the home directory included. Not measured: the interactive prompt an ask rule opens, ask against --allowed-tools or --disallowed-tools, other rule forms (prefix or wildcard rules, other tools), an ask rule in an untrusted local file, and ask with defaultMode or --permission-mode settings."
+}
