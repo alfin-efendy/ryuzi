@@ -746,7 +746,7 @@
         "exitCode": 1,
         "stderrUtf8": "Error: --client-data-url: the URL must be the https://downloads.claude.ai/ address Anthropic gave you, exactly as given. Claude Code does not start without the configuration it was given; to start without it, remove the flag, or remove CLAUDE_CODE_CLIENT_DATA_URL from your environment or settings.\n",
         "entries": "initialized",
-        "note": "names a vendor-hosted service or endpoint; no recorded decision gives Ryuzi's wording, so this stderr is the comparator's and is not a settled contract"
+        "note": "names a vendor-hosted service; ADR 0022 settles Ryuzi's wording: 'the https://downloads.claude.ai/ address Anthropic gave you' becomes 'the hosted configuration address you were given', 'Claude Code' becomes 'Ryuzi' and CLAUDE_CODE_CLIENT_DATA_URL becomes RYUZI_CLIENT_DATA_URL. Every other word, the stream, the status and the entries stay as measured, and the expected stderr here is the comparator's. A use that passes every check reports `Error: --client-data-url is not available in Ryuzi.` instead (not measured)"
       }
     },
     {
@@ -1189,7 +1189,7 @@
         "exitCode": 1,
         "stderrUtf8": "Error: --sdk-url rejected: host \"127.0.0.1\" is not an approved Anthropic endpoint. This flag is reserved for Remote Control worker processes connecting to Anthropic's backend.\n",
         "entries": "configWritten",
-        "note": "names a vendor-hosted service or endpoint; no recorded decision gives Ryuzi's wording, so this stderr is the comparator's and is not a settled contract"
+        "note": "names a vendor-hosted service; ADR 0022 settles Ryuzi's wording: 'an approved Anthropic endpoint' becomes 'an approved hosted endpoint' and \"Anthropic's backend\" becomes 'the hosted backend'. Every other word, the stream, the status and the entries stay as measured, and the expected stderr here is the comparator's. A use that passes every check reports `Error: --sdk-url is not available in Ryuzi.` instead (not measured)"
       }
     },
     {
@@ -1329,7 +1329,7 @@
         "exitCode": 1,
         "stderrUtf8": "Error: --forward-home-settings says whether this machine's settings go into a cloud session; pass --cloud (a new session, or one to attach to) or --environment\n",
         "entries": "configWritten",
-        "note": "names a vendor-hosted service or endpoint; no recorded decision gives Ryuzi's wording, so this stderr is the comparator's and is not a settled contract"
+        "note": "names a cloud session or a hosted environment but no vendor span, so ADR 0022 keeps this wording unchanged; a use that passes every check reports `Error: --forward-home-settings is not available in Ryuzi.` instead (not measured)"
       }
     },
     {
@@ -1342,7 +1342,7 @@
         "exitCode": 1,
         "stderrUtf8": "Error: --cloud requires an interactive terminal.\nNon-interactive runs (piped stdout, --init-only, --sdk-url) run locally and would silently ignore --cloud. Drop --cloud, or run in an interactive terminal.\n",
         "entries": "configWritten",
-        "note": "reports as --cloud: ADR 0003 makes invoking --cloud a deliberate difference (capability unavailable until a Ryuzi counterpart exists, fixed with F14); the wording here is the comparator's"
+        "note": "reports as --cloud. It names only options, so ADR 0022 keeps this wording unchanged; a use that passes every check reports `Error: --cloud is not available in Ryuzi.` instead (ADR 0003, ADR 0022; not measured)"
       }
     },
     {
@@ -1364,7 +1364,7 @@
         "exitCode": 1,
         "stderrUtf8": "Error: --attach-serve expects a session id (cse_...), got \"x\"\n",
         "entries": "configWritten",
-        "note": "names a vendor-hosted service or endpoint; no recorded decision gives Ryuzi's wording, so this stderr is the comparator's and is not a settled contract"
+        "note": "names a vendor-hosted service; ADR 0022 settles Ryuzi's wording: '(cse_...)' becomes '(hosted session ID)'. Every other word, the stream, the status and the entries stay as measured, and the expected stderr here is the comparator's. A use that passes every check reports `Error: --attach-serve is not available in Ryuzi.` instead (not measured)"
       }
     },
     {
@@ -1386,7 +1386,7 @@
         "exitCode": 1,
         "stderrUtf8": "Error: --environment expects a self-hosted environment id (ccpool_...), got \"x\"\n",
         "entries": "configWritten",
-        "note": "reports as --environment: ADR 0003 makes invoking --environment a deliberate difference (capability unavailable until a Ryuzi counterpart exists, fixed with F14); the wording here is the comparator's"
+        "note": "reports as --environment. ADR 0022 settles Ryuzi's wording: '(ccpool_...)' becomes '(hosted environment ID)', as in ADR 0003's --environment row; every other word, the stream, the status and the entries stay as measured, and the expected stderr here is the comparator's. A use that passes every check reports `Error: --environment is not available in Ryuzi.` instead (not measured)"
       }
     },
     {
@@ -1408,7 +1408,7 @@
         "exitCode": 1,
         "stderrUtf8": "Error: --correlation-id requires --environment\n",
         "entries": "configWritten",
-        "note": "names a vendor-hosted service or endpoint; no recorded decision gives Ryuzi's wording, so this stderr is the comparator's and is not a settled contract"
+        "note": "names a cloud session or a hosted environment but no vendor span, so ADR 0022 keeps this wording unchanged; a use that passes every check reports `Error: --correlation-id is not available in Ryuzi.` instead (not measured)"
       }
     },
     {
@@ -1430,7 +1430,7 @@
         "exitCode": 1,
         "stderrUtf8": "Error: --metadata requires --environment\n",
         "entries": "configWritten",
-        "note": "names a vendor-hosted service or endpoint; no recorded decision gives Ryuzi's wording, so this stderr is the comparator's and is not a settled contract"
+        "note": "names a cloud session or a hosted environment but no vendor span, so ADR 0022 keeps this wording unchanged; a use that passes every check reports `Error: --metadata is not available in Ryuzi.` instead (not measured)"
       }
     },
     {
@@ -1452,7 +1452,7 @@
         "exitCode": 1,
         "stderrUtf8": "Error: --ref sets the base branch for a cloud session; pass --cloud or --environment\n",
         "entries": "configWritten",
-        "note": "names a vendor-hosted service or endpoint; no recorded decision gives Ryuzi's wording, so this stderr is the comparator's and is not a settled contract"
+        "note": "names a cloud session or a hosted environment but no vendor span, so ADR 0022 keeps this wording unchanged; a use that passes every check reports `Error: --ref is not available in Ryuzi.` instead (not measured)"
       }
     },
     {
@@ -1474,7 +1474,7 @@
         "exitCode": 1,
         "stderrUtf8": "Error: --on-branch resumes work on a branch in a cloud session; pass --cloud or --environment\n",
         "entries": "configWritten",
-        "note": "names a vendor-hosted service or endpoint; no recorded decision gives Ryuzi's wording, so this stderr is the comparator's and is not a settled contract"
+        "note": "names a cloud session or a hosted environment but no vendor span, so ADR 0022 keeps this wording unchanged; a use that passes every check reports `Error: --on-branch is not available in Ryuzi.` instead (not measured)"
       }
     },
     {
@@ -1487,7 +1487,7 @@
         "exitCode": 1,
         "stderrUtf8": "--rc starts an interactive session. It stopped here because output isn't going to a terminal and this folder isn't trusted, so no prompt could ask you to trust it. Nothing from this folder ran.\nTo use Remote Control, run this or `claude remote-control` at a terminal and accept the trust prompt. Or, if you trust this folder, add -p and a prompt: -p runs this folder's hooks and settings.\n",
         "entries": "none",
-        "note": "names a vendor-hosted service or endpoint; no recorded decision gives Ryuzi's wording, so this stderr is the comparator's and is not a settled contract"
+        "note": "names a vendor-hosted service; ADR 0022 settles Ryuzi's wording: '`claude remote-control`' becomes '`ryuzi remote-control`' (ADR 0001's executable). Every other word, the stream, the status and the entries stay as measured, and the expected stderr here is the comparator's. A use that passes every check reports `Error: --rc is not available in Ryuzi.` instead (not measured)"
       }
     }
   ],
@@ -1522,7 +1522,7 @@
     "observed": "the same stdout, stderr, status and entries in every case; the mock received no request and the logger no connection"
   },
   "normalizations": [
-    "Stderr applies the ADR 0001 identity substitutions where a row's note says so; rows whose note names a vendor-hosted service keep the comparator's wording.",
+    "Stderr applies the ADR 0001 identity substitutions where a row's note says so. Rows whose note names a vendor-hosted service, a cloud session or a hosted environment keep the comparator's wording in their expected stderr; Ryuzi applies the ADR 0022 span table to the 11 rows it lists, and reports a use that passes every check as unavailable.",
     "Entry names are the comparator's profile layout under its configuration directory and its temporary-directory folder. ADR 0004 maps the global state file to .ryuzi.json in the directory RYUZI_CONFIG_DIR names; as in fixtures/print/no-input.json, profile file names and formats are recorded, not prescribed, and the workspace, home and app-data directories must stay empty.",
     "{workspace} is the working directory's absolute path; {ms} in a backup file name is a millisecond timestamp; {loggerPort} is the refusing logger's port. File contents are not compared.",
     "The two runs of every case agreed after these normalizations; --debug-to-stderr agreed in line structure and final effects, not in bytes."
