@@ -4,6 +4,7 @@
 
 pub mod anthropic;
 pub mod commands;
+pub mod credentials;
 pub mod files;
 pub mod git_ignore;
 pub mod history;

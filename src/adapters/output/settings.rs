@@ -1,8 +1,8 @@
 //! A Workspace's project settings file, `.ryuzi/settings.json` (ADR 0005), read only as far as
 //! opening the Workspace needs: whether it parses and whether it sets environment variables, and
 //! in print mode its environment values and the number of its allow rules. Also the user settings
-//! file, `settings.json` in the global data directory (ADR 0004), as far as its `tui` setting, and
-//! in print mode the `model` setting of the local, project and user settings files.
+//! file, `settings.json` in the global data directory (ADR 0004), as far as its `tui` and `model`
+//! settings, and the `model` setting of the local, project and user settings files.
 
 use std::fs;
 use std::io;
@@ -42,6 +42,23 @@ pub fn set_user_renderer(renderer: Renderer) -> io::Result<()> {
 
 /// As `set_user_renderer`, in the settings file `file`. A missing directory for it is made.
 fn set_renderer_in(file: &Path, renderer: Renderer) -> io::Result<()> {
+    change(file, |settings| set_tui(settings, renderer))
+}
+
+/// Sets `model` in the user settings file, as /model saves the default for new sessions, and
+/// keeps every other key in its place.
+pub fn set_user_model(model: &str) -> io::Result<()> {
+    match user_settings_file() {
+        Some(file) => change(&file, |settings| {
+            settings.insert("model".into(), model.into());
+        }),
+        None => Ok(()),
+    }
+}
+
+/// Applies `edit` to the JSON object in the settings file `file`, or to an empty one when there
+/// is no file. A file that is not a JSON object is left as it is. A missing directory is made.
+fn change(file: &Path, edit: impl FnOnce(&mut Map<String, Value>)) -> io::Result<()> {
     let mut settings = match fs::read(file) {
         Ok(bytes) => match serde_json::from_slice(&bytes) {
             Ok(Value::Object(settings)) => settings,
@@ -55,7 +72,7 @@ fn set_renderer_in(file: &Path, renderer: Renderer) -> io::Result<()> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Map::new(),
         Err(error) => return Err(error),
     };
-    set_tui(&mut settings, renderer);
+    edit(&mut settings);
     let mut text = serde_json::to_string_pretty(&settings)?;
     text.push('\n');
     if let Some(directory) = file.parent() {

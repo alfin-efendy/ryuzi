@@ -1,5 +1,5 @@
-//! The Anthropic Messages API: one streamed request per prompt, configured from the Provider's
-//! own environment variables (ADR 0008). Ryuzi identifies itself with its own User-Agent and
+//! The Anthropic Messages API: one streamed request per prompt, carrying the history before it,
+//! configured from the Provider's own environment variables (ADR 0008). Ryuzi identifies itself with its own User-Agent and
 //! sends no other client's headers (ADR 0017); the user's own `ANTHROPIC_CUSTOM_HEADERS` are sent
 //! after them.
 
@@ -9,6 +9,8 @@ use std::time::Instant;
 use serde_json::Value;
 
 use super::http::{self, Endpoint};
+use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
+use crate::domain::session::Message;
 use crate::domain::turn::{Reply, Timeline, TurnError, Usage};
 
 /// The Messages API version the request and stream follow.
@@ -36,12 +38,11 @@ const OWN_HEADERS: [&str; 9] = [
 const INVALID_CUSTOM_HEADERS: &str =
     "Invalid ANTHROPIC_CUSTOM_HEADERS · Fix the environment variable";
 
-/// The Messages endpoint of one Anthropic-compatible server, with its key, the Model to ask and
-/// the user's custom headers, or the message that refuses them.
+/// The Messages endpoint of one Anthropic-compatible server, with the environment's key and the
+/// user's custom headers, or the message that refuses them.
 pub struct Anthropic {
     endpoint: Endpoint,
     api_key: String,
-    model: String,
     custom_headers: Result<Vec<(String, String)>, String>,
 }
 
@@ -49,34 +50,50 @@ impl Anthropic {
     /// The Provider's ID (ADR 0020), as `<provider-id>::<model-id>` names it (ADR 0001).
     pub const PROVIDER: &str = "anthropic";
 
-    /// The adapter for `model` as `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and
-    /// `ANTHROPIC_CUSTOM_HEADERS` configure it, looked up by `var`. `None` when one of the first
-    /// two is missing or empty, or when the base URL is not a plain `http://` URL, which this
-    /// build cannot reach yet.
-    pub fn from_vars(model: String, var: impl Fn(&str) -> Option<String>) -> Option<Anthropic> {
+    /// The adapter as `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and `ANTHROPIC_CUSTOM_HEADERS`
+    /// configure it, looked up by `var`. `None` when one of the first two is missing or empty, or
+    /// when the base URL is not a plain `http://` URL, which this build cannot reach yet.
+    pub fn from_vars(var: impl Fn(&str) -> Option<String>) -> Option<Anthropic> {
         let var = |name| var(name).filter(|value| !value.is_empty());
         Some(Anthropic {
             endpoint: Endpoint::parse(&var("ANTHROPIC_BASE_URL")?)?,
             api_key: var("ANTHROPIC_API_KEY")?,
-            model,
             custom_headers: custom_headers(&var("ANTHROPIC_CUSTOM_HEADERS").unwrap_or_default()),
         })
     }
 
-    /// Sends `prompt` as the only user message and reads the streamed reply to its end. A custom
-    /// header value that cannot be sent refuses the turn before any request.
-    pub fn reply(&self, prompt: &str) -> Result<Reply, TurnError> {
+    /// The environment's key, which is kept for this process only (ADR 0010).
+    pub fn credential(&self) -> Credential {
+        Credential::api_key(self.api_key.clone())
+    }
+
+    /// Sends `prompt` to `model` as the only user message and reads the streamed reply to its end.
+    pub fn reply(&self, model: &str, prompt: &str) -> Result<Reply, TurnError> {
+        let messages = [Message::User(prompt.to_owned())];
+        self.send(model, &messages, &self.api_key, &mut |_| {})
+    }
+
+    /// Sends `messages` to `model` with `api_key`, reports each part of the reply to `delta` as
+    /// it arrives, and reads the reply to its end. A custom header value that cannot be sent
+    /// refuses the turn before any request.
+    fn send(
+        &self,
+        model: &str,
+        messages: &[Message],
+        api_key: &str,
+        delta: &mut dyn FnMut(Delta),
+    ) -> Result<Reply, TurnError> {
         let custom_headers = self
             .custom_headers
             .as_ref()
             .map_err(|message| TurnError::Invalid(message.clone()))?;
-        let body = request_body(&self.model, prompt);
+        let body = request_body(model, messages);
         let mut headers = vec![
             ("Accept", "application/json"),
             ("Content-Type", "application/json"),
             ("User-Agent", USER_AGENT),
             ("anthropic-version", API_VERSION),
-            ("x-api-key", self.api_key.as_str()),
+            ("x-api-key", api_key),
         ];
         headers.extend(
             custom_headers
@@ -98,8 +115,39 @@ impl Anthropic {
             )));
         }
         let mut stream = Stream::new(sent);
-        read_events(body, |event| stream.apply(event))?;
-        stream.finish(&self.model)
+        read_events(body, |event| stream.apply(event, delta))?;
+        stream.finish(model)
+    }
+}
+
+/// The Anthropic adapter as the shell's Provider. Its catalog is not read: login sends no request
+/// (ADR 0021) and there is no built-in default Model (ADR 0020).
+impl Provider for Anthropic {
+    fn id(&self) -> &str {
+        Anthropic::PROVIDER
+    }
+
+    fn name(&self) -> &str {
+        "Anthropic"
+    }
+
+    fn connect(&self, _credential: &Credential) -> Result<Catalog, String> {
+        Ok(Catalog::default())
+    }
+
+    fn stream(
+        &self,
+        request: &Request,
+        credential: &Credential,
+        delta: &mut dyn FnMut(Delta),
+    ) -> Result<(), TurnError> {
+        self.send(
+            &request.model,
+            &request.messages,
+            credential.secret(),
+            delta,
+        )
+        .map(|_| ())
     }
 }
 
@@ -164,13 +212,23 @@ fn line_break(value: &str) -> Option<String> {
     ))
 }
 
-/// The request: the Model ID unchanged, the prompt as the one text block of the one user message,
-/// thinking off and a streamed reply.
-fn request_body(model: &str, prompt: &str) -> String {
+/// The request: the Model ID unchanged, each message's text as its one text block, thinking off
+/// and a streamed reply.
+fn request_body(model: &str, messages: &[Message]) -> String {
+    let messages: Vec<Value> = messages
+        .iter()
+        .map(|message| {
+            let (role, text) = match message {
+                Message::User(text) => ("user", text),
+                Message::Assistant(text) => ("assistant", text),
+            };
+            serde_json::json!({"role": role, "content": [{"type": "text", "text": text}]})
+        })
+        .collect();
     format!(
-        r#"{{"model":{},"messages":[{{"role":"user","content":[{{"type":"text","text":{}}}]}}],"max_tokens":{MAX_OUTPUT_TOKENS},"thinking":{{"type":"disabled"}},"stream":true}}"#,
+        r#"{{"model":{},"messages":{},"max_tokens":{MAX_OUTPUT_TOKENS},"thinking":{{"type":"disabled"}},"stream":true}}"#,
         Value::from(model),
-        Value::from(prompt)
+        Value::from(messages)
     )
 }
 
@@ -218,6 +276,8 @@ struct Stream {
     first_event: Option<Instant>,
     first_text: Option<Instant>,
     text: String,
+    /// The index of the text block being streamed.
+    text_block: Option<u64>,
     stop_reason: Option<String>,
     usage: Usage,
     complete: bool,
@@ -230,14 +290,16 @@ impl Stream {
             first_event: None,
             first_text: None,
             text: String::new(),
+            text_block: None,
             stop_reason: None,
             usage: Usage::default(),
             complete: false,
         }
     }
 
-    /// Applies one event's data; `Ok(true)` once the message has stopped.
-    fn apply(&mut self, data: &str) -> Result<bool, TurnError> {
+    /// Applies one event's data and reports a text part or a text block's end to `delta`;
+    /// `Ok(true)` once the message has stopped.
+    fn apply(&mut self, data: &str, delta: &mut dyn FnMut(Delta)) -> Result<bool, TurnError> {
         let now = Instant::now();
         self.first_event.get_or_insert(now);
         let event: Value = serde_json::from_str(data)
@@ -245,10 +307,17 @@ impl Stream {
         match event["type"].as_str() {
             Some("message_start") => self.count(&event["message"]["usage"]),
             Some("content_block_start") if event["content_block"]["type"] == "text" => {
-                self.push_text(event["content_block"]["text"].as_str(), now);
+                self.text_block = Some(event["index"].as_u64().unwrap_or_default());
+                self.push_text(event["content_block"]["text"].as_str(), now, delta);
             }
             Some("content_block_delta") if event["delta"]["type"] == "text_delta" => {
-                self.push_text(event["delta"]["text"].as_str(), now);
+                self.push_text(event["delta"]["text"].as_str(), now, delta);
+            }
+            Some("content_block_stop")
+                if self.text_block == Some(event["index"].as_u64().unwrap_or_default()) =>
+            {
+                self.text_block = None;
+                delta(Delta::BlockEnd);
             }
             Some("message_delta") => {
                 if let Some(reason) = event["delta"]["stop_reason"].as_str() {
@@ -272,10 +341,11 @@ impl Stream {
         Ok(false)
     }
 
-    fn push_text(&mut self, text: Option<&str>, now: Instant) {
+    fn push_text(&mut self, text: Option<&str>, now: Instant, delta: &mut dyn FnMut(Delta)) {
         if let Some(text) = text.filter(|text| !text.is_empty()) {
             self.first_text.get_or_insert(now);
             self.text.push_str(text);
+            delta(Delta::Text(text.to_owned()));
         }
     }
 
@@ -327,14 +397,17 @@ mod tests {
 
     fn events(wire: &'static str) -> Result<Reply, TurnError> {
         let mut stream = Stream::new(Instant::now());
-        read_events(Box::new(wire.as_bytes()), |event| stream.apply(event))?;
+        read_events(Box::new(wire.as_bytes()), |event| {
+            stream.apply(event, &mut |_| {})
+        })?;
         stream.finish("m")
     }
 
     #[test]
     fn the_request_carries_the_prompt_unchanged_as_the_last_user_text_block() {
+        let messages = [Message::User("Say \"hi\".\n".into())];
         let body: Value =
-            serde_json::from_str(&request_body("claude-opus-5-5", "Say \"hi\".\n")).unwrap();
+            serde_json::from_str(&request_body("claude-opus-5-5", &messages)).unwrap();
         assert_eq!(body["model"], "claude-opus-5-5");
         assert_eq!(body["messages"][0]["role"], "user");
         assert_eq!(body["messages"][0]["content"][0]["text"], "Say \"hi\".\n");
@@ -373,6 +446,41 @@ mod tests {
         assert!(reply.timeline.first_text.is_some());
     }
 
+    #[test]
+    fn the_history_goes_before_the_prompt_and_text_parts_are_reported_as_they_arrive() {
+        let messages = [
+            Message::User("One.".into()),
+            Message::Assistant("Two.".into()),
+            Message::User("Three.".into()),
+        ];
+        let body: Value = serde_json::from_str(&request_body("m", &messages)).unwrap();
+        assert_eq!(body["messages"][1]["role"], "assistant");
+        assert_eq!(body["messages"][1]["content"][0]["text"], "Two.");
+        assert_eq!(body["messages"][2]["role"], "user");
+        assert_eq!(body["messages"][2]["content"][0]["text"], "Three.");
+        let wire = concat!(
+            "data: {\"type\":\"message_start\",\"message\":{\"usage\":{}}}\n\n",
+            "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello \"}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"world.\"}}\n\n",
+            "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+            "data: {\"type\":\"message_stop\"}\n\n",
+        );
+        let mut parts = Vec::new();
+        let mut stream = Stream::new(Instant::now());
+        read_events(Box::new(wire.as_bytes()), |event| {
+            stream.apply(event, &mut |delta| parts.push(delta))
+        })
+        .unwrap();
+        assert_eq!(
+            parts,
+            [
+                Delta::Text("Hello ".into()),
+                Delta::Text("world.".into()),
+                Delta::BlockEnd
+            ]
+        );
+    }
     #[test]
     fn a_stream_without_its_stop_event_is_a_failure() {
         let result = events(
@@ -438,10 +546,12 @@ mod tests {
         let refused = Anthropic {
             endpoint: Endpoint::parse("http://127.0.0.1:9").unwrap(),
             api_key: "k".to_owned(),
-            model: "m".to_owned(),
             custom_headers: custom_headers("X-C09-Ctl: a\rb"),
         };
-        assert!(matches!(refused.reply("hi"), Err(TurnError::Invalid(_))));
+        assert!(matches!(
+            refused.reply("m", "hi"),
+            Err(TurnError::Invalid(_))
+        ));
     }
 
     #[test]

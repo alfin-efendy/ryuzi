@@ -56,6 +56,25 @@ pub enum Effect {
     Switch(Renderer, String),
     /// Adds this entry to the transcript.
     Transcript(Entry),
+    /// Submits this prompt.
+    Submit(String),
+    /// `/login <provider>`, typed as `line`.
+    Login {
+        provider: String,
+        line: String,
+    },
+    /// `/logout <provider>`, typed as `line`.
+    Logout {
+        provider: String,
+        line: String,
+    },
+    /// `/model <selector>`, typed as `line`.
+    Model {
+        selector: String,
+        line: String,
+    },
+    /// Saves this selection as the `model` user setting.
+    SaveModel(String),
 }
 
 /// The open list and what it was made from. Nothing is selected until Down or Up when the list
@@ -107,6 +126,8 @@ pub struct Composer {
     dismissed: bool,
     /// The last text this composer added to the history; the same text again is not added.
     kept: Option<String>,
+    /// A Turn is running: Enter keeps a prompt in the draft.
+    busy: bool,
 }
 
 impl Composer {
@@ -124,6 +145,11 @@ impl Composer {
 
     pub fn draft(&self) -> &Draft {
         &self.draft
+    }
+
+    /// Whether a Turn is running.
+    pub fn set_busy(&mut self, busy: bool) {
+        self.busy = busy;
     }
 
     /// Offers the commands of `renderer`.
@@ -218,7 +244,7 @@ impl Composer {
             Key::End => draft.end(width),
             Key::Meta('b') => draft.word_left(),
             Key::Meta('f') => draft.word_right(),
-            Key::Tab | Key::CtrlHome | Key::CtrlEnd | Key::Meta(_) => {}
+            Key::Tab | Key::CtrlHome | Key::CtrlEnd | Key::CtrlO | Key::Meta(_) => {}
         }
         Vec::new()
     }
@@ -423,7 +449,8 @@ impl Composer {
     /// Enter after a backslash replaces it with a newline. Enter on a command runs it; on an
     /// unknown one it adds a notice to the transcript, with the name it most likely meant, and
     /// another with its arguments; on a lone '/' the form of a command. Both clear the draft and
-    /// keep it in the history.
+    /// keep it in the history. Enter on other text submits it as a prompt, unless a Turn is
+    /// running.
     fn enter(&mut self) -> Vec<Effect> {
         if self.draft.before_cursor() == Some('\\') {
             self.draft.backspace();
@@ -433,7 +460,12 @@ impl Composer {
         let text = self.draft.text();
         let text = text.trim();
         let Some(line) = text.strip_prefix('/') else {
-            return Vec::new();
+            if text.is_empty() || self.busy {
+                return Vec::new();
+            }
+            let prompt = text.to_owned();
+            self.draft.clear();
+            return vec![Effect::History(prompt.clone()), Effect::Submit(prompt)];
         };
         if line.is_empty() {
             self.draft.clear();
@@ -481,6 +513,20 @@ impl Composer {
             ("exit", _) => Effect::Exit,
             ("tui", "classic") => Effect::Switch(Renderer::Classic, line.clone()),
             ("tui", "fullscreen") => Effect::Switch(Renderer::Fullscreen, line.clone()),
+            // Bare /login, /logout and /model are their own entries (P07, P12); with an argument
+            // they connect or disconnect a Provider or select a Model.
+            ("login", provider) if !provider.is_empty() => Effect::Login {
+                provider: provider.to_owned(),
+                line: line.clone(),
+            },
+            ("logout", provider) if !provider.is_empty() => Effect::Logout {
+                provider: provider.to_owned(),
+                line: line.clone(),
+            },
+            ("model", selector) if !selector.is_empty() => Effect::Model {
+                selector: selector.to_owned(),
+                line: line.clone(),
+            },
             _ => return None,
         };
         self.draft.clear();
@@ -761,6 +807,30 @@ mod tests {
             [Effect::BackslashReturn]
         );
         assert_eq!(composer.draft().text(), "two\n");
+        assert_eq!(
+            press(&mut composer, Key::Enter, start),
+            [Effect::History("two".into()), Effect::Submit("two".into())]
+        );
+        assert!(composer.draft().is_empty());
+    }
+
+    #[test]
+    fn enter_submits_a_prompt_unless_a_turn_runs() {
+        let start = Instant::now();
+        let mut composer = fresh();
+        composer.set_busy(true);
+        typed(&mut composer, "  Say hello. ", start);
+        assert!(press(&mut composer, Key::Enter, start).is_empty());
+        assert_eq!(composer.draft().text(), "  Say hello. ");
+        composer.set_busy(false);
+        assert_eq!(
+            press(&mut composer, Key::Enter, start),
+            [
+                Effect::History("Say hello.".into()),
+                Effect::Submit("Say hello.".into())
+            ]
+        );
+        typed(&mut composer, "   ", start);
         assert!(press(&mut composer, Key::Enter, start).is_empty());
     }
 

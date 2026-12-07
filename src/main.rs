@@ -4,13 +4,16 @@ mod domain;
 
 use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::{env, process::ExitCode};
 
 use adapters::input::cli::{self, Invocation};
 use adapters::input::{print, tui};
 use adapters::output::anthropic::Anthropic;
+use adapters::output::credentials::Memory;
 use adapters::output::profile::{self, GlobalState};
 use adapters::output::{git_ignore, repository, settings, temporary};
+use application::chat::{self, Chat, Provider};
 use application::model::ModelSources;
 use application::workspace::{Opening, Profile};
 use domain::workspace::{ProjectValues, TrustRoot};
@@ -20,8 +23,19 @@ fn main() -> ExitCode {
     match cli::parse(&args) {
         Ok(Invocation::Version { verbose }) => cli::answer(&cli::version(verbose)),
         Ok(Invocation::Help) => cli::answer(&cli::help()),
-        Ok(Invocation::Interactive { slash_commands }) => match open_workspace() {
-            Some(opening) => tui::run(opening, slash_commands),
+        Ok(Invocation::Interactive {
+            slash_commands,
+            model,
+        }) => match open_workspace() {
+            Some(opening) => {
+                let chat =
+                    chat_with(Anthropic::from_vars(|name| env::var(name).ok()).map(Arc::new));
+                // A `--model` that names no Model ends the launch before the shell opens.
+                if let Some(Err(unresolved)) = model.as_deref().map(|model| chat.resolve(model)) {
+                    return cli::refuse(&format!("error: {}", chat::describe(&unresolved)), 1);
+                }
+                tui::run(opening, slash_commands, chat, model)
+            }
             None => cli::unsupported(),
         },
         Ok(Invocation::Print(mut options)) => {
@@ -38,7 +52,8 @@ fn main() -> ExitCode {
                     .or_else(|| env::var(name).ok())
             };
             // ADR 0020: no built-in default. Print mode reaches only the Anthropic adapter
-            // (ADR 0008), so a Model on another Provider is not supported yet.
+            // (ADR 0008), so a Model on another Provider is not supported yet. It selects as the
+            // shell does, without consent (ADR 0010).
             let sources = ModelSources {
                 option: options.model.take(),
                 environment: var("ANTHROPIC_MODEL"),
@@ -46,24 +61,28 @@ fn main() -> ExitCode {
                     .map(|workspace| settings::model_settings(&workspace))
                     .unwrap_or_default(),
             };
-            let provider = match sources.select() {
+            let anthropic = Anthropic::from_vars(var).map(Arc::new);
+            let mut chat = chat_with(anthropic.clone());
+            let provider = match sources.pick() {
                 None => Err(print::Unconfigured::NoModel),
-                Some(model) => model
-                    .id_for(Anthropic::PROVIDER)
-                    .and_then(|id| Anthropic::from_vars(id.to_owned(), var))
+                Some((selected, _)) => chat
+                    .choose_headless(&selected)
+                    .ok()
+                    .zip(anthropic)
+                    .map(|(model, provider)| (provider, model.id))
                     .ok_or(print::Unconfigured::Unsupported),
             };
             let ignore_local_settings = print_ignores_local_settings();
             print::run(
                 options,
                 &notices,
-                provider.map(|provider| {
+                provider.map(|(provider, model)| {
                     move |prompt: &str| {
                         if ignore_local_settings {
                             // Housekeeping, as on the comparator: a failure does not stop the turn.
                             let _ = git_ignore::ignore_local_settings();
                         }
-                        provider.reply(prompt)
+                        provider.reply(&model, prompt)
                     }
                 }),
             )
@@ -98,6 +117,21 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// A chat with the Anthropic adapter as the environment configures it (ADR 0008), if it does,
+/// with the environment's key kept in memory only (ADR 0010) and access added without a request
+/// (ADR 0021).
+fn chat_with(anthropic: Option<Arc<Anthropic>>) -> Chat {
+    let mut providers: Vec<Arc<dyn Provider>> = Vec::new();
+    let mut store = Memory::default();
+    if let Some(anthropic) = anthropic {
+        store = store.with(Anthropic::PROVIDER, anthropic.credential());
+        providers.push(anthropic);
+    }
+    let mut chat = Chat::new(providers, Box::new(store));
+    let _ = chat.login(Anthropic::PROVIDER);
+    chat
 }
 
 /// Whether a trust record trusts the current directory, as a launch decides it.

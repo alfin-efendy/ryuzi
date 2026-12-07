@@ -1,0 +1,167 @@
+//! A Session's routing state (ADR 0001, ADR 0007, plans/001-product-design.md "Routing, access
+//! and consent"): its Conversation History, the Active Model that history may be sent to, a
+//! selection waiting for consent, and the wait for an explicitly submitted prompt that only such a
+//! prompt releases.
+
+use super::model::ModelRef;
+
+/// One message of the Conversation History.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Message {
+    User(String),
+    Assistant(String),
+}
+
+/// Why a request would be sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the helpers that send these (compaction, suggestions, fallback, delegated requests, titles) are later tickets'; the check is in place before them"
+    )
+)]
+pub enum Intent {
+    /// A prompt the user submitted.
+    Prompt,
+    Compaction,
+    Suggestion,
+    Fallback,
+    Delegated,
+    Title,
+}
+
+/// Why a request carrying Session content may not be sent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Denied {
+    /// There is no usable Active Model.
+    NoModel,
+    /// The recipient is not the Active Model's Provider.
+    OtherProvider { recipient: String, active: String },
+    /// Only a submitted prompt may be sent until one is: at the Session's start and after a
+    /// confirmed transfer.
+    AwaitingPrompt,
+}
+
+/// What a login did to the selection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Login {
+    /// The usable Active Model stays.
+    Kept,
+    /// The empty Session took the Provider's Default Model.
+    Adopted(ModelRef),
+    /// Access only: no Active Model.
+    AccessOnly,
+}
+
+/// A selection that sends the history to a new destination, waiting for the user's answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Consent {
+    pub target: ModelRef,
+    /// The Active Model the selection would replace, if any.
+    pub from: Option<ModelRef>,
+    /// How many messages of history the target would receive with the next prompt.
+    pub messages: usize,
+}
+
+/// What an explicit selection did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Choice {
+    /// The Model is the Active Model.
+    Selected(ModelRef),
+    /// The Model waits for consent; the selection is unchanged until then.
+    Confirm(Consent),
+}
+
+#[derive(Debug, Clone)]
+pub struct Session {
+    history: Vec<Message>,
+    active: Option<ModelRef>,
+    pending: Option<ModelRef>,
+    awaiting_prompt: bool,
+}
+
+impl Default for Session {
+    fn default() -> Session {
+        Session {
+            history: Vec::new(),
+            active: None,
+            pending: None,
+            awaiting_prompt: true,
+        }
+    }
+}
+
+impl Session {
+    pub fn history(&self) -> &[Message] {
+        &self.history
+    }
+
+    pub fn active(&self) -> Option<&ModelRef> {
+        self.active.as_ref()
+    }
+
+    #[cfg(test)]
+    pub fn pending(&self) -> Option<&ModelRef> {
+        self.pending.as_ref()
+    }
+
+    /// Access to `provider`, whose catalog has `default`, was added. A usable Active Model stays;
+    /// only an empty Session without one takes the Default Model.
+    pub fn login(&mut self, provider: &str, default: Option<&str>) -> Login {
+        // P06: the routing rules are not written yet; a login only adds access.
+        let _ = (provider, default);
+        Login::AccessOnly
+    }
+
+    /// Access to `provider` was lost: an Active Model there is unset and any pending selection is
+    /// discarded. The history stays.
+    pub fn lose(&mut self, provider: &str) {
+        todo!("P06")
+    }
+
+    /// `model` is no longer available: it is unset if active, and any pending selection is
+    /// discarded.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "no catalog refresh reports a removed Model yet (M3's resume)"
+        )
+    )]
+    pub fn remove_model(&mut self, model: &ModelRef) {
+        todo!("P06")
+    }
+
+    /// An explicit selection of `model`. In an empty Session, or between Models of the Active
+    /// Model's Provider, it applies at once and leaves the wait for a prompt as it is; otherwise it
+    /// waits for consent.
+    pub fn choose(&mut self, model: ModelRef) -> Choice {
+        todo!("P06")
+    }
+
+    /// Consent was given: the pending Model becomes the Active Model, which receives nothing until
+    /// the next submitted prompt.
+    pub fn confirm(&mut self) -> Option<ModelRef> {
+        todo!("P06")
+    }
+
+    /// Consent was refused: the pending Model is discarded and the selection stays.
+    pub fn cancel(&mut self) -> Option<ModelRef> {
+        todo!("P06")
+    }
+
+    /// Checks a request for `intent` to `recipient` immediately before it is sent, and returns
+    /// the Model it may name. A submitted prompt releases the wait for one.
+    pub fn dispatch(&mut self, intent: Intent, recipient: &str) -> Result<ModelRef, Denied> {
+        todo!("P06")
+    }
+
+    /// A completed exchange joins the history.
+    pub fn record(&mut self, prompt: &str, reply: &str) {
+        todo!("P06")
+    }
+}
+
+#[cfg(test)]
+mod tests;
