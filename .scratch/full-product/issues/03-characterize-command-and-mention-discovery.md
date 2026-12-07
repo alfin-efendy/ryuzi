@@ -193,6 +193,14 @@ The independent verification `19920cd3-86f3-469e-bf16-31519860ba15` of `8ad1c74`
   - the `late` and `early` launch 1 variants of entry 34.
 - The fixture writers of wave 7, changed only in the wording and in listing the exit write at 80x24, checked every value against both new runs and stopped at any difference. Run on the wave 7 runs of `3278d8a6-…`, the same writers gave the same fixtures, apart from the evidence fields and the coverage.
 
+### Probe conditions for the wave 7 second correction round
+
+The independent verification `eb2327ce-f2be-4349-8404-4464032e13d3` of `2032e8c` rejected two fixtures. Their exit steps listed `.claude.json`'s exit write but not the session transcript's write after the Ctrl+C. The two cases were measured again under the conditions of the first correction round, with these differences:
+
+- Evidence: entries 37 and 38 at 80x24, `48cf3cee-9df3-475a-a62b-b6adf3b0b202` (`k80-1`, `k80-2`, `c80-1`, `c80-2`).
+- The run directories lay in another new label folder of the same probe root. The driver's cases are unchanged.
+- The fixture writers now read each exit step's list from the runs: every change the file lists keep, from the Ctrl+C on. They checked it and every other value against both new runs and stopped at any difference. Run on the 80x24 runs of `58b2db97-…` and of `3278d8a6-…`, they give the same lists.
+
 ### Timed effects
 
 Evidence `09b62de4-c66a-4917-8174-ffe4f648ad99`, recorded as `timedEffects` in [slash-menu-120x40](../../../fixtures/discovery/slash-menu-120x40.json). Two runs agreed. Times are counted from the first frame that showed the composer.
@@ -659,7 +667,7 @@ Session files, evidence `3790c10e-7fdf-4a25-aa05-f410118b389d`, recorded as `ses
     - Observed: the 80x24 rows equal the 120x40 ones, shifted to the window at rows 15-19, with the 80-column wrapping of entry 20.
     - Static reading: the Autocomplete keybinding context binds Tab, Esc, Up and Down. Enter belongs to the prompt. PageUp and PageDown are bound only in the Scroll context.
     - Negative path: no request. The launch writes only `history.jsonl`, for `/theme`, and `.claude.json`'s exit write after the Ctrl+C; the 80x24 fixture lists the exit write, and the 120x40 fixture leaves `.claude.json` out by its normalization.
-37. **@ list keys.** [mention-keys-120x40](../../../fixtures/discovery/mention-keys-120x40.json) and [mention-keys-80x24](../../../fixtures/discovery/mention-keys-80x24.json), evidence `58b2db97-…` (launch 3 of the same runs); first measured in `3278d8a6-…`, which agrees.
+37. **@ list keys.** [mention-keys-120x40](../../../fixtures/discovery/mention-keys-120x40.json) and [mention-keys-80x24](../../../fixtures/discovery/mention-keys-80x24.json), evidence `58b2db97-…` at 120x40 and `48cf3cee-9df3-475a-a62b-b6adf3b0b202` at 80x24 (launch 3 of the same run names). At 80x24, `58b2db97-…` and the first measurement `3278d8a6-…` agree and are the fixture's `earlierEvidence`; at 120x40, `3278d8a6-…` agrees.
     - Mode and preconditions: as entry 36, and so are the draft clears (End, then Backspace; the `x6` and `m6` clears follow a cursor inside the draft).
     - Invocation:
       - `@alp` five times, ended by: Down then Tab; Down ×2 then Tab; Down then Enter; Down ×2 then Enter; Tab alone;
@@ -676,8 +684,8 @@ Session files, evidence `3790c10e-7fdf-4a25-aa05-f410118b389d`, recorded as `ses
     - Observed: an `@` typed mid-draft lists for the word at the cursor. Enter inserts `README.md ` there and keeps the rest, leaving two spaces before `please`.
     - Observed: Enter on `@READ` with nothing selected submits `@READ` as typed. One request, holding the attribution reminder and `@READ` with nothing attached, and no naming request.
     - Observed: the 80x24 rows equal the 120x40 ones in the window at rows 15-19.
-    - Negative path: no proxy event. The launch ends with `.claude.json`'s exit write, which the 80x24 fixture lists.
-38. **Contributed command clashes, invalid front matter and subfolders.** [contributed-commands-120x40](../../../fixtures/discovery/contributed-commands-120x40.json) and [contributed-commands-80x24](../../../fixtures/discovery/contributed-commands-80x24.json): evidence `3278d8a6-…` (`c120-1`, `c120-2`) at 120x40, and `58b2db97-…` (`c80-1`, `c80-2`) at 80x24, whose first measurement (`c80-1`, `c80-2` of `3278d8a6-…`) agrees.
+    - Negative path: no proxy event. After the Ctrl+C the launch writes `.claude.json` (the exit write) and its session transcript once more; the 80x24 fixture lists both in the exit step and in the launch's files.
+38. **Contributed command clashes, invalid front matter and subfolders.** [contributed-commands-120x40](../../../fixtures/discovery/contributed-commands-120x40.json) and [contributed-commands-80x24](../../../fixtures/discovery/contributed-commands-80x24.json): evidence `3278d8a6-…` (`c120-1`, `c120-2`) at 120x40, and `48cf3cee-…` (`c80-1`, `c80-2`) at 80x24, whose earlier measurements (`c80-1` and `c80-2` of `58b2db97-…` and of `3278d8a6-…`) agree.
     - Mode: as entry 36, with a workspace holding only `README.md`.
     - Preconditions: the profile holds:
       - user commands `help.md`, `simplify.md` and `probe-dup.md`, and the user skill `skills/probe-dup/SKILL.md`;
@@ -698,7 +706,7 @@ Session files, evidence `3790c10e-7fdf-4a25-aa05-f410118b389d`, recorded as `ses
       - at 120x40, the 30-character name moves the whole menu's description column from 32 to 38;
       - at 80x24 the column is 36, and that name is cut from the left to `…robe-command-with-a-long-name` (30 cells). Descriptions wrap at a word boundary onto a second row at the same column, or are cut with `…`.
     - Static reading: a command's name is its path below `commands/`, with `:` between folders. When the YAML parse fails, values holding a YAML indicator are quoted and the parse is retried. Otherwise the file loads with empty front matter.
-    - Negative path: each run sends the naming request and the turn. No proxy event. At 80x24 every measured launch (2-5) ends with `.claude.json`'s exit write, which the fixture lists in each launch; at 120x40 the normalization leaves `.claude.json` out.
+    - Negative path: each run sends the naming request and the turn. No proxy event. At 80x24 every measured launch (2-5) ends with `.claude.json`'s exit write, and launches 3-5, which have a session transcript, write it once more after the Ctrl+C. The fixture lists these writes in each launch's exit step and files. At 120x40 the normalization leaves `.claude.json` out.
 39. **Menu and @ list at 70x24, 60x20 and 40x20.** [menu-and-mention-list-70x24](../../../fixtures/discovery/menu-and-mention-list-70x24.json), [-60x20](../../../fixtures/discovery/menu-and-mention-list-60x20.json) and [-40x20](../../../fixtures/discovery/menu-and-mention-list-40x20.json), evidence `886615d9-242a-4738-98b3-9cc071c25ed0` (`n70-1`, `n70-2`, `n60-1`, `n60-2`, `n40-1`, `n40-2`).
     - Mode: interactive, fullscreen, seeded onboarding, no git; each size from launch 1 on.
     - Preconditions: the workspace of entry 36.
@@ -882,6 +890,24 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - The captures were scanned for the account name, the host name, the home path and real-profile markers. Only the host name occurred, and it was redacted; each evidence's `REDACTIONS.md` lists the files: `58b2db97-…` 156, `6f5815a0-…` 100.
   - Credential Manager held the same 41 target names before and after the runs. Only the names were compared; nothing was added or deleted.
   - No Rust code changed. All 208 fixtures under `fixtures/` parse as JSON. The register was not edited; the wave 7 proposal below carries the corrections.
+- 2026-12-07, wave 7 second correction round (on `c03/w7-c03-agent-rows-and-menu-keys`, after `2032e8c`). The independent verification `eb2327ce-f2be-4349-8404-4464032e13d3` of `2032e8c` rejected mention-keys-80x24 and contributed-commands-80x24 and found no hygiene issue. Their exit steps listed `.claude.json`'s exit write but not the session transcript's write after the Ctrl+C. The fix is in the commit that adds this comment.
+  - Measured again ([probe conditions](#probe-conditions-for-the-wave-7-second-correction-round)) in `48cf3cee-9df3-475a-a62b-b6adf3b0b202` (`k80-1`, `k80-2`, `c80-1`, `c80-2`):
+    - In every run, the Ctrl+C step of launch 3 of the keys case and of launches 3-5 of the contributed-commands case modified `.claude.json` and the session transcript. Its other changes were the session files' removal, which the normalizations leave out.
+    - Launch 2 of either case modified `.claude.json` alone, apart from the session files and a `.claude.json` backup, which the normalizations also leave out.
+    - This agrees with the verifier's runs and with every 80x24 run of `58b2db97-…` and `3278d8a6-…`.
+    - The transcript write appends two `cost-state` records and keeps the earlier lines. This held in the 8 matching launches of `48cf3cee-…` and the 16 of the two earlier evidences (record types only, read from the copies conpty-capture keeps).
+  - Fixtures:
+    - mention-keys-80x24: step 33 lists `modified .claude.json (the exit write)` and `modified projects/{projectKey}/{sessionId}.jsonl` (entry 37).
+    - contributed-commands-80x24: the exit steps of launches 3-5 (`launches[1]` step 5, `launches[2]` step 2, `launches[3]` step 2) list the same two changes. Launch 2's exit step keeps the exit write alone (entry 38).
+    - Both now rest on `48cf3cee-…`, with `58b2db97-…` and `3278d8a6-…` as `earlierEvidence`. Apart from the evidence fields and the coverage's sentence on them, nothing else changed: every row, selection, drawn cursor, hint, exit status, request and proxy event agrees.
+    - menu-keys-80x24 was not rejected and is unchanged. Its exit step holds the exit write alone in all three evidences, and the new runs give the same fixture apart from the evidence fields and the coverage's sentence on them.
+  - Writers: the wave 7 writers now read each exit step's list from the runs: every change the file lists keep, from the Ctrl+C on. They stop if the runs differ, if the exit write is missing, or if an exit-step change is missing from the launch's files. On the 80x24 runs of `58b2db97-…` they give the same three fixtures as on the new runs (0 differences). On those of `3278d8a6-…` only the observed first-input time in contributed-commands-80x24's coverage differs. On the staged, redacted captures they give the same fixtures again.
+  - Harness: the first correction round's driver in a new label folder of the same probe root, its cases unchanged. `tools/conpty-capture` and `tools/mock-provider` of this tree, unchanged, were built into the probe root with `--locked`. The refusing logger listened on 127.0.0.1:19110 and the mock answered `ok`.
+  - The comparator's hash matched before the first probe, before and after the batch (`batch1.log` in the evidence), and after the last probe.
+  - Probe root: outside the account's home directory, with no `.claude`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `.git` between it and the drive root, checked before the batch. Every run used a scrubbed environment and its own profile, home, temporary and workspace directories. The label folder was removed after staging, and every process the probes started had exited.
+  - The captures were scanned for the account name, the host name, the home path and real-profile markers. Only the host name occurred, and it was redacted in 114 files (`REDACTIONS.md`); a second scan found nothing. The evidence holds 400 files.
+  - Credential Manager held the same 41 target names before and after the runs. Only the names were compared; nothing was added or deleted.
+  - No Rust code changed. All 208 fixtures under `fixtures/` parse as JSON, and the two changed ones round-trip through `json.dump(indent=1)`. The register was not edited; the wave 7 proposal below names the new evidence.
 
 ### Register proposal, wave 6
 
@@ -922,7 +948,7 @@ Replacement rows (same Invocation and Observation cells; only the Limit cell cha
 The text below is proposed for `plans/compatibility-register.md`, for the consolidation to apply. Its links are written relative to `plans/`. Every claim in it comes from entries 33-39 and their fixtures, or from the register rows it names.
 
 ````markdown
-Proposed F03 text for `plans/compatibility-register.md` (C03 wave 7, evidence `17180a8e-…`, `43c5b924-…`, `3278d8a6-…`, `886615d9-…`, `58b2db97-…` and `6f5815a0-…`; full IDs in the evidence paragraph). Insert the block below after the wave 6 evidence paragraph, and replace the seven existing rows named after it.
+Proposed F03 text for `plans/compatibility-register.md` (C03 wave 7, evidence `17180a8e-…`, `43c5b924-…`, `3278d8a6-…`, `886615d9-…`, `58b2db97-…`, `6f5815a0-…` and `48cf3cee-…`; full IDs in the evidence paragraph). Insert the block below after the wave 6 evidence paragraph, and replace the seven existing rows named after it.
 
 New block, after "Evidence (wave 6): …":
 
@@ -961,7 +987,8 @@ Evidence (wave 7):
 - marketplace record, the @ list in git at 80x24, and the classic renderer's panels and submissions: `43c5b924-c44d-453c-b6a5-bc19eee4b0ef`;
 - the marketplace record's late and early first launches: `6f5815a0-889b-4893-b896-d60a936e710e`;
 - contributed commands at 120x40: `3278d8a6-d4ff-4ca5-8a4d-d602692c543d`;
-- menu keys and @ list keys at both sizes, and contributed commands at 80x24: `58b2db97-a7b8-4563-a674-0e0b96ce9fe3`, which measured them again with End before every draft clear and agrees with their first measurement in `3278d8a6-…`. The 80x24 fixtures list `.claude.json`'s exit write in each measured launch;
+- menu keys at both sizes and @ list keys at 120x40: `58b2db97-a7b8-4563-a674-0e0b96ce9fe3`, which measured them again with End before every draft clear and agrees with their first measurement in `3278d8a6-…`;
+- @ list keys and contributed commands at 80x24: `48cf3cee-9df3-475a-a62b-b6adf3b0b202`, which measured them a third time and agrees with `58b2db97-…` and `3278d8a6-…`. The 80x24 fixtures list each measured launch's writes after the Ctrl+C: `.claude.json`'s exit write, and the session transcript's last write where the launch has one;
 - narrow sizes: `886615d9-242a-4738-98b3-9cc071c25ed0`.
 
 Open: a profile signed in to an account (blocked: no authorized account). Windows Terminal itself belongs to [P50](../.scratch/full-product/issues/64-close-the-release-scope-against-evidence.md). These are comparator observations, not verification of a Ryuzi binary.

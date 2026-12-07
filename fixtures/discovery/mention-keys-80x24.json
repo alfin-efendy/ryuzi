@@ -1,8 +1,9 @@
 {
  "family": "F03",
  "status": "characterized",
- "evidenceId": "58b2db97-a7b8-4563-a674-0e0b96ce9fe3",
+ "evidenceId": "48cf3cee-9df3-475a-a62b-b6adf3b0b202",
  "earlierEvidence": {
+  "58b2db97-a7b8-4563-a674-0e0b96ce9fe3": "the first correction round's re-measurement (runs k80-1 and k80-2), with End before every draft clear; its readings agree with this evidence's",
   "3278d8a6-d4ff-4ca5-8a4d-d602692c543d": "the first measurement (wave 7, runs k80-1 and k80-2). Its driver pressed End only before four clears (b7 and s4 of the menu keys, x6 and m6 of the @ list keys), which include every clear that follows a cursor inside the draft; its readings agree with this evidence's"
  },
  "platform": "Windows",
@@ -893,7 +894,8 @@
      },
      "files": {
       "profile": [
-       "modified .claude.json (the exit write)"
+       "modified .claude.json (the exit write)",
+       "modified projects/{projectKey}/{sessionId}.jsonl"
       ]
      }
     }
@@ -960,5 +962,5 @@
   "proxyEvents lists the connections the refusing logger received during the launch; empty means none. They depend on launch 1 having recorded the marketplace attempt (conditions).",
   "In mockRequests, {attributionReminder} and {environmentBlock} stand for comparator text that is not copied, as in fixtures/discovery/mention-submit-120x40.json. {verb}, {seconds} and {clock} in the completion line vary and are not compared."
  ],
- "coverage": "Two runs, each in its own fresh run directory (k80-1 and k80-2 of this evidence; first input 1.8 to 1.8 s after the composer's first frame), agreed on every listed row, drawn cursor, hint, exit status, file change, mock request and proxy event of the measured launch after the normalizations. Every draft clear was End, then the Backspace presses. The earlier evidence (earlierEvidence) agrees with these runs on every listed value. Unverified: quoted paths with spaces, a folder whose contents follow after Tab, and Tab when the suggestions share a longer prefix outside git."
+ "coverage": "Two runs, each in its own fresh run directory (k80-1 and k80-2 of this evidence; first input 1.8 to 1.8 s after the composer's first frame), agreed on every listed row, drawn cursor, hint, exit status, file change, mock request and proxy event of the measured launch after the normalizations. Every draft clear was End, then the Backspace presses. Both earlier evidences (earlierEvidence) agree with these runs on every listed value. Unverified: quoted paths with spaces, a folder whose contents follow after Tab, and Tab when the suggestions share a longer prefix outside git."
 }
