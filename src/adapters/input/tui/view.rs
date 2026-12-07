@@ -9,6 +9,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::widgets::Widget;
+use unicode_segmentation::UnicodeSegmentation;
 
 use super::draft::{self, Draft};
 use super::menu::Menu;
@@ -165,15 +166,61 @@ pub fn shown_workspace(workspace: &Path, home: Option<&Path>) -> String {
     }
 }
 
-/// The composer's header rows: the logo with the product and version, the logo, and the logo
-/// with the Workspace, cut to leave four columns free, with a final '…' when cut.
-fn header(width: usize, workspace: &str) -> [String; 3] {
-    let room = width.saturating_sub(4 + LOGO[2].chars().count() + 1);
-    [
-        format!("{} {PRODUCT} v{VERSION}", LOGO[0]),
-        LOGO[1].trim_end().to_string(),
-        format!("{} {}", LOGO[2], cut(workspace, room)),
-    ]
+/// The composer's header rows: beside the logo and its gap (11 cells), a text column of the
+/// remaining cells holds the product and version wrapped at spaces, the label row (blank until
+/// M2, ADR 0018) and the Workspace cut to max(width - 15, 20) cells, broken by cells to the
+/// column when narrower. The logo's three rows stand beside the middle text rows, the first at
+/// row (n - 2) / 2 of n (fixtures/terminal/header-path-overflow.json, composer-narrow-widths.json,
+/// widths-below-40.json); at 40 columns and wider that is three rows.
+fn header(width: usize, workspace: &str) -> Vec<String> {
+    let gap = LOGO[0].chars().count() + 1;
+    let column = width.saturating_sub(gap).max(1);
+    let mut rows = wrap::words(&format!("{PRODUCT} v{VERSION}"), column);
+    rows.push(String::new());
+    rows.extend(break_cells(
+        &cut(workspace, width.saturating_sub(15).max(20)),
+        column,
+    ));
+    let first_logo = (rows.len() - 2) / 2;
+    rows.iter()
+        .enumerate()
+        .map(|(index, text)| {
+            let logo = match index.checked_sub(first_logo) {
+                Some(logo) if logo < LOGO.len() => LOGO[logo].to_owned(),
+                _ => " ".repeat(gap - 1),
+            };
+            format!("{logo} {text}").trim_end().to_owned()
+        })
+        .collect()
+}
+
+/// The cells a grapheme takes in the header: two for an emoji sequence with a zero-width joiner
+/// or a skin-tone modifier, else the sum of its characters' cells
+/// (fixtures/terminal/header-emoji-and-combining-paths-120x40.json).
+fn grapheme_cells(grapheme: &str) -> usize {
+    let joined = grapheme
+        .chars()
+        .any(|c| c == '\u{200d}' || ('\u{1f3fb}'..='\u{1f3ff}').contains(&c));
+    match joined {
+        true => 2,
+        false => cells(grapheme),
+    }
+}
+
+/// `text` broken into rows of at most `width` cells, by whole graphemes.
+fn break_cells(text: &str, width: usize) -> Vec<String> {
+    let mut rows = vec![String::new()];
+    let mut used = 0;
+    for grapheme in text.graphemes(true) {
+        let length = grapheme_cells(grapheme);
+        if used > 0 && used + length > width {
+            rows.push(String::new());
+            used = 0;
+        }
+        rows.last_mut().expect("a row").push_str(grapheme);
+        used += length;
+    }
+    rows
 }
 
 /// The cells the draft's text wraps at on a screen `width` columns wide: two for the prompt or
@@ -188,6 +235,8 @@ pub fn text_width(width: usize) -> usize {
 pub struct DraftView {
     pub rows: Vec<String>,
     pub cursor: (usize, usize),
+    /// The label of the rule above the draft while it shows a history entry.
+    pub history: Option<String>,
 }
 
 impl DraftView {
@@ -205,7 +254,15 @@ impl DraftView {
         DraftView {
             rows,
             cursor: (row, column + 2),
+            history: None,
         }
+    }
+
+    /// The view with `label` in the rule above it, as '─── History 1/1 ' and the rest of the
+    /// rule (fixtures/terminal/composer-keys-queued-120x40.json).
+    pub fn with_history(mut self, label: Option<String>) -> DraftView {
+        self.history = label;
+        self
     }
 
     /// The view with a command's argument `hint` one cell after the drawn cursor, at the end of
@@ -229,6 +286,8 @@ pub enum Entry {
     Notice(String),
     /// A row drawn as it is.
     Row(String),
+    /// Rows drawn as they are, with no blank row between them.
+    Rows(Vec<String>),
 }
 
 impl Entry {
@@ -246,7 +305,28 @@ impl Entry {
                 })
                 .collect(),
             Entry::Row(row) => vec![row.clone()],
+            Entry::Rows(rows) => rows.clone(),
         }
+    }
+}
+
+/// The command echoed after '❯' and an ordinary space, and the result of /tui naming the
+/// renderer that is running (fixtures/terminal/tui-noops-120x40.json).
+pub fn already_using(command: &str, renderer: &str) -> Entry {
+    Entry::Rows(vec![
+        format!("❯ {command}"),
+        format!("  ⎿  Already using the {renderer} renderer."),
+    ])
+}
+
+/// The rule above the draft, with the history label when it has one.
+fn upper_rule(width: usize, label: Option<&str>) -> String {
+    match label {
+        Some(label) => {
+            let head = format!("{RULE}{RULE}{RULE} {label} ");
+            format!("{head}{}", rule(width.saturating_sub(cells(&head))))
+        }
+        None => rule(width),
     }
 }
 
@@ -312,7 +392,7 @@ impl Widget for &Frame<'_> {
         }
         put(height - 2, &rule(width));
         if let Some(rule_row) = top.checked_sub(1) {
-            put(rule_row, &rule(width));
+            put(rule_row, &upper_rule(width, self.draft.history.as_deref()));
         }
         // The open list, ending on the notice row, and its first row.
         let list = match (&self.menu, top.checked_sub(2)) {
@@ -360,7 +440,7 @@ impl Widget for &Frame<'_> {
 /// The classic renderer's rows printed once above its frame: the header, then the message, if
 /// any, between blank rows.
 pub fn classic_header(width: usize, workspace: &str, message: Option<&str>) -> Vec<String> {
-    let mut rows: Vec<String> = header(width, workspace).into();
+    let mut rows = header(width, workspace);
     rows.push(String::new());
     if let Some(message) = message {
         rows.push(message.into());
@@ -388,7 +468,7 @@ pub fn echo(command: &str) -> [String; 4] {
 /// video, a rule, and the open list, or else the footer row, whose notice ends two cells before
 /// the right edge.
 pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> {
-    let mut rows = vec![rule(width)];
+    let mut rows = vec![upper_rule(width, frame.draft.history.as_deref())];
     let (cursor_row, cursor_column) = frame.draft.cursor;
     for (index, text) in frame.draft.rows.iter().enumerate() {
         rows.push(match index == cursor_row {
@@ -441,12 +521,23 @@ fn rule(width: usize) -> String {
     std::iter::repeat_n(RULE, width).collect()
 }
 
-/// `text` in at most `room` characters, ending in '…' when it had to be cut.
+/// `text` in at most `room` cells: whole when it fits, else the whole graphemes that fit in
+/// `room - 1` cells and '…'. Spaces are kept as they are
+/// (fixtures/terminal/header-wide-and-space-paths-120x40.json).
 fn cut(text: &str, room: usize) -> String {
-    if text.chars().count() <= room {
+    let graphemes: Vec<&str> = text.graphemes(true).collect();
+    if graphemes.iter().map(|g| grapheme_cells(g)).sum::<usize>() <= room {
         return text.into();
     }
-    let mut kept: String = text.chars().take(room.saturating_sub(1)).collect();
+    let mut kept = String::new();
+    let mut used = 0;
+    for grapheme in graphemes {
+        used += grapheme_cells(grapheme);
+        if used > room.saturating_sub(1) {
+            break;
+        }
+        kept.push_str(grapheme);
+    }
     kept.push('…');
     kept
 }

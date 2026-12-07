@@ -55,7 +55,13 @@ fn set_renderer_in(file: &Path, renderer: Renderer) -> io::Result<()> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Map::new(),
         Err(error) => return Err(error),
     };
+    // A file whose tui already names the renderer is not written
+    // (fixtures/terminal/tui-noops-120x40.json).
+    let before = settings.get("tui").cloned();
     set_tui(&mut settings, renderer);
+    if settings.get("tui") == before.as_ref() {
+        return Ok(());
+    }
     let mut text = serde_json::to_string_pretty(&settings)?;
     text.push('\n');
     if let Some(directory) = file.parent() {

@@ -498,7 +498,16 @@ impl Shell<'_> {
                 terminal::write(terminal::SPARE_ROW)?;
                 self.open(console, Renderer::Fullscreen, Some(view::FULLSCREEN_ON))
             }
-            (screen, _) => Ok(Drawing { screen, ..drawing }),
+            // /tui naming the renderer that is running stays in it and says so
+            // (fixtures/terminal/tui-noops-120x40.json).
+            (screen, _) => {
+                let name = match target {
+                    Renderer::Fullscreen => "fullscreen",
+                    Renderer::Classic => "classic",
+                };
+                self.transcript.push(view::already_using(command, name));
+                Ok(Drawing { screen, ..drawing })
+            }
         }
     }
 
@@ -513,7 +522,9 @@ impl Shell<'_> {
         let shown = Shown {
             size: (width, height),
             transcript: self.transcript.len(),
-            draft: DraftView::new(self.composer.draft(), width).with_hint(self.composer.hint()),
+            draft: DraftView::new(self.composer.draft(), width)
+                .with_hint(self.composer.hint())
+                .with_history(self.composer.history_label()),
             menu: self.composer.menu(),
             notice: self.composer.notice(),
             footer: self.composer.footer(),

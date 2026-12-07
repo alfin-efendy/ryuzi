@@ -74,18 +74,51 @@ impl Draft {
         self.cursor.checked_sub(1).map(|index| self.text[index])
     }
 
-    pub fn backspace(&mut self) {
-        if self.cursor > 0 {
-            self.cursor -= 1;
-            self.text.remove(self.cursor);
-        }
+    /// Replaces the text with `text`, the cursor at its end or at its start.
+    pub fn set(&mut self, text: &str, at_end: bool) {
+        self.text = text.chars().collect();
+        self.cursor = if at_end { self.text.len() } else { 0 };
     }
 
-    /// Deletes the character under the cursor.
+    /// Deletes the character before the cursor, or the whole paste placeholder that ends there
+    /// (fixtures/terminal/paste-placeholder-keys-120x40.json).
+    pub fn backspace(&mut self) {
+        let start = match self.placeholder_ending_at(self.cursor) {
+            Some(start) => start,
+            None => self.cursor.saturating_sub(1),
+        };
+        self.text.drain(start..self.cursor);
+        self.cursor = start;
+    }
+
+    /// Deletes the character under the cursor, or the whole paste placeholder that starts there.
     pub fn delete(&mut self) {
-        if self.cursor < self.text.len() {
-            self.text.remove(self.cursor);
-        }
+        let end = match placeholder_length(&self.text[self.cursor..]) {
+            Some(length) => self.cursor + length,
+            None => (self.cursor + 1).min(self.text.len()),
+        };
+        self.text.drain(self.cursor..end);
+    }
+
+    /// Deletes from the cursor to the end of the word after it (meta-d).
+    pub fn delete_word_after(&mut self) {
+        let start = self.cursor;
+        self.word_right();
+        self.text.drain(start..self.cursor);
+        self.cursor = start;
+    }
+
+    /// Deletes from the start of the word before the cursor to the cursor (meta-Backspace).
+    pub fn delete_word_before(&mut self) {
+        let end = self.cursor;
+        self.word_left();
+        self.text.drain(self.cursor..end);
+    }
+
+    /// The start of the paste placeholder that ends at `end`, if one does.
+    fn placeholder_ending_at(&self, end: usize) -> Option<usize> {
+        let start = self.text[..end].iter().rposition(|c| *c == '[')?;
+        (placeholder_length(&self.text[start..]) == Some(end - start)).then_some(start)
     }
 
     pub fn left(&mut self) {
@@ -117,28 +150,39 @@ impl Draft {
         }
     }
 
-    /// To the row above at the same cell column, or that row's end when it is shorter.
-    pub fn up(&mut self, width: usize) {
+    /// To the row above at the same cell column, or that row's end when it is shorter. Returns
+    /// false on the first row, where the cursor stays.
+    pub fn up(&mut self, width: usize) -> bool {
         let rows = self.rows(width);
         let (row, column) = self.position(&rows);
-        if row > 0 {
-            self.cursor = column_in(&self.text, &rows, row - 1, column);
+        if row == 0 {
+            return false;
         }
+        self.cursor = column_in(&self.text, &rows, row - 1, column);
+        true
     }
 
-    /// To the row below at the same cell column, or that row's end when it is shorter.
-    pub fn down(&mut self, width: usize) {
+    /// To the row below at the same cell column, or that row's end when it is shorter. Returns
+    /// false on the last row, where the cursor stays.
+    pub fn down(&mut self, width: usize) -> bool {
         let rows = self.rows(width);
         let (row, column) = self.position(&rows);
-        if row + 1 < rows.len() {
-            self.cursor = column_in(&self.text, &rows, row + 1, column);
+        if row + 1 == rows.len() {
+            return false;
         }
+        self.cursor = column_in(&self.text, &rows, row + 1, column);
+        true
     }
 
-    /// To the start of the cursor's row.
+    /// To the start of the cursor's row, or from there to the start of the row above
+    /// (fixtures/terminal/composer-keys-queued-120x40.json).
     pub fn home(&mut self, width: usize) {
         let rows = self.rows(width);
-        self.cursor = rows[self.position(&rows).0].start;
+        let row = self.position(&rows).0;
+        self.cursor = match rows[row].start == self.cursor && row > 0 {
+            true => rows[row - 1].start,
+            false => rows[row].start,
+        };
     }
 
     /// To the end of the cursor's row.
@@ -169,6 +213,34 @@ impl Draft {
             .sum();
         (row, column)
     }
+}
+
+/// The length of the paste placeholder `text` starts with: '[Pasted text #N]' or
+/// '[Pasted text #N +M lines]', as the composer makes them.
+fn placeholder_length(text: &[char]) -> Option<usize> {
+    let digits = |from: usize| {
+        text[from..]
+            .iter()
+            .take_while(|c| c.is_ascii_digit())
+            .count()
+    };
+    let starts = |from: usize, word: &str| {
+        let word: Vec<char> = word.chars().collect();
+        text.get(from..from + word.len()) == Some(&word[..])
+    };
+    let mut at = "[Pasted text #".chars().count();
+    if !starts(0, "[Pasted text #") || digits(at) == 0 {
+        return None;
+    }
+    at += digits(at);
+    if starts(at, " +") && digits(at + 2) > 0 {
+        let lines = at + 2 + digits(at + 2);
+        if !starts(lines, " lines") {
+            return None;
+        }
+        at = lines + " lines".len();
+    }
+    (text.get(at) == Some(&']')).then_some(at + 1)
 }
 
 /// The last place the cursor can take in row `index`: its end, or before its last character
