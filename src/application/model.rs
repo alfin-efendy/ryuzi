@@ -55,13 +55,28 @@ mod tests {
     }
 
     #[test]
-    fn empty_values_count_as_unset() {
+    fn an_empty_variable_counts_as_unset() {
         let empty = ModelSources {
             option: None,
             environment: Some(String::new()),
-            settings: [Some(String::new()), None, Some("user".into())],
+            settings: [None, None, Some("user".into())],
         };
         assert_eq!(empty.select(), Some(SelectedModel::parse("user")));
         assert_eq!(sources("", "", ["", "", ""]).select(), None);
+    }
+
+    #[test]
+    fn an_empty_setting_hides_the_lower_files_and_configures_nothing() {
+        let with = |environment: Option<&str>, settings: [Option<&str>; 3]| ModelSources {
+            option: None,
+            environment: environment.map(str::to_owned),
+            settings: settings.map(|value| value.map(str::to_owned)),
+        };
+        assert_eq!(with(None, [Some(""), Some("project"), None]).select(), None);
+        assert_eq!(with(None, [None, Some(""), Some("user")]).select(), None);
+        assert_eq!(
+            with(Some("variable"), [Some(""), Some("project"), Some("user")]).select(),
+            Some(SelectedModel::parse("variable"))
+        );
     }
 }

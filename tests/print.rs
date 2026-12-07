@@ -763,6 +763,47 @@ fn print_model_setting_local_over_project_over_user_under_the_variable_and_the_o
     check(&["-p", "--model", flag], Some(variable), &all, flag);
 }
 
+/// An empty `model` in a settings file wins the merge over the lower files' models and leaves no
+/// Model: the local file's over the project file's, and the project file's over the user file's,
+/// in a trusted workspace with the prompt on stdin. The comparator answers these with its
+/// built-in default (evidence 6a809cc2), which ADR 0020 replaces with its line. So nothing is sent
+/// and no entry is made, not even the global git ignore file that a trusted local file gains in an
+/// answered run.
+#[test]
+fn print_an_empty_model_setting_hides_the_lower_files() {
+    let shape = common::fixture("print/stdin-text.json");
+    let line = shape["stdinUtf8"].str();
+    let fixture = common::fixture("settings/model-precedence-print.json");
+    let content = |source: &str| format!("{}\n", fixture["sources"][source]["content"].to_text());
+    let empty = || "{\"model\":\"\"}\n".to_owned();
+    let cases = [
+        [("local", empty()), ("project", content("project"))],
+        [("project", empty()), ("user", content("user"))],
+    ];
+    for case in cases {
+        let settings: Vec<(String, String)> = case
+            .into_iter()
+            .map(|(source, content)| (source.to_owned(), content))
+            .collect();
+        let run = Run::launch(
+            &strings(&["-p"]),
+            line,
+            None,
+            &[("XDG_CONFIG_HOME", None)],
+            StderrReader::Piped,
+            &settings,
+            true,
+        );
+        let context = format!("{settings:?}");
+
+        assert_eq!(run.stderr(), format!("{}\n", no_model_line()), "{context}");
+        assert_eq!(run.output.status.code(), Some(1), "{context}");
+        assert_eq!(run.stdout(), "", "{context}");
+        run.assert_no_request();
+        run.assert_settings_untouched(&settings, true, &[], &[]);
+    }
+}
+
 /// Without `RYUZI_CONFIG_DIR`, the user settings file is `settings.json` in `.ryuzi` in the home
 /// directory, the global data directory that ADR 0004 maps from the comparator's `~/.claude/`.
 /// A `settings.json` in the home directory itself is not read, and with `RYUZI_CONFIG_DIR` set the
