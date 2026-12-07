@@ -84,6 +84,71 @@ fn print_no_input_sends_nothing() {
     }
 }
 
+/// `-p` with empty stdin and stderr's read end closed before the start: the status and effects of
+/// no input, nothing on stdout and no crash (the stderr case of
+/// `fixtures/print/input-and-value-errors.json`).
+#[test]
+fn print_no_input_with_stderr_closed() {
+    let fixture = common::fixture("print/input-and-value-errors.json");
+    let case = fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case.get("stderr").is_some())
+        .expect("the stderr case");
+    let expect = &case["expect"];
+    assert_eq!(expect["stderrDelivered"].str(), "nothing");
+    assert_eq!(expect["entries"].str(), "initialized");
+
+    for _ in 0..2 {
+        let dirs = FreshDirs::new();
+        let mock = MockProvider::start(dirs.harness(), "Mock reply.");
+        let (read_end, write_end) = std::io::pipe().unwrap();
+        drop(read_end);
+        let mut command = dirs.command(&case["argv"].strings());
+        command
+            .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+            .env("ANTHROPIC_BASE_URL", mock.base_url())
+            .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(write_end);
+        let mut child = command.spawn().expect("launch the packaged binary");
+        drop(command);
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(case["stdinUtf8"].str().as_bytes()).unwrap();
+        drop(stdin);
+        let output = child
+            .wait_with_output()
+            .expect("wait for the packaged binary");
+
+        assert_eq!(
+            output.status.code().map(i64::from),
+            Some(expect["exitCode"].integer())
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            expect["stdoutUtf8"].str()
+        );
+        let requests = mock.finish();
+        assert!(requests.is_empty(), "the mock received {requests:?}");
+        // The no-input effects (ADR 0019): an empty ryuzi/ in the temporary directory only.
+        let initialized = &fixture["expected"]["entriesInitialized"];
+        let temp: Vec<String> = initialized["temporary directory"]
+            .strings()
+            .iter()
+            .map(|entry| entry.replacen("claude/", "ryuzi/", 1))
+            .collect();
+        assert_eq!(dirs.entries("temp"), temp, "temporary directory");
+        for name in ["workspace", "home", "config", "local", "roaming"] {
+            assert!(
+                dirs.entries(name).is_empty(),
+                "{name}: {:?}",
+                dirs.entries(name)
+            );
+        }
+    }
+}
+
 /// Whitespace on stdin, or a whitespace prompt argument with empty stdin: the whitespace error and
 /// no request. Empty input gets the no-input error instead.
 #[test]

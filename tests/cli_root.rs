@@ -293,6 +293,457 @@ fn uncleared_boundaries_stay_non_successful_in_a_fresh_pipe() {
     }
 }
 
+/// The five parser errors with stderr's reader closed before the start, after one read of at
+/// most 64 bytes, and read to its end: exit 1, empty stdout, the bytes the fixture lists as
+/// delivered, no panic and no entries.
+#[test]
+fn parser_errors_with_stderr_closed_in_a_fresh_pipe() {
+    let fixture = fixture("parser-error-stderr-closed.json");
+    let expected = &fixture["expected"];
+    assert_eq!(expected["closedBefore"]["stderrDeliveredUtf8"].str(), "");
+
+    for case in fixture["cases"].array() {
+        let argv = case["argv"].strings();
+        let message = case["stderrUtf8"].str();
+        let first_read = case["firstRead"]["stderrDeliveredUtf8"].str();
+        let prefix = &message.as_bytes()[..message.len().min(FIRST_READ)];
+        assert_eq!(first_read.as_bytes(), prefix, "the fixture's first read");
+        let readers = [
+            (StderrReader::ClosedBefore, "", &expected["closedBefore"]),
+            (
+                StderrReader::FirstRead(FIRST_READ),
+                first_read,
+                &expected["firstRead"],
+            ),
+            (StderrReader::ToEnd, message, &expected["readToEnd"]),
+        ];
+        for (reader, delivered, expect) in readers {
+            for _ in 0..RUNS {
+                let run = run_with_stderr(&argv, reader);
+                let context = format!("{argv:?} {reader:?}");
+                assert_eq!(run.status, Some(expect["exitCode"].integer()), "{context}");
+                assert_text(&run.stdout, expect["stdoutUtf8"].str());
+                assert_text(&run.stderr, delivered);
+            }
+        }
+    }
+}
+
+/// Root queries with stderr's read end closed before the start: the stdout bytes they print with
+/// stderr read, exit 0 and no entries.
+#[test]
+fn root_queries_with_stderr_closed_in_a_fresh_pipe() {
+    let fixture = fixture("root-query-stderr-closed.json");
+    let expected = &fixture["expected"];
+    let help = ryuzi_help(&self::fixture("root-help.json"));
+
+    for case in fixture["cases"].array() {
+        let argv = case["argv"].strings();
+        let stdout = match case.get("stdoutUtf8Template") {
+            None => help.clone(),
+            Some(_) => verbose_version(case, source_commit().as_deref()),
+        };
+        for _ in 0..RUNS {
+            let run = run_with_stderr(&argv, StderrReader::ClosedBefore);
+            assert_eq!(run.status, Some(expected["exitCode"].integer()), "{argv:?}");
+            assert_text(&run.stdout, &stdout);
+            assert_text(&run.stderr, expected["stderrDeliveredUtf8"].str());
+        }
+    }
+}
+
+/// Unknown options before help or version, before or after operands, spelled `--name=value`, and
+/// as short words; `--model=x` stays non-successful (a pinned boundary, not parity).
+#[test]
+fn unknown_option_shapes_in_a_fresh_pipe() {
+    let fixture = fixture("unknown-option-shapes.json");
+    let help = ryuzi_help(&self::fixture("root-help.json"));
+
+    for case in fixture["cases"].array() {
+        let argv = case["argv"].strings();
+        let expect = &case["expect"];
+        for _ in 0..RUNS {
+            let output = common::run_in_fresh_pipe(&argv);
+            if expect.get("stderrUtf8Template").is_some() {
+                assert!(!output.status.success(), "{argv:?} succeeded");
+                assert_text(&output.stdout, "");
+                continue;
+            }
+            let stdout = match (expect.get("stdout"), expect.get("stdoutUtf8Template")) {
+                (Some(_), _) => help.clone(),
+                (None, Some(_)) => version_line(expect),
+                (None, None) => expect["stdoutUtf8"].str().to_owned(),
+            };
+            assert_eq!(
+                output.status.code().map(i64::from),
+                Some(expect["exitCode"].integer()),
+                "{argv:?}"
+            );
+            assert_text(&output.stderr, expect["stderrUtf8"].str());
+            assert_text(&output.stdout, &stdout);
+        }
+    }
+}
+
+/// Near misses of an option with two long names suggest its second long name.
+#[test]
+fn near_miss_two_long_names_in_a_fresh_pipe() {
+    let fixture = fixture("near-miss-two-long-names.json");
+    let expected = &fixture["expected"];
+
+    for case in fixture["cases"].array() {
+        let argv = case["argv"].strings();
+        for _ in 0..RUNS {
+            let output = common::run_in_fresh_pipe(&argv);
+            assert_eq!(
+                output.status.code().map(i64::from),
+                Some(expected["exitCode"].integer()),
+                "{argv:?}"
+            );
+            assert_text(&output.stderr, case["stderrUtf8"].str());
+            assert_text(&output.stdout, expected["stdoutUtf8"].str());
+        }
+    }
+}
+
+/// The options hidden from help: none is unknown, each that takes a value reports it missing,
+/// the 11 that name a hosted service give their check messages with ADR 0022's substitutions, and
+/// every other result stays non-successful (a pinned boundary). Hidden options are not
+/// suggestion candidates.
+#[test]
+fn hidden_options_in_a_fresh_pipe() {
+    let fixture = fixture("hidden-options.json");
+    let options = fixture["options"].array();
+    assert_eq!(options.len(), 76);
+    let (mut missing, mut hosted) = (0, 0);
+
+    for option in options {
+        let signature = option["signature"].str();
+        let name = signature
+            .split([' ', ','])
+            .find(|name| name.starts_with("--"))
+            .unwrap();
+        let cases = [&option["alone"]]
+            .into_iter()
+            .chain(option.get("withValue"));
+        for case in cases {
+            let argv: Vec<String> = case["argv"]
+                .strings()
+                .iter()
+                .map(|arg| arg.replace("{loggerPort}", "9"))
+                .collect();
+            let (output, temp) = run_with_temp_entries(&argv, "");
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(!stderr.starts_with("error: unknown option"), "{argv:?}");
+            assert_text(&output.stdout, "");
+            match case.get("stderrUtf8").map(Json::str) {
+                Some(expected) if expected.starts_with("error: option '") => {
+                    assert_eq!(
+                        expected,
+                        format!("error: option '{signature}' argument missing\n")
+                    );
+                    assert_eq!(output.status.code(), Some(1), "{argv:?}");
+                    assert_text(&output.stderr, expected);
+                    assert_eq!(temp, Vec::<String>::new(), "{argv:?}");
+                    missing += 1;
+                }
+                Some(expected) if HOSTED.contains(&name) => {
+                    assert_eq!(
+                        output.status.code().map(i64::from),
+                        Some(case["exitCode"].integer()),
+                        "{argv:?}"
+                    );
+                    assert_text(&output.stderr, &with_hosted_wording(expected));
+                    let initialized = case["entries"].str() == "initialized";
+                    let expected_temp = if initialized { vec!["ryuzi/"] } else { vec![] };
+                    assert_eq!(temp, expected_temp, "{argv:?}");
+                    hosted += 1;
+                }
+                _ => {
+                    assert!(!output.status.success(), "{argv:?} succeeded");
+                    assert_text(&output.stderr, "ryuzi: unsupported invocation\n");
+                    assert_eq!(temp, Vec::<String>::new(), "{argv:?}");
+                }
+            }
+        }
+    }
+    assert_eq!((missing, hosted), (55, 11));
+
+    for case in fixture["negativePaths"].array() {
+        let output = common::run_in_fresh_pipe(&case["argv"].strings());
+        let expect = &case["expect"];
+        assert_eq!(
+            output.status.code().map(i64::from),
+            Some(expect["exitCode"].integer())
+        );
+        assert_text(&output.stderr, expect["stderrUtf8"].str());
+        assert_text(&output.stdout, expect["stdoutUtf8"].str());
+    }
+}
+
+/// Each hosted-service check on its other side, as this cycle's differential measured the
+/// comparator, with ADR 0022's wording; and the hosted uses Ryuzi reports unavailable: `--pool`
+/// with a self-hosted environment ID and a prompt. Stdout stays empty in every case.
+#[test]
+fn hosted_uses_are_unavailable_in_a_fresh_pipe() {
+    let sdk_url = |reason: &str| {
+        format!(
+            "Error: --sdk-url rejected: {reason}. This flag is reserved for Remote Control worker \
+             processes connecting to the hosted backend.\n"
+        )
+    };
+    let needs_prompt = "Error: non-interactive --environment requires a prompt (positional or \
+                        stdin). Run from a TTY for an interactive cloud session.\n";
+    let unavailable = "Error: --environment is not available in Ryuzi.\n";
+    let client_data_url = with_hosted_wording(
+        fixture("hidden-options.json")["options"]
+            .array()
+            .iter()
+            .find(|option| option["signature"].str() == "--client-data-url <url>")
+            .unwrap()["withValue"]["stderrUtf8"]
+            .str(),
+    );
+    let cases: [(&[&str], &str, String, i32, &[&str]); 11] = [
+        (
+            &["--attach-serve", "cse_abc"],
+            "",
+            "Error: --attach-serve requires the serve-only headless launch (non-interactive, \
+             --input-format stream-json and --output-format stream-json) and an enabled headless \
+             cloud client; it never falls back to a plain attach\n"
+                .to_owned(),
+            85,
+            &[],
+        ),
+        (
+            &["--pool", "ccpool_x"],
+            "",
+            needs_prompt.to_owned(),
+            1,
+            &["ryuzi/"],
+        ),
+        (
+            &["--pool", "ccpool_x"],
+            " \n",
+            needs_prompt.to_owned(),
+            1,
+            &["ryuzi/"],
+        ),
+        (
+            &["--pool", "ccpool_x", "Reply with one line."],
+            "",
+            unavailable.to_owned(),
+            1,
+            &["ryuzi/"],
+        ),
+        (
+            &["--pool", "ccpool_x"],
+            "Reply with one line.\n",
+            unavailable.to_owned(),
+            1,
+            &["ryuzi/"],
+        ),
+        (
+            &["--sdk-url", "wss://localhost:1/x"],
+            "",
+            sdk_url("host \"localhost\" is not an approved hosted endpoint"),
+            1,
+            &[],
+        ),
+        (
+            &["--sdk-url", "x"],
+            "",
+            sdk_url("could not parse \"x\" as a URL"),
+            1,
+            &[],
+        ),
+        (
+            &["--sdk-url", "mailto:x"],
+            "",
+            sdk_url("\"mailto:x\" must begin with https:// or wss://"),
+            1,
+            &[],
+        ),
+        (
+            &["--client-data-url", "ftp://h/p"],
+            "",
+            client_data_url,
+            1,
+            &["ryuzi/"],
+        ),
+        (
+            &["--forward-home-settings", "0"],
+            "",
+            "Error: --forward-home-settings says whether this machine's settings go into a cloud \
+             session; pass --cloud (a new session, or one to attach to) or --environment\n"
+                .to_owned(),
+            1,
+            &[],
+        ),
+        (
+            &["--forward-home-settings", "x"],
+            "",
+            "error: option '--forward-home-settings <true|false>' argument 'x' is invalid. \
+             Allowed choices are true, false, 1, 0.\n"
+                .to_owned(),
+            1,
+            &[],
+        ),
+    ];
+
+    for (argv, stdin, stderr, code, temp) in cases {
+        let argv: Vec<String> = argv.iter().map(|arg| arg.to_string()).collect();
+        let (output, entries) = run_with_temp_entries(&argv, stdin);
+        assert_eq!(output.status.code(), Some(code), "{argv:?}");
+        assert_text(&output.stderr, &stderr);
+        assert_text(&output.stdout, "");
+        assert_eq!(entries, temp, "{argv:?}");
+    }
+}
+
+/// The 11 options hidden from help whose check messages name a hosted service (ADR 0022).
+const HOSTED: [&str; 11] = [
+    "--client-data-url",
+    "--sdk-url",
+    "--attach-serve",
+    "--pool",
+    "--rc",
+    "--remote",
+    "--forward-home-settings",
+    "--correlation-id",
+    "--metadata",
+    "--ref",
+    "--on-branch",
+];
+
+/// A check message as the comparator wrote it, with ADR 0022's span table applied.
+fn with_hosted_wording(message: &str) -> String {
+    const SPANS: [(&str, &str); 8] = [
+        (
+            "the https://downloads.claude.ai/ address Anthropic gave you",
+            "the hosted configuration address you were given",
+        ),
+        ("Claude Code", "Ryuzi"),
+        ("CLAUDE_CODE_CLIENT_DATA_URL", "RYUZI_CLIENT_DATA_URL"),
+        (
+            "an approved Anthropic endpoint",
+            "an approved hosted endpoint",
+        ),
+        ("Anthropic's backend", "the hosted backend"),
+        ("(cse_...)", "(hosted session ID)"),
+        ("(ccpool_...)", "(hosted environment ID)"),
+        ("`claude remote-control`", "`ryuzi remote-control`"),
+    ];
+    SPANS
+        .iter()
+        .fold(message.to_owned(), |text, (span, wording)| {
+            text.replace(span, wording)
+        })
+}
+
+/// Runs `argv` in fresh directories with `stdin` written and closed and every stream piped. Fails
+/// if the workspace, home, profile or app data directories gained an entry; returns the output
+/// and the entries of the temporary directory.
+fn run_with_temp_entries(argv: &[String], stdin: &str) -> (Output, Vec<String>) {
+    use std::io::Write;
+
+    let dirs = common::FreshDirs::new();
+    let mut child = dirs
+        .command(argv)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("launch the packaged binary");
+    let mut pipe = child.stdin.take().unwrap();
+    if let Err(error) = pipe.write_all(stdin.as_bytes()) {
+        assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe, "write stdin");
+    }
+    drop(pipe);
+    let output = child.wait_with_output().unwrap();
+    for name in ["workspace", "home", "config", "local", "roaming"] {
+        assert_eq!(dirs.entries(name), Vec::<String>::new(), "{name}: {argv:?}");
+    }
+    (output, dirs.entries("temp"))
+}
+
+/// Every stderr case runs this many times, each in fresh directories, as the fixtures did.
+const RUNS: usize = 2;
+/// The fixture reader's single read, in bytes (`fixtures/cli/parser-error-stderr-closed.json`).
+const FIRST_READ: usize = 64;
+
+/// How a test reads the stderr of the process it starts.
+#[derive(Clone, Copy, Debug)]
+enum StderrReader {
+    /// The read end is closed before the process is created.
+    ClosedBefore,
+    /// One read of at most this many bytes, then the read end is closed.
+    FirstRead(usize),
+    /// Read to its end.
+    ToEnd,
+}
+
+/// What a run with a given stderr reader returned: its status, stdout, and the bytes stderr
+/// delivered to the reader.
+struct StderrRun {
+    status: Option<i64>,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+}
+
+/// Runs `argv` in fresh directories with stdin at EOF, stdout read to its end and stderr read as
+/// `reader` says. Fails if any observed directory gained an entry.
+fn run_with_stderr(argv: &[String], reader: StderrReader) -> StderrRun {
+    use std::io::Read;
+    use std::thread;
+
+    let dirs = common::FreshDirs::new();
+    let (read_end, write_end) = std::io::pipe().unwrap();
+    let mut read_end = match reader {
+        StderrReader::ClosedBefore => {
+            drop(read_end);
+            None
+        }
+        _ => Some(read_end),
+    };
+    let mut command = dirs.command(argv);
+    command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(write_end);
+    let mut child = command.spawn().expect("launch the packaged binary");
+    drop(command);
+    drop(child.stdin.take());
+
+    let mut delivered = Vec::new();
+    let mut to_end = None;
+    match (reader, read_end.take()) {
+        (StderrReader::FirstRead(limit), Some(mut pipe)) => {
+            delivered.resize(limit, 0);
+            let read = pipe.read(&mut delivered).expect("read stderr once");
+            delivered.truncate(read);
+        }
+        (StderrReader::ToEnd, Some(mut pipe)) => {
+            to_end = Some(thread::spawn(move || {
+                let mut all = Vec::new();
+                pipe.read_to_end(&mut all).map(|_| all)
+            }));
+        }
+        _ => {}
+    }
+    let output = child
+        .wait_with_output()
+        .expect("wait for the packaged binary");
+    if let Some(reading) = to_end {
+        delivered = reading.join().unwrap().expect("read stderr to its end");
+    }
+    dirs.assert_untouched();
+    StderrRun {
+        status: output.status.code().map(i64::from),
+        stdout: output.stdout,
+        stderr: delivered,
+    }
+}
+
 /// Runs a fixture's argv and expects the version line its template records, and nothing else.
 fn assert_version_query(name: &str) {
     let fixture = fixture(name);
