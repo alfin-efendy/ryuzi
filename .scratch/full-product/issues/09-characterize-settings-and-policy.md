@@ -42,7 +42,7 @@ Wave 3 assignments, measured as entries 9 to 16:
   - The six source combinations in a trusted workspace, with the prompt on stdin, including the home directory's `.config/git/ignore` when a local file exists (cited by `P05-model-setting.json`).
   - `ANTHROPIC_MODEL` over all three settings files and over the user file alone, and `--model` over `ANTHROPIC_MODEL` and the settings (cited by `P05-model-setting.json`).
   - An untrusted project's provider-qualified model, `anthropic::claude-opus-4-6`, which the comparator sends whole (cited by `P05-untrusted-project-model.json`).
-- [ ] Queued by [P05](20-read-and-emit-a-single-print-result.md) on 2026-12-07, in the fix round after the spec review of `33858a7`. `P05-model-setting.json` now reads the user file without `RYUZI_CONFIG_DIR` from `.ryuzi` in the home directory, under ADR 0004 alone. Characterize the comparator's counterpart in print mode, with the conditions of model precedence and `CLAUDE_CONFIG_DIR` unset: a user file holding only a model key in `.claude` in the fresh home directory, and the same file in the home directory itself. Every probe so far has set `CLAUDE_CONFIG_DIR`, which also keeps the comparator's credential service name apart from the real profile's. So this needs another way to keep the comparator off the real credential store first. By static reading, `CLAUDE_SECURESTORAGE_CONFIG_DIR` sets that name's suffix; confirm this before relying on it.
+- [x] Queued by [P05](20-read-and-emit-a-single-print-result.md) on 2026-12-07, in the fix round after the spec review of `33858a7` (wave 7: entry 29). `P05-model-setting.json` now reads the user file without `RYUZI_CONFIG_DIR` from `.ryuzi` in the home directory, under ADR 0004 alone. Characterize the comparator's counterpart in print mode, with the conditions of model precedence and `CLAUDE_CONFIG_DIR` unset: a user file holding only a model key in `.claude` in the fresh home directory, and the same file in the home directory itself. Every probe so far has set `CLAUDE_CONFIG_DIR`, which also keeps the comparator's credential service name apart from the real profile's. So this needs another way to keep the comparator off the real credential store first. By static reading, `CLAUDE_SECURESTORAGE_CONFIG_DIR` sets that name's suffix; confirm this before relying on it.
 - [x] Queued by [P05](20-read-and-emit-a-single-print-result.md) on 2026-12-07, after the parity check of `e70fca9` (wave 7: entry 28). `P05-model-setting.json` now relies on three comparator observations from that check (`6a809cc2-3c64-43a2-8184-7217739a151a`) that no fixture records yet. Characterize them in print mode, in a trusted workspace with the prompt on stdin, with the conditions of model precedence:
   - A local file `{"model": ""}` over the project file's `claude-opus-4-6`: the comparator sent its built-in default `claude-opus-5-5` and wrote its rule to the home directory's `.config/git/ignore` (case s11).
   - A project file `{"model": ""}` over the user file's `claude-sonnet-4-6`: the comparator sent its built-in default (case s13).
@@ -79,7 +79,7 @@ Wave 7 assignments, measured as entries 26 to 33 (comparator only):
 - [x] P05's queued points from `8072996c-…`, trusted with the prompt on stdin: the six source combinations with the home excludes file, `ANTHROPIC_MODEL` over all three files and over the user file alone, and `--model` over both: entry 26.
 - [x] An untrusted project's provider-qualified model `anthropic::claude-opus-4-6`: entry 27.
 - [x] P05's cases s11, s13 and s14 from `6a809cc2-…`: entry 28.
-- [ ] The user file with `CLAUDE_CONFIG_DIR` unset, in `.claude` under the home directory and in the home directory itself: entry 29.
+- [x] The user file with `CLAUDE_CONFIG_DIR` unset, in `.claude` under the home directory and in the home directory itself: entry 29.
 - [ ] P02's same-moment grants, interactive: entry 30.
 - [ ] Entry 25 with the prompt on stdin, and `--output-format json` for the CR case: entry 31.
 - [ ] Custom headers: repeated and case-variant names, U+0080 to U+00FF, the "header i of n" numbering and the comparator's own header names: entry 32.
@@ -400,6 +400,18 @@ All entries share these conditions, unless an entry says otherwise:
    - Negative path: no case fails.
    - Two runs per case in fresh profiles agreed on every compared field.
    - Not measured: an empty user model alone, a whitespace-only or `null` model, P05's s18 (`ANTHROPIC_MODEL` over an empty project model over a user model), an empty `--model`, and untrusted workspaces.
+29. **The user file with `CLAUDE_CONFIG_DIR` unset, print.** [user-settings-home-print](../../../fixtures/settings/user-settings-home-print.json), evidence `91d69c17-390a-4820-a04d-07b666dd0081`. Queued by P05 in the fix round after the spec review of `33858a7`.
+   - Precondition, by static reading before any run: the credential store name gets the suffix `-` plus the first 8 hex digits of the SHA-256 of `CLAUDE_SECURESTORAGE_CONFIG_DIR` when that variable is non-empty. With it and `CLAUDE_CONFIG_DIR` both unset the name has no suffix, so that combination was not run.
+   - Also by static reading: the configuration directory, the global state file and the home git-ignore writer all use `os.homedir()`, which followed `USERPROFILE` into the probe root in every probe. The background-daemon pipe key is stored in the configuration directory, and the service paths that `CLAUDE_CONFIG_DIR` gates are inert on win32.
+   - Invocation: `-p` with the prompt on stdin. `CLAUDE_CONFIG_DIR` unset, `CLAUDE_SECURESTORAGE_CONFIG_DIR={home}\.claude`, HOME and USERPROFILE the probe root, untrusted workspace `{home}\ws`. The file holds `{"model": "claude-sonnet-4-6"}`.
+   - Observed: `{home}\.claude\settings.json` is the user file: the request carries `claude-sonnet-4-6`. `{home}\settings.json` is not read, and the default `claude-opus-5-5` is sent.
+   - Files: the profile entries of [json-result](../../../fixtures/print/json-result.json) appear in `{home}\.claude\`, and the global state file is `{home}\.claude.json`, beside the directory.
+   - Control: with `CLAUDE_CONFIG_DIR={home}\profile`, the file in `{home}\.claude` is not read (default sent) and the profile is in `{home}\profile`.
+   - Credential Manager: the same target names before and after every run, compared by name only. No run created or removed one, and no `.credentials.json` appeared.
+   - All cases: stdout `Mock reply.`, stderr empty, exit 0, no notice, no projects entry.
+   - Negative path: the file in the home directory itself is ignored without a notice.
+   - Two runs per case in fresh probe roots agreed on every compared field.
+   - Not measured: both variables unset, HOME and USERPROFILE differing, `XDG_CONFIG_HOME`, a trusted workspace, interactive mode, and files at both places.
 
 ### Blocked
 
