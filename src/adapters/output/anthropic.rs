@@ -42,6 +42,9 @@ pub struct Anthropic {
 }
 
 impl Anthropic {
+    /// The Provider's ID (ADR 0020), as `<provider-id>::<model-id>` names it (ADR 0001).
+    pub const PROVIDER: &str = "anthropic";
+
     /// The adapter for `model` as `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and
     /// `ANTHROPIC_CUSTOM_HEADERS` configure it, looked up by `var`. `None` when one of the first
     /// two is missing or empty, or when the base URL is not a plain `http://` URL, which this

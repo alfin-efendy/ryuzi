@@ -10,6 +10,7 @@ use adapters::input::{print, tui};
 use adapters::output::anthropic::Anthropic;
 use adapters::output::profile::{self, GlobalState};
 use adapters::output::{repository, settings, temporary};
+use application::model::ModelSources;
 use application::workspace::{Opening, Profile};
 use domain::workspace::{ProjectValues, TrustRoot};
 
@@ -22,7 +23,7 @@ fn main() -> ExitCode {
             Some(opening) => tui::run(opening),
             None => cli::unsupported(),
         },
-        Ok(Invocation::Print(options)) => {
+        Ok(Invocation::Print(mut options)) => {
             let (project_env, notices) = print_settings();
             let var = |name: &str| {
                 let same = |other: &String| match cfg!(windows) {
@@ -35,12 +36,21 @@ fn main() -> ExitCode {
                     .map(|(_, value)| value.clone())
                     .or_else(|| env::var(name).ok())
             };
-            // ADR 0020: no built-in default; print mode's Model comes from ANTHROPIC_MODEL.
-            let provider = match var("ANTHROPIC_MODEL").filter(|model| !model.is_empty()) {
+            // ADR 0020: no built-in default. Print mode reaches only the Anthropic adapter
+            // (ADR 0008), so a Model on another Provider is not supported yet.
+            let sources = ModelSources {
+                option: options.model.take(),
+                environment: var("ANTHROPIC_MODEL"),
+                settings: env::current_dir()
+                    .map(|workspace| settings::model_settings(&workspace))
+                    .unwrap_or_default(),
+            };
+            let provider = match sources.select() {
                 None => Err(print::Unconfigured::NoModel),
-                Some(model) => {
-                    Anthropic::from_vars(model, var).ok_or(print::Unconfigured::Unsupported)
-                }
+                Some(model) => model
+                    .id_for(Anthropic::PROVIDER)
+                    .and_then(|id| Anthropic::from_vars(id.to_owned(), var))
+                    .ok_or(print::Unconfigured::Unsupported),
             };
             print::run(
                 options,

@@ -1,7 +1,8 @@
 //! A Workspace's project settings file, `.ryuzi/settings.json` (ADR 0005), read only as far as
 //! opening the Workspace needs: whether it parses and whether it sets environment variables, and
 //! in print mode its environment values and the number of its allow rules. Also the user settings
-//! file, `settings.json` in the profile directory, as far as its `tui` setting.
+//! file, `settings.json` in the profile directory, as far as its `tui` setting, and in print mode
+//! the `model` setting of the local, project and user settings files.
 
 use std::fs;
 use std::io;
@@ -90,6 +91,26 @@ pub fn project_values(workspace: &Path) -> ProjectValues {
         .unwrap_or_default()
 }
 
+/// The `model` setting of the local settings file of `workspace`, `.ryuzi/settings.local.json`,
+/// of its project settings file and of the user settings file, in that order. A missing,
+/// unreadable or invalid file, and a value that is not a string, set nothing.
+pub fn model_settings(workspace: &Path) -> [Option<String>; 3] {
+    let project = workspace.join(".ryuzi");
+    let files = [
+        Some(project.join("settings.local.json")),
+        Some(project.join("settings.json")),
+        user_settings_file(),
+    ];
+    files.map(|file| {
+        let settings = serde_json::from_slice::<Value>(&fs::read(file?).ok()?).ok()?;
+        model(&settings)
+    })
+}
+
+fn model(settings: &Value) -> Option<String> {
+    Some(settings.get("model")?.as_str()?.to_owned())
+}
+
 /// The `env` object's string values, in the file's order, and the number of allow rules.
 fn values(settings: &Value) -> ProjectValues {
     let env = settings
@@ -174,6 +195,19 @@ mod tests {
         );
         let empty = serde_json::from_str(r#"{"permissions": {"deny": ["a"]}}"#).unwrap();
         assert_eq!(values(&empty), ProjectValues::default());
+    }
+
+    #[test]
+    fn print_mode_reads_a_string_model_setting_only() {
+        let read = |text: &str| model(&serde_json::from_str(text).unwrap());
+        assert_eq!(
+            read(r#"{"model": "claude-opus-4-6"}"#),
+            Some("claude-opus-4-6".into())
+        );
+        assert_eq!(read(r#"{"model": ""}"#), Some(String::new()));
+        assert_eq!(read(r#"{"model": 4}"#), None);
+        assert_eq!(read(r#"{"env": {"ANTHROPIC_MODEL": "m"}}"#), None);
+        assert_eq!(read(r#"["model"]"#), None);
     }
 
     #[test]
