@@ -150,7 +150,16 @@ Measured in wave 7:
     - Negative path: No, a removed key and a changed key that is declined.
     - Unsafe input: Enter, Space or a digit on the login-method list starts a sign-in that opens the browser; no compared run sends them.
     - Unmeasured: Esc on the approval dialog, the "Use custom API key" setting in `/config`, and the first run with the key in a settings file instead of the environment.
+27. **Interactive `/status` and `/logout`.** [status-and-logout-interactive-120x40](../../../fixtures/access/status-and-logout-interactive-120x40.json), evidence `333b4f01-4c0e-4acd-9c24-b9bbba3275be`.
+    - Invocation: a seeded profile with an approved environment key, or with no credential. Launch 1: `/status`, Esc, `/logout`. Launch 2: the same profile and key, watched for 8 s.
+    - Observed: `/status` shows `Auth token: none` and, only with the key, `API key: ANTHROPIC_API_KEY`; `Model: Default (claude-opus-5-5)`. The header says `API Usage Billing` in both cases.
+    - Observed: `/logout` clears the screen, prints `Successfully logged out from your Anthropic account.` and exits with status 0, with or without a credential. It removes `customApiKeyResponses`, sets `hasCompletedOnboarding` to false and adds `hasAvailableSubscription: false` and `subscriptionNoticeCount: 0` to `.claude.json`. The trusted workspace and `settings.json` are kept. No Credential Manager target is added or removed.
+    - Observed, launch 2: the onboarding starts again. Its reachability checks went to the refusing guard, so it showed `Unable to connect to Anthropic services` and `Failed to connect to api.anthropic.com: ERR_PROXY_TUNNEL`, and exited with status 1.
+    - Negative path: no credential; logout still succeeds.
+    - Differs from `auth logout` (entry 9), which keeps onboarding and the approved key tail.
+    - Unmeasured: launch 2 with the reachability checks answered, and `/logout` with a stored credential (account states, blocked).
 
+### Selection
 
 5. **`/model` in an empty session.** [model-picker-empty-120x40](../../../fixtures/selection/model-picker-empty-120x40.json), evidence `b385672f-451e-4b8a-8dec-211c9d3b404d`.
    - Invocation: `/model` with Enter before any prompt. Then Up, Down, Down, Down, Up, Up and Esc. Then `/model` again, Down ×3 and Enter.
@@ -345,6 +354,15 @@ Measured in wave 7:
     - Observed: the header says `Sonnet 4.6 with high effort`, the reopened picker shows `● High effort (default)`, and the turn is sent with effort `high` and `max_tokens` 32000. The `/effort` panel puts its marker at xhigh and has no Ultracode column.
     - Negative path: the same keys on a model that supports the level (entries 17 and 24).
     - Unmeasured: Max on this model, and a relaunch with the saved xhigh.
+26. **`--model` and `ANTHROPIC_MODEL` with unknown, provider-qualified and alias values.** [launch-model-unknown-qualified-alias-120x40](../../../fixtures/selection/launch-model-unknown-qualified-alias-120x40.json), evidence `333b4f01-4c0e-4acd-9c24-b9bbba3275be`.
+    - Invocation: six interactive launches: `--model no-such-model-c04`, `--model anthropic::claude-sonnet-4-6`, `ANTHROPIC_MODEL` with each of those, `ANTHROPIC_MODEL=sonnet`, and `ANTHROPIC_MODEL=claude-sonnet-4-6` with `--model sonnet`. Each: Ctrl+O twice, `/status` and Esc, `/model` and Esc, one prompt and Ctrl+C twice.
+    - Preconditions: no settings model. The mock answers any model ID.
+    - Observed, unknown ID: the header shows the ID, a row reads `⚠ Model "no-such-model-c04" isn't recognized · context assumed to be 1m tokens · update Claude Code, or see the docs`, and the notice is `● high · /effort`. The picker adds `6. no-such-model-c04 ✔  Custom model` with `● High effort (default)`. The turn is sent to that ID with effort `high` and `max_tokens` 32000.
+    - Observed, `anthropic::claude-sonnet-4-6`: no warning. The header and picker show `Sonnet 4.6` (`6. Sonnet 4.6 ✔  Newer version available · select Sonnet for Sonnet 5.5`), `/status` shows `Model: anthropic::claude-sonnet-4-6`, and the turn is sent with the whole string as its model and the beta list of `claude-sonnet-4-6`.
+    - Observed, alias: `ANTHROPIC_MODEL=sonnet` gives `Sonnet 5.5`, `/status` `Model: sonnet (claude-sonnet-5-5)`, the Sonnet entry checked, effort `medium` and `claude-sonnet-5-5`. With `--model sonnet` as well, `--model` wins over `ANTHROPIC_MODEL=claude-sonnet-4-6`, and every screen and request equals the alias case.
+    - Observed: the flag and the variable give the same screens and requests; only the resume hint differs (`claude --model <value> --resume <id>` for the flag). No screen names either origin, and nothing is written to `settings.json`.
+    - Negative path: an unknown ID is not refused at start; an interactive 404 was not measured.
+    - Unmeasured: either value against local or managed settings.
 
 ### Multi-provider differences (ADR 0001)
 
@@ -415,5 +433,6 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
 - 2026-12-07, wave 7 characterization on `c04/w7-c04-relaunch-effort-helper-approval`, not integrated:
   - Batch 1 measured entry 22, with 1 new fixture under `fixtures/access/`, evidence `7f4469cd-9096-4a6a-b63e-a61f2a34e6ca`.
   - Batch 2 measured entries 23 to 25, with 3 new fixtures under `fixtures/selection/`, evidence `6fb4c80b-3339-4239-bbba-d423e2e38fd7`.
+  - Batch 3 measured entries 26 and 27, with 1 new fixture under `fixtures/selection/` and 1 under `fixtures/access/`, evidence `333b4f01-4c0e-4acd-9c24-b9bbba3275be`.
   - Incident in a pilot of entry 22 (evidence `7f4469cd-…`, directory `pilot-no`, with a note). After No, the pilot's next step sent Enter without waiting for a known screen. That selected "Claude account with subscription" on the login-method list. The comparator printed a sign-in URL and called `rundll32` to open it, which started the system browser under the probe's app-data directory. The browser created a fresh profile there and, judging by a seed file it wrote, reached at least one of its vendor's services beyond loopback. Whether it loaded the sign-in URL is unknown. No credential was entered and no sign-in completed. The browser had exited when checked 40 s later; its profile directory and the run's copy of the probe directories were deleted. This breaks the rule that nothing goes beyond loopback, and is reported as such. Since then every Enter waits for the screen it is meant for, and no driver sends Enter, Space or a digit on the login-method list.
   - These record the comparator's behavior; they are not a Ryuzi delivery.
