@@ -1,15 +1,15 @@
 {
   "ticket": "P01",
-  "entry": "Negative boundaries at piped EOF in a fresh workspace, profile and temporary directory: --version a b, a --version, -v --help and -h --version.",
+  "entry": "Negative boundaries at piped EOF in a fresh workspace, profile and temporary directory: --version a b, a --version, -v --help and -h --version; and the four unknown-option shapes P01-unknown-option-shapes.json pins, --verbose=1, --input-format=nope, -vx and mcp --verison (ADR 0028).",
   "seam": "S1",
-  "conditions": "Each argument list stays non-successful: a nonzero status, nothing on stdout and no entries in the observed directories. These pin the edges of the cleared version and help entries; they are not parity claims. Two operands after --version, an operand before it and the short forms in the precedence pairs have no fixture, so they stay uncleared even where the comparator prints the version (static reading); the differential records what the comparator does with each. --version --verbose, -v --verbose, -V --verbose and --verbose --version left this list when ADR 0012 was implemented (P01-version-verbose.json, P01-version-verbose-forms.json). The stderr wording of a non-successful invocation is not pinned. Builds on the P01 entries of waves 1-3, integrated on main at 2846304 and 47da5da.",
-  "evidence": { "F01": ["fixtures/cli/version-extra-operand.json", "fixtures/cli/version-then-help.json", "fixtures/cli/help-then-version.json", "docs/adr/0001-parity-contract.md"] },
+  "conditions": "Each argument list stays non-successful: a nonzero status, nothing on stdout and no entries in the observed directories. These pin the edges of the cleared version, help and unknown-option entries; they are not parity claims. Two operands after --version, an operand before it and the short forms in the precedence pairs have no fixture, so they stay uncleared even where the comparator prints the version (static reading); the differential records what the comparator does with each. --version --verbose, -v --verbose, -V --verbose and --verbose --version left this list when ADR 0012 was implemented (P01-version-verbose.json, P01-version-verbose-forms.json). The four shapes added in P01 cycle 6 have no fixture either; P01's differentials recorded the comparator's results (ae768f8b-7487-4d71-a6e5-aa35ecf3bdf6, 2d659b16-906a-4b36-8d60-5c1cc111b34c): --verbose=1 is an unknown option with a suggestion (a listed flag spelled --name=value), --input-format=nope the invalid-choice message of --input-format, -vx the version line, and mcp --verison the mcp command's own unknown-option error. A C01 characterize entry for them is queued in ticket 01; until a fixture and a P01 cycle clear one of them, Ryuzi keeps it non-successful (today with ryuzi: unsupported invocation). The stderr wording of a non-successful invocation is not pinned. Builds on the P01 entries of waves 1-3, integrated on main at 2846304 and 47da5da, and on wave 5's unknown-option shapes, integrated at 1dcc292.",
+  "evidence": { "F01": ["fixtures/cli/version-extra-operand.json", "fixtures/cli/version-then-help.json", "fixtures/cli/help-then-version.json", "fixtures/cli/unknown-option-shapes.json", "docs/adr/0028-close-m1-with-p01-cycle-6-and-p05-cycle-3.md", "docs/adr/0001-parity-contract.md"] },
   "gates": [],
   "predecessors": [],
   "testName": "uncleared_boundaries_stay_non_successful_in_a_fresh_pipe",
   "read": [],
   "tests": ["tests/common/mod.rs", "tests/common/json.rs", "tests/common/help.rs", "tests/cli_root.rs"],
-  "source": ["build.rs", "src/main.rs", "src/adapters.rs", "src/adapters/input.rs", "src/adapters/input/cli.rs"],
+  "source": ["build.rs", "src/main.rs", "src/adapters.rs", "src/adapters/input.rs", "src/adapters/input/cli.rs", "src/adapters/input/cli/help.rs", "src/adapters/input/cli/hidden.rs"],
   "bootstrap": false,
-  "clearedBy": "workflow under owner delegation (2026-12-06; boundary list narrowed 2026-12-07)"
+  "clearedBy": "workflow under owner delegation (2026-12-06; boundary list narrowed 2026-12-07; four unknown-option shapes added in P01 cycle 6, 2026-12-07)"
 }
