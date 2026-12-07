@@ -1,7 +1,9 @@
 //! A Session's routing state (ADR 0001, ADR 0007, plans/001-product-design.md "Routing, access
-//! and consent"): its Conversation History, the Active Model that history may be sent to, a
-//! selection waiting for consent, and the wait for an explicitly submitted prompt that only such a
-//! prompt releases.
+//! and consent"): its Conversation History with the Turn being answered, the Active Model that
+//! history may be sent to, a selection waiting for consent, and the wait for an explicitly
+//! submitted prompt that only such a prompt releases. A submitted prompt is Session content from
+//! its submission: its Turn pins its destination, and a transfer of the history waits until the
+//! Turn ends, so that consent always covers everything the next prompt sends.
 
 use super::model::ModelRef;
 
@@ -82,8 +84,12 @@ pub struct Session {
     /// The prompt of the Turn being answered, which joins the history with its reply.
     running: Option<String>,
     active: Option<ModelRef>,
-    pending: Option<ModelRef>,
+    /// A selection waiting for consent, and the revision of the Session content it was asked
+    /// for.
+    pending: Option<(ModelRef, u64)>,
     awaiting_prompt: bool,
+    /// Counts the changes to the Session content: a prompt submitted, and its Turn ending.
+    revision: u64,
 }
 
 impl Default for Session {
@@ -94,6 +100,7 @@ impl Default for Session {
             active: None,
             pending: None,
             awaiting_prompt: true,
+            revision: 0,
         }
     }
 }
@@ -109,7 +116,12 @@ impl Session {
 
     #[cfg(test)]
     pub fn pending(&self) -> Option<&ModelRef> {
-        self.pending.as_ref()
+        self.pending.as_ref().map(|(model, _)| model)
+    }
+
+    /// Whether the Session holds content: an exchange, or a submitted prompt being answered.
+    fn has_content(&self) -> bool {
+        !self.history.is_empty() || self.running.is_some()
     }
 
     /// Access to `provider`, whose catalog has `default`, was added. A usable Active Model stays;
@@ -119,7 +131,7 @@ impl Session {
             return Login::Kept;
         }
         match default {
-            Some(id) if self.history.is_empty() => {
+            Some(id) if !self.has_content() => {
                 let model = ModelRef {
                     provider: provider.to_owned(),
                     id: id.to_owned(),
@@ -157,19 +169,23 @@ impl Session {
     }
 
     /// An explicit selection of `model`. In an empty Session, or between Models of the Active
-    /// Model's Provider, it applies at once and leaves the wait for a prompt as it is; otherwise it
-    /// waits for consent.
+    /// Model's Provider, it applies at once and leaves the wait for a prompt as it is (a running
+    /// Turn keeps its destination). Otherwise it waits for consent, which is asked only once no
+    /// Turn is running.
     pub fn choose(&mut self, model: ModelRef) -> Choice {
         let same_provider = self
             .active
             .as_ref()
             .is_some_and(|active| active.provider == model.provider);
-        if self.history.is_empty() || same_provider {
+        if !self.has_content() || same_provider {
             self.pending = None;
             self.active = Some(model.clone());
             return Choice::Selected(model);
         }
-        self.pending = Some(model.clone());
+        if self.running.is_some() {
+            return Choice::Wait(model);
+        }
+        self.pending = Some((model.clone(), self.revision));
         Choice::Confirm(Consent {
             target: model,
             messages: self.history.len(),
@@ -177,9 +193,13 @@ impl Session {
     }
 
     /// Consent was given: the pending Model becomes the Active Model, which receives nothing until
-    /// the next submitted prompt.
+    /// the next submitted prompt. A consent asked for content that has changed since selects
+    /// nothing.
     pub fn confirm(&mut self) -> Option<ModelRef> {
-        let model = self.pending.take()?;
+        let (model, revision) = self.pending.take()?;
+        if revision != self.revision {
+            return None;
+        }
         self.active = Some(model.clone());
         self.awaiting_prompt = true;
         Some(model)
@@ -187,15 +207,20 @@ impl Session {
 
     /// Consent was refused: the pending Model is discarded and the selection stays.
     pub fn cancel(&mut self) -> Option<ModelRef> {
-        self.pending.take()
+        self.pending.take().map(|(model, _)| model)
     }
 
     /// Checks a submitted `prompt` to `recipient` immediately before it is sent, and returns the
-    /// Model it may name. Its Turn starts, and it releases the wait for a prompt.
+    /// Model it may name. Its Turn starts, and it releases the wait for a prompt. A prompt waits
+    /// for a running Turn to end.
     pub fn submit(&mut self, prompt: &str, recipient: &str) -> Result<ModelRef, Denied> {
+        if self.running.is_some() {
+            return Err(Denied::TurnRunning);
+        }
         let active = self.route(recipient)?;
         self.awaiting_prompt = false;
         self.running = Some(prompt.to_owned());
+        self.revision += 1;
         Ok(active)
     }
 
@@ -227,13 +252,16 @@ impl Session {
         if let Some(prompt) = self.running.take() {
             self.history.push(Message::User(prompt));
             self.history.push(Message::Assistant(reply.to_owned()));
+            self.revision += 1;
         }
     }
 
     /// The running Turn ended without a reply: its prompt is dropped (a failed Turn's record is
     /// M3's).
     pub fn fail(&mut self) {
-        self.running = None;
+        if self.running.take().is_some() {
+            self.revision += 1;
+        }
     }
 }
 

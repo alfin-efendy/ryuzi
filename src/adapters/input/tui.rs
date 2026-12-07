@@ -492,12 +492,15 @@ struct Shown {
 impl Shell<'_> {
     /// Acts on `input` at `now` on a screen `width` columns wide and `height` rows high, and
     /// returns the effects that read or write outside the shell. The consent panel and the
-    /// detailed transcript take keys before the composer.
+    /// detailed transcript take keys before the composer, and a paste does not reach the draft
+    /// they hide.
     fn input(&mut self, input: Input, now: Instant, width: usize, height: usize) -> Vec<Effect> {
-        if let Input::Key(key) = input {
-            if self.conversation.key(key, &mut self.transcript) {
-                return Vec::new();
+        match input {
+            Input::Key(key) if self.conversation.key(key, &mut self.transcript) => {
+                return Vec::new()
             }
+            Input::Paste(_) if self.conversation.modal() => return Vec::new(),
+            _ => {}
         }
         self.composer.set_busy(self.conversation.busy());
         let mut effects = Vec::new();

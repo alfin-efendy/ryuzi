@@ -191,3 +191,42 @@ fn a_model_option_on_an_unknown_provider_ends_the_launch_before_the_shell() {
     assert!(!text.contains(&format!("{PRODUCT} v{VERSION}")), "{text}");
     probe.assert_no_provider_request();
 }
+
+/// With no Provider configured, no catalog offers the Model `--model` names, so the launch ends
+/// before the shell, as for an unknown Provider (Ryuzi's own: the comparator has no Providers and
+/// opens its shell with any ID). The Anthropic adapter is configured only by a key and a plain
+/// `http://` base URL.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_model_option_with_no_provider_configured_ends_the_launch_before_the_shell() {
+    let cases = [
+        ("no key", ("ANTHROPIC_API_KEY", String::new())),
+        (
+            "an https base URL",
+            ("ANTHROPIC_BASE_URL", "https://127.0.0.1:9/".to_owned()),
+        ),
+    ];
+    for (context, variable) in cases {
+        let probe = Probe::new();
+        let workspace = probe.dir("ws");
+        probe.seed_profile(&[&workspace]);
+        let capture = probe.launch_with(
+            &["--model", "claude-haiku-4-5"],
+            &workspace,
+            (COLUMNS, ROWS),
+            &[wait_exit("exit")],
+            &[variable],
+        );
+        assert_eq!(capture.exit_code(), 1, "{context}");
+        let text = capture.transcript().join("\n");
+        assert!(
+            text.contains("error: No provider offers the model claude-haiku-4-5"),
+            "{context}: {text}"
+        );
+        assert!(
+            !text.contains(&format!("{PRODUCT} v{VERSION}")),
+            "{context}: {text}"
+        );
+        probe.assert_no_provider_request();
+    }
+}

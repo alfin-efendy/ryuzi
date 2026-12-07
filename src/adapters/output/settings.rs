@@ -310,7 +310,11 @@ mod tests {
         let read = || fs::read_to_string(&file).unwrap();
         set_model_in(&file, "claude-sonnet-4-6").unwrap();
         assert_eq!(read(), "{\n  \"model\": \"claude-sonnet-4-6\"\n}\n");
-        fs::write(&file, r#"{"theme": "auto", "model": "a", "cleanupPeriodDays": 30}"#).unwrap();
+        fs::write(
+            &file,
+            r#"{"theme": "auto", "model": "a", "cleanupPeriodDays": 30}"#,
+        )
+        .unwrap();
         set_model_in(&file, "openai::org/model").unwrap();
         assert_eq!(
             read(),

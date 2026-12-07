@@ -291,10 +291,7 @@ fn a_consent_given_after_the_history_changed_selects_nothing() {
     let first = model("anthropic", "anthropic-default");
     let mut session = with_history(&first);
     let target = model("openai", "openai-default");
-    assert!(matches!(
-        session.choose(target.clone()),
-        Choice::Confirm(_)
-    ));
+    assert!(matches!(session.choose(target.clone()), Choice::Confirm(_)));
     // A prompt to the Active Model changes what the consent was asked for.
     session.submit("Second prompt.", "anthropic").unwrap();
     session.complete("Second reply.");

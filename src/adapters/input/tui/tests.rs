@@ -457,6 +457,71 @@ fn a_switch_while_the_first_reply_streams_waits_for_its_end_and_then_asks_for_co
 }
 
 #[test]
+fn a_switch_while_a_later_reply_streams_waits_and_then_counts_that_exchange() {
+    let (anthropic, release) = anthropic().gated(&["Hi."]);
+    let anthropic = anthropic.shared();
+    let openai = openai().shared();
+    let mut boot = Boot::default();
+    let (conversation, settings) = talk(chat(&[anthropic.clone(), openai.clone()]));
+    let mut shell = shell(&mut boot, conversation);
+    shell.enter("/login anthropic");
+    shell.enter("/login openai");
+    let answer = |shell: &mut Shell| {
+        for _ in 0..3 {
+            release.send(()).unwrap();
+        }
+        shell.wait(|shell| !shell.conversation.busy());
+    };
+    shell.enter("First prompt.");
+    answer(&mut shell);
+    shell.enter("Second prompt.");
+    assert!(shell.conversation.busy());
+
+    // A consent asked now would leave out the exchange still being answered.
+    shell.enter("/model openai::openai-default");
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result(
+            "/model openai::openai-default",
+            "Kept model as anthropic-default · Run /model again once the reply ends"
+        ))
+    );
+    let screen = shell.screen();
+    assert!(
+        !screen.contains(&"  Switch model?".to_owned()),
+        "{screen:#?}"
+    );
+    answer(&mut shell);
+    assert_eq!(openai.requests(), []);
+
+    shell.enter("/model openai::openai-default");
+    let screen = shell.screen();
+    assert!(
+        screen
+            .iter()
+            .any(|row| row.contains("sends it the 4 messages of this conversation")),
+        "{screen:#?}"
+    );
+    shell.key(Key::Enter);
+    assert_eq!(saved(&settings), ["openai::openai-default"]);
+    shell.prompt("Third prompt.");
+    assert_eq!(
+        openai.requests(),
+        [Request {
+            model: "openai-default".into(),
+            messages: vec![
+                user("First prompt."),
+                assistant("Hi."),
+                user("Second prompt."),
+                assistant("Hi."),
+                user("Third prompt."),
+            ],
+        }]
+    );
+    assert_eq!(anthropic.requests().len(), 2);
+}
+
+#[test]
 fn a_login_while_the_first_reply_streams_adopts_no_default_model() {
     let (anthropic, release) = anthropic().gated(&["Hi."]);
     let anthropic = anthropic.shared();
@@ -550,7 +615,12 @@ fn the_spinner_plays_its_frames_forward_then_back() {
     shell.enter("/login anthropic");
     shell.key(Key::Char('H'));
     let start = Instant::now();
-    shell.input(Input::Key(Key::Enter), start, view::text_width(WIDTH), HEIGHT);
+    shell.input(
+        Input::Key(Key::Enter),
+        start,
+        view::text_width(WIDTH),
+        HEIGHT,
+    );
     let frames: String = (0..13)
         .map(|n| {
             let at = start + Duration::from_millis(120 * n + 60);

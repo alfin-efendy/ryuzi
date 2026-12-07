@@ -19,8 +19,10 @@ use crate::domain::model::ModelRef;
 use crate::domain::session::{Choice, Consent, Denied, Login};
 use crate::domain::turn::TurnError;
 
-/// The spinner's frames, one every [`SPIN`].
-const SPINNER: [char; 6] = ['·', '✢', '✳', '✶', '✻', '✽'];
+/// The spinner's frames, played forward then back as the comparator plays its own on terminals
+/// other than Ghostty (static reading of its bundle; the frame is normalized in
+/// fixtures/terminal/stream-two-chunks-120x40.json), one every [`SPIN`], a period of Ryuzi's own.
+const SPINNER: [char; 12] = ['·', '✢', '*', '✶', '✻', '✽', '✽', '✻', '✶', '*', '✢', '·'];
 const SPIN: Duration = Duration::from_millis(120);
 /// How often the shell looks for a running Turn's events.
 const POLL: Duration = Duration::from_millis(40);
@@ -102,6 +104,12 @@ impl Conversation {
         self.running.is_some()
     }
 
+    /// Whether the consent panel or the detailed transcript stands in the composer's place, so
+    /// that nothing reaches the hidden draft.
+    pub fn modal(&self) -> bool {
+        self.panel.is_some() || self.detailed
+    }
+
     /// Whether the conversation takes a key before the composer: every key while the consent
     /// panel is open or the detailed transcript is shown, and Ctrl+O, which toggles that
     /// transcript.
@@ -124,15 +132,17 @@ impl Conversation {
         }
     }
 
-    /// Consent given: the target becomes the Active Model and is saved as the default.
+    /// Consent given: the target becomes the Active Model and is saved as the default. A consent
+    /// the Session no longer accepts, because its content changed, leaves the selection as it
+    /// was.
     fn accept(&mut self, transcript: &mut Vec<Entry>) {
         let Some(panel) = self.panel.take() else {
             return;
         };
-        let Some(model) = self.chat.confirm() else {
-            return;
+        let result = match self.chat.confirm() {
+            Some(model) => self.set(&model, &panel.selector),
+            None => vec![self.kept()],
         };
-        let result = self.set(&model, &panel.selector);
         transcript.push(Entry::Submitted {
             line: panel.line,
             result,
@@ -231,10 +241,11 @@ impl Conversation {
 
     /// Saves `selector` as the default for new sessions, and returns the result rows of /model
     /// setting `model`, worded as the comparator's (evidence
-    /// 9073b279-a8ab-44a8-8a15-b92411b8c6d4): the setting the local or project file pins is named
-    /// when it differs. The notice under the header goes with the Model it named.
+    /// 9073b279-a8ab-44a8-8a15-b92411b8c6d4; a failed save as its bundle words it, static
+    /// reading): the setting the local or project file pins is named when it differs, whether or
+    /// not the save succeeded. The notice under the header goes with the Model it named.
     fn set(&mut self, model: &ModelRef, selector: &str) -> Vec<String> {
-        let _ = (self.save)(selector);
+        let saved = (self.save)(selector);
         if self
             .origin
             .as_ref()
@@ -242,10 +253,16 @@ impl Conversation {
         {
             self.origin = None;
         }
-        let mut rows = vec![format!(
-            "Set model to {} and saved as your default for new sessions",
-            model.id
-        )];
+        let mut rows = vec![match saved {
+            Ok(()) => format!(
+                "Set model to {} and saved as your default for new sessions",
+                model.id
+            ),
+            Err(why) => format!(
+                "Set model to {} for this session only · couldn't save it as your default: {why}",
+                model.id
+            ),
+        }];
         if let Some(pin) = self.pin.as_ref().filter(|pin| pin.model != selector) {
             rows.push(format!(
                 "     {} pins {} — that applies on restart",
@@ -284,7 +301,10 @@ impl Conversation {
                     running.reply.push_str(&text);
                 }
                 Ok(Event::Delta(Delta::BlockEnd)) => {
-                    transcript.push(Entry::Reply(std::mem::take(&mut running.block)));
+                    let block = std::mem::take(&mut running.block);
+                    if !block.is_empty() {
+                        transcript.push(Entry::Reply(block));
+                    }
                 }
                 Ok(Event::End(result)) => break result,
                 Err(TryRecvError::Empty) => return,
