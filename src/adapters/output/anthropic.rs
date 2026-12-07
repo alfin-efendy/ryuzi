@@ -3,15 +3,15 @@
 //! with its own User-Agent and sends no other client's headers (ADR 0017); the user's own
 //! `ANTHROPIC_CUSTOM_HEADERS` are sent after them.
 
-use std::io::{BufRead, Read};
-use std::time::Instant;
+use std::io::{self, BufRead, Read};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
 use super::http::{self, Endpoint};
 use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
 use crate::domain::session::Message;
-use crate::domain::turn::{Block, Part, Reply, Timeline, TurnError, Usage};
+use crate::domain::turn::{Reply, Timeline, TurnError, Usage};
 
 /// The Messages API version the request and stream follow.
 const API_VERSION: &str = "2023-06-01";
@@ -40,6 +40,48 @@ const INVALID_CUSTOM_HEADERS: &str =
 
 /// The base URL of the Anthropic API, which requests go to when `ANTHROPIC_BASE_URL` is unset.
 const DEFAULT_BASE_URL: &str = "https://api.anthropic.com";
+
+/// What a streamed reply reports as its events arrive, for print mode's stream-json records.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Event {
+    /// A content block of any type started.
+    BlockStart,
+    /// A thinking delta: its text, and the token estimate the event itself carries, if any.
+    Thinking {
+        text: String,
+        estimated_tokens: Option<u64>,
+    },
+    /// A signature delta of a thinking block: the part of the signature it adds.
+    Signature(String),
+    /// A text or thinking block completed.
+    Block(Part),
+}
+
+/// A complete text or thinking block, with the message it belongs to: the message's ID and Model
+/// as `message_start` named them, the request ID the response's `request-id` header gave, if
+/// any, the usage reported so far, and `message_start`'s usage object as the Provider sent it,
+/// which the comparator copies into its records.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Part {
+    pub message_id: String,
+    pub model: String,
+    pub request_id: Option<String>,
+    pub usage: Usage,
+    pub started_usage: Option<String>,
+    pub block: Block,
+}
+
+/// A complete content block of a reply.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Block {
+    Text(String),
+    /// The Model's thinking, its signature, and how long the block took to stream.
+    Thinking {
+        thinking: String,
+        signature: String,
+        duration: Duration,
+    },
+}
 
 /// The Messages endpoint of one Anthropic-compatible server, or why this build cannot reach its
 /// base URL, with the environment's key, if any, and the user's custom headers, or the message
@@ -83,30 +125,30 @@ impl Anthropic {
     }
 
     /// Sends `messages`, the history and the prompt, to `model` with the environment's key, reports
-    /// each content block to `part` as it completes, and reads the streamed reply to its end.
+    /// the stream's events to `event` as they arrive, and reads the streamed reply to its end.
     pub fn converse(
         &self,
         model: &str,
         messages: &[Message],
-        part: &mut dyn FnMut(Part),
+        event: &mut dyn FnMut(Event),
     ) -> Result<Reply, TurnError> {
         let api_key = self.api_key.as_deref().unwrap_or_default();
-        self.send(model, messages, api_key, &mut |_| {}, part)
+        self.send(model, messages, api_key, &mut |_| {}, event)
     }
 
-    /// Sends `messages` to `model` with `api_key`, reports each part of the reply to `delta` as
-    /// it arrives and each content block to `part` as it completes, and reads the reply to its
-    /// end. A custom header value that cannot be sent, or a base URL this build cannot reach,
-    /// refuses the turn before any request. Once the response has started, a connection that ends
-    /// before the message is complete, by a reset or an orderly close, drops the Turn, which is
-    /// not re-sent (ADR 0009).
+    /// Sends `messages` to `model` with `api_key`, reports each part of the reply to `delta` and
+    /// the stream's events to `event` as they arrive, and reads the reply to its end. A custom
+    /// header value that cannot be sent, or a base URL this build cannot reach, refuses the turn
+    /// before any request. Once the response has started, a connection that ends before the
+    /// message is complete, by a reset or an orderly close, drops the Turn, which is not re-sent
+    /// (ADR 0009).
     fn send(
         &self,
         model: &str,
         messages: &[Message],
         api_key: &str,
         delta: &mut dyn FnMut(Delta),
-        part: &mut dyn FnMut(Part),
+        event: &mut dyn FnMut(Event),
     ) -> Result<Reply, TurnError> {
         let custom_headers = self
             .custom_headers
@@ -134,7 +176,11 @@ impl Anthropic {
         let response = http::post(endpoint, &target, &headers, body.as_bytes())
             .map_err(|error| failed(format!("cannot reach the Provider: {error}")))?;
         let status = response.status;
-        let request_id = response.header("request-id").map(str::to_owned);
+        // An empty value names no request, as on the comparator.
+        let request_id = response
+            .header("request-id")
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned);
         let mut body = response.body();
         if status != 200 {
             let mut text = String::new();
@@ -145,7 +191,7 @@ impl Anthropic {
             )));
         }
         let mut stream = Stream::new(sent, model, request_id);
-        read_events(body, |event| stream.apply(event, delta, part))?;
+        read_events(body, |data| stream.apply(data, delta, event))?;
         stream.finish(model)
     }
 }
@@ -270,20 +316,24 @@ fn error_message(body: &str) -> Option<String> {
 }
 
 /// Calls `apply` with the data of each server-sent event, in order, until the body ends or
-/// `apply` reports that the reply is complete or failed. A body that cannot be read further, as
-/// after a reset, ends like one closed in order: the stream then says whether its message was
-/// complete.
+/// `apply` reports that the reply is complete or failed. Lines are read as UTF-8, any invalid
+/// sequence replaced. A connection cut by a reset or in the middle of a chunk ends the body like
+/// an orderly close: the stream then says whether its message was complete. Any other read error
+/// fails the Turn with its reason.
 fn read_events(
     mut body: Box<dyn BufRead>,
     mut apply: impl FnMut(&str) -> Result<bool, TurnError>,
 ) -> Result<(), TurnError> {
     let mut data = String::new();
-    let mut line = String::new();
+    let mut bytes = Vec::new();
     loop {
-        line.clear();
-        let Ok(read) = body.read_line(&mut line) else {
-            return Ok(());
+        bytes.clear();
+        let read = match body.read_until(b'\n', &mut bytes) {
+            Ok(read) => read,
+            Err(error) if is_cut(&error) => 0,
+            Err(error) => return Err(failed(format!("the reply stream broke off: {error}"))),
         };
+        let line = String::from_utf8_lossy(&bytes);
         let text = line.trim_end_matches(['\r', '\n']);
         if read == 0 || text.is_empty() {
             if !data.is_empty() && apply(&data)? {
@@ -301,6 +351,16 @@ fn read_events(
         }
         // `event:` names repeat the data's `type`; comments and other fields are ignored.
     }
+}
+
+/// Whether a read error means the connection was cut: reset or aborted by the peer, or closed in
+/// the middle of a chunk.
+fn is_cut(error: &io::Error) -> bool {
+    use io::ErrorKind::{BrokenPipe, ConnectionAborted, ConnectionReset, UnexpectedEof};
+    matches!(
+        error.kind(),
+        ConnectionReset | ConnectionAborted | BrokenPipe | UnexpectedEof
+    )
 }
 
 /// A reply being assembled from its stream events.
@@ -350,13 +410,14 @@ impl Stream {
         }
     }
 
-    /// Applies one event's data, reports a text part or a text block's end to `delta` and a
-    /// completed text or thinking block to `part`; `Ok(true)` once the message has stopped.
+    /// Applies one event's data, reports a text part or a text block's end to `delta` and a block's
+    /// start, a thinking or signature delta or a completed text or thinking block to `report`;
+    /// `Ok(true)` once the message has stopped.
     fn apply(
         &mut self,
         data: &str,
         delta: &mut dyn FnMut(Delta),
-        part: &mut dyn FnMut(Part),
+        report: &mut dyn FnMut(Event),
     ) -> Result<bool, TurnError> {
         let now = Instant::now();
         self.first_event.get_or_insert(now);
@@ -377,6 +438,7 @@ impl Stream {
                 self.count(&message["usage"]);
             }
             Some("content_block_start") => {
+                report(Event::BlockStart);
                 let block = &event["content_block"];
                 let thinking = match block["type"].as_str() {
                     Some("text") => false,
@@ -400,43 +462,47 @@ impl Stream {
                 let change = &event["delta"];
                 match change["type"].as_str() {
                     Some("text_delta") => self.push_text(change["text"].as_str(), now, delta),
-                    Some("thinking_delta") => self.push_thinking(change["thinking"].as_str()),
+                    Some("thinking_delta") => {
+                        let text = change["thinking"].as_str();
+                        self.push_thinking(text);
+                        report(Event::Thinking {
+                            text: text.unwrap_or_default().to_owned(),
+                            estimated_tokens: change["estimated_tokens"].as_u64(),
+                        });
+                    }
                     Some("signature_delta") => {
+                        let signature = change["signature"].as_str().unwrap_or_default();
                         if let Some(block) = self.block.as_mut().filter(|block| block.thinking) {
-                            block
-                                .signature
-                                .push_str(change["signature"].as_str().unwrap_or_default());
+                            block.signature.push_str(signature);
                         }
+                        report(Event::Signature(signature.to_owned()));
                     }
                     _ => {}
                 }
             }
-            Some("content_block_stop")
-                if self.block.as_ref().map(|block| block.index)
-                    == Some(event["index"].as_u64().unwrap_or_default()) =>
-            {
-                let Some(block) = self.block.take() else {
-                    return Ok(false);
-                };
-                let block = match block.thinking {
-                    true => Block::Thinking {
-                        thinking: block.text,
-                        signature: block.signature,
-                        duration: now.saturating_duration_since(block.started),
-                    },
-                    false => {
-                        delta(Delta::BlockEnd);
-                        Block::Text(block.text)
-                    }
-                };
-                part(Part {
-                    message_id: self.message_id.clone(),
-                    model: self.model.clone(),
-                    request_id: self.request_id.clone(),
-                    started_usage: self.started_usage.clone(),
-                    usage: self.usage,
-                    block,
-                });
+            Some("content_block_stop") => {
+                let index = event["index"].as_u64().unwrap_or_default();
+                if let Some(block) = self.block.take_if(|block| block.index == index) {
+                    let block = match block.thinking {
+                        true => Block::Thinking {
+                            thinking: block.text,
+                            signature: block.signature,
+                            duration: now.saturating_duration_since(block.started),
+                        },
+                        false => {
+                            delta(Delta::BlockEnd);
+                            Block::Text(block.text)
+                        }
+                    };
+                    report(Event::Block(Part {
+                        message_id: self.message_id.clone(),
+                        model: self.model.clone(),
+                        request_id: self.request_id.clone(),
+                        started_usage: self.started_usage.clone(),
+                        usage: self.usage,
+                        block,
+                    }));
+                }
             }
             Some("message_delta") => {
                 if let Some(reason) = event["delta"]["stop_reason"].as_str() {
@@ -598,8 +664,10 @@ mod tests {
         let mut blocks = Vec::new();
         let mut stream = Stream::new(Instant::now(), "m", None);
         read_events(Box::new(wire.as_bytes()), |event| {
-            stream.apply(event, &mut |delta| parts.push(delta), &mut |part| {
-                blocks.push(part.block)
+            stream.apply(event, &mut |delta| parts.push(delta), &mut |event| {
+                if let Event::Block(part) = event {
+                    blocks.push(part.block)
+                }
             })
         })
         .unwrap();
@@ -628,9 +696,10 @@ mod tests {
             ..Usage::default()
         };
         assert_eq!(result.unwrap_err(), TurnError::Dropped(usage));
-        let broken = std::io::BufReader::new(Broken(Some(
-            b"data: {\"type\":\"message_start\",\"message\":{\"usage\":{}}}\n\n",
-        )));
+        let broken = std::io::BufReader::new(Failing(
+            Some(b"data: {\"type\":\"message_start\",\"message\":{\"usage\":{}}}\n\n"),
+            io::ErrorKind::ConnectionReset,
+        ));
         let mut stream = Stream::new(Instant::now(), "m", None);
         read_events(Box::new(broken), |event| {
             stream.apply(event, &mut |_| {}, &mut |_| {})
@@ -646,19 +715,105 @@ mod tests {
         );
     }
 
-    /// A body that yields its bytes, then a connection reset.
-    struct Broken(Option<&'static [u8]>);
+    /// A body that yields its bytes, if any, then fails with an error of this kind.
+    struct Failing(Option<&'static [u8]>, io::ErrorKind);
 
-    impl Read for Broken {
+    impl Read for Failing {
         fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
             match self.0.take() {
                 Some(bytes) => {
                     buffer[..bytes.len()].copy_from_slice(bytes);
                     Ok(bytes.len())
                 }
-                None => Err(std::io::ErrorKind::ConnectionReset.into()),
+                None => Err(io::Error::new(self.1, "test")),
             }
         }
+    }
+
+    /// An abort, a broken pipe or a close in the middle of a chunk is a cut like a reset; any
+    /// other read error fails the Turn with its reason, and an invalid UTF-8 sequence in a line is
+    /// read as a replacement character.
+    #[test]
+    fn only_a_cut_connection_drops_the_turn() {
+        let start = b"data: {\"type\":\"message_start\",\"message\":{\"usage\":{}}}\n\n";
+        let read = |body: Failing| {
+            let mut stream = Stream::new(Instant::now(), "m", None);
+            read_events(Box::new(std::io::BufReader::new(body)), |event| {
+                stream.apply(event, &mut |_| {}, &mut |_| {})
+            })
+            .and_then(|()| stream.finish("m").map(|reply| reply.text))
+        };
+        for kind in [
+            io::ErrorKind::ConnectionReset,
+            io::ErrorKind::ConnectionAborted,
+            io::ErrorKind::BrokenPipe,
+            io::ErrorKind::UnexpectedEof,
+        ] {
+            assert_eq!(
+                read(Failing(Some(start), kind)),
+                Err(TurnError::Dropped(Usage::default())),
+                "{kind:?}"
+            );
+        }
+        assert_eq!(
+            read(Failing(Some(start), io::ErrorKind::InvalidData)),
+            Err(TurnError::Failed(
+                "the reply stream broke off: test".to_owned()
+            ))
+        );
+        let mut stream = Stream::new(Instant::now(), "m", None);
+        let wire: &'static [u8] = b"data: {\"type\":\"message_start\",\"message\":{\"usage\":{}}}\n\n\
+            data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n\
+            data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"a\xffb\"}}\n\n\
+            data: {\"type\":\"message_stop\"}\n\n";
+        read_events(Box::new(wire), |event| {
+            stream.apply(event, &mut |_| {}, &mut |_| {})
+        })
+        .unwrap();
+        assert_eq!(stream.finish("m").unwrap().text, "a\u{FFFD}b");
+    }
+
+    /// Each block's start, each thinking and signature delta, with the estimate a thinking delta
+    /// carries, and each completed block are reported as their events arrive.
+    #[test]
+    fn stream_events_are_reported_as_they_arrive() {
+        let wire = concat!(
+            "data: {\"type\":\"message_start\",\"message\":{\"usage\":{}}}\n\n",
+            "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"Hm.\"}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\",\"estimated_tokens\":7}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"c2ln\"}}\n\n",
+            "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+            "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"t\",\"name\":\"n\",\"input\":{}}}\n\n",
+            "data: {\"type\":\"content_block_stop\",\"index\":1}\n\n",
+            "data: {\"type\":\"message_stop\"}\n\n",
+        );
+        let mut events = Vec::new();
+        let mut stream = Stream::new(Instant::now(), "m", None);
+        read_events(Box::new(wire.as_bytes()), |data| {
+            stream.apply(data, &mut |_| {}, &mut |event| events.push(event))
+        })
+        .unwrap();
+        let thinking = |text: &str, estimated_tokens| Event::Thinking {
+            text: text.to_owned(),
+            estimated_tokens,
+        };
+        assert_eq!(
+            events[..4],
+            [
+                Event::BlockStart,
+                thinking("Hm.", None),
+                thinking("", Some(7)),
+                Event::Signature("c2ln".to_owned()),
+            ]
+        );
+        assert!(matches!(
+            &events[4],
+            Event::Block(Part { block: Block::Thinking { thinking, signature, .. }, .. })
+                if thinking == "Hm." && signature == "c2ln"
+        ));
+        // A tool use block starts, but is not reported when it stops.
+        assert_eq!(events[5..], [Event::BlockStart]);
     }
 
     /// A thinking block, then a text block: each is reported as it stops, with the message's ID
@@ -679,7 +834,11 @@ mod tests {
         let mut parts = Vec::new();
         let mut stream = Stream::new(Instant::now(), "m", Some("req_1".into()));
         read_events(Box::new(wire.as_bytes()), |event| {
-            stream.apply(event, &mut |_| {}, &mut |part| parts.push(part))
+            stream.apply(event, &mut |_| {}, &mut |event| {
+                if let Event::Block(part) = event {
+                    parts.push(part)
+                }
+            })
         })
         .unwrap();
         assert_eq!(stream.finish("m").unwrap().text, "Hi.");

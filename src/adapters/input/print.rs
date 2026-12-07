@@ -12,10 +12,12 @@ use std::time::Instant;
 use serde_json::Value;
 
 use super::cli::{self, OutputFormat, PrintOptions};
+use super::failure::{self, CONNECTION_DROPPED};
+use crate::adapters::output::anthropic::Event;
 use crate::adapters::output::settings::PROJECT_FILE;
 use crate::adapters::output::temporary;
 use crate::domain::session::Message;
-use crate::domain::turn::{Part, Reply, TurnError, Usage};
+use crate::domain::turn::{Reply, TurnError, Usage};
 use crate::domain::workspace::PrintValues;
 use records::Records;
 
@@ -26,9 +28,6 @@ const STREAM_JSON_NEEDS_VERBOSE: &str =
     "Error: When using --print, --output-format=stream-json requires --verbose";
 /// ADR 0020's line for print mode without a configured Model.
 const NO_MODEL: &str = "Error: No model is configured. Pass --model, set \"model\" in settings, or set ANTHROPIC_MODEL.";
-/// The comparator's message for a connection that ended after the response started
-/// (fixtures/print/connection-reset-after-response-start.json).
-pub const CONNECTION_DROPPED: &str = "API Error: Connection dropped (ECONNRESET). Check the gateway set in ANTHROPIC_BASE_URL, then try again.";
 
 /// Why print mode has no Provider to send a prompt to.
 pub enum Unconfigured {
@@ -50,7 +49,7 @@ pub fn run<F>(
     provider: Result<(String, F), Unconfigured>,
 ) -> ExitCode
 where
-    F: FnMut(&[Message], &mut dyn FnMut(Part)) -> Result<Reply, TurnError>,
+    F: FnMut(&[Message], &mut dyn FnMut(Event)) -> Result<Reply, TurnError>,
 {
     let started = Instant::now();
     if options.records {
@@ -104,7 +103,7 @@ fn answer_records<F>(
     started: Instant,
 ) -> ExitCode
 where
-    F: FnMut(&[Message], &mut dyn FnMut(Part)) -> Result<Reply, TurnError>,
+    F: FnMut(&[Message], &mut dyn FnMut(Event)) -> Result<Reply, TurnError>,
 {
     let prompts = match records::read_prompts(&read_stdin()) {
         Ok(prompts) => prompts,
@@ -161,12 +160,7 @@ fn configured<F>(
 
 /// Reports a Turn that got no reply on stderr; the run fails.
 fn fail(error: &TurnError) -> ExitCode {
-    match error {
-        TurnError::Failed(reason) | TurnError::Invalid(reason) => {
-            cli::report(format_args!("ryuzi: {reason}"))
-        }
-        TurnError::Dropped(_) => cli::report(format_args!("ryuzi: {CONNECTION_DROPPED}")),
-    }
+    cli::report(format_args!("ryuzi: {}", failure::reason(error)));
     ExitCode::FAILURE
 }
 

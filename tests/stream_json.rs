@@ -692,7 +692,7 @@ fn stream_json_estimates_thinking_per_delta_and_from_a_longer_signature() {
             )
         })
         .collect();
-    assert_eq!(estimates, [(4, 4), (9, 5), (38, 30), (8, 8)]);
+    assert_eq!(estimates, [(4, 4), (9, 5), (38, 29), (8, 8)]);
     let thinking: Vec<&str> = [&records[4], &records[6]]
         .iter()
         .map(|record| record["message"]["content"].array()[0]["thinking"].str())

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use super::keys::Key;
 use super::view::{self, Entry};
 use super::wrap;
-use crate::adapters::input::{print, selection};
+use crate::adapters::input::{failure, selection};
 use crate::adapters::output::process;
 use crate::application::chat::{Chat, Delta, LoginError, Outgoing};
 use crate::domain::model::ModelRef;
@@ -335,7 +335,10 @@ impl Conversation {
             }
             Err(error) => {
                 self.chat.fail();
-                transcript.push(Entry::Row(format!("  ⎿ \u{a0}{}", failure(&error))));
+                // The comparator's display of a dropped connection is a later entry's
+                // (P08-dropped-stream.json).
+                let reason = failure::reason(&error);
+                transcript.push(Entry::Row(format!("  ⎿ \u{a0}{reason}")));
             }
         }
     }
@@ -473,13 +476,5 @@ fn refusal(denied: &Denied) -> String {
         Denied::NotLoggedIn(_) => "Not logged in · Please run /login".to_owned(),
         Denied::OtherProvider { recipient, .. } => format!("Not sent to {recipient}"),
         Denied::AwaitingPrompt | Denied::TurnRunning => "Not sent".to_owned(),
-    }
-}
-
-fn failure(error: &TurnError) -> String {
-    match error {
-        TurnError::Failed(reason) | TurnError::Invalid(reason) => reason.clone(),
-        // The comparator's display of this failure is a later entry's (P08-dropped-stream.json).
-        TurnError::Dropped(_) => print::CONNECTION_DROPPED.to_owned(),
     }
 }

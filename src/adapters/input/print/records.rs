@@ -10,10 +10,13 @@ use std::time::Instant;
 
 use serde_json::Value;
 
-use super::{cli, fail, model_usage, object, string, uuid_v4, Turn, CONNECTION_DROPPED};
+use super::{
+    cli, fail, is_whitespace, model_usage, object, string, uuid_v4, Turn, CONNECTION_DROPPED,
+};
+use crate::adapters::output::anthropic::{Block, Event, Part};
 use crate::adapters::output::process;
 use crate::domain::session::Message;
-use crate::domain::turn::{Block, Part, Reply, TurnError, Usage};
+use crate::domain::turn::{Reply, TurnError, Usage};
 
 /// One run's records: its session, the Model ID as sent, and the results written so far with
 /// their usage.
@@ -82,7 +85,8 @@ impl Records {
         ]));
     }
 
-    /// Sends `messages` with `send` and writes the Turn's records as its blocks complete, then its
+    /// Sends `messages` with `send` and writes the Turn's records as its events arrive: a thinking
+    /// estimate as thinking streams, a block's assistant record as it completes, then the Turn's
     /// result. A dropped connection writes the comparator's synthetic assistant record and an
     /// error result; the run then fails, as it does after any other failure.
     pub fn turn<F>(
@@ -92,10 +96,19 @@ impl Records {
         started: Instant,
     ) -> Result<Reply, ExitCode>
     where
-        F: FnMut(&[Message], &mut dyn FnMut(Part)) -> Result<Reply, TurnError>,
+        F: FnMut(&[Message], &mut dyn FnMut(Event)) -> Result<Reply, TurnError>,
     {
         let mut thinking = 0;
-        let outcome = send(messages, &mut |part| self.part(&part, &mut thinking));
+        let outcome = send(messages, &mut |event| match event {
+            Event::Block(part) => self.part(&part),
+            event => {
+                let (estimate, count) = estimate(thinking, &event);
+                thinking = estimate;
+                if let Some(count) = count {
+                    self.thinking_tokens(count);
+                }
+            }
+        });
         let usage = match &outcome {
             Ok(reply) => reply.usage,
             Err(TurnError::Dropped(usage)) => *usage,
@@ -126,9 +139,21 @@ impl Records {
         outcome.map_err(|_| ExitCode::FAILURE)
     }
 
-    /// Writes the records of a completed block. Before a thinking block's, system/thinking_tokens
-    /// estimates the Turn's thinking so far, `thinking` characters, at four characters a token.
-    fn part(&self, part: &Part, thinking: &mut usize) {
+    /// Writes system/thinking_tokens with the thinking block's estimate so far and its change.
+    fn thinking_tokens(&self, count: Count) {
+        write(&object(&[
+            ("type", string("system")),
+            ("subtype", string("thinking_tokens")),
+            ("estimated_tokens", count.estimate.to_string()),
+            ("estimated_tokens_delta", count.delta.to_string()),
+            ("session_id", string(&self.session)),
+            ("uuid", string(&uuid_v4())),
+        ]));
+    }
+
+    /// Writes the assistant record of a completed block. request_id is there only when the
+    /// response named its request, as on the comparator.
+    fn part(&self, part: &Part) {
         let (content, extra) = match &part.block {
             Block::Text(text) => (
                 object(&[("type", string("text")), ("text", string(text))]),
@@ -138,30 +163,17 @@ impl Records {
                 thinking: text,
                 signature,
                 duration,
-            } => {
-                let before = estimate(*thinking);
-                *thinking += text.chars().count();
-                let after = estimate(*thinking);
-                write(&object(&[
-                    ("type", string("system")),
-                    ("subtype", string("thinking_tokens")),
-                    ("estimated_tokens", after.to_string()),
-                    ("estimated_tokens_delta", (after - before).to_string()),
-                    ("session_id", string(&self.session)),
-                    ("uuid", string(&uuid_v4())),
-                ]));
-                (
-                    object(&[
-                        ("type", string("thinking")),
-                        ("thinking", string(text)),
-                        ("signature", string(signature)),
-                    ]),
-                    vec![
-                        ("thinking_duration_ms", duration.as_millis().to_string()),
-                        ("thinking_display", string("updates")),
-                    ],
-                )
-            }
+            } => (
+                object(&[
+                    ("type", string("thinking")),
+                    ("thinking", string(text)),
+                    ("signature", string(signature)),
+                ]),
+                vec![
+                    ("thinking_duration_ms", duration.as_millis().to_string()),
+                    ("thinking_display", string("updates")),
+                ],
+            ),
         };
         let usage = &part.usage;
         let null = || "null".to_owned();
@@ -198,11 +210,10 @@ impl Records {
             ("session_id", string(&self.session)),
             ("uuid", string(&uuid_v4())),
             ("timestamp", string(&now())),
-            (
-                "request_id",
-                string(part.request_id.as_deref().unwrap_or_default()),
-            ),
         ];
+        if let Some(id) = &part.request_id {
+            members.push(("request_id", string(id)));
+        }
         members.extend(extra);
         write(&object(&members));
     }
@@ -246,9 +257,45 @@ impl Records {
     }
 }
 
-/// Tokens for `characters` of text, at four characters a token, rounded.
-fn estimate(characters: usize) -> usize {
-    (characters + 2) / 4
+/// A thinking estimate system/thinking_tokens reports: the block's tokens so far, and how many
+/// the event that changed it added.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Count {
+    estimate: u64,
+    delta: u64,
+}
+
+/// The comparator's thinking estimate after `event`, from the current block's `estimate` before
+/// it, and the count to report if the event changed it. Each block starts from zero. A thinking
+/// delta adds the estimate it carries, or else the ceiling of its UTF-16 length over four; an
+/// empty one adds nothing. Once a block has an estimate, a signature delta raises it to the
+/// ceiling of three quarters of its length, rounded, over four, when that is more.
+fn estimate(estimate: u64, event: &Event) -> (u64, Option<Count>) {
+    let utf16 = |text: &str| text.encode_utf16().count() as u64;
+    match event {
+        Event::BlockStart => (0, None),
+        Event::Thinking {
+            estimated_tokens: Some(delta),
+            ..
+        } => counted(estimate + delta, *delta),
+        Event::Thinking { text, .. } if !text.is_empty() => {
+            let delta = utf16(text).div_ceil(4);
+            counted(estimate + delta, delta)
+        }
+        Event::Signature(signature) if estimate > 0 => {
+            // Three quarters of the length, rounded half up.
+            let tokens = ((utf16(signature) * 3 + 2) / 4).div_ceil(4);
+            match tokens > estimate {
+                true => counted(tokens, tokens - estimate),
+                false => (estimate, None),
+            }
+        }
+        _ => (estimate, None),
+    }
+}
+
+fn counted(estimate: u64, delta: u64) -> (u64, Option<Count>) {
+    (estimate, Some(Count { estimate, delta }))
 }
 
 fn add(one: Usage, other: Usage) -> Usage {
@@ -294,16 +341,29 @@ pub fn read_prompts(input: &str) -> Result<Vec<String>, Unread> {
     Ok(prompts)
 }
 
-/// The comparator's message for a line that is not JSON: the type a `"type":"..."` member in it
-/// names, or `unknown`, its length in UTF-16 units, as its runtime counts, and the parse error's
-/// name.
+/// The comparator's message for a line that is not JSON: the type the line names, or `unknown`,
+/// its length in UTF-16 units, as its runtime counts, and the parse error's name.
 fn malformed(line: &str) -> String {
-    let kind = line
-        .split_once("\"type\":\"")
-        .and_then(|(_, rest)| rest.split_once('"'))
-        .map_or("unknown", |(kind, _)| kind);
+    let kind = named_type(line).unwrap_or("unknown");
     let length = line.encode_utf16().count();
     format!("Error parsing streaming input line (type={kind}, {length} chars): SyntaxError")
+}
+
+/// The type the first `"type"` member that the comparator's pattern matches in `line` names
+/// (`/"type"\s*:\s*"([\w-]{1,40})"/`): whitespace as ECMAScript counts it is allowed around the
+/// colon, and the value is 1 to 40 ASCII letters, digits, `_` or `-`.
+fn named_type(line: &str) -> Option<&str> {
+    const KEY: &str = "\"type\"";
+    line.match_indices('"').find_map(|(at, _)| {
+        let rest = line[at..]
+            .strip_prefix(KEY)?
+            .trim_start_matches(is_whitespace);
+        let rest = rest.strip_prefix(':')?.trim_start_matches(is_whitespace);
+        let rest = rest.strip_prefix('"')?;
+        let word = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+        let end = rest.find(|c| !word(c)).unwrap_or(rest.len());
+        ((1..=40).contains(&end) && rest[end..].starts_with('"')).then(|| &rest[..end])
+    })
 }
 
 /// The current UTC time in ISO 8601 with milliseconds.
@@ -380,11 +440,80 @@ mod tests {
         ));
     }
 
+    /// The type is the first that the comparator's pattern matches (chunk-f1f52pf1.js; evidence
+    /// b3333d0e-73a6-4ba7-bec1-2b08caa6d01d for the spaced, empty, spaced-value and 41-character
+    /// cases).
     #[test]
-    fn thinking_is_estimated_at_four_characters_a_token() {
-        assert_eq!(estimate(32), 8);
-        assert_eq!(estimate(6), 2);
-        assert_eq!(estimate(12), 3);
-        assert_eq!(estimate(0), 0);
+    fn a_malformed_line_names_the_first_type_the_pattern_matches() {
+        let (u40, u41) = ("u".repeat(40), "u".repeat(41));
+        let cases = [
+            (r#"{"type":"user","message":"#.to_owned(), Some("user")),
+            (r#"{"type": "user", "message": "#.to_owned(), Some("user")),
+            ("{\"type\"\u{A0}:\u{FEFF}\"user\"".to_owned(), Some("user")),
+            ("{\"type\"\u{85}:\"user\"".to_owned(), None),
+            (r#"{"type":"","message":"#.to_owned(), None),
+            (r#"{"type":"a b","message":"#.to_owned(), None),
+            (r#"{"type":"é","message":"#.to_owned(), None),
+            (format!(r#"{{"type":"{u41}""#), None),
+            (format!(r#"{{"type":"{u40}""#), Some(u40.as_str())),
+            (
+                r#"{"type":"","x":{"type":"control_request""#.to_owned(),
+                Some("control_request"),
+            ),
+            (r#""type"type": "a-b""#.to_owned(), Some("a-b")),
+            (r#"{"kind":"user"}"#.to_owned(), None),
+            (r#"{"type":user"#.to_owned(), None),
+            ("this is not json".to_owned(), None),
+        ];
+        for (line, kind) in &cases {
+            assert_eq!(named_type(line), *kind, "{line}");
+        }
+        assert_eq!(
+            malformed("{\"type\": \"user\", \"x\": \u{1F600}"),
+            "Error parsing streaming input line (type=user, 24 chars): SyntaxError"
+        );
+    }
+
+    /// The comparator's estimate (chunk-nnhbb6n2.js and chunk-apeq4vjx.js; evidence
+    /// b3333d0e-73a6-4ba7-bec1-2b08caa6d01d: 29 characters give 8, two deltas give 4 then 9, and
+    /// a 200-character signature after 8 gives 38).
+    #[test]
+    fn thinking_is_estimated_per_delta_and_from_a_longer_signature() {
+        let thinking = |text: &str| Event::Thinking {
+            text: text.to_owned(),
+            estimated_tokens: None,
+        };
+        let signature = |length: usize| Event::Signature("s".repeat(length));
+        let count = |estimate, delta| Some(Count { estimate, delta });
+        let steps = [
+            (0, thinking(&"x".repeat(32)), 8, count(8, 8)),
+            (0, thinking(&"x".repeat(29)), 8, count(8, 8)),
+            (0, thinking("x"), 1, count(1, 1)),
+            (0, thinking("The user wants "), 4, count(4, 4)),
+            (4, thinking("a short greeting."), 9, count(9, 5)),
+            // UTF-16 units, not characters: three of these are six units.
+            (0, thinking("\u{1F600}\u{1F600}\u{1F600}"), 2, count(2, 2)),
+            (3, thinking(""), 3, None),
+            (
+                3,
+                Event::Thinking {
+                    text: "ignored".to_owned(),
+                    estimated_tokens: Some(0),
+                },
+                3,
+                count(3, 0),
+            ),
+            (8, signature(200), 38, count(38, 30)),
+            (8, signature(20), 8, None),
+            (8, signature(43), 8, None),
+            (8, signature(44), 9, count(9, 1)),
+            // round(6 * 0.75) = 5, as 4.5 rounds up, and 5 / 4 gives 2.
+            (1, signature(6), 2, count(2, 1)),
+            (0, signature(200), 0, None),
+            (9, Event::BlockStart, 0, None),
+        ];
+        for (before, event, after, reported) in steps {
+            assert_eq!(estimate(before, &event), (after, reported), "{event:?}");
+        }
     }
 }
