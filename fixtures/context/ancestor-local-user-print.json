@@ -1,0 +1,118 @@
+{
+  "case": "ancestor-local-user-print",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "4f25f667-5eee-4b0e-86f6-08871f62d087",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "directories, environment, proxy guard and mock as in instruction-files-print.json",
+    "the workspace {ws} is {home}\\proj\\ws: its parent {home}\\proj lies below the per-run home {home}; the user instruction file is {profile}\\CLAUDE.md, inside CLAUDE_CONFIG_DIR",
+    "argv ['-p', 'Reply with one line.']; probe text marker(tag) and the request layout as in instruction-files-print.json"
+  ],
+  "provider": { "tool": "tools/mock-provider", "reply": "Mock reply." },
+  "argv": ["-p", "Reply with one line."],
+  "layout": {
+    "{profile}\\CLAUDE.md": "marker(user-CLAUDE.md)",
+    "{home}\\proj\\CLAUDE.md": "marker(parent-CLAUDE.md)",
+    "{ws}\\CLAUDE.md": "marker(ws-CLAUDE.md)",
+    "{ws}\\CLAUDE.local.md": "marker(ws-CLAUDE.local.md)",
+    "{ws}\\child\\CLAUDE.md": "marker(child-CLAUDE.md)",
+    "{ws}\\child\\notes.txt": "child note line 1\nchild note line 2\n"
+  },
+  "cases": [
+    {
+      "name": "all sources",
+      "files": "layout",
+      "providerRequests": 1,
+      "instructionSources": [
+        { "path": "{profile}\\CLAUDE.md", "label": "user", "content": "marker(user-CLAUDE.md)" },
+        { "path": "{home}\\proj\\CLAUDE.md", "label": "project", "content": "marker(parent-CLAUDE.md)" },
+        { "path": "{ws}\\CLAUDE.md", "label": "project", "content": "marker(ws-CLAUDE.md)" },
+        { "path": "{ws}\\CLAUDE.local.md", "label": "local", "content": "marker(ws-CLAUDE.local.md)" }
+      ],
+      "omitted": ["{ws}\\child\\CLAUDE.md: a folder below the workspace is not read at start"]
+    },
+    {
+      "name": "child folder file read by a tool",
+      "files": "layout",
+      "mockTurns": "one streamed tool_use turn, id toolu_c07read1, Read with {\"file_path\": \"{ws}\\\\child\\\\notes.txt\"}, then the default text reply",
+      "providerRequests": 2,
+      "request1": "as in 'all sources'",
+      "request2": {
+        "messageRoles": ["user", "system", "assistant", "user"],
+        "messages[0]": "unchanged from request 1: the same four sources, then {attributionReminder} and the prompt",
+        "messages[1]": "the same environment lines; the content is now a plain string and its cache_control moved to the last user block",
+        "messages[2]": "the assistant tool_use: Read with the file_path above",
+        "messages[3]": [
+          { "tool_use_id": "toolu_c07read1", "type": "tool_result", "content": "1\tchild note line 1\n2\tchild note line 2\n3\t" },
+          { "type": "text", "kind": "{nestedReminder}", "path": "{ws}\\child\\CLAUDE.md", "content": "marker(child-CLAUDE.md)", "cache_control": "ephemeral" }
+        ]
+      },
+      "stdoutUtf8": "Mock reply.\n",
+      "note": "the child folder's CLAUDE.md arrives only after a tool reads a file in that folder, as a text block right after the tool_result, with no source label; messages[0] is not changed. The Read tool_result has exactly the members tool_use_id, type and content, in that order: no is_error and no cache_control",
+      "remeasuredIn": "c09808f9-7405-4b7d-afeb-bf4a83599111"
+    },
+    {
+      "name": "negative: CLAUDE_CODE_DISABLE_CLAUDE_MDS=1",
+      "env": { "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1" },
+      "files": "layout",
+      "providerRequests": 1,
+      "instructionSources": [],
+      "note": "no {instructionsReminder}: the user, parent, workspace and local files are all suppressed"
+    },
+    {
+      "name": "user-level AGENTS.md alone",
+      "files": { "{profile}\\AGENTS.md": "marker(user-AGENTS.md)" },
+      "providerRequests": 1,
+      "instructionSources": [],
+      "note": "the profile's AGENTS.md is not read, with or without a user CLAUDE.md beside it"
+    },
+    {
+      "name": "user-level AGENTS.md and CLAUDE.md",
+      "files": { "{profile}\\AGENTS.md": "marker(user-AGENTS.md)", "{profile}\\CLAUDE.md": "marker(user-CLAUDE.md)" },
+      "providerRequests": 1,
+      "instructionSources": [ { "path": "{profile}\\CLAUDE.md", "label": "user", "content": "marker(user-CLAUDE.md)" } ]
+    }
+  ],
+  "placeholders": {
+    "{nestedReminder}": "one text block: '<system-reminder>' and a LF, 'Contents of {absolute path}:' with no source label, a blank line, the file's text (ending in its LF), a blank line and '</system-reminder>'"
+  },
+  "expected": {
+    "everyCase": {
+      "model": "claude-opus-5-5",
+      "tools": 14,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "workspaceAfterExit": "unchanged",
+      "profileAfterExit": "the entries of instruction-files-print.json; no instruction file is created or changed",
+      "temporaryDirectoryAfterExit": ["claude/"]
+    },
+    "order": "user first, then the walk from the outermost ancestor down to the workspace, with CLAUDE.local.md after the workspace's CLAUDE.md (imports-and-rules-print.json gives the order within one directory)"
+  },
+  "negativePath": "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 suppresses every source, user and local included. A child folder's file is never in messages[0]; it is attached only after a tool reads in that folder. A user-level AGENTS.md is ignored.",
+  "unmeasuredTriggers": "Only Read was measured as the trigger for a child folder's file; Edit, Write, search tools and a second read in the same folder were not.",
+  "ryuziDifference": {
+    "adr": "docs/adr/0001-parity-contract.md, docs/adr/0004-own-profile-and-environment-namespace.md, docs/adr/0005-project-settings-under-ryuzi-directory.md and docs/adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md",
+    "instructionFileName": "Under ADR 0026 Ryuzi's counterpart layout puts AGENTS.md where this one puts CLAUDE.md, in the profile directory and on the walk, and AGENTS.local.md where it puts CLAUDE.local.md. Ryuzi never reads the CLAUDE names (ADR 0001, ADR 0005).",
+    "decided": [
+      "The user-level file is AGENTS.md in Ryuzi's profile directory, ~/.ryuzi/AGENTS.md or that file under RYUZI_CONFIG_DIR (ADR 0026, ADR 0004): the counterpart of {profile}\\CLAUDE.md here, loaded first with the user label. The two user-level AGENTS.md cases record that the comparator ignores a profile AGENTS.md; where 'user-level AGENTS.md alone' sends nothing, Ryuzi sends its profile AGENTS.md as the user source, as the comparator sends {profile}\\CLAUDE.md (the file name substituted).",
+      "The walk: AGENTS.md in ancestors above the workspace, the order user, outermost ancestor down to the workspace, then AGENTS.local.md, and a child folder's AGENTS.md attached after a Read in that folder as a reminder after the tool result follow the comparator's CLAUDE.md behavior recorded here (ADR 0026; parity with the file name substituted).",
+      "The disable variable: RYUZI_DISABLE_AGENTS_MDS suppresses every source, user and local included, as CLAUDE_CODE_DISABLE_CLAUDE_MDS does here (ADR 0026, extending ADR 0004's mapping)."
+    ]
+  },
+  "remeasure": {
+    "evidenceId": "c09808f9-7405-4b7d-afeb-bf4a83599111",
+    "cases": ["child folder file read by a tool"],
+    "conditions": [
+      "the conditions, layout, argv and queued tool_use turn of this case, two runs (run-1 and run-2), each in a fresh home under its own probe directory"
+    ],
+    "observed": "both runs agreed with each other and with every expectation of this case: the same request 1 and request 2, the tool_result with the members tool_use_id, type and content in that order and no is_error, the child file's reminder after it with cache_control, exit 0, 'Mock reply.\\n', an empty stderr and the same directory entries, except that run-2 also left the temporary directory's file-watch probe (claude/fswatch-probe-{hex12}/ and its probe file) behind, a transient file that is not compared (ADR 0015)",
+    "correction": "the first version of this fixture gave the tool_result the key order type, tool_use_id, content and an is_error member set to false. The wire form in both runs of the main evidence was already tool_use_id, type, content without is_error; an earlier analysis script had filled in is_error false when it was absent. A verifier's run showed the same wire form"
+  },
+  "normalizations": [
+    "As in instruction-files-print.json. The tool_result is compared member for member and in its wire order tool_use_id, type, content; it has no is_error member and no cache_control."
+  ],
+  "coverage": "Two runs per case (run-1 and run-2), each in a fresh home under its own probe directory, agreed on stdout, stderr, exit status, request count, model, tool count, block kinds and order, instruction paths, label kinds and text, the tool_result and the attached child file, environment lines and directory entries. The two user-level AGENTS.md cases were added in the same wave as an input to the open decision above. No listener appeared on the proxy port, the Credential Manager target names did not change, and the comparator's sha256 matched the pin before the first and after the last run. Not measured: a CLAUDE.md in the home directory itself as an ancestor, a grandparent beyond {home}\\proj, CLAUDE.local.md in an ancestor, the same file reached twice, and trusted or interactive runs."
+}

@@ -1,0 +1,199 @@
+{
+  "case": "compact-120x40",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "4386c10c-cd58-41ab-8ee8-927a7fe0c736",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "directories, environment, seeded profile, proxy guard and size as in memory-and-context-120x40.json; the workspace {ws} is {home}\\proj\\ws and holds {ws}\\CLAUDE.md = marker(ws-CLAUDE.md)",
+    "the mock answers claude-opus-5-5 requests in order with 'Reply one.', 'Reply two.', the summary reply '<analysis>C07 probe analysis.</analysis> <summary>C07 probe summary of the two earlier turns.</summary>' and 'Reply three.'; other requests get 'Mock reply.'",
+    "a dummy sk-ant-api03- key, so each prompt is preceded by a session-naming request to claude-haiku-5-5 (see the key-form row of the F05 register section)"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "cases": [
+    { "name": "/compact", "command": "/compact" },
+    { "name": "/compact with instructions", "command": "/compact Keep C07 probe instruction text." }
+  ],
+  "steps": [
+    {
+      "input": { "text": "First probe prompt.", "then": ["Enter"] },
+      "rows": { "10": "❯ First probe prompt.", "12": "● Reply one.", "14": "✻ {verb} for {seconds}s · done {clock}" },
+      "requests": [
+        { "model": "claude-haiku-5-5", "tools": 0, "purpose": "session naming; the <session> block holds 'First probe prompt.'" },
+        {
+          "model": "claude-opus-5-5",
+          "tools": 15,
+          "messageRoles": ["user", "system"],
+          "messages[0]": ["{instructionsReminder} with {ws}\\CLAUDE.md, label project, text marker(ws-CLAUDE.md)", "{attributionReminder}", "First probe prompt."],
+          "messages[1]": "the system-role environment message ('Is a git repository: false'): a list of one text block that carries cache_control {\"type\": \"ephemeral\"}, and an output_config member {\"effort\": \"medium\"}"
+        }
+      ]
+    },
+    {
+      "input": { "text": "Second probe prompt.", "then": ["Enter"] },
+      "rows": { "16": "❯ Second probe prompt.", "18": "● Reply two.", "20": "✻ {verb} for {seconds}s · done {clock}" },
+      "requests": [
+        { "model": "claude-haiku-5-5", "tools": 0, "purpose": "session naming; the <session> block holds 'Second probe prompt.'" },
+        {
+          "model": "claude-opus-5-5",
+          "tools": 15,
+          "messageRoles": ["user", "system", "assistant", "user"],
+          "messages[0]": "byte-identical to messages[0] of the first prompt's request",
+          "messages[1]": "the same environment text and output_config {\"effort\": \"medium\"} as in the first prompt's request, but the content is now a plain string, without cache_control",
+          "messages[2]": [ { "type": "text", "text": "Reply one." } ],
+          "messages[3]": [ { "type": "text", "text": "Second probe prompt.", "cache_control": { "type": "ephemeral" } } ],
+          "remeasuredIn": "ce01a9d6-e3a3-4895-937a-834aa0173b9c"
+        }
+      ]
+    },
+    {
+      "input": { "text": "{command}" },
+      "rows": {
+        "/compact": {
+          "34": "  ❯ /compact                    Free up context by summarizing the conversation so far",
+          "37": "❯\u00a0/compact"
+        },
+        "/compact with instructions": {
+          "37": "❯\u00a0/compact Keep C07 probe instruction text.",
+          "note": "no menu rows once the argument is typed"
+        }
+      },
+      "requests": []
+    },
+    {
+      "input": { "keys": ["Enter"] },
+      "rows": {
+        "10-20": "the two turns stay on screen unchanged",
+        "22": "❯ {command}",
+        "23": "  ⎿ \u00a0Compacted (ctrl+o to see full summary)",
+        "37": "❯\u00a0",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "requests": [
+        {
+          "purpose": "the compaction request",
+          "path": "/v1/messages?beta=true",
+          "model": "claude-opus-5-5",
+          "tools": 15,
+          "stream": true,
+          "messageRoles": ["user", "system", "assistant", "user", "assistant", "user"],
+          "messages[0-2]": "byte-identical to messages[0-2] of the second prompt's request",
+          "messages[3]": {
+            "content": "Second probe prompt.",
+            "form": "a plain string, not a block list: the second prompt's request sent the same text as [{\"type\": \"text\", \"text\": \"Second probe prompt.\", \"cache_control\": {\"type\": \"ephemeral\"}}]"
+          },
+          "messages[4]": [ { "type": "text", "text": "Reply two.", "cache_control": { "type": "ephemeral" } } ],
+          "messages[5]": "a string: the bundled compaction instructions (not recorded), which ask for an analysis section followed by a summary section",
+          "withInstructions": "'Keep C07 probe instruction text.' appears exactly once in messages[5], on its own line after a bundled label line, between the bundled body and its final reminder paragraph; nowhere else in the request",
+          "remeasuredIn": "ce01a9d6-e3a3-4895-937a-834aa0173b9c"
+        }
+      ],
+      "noSessionNaming": "no claude-haiku-5-5 request accompanies /compact",
+      "transcript": {
+        "file": "{profile}\\projects\\{projectKey}\\{sessionId}.jsonl",
+        "kept": "the entries of the first two turns stay in the file before the new entries; nothing is rewritten",
+        "appendedInOrder": [
+          "a system entry with subtype compact_boundary, level info and compactMetadata.trigger 'manual'; its preserved segment runs from the assistant 'Reply two.' entry to that turn's turn_duration entry and is anchored on the summary entry below",
+          "a user entry with isCompactSummary true; its content is the summary message that the next request sends as messages[0]",
+          "a meta user entry holding the local-command caveat",
+          "a user entry with the /compact command record (its arguments in command-args)",
+          "a user entry '<local-command-stdout>Compacted (ctrl+o to see full summary)</local-command-stdout>'"
+        ],
+        "dropped": "the reply's analysis section is not stored anywhere in the transcript"
+      },
+      "timedRows": {
+        "rule": "row 35 '◐ medium · /effort' (right-aligned) and the footer suffix ' · ← for agents' follow effortNotice and agentsSuffix in timedEffects of fixtures/discovery/slash-menu-120x40.json: they depend on the time since the composer's first frame, not on this step, so no step of this fixture compares them",
+        "observed": [
+          "times are measured from the composer's first frame, the arrival of the output chunk carrying the first 'auto mode on', and are step snapshot times",
+          "4386c10c-cd58-41ab-8ee8-927a7fe0c736, 4 runs: both were shown in the snapshot after Enter on the command, 9.18-9.62 s after the frame, and gone from the next snapshot, 15.19-15.63 s after it, onward. While the command was typed the non-empty draft hid the suffix; with '/compact' alone the menu's second row (/autocompact) took row 35, and with the instructions typed (no menu) row 35 showed the notice in every snapshot, the last at 8.67-8.76 s",
+          "bba750f2-a2dc-4421-b03e-87ca616919c3, a verifier's 2 runs with longer pauses: both were last seen in the snapshot after the second reply, 9.19-9.36 s after the frame, and were absent from the snapshot after the command was typed, 10.18-10.78 s after it, and from every later snapshot, the one after Enter (10.67-11.26 s) included"
+        ]
+      }
+    },
+    {
+      "input": { "text": "Third probe prompt.", "then": ["Enter"] },
+      "rows": {
+        "22": "❯ {command}",
+        "23": "  ⎿ \u00a0Compacted (ctrl+o to see full summary)",
+        "25": "❯ Third probe prompt.",
+        "27": "● Reply three.",
+        "29": "✻ {verb} for {seconds}s · done {clock}"
+      },
+      "requests": [
+        { "model": "claude-haiku-5-5", "tools": 0, "purpose": "session naming; the <session> block holds only 'Third probe prompt.'" },
+        {
+          "purpose": "the first request after compaction",
+          "model": "claude-opus-5-5",
+          "tools": 15,
+          "messageRoles": ["user", "system", "assistant", "user", "system"],
+          "messages[0]": {
+            "content": "a string: {compactSummaryMessage}",
+            "summaryText": "C07 probe summary of the two earlier turns.",
+            "form": "a bundled opening paragraph; a system-reminder holding an empty tools-used-before-summary element; 'Summary:' and a LF followed by the text inside the reply's <summary> element (the <analysis> element is dropped); a bundled line naming the full transcript at {profile}\\projects\\{projectKey}\\{sessionId}.jsonl; bundled directions to continue without recapping and a note that the messages after the summary are the most recent ones kept verbatim"
+          },
+          "messages[1]": "a system-role message with an empty content array and an output_config member {\"effort\": \"medium\"}",
+          "messages[2]": [ { "type": "text", "text": "Reply two." } ],
+          "messages[3]": [
+            "{instructionsReminder} with {ws}\\CLAUDE.md, label project, text marker(ws-CLAUDE.md): attached again",
+            "{attributionReminder}",
+            "{localCommandCaveat}: a bundled <local-command-caveat> element followed by one LF",
+            "<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n            <command-args>{args}</command-args>\n",
+            "<local-command-stdout>Compacted (ctrl+o to see full summary)</local-command-stdout>\n",
+            "Third probe prompt."
+          ],
+          "blockForm": "messages[3] holds six text blocks, each with exactly the members type and text (no cache_control). The fourth to sixth elements are exact texts: {args} is empty for /compact and 'Keep C07 probe instruction text.' with instructions, and the two inner lines of the command record are indented by 12 spaces. The caveat, command-record and stdout blocks each end with one LF; their transcript entries hold the same text without it",
+          "messages[4]": "a system-role message with the bundled deferred-tools notice and environment text, carrying cache_control",
+          "notSent": "'First probe prompt.', 'Reply one.', 'Second probe prompt.' and the summary reply's analysis section",
+          "remeasuredIn": "ce01a9d6-e3a3-4895-937a-834aa0173b9c"
+        }
+      ]
+    },
+    {
+      "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+      "exitCode": 0,
+      "afterExit": "'Resume this session with:' and '{executable} --resume {sessionId}' on the main screen"
+    }
+  ],
+  "expected": {
+    "providerRequests": 7,
+    "modelIdsInOrder": ["claude-haiku-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-opus-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-opus-5-5"],
+    "proxyRequests": 0,
+    "nonLoopbackConnections": 0,
+    "credentialStore": "the Windows Credential Manager target names were the same before and after",
+    "workspace": "unchanged",
+    "profileAfterExit": ["modified .claude.json", "backups/", "backups/.claude.json.backup.{epochMs}", "history.jsonl", "projects/", "projects/{projectKey}/", "projects/{projectKey}/memory/", "projects/{projectKey}/{sessionId}.jsonl", "sessions/"],
+    "temporaryDirectoryAfterExit": ["claude/"]
+  },
+  "negativePath": "Not measured as an error path: a failed or interrupted compaction request, /compact in an empty session, and Esc during compaction. The instructions case differs from the plain one only in the command row, the instructions line of the compaction request and the command-args of the next request.",
+  "decided": [
+    "The compaction request: docs/adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md (ADR 0026) puts /compact outside ADR 0007's rule, because submitting the command is the explicit request. Ryuzi sends the compaction request to the selected Provider when /compact is submitted; the design's history dispatch rule applies to it, and it does not release a first-transfer restriction. A lone '/', a command still being typed and every other command still send nothing (ADR 0007).",
+    "What is sent after compaction follows this fixture (parity), except the command records: under ADR 0026, which extends ADR 0013, the /compact caveat, command record (with its arguments) and output are command records. Ryuzi shows them in the transcript and stores them as non-turn events, but never sends them to the Provider, so its first request after compaction has no caveat, command-record or stdout block in messages[3] (deliberate difference). The compaction summary is content and is sent as messages[0], as here.",
+    "The compaction instructions and the summary message's fixed wording (its opening paragraph, the transcript line and the closing directions) are prose sent to the Provider, so Ryuzi writes its own (ADR 0026, citing ADR 0025; deliberate difference). The summary text taken from the reply's <summary> element, its place in messages[0] and the dropped <analysis> element are the comparison. The transcript the summary names lies in Ryuzi's profile, ~/.ryuzi/ (ADR 0004).",
+    "After compaction the next user message carries the instructions reminder again. Ryuzi does the same with AGENTS.md where this fixture carries CLAUDE.md (ADR 0026: parity with the file name substituted)."
+  ],
+  "remeasure": {
+    "evidenceId": "ce01a9d6-e3a3-4895-937a-834aa0173b9c",
+    "cases": ["/compact", "/compact with instructions"],
+    "conditions": [
+      "the conditions, seeded profile, mock reply plan and step script of this fixture, two runs per case (run-1 and run-2), each in a fresh home under its own probe directory"
+    ],
+    "observed": "the four runs agreed with each other, with the two runs of the main evidence for each case and with a verifier's run of each case (ffc8f44f-ebe3-48e9-bc1d-1ab1e4a942f0) on every request marked remeasuredIn and on messages[1] of the first prompt's request, read from the bytes sent: each request's target, model and message roles; whether each listed message is a string or a block list; each listed block's members, cache_control and exact text where this fixture gives it; the instructions line of the compaction request; and the byte identity of the messages this fixture calls byte-identical. Against the main evidence they also agreed on every request's tool count, block kinds and probe text, on the screen of every snapshot step except row 35 and the footer suffix, on the transcript's sequence of entries, on exit status 0 and on the files the runs added. Each run's profile, temp and workspace effects are those listed in expected. No listener appeared on the proxy port, the Credential Manager target names did not change, and the comparator's sha256 matched the pin before the first and after the last run",
+    "correction": "the earlier versions of this fixture gave the stdout block of the first request after compaction without its trailing LF and did not say that the caveat and command-record blocks end with one; described messages[0-4] of the compaction request as the conversation sent with the second prompt, although messages[3] changes from a block list with cache_control to a plain string; and said that the second prompt's request repeats messages[1] 'as before', although it changes from a block list with cache_control to a plain string. The main evidence and the verifier's runs show the same wire forms as the re-measurement"
+  },
+  "recheck": {
+    "kind": "text only; no comparator run",
+    "evidenceIds": ["50519160-0fab-4cb4-b1eb-0a42243e8c0c", "4386c10c-cd58-41ab-8ee8-927a7fe0c736", "ce01a9d6-e3a3-4895-937a-834aa0173b9c"],
+    "observed": "every row this fixture gives as an exact text (66 per evidence ID: 17 in each /compact run and 16 in each run with instructions) was compared with the matching snapshot of each evidence ID's four runs, a wave-5 verifier's (R3, 50519160), the main evidence's and the re-measurement's, after the placeholders and with trailing ASCII spaces removed. All 198 were equal. Over every snapshot of the twelve runs, U+00A0 appeared at row 37 column 1 in each alternate-screen snapshot and at row 23 column 4 in each one from Enter on the command onward, and nowhere else. Main-screen rows 1 and 2 after exit read 'Resume this session with:' and 'claude --resume {sessionId}' in all twelve runs",
+    "correction": "the earlier versions wrote U+0020 in rows 23 and 37 where the comparator draws U+00A0, did not state the no-break-space rule, and used {command} both for the typed command and for the executable in the resume hint; the executable is now {executable}"
+  },
+  "normalizations": [
+    "Placeholders and row conventions as in memory-and-context-120x40.json; marker(tag), {instructionsReminder} and {attributionReminder} as in instruction-files-print.json. {verb}, {seconds} and {clock} in completion rows vary; {sessionId} varies. {command} is the case's typed command (cases[].command): '/compact' or '/compact Keep C07 probe instruction text.'. {executable} is the command name in the resume hint, as defined in memory-and-context-120x40.json.",
+    "Trailing ASCII spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), also before a typed command, and in the result row under the command (row 23) the character after '⎿ ' is U+00A0; both are written \\u00a0 in rows 37 and 23. The echoes of a submitted prompt or command (rows 10, 16, 22 and 25) and the menu pointer (row 34) use an ordinary space.",
+    "Row 35 (the effort notice) and the footer suffix ' · ← for agents' depend on elapsed time (timedRows in the /compact step) and are not compared in any step; footer rows are listed without the suffix.",
+    "Request bodies are compared in the fields listed; system prompts, tool definitions, the compaction instructions, reminders and the summary preamble are bundled text and are not recorded. compactMetadata token counts and durations depend on the mock and timing and are not compared.",
+    "Listed message contents and block texts are compared exactly, in their wire form: a string and a list of blocks differ, members such as cache_control are compared, and a trailing LF is part of the text."
+  ],
+  "coverage": "Two runs per case (run-1 and run-2), each in a fresh home under its own probe directory, agreed on every captured screen after the normalizations, exit status, every request's model, tool count, message roles, block kinds and probe text, and the whole transcript's sequence of entry types, subtypes, roles, summary and meta flags and leading text. The re-measurement (remeasure) compared the listed request members as the bytes sent, in these runs and its own. No listener appeared on the proxy port, the Credential Manager target names did not change, and the comparator's sha256 matched the pin before the first and after the last run. Not measured: automatic compaction, /compact during a running turn, a session with tool calls (the tools-used element was empty), ctrl+o on the 'Compacted' row, resume after compaction, other sizes and Windows Terminal itself."
+}
