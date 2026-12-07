@@ -36,14 +36,14 @@ Extend M1's `ryuzi` binary, command registry and Ratatui shell; do not create a 
 
 ## Acceptance checks
 
-- Drive `/login`, `/model`, consent, and prompt submission through the same application path used by the terminal. The scenario's chat destinations, in order, are Anthropic, Anthropic, OpenAI.
-- Assert both branches of the confirmation: while pending or after cancellation the previous selection (including none) is unchanged; after acceptance the new Model is active. None of these actions sends chat content. Inspect the next request to verify its recipient and Conversation History.
-- Cover an empty Session with and without an available Default Model, an empty-history Provider switch, and a same-Provider change. With existing history, remove the active credential or Model, then log in to a second Provider with a default: no auto-selection or content transfer. Cancelling a subsequent selection leaves the Active Model unset.
-- Give both catalogs the synthetic ID `org/model`. A bare `--model org/model` must fail without changing the selection or sending a request. The qualified form `--model provider-b::org/model` selects one Provider and transmits only `org/model` on authorized submission. Include a model ID containing `::` to catch splitting the suffix twice. A headless choice without required consent must fail without sending history.
-- After confirming a transfer, inject manual/automatic compaction, suggestion, fallback and delegated dispatch intents before the next prompt: both adapters record zero Session payloads. A same-Provider model change cannot release the wait. The first permitted transfer is the explicitly submitted prompt to the selected Provider; even afterward a helper targeting the other Provider is denied. Use synthetic intents, not a live task or compaction engine.
-- Release one stream chunk at a time. Use a Ratatui test backend to verify the first chunk is visible before the final chunk arrives and the completed stream yields one reply.
-- Show the Active Model and where it came from, moved here from P02 entry 7 by [ADR 0018](../../../docs/adr/0018-show-the-model-origin-with-the-active-model.md). Compare with the [model origin display](../../../fixtures/terminal/model-origin-display.json) (evidence `f5ede7c0-32b8-426b-91ee-f703951bfcf0`): the effective model on header row 2, the `1 more notice hidden (ctrl+o to expand)` row when the project file supplies the model, and the Ctrl+O view naming the file (`.ryuzi/settings.json`, ADR 0005). With `--model` or `ANTHROPIC_MODEL` no origin notice appears ([environment model](../../../fixtures/selection/env-model-120x40.json)). The model is shown as its ID, unchanged (ADR 0001).
-- With dependencies cached, `cargo test --offline` must pass without provider credentials. Real HTTP requests, Windows credential persistence, and live parity checks are separate work.
+- [x] Drive `/login`, `/model`, consent, and prompt submission through the same application path used by the terminal. The scenario's chat destinations, in order, are Anthropic, Anthropic, OpenAI.
+- [x] Assert both branches of the confirmation: while pending or after cancellation the previous selection (including none) is unchanged; after acceptance the new Model is active. None of these actions sends chat content. Inspect the next request to verify its recipient and Conversation History.
+- [x] Cover an empty Session with and without an available Default Model, an empty-history Provider switch, and a same-Provider change. With existing history, remove the active credential or Model, then log in to a second Provider with a default: no auto-selection or content transfer. Cancelling a subsequent selection leaves the Active Model unset.
+- [x] Give both catalogs the synthetic ID `org/model`. A bare `--model org/model` must fail without changing the selection or sending a request. The qualified form `--model provider-b::org/model` selects one Provider and transmits only `org/model` on authorized submission. Include a model ID containing `::` to catch splitting the suffix twice. A headless choice without required consent must fail without sending history.
+- [x] After confirming a transfer, inject manual/automatic compaction, suggestion, fallback and delegated dispatch intents before the next prompt: both adapters record zero Session payloads. A same-Provider model change cannot release the wait. The first permitted transfer is the explicitly submitted prompt to the selected Provider; even afterward a helper targeting the other Provider is denied. Use synthetic intents, not a live task or compaction engine.
+- [ ] Release one stream chunk at a time. Use a Ratatui test backend to verify the first chunk is visible before the final chunk arrives and the completed stream yields one reply.
+- [ ] Show the Active Model and where it came from, moved here from P02 entry 7 by [ADR 0018](../../../docs/adr/0018-show-the-model-origin-with-the-active-model.md). Compare with the [model origin display](../../../fixtures/terminal/model-origin-display.json) (evidence `f5ede7c0-32b8-426b-91ee-f703951bfcf0`): the effective model on header row 2, the `1 more notice hidden (ctrl+o to expand)` row when the project file supplies the model, and the Ctrl+O view naming the file (`.ryuzi/settings.json`, ADR 0005). With `--model` or `ANTHROPIC_MODEL` no origin notice appears ([environment model](../../../fixtures/selection/env-model-120x40.json)). The model is shown as its ID, unchanged (ADR 0001).
+- [x] With dependencies cached, `cargo test --offline` must pass without provider credentials. Real HTTP requests, Windows credential persistence, and live parity checks are separate work.
 
 ## Comments
 
@@ -128,3 +128,145 @@ Extend M1's `ryuzi` binary, command registry and Ratatui shell; do not create a 
     - C05: the stall row and its retry countdown (evidence `b3e62910`, claude-x-stream-minute); the duration format's hours and days (static reading, not compared).
   - Unverified: hours and days in the duration format, the stall row's timing, and /model without a key on the comparator.
   - Redaction: the export scanned the runs for the account name, the host name, the home path and a list of real-profile terms, ignoring letter case. No run held real-profile content. It replaced the host name in 16 files (boot records and session files), as recorded in the evidence's REDACTIONS.md. A second scan of the exported directory, ignoring case, found none of these values in the captures; the copied driver's `common.py` names the worktree's path, as the earlier driver did. The scan list was kept outside the evidence directory and deleted after the scan.
+- 2026-12-07 (UTC; 2026-12-08 at +07:00), workflow under owner delegation: verified delivery of the eight cleared entries on `p06/w7-p06-offline-routing-and-consent` at `bda50d0650eebd92b34184bf8ea20f1ac9114147`, whose code is `e413f0f58b5424ed8a1096fe89d5b94b3194c945` (`bda50d0` changes only records). The Parity, Standards and Spec checks of this workflow passed: Parity matched all eight entries (evidence `cf36ea9b-91af-4e49-8525-f345a1740034`), and Standards and Spec approved with minor findings only. This is not integration.
+  - Acceptance checks: 1 to 5 and 8 are now checked. Each entry was compared at its seam and matched, as listed under Parity below. Entries 2, 3, 5 and 8 have no comparator counterpart, because the comparator has no Providers (ADR 0001). They were checked against their clearances at S3, and through the rows they share with fixtures.
+    - Checks 6 and 7 stay unchecked. Their entries matched their clearances, but each check as written asks for something neither program does. The review-round comment already left reconciling them to Decide:
+      - Check 6 asks for the first chunk to be visible before the final chunk arrives. The stream fixture has `firstChunkVisibleBeforeFinal: false`. Both programs show the first part only as the spinner row's token count, and draw the reply's text at its block's end ([P06-chunk-stream](../../full-product/clearances/P06-chunk-stream.json)).
+      - Check 7 names the `1 more notice hidden (ctrl+o to expand)` row for a model from the project file. When the origin notice is the only notice, both programs show it on row 5 with no hidden-notice row. Ryuzi cannot reach that row until it shows a notice before the origin notice ([P06-model-origin-display](../../full-product/clearances/P06-model-origin-display.json)). ADR 0018's account of row 9 has the same gap.
+
+      Decide can check both once their wording follows the cleared entries.
+  - Commits. The branch starts at P04's `3c7360cb5faf2db637ff515032d9c9f624949c95`, whose integration is pending, on `main` `b04ea3c70b40baa9b8b2def7db4ab76cf3b28c4b`, which is unchanged.
+    - First round, recorded at `7d77bab451a6b247ea31bf9492e7d5ac3ce0b001`:
+      - `ca0333e474fc235b60c5a89de0fc9e1e67fb66a3` (clearances);
+      - `100c3fa3d663dee9f2f6a450ead46973d9100bde` (failing tests);
+      - `2f68a3ee0bfd5d842defcfb2f97c6c0c114f0bd2` (implementation).
+    - Review round, recorded at `555acf38b55eac6f1aa2d65df1180a0791d08ee0`:
+      - `f6bfee44aea9a539db0befa13e0dcfcc881bc3da` (no change in behaviour);
+      - `703784fadddc9450f5896e7248a8068b83707899` (failing tests) and `5ba1727f5b5c2f1834360a42037e34687e09f115` (fix);
+      - `5f1a279c60d7b9035d6ec74fa0cb4343012aff81` (failing test) and `e81a406290b03f27d7e9dadb1759aebed4fc8d56` (fix).
+    - Fix round, recorded at `bda50d0650eebd92b34184bf8ea20f1ac9114147`: `feb3d7312569a9a3960cb0b61519df3fd931ac30` (failing tests) and `e413f0f58b5424ed8a1096fe89d5b94b3194c945` (fix).
+    - The git note on `2f68a3e` carries the verified result. The commit that adds this comment records the delivery.
+  - Test first, reproduced by the Standards review in a temporary detached worktree:
+    - At `100c3fa`, 30 unit and 21 print tests fail, all through `todo!("P06")` stubs. The print failures are expected, because that commit moved print mode onto the stubbed `choose_headless`.
+    - At `703784f`, 14 tests fail; at `5f1a279`, 1 (the spinner's 16 s timer).
+    - At `feb3d73`, exactly the 4 named unit tests fail, each for its own reason: header row 2 blank; '60s' instead of '1m 0s'; and `Unknown` instead of `Ambiguous` or `Ok(anthropic)` in the two configured-Model tests.
+    - Also at `feb3d73`, under the serial lock and with the harness's proxy at the node's assigned loopback port, the 2 new tests in `tests/terminal_model.rs` fail: the launch ended before the shell opened ('required wait did not match'). The other 3 pass. This supplies the pseudo-console red run that the fix round's comment lists as not run.
+    - All of them pass at `bda50d0`.
+  - Checks at `bda50d0` (code `e413f0f`), re-run independently. Each check removed every provider and session variable, put `RYUZI_TEST_ROOT`, TEMP and TMP under the probe root, and used a separate build directory:
+    - `cargo fmt --check` and `cargo clippy --offline --all-targets --locked -- -D warnings`: clean (Parity, Standards).
+    - `cargo test --offline --locked`: 219 unit, 23 cli_root, 1 cli_version, 25 print (1 ignored) and 1 terminal_shell tests pass (Parity, Standards, Spec). `cargo test --locked`: the same (Parity, Standards).
+    - The pseudo-console lane (`-- --ignored --test-threads=1`), run by Parity under the serial lock with `RYUZI_TEST_PROXY` at a refusing guard on the node's assigned loopback port: terminal_composer 8, terminal_discovery 8, terminal_exit 5, terminal_help 11, terminal_model 5 and terminal_shell 11 pass, 48 in all. The guard logged no request, and the Credential Manager count did not change. Standards ran terminal_model at `feb3d73` and `bda50d0` (above). Spec ran no pseudo-console test.
+    - Standards:
+      - The layout and dependency direction follow plans/001-product-design.md. The domain imports only domain code, `application/chat.rs` defines the Provider and CredentialStore ports, and the recording Providers are `#[cfg(test)]`.
+      - `Cargo.toml`, `Cargo.lock`, `fixtures/` and `tools/` are unchanged, and `git diff --check` is clean.
+      - No `unwrap`, `expect` or panic on paths that user input or I/O can reach.
+      - No secrets, account or host names, home paths or reference code in the diff.
+    - Spec:
+      - The eight clearance files have the fields of `P01.json` plus `builtOn` and `clearedBy`.
+      - Every cited path and evidence folder exists, and every test name exists in the code.
+      - `plans/README.md`, the ADRs and `main` are unchanged.
+      - An in-memory scan of `b3e62910` for the account name, host name and home path found nothing.
+  - Parity, evidence `cf36ea9b-91af-4e49-8525-f345a1740034`, an independent check of `bda50d0` (code `e413f0f`). It is separate from the implementer's differentials `4732bd02`, `9073b279`, `a5b6d270` and `b3e62910`, and from the earlier verification `9ee8894d`, whose findings the fix round closed.
+    - Setup:
+      - Ryuzi was built from the worktree into a separate build directory, and `--version --verbose` reported `bda50d0`.
+      - 17 cases ran on each target (34 runs) at 120x40 under identical conditions: a scrubbed environment, fresh run directories, a loopback mock provider, and the refusing proxy at the node's assigned loopback port.
+      - The stream cases held the serial lock from 04:13:14 to 04:21:43 (+07:00), with the same `ANTHROPIC_MODEL` on both targets.
+    - Entry 1 ([P06](../../full-product/clearances/P06.json)): the scenario passes with destinations Anthropic, Anthropic, OpenAI, both at S3 (`the_scenario_routes_three_prompts_and_transfers_history_once_confirmed`) and through the terminal's application path on the Ratatui backend (`the_scenario_routes_three_prompts_through_the_terminal`). The one-Provider differential ran b-model-arg, b-two-prompts and a-project-haiku. On both targets, these fall on the same rows:
+      - /model's echo, result and pin rows;
+      - the prompt echoes and the replies;
+      - the completion rows.
+
+      Ryuzi's second request carries user 'Reply with one line.', assistant 'Mock reply.' and user 'Second prompt.', in the comparator's order. The settings file after /model matches, apart from the key order in b-model-arg (narrowed, C09).
+    - Entry 2 ([P06-consent-confirmation](../../full-product/clearances/P06-consent-confirmation.json)): no comparator counterpart, because the comparator has no Provider-to-Provider transfer.
+      - These tests pass: `a_selection_from_none_waits_for_consent_and_going_back_leaves_no_model`, `a_switch_while_the_first_reply_streams_waits_for_its_end_and_then_asks_for_consent`, `a_consent_given_after_the_history_changed_selects_nothing`, and the scenario's cancel-then-confirm steps.
+      - Nothing is sent while the panel is pending or after cancel. After accept, the selection is saved, and nothing is sent until the third prompt.
+      - The rows that follow a fixture match it: rows 36, 37 and 39 of the picker fixture's confirmation, and 'Kept model as <id>' from env-model-120x40.
+      - The live binary has one Provider, so it cannot reach the panel.
+    - Entry 3 ([P06-selection-states](../../full-product/clearances/P06-selection-states.json)):
+      - At S3, these pass with the domain and Session tests: `a_removed_credential_unsets_the_model_and_a_second_login_adopts_nothing` (access only, no Active Model, Confirm then cancel leaves it unset, no OpenAI request), `an_unavailable_model_is_unset_and_no_longer_resolves` and `a_login_while_the_first_reply_streams_adopts_no_default_model`.
+      - Live, in x-no-model-prompt, Ryuzi echoes the prompt with 'No model selected · Run /model to choose one' under it and sends nothing. The comparator answers with its built-in default. This is a deliberate difference: Ryuzi has no built-in default (ADR 0010 part 2).
+    - Entry 4 ([P06-cli-resolution](../../full-product/clearances/P06-cli-resolution.json)):
+      - At S3, these pass with the domain's `resolve_configured` tests: `a_bare_id_in_both_catalogs_fails_and_a_qualified_one_sends_only_the_id` ('openai::org::model' splits once) and `a_headless_transfer_fails_before_dispatch_and_changes_nothing`. terminal_model passes 5 of 5.
+      - In x-model-no-key and x-model-https-url, both targets open the shell with the model and 'API Usage Billing' on row 2, exit 0 after Ctrl+C twice, and send no request. Ryuzi shows the ID; the comparator shows its label 'Haiku 4.5' (ADR 0001).
+      - In x-no-key-prompt, rows 6 and 7 ('❯ Reply with one line.', then '  ⎿ ', a no-break space and 'Not logged in · Please run /login') are identical, and nothing is sent.
+      - New, x-model-unknown-provider (`--model nowhere::some-model`): the comparator opens its shell. Ryuzi writes 'error: Not logged in to provider: nowhere' and exits 1, 39 ms after the start (observed, not compared). The clearance states this as Ryuzi's own refusal under ADR 0001's '<provider-id>::<model-id>' form.
+    - Entry 5 ([P06-dispatch-restriction](../../full-product/clearances/P06-dispatch-restriction.json)): checked at S3 with synthetic intents. `helpers_send_nothing_until_a_submitted_prompt_and_never_to_another_provider` passes:
+      - Before the first prompt, compaction, suggestion, fallback and delegated intents are denied with `AwaitingPrompt`.
+      - After the confirmed transfer, a same-Provider change does not release the wait.
+      - After the prompt, a delegated helper aimed at the other Provider is denied with `OtherProvider`.
+      - Each recording Provider holds 1 request.
+
+      Live, in all 17 Ryuzi runs, no request preceded a submitted prompt (ADR 0007). The comparator sends a validation request and title requests, a deliberate difference.
+    - Entry 6 ([P06-chunk-stream](../../full-product/clearances/P06-chunk-stream.json)):
+      - These tests pass on the Ratatui backend: `a_reply_streams_into_the_spinner_and_is_drawn_once_its_block_ends`, `the_spinner_shows_the_elapsed_seconds_after_16_seconds_without_reply_text`, `a_turn_of_a_minute_or_more_shows_minutes_and_rounded_seconds`, `the_spinner_plays_its_frames_forward_then_back` and `an_empty_text_block_draws_no_reply_row`.
+      - In b-stream-one-line, b-stream-two-lines and x-stream-minute, both targets show the same order:
+        - no reply text before `content_block_stop`;
+        - '↓ 2 tokens' after the first part, and '↓ 3 tokens' after the second;
+        - at the block's end, the reply two rows below the echo;
+        - at `message_stop`, a blank spinner row, and the completion row two rows below the reply.
+      - The step times differ between the targets, so the timer cells are compared by their rule. Observed values in `cf36ea9b`: neither target showed a suffix while no text part had arrived, up to 15.1 s on the comparator and 14.8 s on Ryuzi. The bare timer first showed 19 s on the comparator and 18 s on Ryuzi.
+      - The minute form is the same. The comparator showed '(1m 1s · ↓ 3 tokens)' and 'for 1m 38s'. Ryuzi showed '(1m 1s · ↓ 3 tokens)', '(2m 0s · ↓ 3 tokens)' and 'Worked for 2m 9s'.
+      - By static reading, the bundle's spinner formats the duration with no trailing-zero elision.
+    - Entry 7 ([P06-model-origin-display](../../full-product/clearances/P06-model-origin-display.json)):
+      - On the pseudo console, `the_project_file_names_the_model_under_the_header_and_in_the_detailed_transcript` and `the_local_file_user_file_option_and_variable_show_no_origin` pass.
+      - In b-origin-project and x-origin-project-no-key, row 2 ('<id> · API Usage Billing') and row 5 ('▎ Using claude-haiku-4-5 (from .ryuzi\settings.json) · /model') are identical after the ADR 0001 substitutions, in the composer and in the Ctrl+O view.
+      - b-origin-env, b-origin-flag and b-origin-user show no notice on either target.
+      - In a-project-haiku, the notice goes after /model on both.
+    - Entry 8 ([P06-offline-tests](../../full-product/clearances/P06-offline-tests.json)): the checks above, run with every ANTHROPIC_*, CLAUDE*, OPENAI_*, AWS_*, GOOGLE_*, RYUZI_* and proxy variable removed. The clearance names P04's branch at `3c7360c` as the M1 shell.
+    - Deliberate differences:
+      - the model shown as its ID (ADR 0001);
+      - `--model nowhere::some-model` refused, under ADR 0001's provider-qualified form;
+      - a prompt with no Model selected sends nothing (ADR 0010 part 2);
+      - no validation or title request (ADR 0007).
+    - Narrowed, each in its clearance, and not deciding the verdict:
+      - row 35's 'Not logged in · run /login', and /model with no key (C04);
+      - the placeholder 'Once fixed, resend your message' after a refused prompt (P08, C04);
+      - the mode footer, the effort row and the detailed view's other footer keys;
+      - the comparator's auto-mode notice and its hidden-notice row. In b-origin-project-opus, the comparator shows the auto-mode notice on rows 5 to 8, '1 more notice hidden' on row 9, and the origin notice on row 10 under Ctrl+O;
+      - the resume hint after exit (M3);
+      - the tip row, and the stall row, observed 78.8 s after Enter in `cf36ea9b` and 81.2 s in `b3e62910` (C05, P08, P10);
+      - the key order of a rewritten settings file (C09);
+      - the comparator's private profile files.
+    - Hygiene:
+      - The comparator's SHA-256 was `22c67de30d21ccd540329b9c81d045f023338be79ebfbce700be8656bae44a9a` before the first probe, at each probe start, and after the last.
+      - No request reached the proxy, and no non-loopback endpoint was opened.
+      - The Credential Manager count stayed at 41 before and after every run, and no process was left.
+      - The export replaced the host name 90 times, as recorded in the evidence's REDACTIONS.md. A second scan, ignoring letter case, found no account name, host name, home path or real-profile term. The scan list was deleted.
+      - No repository file was edited.
+  - Reviews: Standards approved with six minor findings and Spec with four; none blocks. Neither ran a comparator probe, so neither has an evidence ID of its own. Both checked `bda50d0`, and Standards also checked `feb3d73` and the earlier test-only commits. Each finding is corrected here, listed under Unverified, or left under Notes for the owner.
+  - Corrected here:
+    - Queued for characterize (Spec). The fix round queued only the rows it narrowed, but the clearances also rely on comparator runs that no fixture records. Queued for C04:
+      - the no-key launch opening the shell with the model and 'API Usage Billing' on row 2, then exit 0 after Ctrl+C twice, with no request (evidence `9ee8894d-0f40-4e93-ae0e-7eb65adb07fa`, x-model-no-key and x-model-https-url; again in `cf36ea9b`);
+      - the origin notice with no key (`9ee8894d`, x-origin-project-no-key; again in `cf36ea9b`);
+      - the refusal rows 6 and 7, 'Not logged in · Please run /login', with no request (`b3e62910-7893-4e11-94e4-2ef709f620f0`, x-no-key-prompt; again in `cf36ea9b`).
+    - The test-first record (Spec, Standards). `the_shell_has_the_provider_without_a_key_and_print_mode_needs_one_and_an_http_url` (`src/adapters/output/anthropic.rs`) was written with the fix in `e413f0f`, so it never had a red run. It is why the unit count rose from 218 to 219. The two new pseudo-console tests cover its behaviour at red (above).
+  - Unverified, in addition to the lists in the comments above:
+    - hours and days in the duration format: static reading and unit tests only, since no comparator run passed an hour;
+    - /model with no key on the comparator (C04), and the stall row's timing and retry countdown (C05);
+    - the two-Provider paths through the live binary, which has one Provider: the consent panel, the transfer, and the selection cases under Notes. They are checked at S3 and on the Ratatui backend only;
+    - a delegated intent after the transfer, at the Chat (Parity). After the confirmed transfer, the S3 test re-checks compaction, suggestion and fallback, but not delegated. At the Session, `accepting_sets_the_model_and_only_a_submitted_prompt_releases_the_wait` denies all six intents after a confirmed transfer, delegated among them. `Session::dispatch` does not read the intent, so one synthetic compaction intent stands for both manual and automatic compaction.
+  - Notes for the owner:
+    - For Decide:
+      - Checks 6 and 7 and ADR 0018's row 9 (above, and the review-round comment).
+      - The login rule for a launch-configured Model without access (Standards, Spec):
+        - `P06-selection-states.json` repeats the design's table: a login without a usable Active Model in an empty Session adopts the new Provider's Default Model.
+        - The code and `P06-cli-resolution.json` keep a launch-configured Model whose Provider has no access, even on a login to another Provider with a Default Model. `Session::login` does this, and `a_configured_model_without_access_is_selected_and_sends_nothing_until_a_login` asserts `Login::Kept` for `login("openai")`.
+        - The readings are (a) a configured Model counts as usable for this rule, because an explicit configuration beats a Default Model (the code and `session.rs`'s module doc), or (b) only a Model with access counts (the clearance's wording), so the login adopts the new Provider's Default Model.
+        - Record the choice in `P06-selection-states.json` or the plan.
+      - Two resolution points (Spec), neither reachable with the live binary's single Provider:
+        - `Chat::resolve_configured` resolves a bare launch ID among Providers without access when no Provider with access offers it. That goes beyond the design's rule of exactly one available (Provider, Model) pair.
+        - `P06-cli-resolution.json` says interactive and print callers share the rules, but print mode resolves among Providers with access only.
+    - Record corrections, not made here because this step records only the delivery in this ticket:
+      - `P06-cli-resolution.json` does not say that an unset `ANTHROPIC_BASE_URL` defaults to `https://api.anthropic.com`. So a key with no base URL now gives access, and a prompt then fails before sending. The adapter test covers this (Spec).
+      - Stale provenance (Standards, Spec): three doc comments still call 'Not logged in · Please run /login' a static reading, not compared. `b3e62910` (x-no-key-prompt) compared it, and `cf36ea9b` compared it again; the comments should cite that evidence. They are on:
+        - `refusal()` in `src/adapters/input/tui/conversation.rs`;
+        - `a_prompt_to_a_configured_model_without_provider_access_sends_nothing` in `tests/terminal_model.rs`;
+        - `a_configured_model_without_access_is_shown_and_a_prompt_to_it_sends_nothing` in `src/adapters/input/tui/tests.rs`.
+      - The C04, C05 and C09 queue items in this ticket's comments exist only here; tickets 04, 05 and 09 carry nothing for P06. The Integrate phase should carry them over, as noted for P04.
+    - Code (Standards, minor):
+      - Print mode bypasses the dispatch check. `src/main.rs` resolves the Model through `Chat::choose_headless` but sends with `Anthropic::reply` directly, bypassing `Chat::submit`, `Session::submit` and the check. Yet `application/chat.rs` says the shell, print mode and tests drive the same use cases. Behaviour is the same today, because a print run's Session is always empty. Either route print mode's request through `Chat::submit` and `Outgoing`, or narrow that sentence. `choose_headless` also drops its `Refused` reason (`.ok()` becomes `Unconfigured::Unsupported`), which is consistent with `selection::refused` staying unused until M3.
+      - `launched()` in `src/adapters/input/tui.rs` selects the configured Model as a side effect inside an `Option::filter` predicate. A `match` or `if let` on `chat.configure` would make that visible (style).
+      - Some items are kept for S3 under `#[cfg_attr(not(test), expect(dead_code, reason = ...))]`: `Intent`'s helper variants, `Session::remove_model`, `Chat::helper`, `Chat::forget_model` and `selection::refused`. `Session::dispatch`'s `_intent` is never read. The helper tickets and M3's resume should wire them up or remove them.
+    - Ports: the Standards review's refusing logger could not bind the node's assigned loopback port. The Parity check's guard (probe label parity-p06) had been listening on it since 03:57:25 (+07:00). Standards' runs still pointed at that port, which refused. Read without being changed, the guard's log shows only connections from the guard's own process, none from Standards' runs. Two nodes were given the same port, and the orchestrator should check why.
+    - Integration: this branch carries P04's commits. So the untracked, empty `src/adapters/input/tui/menu.rs` in the main checkout, which [ticket 19](../../full-product/issues/19-discover-and-dismiss-a-command-or-mention.md) notes, still blocks the merge. Spec saw it there and left it.
+  - Integrated: pending until the owner integrates the branch.
