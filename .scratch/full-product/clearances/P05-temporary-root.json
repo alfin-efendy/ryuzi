@@ -1,0 +1,15 @@
+{
+  "ticket": "P05",
+  "entry": "-p with 'Reply with one line.' and LF on piped stdin, with ANTHROPIC_MODEL=claude-opus-5-5, a dummy key and a running tools/mock-provider, in fresh directories, with only the temporary-directory variables a case names: TEMP and TMP set to different directories; TEMP alone; TMP alone; and RYUZI_TMPDIR with TEMP and TMP set.",
+  "seam": "S1",
+  "conditions": "Afterwards the temporary root holds ryuzi/ alone, and every other temporary directory of the case stays empty. ryuzi/ is the counterpart of the comparator's claude/ (ADR 0019), and the comparator's transient fswatch probe is not compared (ADR 0015). The root is RYUZI_TMPDIR when it is set and not empty. Otherwise it is TEMP, then TMP, the order the comparator reads them (fixtures/print/temporary-directory-order.json). RYUZI_TMPDIR is ADR 0004's name for the comparator's CLAUDE_CODE_TMPDIR, which replaces the root with claude/ directly under it. Stdout is 'Mock reply.' and LF, stderr is empty, the exit status is 0, and one request is sent. One helper, in src/adapters/output/temporary.rs, implements the lookup. P02's shell and the hidden options' start-up use the same helper, so the terminal_shell lane is this entry's regression check. Every compared run there sets TEMP and TMP to the same directory, as before. An empty variable counts as unset. Not covered: neither TEMP nor TMP set, which the fixture did not run, so Ryuzi falls back to the standard library's lookup (TMP, TEMP, USERPROFILE, then the Windows directory) and the comparator's fallback is unmeasured. Also not covered: relative values, a root that does not exist (Ryuzi creates it), and platforms other than Windows, where Ryuzi keeps the standard library's lookup. CLAUDE_TMPDIR is left out. The fixture shows that it moves nothing, while ADR 0004 maps it to RYUZI_TMPDIR as well, so its two cases have no Ryuzi counterpart until the owner reconciles that mapping.",
+  "evidence": { "F01": ["fixtures/print/temporary-directory-order.json", "fixtures/print/stdin-text.json", "docs/adr/0019-leave-at-most-an-empty-ryuzi-temporary-directory.md", "docs/adr/0004-own-profile-and-environment-namespace.md", "docs/adr/0015-compare-persistent-files-not-transient-ones.md"] },
+  "gates": [],
+  "predecessors": ["P01"],
+  "testName": "print_temporary_root_follows_ryuzi_tmpdir_then_temp_then_tmp",
+  "read": ["fixtures/print/temporary-directory-order.json"],
+  "tests": ["tests/common/mod.rs", "tests/common/json.rs", "tests/common/mock.rs", "tests/print.rs", "tests/terminal_shell.rs", "tests/common/shell.rs", "tools/mock-provider"],
+  "source": ["src/adapters/output/temporary.rs"],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-07)"
+}
