@@ -328,6 +328,7 @@ impl Conversation {
             result: vec![result],
         });
     }
+
     /// `/model <selector>`, typed as `line`: sets the Model, or opens the consent panel when the
     /// history would go to a new destination.
     pub fn model(&mut self, selector: &str, line: String, transcript: &mut Vec<Entry>) {

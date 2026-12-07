@@ -200,14 +200,19 @@ fn session<P: Profile>(
 ) -> io::Result<Ending> {
     let workspace = opening.workspace().to_path_buf();
     let mut chat = launch.chat;
-    if let Some(key) = launch.key {
-        match approved(console, &key)? {
-            Ok(true) => chat.use_environment(key.provider, key.variable, key.credential),
-            Ok(false) => {}
-            Err(ending) => return Ok(ending),
+    let mut key = launch.key;
+    loop {
+        let decision = opening.next_decision();
+        // The environment's key is asked about once the Workspace is trusted and before the
+        // settings dialog, as the comparator asks (evidence e589b20d-e9ad-4c97-970f-7129ef15f93b).
+        if !matches!(decision, Some(Decision::Trust { .. })) {
+            if let Some(ending) = use_key(console, &mut chat, key.take())? {
+                return Ok(ending);
+            }
         }
-    }
-    while let Some(decision) = opening.next_decision() {
+        let Some(decision) = decision else {
+            break;
+        };
         let dialog = match &decision {
             Decision::Trust {
                 sets_environment,
@@ -336,6 +341,24 @@ impl Paths for WorkspaceFiles {
     }
 }
 
+/// Uses the environment's `key`, if any, in `chat` when the user approves it. `Some` ends the
+/// shell.
+fn use_key(
+    console: &mut Console,
+    chat: &mut Chat,
+    key: Option<EnvironmentKey>,
+) -> io::Result<Option<Ending>> {
+    let Some(key) = key else {
+        return Ok(None);
+    };
+    match approved(console, &key)? {
+        Ok(true) => chat.use_environment(key.provider, key.variable, key.credential),
+        Ok(false) => {}
+        Err(ending) => return Ok(Some(ending)),
+    }
+    Ok(None)
+}
+
 /// Whether the environment's `key` is used: the answer given before for the same key, or else the
 /// user's answer to the dialog that asks, kept by the key's fingerprint and never the key
 /// (fixtures/access/api-key-approval-relaunch-120x40.json, ADR 0010). Where no fingerprint can
@@ -412,7 +435,6 @@ impl Dialog<'_> {
         }
     }
 
-    /// What Enter on the focused choice does; `None` when it does nothing yet.
     /// The choice focused when the dialog opens: No, on the key dialog.
     fn first_focus(&self) -> usize {
         match self {
@@ -421,6 +443,7 @@ impl Dialog<'_> {
         }
     }
 
+    /// What Enter on the focused choice does; `None` when it does nothing yet.
     fn choose(&self, focus: usize) -> Option<Answer> {
         match (self, focus) {
             (Dialog::ApiKey { .. }, focus) => Some(Answer::Approve(focus == 0)),
@@ -433,8 +456,8 @@ impl Dialog<'_> {
         }
     }
 
-    /// Esc. On the key dialog it answers No, as the comparator's dialog cancels (static reading of
-    /// its bundle; unmeasured).
+    /// Esc. On the key dialog it answers No, as the comparator's does (evidence
+    /// 18f1a5d8-e815-4c7f-ae7a-705591405da2).
     fn escape(&self) -> Answer {
         match self {
             Dialog::ApiKey { .. } => Answer::Approve(false),
@@ -444,7 +467,8 @@ impl Dialog<'_> {
     }
 
     /// Ctrl+C twice. The comparator leaves the trust dialog on screen but erases the settings
-    /// dialog.
+    /// dialog and the key dialog, which then records no answer (evidence
+    /// e589b20d-e9ad-4c97-970f-7129ef15f93b).
     fn interrupt(&self) -> Answer {
         match self {
             Dialog::ApiKey { .. } => Answer::Erase(quit(1)),

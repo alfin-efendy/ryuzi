@@ -18,8 +18,8 @@ use std::path::Path;
 use common::json::Json;
 use common::mock::MockProvider;
 use common::shell::{
-    assert_rows, assert_screen, keys, paste, row, sleep, text, tree, wait_exit, wait_for, Capture,
-    Probe, Step, LOGO, PRODUCT, VERSION,
+    assert_rows, assert_screen, forward, keys, paste, row, sleep, text, tree, wait_exit, wait_for,
+    Capture, Probe, Step, LOGO, PRODUCT, VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -30,6 +30,39 @@ const MODEL: &str = "claude-sonnet-4-6";
 
 fn rule() -> String {
     "─".repeat(SIZE.0)
+}
+
+/// The approval dialog for `key` drawn from row 1, with Yes or No focused
+/// (fixtures/access/api-key-approval-relaunch-120x40.json, case 'yes, changed key').
+fn key_dialog(key: &str, yes: bool) -> Vec<(usize, String)> {
+    vec![
+        (1, rule()),
+        (2, "  Detected a custom API key in your environment".into()),
+        (
+            4,
+            format!("  ANTHROPIC_API_KEY: sk-ant-...{}", &key[key.len() - 20..]),
+        ),
+        (6, "  Do you want to use this API key?".into()),
+        (8, format!("  {}Yes", if yes { "❯ " } else { "  " })),
+        (
+            9,
+            format!("  {}No (recommended)", if yes { "  " } else { "❯ " }),
+        ),
+        (11, "  Enter to confirm · Esc to cancel".into()),
+    ]
+}
+
+/// Fails if a screen of `capture` shows the approval dialog.
+fn assert_no_key_dialog(capture: &Capture, context: &str) {
+    for screen in capture.screens() {
+        assert!(
+            !screen["rows"]
+                .strings()
+                .iter()
+                .any(|text| text.contains("Detected a custom API key")),
+            "{context}: the key dialog was shown"
+        );
+    }
 }
 
 /// The parts of `key` a file or a screen must never hold: the whole, its first and last 20
@@ -240,23 +273,6 @@ fn an_environment_key_is_asked_about_once_and_never_saved() {
             ("ANTHROPIC_MODEL", MODEL.to_owned()),
         ]
     };
-    let dialog = |key: &str, yes: bool| -> Vec<(usize, String)> {
-        vec![
-            (1, rule()),
-            (2, "  Detected a custom API key in your environment".into()),
-            (
-                4,
-                format!("  ANTHROPIC_API_KEY: sk-ant-...{}", &key[key.len() - 20..]),
-            ),
-            (6, "  Do you want to use this API key?".into()),
-            (8, format!("  {}Yes", if yes { "❯ " } else { "  " })),
-            (
-                9,
-                format!("  {}No (recommended)", if yes { "  " } else { "❯ " }),
-            ),
-            (11, "  Enter to confirm · Esc to cancel".into()),
-        ]
-    };
     let answer = |keys_pressed: &[&str], prompt: &str| {
         let mut steps = vec![
             wait_for("dialog", "Do you want to use this API key?"),
@@ -284,10 +300,10 @@ fn an_environment_key_is_asked_about_once_and_never_saved() {
         &answer(&["Up", "Enter"], "Reply with one line."),
         &with(KEY_A),
     );
-    assert_screen(capture.screen("shown"), &dialog(KEY_A, false), "dialog");
+    assert_screen(capture.screen("shown"), &key_dialog(KEY_A, false), "dialog");
     assert_screen(
         capture.screen("focused"),
-        &dialog(KEY_A, true),
+        &key_dialog(KEY_A, true),
         "Yes focused",
     );
     assert_shows(capture.screen("sent"), "Mock reply.");
@@ -317,7 +333,7 @@ fn an_environment_key_is_asked_about_once_and_never_saved() {
     );
     assert_screen(
         capture.screen("shown"),
-        &dialog(KEY_B, false),
+        &key_dialog(KEY_B, false),
         "changed key",
     );
     assert_rows(
@@ -335,6 +351,129 @@ fn an_environment_key_is_asked_about_once_and_never_saved() {
         }
     }
     assert!(!probe.profile.join("credentials.json").exists());
+    probe.assert_no_provider_request();
+}
+
+/// Entry 3, in an untrusted Workspace: the trust dialog comes first, and the key is asked about
+/// only once the Workspace is trusted, as the comparator asks (evidence
+/// e589b20d-e9ad-4c97-970f-7129ef15f93b). Declining trust ends the launch without asking about
+/// the key or recording anything; accepting it asks, and Esc rejects the key.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn trust_comes_before_the_environment_key() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    let seeded = probe.seed_profile(&[]);
+    let extra = [("ANTHROPIC_API_KEY", KEY_A.to_owned())];
+    let trust = "Accessing workspace:";
+
+    let declined = [
+        wait_for("trust", trust),
+        sleep("shown", 300),
+        keys("decline", &["Enter"]),
+        wait_exit("exit"),
+    ];
+    let capture = probe.launch_with(&[], &workspace, SIZE, &declined, &extra);
+    assert_eq!(row(capture.screen("shown"), 2), format!(" {trust}"));
+    assert_eq!(capture.exit_code(), 1);
+    assert_no_key_dialog(&capture, "declined");
+    assert_eq!(fs::read(probe.global_state_path()).unwrap(), seeded);
+
+    let accepted = [
+        wait_for("trust", trust),
+        keys("down", &["Down"]),
+        keys("accept", &["Enter"]),
+        wait_for("dialog", "Do you want to use this API key?"),
+        sleep("shown", 300),
+        keys("esc", &["Esc"]),
+    ]
+    .into_iter()
+    .chain(composer_steps(None))
+    .collect::<Vec<_>>();
+    let capture = probe.launch_with(&[], &workspace, SIZE, &accepted, &extra);
+    assert!(!row(capture.screen("trust"), 2).contains("Detected"));
+    assert_screen(
+        capture.screen("shown"),
+        &key_dialog(KEY_A, false),
+        "after trust",
+    );
+    assert_eq!(capture.exit_code(), 0);
+    assert_eq!(probe.trusted_projects(), [forward(&workspace)]);
+    let responses = &probe.global_state()["customApiKeyResponses"];
+    assert_eq!(responses["approved"].array().len(), 1, "the seeded key");
+    assert_eq!(responses["rejected"].array().len(), 1);
+    assert_no_key_in(&probe.profile, KEY_A);
+    probe.assert_no_provider_request();
+}
+
+/// Entry 3, with a project settings file that does not parse: the key is asked about before the
+/// settings dialog, as the comparator asks (evidence e589b20d-e9ad-4c97-970f-7129ef15f93b).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_environment_key_is_asked_about_before_the_settings_dialog() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    fs::create_dir(workspace.join(".ryuzi")).unwrap();
+    fs::write(
+        workspace.join(r".ryuzi\settings.json"),
+        "{\n  \"model\": \n}\n",
+    )
+    .unwrap();
+    probe.seed_profile(&[&workspace]);
+    let extra = [("ANTHROPIC_API_KEY", KEY_A.to_owned())];
+    let steps = [
+        wait_for("dialog", "Do you want to use this API key?"),
+        sleep("shown", 300),
+        keys("esc", &["Esc"]),
+        wait_for("settings", "Settings Error"),
+        keys("down", &["Down"]),
+        keys("down-2", &["Down"]),
+        keys("continue", &["Enter"]),
+    ]
+    .into_iter()
+    .chain(composer_steps(None))
+    .collect::<Vec<_>>();
+    let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
+    assert_screen(
+        capture.screen("shown"),
+        &key_dialog(KEY_A, false),
+        "key dialog first",
+    );
+    assert_eq!(row(capture.screen("settings"), 2), "  Settings Error");
+    assert_eq!(capture.exit_code(), 0);
+    let responses = &probe.global_state()["customApiKeyResponses"];
+    assert_eq!(responses["rejected"].array().len(), 1);
+    probe.assert_no_provider_request();
+}
+
+/// Entry 3: Ctrl+C twice on the key dialog shows the comparator's hint, then ends the launch with
+/// status 1, erasing the dialog and recording no answer (evidence
+/// e589b20d-e9ad-4c97-970f-7129ef15f93b).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn ctrl_c_twice_on_the_key_dialog_ends_the_launch_and_records_nothing() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    let seeded = probe.seed_profile(&[&workspace]);
+    let extra = [("ANTHROPIC_API_KEY", KEY_A.to_owned())];
+    let steps = [
+        wait_for("dialog", "Do you want to use this API key?"),
+        sleep("shown", 300),
+        keys("ctrl-c-1", &["Ctrl+C"]),
+        keys("ctrl-c-2", &["Ctrl+C"]),
+        wait_exit("exit"),
+    ];
+    let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
+    let mut armed = key_dialog(KEY_A, false);
+    armed[6].1 = "  Press Ctrl-C again to exit".into();
+    assert_screen(capture.screen("ctrl-c-1"), &armed, "armed");
+    assert_eq!(capture.exit_code(), 1);
+    let after = capture.screen("after-exit");
+    assert_screen(after, &[], "erased");
+    assert_eq!(after["cursor"]["row"].integer(), 0);
+    assert_eq!(after["cursor"]["col"].integer(), 0);
+    assert!(after["cursor"]["visible"].bool());
+    assert_eq!(fs::read(probe.global_state_path()).unwrap(), seeded);
     probe.assert_no_provider_request();
 }
 

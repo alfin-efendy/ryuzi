@@ -264,13 +264,21 @@ mod windows {
         ) -> i32;
     }
 
-    /// Copies the output blob and frees it.
+    /// Copies the output blob and frees it. An empty output, which may come without a buffer,
+    /// is an empty secret.
     ///
     /// # Safety
     /// `blob` must have been filled by a successful DPAPI call.
     unsafe fn take(blob: Blob) -> Vec<u8> {
-        // SAFETY: DPAPI filled `blob` with `size` readable bytes it allocated with LocalAlloc.
-        let bytes = unsafe { slice::from_raw_parts(blob.data, blob.size as usize) }.to_vec();
+        if blob.data.is_null() {
+            return Vec::new();
+        }
+        let bytes = match blob.size {
+            0 => Vec::new(),
+            // SAFETY: DPAPI filled `blob` with `size` readable bytes it allocated with
+            // LocalAlloc, and the pointer is not null.
+            size => unsafe { slice::from_raw_parts(blob.data, size as usize) }.to_vec(),
+        };
         // SAFETY: the memory came from LocalAlloc and is freed once.
         unsafe { LocalFree(blob.data.cast()) };
         bytes
@@ -362,6 +370,7 @@ mod windows {
         None
     }
 }
+
 #[cfg(test)]
 pub(crate) mod tests {
     use std::fs;
@@ -534,6 +543,16 @@ pub(crate) mod tests {
             reopened.load("openai"),
             Ok(Some(Credential::api_key(OTHER)))
         );
+    }
+
+    /// An empty secret protects and unprotects to an empty secret, whether or not DPAPI's empty
+    /// output comes with a buffer.
+    #[cfg(windows)]
+    #[test]
+    fn an_empty_secret_round_trips_through_dpapi() {
+        let blob = Dpapi.protect(b"", &scope("anthropic")).unwrap();
+        assert!(!blob.is_empty());
+        assert_eq!(Dpapi.unprotect(&blob, &scope("anthropic")), Ok(Vec::new()));
     }
 
     #[cfg(windows)]
