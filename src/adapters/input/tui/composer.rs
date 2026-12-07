@@ -251,10 +251,10 @@ impl Composer {
             }
             // Tab with nothing selected completes the first entry.
             (Key::Tab, List::Commands { found, selected }) => {
-                let at = selected.unwrap_or(0);
-                let name = self.catalog.get(found[at].index).name.clone();
+                let found = found[selected.unwrap_or(0)].clone();
+                let typed = self.typed(&found);
                 self.draft.clear();
-                self.draft.insert(&format!("/{name} "));
+                self.draft.insert(&format!("/{typed} "));
                 Some((Vec::new(), true))
             }
             (
@@ -279,7 +279,7 @@ impl Composer {
     /// name in the draft with the menu closed.
     fn choose(&mut self, found: Found) -> Vec<Effect> {
         let command = self.catalog.get(found.index).clone();
-        let typed = found.alias.unwrap_or_else(|| command.name.clone());
+        let typed = self.typed(&found);
         if let Some(effects) = self.run(&command, &typed, "") {
             return effects;
         }
@@ -288,6 +288,18 @@ impl Composer {
         self.list = None;
         self.dismissed = true;
         Vec::new()
+    }
+
+    /// What Tab completes and Enter runs for a menu entry: the alias it shows (evidence 72a1d676,
+    /// atab120), unless a user or project command has that name, and its command's name
+    /// otherwise. The exception keeps the draft naming the entry's command; it was read from the
+    /// reference and is not measured.
+    fn typed(&self, found: &Found) -> String {
+        let command = self.catalog.get(found.index);
+        match &found.alias {
+            Some(alias) if self.catalog.find(alias) == Some(command) => alias.clone(),
+            _ => command.name.clone(),
+        }
     }
 
     /// Tab or Enter in the @ list. Tab replaces the query with the suggestions' longest common

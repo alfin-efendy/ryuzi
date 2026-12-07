@@ -206,16 +206,12 @@ impl Catalog {
         listed
     }
 
-    /// The command named `name`, or one of whose aliases it is.
+    /// The command named `name`, or one of whose aliases it is, in the same case: a filter ignores
+    /// case, but a name typed with the menu closed does not (evidence 72a1d676, case120).
     pub fn find(&self, name: &str) -> Option<&Command> {
-        let name = name.to_lowercase();
-        self.commands.iter().find(|command| {
-            command.name.to_lowercase() == name
-                || command
-                    .aliases
-                    .iter()
-                    .any(|alias| alias.to_lowercase() == name)
-        })
+        self.commands
+            .iter()
+            .find(|command| command.name == name || command.aliases.iter().any(|a| a == name))
     }
 
     /// The commands that match `query`, best first.

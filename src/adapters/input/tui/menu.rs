@@ -41,7 +41,7 @@ impl Menu {
     /// entry while nothing is selected.
     pub fn fullscreen(&self, width: usize) -> Vec<String> {
         match self {
-            Menu::NoMatch(draft) => vec![no_match(draft)],
+            Menu::NoMatch(draft) => no_match(draft, width),
             Menu::Commands {
                 items,
                 selected,
@@ -71,28 +71,35 @@ impl Menu {
     /// them, padded with blank rows. A list longer than that gives its last row to a count of the
     /// entries above and below the window, and then only the selected entry wraps, onto two rows
     /// at most, while the others are cut with '…'. A shorter list wraps every entry when all of
-    /// them fit wrapped.
+    /// them fit wrapped. The no-match row takes as many rows as it wraps to, and the blank rows
+    /// that pad a one-row list.
     pub fn classic(&self, width: usize, rows: usize) -> Vec<String> {
         let size = classic_rows(rows);
-        let mut lines = match self {
-            Menu::NoMatch(draft) => vec![no_match(draft)],
+        let (mut lines, total) = match self {
+            Menu::NoMatch(draft) => {
+                let lines = no_match(draft, width);
+                let total = lines.len() + size - 1;
+                (lines, total)
+            }
             Menu::Commands {
                 items,
                 selected,
                 column,
             } => {
                 let column = column_at(*column, width);
-                classic_window(items.len(), *selected, size, |index, most| {
+                let lines = classic_window(items.len(), *selected, size, |index, most| {
                     entry(&items[index], Some(index) == *selected, column, width, most)
-                })
+                });
+                (lines, size)
             }
             Menu::Mentions { paths, selected } => {
-                classic_window(paths.len(), *selected, size, |index, _| {
+                let lines = classic_window(paths.len(), *selected, size, |index, _| {
                     vec![mention(&paths[index], Some(index) == *selected)]
-                })
+                });
+                (lines, size)
             }
         };
-        lines.resize(size, String::new());
+        lines.resize(total, String::new());
         lines
     }
 }
@@ -113,8 +120,16 @@ fn column_at(column: usize, width: usize) -> usize {
     }
 }
 
-fn no_match(draft: &str) -> String {
-    format!("  No commands match \"{draft}\"")
+/// The no-match row, wrapped as a notice is in a column four cells narrower than the screen, two
+/// cells in (evidence 72a1d676, long80).
+fn no_match(draft: &str, width: usize) -> Vec<String> {
+    wrap::hard(
+        &format!("No commands match \"{draft}\""),
+        width.saturating_sub(4),
+    )
+    .into_iter()
+    .map(|row| format!("  {row}"))
+    .collect()
 }
 
 fn marker(selected: bool) -> &'static str {

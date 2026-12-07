@@ -1,5 +1,7 @@
-//! Breaking text into rows of a dialog. Widths count characters: the dialogs' text is one cell per
-//! character.
+//! Breaking text into rows of a dialog, whose widths count characters, since the dialogs' text is
+//! one cell per character, and of a notice, whose widths count cells.
+
+use super::draft;
 
 /// Breaks `text` at spaces into rows of at most `width` characters, filling each row greedily. A
 /// word longer than a row is broken by character.
@@ -31,9 +33,75 @@ pub fn words(text: &str, width: usize) -> Vec<String> {
     rows
 }
 
-/// Breaks `text` into rows at most `width` cells wide, as the comparator wraps a notice.
-pub fn hard(text: &str, _width: usize) -> Vec<String> {
-    vec![text.into()]
+/// Breaks `text` into rows at most `width` cells wide as the comparator wraps a notice or the
+/// no-match row (evidence 72a1d676, long80 and long120): each line at single spaces, filling
+/// rows greedily, the space at a break ending the row it follows; after a row that is exactly
+/// full, the space is dropped. A word wider than a row is broken by character, from the row it
+/// follows unless that takes more rows than starting a new one.
+pub fn hard(text: &str, width: usize) -> Vec<String> {
+    let width = width.max(1);
+    text.split('\n')
+        .flat_map(|line| hard_line(line, width))
+        .collect()
+}
+
+fn hard_line(line: &str, width: usize) -> Vec<String> {
+    let mut rows = vec![String::new()];
+    for (index, word) in line.split(' ').enumerate() {
+        let length = cells(word);
+        let mut used = rows.last().map_or(0, |row| cells(row));
+        if index > 0 && used >= width {
+            rows.push(String::new());
+            used = 0;
+        } else if index > 0 {
+            push(&mut rows, " ");
+            used += 1;
+        }
+        if length > width {
+            let this_row = 1 + (length - (width - used) - 1) / width;
+            let next_row = (length - 1) / width;
+            if next_row < this_row {
+                rows.push(String::new());
+            }
+            break_word(&mut rows, word, width);
+            continue;
+        }
+        if used > 0 && length > 0 && used + length > width {
+            rows.push(String::new());
+        }
+        push(&mut rows, word);
+    }
+    rows
+}
+
+/// Adds `word` to the last row and the ones after it, character by character, starting a row
+/// at each character that would not fit and after each character that fills one.
+fn break_word(rows: &mut Vec<String>, word: &str, width: usize) {
+    let mut used = rows.last().map_or(0, |row| cells(row));
+    let mut chars = word.chars().peekable();
+    while let Some(c) = chars.next() {
+        let length = draft::cells(c);
+        if used + length > width {
+            rows.push(String::new());
+            used = 0;
+        }
+        push(rows, c.encode_utf8(&mut [0; 4]));
+        used += length;
+        if used == width && chars.peek().is_some() {
+            rows.push(String::new());
+            used = 0;
+        }
+    }
+}
+
+fn push(rows: &mut [String], text: &str) {
+    if let Some(row) = rows.last_mut() {
+        row.push_str(text);
+    }
+}
+
+fn cells(text: &str) -> usize {
+    text.chars().map(draft::cells).sum()
 }
 
 /// Breaks `text` into rows of exactly `width` characters, the last one shorter, without regard
@@ -116,7 +184,7 @@ mod tests {
                 format!("{}-tail", "x".repeat(18))
             ]
         );
-        assert_eq!(hard(&name, 110), [name.clone()]);
+        assert_eq!(hard(&name, 110), [name]);
         // Started on the first row the word would take three rows, so it starts on the next.
         assert_eq!(hard("ab abcdefghij", 5), ["ab ", "abcde", "fghij"]);
         assert_eq!(hard("abcdefghijk", 5), ["abcde", "fghij", "k"]);
@@ -125,8 +193,20 @@ mod tests {
     }
 
     #[test]
-    fn hard_wrapping_starts_the_row_after_a_full_one_with_the_space() {
-        assert_eq!(hard("aaaa bbbb cc", 9), ["aaaa bbbb", " cc"]);
+    fn hard_wrapping_drops_the_space_after_a_full_row() {
+        // long80's second arguments notice fills its first row's 70 cells exactly, and its next
+        // row starts with the next word.
+        let args = "Args from unknown skill: with some words after a near miss so that the \
+                    suggestion and the arguments both run long";
+        assert_eq!(
+            hard(args, 70),
+            [
+                "Args from unknown skill: with some words after a near miss so that the",
+                "suggestion and the arguments both run long"
+            ]
+        );
+        assert_eq!(hard("aaaa bbbb cc", 9), ["aaaa bbbb", "cc"]);
+        assert_eq!(hard("abcde fg", 5), ["abcde", "fg"]);
     }
 
     #[test]
