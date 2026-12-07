@@ -48,6 +48,10 @@ Launch, paste a multiline draft, resize a focused selector, cancel, exit; repeat
 - [x] Record the console modes after Ctrl+D twice and after a forced kill, in both renderers at 80x24 (entry 26; wave 7).
 - [x] Time Esc in the theme, model, resume and config pickers, with the list and the search box focused, ten launches each (entry 27; wave 7).
 - [x] Find which keys after Esc are read as one Alt key at gaps from 0 to 150 ms, in the fullscreen renderer (entry 28; wave 7).
+- [x] Measure widths below 40 columns in both renderers, with tall screens for the header (entry 31; wave 7).
+- [x] Measure emoji and combining characters in header paths in both renderers, with controls of the pseudo console (entry 32; wave 7).
+- [x] Measure the fullscreen half of the queued P03 item below: Backspace, Delete (CSI 3~), Right and meta-f in a draft, Ctrl+Home and Up on its first row, Backspace and Delete at either end of a placeholder, the paste hint's ending, and Esc then Ctrl+C in the Esc window (entries 34–36; wave 7).
+- [x] Measure the observations the wave 6 report's finding 4 names: the editor name from `VISUAL` or `EDITOR`, the paste threshold on screens under 12 rows, the `/tui` no-ops and the mode rewrite before a launch's first key (entries 37–40; wave 7).
 - [ ] Queued by [P03](18-edit-a-draft-and-leave-the-terminal-clean.md) on 2026-12-07. P03's clearances rely on comparator observations that no fixture records yet, and implement keys no fixture measures. Characterize them in both renderers at 120x40. Under [ADR 0030](../../../docs/adr/0030-close-p03s-m1-scope-in-the-default-renderer.md) (D27), M1 needs the fullscreen half, including Ctrl+Home and Up on a draft's first row. The classic half, the kept classic frame and the boot check under classic settings move with P03's later cycle under [P50](64-close-the-release-scope-against-evidence.md):
   - The paste hint after the draft loses its placeholder: by Ctrl+C (P03 cites evidence `8d6ecffc-73de-4892-8cc7-83bfeff0ff26`, launch l1 of the four editing cases), and by Backspace, Delete or Esc twice, which were not measured.
   - Esc, then Ctrl+C within the Esc window: 'esc again to clear' stays until the window ends (P03 cites `8d6ecffc`, run 2, step esc-then-ctrl-c). Also whether a later Esc on a new draft in that window starts a new one.
@@ -112,6 +116,7 @@ All entries share these conditions, unless an entry says otherwise:
   - Timed runs held the serial probe lock. Other tasks' probes ran on the same machine, so every timing is an observed minimum–maximum with the evidence ID, and the Esc-pair trials that ran while the comparator read nothing for 0.1 s or more are excluded and listed (entry 28).
   - Batch 1 (entries 26–28, the default renderer that [ADR 0030](../../../docs/adr/0030-close-p03s-m1-scope-in-the-default-renderer.md) puts first): `fdaa395f-2af3-44f8-a838-582c20b9ab9d`, 83 runs by case, with its `INDEX.md` and the analyses under `_ana/`. Smoke runs made while writing the probe script are not part of it. What each run left: the profile's `.claude.json`, `settings.json`, one or more `.claude.json` backups and `sessions/` (empty after a clean exit; the killed launches leave their session record and key file), plus `history.jsonl` where a command or prompt was submitted and a session transcript where `/model` or `/resume` printed a result or a prompt was sent; one empty `claude` directory in the temporary directory; in home only the empty `AppData/Local` and `AppData/Roaming` that the probe script creates; no change in the workspace. The kill control launches no comparator and left only the seeded files.
   - Batch 1 redaction. Before copying, every file was scanned for the account name, the host name, the account's home path and real-profile content. Only the host name occurred, in copies of profile files (`fullscreenBootPending` in `.claude.json`, session records and key files); it was replaced by `<host>` in 745 files (745 occurrences), recorded in the directory's `REDACTIONS.md` and `redactions.json`. A second scan of the copy found no occurrence. No earlier directory was touched.
+  - Batch 2 (entries 31, 32 and 34–40): `08447610-07ac-4665-9cc8-438d24119783`, 96 runs by case, with its `INDEX.md` and the analyses under `_ana/`. The width, emoji, editor, paste-threshold and `/tui` cases ran without the lock; the key, placeholder, Esc-window and first-key cases held it. The emoji controls run a probe-owned writer or `cmd` instead of the comparator. What each run left matches batch 1, plus `history.jsonl` where Esc twice cleared a draft, a session transcript where `/tui` ran, and the controls' text file in the workspace. Redaction as in batch 1: the host name only, in 390 files (390 occurrences); a second scan found none.
 
 ### Entries
 
@@ -295,6 +300,67 @@ All entries share these conditions, unless an entry says otherwise:
     - One key: meta-b moves to the start of `world`; meta-f and meta-d at the draft's end change nothing; meta-p opens the model picker; meta-Backspace deletes `world`; meta-Enter inserts a newline and shows `ctrl+g to edit in Notepad`. Escape then the key: `esc again to clear` shows and the key acts as itself (Enter submits the draft).
     - Never one key: Esc followed by a full stop, by Esc or by Left. The second key ends the hold at once (the hint is drawn 2–12 ms after its write at gaps under 50 ms). Esc Esc clears the draft 54–61 ms after the second write; Esc Left moves the cursor one cell, never by a word.
     - Negative path: a lone Esc is the Escape key after the hold (entry 17). Not measured: the classic renderer (entry 29), digits, capitals, Tab and other cursor or function keys after Esc, measured gaps of 45–51 ms, Esc pairs in dialogs.
+31. **Widths below 40 columns.** [widths-below-40](../../../fixtures/terminal/widths-below-40.json), evidence `08447610-07ac-4665-9cc8-438d24119783` (`w30-fs`, `w30-cl`, `w20-fs`, `w20-cl`, `w30t-fs`, `w20t-fs`, `w30t-cl`, `w20t-cl`, r01–r02 each).
+    - Invocation: `claude` with no arguments in a workspace whose path is 170 characters, in both renderers, at 30x20 and 20x12, and at 30x50 and 20x60 to see the header. Snapshots at the first frame, 2.5 s and 11 s, no key.
+    - Header: the logo keeps its 11 cells and the text column takes the rest (19 cells at 30, 9 at 20). Name and version, and the billing label at 20, wrap at spaces. The path is cut to max(columns − 15, 20) = 20 cells even when the column is narrower, so its `…` goes to a row of its own at 30 columns and the cut path breaks every 9 cells at 20.
+    - Frame: rule, prompt, rule and footer at the bottom, the effort notice above them in fullscreen and below the footer in classic. The footer drops `(shift+tab to cycle)`; the effort notice is cut to `◐ medium · /eff…` at 20. The agents suffix shows cut (`· ← for a…`) at 30 and never at 20.
+    - At 30x20 and 20x12 the header is above the screen. In the classic renderer the frame moves up one row after the first frame: the cursor had stopped at the last row's last cell with a pending wrap, and the screen scrolled once more. It does not move at the tall sizes.
+    - Negative path: at 40 columns and wider entries 13, 21 and 23 apply. Not measured: widths below 20, drafts, keys and dialogs at these widths.
+32. **Emoji and combining characters in header paths.** [header-emoji-and-combining-paths-120x40](../../../fixtures/terminal/header-emoji-and-combining-paths-120x40.json), evidence `08447610-07ac-4665-9cc8-438d24119783` (`emo-short`, `emo-long` and `comb-long` in both renderers, and the controls `ctl-emoji-type`, `-u8`, `-wide` and `-cup`, r01–r02 each).
+    - Invocation: `claude` at 120x40 in workspaces named with a ZWJ sequence (woman technologist), e with a combining acute, a flag and a thumbs-up with a skin tone; short, and long enough to be cut.
+    - Result in both renderers: the short path shows `ws-👩 é🇯 👍🏽`. The ZWJ and laptop, the second regional indicator and one space are missing from the pseudo console's output, and the row ends where the comparator's own count ends it.
+    - The long paths are cut after 31 ZWJ sequences (2 cells each) and after 61 e-acute clusters (1 cell each). That fits max(columns − 15, 20) = 105 cells, so the comparator counts a ZWJ sequence as 2 cells and a combining cluster as 1.
+    - Controls: the same text written whole by `cmd`'s `type`, a UTF-8 `WriteFile` or `WriteConsoleW` keeps every code point (a ZWJ sequence takes 4 cells). Written cluster by cluster with cursor positioning, it loses the ZWJ tails, the second regional indicator and the combining marks.
+    - The comparator's rows match neither control. Whether the comparator or the pseudo console drops the code points cannot be seen through the pseudo console, so the fixture states the screen as the harness sees it.
+    - Negative path: CJK paths are cut the same way (entry 22). Not measured: Windows Terminal, the trust dialog's path row, keycaps, variation selectors and tag sequences.
+34. **Draft keys from P03's queue, fullscreen.** [composer-keys-queued-120x40](../../../fixtures/terminal/composer-keys-queued-120x40.json), evidence `08447610-07ac-4665-9cc8-438d24119783` (`keys-edit`, `keys-first-row`, r01–r02 each).
+    - Invocation: as entry 18, with win32-input-mode key records 0.3 s apart.
+    - In `hello world foo`:
+      - Home goes to the start and Right moves one cell.
+      - Delete deletes under the cursor and Backspace before it.
+      - Alt+F (meta-f) moves to the end of the current word, then of the next.
+      - At the draft's end, Alt+F, Right, Delete and End change nothing.
+      - The plain sequence CSI 3~ deletes like the Delete record.
+      - Backspace and Delete on an empty draft change nothing.
+    - In a three-line draft:
+      - Up keeps the column where the line allows.
+      - Up on the first row recalls the newest history entry (`─── History 1/1` in the upper rule) in place of the draft.
+      - Down restores the draft with the cursor at the start of its first row, then moves down one row per press.
+      - Ctrl+Home and Ctrl+End change nothing and write no output. Home at a line's start moves to the start of the line above.
+    - Negative path: a key filter in the input module refuses Home and End with Ctrl. Where they go was not traced. Not measured: the classic renderer, Page Up and Page Down, more than one history entry.
+35. **Paste placeholder edges and the paste hint.** [paste-placeholder-keys-120x40](../../../fixtures/terminal/paste-placeholder-keys-120x40.json), evidence `08447610-07ac-4665-9cc8-438d24119783` (`pl-bs-end`, `pl-del-end`, `pl-bs-start`, `pl-del-start`, `ph-bs`, `ph-del`, `ph-esc2`, `ph-ctrlc`, r01–r02 each).
+    - Invocation: a five-line paste between typed text becomes `[Pasted text #1 +4 lines]`, and the footer shows `paste again to expand`.
+    - The placeholder is one unit for the key that enters it. Backspace right after it, or Delete right before it, removes the whole placeholder. Backspace before it and Delete after it act on the neighbouring character.
+    - The paste hint lasts while a placeholder is in the draft and ends with it, whether Backspace, Delete, Esc twice or Ctrl+C removes it. With Ctrl+C, the exit hint takes the footer, and when it ends the ordinary footer returns, not the paste hint (as P03 cites from `8d6ecffc-73de-4892-8cc7-83bfeff0ff26`).
+    - After a placeholder was removed, the next deletion showed `Tip: ctrl+s to stash` on the indicator row (2 of 2 runs in two cases).
+    - Negative path: a paste without a line break shows no hint (entry 38). Not measured: Left or Right across a placeholder, two placeholders, the classic renderer.
+36. **Esc, then Ctrl+C, in the Esc window.** [esc-window-ctrlc-120x40](../../../fixtures/terminal/esc-window-ctrlc-120x40.json), evidence `08447610-07ac-4665-9cc8-438d24119783` (`escwin-cc`, `escwin-new`, r01–r02 each).
+    - Invocation: Esc on `draft one`, then Ctrl+C 213–217 ms later.
+    - Ctrl+C clears the draft and shows its exit hint, but `esc again to clear` stays until the Esc window ends: it was erased 802–803 ms after it was drawn. The exit hint ended 812–814 ms after Ctrl+C.
+    - With `two` typed in the window, an Esc 460–461 ms after the first is taken as the window's second press. It clears `two` after the 50 ms hold (59–61 ms) without a new hint. A later Esc on the empty draft draws nothing.
+    - Negative path: Esc twice alone (entry 17). Not measured: Ctrl+C within the hold, the classic renderer.
+37. **Editor name in the newline hint.** [editor-name-hint-120x40](../../../fixtures/terminal/editor-name-hint-120x40.json), evidence `08447610-07ac-4665-9cc8-438d24119783` (`ed-visual-code`, `ed-editor-vim`, `ed-both`, `ed-quoted`, `ed-path`, `ed-empty-visual`, r01–r02 each).
+    - Invocation: `VISUAL` and/or `EDITOR` set; `a`, Ctrl+J; the hint row reads `ctrl+g to edit in {name}`.
+    - `code` gives VS Code and `vim` gives Vim. With both set, `VISUAL=nano` wins (nano). An empty `VISUAL` is skipped (`EDITOR=emacs`: Emacs).
+    - A quoted path with spaces is cut at its first space and gives `Program`. `C:\Tools\Helix\hx.exe` gives `Hx.exe`.
+    - Static reading, which agrees: a name table by the whole command, then by the first token's base name, else that base name capitalized.
+    - Negative path: neither set gives Notepad (entry 6). Not measured: Ctrl+G itself, IDE names.
+38. **Paste threshold on short screens.** [paste-threshold-short-screens](../../../fixtures/terminal/paste-threshold-short-screens.json), evidence `08447610-07ac-4665-9cc8-438d24119783` (`paste-rows-12` to `paste-rows-8`, r01–r02 each).
+    - Invocation: four pastes with 0–3 line breaks at 120 columns and 12, 11, 10, 9 and 8 rows.
+    - A paste is inserted as text when its breaks are at most max(0, min(rows − 10, 2)): two at 12 rows, one at 11, none at 10 and below. Otherwise it becomes a placeholder, numbered on through the launch.
+    - When inline lines fill the screen the footer is not drawn. At 9 and 8 rows no footer row is drawn at all, so the paste hint never shows.
+    - Negative path: 40 rows as at 12 (entry 6). Not measured: pastes over 800 characters at these sizes, the classic renderer.
+39. **`/tui` no-ops.** [tui-noops-120x40](../../../fixtures/terminal/tui-noops-120x40.json), evidence `08447610-07ac-4665-9cc8-438d24119783` (`tui-noop-fs`, `tui-noop-fs-set`, `tui-noop-cl`, r01–r02 each).
+    - Invocation: `/tui fullscreen` in fullscreen, and `/tui classic` in classic.
+    - Each prints `⎿  Already using the {name} renderer.` and stays without a restart.
+    - `settings.json` is written (`"tui":"fullscreen"` added) only when its `tui` did not already name the running renderer. It is written in the default fullscreen case, but not when `tui` is `fullscreen`, or `default` for classic.
+    - Exit afterwards prints `Resume this session with:` and `claude --resume {sessionId}`.
+    - Negative path: naming the other renderer restarts (entry 8). Not measured: a failing save, screen-reader mode.
+40. **Mode rewrite before a launch's first key.** [first-key-mode-rewrite-120x40](../../../fixtures/terminal/first-key-mode-rewrite-120x40.json), evidence `08447610-07ac-4665-9cc8-438d24119783` (`firstkey-fs-late`, `-fs-early`, `-cl-late`, `-cl-early`, r01–r02 each).
+    - Invocation: no input until one key, 7.0 s or 2.0 s after the first frame, in both renderers.
+    - With the key at 7 s, the first output after it (0–81 ms) is the terminal input modes written again, before the echo: CSI ?2004h, CSI <u, CSI >5u and CSI >4;2m, plus mouse modes 1000/1002/1003/1006 in fullscreen.
+    - With the key at 2 s there is no rewrite, and none appeared while idle. The input reader calls its resume handler when more than 5000 ms pass between reads.
+    - This settles the classic observation P03 takes from `2d8c94ed-f4f8-445c-b4d5-cdec42111118` and adds the fullscreen one. Not measured: the exact boundary relative to the first frame.
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
 
