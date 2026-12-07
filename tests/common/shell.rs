@@ -186,10 +186,15 @@ impl Probe {
                 )
             })
             .collect();
-        let text = format!(
-            "{{\n  \"hasCompletedOnboarding\": true,\n  \"projects\": {{\n{}\n  }}\n}}\n",
-            projects.join(",\n")
-        );
+        // Written as a serializer writes it, since a fullscreen session rewrites the file when
+        // it records and clears its boot entry.
+        let projects = if projects.is_empty() {
+            "{}".to_owned()
+        } else {
+            format!("{{\n{}\n  }}", projects.join(",\n"))
+        };
+        let text =
+            format!("{{\n  \"hasCompletedOnboarding\": true,\n  \"projects\": {projects}\n}}\n");
         fs::write(self.global_state_path(), &text).unwrap();
         text.into_bytes()
     }
