@@ -500,7 +500,13 @@
           "tool_use_id": "toolu_c10_000001"
         },
         "workingDirectory": "{ws}",
-        "environment": "as for the UserPromptSubmit hook of fixtures/extensions/session-start-and-prompt-submit-hooks-print.json"
+        "environment": {
+          "base": "the UserPromptSubmit hook's environment in fixtures/extensions/session-start-and-prompt-submit-hooks-print.json: the comparator's own environment, the names of hookEnvironment.addedNames (no CLAUDE_ENV_FILE) and Git Bash's names, with the values its hookRuns give",
+          "addedNames": [
+            "CLAUDE_EFFORT"
+          ],
+          "note": "CLAUDE_EFFORT is the one name the tool hooks get beyond the UserPromptSubmit hook; the SessionStart and UserPromptSubmit hooks do not get it. The owned script logs names, not this value. Static reading: a hook process gets CLAUDE_EFFORT set to the effort.level of its stdin (here medium) whenever its input carries effort, as the tool-use events' inputs do (chunk-wq7wszhr.js, chunk-apeq4vjx.js, chunk-ct0ywn12.js)"
+        }
       },
       {
         "event": "PostToolUse",
@@ -550,10 +556,22 @@
     "credentialManager": "no target added or removed",
     "processes": "every process had ended when the comparator exited"
   },
+  "remeasure": {
+    "evidenceId": "289ef147-0d16-46c6-9551-4f2f658da813",
+    "cases": [
+      "every case of this fixture",
+      "the text case of fixtures/extensions/session-start-and-prompt-submit-hooks-print.json, for the UserPromptSubmit hook's environment under the same conditions"
+    ],
+    "conditions": [
+      "the conditions, contributions, argv and queued tool_use turn of this fixture, two runs per case (run-1 and run-2), each in a fresh probe root under its own probe directory; the refusing logger held the runner's assigned port"
+    ],
+    "observed": "the runs agreed with each other and with every expectation of this fixture: stdout (the 26 keys and the listed fields, or the stream-json records), stderr, exit status, both requests' models, 14 tools, tool_result text and key order, permission_denials, the marker directory, every hook's stdin (key order and compact framing included), working directory and CLAUDECODE and CLAUDE_CODE_ENTRYPOINT values. In all 20 tool-hook runs (PreToolUse 12, PostToolUse 8) the environment names were the UserPromptSubmit hook's plus CLAUDE_EFFORT, and no hook got CLAUDE_ENV_FILE; in both runs of the text case the UserPromptSubmit hook did not get CLAUDE_EFFORT. A verifier's runs (26ea8902-daa8-4a1e-9f86-53da27a8dbf1) and the main evidence's hook logs show CLAUDE_EFFORT in the tool hooks too. No proxy connection, no non-loopback endpoint, no Credential Manager change and no process left in the job"
+  },
   "staticReading": "a command hook's exit 2 becomes a blocking error '[{command}]: {stderr, or \"No stderr output\" when it is empty}'; other non-zero statuses become non-blocking errors (chunk-apeq4vjx.js)",
   "identity": {
     "substitutions": {
-      "projectSettingsPath": ".claude/settings.json becomes .ryuzi/settings.json (ADR 0005)"
+      "projectSettingsPath": ".claude/settings.json becomes .ryuzi/settings.json (ADR 0005)",
+      "variables": "CLAUDE_EFFORT becomes a RYUZI_* name like the other variables given to a hook (fixtures/extensions/session-start-and-prompt-submit-hooks-print.json, ADR 0004)"
     },
     "undecided": {
       "hookEventsAndSchema": "PreToolUse, PostToolUse, the matcher Bash, the stdin members (tool_name, tool_input, tool_response, tool_use_id, effort, duration_ms) and the tool_result text 'PreToolUse:Bash hook error: […]' are the comparator's hook and tool vocabulary; Ryuzi's is not decided (raised in ticket C10, with the F08 tool vocabulary)",

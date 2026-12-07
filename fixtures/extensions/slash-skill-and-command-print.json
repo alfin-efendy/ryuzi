@@ -240,7 +240,7 @@
       ],
       "nameNote": "{name} is c10-skill or c10-cmd, as typed",
       "toolsOffered": "the 14 names of fixtures/authorization/bash-default-deny-print.json without Skill",
-      "systemRoleMessage": "no skill listing (2939 characters against 9325 with commands enabled)",
+      "systemRoleMessage": "no skill listing: with the workspace path, which occurs once in it, written as {ws}, the system-role message is 2912 characters, against 9298 with commands enabled. The raw length grows with the workspace path's length",
       "result": "the command or skill does not run and nothing is expanded; the turn proceeds with stdout 'Mock reply.' and exit status 0"
     },
     "stderrUtf8": "",
@@ -267,6 +267,16 @@
       ]
     },
     "credentialManager": "no target added or removed"
+  },
+  "remeasure": {
+    "evidenceId": "289ef147-0d16-46c6-9551-4f2f658da813",
+    "cases": [
+      "every case of this fixture"
+    ],
+    "conditions": [
+      "the conditions, contributions and argv of this fixture, two runs per case (run-1 and run-2), each in a fresh probe root under its own probe directory, whose workspace paths are 42 to 56 characters long; the refusing logger held the runner's assigned port"
+    ],
+    "observed": "the runs agreed with each other and with every expectation of this fixture: stdout, the stream-json records and init counts and order, stderr, exit status, the one request's tools (14, or 13 without Skill), the user message's text blocks, the skill listing or its absence and the directory entries. The system-role message held the workspace path once; written as {ws}, it was 9298 characters in all 8 runs with commands enabled and 2912 in all 8 with --disable-slash-commands, while the raw lengths were 9336 to 9341 and 2959 to 2964. The main evidence's runs and a verifier's runs (26ea8902-daa8-4a1e-9f86-53da27a8dbf1) give the same normalized lengths. No proxy connection and no Credential Manager change"
   },
   "staticReading": "a skill's prompt starts with 'Base directory for this skill: {dir}' and a command's does not (chunk-apeq4vjx.js); with no command available the reminder says 'No slash commands are available in this session.', and with some it lists them instead (chunk-apeq4vjx.js)",
   "identity": {
