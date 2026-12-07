@@ -10,8 +10,8 @@
   "predecessors": ["P03"],
   "testName": "the_mention_list_outside_git",
   "read": ["fixtures/discovery/file-mention.json", "fixtures/discovery/mention-list-80x24.json", "fixtures/discovery/mention-breadth-120x40.json", "fixtures/discovery/mention-file-kinds-120x40.json"],
-  "tests": ["tests/common/shell.rs", "tests/terminal_discovery.rs", "src/domain/mention.rs", "src/adapters/output/files.rs", "tools/conpty-capture"],
-  "source": ["src/domain.rs", "src/domain/mention.rs", "src/adapters/output.rs", "src/adapters/output/files.rs", "src/adapters/input/tui/composer.rs", "src/adapters/input/tui/menu.rs", "src/adapters/input/tui/view.rs"],
+  "tests": ["tests/common/shell.rs", "tests/terminal_discovery.rs", "src/domain/mention.rs", "src/adapters/output/files.rs", "src/adapters/input/tui/composer.rs", "tools/conpty-capture"],
+  "source": ["src/domain.rs", "src/domain/mention.rs", "src/adapters/output.rs", "src/adapters/output/files.rs", "src/adapters/input/tui.rs", "src/adapters/input/tui/terminal.rs", "src/adapters/input/tui/draft.rs", "src/adapters/input/tui/composer.rs", "src/adapters/input/tui/menu.rs", "src/adapters/input/tui/view.rs"],
   "bootstrap": false,
   "clearedBy": "workflow under owner delegation (2026-12-07)"
 }

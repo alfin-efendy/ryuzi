@@ -140,3 +140,132 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
     - classic list sizes on screens smaller than 80x24, which have unit tests only;
     - session-file rewrites around a submission.
   - For C03: in slash-menu-120x40's window note, "moves up" reads as filling the window from above. The fixtures show neither the column held at two fifths of the width nor the label cut from its start, because none of their names is long enough.
+- 2026-12-07, workflow under owner delegation, fix round after the wave 7 checks of `bfb500f`. The parity check found a mismatch (evidence `c3e1fd9c-be4a-4b61-b9fa-56776d12bb29`), and the standards and spec checks asked for changes. This is not integration.
+  - Commits, on top of `bfb500f00b133df55940de692c16f11ae30c0848`:
+    - `5766e72390ef6ff7b46e596142d9d1cf336c8a3d`, a refactor that changes no behaviour (the 141 unit tests pass before and after):
+      - the shell gives the composer the @ list's paths through a `Paths` port, so the composer no longer imports the files adapter;
+      - a command list may have nothing selected.
+    - `73b2d2bb2d95d08196967972b90b50219028492b` (failing tests): eleven new unit tests fail against `5766e72`. Stubs of `is_name`, `leads` and `suggest` let them compile.
+    - `c9258d9800dce8ab78870bd18c60ac8a55f72914`, the fix. It also corrects one expectation of the new view test: the draft is on row 21, not row 20.
+    - `44b8636db0ccf03258548044f0232a3bfa189002` (failing tests): two view tests fail against `c9258d9`:
+      - a new scroll test;
+      - the overlap test, whose entries move to the comparator's rows in ov80. With a blank row before each entry, e1 is on row 6 and e5 on row 14. The sixth entry falls on the hidden row above the list.
+    - `65cea02621fd7776308b190a34d587f7d1a4efdc`, their fix.
+    - `9be2720bb4d6b4643d70aee7da816b4f613136b8` (failing test): one command test fails against `65cea02`.
+    - `294469d71f83b8bcbc4decce9094e174d867e496`, its fix.
+    - The records commit that adds this comment.
+  - Parity, as evidence `c3e1fd9c` found it. Each item is now fixed and unit-tested. Each was compared again in evidence `53c4d5d6-7b7c-4025-890e-19ceada82ab2`, where none of its steps differs:
+    - M-a: Esc on the no-match row. The row now takes no key: Esc arms 'esc again to clear', which the row hides, and a second Esc clears the draft. The row stays.
+    - M-b: a query that matches only through the fuzzy score. The first match is now selected only when the query leads it, by the comparator's rule. Otherwise nothing is selected: Down selects the first match, Up the last, Tab completes the first, and Enter submits the draft as typed.
+    - M-c: '//dep' opens no menu. A word after '/' with any character other than ASCII letters, digits, '.', ':', '-' and '_' opens none.
+    - M-d: an unknown name gets '. Did you mean /x?' for the nearest name or alias within two edits, and its arguments get a second entry, '∷ Args from unknown skill: …'.
+    - M-e: the history skips a draft equal to the last entry the session added.
+  - Standards:
+    - Blocking, the menu drawn over transcript rows: an open list now hides the transcript rows it covers and the row above its first row, and moves nothing. The comparator at 80x24 also scrolls the header away with the transcript once the rows above the notice row are full, and puts a blank row before each entry. Ryuzi does both now (`65cea02`). ov80, ov80x7 and ov80x9 match.
+    - Argument hints and aliases that had been read from the reference: every built-in name and alias was typed in the comparator (hints120). Three hints were wrong and are fixed:
+      - /auto-mode-setup has none;
+      - /focus has none;
+      - /resume and /continue have '[session ID or search term]'.
+
+      The 'share' alias belongs to /bug, not /feedback. /effort's hint lists the active model's effort levels and is left out until M2 (ADR 0018). The other 80 of the 81 hint rows (62 names and 19 aliases, each typed with a space) match. So do the selected labels of all 19 alias filters, six of them up to where each program's column cuts the label.
+    - A filtered entry shows its first alias that the query starts, also when its name starts with the query too: '/plugin (plugins)' for '/pl' and '/background (bg)' for '/b' (letters). Ryuzi had left the alias out there; `294469d` fixes it.
+    - Stale clearance conditions: P04.json and P04-classic-renderer.json now state the rules the code follows:
+      - the window that fills from above;
+      - the column held at two fifths of the width plus 4;
+      - the label cut from its start;
+      - the classic size: half the screen, at least six rows, at most three fewer than the screen, padded.
+
+      They cite evidence `86d3c667` and are queued for C03 below. The classic size bound on small screens is not claimed.
+    - Composer I/O: the composer no longer reaches the files adapter. The workspace index is still read synchronously on the UI thread when the first @ query needs it. That is unchanged in this round and stays an open finding.
+    - Hosted-service wording is proposed for decision below.
+    - The untracked, empty `src/adapters/input/tui/menu.rs` in the main checkout was left untouched. The Integrate phase must remove it before merging, because this branch adds that file.
+  - Spec:
+    - The user-visible strings that had no characterization are now covered:
+      - hints and aliases: compared in evidence `53c4d5d6` (hints120) and queued for C03;
+      - the registry tie order: compared over 34 classic filters (letters), 32 of which match, and queued for C03.
+
+      The one tie difference is left out and listed as unverified.
+    - Stale conditions: as above. The source lists now name `terminal.rs` and `draft.rs` where they apply, and `command.rs` for the suggestion.
+    - C03's wave 7 fixtures are pending. They are on branch `c03/w7-c03-agent-rows-and-menu-keys` (`99957ec`, `de0caff`): menu-keys, mention-keys, and menu-and-mention-list at 40x20, 60x20 and 70x24. They are not on `main`. P04 neither relies on them nor claims them, and its entries are to be checked against them once they are integrated.
+  - Differential, evidence `53c4d5d6-7b7c-4025-890e-19ceada82ab2`:
+    - Setup: the same as `86d3c667` and `c3e1fd9c`:
+      - fresh run folders under one probe root;
+      - a scrubbed environment;
+      - seeded onboarding and trust;
+      - `NO_COLOR`;
+      - the refusing loopback logger as proxy and base URL;
+      - a dummy key;
+      - one comparator warm-up launch.
+
+      The comparator's SHA-256 matched before the first probe and after the last.
+    - New cases:
+      - ma120 and macl120: Esc on the no-match row, in each renderer;
+      - mb120 and mbcl120: fuzzy-only queries, in each renderer;
+      - md120: near misses and arguments;
+      - ov80, ov80x7 and ov80x9: the list over 6, 7 and 9 transcript entries at 80x24;
+      - hints120: every name and alias with a space, and every alias as a filter;
+      - letters: 34 classic filters, with the comparator's bundled skills off except three.
+    - Reruns of `c3e1fd9c`'s cases on `294469d`: dismiss120, nm120, near120, dup120, slash120, slashcl120, mid120, mid2120, extra120, menu80, classic80 and classic120.
+    - Masks are those of `c3e1fd9c`: skill rows and offsets, indicator counts, the /fast and /model descriptions, the effort notice and mode footer, the resume hint, and identity rewrapping.
+    - Results:
+      - No compared step differs in two runs each of ma120, macl120, mb120, mbcl120, md120, ov80, ov80x7 and ov80x9, or of the six mismatch cases (dismiss120, nm120, near120, dup120, slash120, slashcl120). The same holds in one run each of mid120, mid2120, and menu80 with and without the comparator's skills.
+      - hints120 and letters ran once in the comparator and were compared with Ryuzi's run on `294469d`. hints120 differs only in /effort's hint. In letters, 32 of 34 filters match over the entries both programs drew, with skill rows left out; in 6 of them a label is cut at another cell because the columns differ. The other two:
+        - '/co': /plugin, matched in the comparator by 'Claude Code' in its description (ADR 0001);
+        - '/to': /diff's place, which is not claimed.
+      - History entries are equal: dup120 '/he', '/xyzzy', '/he'; dismiss120 '/he', '/nosuchcommand', '/', '/helx', '/quit'; ma120 '/zzq' once for three clears; md120 every submitted draft with its arguments.
+      - The window model holds for both programs over 93 fullscreen positions at 80x24, and over 79 classic positions with the comparator's skills off.
+      - The remaining step differences are the known ones:
+        - extra120's /upgrade refusal (open decision);
+        - in classic80 and classic120, the Tab after ten Downs on '/he' and the steps that follow from it. There the comparator's longer list, with its skills, makes Tab complete /help where Ryuzi's completes /tasks, as in `c3e1fd9c`.
+    - Hygiene:
+      - The logger saw no Ryuzi connection.
+      - Credential Manager target names did not change.
+      - Raw captures are only in the evidence folder.
+  - Checks at `294469d`. RYUZI_TEST_ROOT, TEMP and TMP were under the probe root for every run.
+    - `cargo fmt --check`: clean.
+    - `cargo clippy --all-targets --locked -- -D warnings`: clean.
+    - `cargo test --locked`: passed. That is:
+      - 154 unit tests;
+      - cli_root 23, cli_version 1;
+      - print 25, with 1 ignored;
+      - terminal_shell 1, with 11 ignored;
+      - terminal_composer, terminal_discovery, terminal_exit and terminal_help all ignored.
+    - The ignored pseudo-console and live tests, `cargo test --locked --test <file> -- --ignored --test-threads=1`, ran under the serial lock (20:38:07 to 20:46:42). Each passed:
+      - terminal_discovery: 8 passed;
+      - terminal_exit: 5 passed;
+      - terminal_composer: 8 passed;
+      - terminal_shell: 11 passed;
+      - terminal_help: 11 passed;
+      - print: the live lane against the local Ollama server, 1 passed.
+
+      Their outputs are in evidence `53c4d5d6` (`reports/ignored-*.txt`). No fixture or test expectation was weakened.
+  - Queued for C03 (characterize), each a comparator observation outside the fixtures:
+    - Esc on the no-match row, in both renderers;
+    - the selection rule for filters that do not lead their first match, with Up, Down, Tab and Enter from no selection;
+    - no menu after a second '/';
+    - the near-miss suggestion and the 'Args from unknown skill' entry;
+    - history.jsonl skipping a repeat within a session;
+    - the argument hints and aliases of the built-in commands;
+    - the registry tie order, including /diff under '/to';
+    - the fullscreen transcript under an open list and when it overflows;
+    - from `86d3c667`:
+      - the window filling from above;
+      - the column held at two fifths of the width plus 4;
+      - the label cut from its start;
+      - the classic list's size on small screens.
+  - Proposed for the next decision round (an owner decision, not this ticket's): hosted-service commands. /login and /logout name an Anthropic account; /feedback sends to Anthropic; /mobile shows the 'Claude mobile app'; /radio plays 'Claude FM'; /upgrade needs a subscription; /extra-usage is hosted. The options are to keep the recorded wording, reword it in Ryuzi's identity, or leave the commands out. The number is the next free one, D29 if it is still free. Until then Ryuzi lists the first five as recorded, reports /upgrade and /extra-usage as unknown, and none of this is claimed.
+  - Unverified:
+    - skill, plugin and MCP rows;
+    - agent rows, and agent mentions with absolute paths (M6);
+    - submitted-mention payloads (M2);
+    - the /fast and /model descriptions and /effort's hint (M2, ADR 0018);
+    - the effort notice and mode footer (ADR 0018);
+    - hosted-service wording, and /upgrade and /extra-usage (proposed decision);
+    - running listed commands other than /exit and /tui;
+    - the order of tied files;
+    - /diff's place among description matches under '/to';
+    - the comparator's absolute-path @ entries for profile commands;
+    - classic list sizes on screens smaller than 80x24 (unit tests only);
+    - session-file rewrites around a submission;
+    - the synchronous workspace index on the first @ query;
+    - C03's pending wave 7 fixtures.

@@ -11,7 +11,7 @@
   "testName": "the_mention_list_in_git_workspaces",
   "read": ["fixtures/discovery/mention-list-git-commits-120x40.json", "fixtures/discovery/git-subfolder-and-worktree-120x40.json"],
   "tests": ["tests/common/shell.rs", "tests/terminal_discovery.rs", "src/adapters/output/files.rs", "tools/conpty-capture"],
-  "source": ["src/adapters/output/files.rs", "src/domain/mention.rs", "src/adapters/input/tui.rs"],
+  "source": ["src/adapters/output/files.rs", "src/domain/mention.rs", "src/adapters/input/tui.rs", "src/adapters/input/tui/draft.rs", "src/adapters/input/tui/composer.rs"],
   "bootstrap": false,
   "clearedBy": "workflow under owner delegation (2026-12-07)"
 }
