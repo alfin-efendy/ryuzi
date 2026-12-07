@@ -129,12 +129,13 @@ fn mention(path: &str, selected: bool) -> String {
 
 /// An entry's rows: the marker, the label padded to `column` and the description's first row,
 /// then up to `most - 1` rows that continue it at `column`, the last cut with '…' when the
-/// description does not fit. A label too long for the column is cut with '…'.
+/// description does not fit. A label too long for the column keeps its end after '…', as the
+/// comparator cuts a name that holds '/'.
 fn entry(item: &Item, selected: bool, column: usize, width: usize, most: usize) -> Vec<String> {
     let label = format!(
         "{}{}",
         marker(selected),
-        cut(&item.label, column.saturating_sub(6))
+        cut_start(&item.label, column.saturating_sub(6))
     );
     let pad = column.saturating_sub(label.chars().count()).max(1);
     let room = width.saturating_sub(2 + column).max(1);
@@ -230,6 +231,17 @@ fn cut(text: &str, room: usize) -> String {
     let mut kept: String = text.chars().take(room.saturating_sub(1)).collect();
     kept.push('…');
     kept
+}
+
+/// `text` in at most `room` characters, starting with '…' and keeping its end when it had to be
+/// cut.
+fn cut_start(text: &str, room: usize) -> String {
+    let count = text.chars().count();
+    if count <= room {
+        return text.into();
+    }
+    let kept: String = text.chars().skip(count - room.saturating_sub(1)).collect();
+    format!("…{kept}")
 }
 
 #[cfg(test)]
