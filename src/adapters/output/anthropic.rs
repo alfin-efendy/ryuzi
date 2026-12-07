@@ -737,7 +737,8 @@ mod tests {
     /// comparator (evidence 2d901d77-efe7-4fc8-a19a-2acb8b65c325, n-nostop-then-reply,
     /// p-drop5-then-reply and p-reset5-then-reply). A ping after it changes nothing. A block still
     /// open, a content event after it, or a message_delta without a stop reason leaves the stream
-    /// dropped.
+    /// dropped: the comparator sends the request again there, which ADR 0009 does not (evidence
+    /// 368d52d8-24fd-4111-8492-bf7eb6905ff7, the s- cases).
     #[test]
     fn a_stream_that_ends_after_its_stop_reason_is_complete() {
         let start = "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":12,\"output_tokens\":1}}}\n\n\

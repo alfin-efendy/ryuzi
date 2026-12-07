@@ -944,8 +944,9 @@ fn a_stream_cut_after_its_response_started_ends_the_turn_once() {
 /// complete reply on the comparator, whether the body ends in order or the connection is closed
 /// (FIN) or reset (RST) in place of message_stop: the Turn succeeds after one request with the
 /// records of a complete stream (`print/stream-json-two-deltas.json`), and text output prints the
-/// reply (evidence 2d901d77-efe7-4fc8-a19a-2acb8b65c325, n-nostop-then-reply, p-drop5-then-reply
-/// and p-reset5-then-reply).
+/// reply (evidence 368d52d8-24fd-4111-8492-bf7eb6905ff7, r-end, r-drop6 and r-reset6 with these
+/// mock arguments; evidence 2d901d77-efe7-4fc8-a19a-2acb8b65c325, n-nostop-then-reply,
+/// p-drop5-then-reply and p-reset5-then-reply).
 #[test]
 fn a_stream_that_ends_after_its_stop_reason_completes_the_turn() {
     let fixture = common::fixture("print/stream-json-two-deltas.json");
