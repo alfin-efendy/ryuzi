@@ -6,6 +6,7 @@
 
 mod composer;
 mod draft;
+mod joined;
 mod keys;
 mod menu;
 mod terminal;
@@ -30,6 +31,7 @@ use crate::domain::mention;
 use crate::domain::renderer::{self, Launch, Pending, Renderer, Verdict, HEALTHY_AFTER};
 use crate::domain::workspace::{Decision, SettingsError, TrustRoot};
 use composer::{Composer, Effect, Paths, EXIT_WINDOW};
+use joined::Joined;
 use keys::{Input, Key};
 use menu::Menu;
 use terminal::{Console, Event};
@@ -363,7 +365,7 @@ struct Shell<'a> {
 
 /// Where the composer is drawn.
 enum Screen {
-    Fullscreen(Box<Terminal<CrosstermBackend<Stdout>>>),
+    Fullscreen(Box<Terminal<Joined<CrosstermBackend<Stdout>>>>),
     /// Inline on the main screen; the number of rows the frame took when last drawn, with the
     /// cursor on the row below it.
     Classic(usize),
@@ -600,6 +602,7 @@ fn size() -> io::Result<(usize, usize)> {
     Ok((usize::from(width), usize::from(height)))
 }
 
-fn backend() -> CrosstermBackend<Stdout> {
-    CrosstermBackend::new(io::stdout())
+/// The console's backend, which clears what the console draws of a joined emoji past its cells.
+fn backend() -> Joined<CrosstermBackend<Stdout>> {
+    Joined::new(CrosstermBackend::new(io::stdout()))
 }

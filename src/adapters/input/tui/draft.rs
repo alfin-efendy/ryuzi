@@ -215,8 +215,25 @@ impl Draft {
     }
 }
 
-/// The length of the paste placeholder `text` starts with: '[Pasted text #N]' or
-/// '[Pasted text #N +M lines]', as the composer makes them.
+/// The parts of a paste placeholder around its numbers.
+const PLACEHOLDER_START: &str = "[Pasted text #";
+const PLACEHOLDER_BREAKS: &str = " +";
+const PLACEHOLDER_LINES: &str = " lines";
+const PLACEHOLDER_END: char = ']';
+
+/// The placeholder of the `number`th long paste of a launch, which held `breaks` line breaks:
+/// '[Pasted text #N]', or '[Pasted text #N +M lines]' with M breaks
+/// (fixtures/terminal/composer-editing-120x40.json, paste-threshold-short-screens.json).
+pub fn placeholder(number: usize, breaks: usize) -> String {
+    match breaks {
+        0 => format!("{PLACEHOLDER_START}{number}{PLACEHOLDER_END}"),
+        _ => format!(
+            "{PLACEHOLDER_START}{number}{PLACEHOLDER_BREAKS}{breaks}{PLACEHOLDER_LINES}{PLACEHOLDER_END}"
+        ),
+    }
+}
+
+/// The length of the paste [`placeholder`] `text` starts with.
 fn placeholder_length(text: &[char]) -> Option<usize> {
     let digits = |from: usize| {
         text[from..]
@@ -228,19 +245,20 @@ fn placeholder_length(text: &[char]) -> Option<usize> {
         let word: Vec<char> = word.chars().collect();
         text.get(from..from + word.len()) == Some(&word[..])
     };
-    let mut at = "[Pasted text #".chars().count();
-    if !starts(0, "[Pasted text #") || digits(at) == 0 {
+    let mut at = PLACEHOLDER_START.chars().count();
+    if !starts(0, PLACEHOLDER_START) || digits(at) == 0 {
         return None;
     }
     at += digits(at);
-    if starts(at, " +") && digits(at + 2) > 0 {
-        let lines = at + 2 + digits(at + 2);
-        if !starts(lines, " lines") {
+    let breaks = at + PLACEHOLDER_BREAKS.len();
+    if starts(at, PLACEHOLDER_BREAKS) && digits(breaks) > 0 {
+        let lines = breaks + digits(breaks);
+        if !starts(lines, PLACEHOLDER_LINES) {
             return None;
         }
-        at = lines + " lines".len();
+        at = lines + PLACEHOLDER_LINES.len();
     }
-    (text.get(at) == Some(&']')).then_some(at + 1)
+    (text.get(at) == Some(&PLACEHOLDER_END)).then_some(at + 1)
 }
 
 /// The last place the cursor can take in row `index`: its end, or before its last character
@@ -373,6 +391,16 @@ mod tests {
             .into_iter()
             .map(|row| draft.row_text(row))
             .collect()
+    }
+
+    #[test]
+    fn placeholders_are_read_back_as_they_are_made() {
+        assert_eq!(placeholder(1, 0), "[Pasted text #1]");
+        assert_eq!(placeholder(12, 3), "[Pasted text #12 +3 lines]");
+        for made in [placeholder(1, 0), placeholder(12, 3)] {
+            let text: Vec<char> = format!("{made}x").chars().collect();
+            assert_eq!(placeholder_length(&text), Some(made.chars().count()));
+        }
     }
 
     #[test]

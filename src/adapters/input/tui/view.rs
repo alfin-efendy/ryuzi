@@ -229,6 +229,14 @@ pub fn text_width(width: usize) -> usize {
     width.saturating_sub(4).max(1)
 }
 
+/// Whether the fullscreen frame keeps its footer row: while the frame with it, that is the
+/// notice row, two rules, the draft's rows and the footer row, takes at most half the screen
+/// (fixtures/terminal/paste-threshold-short-screens.json: no footer row at 9 and 8 rows, nor when
+/// three draft rows fill 12 rows or two fill 11).
+fn has_footer_row(draft_rows: usize, height: usize) -> bool {
+    2 * (draft_rows + 4) <= height
+}
+
 /// The draft as drawn: its rows, the first after '❯' and a no-break space and the others
 /// indented by two spaces, and the drawn cursor's row and cell column.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -357,9 +365,9 @@ pub const CLASSIC_ON: &str = "  Switched back to the classic renderer";
 /// The fullscreen renderer's frame: the header from row 1, the message in row 5 and the
 /// transcript from row 6 (fixtures/discovery/unknown-command.json), a blank row and an entry
 /// each, below the message when there is one;
-/// at the bottom the footer row, a rule, the draft growing upward, a rule, and above it the open
-/// list, ending on the notice row, or else the notice, whose text ends two cells before the
-/// right edge. Once everything above the notice row does not fit, it shows the end of it, the
+/// at the bottom the footer row, when [`has_footer_row`], a rule, the draft growing upward, a
+/// rule, and above it the open list, ending on the notice row, or else the notice, whose text
+/// ends two cells before the right edge. Once everything above the notice row does not fit, it shows the end of it, the
 /// header scrolled away first; an open list does not move it, and hides the rows it covers and
 /// the row above it.
 impl Widget for &Frame<'_> {
@@ -382,7 +390,9 @@ impl Widget for &Frame<'_> {
         }
         let height = usize::from(area.height);
         let rows = &self.draft.rows;
-        let Some(top) = height.checked_sub(2 + rows.len()) else {
+        let footer_row = has_footer_row(rows.len(), height);
+        let lower = height.saturating_sub(usize::from(footer_row) + 1);
+        let Some(top) = lower.checked_sub(rows.len()) else {
             for (row, text) in above.iter().enumerate() {
                 put(row, text);
             }
@@ -391,7 +401,7 @@ impl Widget for &Frame<'_> {
         for (index, text) in rows.iter().enumerate() {
             put(top + index, text);
         }
-        put(height - 2, &rule(width));
+        put(lower, &rule(width));
         if let Some(rule_row) = top.checked_sub(1) {
             put(rule_row, &upper_rule(width, self.draft.history.as_deref()));
         }
@@ -425,7 +435,7 @@ impl Widget for &Frame<'_> {
             }
             _ => {}
         }
-        if let Some(footer) = self.footer {
+        if let (true, Some(footer)) = (footer_row, self.footer) {
             put(height - 1, footer);
         }
         let (row, column) = self.draft.cursor;

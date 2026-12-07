@@ -12,7 +12,7 @@ use std::fmt::Debug;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use super::draft::Draft;
+use super::draft::{self, Draft};
 use super::keys::{Input, Key};
 use super::menu::{Item, Menu};
 use super::view::Entry;
@@ -105,10 +105,9 @@ pub struct Composer {
     list: Option<List>,
     /// Esc closed the list; it stays closed until the draft's text changes.
     dismissed: bool,
-    /// The last text this composer added to the history; the same text again is not added.
-    kept: Option<String>,
-    /// The texts this composer added to the history, oldest first: what Up recalls. History
-    /// from earlier launches is not measured and not recalled.
+    /// The texts this composer added to the history, oldest first: what Up recalls. The same
+    /// text as the last is not added again. History from earlier launches is not measured and
+    /// not recalled.
     history: Vec<String>,
     /// The history entry shown in place of the draft.
     browsing: Option<Browse>,
@@ -186,9 +185,8 @@ impl Composer {
         effects
             .into_iter()
             .filter(|effect| match effect {
-                Effect::History(text) if self.kept.as_ref() == Some(text) => false,
+                Effect::History(text) if self.history.last() == Some(text) => false,
                 Effect::History(text) => {
-                    self.kept = Some(text.clone());
                     self.history.push(text.clone());
                     true
                 }
@@ -627,10 +625,7 @@ impl Composer {
             return;
         }
         self.pastes += 1;
-        let placeholder = match breaks {
-            0 => format!("[Pasted text #{}]", self.pastes),
-            _ => format!("[Pasted text #{} +{breaks} lines]", self.pastes),
-        };
+        let placeholder = draft::placeholder(self.pastes, breaks);
         self.draft.insert(&placeholder);
         self.paste_hint = Some((placeholder, now));
     }
