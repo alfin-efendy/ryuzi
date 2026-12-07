@@ -20,8 +20,8 @@ fn main() -> ExitCode {
     match cli::parse(&args) {
         Ok(Invocation::Version { verbose }) => cli::answer(&cli::version(verbose)),
         Ok(Invocation::Help) => cli::answer(&cli::help()),
-        Ok(Invocation::Interactive) => match open_workspace() {
-            Some(opening) => tui::run(opening),
+        Ok(Invocation::Interactive { slash_commands }) => match open_workspace() {
+            Some(opening) => tui::run(opening, slash_commands),
             None => cli::unsupported(),
         },
         Ok(Invocation::Print(mut options)) => {

@@ -3,6 +3,8 @@
 //! Workspace is in, the temporary directory, other processes, and the Anthropic Messages API.
 
 pub mod anthropic;
+pub mod commands;
+pub mod files;
 pub mod git_ignore;
 pub mod history;
 mod http;

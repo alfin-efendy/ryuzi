@@ -24,8 +24,11 @@ pub enum Invocation {
         verbose: bool,
     },
     Help,
-    /// No arguments: the interactive shell.
-    Interactive,
+    /// No arguments, or only `--disable-slash-commands`: the interactive shell, with or without
+    /// its commands.
+    Interactive {
+        slash_commands: bool,
+    },
     /// One prompt, answered on stdout without a session.
     Print(PrintOptions),
     /// A start-up check of an option failed, of one hidden from help or of print mode's input
@@ -131,7 +134,12 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
     let args: Option<Vec<&str>> = args.iter().map(|arg| arg.to_str()).collect();
     let version = |verbose| Ok(Invocation::Version { verbose });
     match args.as_deref() {
-        Some([]) => Ok(Invocation::Interactive),
+        Some([]) => Ok(Invocation::Interactive {
+            slash_commands: true,
+        }),
+        Some(["--disable-slash-commands"]) => Ok(Invocation::Interactive {
+            slash_commands: false,
+        }),
         Some(["--version" | "-v" | "-V"]) => version(false),
         // Only a version flag followed by --verbose adds the commit; the reverse order does not.
         Some(["--version" | "-v" | "-V", "--verbose"]) => version(true),

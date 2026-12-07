@@ -1,15 +1,26 @@
 //! The composer between keys: the draft, the windows in which a second Ctrl+C, Ctrl+D or Esc
-//! acts, the timed hints, and the commands it runs before a Turn exists. Timings follow
-//! fixtures/terminal/exit-paths.json, composer-editing-120x40.json and lone-esc-hold-120x40.json.
-//! Submitting a draft that is not a command waits for M2 (ADR 0007).
+//! acts, the timed hints, the command menu and the @ list it offers, and the commands it runs
+//! before a Turn exists. Timings follow fixtures/terminal/exit-paths.json,
+//! composer-editing-120x40.json and lone-esc-hold-120x40.json; the lists follow
+//! fixtures/discovery (slash-menu-120x40.json, filter-and-help.json, aliases.json,
+//! esc-in-filtered-menu.json, unknown-command.json, mention-list-80x24.json and
+//! mention-list-git-commits-120x40.json). Submitting a draft that is not a command, and the
+//! commands Ryuzi does not run yet, wait for M2 (ADR 0007).
 
 use std::env;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use super::draft::Draft;
 use super::keys::{Input, Key};
+use super::menu::{Item, Menu};
+use crate::adapters::output::files;
+use crate::domain::command::{Catalog, Command, Found};
+use crate::domain::mention::{self, Token};
 use crate::domain::renderer::Renderer;
+
+/// What a lone '/' submitted with the menu closed adds to the transcript.
+const COMMAND_FORM: &str = "❯ Commands are in the form /command [args]";
 
 /// A second Ctrl+C, or Ctrl+D on an empty draft, within this time of the first exits.
 pub const EXIT_WINDOW: Duration = Duration::from_millis(800);
@@ -42,6 +53,32 @@ pub enum Effect {
     Exit,
     /// Switches to this renderer, run by this command.
     Switch(Renderer, String),
+    /// Adds this entry to the transcript.
+    Transcript(String),
+}
+
+/// The open list and what it was made from.
+#[derive(Debug, Clone)]
+enum List {
+    Commands {
+        found: Vec<Found>,
+        selected: usize,
+    },
+    /// The draft names no command.
+    NoMatch,
+    Mentions {
+        token: Token,
+        paths: Vec<String>,
+        selected: Option<usize>,
+    },
+}
+
+/// Where the @ list finds paths: the launch folder, and the index a query searches, read the
+/// first time a query needs it.
+#[derive(Debug)]
+struct Files {
+    workspace: PathBuf,
+    index: Option<mention::Index>,
 }
 
 #[derive(Debug, Default)]
@@ -53,24 +90,58 @@ pub struct Composer {
     /// The placeholder of the last long paste, and when it was pasted.
     paste_hint: Option<(String, Instant)>,
     pastes: usize,
+    catalog: Catalog,
+    files: Option<Files>,
+    list: Option<List>,
+    /// Esc closed the list; it stays closed until the draft's text changes.
+    dismissed: bool,
 }
 
 impl Composer {
+    /// A composer that offers the commands of `catalog` and the files of `workspace`.
+    pub fn new(catalog: Catalog, workspace: Option<PathBuf>) -> Composer {
+        Composer {
+            catalog,
+            files: workspace.map(|workspace| Files {
+                workspace,
+                index: None,
+            }),
+            ..Composer::default()
+        }
+    }
+
     pub fn draft(&self) -> &Draft {
         &self.draft
+    }
+
+    /// Offers the commands of `renderer`.
+    pub fn set_renderer(&mut self, renderer: Renderer) {
+        self.catalog.set_classic(renderer == Renderer::Classic);
+        self.list = None;
     }
 
     /// Acts on `input` at `now`, on a screen `rows` high whose draft wraps at `width` cells.
     pub fn handle(&mut self, input: Input, now: Instant, width: usize, rows: usize) -> Vec<Effect> {
         self.expire(now);
         let lines = self.draft.lines();
-        let effects = match input {
-            Input::Key(key) => self.key(key, now, width),
+        let before = self.draft.text();
+        let (effects, refresh) = match input {
+            Input::Key(key) => match self.list_key(key) {
+                Some(taken) => taken,
+                None => (self.key(key, now, width), true),
+            },
             Input::Paste(text) => {
                 self.paste(&text, now, rows);
-                Vec::new()
+                (Vec::new(), true)
             }
         };
+        if refresh {
+            let edited = self.draft.text() != before;
+            if edited {
+                self.dismissed = false;
+            }
+            self.refresh(edited);
+        }
         match self.draft.lines() {
             1 => self.editor_hint = None,
             _ if lines == 1 => self.editor_hint = Some(now),
@@ -125,12 +196,186 @@ impl Composer {
             Key::End => draft.end(width),
             Key::Meta('b') => draft.word_left(),
             Key::Meta('f') => draft.word_right(),
-            Key::CtrlHome | Key::CtrlEnd | Key::Meta(_) => {}
+            Key::Tab | Key::CtrlHome | Key::CtrlEnd | Key::Meta(_) => {}
         }
         Vec::new()
     }
 
-    /// Enter after a backslash replaces it with a newline; Enter on a command runs it.
+    /// The keys an open list takes: Up and Down move its selection and wrap, Tab completes, Enter
+    /// chooses and Esc closes it. Returns the effects, and whether the list is to be made again
+    /// from the draft; `None` when the list does not take the key.
+    fn list_key(&mut self, key: Key) -> Option<(Vec<Effect>, bool)> {
+        let down = key == Key::Down;
+        match (key, self.list.as_mut()?) {
+            (Key::Esc, _) => {
+                self.list = None;
+                self.dismissed = true;
+                Some((Vec::new(), false))
+            }
+            (Key::Up | Key::Down, List::Commands { found, selected }) => {
+                *selected = step(*selected, found.len(), down);
+                Some((Vec::new(), false))
+            }
+            (
+                Key::Up | Key::Down,
+                List::Mentions {
+                    paths, selected, ..
+                },
+            ) => {
+                *selected = Some(match *selected {
+                    Some(at) => step(at, paths.len(), down),
+                    None if down => 0,
+                    None => paths.len() - 1,
+                });
+                Some((Vec::new(), false))
+            }
+            (Key::Tab, List::Commands { found, selected }) => {
+                let name = self.catalog.get(found[*selected].index).name.clone();
+                self.draft.clear();
+                self.draft.insert(&format!("/{name} "));
+                Some((Vec::new(), true))
+            }
+            (Key::Enter, List::Commands { found, selected }) => {
+                let found = found[*selected].clone();
+                Some((self.choose(found), false))
+            }
+            (Key::Tab, List::Mentions { .. }) => Some(self.complete_mention(true)),
+            (Key::Enter, List::Mentions { selected, .. }) if selected.is_some() => {
+                Some(self.complete_mention(false))
+            }
+            _ => None,
+        }
+    }
+
+    /// Enter on a menu entry: runs the command, or, for one Ryuzi does not run yet, leaves its
+    /// name in the draft with the menu closed.
+    fn choose(&mut self, found: Found) -> Vec<Effect> {
+        let command = self.catalog.get(found.index).clone();
+        let typed = found.alias.unwrap_or_else(|| command.name.clone());
+        if let Some(effects) = self.run(&command, &typed, "") {
+            return effects;
+        }
+        self.draft.clear();
+        self.draft.insert(&format!("/{}", command.name));
+        self.list = None;
+        self.dismissed = true;
+        Vec::new()
+    }
+
+    /// Tab or Enter in the @ list. Tab replaces the query with the suggestions' longest common
+    /// prefix when that is longer, and keeps the list; otherwise the selected path, or the first,
+    /// replaces the query, followed by a space.
+    fn complete_mention(&mut self, tab: bool) -> (Vec<Effect>, bool) {
+        let Some(List::Mentions {
+            token,
+            paths,
+            selected,
+        }) = self.list.take()
+        else {
+            return (Vec::new(), false);
+        };
+        let prefix = mention::common_prefix(&paths);
+        if tab && prefix.chars().count() > token.query.chars().count() {
+            let text = match token.quoted {
+                true => prefix,
+                false => mention::replacement(&prefix, false),
+            };
+            self.draft.replace_before_cursor(token.start, &text);
+            self.list = mention::token(self.draft.chars(), self.draft.cursor()).map(|token| {
+                List::Mentions {
+                    token,
+                    paths,
+                    selected,
+                }
+            });
+            return (Vec::new(), false);
+        }
+        let path = &paths[selected.unwrap_or(0)];
+        let text = match token.quoted {
+            true => format!("{path}\" "),
+            false => mention::replacement(path, true),
+        };
+        self.draft.replace_before_cursor(token.start, &text);
+        (Vec::new(), true)
+    }
+
+    /// Makes the list again from the draft: the command menu while the draft is '/' and a word,
+    /// the @ list while the cursor ends an @ token. A selection is kept when the list is the
+    /// same, unless the text was `edited`.
+    fn refresh(&mut self, edited: bool) {
+        let old = self.list.take();
+        if self.dismissed {
+            return;
+        }
+        let text = self.draft.text();
+        let list = match command_query(&text) {
+            Some(query) => self.commands(query),
+            None => match mention::token(self.draft.chars(), self.draft.cursor()) {
+                Some(token) => self.mentions(token),
+                None => None,
+            },
+        };
+        self.list = match (list, old) {
+            (
+                Some(List::Commands { found, .. }),
+                Some(List::Commands {
+                    found: was,
+                    selected,
+                }),
+            ) if !edited && found == was => Some(List::Commands { found, selected }),
+            (
+                Some(List::Mentions { token, paths, .. }),
+                Some(List::Mentions {
+                    paths: was,
+                    selected,
+                    ..
+                }),
+            ) if !edited => {
+                let selected = selected.and_then(|at| paths.iter().position(|p| *p == was[at]));
+                Some(List::Mentions {
+                    token,
+                    paths,
+                    selected,
+                })
+            }
+            (list, _) => list,
+        };
+    }
+
+    fn commands(&self, query: &str) -> Option<List> {
+        let found = match query.is_empty() {
+            true => self.catalog.listed(),
+            false => self.catalog.search(query),
+        };
+        if !found.is_empty() {
+            return Some(List::Commands { found, selected: 0 });
+        }
+        let named = !query.is_empty()
+            && query
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || ".:-_".contains(c));
+        named.then_some(List::NoMatch)
+    }
+
+    fn mentions(&mut self, token: Token) -> Option<List> {
+        let source = self.files.as_mut()?;
+        let paths = match token.query.is_empty() {
+            true => files::top_level(&source.workspace),
+            false => source
+                .index
+                .get_or_insert_with(|| files::index(&source.workspace))
+                .search(&token.query),
+        };
+        (!paths.is_empty()).then_some(List::Mentions {
+            token,
+            paths,
+            selected: None,
+        })
+    }
+
+    /// Enter after a backslash replaces it with a newline. Enter on a command runs it; on an
+    /// unknown one it adds a notice to the transcript, and on a lone '/' the form of a command.
+    /// Both clear the draft and keep it in the history.
     fn enter(&mut self) -> Vec<Effect> {
         if self.draft.before_cursor() == Some('\\') {
             self.draft.backspace();
@@ -139,14 +384,91 @@ impl Composer {
         }
         let text = self.draft.text();
         let text = text.trim();
-        let command = match text {
-            "/exit" => Effect::Exit,
-            "/tui classic" => Effect::Switch(Renderer::Classic, text.into()),
-            "/tui fullscreen" => Effect::Switch(Renderer::Fullscreen, text.into()),
-            _ => return Vec::new(),
+        let Some(line) = text.strip_prefix('/') else {
+            return Vec::new();
+        };
+        if line.is_empty() {
+            self.draft.clear();
+            return vec![
+                Effect::History(text.into()),
+                Effect::Transcript(COMMAND_FORM.into()),
+            ];
+        }
+        let (name, args) = match line.split_once(char::is_whitespace) {
+            Some((name, args)) => (name, args.trim()),
+            None => (line, ""),
+        };
+        if name.is_empty() {
+            return Vec::new();
+        }
+        match self.catalog.find(name).cloned() {
+            Some(command) => self.run(&command, name, args).unwrap_or_default(),
+            None => {
+                let notice = format!("∷ Unknown command: /{name}");
+                let history = text.to_owned();
+                self.draft.clear();
+                vec![Effect::History(history), Effect::Transcript(notice)]
+            }
+        }
+    }
+
+    /// Runs `command`, typed as `typed` with `args`, and keeps the line in the history; `None`
+    /// for a command Ryuzi does not run yet.
+    fn run(&mut self, command: &Command, typed: &str, args: &str) -> Option<Vec<Effect>> {
+        let line = match args.is_empty() {
+            true => format!("/{typed}"),
+            false => format!("/{typed} {args}"),
+        };
+        let effect = match (command.name.as_str(), args) {
+            ("exit", _) => Effect::Exit,
+            ("tui", "classic") => Effect::Switch(Renderer::Classic, line.clone()),
+            ("tui", "fullscreen") => Effect::Switch(Renderer::Fullscreen, line.clone()),
+            _ => return None,
         };
         self.draft.clear();
-        vec![Effect::History(text.into()), command]
+        Some(vec![Effect::History(line), effect])
+    }
+
+    /// The open list as the view draws it.
+    pub fn menu(&self) -> Option<Menu> {
+        match self.list.as_ref()? {
+            List::Commands { found, selected } => Some(Menu::Commands {
+                items: found
+                    .iter()
+                    .map(|found| {
+                        let command = self.catalog.get(found.index);
+                        let label = match &found.alias {
+                            Some(alias) => format!("/{} ({alias})", command.name),
+                            None => format!("/{}", command.name),
+                        };
+                        Item {
+                            label,
+                            description: command.shown_description(),
+                        }
+                    })
+                    .collect(),
+                selected: *selected,
+                column: self.catalog.column(),
+            }),
+            List::NoMatch => Some(Menu::NoMatch(self.draft.text())),
+            List::Mentions {
+                paths, selected, ..
+            } => Some(Menu::Mentions {
+                paths: paths.clone(),
+                selected: *selected,
+            }),
+        }
+    }
+
+    /// The argument hint shown after the draft while it is a command's name and one space, as
+    /// Tab leaves it.
+    pub fn hint(&self) -> Option<String> {
+        let text = self.draft.text();
+        let name = text.strip_prefix('/')?.strip_suffix(' ')?;
+        if name.is_empty() || name.contains(char::is_whitespace) {
+            return None;
+        }
+        self.catalog.find(name)?.hint.clone()
     }
 
     /// Inserts a paste, or a placeholder for it when it is long.
@@ -214,6 +536,20 @@ impl Composer {
     }
 }
 
+/// The query of the command menu: what follows a leading '/' in a draft without whitespace.
+fn command_query(text: &str) -> Option<&str> {
+    let query = text.strip_prefix('/')?;
+    (!query.contains(char::is_whitespace)).then_some(query)
+}
+
+/// The next or previous of `count` entries after `at`, wrapping at either end.
+fn step(at: usize, count: usize, down: bool) -> usize {
+    match down {
+        true => (at + 1) % count,
+        false => (at + count - 1) % count,
+    }
+}
+
 /// The editor ctrl+g would open: VISUAL, then EDITOR, by its file name; Notepad without them.
 fn editor_name() -> String {
     let named = ["VISUAL", "EDITOR"]
@@ -235,6 +571,10 @@ mod tests {
     use super::*;
 
     const WIDTH: usize = 116;
+
+    fn fresh() -> Composer {
+        Composer::new(Catalog::new(Vec::new(), Vec::new(), false), None)
+    }
     const ROWS: usize = 40;
 
     fn press(composer: &mut Composer, key: Key, at: Instant) -> Vec<Effect> {
@@ -250,7 +590,7 @@ mod tests {
     #[test]
     fn ctrl_c_clears_the_draft_and_a_second_within_the_window_exits() {
         let start = Instant::now();
-        let mut composer = Composer::default();
+        let mut composer = fresh();
         typed(&mut composer, "draft", start);
         assert!(press(&mut composer, Key::CtrlC, start).is_empty());
         assert!(composer.draft().is_empty());
@@ -270,7 +610,7 @@ mod tests {
     #[test]
     fn ctrl_d_deletes_forward_in_a_draft_and_exits_from_an_empty_one() {
         let start = Instant::now();
-        let mut composer = Composer::default();
+        let mut composer = fresh();
         typed(&mut composer, "draft", start);
         press(&mut composer, Key::Home, start);
         press(&mut composer, Key::CtrlD, start);
@@ -285,7 +625,7 @@ mod tests {
     #[test]
     fn esc_twice_clears_the_draft_into_the_history() {
         let start = Instant::now();
-        let mut composer = Composer::default();
+        let mut composer = fresh();
         typed(&mut composer, "draft text", start);
         assert!(press(&mut composer, Key::Esc, start).is_empty());
         assert_eq!(composer.notice().as_deref(), Some("esc again to clear"));
@@ -300,7 +640,7 @@ mod tests {
     #[test]
     fn esc_does_nothing_in_the_exit_window_or_on_an_empty_draft() {
         let start = Instant::now();
-        let mut composer = Composer::default();
+        let mut composer = fresh();
         press(&mut composer, Key::Esc, start);
         assert_eq!(composer.notice(), None);
         press(&mut composer, Key::CtrlC, start);
@@ -312,7 +652,7 @@ mod tests {
     #[test]
     fn ctrl_c_leaves_the_esc_window_to_run_out() {
         let start = Instant::now();
-        let mut composer = Composer::default();
+        let mut composer = fresh();
         typed(&mut composer, "draft text", start);
         press(&mut composer, Key::Esc, start);
         press(
@@ -331,7 +671,7 @@ mod tests {
     #[test]
     fn the_editor_hint_starts_with_a_second_line_and_ends_with_it() {
         let start = Instant::now();
-        let mut composer = Composer::default();
+        let mut composer = fresh();
         typed(&mut composer, "a", start);
         press(&mut composer, Key::Newline, start);
         assert!(composer.notice().is_some());
@@ -352,7 +692,7 @@ mod tests {
     #[test]
     fn a_trailing_backslash_and_enter_insert_a_newline() {
         let start = Instant::now();
-        let mut composer = Composer::default();
+        let mut composer = fresh();
         typed(&mut composer, "two\\", start);
         assert_eq!(
             press(&mut composer, Key::Enter, start),
@@ -365,7 +705,7 @@ mod tests {
     #[test]
     fn commands_run_on_enter_and_are_kept_in_the_history() {
         let start = Instant::now();
-        let mut composer = Composer::default();
+        let mut composer = fresh();
         typed(&mut composer, "/tui classic", start);
         assert_eq!(
             press(&mut composer, Key::Enter, start),
@@ -385,7 +725,7 @@ mod tests {
     #[test]
     fn long_pastes_become_numbered_placeholders() {
         let start = Instant::now();
-        let mut composer = Composer::default();
+        let mut composer = fresh();
         let paste = |composer: &mut Composer, text: &str| {
             composer.handle(Input::Paste(text.into()), start, WIDTH, ROWS);
         };
@@ -394,7 +734,7 @@ mod tests {
         assert_eq!(composer.footer(), None);
         paste(&mut composer, "a\rb\rc");
         assert!(composer.draft().text().ends_with("a\nb\nc"));
-        composer = Composer::default();
+        composer = fresh();
         paste(&mut composer, &"x".repeat(801));
         paste(&mut composer, "1\r2\r3\r4\r5");
         assert_eq!(
@@ -403,7 +743,7 @@ mod tests {
         );
         assert_eq!(composer.footer(), Some("  paste again to expand"));
         // On a short screen fewer line breaks make a placeholder.
-        composer = Composer::default();
+        composer = fresh();
         composer.handle(Input::Paste("a\rb".into()), start, WIDTH, 10);
         assert_eq!(composer.draft().text(), "[Pasted text #1 +1 lines]");
     }
@@ -411,7 +751,7 @@ mod tests {
     #[test]
     fn the_paste_hint_ends_when_its_placeholder_leaves_the_draft() {
         let start = Instant::now();
-        let mut composer = Composer::default();
+        let mut composer = fresh();
         composer.handle(Input::Paste("1\r2\r3\r4".into()), start, WIDTH, ROWS);
         typed(&mut composer, " and more", start);
         assert_eq!(composer.footer(), Some("  paste again to expand"));
@@ -420,5 +760,138 @@ mod tests {
         assert_eq!(composer.footer(), Some("  Press Ctrl-C again to exit"));
         composer.expire(start + Duration::from_millis(900));
         assert_eq!(composer.footer(), None);
+    }
+
+    fn selected(composer: &Composer) -> Option<String> {
+        match composer.menu()? {
+            Menu::Commands {
+                items, selected, ..
+            } => Some(items[selected].label.clone()),
+            Menu::Mentions { paths, selected } => selected.map(|at| paths[at].clone()),
+            Menu::NoMatch(draft) => Some(format!("no match for {draft}")),
+        }
+    }
+
+    #[test]
+    fn the_menu_follows_the_draft_and_wraps() {
+        let start = Instant::now();
+        let mut composer = fresh();
+        typed(&mut composer, "/", start);
+        assert_eq!(selected(&composer).as_deref(), Some("/add-dir"));
+        press(&mut composer, Key::Up, start);
+        assert_eq!(selected(&composer).as_deref(), Some("/team-onboarding"));
+        press(&mut composer, Key::Down, start);
+        assert_eq!(selected(&composer).as_deref(), Some("/add-dir"));
+        typed(&mut composer, "qui", start);
+        assert_eq!(selected(&composer).as_deref(), Some("/exit (quit)"));
+        assert_eq!(
+            press(&mut composer, Key::Enter, start),
+            [Effect::History("/quit".into()), Effect::Exit]
+        );
+    }
+
+    #[test]
+    fn esc_closes_the_menu_until_the_text_changes() {
+        let start = Instant::now();
+        let mut composer = fresh();
+        typed(&mut composer, "/he", start);
+        press(&mut composer, Key::Left, start);
+        assert_eq!(selected(&composer).as_deref(), Some("/help"));
+        assert!(press(&mut composer, Key::Esc, start).is_empty());
+        assert_eq!(composer.menu(), None);
+        assert_eq!(composer.notice(), None);
+        press(&mut composer, Key::Right, start);
+        assert_eq!(composer.menu(), None);
+        typed(&mut composer, "x", start);
+        assert_eq!(selected(&composer).as_deref(), Some("no match for /hex"));
+        press(&mut composer, Key::Esc, start);
+        press(&mut composer, Key::Esc, start);
+        assert_eq!(composer.notice().as_deref(), Some("esc again to clear"));
+    }
+
+    #[test]
+    fn tab_completes_a_command_and_shows_its_hint() {
+        let start = Instant::now();
+        let mut composer = fresh();
+        typed(&mut composer, "/he", start);
+        press(&mut composer, Key::Tab, start);
+        assert_eq!(composer.draft().text(), "/help ");
+        assert_eq!(composer.menu(), None);
+        assert_eq!(composer.hint().as_deref(), Some("[command]"));
+        typed(&mut composer, "x", start);
+        assert_eq!(composer.hint(), None);
+    }
+
+    #[test]
+    fn unknown_commands_and_a_lone_slash_leave_a_notice() {
+        let start = Instant::now();
+        let mut composer = fresh();
+        typed(&mut composer, "/nosuchcommand", start);
+        assert_eq!(
+            press(&mut composer, Key::Enter, start),
+            [
+                Effect::History("/nosuchcommand".into()),
+                Effect::Transcript("∷ Unknown command: /nosuchcommand".into())
+            ]
+        );
+        typed(&mut composer, "/", start);
+        press(&mut composer, Key::Esc, start);
+        assert_eq!(
+            press(&mut composer, Key::Enter, start),
+            [
+                Effect::History("/".into()),
+                Effect::Transcript(COMMAND_FORM.into())
+            ]
+        );
+        // Enter on a command Ryuzi does not run yet leaves its name with the menu closed.
+        typed(&mut composer, "/he", start);
+        assert!(press(&mut composer, Key::Enter, start).is_empty());
+        assert_eq!(composer.draft().text(), "/help");
+        assert_eq!(composer.menu(), None);
+    }
+
+    #[test]
+    fn without_commands_every_name_is_unknown() {
+        let start = Instant::now();
+        let mut composer = Composer::new(Catalog::default(), None);
+        typed(&mut composer, "/", start);
+        assert_eq!(composer.menu(), None);
+        typed(&mut composer, "exit", start);
+        assert_eq!(selected(&composer).as_deref(), Some("no match for /exit"));
+        assert_eq!(
+            press(&mut composer, Key::Enter, start)[1],
+            Effect::Transcript("∷ Unknown command: /exit".into())
+        );
+    }
+
+    #[test]
+    fn the_mention_list_completes_a_prefix_then_a_path() {
+        let start = Instant::now();
+        let mut composer = fresh();
+        let index = mention::Index::new(
+            [
+                "src/app\\",
+                "src/app/main.rs",
+                "src/app/util.rs",
+                "src\\",
+                "src/lib.rs",
+            ]
+            .map(String::from)
+            .to_vec(),
+        );
+        composer.files = Some(Files {
+            workspace: PathBuf::new(),
+            index: Some(index),
+        });
+        typed(&mut composer, "look @app", start);
+        assert_eq!(selected(&composer), None);
+        press(&mut composer, Key::Up, start);
+        assert_eq!(selected(&composer).as_deref(), Some("src/app/util.rs"));
+        press(&mut composer, Key::Tab, start);
+        assert_eq!(composer.draft().text(), "look @src/app");
+        assert_eq!(selected(&composer).as_deref(), Some("src/app/util.rs"));
+        press(&mut composer, Key::Enter, start);
+        assert_eq!(composer.draft().text(), "look @src/app/util.rs ");
+        assert_eq!(composer.menu(), None);
     }
 }

@@ -11,6 +11,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::widgets::Widget;
 
 use super::draft::{self, Draft};
+use super::menu::Menu;
 use super::wrap;
 use crate::domain::workspace::{SettingsError, TrustRoot};
 
@@ -206,18 +207,33 @@ impl DraftView {
             cursor: (row, column + 2),
         }
     }
+
+    /// The view with a command's argument `hint` one cell after the drawn cursor, at the end of
+    /// a one-row draft (fixtures/discovery/filter-and-help.json).
+    pub fn with_hint(mut self, hint: Option<String>) -> DraftView {
+        if let (Some(hint), [row]) = (hint, self.rows.as_mut_slice()) {
+            row.push(' ');
+            row.push_str(&hint);
+        }
+        self
+    }
 }
 
-/// What the composer shows: the Workspace, a message under the header, the draft, the notice on
-/// the right and the hint on the left of the footer row.
+/// What the composer shows: the Workspace, a message under the header, the transcript, the
+/// draft, the open list, the notice on the right and the hint on the left of the footer row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame<'a> {
     pub workspace: &'a str,
     pub message: Option<&'static str>,
+    pub transcript: &'a [String],
     pub draft: DraftView,
+    pub menu: Option<Menu>,
     pub notice: Option<String>,
     pub footer: Option<&'static str>,
 }
+
+/// The first row of the fullscreen transcript (fixtures/discovery/unknown-command.json).
+const TRANSCRIPT_ROW: usize = 6;
 
 /// The message under the header after /tui fullscreen.
 pub const FULLSCREEN_ON: &str =
@@ -225,9 +241,11 @@ pub const FULLSCREEN_ON: &str =
 /// The message under the header after /tui classic.
 pub const CLASSIC_ON: &str = "  Switched back to the classic renderer";
 
-/// The fullscreen renderer's frame: the header from row 1 and the message in row 5; at the
-/// bottom the footer row, a rule, the draft growing upward, a rule, and the notice row above it,
-/// whose text ends two cells before the right edge.
+/// The fullscreen renderer's frame: the header from row 1, the message in row 5 and the
+/// transcript from row 6, an entry and a blank row each, below the message when there is one;
+/// at the bottom the footer row, a rule, the draft growing upward, a rule, and above it the open
+/// list, ending on the notice row, or else the notice, whose text ends two cells before the
+/// right edge.
 impl Widget for &Frame<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let width = usize::from(area.width);
@@ -256,8 +274,32 @@ impl Widget for &Frame<'_> {
         if let Some(above) = top.checked_sub(1) {
             put(above, &rule(width));
         }
-        if let (Some(notice), Some(row)) = (&self.notice, top.checked_sub(2)) {
-            put(row, &ending_at(notice, width.saturating_sub(2)));
+        let first = TRANSCRIPT_ROW + if self.message.is_some() { 1 } else { 0 };
+        let entries: Vec<&str> = self
+            .transcript
+            .iter()
+            .flat_map(|entry| [entry.as_str(), ""])
+            .collect();
+        // The latest entries, when they all do not fit above the notice row.
+        let room = top.saturating_sub(2).saturating_sub(first);
+        let skipped = entries.len().saturating_sub(room);
+        for (row, text) in (first..).zip(&entries[skipped..]) {
+            put(row, text);
+        }
+        match (&self.menu, top.checked_sub(2)) {
+            (Some(menu), Some(bottom)) => {
+                let rows = menu.fullscreen(width);
+                let from = (bottom + 1).saturating_sub(rows.len());
+                for (row, text) in (from..).zip(&rows) {
+                    put(row, text);
+                }
+            }
+            (None, Some(row)) => {
+                if let Some(notice) = &self.notice {
+                    put(row, &ending_at(notice, width.saturating_sub(2)));
+                }
+            }
+            (_, None) => {}
         }
         if let Some(footer) = self.footer {
             put(height - 1, footer);
@@ -298,10 +340,11 @@ pub fn echo(command: &str) -> [String; 4] {
     ]
 }
 
-/// The classic renderer's frame, drawn inline below its header: a rule, the draft growing
-/// downward with its cursor cell in inverse video, a rule, and the footer row, whose notice ends
-/// two cells before the right edge.
-pub fn classic_frame(width: usize, frame: &Frame) -> Vec<String> {
+/// The classic renderer's frame on a screen `width` columns wide and `height` rows high, drawn
+/// inline below its header: a rule, the draft growing downward with its cursor cell in inverse
+/// video, a rule, and the open list, or else the footer row, whose notice ends two cells before
+/// the right edge.
+pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> {
     let mut rows = vec![rule(width)];
     let (cursor_row, cursor_column) = frame.draft.cursor;
     for (index, text) in frame.draft.rows.iter().enumerate() {
@@ -311,6 +354,10 @@ pub fn classic_frame(width: usize, frame: &Frame) -> Vec<String> {
         });
     }
     rows.push(rule(width));
+    if let Some(menu) = &frame.menu {
+        rows.extend(menu.classic(width, height));
+        return rows;
+    }
     let left = frame.footer.unwrap_or_default();
     let footer = match &frame.notice {
         Some(notice) => {
@@ -509,6 +556,8 @@ mod tests {
         let frame = Frame {
             workspace: &workspace,
             message: None,
+            transcript: &[],
+            menu: None,
             draft: DraftView::new(&draft("one\ntwo"), 80),
             notice: Some("ctrl+g to edit in Notepad".into()),
             footer: Some("  Press Ctrl-C again to exit"),
@@ -542,6 +591,8 @@ mod tests {
         let frame = Frame {
             workspace: r"D:\ws",
             message: None,
+            transcript: &[],
+            menu: None,
             draft: DraftView::new(&draft("漢字 one"), 40),
             notice: Some("esc again to clear".into()),
             footer: None,
@@ -550,7 +601,7 @@ mod tests {
             classic_header(40, frame.workspace, Some(CLASSIC_ON))[3..],
             ["", CLASSIC_ON, "", ""]
         );
-        let rows = classic_frame(40, &frame);
+        let rows = classic_frame(40, 24, &frame);
         assert_eq!(rows.len(), 4);
         assert_eq!(rows[0], rule(40));
         assert_eq!(rows[1], "❯\u{a0}漢字 one\x1b[7m \x1b[27m");
@@ -563,7 +614,7 @@ mod tests {
             footer: Some("  Press Ctrl-C again to exit"),
             ..frame
         };
-        let rows = classic_frame(40, &frame);
+        let rows = classic_frame(40, 24, &frame);
         assert_eq!(rows[1], "❯\u{a0}\x1b[7m漢\x1b[27m字 one");
         assert_eq!(rows[3], "  Press Ctrl-C again to exit");
     }

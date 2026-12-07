@@ -51,6 +51,24 @@ impl Draft {
         self.cursor += count;
     }
 
+    /// The cursor as a character index.
+    pub fn cursor(&self) -> usize {
+        self.cursor
+    }
+
+    pub fn chars(&self) -> &[char] {
+        &self.text
+    }
+
+    /// Replaces the characters `start..` up to the cursor with `text` and moves the cursor after
+    /// it.
+    pub fn replace_before_cursor(&mut self, start: usize, text: &str) {
+        let start = start.min(self.cursor);
+        self.text.drain(start..self.cursor);
+        self.cursor = start;
+        self.insert(text);
+    }
+
     /// The character before the cursor.
     pub fn before_cursor(&self) -> Option<char> {
         self.cursor.checked_sub(1).map(|index| self.text[index])

@@ -272,7 +272,8 @@ fn the_command_menu_in_the_fullscreen_renderer() {
         &open,
         "120x40 down wraps to the first",
     );
-    let middle = ["/btw", "/bug", "/clear", "/color", "/compact"];
+    // /cd sorts before /clear; at column 23 every description takes one row.
+    let middle = ["/bug", "/cd", "/clear", "/color", "/compact"];
     let clear = from(31, &entries(&middle, Some(2), COLUMN));
     assert_rows(
         capture.screen("clear"),
@@ -405,8 +406,11 @@ fn filtering_tab_and_aliases() {
     new.extend(from(33, &entries(&["/fork", "/cd", "/init"], None, COLUMN)));
     new.extend(composer_rows((120, 40), "/new"));
     assert_rows(capture.screen("new"), &new, "/new");
+    // The description pass finds /tui by 'renderer'.
     let rename = [
-        (35, entry(true, "/rename", described("/rename"), COLUMN)),
+        (33, String::new()),
+        (34, entry(true, "/rename", described("/rename"), COLUMN)),
+        (35, entry(false, "/tui", described("/tui"), COLUMN)),
         (37, "❯\u{a0}/ren".into()),
     ];
     assert_rows(capture.screen("rename"), &rename, "/ren");
