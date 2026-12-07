@@ -1027,6 +1027,86 @@ mod tests {
     }
 
     #[test]
+    fn tab_on_an_entry_shown_with_its_alias_completes_the_alias() {
+        // The comparator completes the alias the entry shows, and shows its command's hint
+        // (evidence 72a1d676, atab120 and args120).
+        let start = Instant::now();
+        for (query, draft, hint) in [
+            ("/rese", "/reset ", Some("[name]")),
+            ("/qu", "/quit ", None),
+            ("/bg", "/bg ", Some("[prompt]")),
+            ("/plu", "/plugins ", None),
+            ("/sett", "/settings ", Some("[key=value]")),
+            (
+                "/continue",
+                "/continue ",
+                Some("[session ID or search term]"),
+            ),
+            ("/he", "/help ", Some("[command]")),
+        ] {
+            let mut composer = fresh();
+            typed(&mut composer, query, start);
+            press(&mut composer, Key::Tab, start);
+            assert_eq!(composer.draft().text(), draft, "{query}");
+            assert_eq!(composer.hint().as_deref(), hint, "{query}");
+        }
+    }
+
+    #[test]
+    fn an_alias_that_names_another_command_completes_the_entrys_own_name() {
+        // A user command named 'new' takes that name from /clear's alias, so Tab on
+        // '/clear (new)' completes '/clear ', which runs the entry it was on.
+        let start = Instant::now();
+        let new = Command {
+            name: "new".into(),
+            description: "Start something new".into(),
+            aliases: Vec::new(),
+            hint: None,
+            origin: Origin::User,
+            fullscreen_only: false,
+        };
+        let catalog = Catalog::new(vec![new], Vec::new(), false);
+        let mut composer = Composer::new(catalog, None);
+        typed(&mut composer, "/new", start);
+        assert_eq!(selected(&composer).as_deref(), Some("/new"));
+        press(&mut composer, Key::Down, start);
+        assert_eq!(selected(&composer).as_deref(), Some("/clear (new)"));
+        press(&mut composer, Key::Tab, start);
+        assert_eq!(composer.draft().text(), "/clear ");
+    }
+
+    #[test]
+    fn a_name_typed_in_other_capitals_with_the_menu_closed_is_unknown() {
+        // '/EXIT', Esc and Enter in the comparator (evidence 72a1d676, case120).
+        let start = Instant::now();
+        let mut composer = fresh();
+        typed(&mut composer, "/EXIT", start);
+        press(&mut composer, Key::Esc, start);
+        assert_eq!(
+            press(&mut composer, Key::Enter, start),
+            [
+                Effect::History("/EXIT".into()),
+                Effect::Transcript(Entry::Notice("Unknown command: /EXIT".into()))
+            ]
+        );
+        typed(&mut composer, "/Clera", start);
+        press(&mut composer, Key::Esc, start);
+        assert_eq!(
+            press(&mut composer, Key::Enter, start)[1],
+            Effect::Transcript(Entry::Notice(
+                "Unknown command: /Clera. Did you mean /clear?".into()
+            ))
+        );
+        // With the menu open the filter ignores case and Enter runs the selected command.
+        typed(&mut composer, "/EXIT", start);
+        assert_eq!(selected(&composer).as_deref(), Some("/exit"));
+        assert_eq!(
+            press(&mut composer, Key::Enter, start),
+            [Effect::History("/exit".into()), Effect::Exit]
+        );
+    }
+
+    #[test]
     fn unknown_commands_and_a_lone_slash_leave_a_notice() {
         let start = Instant::now();
         let mut composer = fresh();

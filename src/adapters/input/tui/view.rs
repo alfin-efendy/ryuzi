@@ -232,14 +232,27 @@ pub enum Entry {
 }
 
 impl Entry {
-    /// The entry's rows on a screen `width` columns wide.
-    pub fn rows(&self, _width: usize) -> Vec<String> {
+    /// The entry's rows on a screen `width` columns wide. A notice's text wraps as the
+    /// comparator wraps it, in a column [`NOTICE_MARGIN`] cells narrower than the screen that
+    /// starts after the glyph's two cells.
+    pub fn rows(&self, width: usize) -> Vec<String> {
         match self {
-            Entry::Notice(text) => vec![format!("{NOTICE}{text}")],
+            Entry::Notice(text) => wrap::hard(text, width.saturating_sub(NOTICE_MARGIN))
+                .into_iter()
+                .enumerate()
+                .map(|(index, row)| match index {
+                    0 => format!("{NOTICE}{row}"),
+                    _ => format!("  {row}"),
+                })
+                .collect(),
             Entry::Row(row) => vec![row.clone()],
         }
     }
 }
+
+/// How much narrower than the screen a notice's text column is (evidence 72a1d676, long80 and
+/// long120).
+const NOTICE_MARGIN: usize = 10;
 
 /// What the composer shows: the Workspace, a message under the header, the transcript, the
 /// draft, the open list, the notice on the right and the hint on the left of the footer row.
@@ -707,6 +720,90 @@ mod tests {
         assert_eq!(nine[0], "");
         assert_eq!(nine[2], "e1");
         assert_eq!(nine[18], "e9");
+    }
+
+    #[test]
+    fn a_notice_wraps_ten_cells_short_of_the_width_two_cells_in() {
+        // The comparator's notices at 80 and 120 columns (evidence 72a1d676, long80 and
+        // long120).
+        let args = Entry::Notice(
+            "Args from unknown skill: this is a fairly long argument list that keeps going well \
+             past the right edge of the screen"
+                .into(),
+        );
+        assert_eq!(
+            args.rows(80),
+            [
+                "∷ Args from unknown skill: this is a fairly long argument list that ",
+                "  keeps going well past the right edge of the screen"
+            ]
+        );
+        assert_eq!(args.rows(120)[1], "  screen");
+        let name = Entry::Notice(format!("Unknown command: /{}-tail", "x".repeat(70)));
+        assert_eq!(
+            name.rows(80),
+            [
+                format!("∷ Unknown command: /{}", "x".repeat(52)),
+                format!("  {}-tail", "x".repeat(18))
+            ]
+        );
+        assert_eq!(name.rows(120).len(), 1);
+        let row = Entry::Row("❯ Commands are in the form /command [args]".into());
+        assert_eq!(row.rows(20).len(), 1);
+    }
+
+    #[test]
+    fn wrapped_notices_take_their_rows_in_the_transcript() {
+        // long80 after its last notice: rows 6, 8-9, 11-12, 14 and 16-17.
+        let area = Rect::new(0, 0, 80, 24);
+        let mut buf = Buffer::empty(area);
+        let transcript = [
+            "Unknown command: /nosuch".to_string(),
+            "Args from unknown skill: this is a fairly long argument list that keeps going well \
+             past the right edge of the screen"
+                .into(),
+            format!("Unknown command: /{}-tail", "x".repeat(70)),
+            "Unknown command: /hlep. Did you mean /help?".into(),
+            "Args from unknown skill: with some words after a near miss so that the suggestion \
+             and the arguments both run long"
+                .into(),
+        ]
+        .map(Entry::Notice);
+        let frame = Frame {
+            workspace: "w",
+            message: None,
+            transcript: &transcript,
+            menu: None,
+            draft: DraftView::new(&draft(""), 80),
+            notice: None,
+            footer: None,
+        };
+        (&frame).render(area, &mut buf);
+        let row = |y: u16| -> String {
+            (0..80)
+                .map(|x| buf[(x, y)].symbol().to_string())
+                .collect::<String>()
+                .trim_end_matches(' ')
+                .to_string()
+        };
+        assert_eq!(row(6), "∷ Unknown command: /nosuch");
+        assert_eq!(
+            row(8),
+            "∷ Args from unknown skill: this is a fairly long argument list that"
+        );
+        assert_eq!(
+            row(9),
+            "  keeps going well past the right edge of the screen"
+        );
+        assert_eq!(row(10), "");
+        assert_eq!(row(12), format!("  {}-tail", "x".repeat(18)));
+        assert_eq!(row(14), "∷ Unknown command: /hlep. Did you mean /help?");
+        assert_eq!(
+            row(16),
+            "∷ Args from unknown skill: with some words after a near miss so that the"
+        );
+        assert_eq!(row(17), "  suggestion and the arguments both run long");
+        assert_eq!(row(18), "");
     }
 
     #[test]

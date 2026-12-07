@@ -31,6 +31,11 @@ pub fn words(text: &str, width: usize) -> Vec<String> {
     rows
 }
 
+/// Breaks `text` into rows at most `width` cells wide, as the comparator wraps a notice.
+pub fn hard(text: &str, _width: usize) -> Vec<String> {
+    vec![text.into()]
+}
+
 /// Breaks `text` into rows of exactly `width` characters, the last one shorter, without regard
 /// to spaces or separators.
 pub fn characters(text: &str, width: usize) -> Vec<String> {
@@ -80,6 +85,48 @@ mod tests {
     fn a_long_word_is_broken_by_character() {
         assert_eq!(words("ab abcdefg", 3), ["ab", "abc", "def", "g"]);
         assert_eq!(words("", 3), [""]);
+    }
+
+    #[test]
+    fn hard_wrapping_leaves_the_space_at_a_break_on_the_row_it_ends() {
+        // The comparator's notices at 80 and 120 columns, whose text column is ten cells
+        // narrower (evidence 72a1d676, long80 and long120).
+        let args = "Args from unknown skill: this is a fairly long argument list that keeps going \
+                    well past the right edge of the screen";
+        assert_eq!(
+            hard(args, 70),
+            [
+                "Args from unknown skill: this is a fairly long argument list that ",
+                "keeps going well past the right edge of the screen",
+            ]
+        );
+        assert_eq!(hard(args, 110)[1], "screen");
+        assert_eq!(hard("one\ntwo three", 5), ["one", "two ", "three"]);
+        assert_eq!(hard("", 5), [""]);
+    }
+
+    #[test]
+    fn hard_wrapping_starts_a_long_word_on_the_row_it_follows_unless_that_takes_more_rows() {
+        // '/' and 70 x's and '-tail' after 'Unknown command: ' at 80 columns (long80).
+        let name = format!("Unknown command: /{}-tail", "x".repeat(70));
+        assert_eq!(
+            hard(&name, 70),
+            [
+                format!("Unknown command: /{}", "x".repeat(52)),
+                format!("{}-tail", "x".repeat(18))
+            ]
+        );
+        assert_eq!(hard(&name, 110), [name.clone()]);
+        // Started on the first row the word would take three rows, so it starts on the next.
+        assert_eq!(hard("ab abcdefghij", 5), ["ab ", "abcde", "fghij"]);
+        assert_eq!(hard("abcdefghijk", 5), ["abcde", "fghij", "k"]);
+        // Widths count cells: a wide character that does not fit starts the next row.
+        assert_eq!(hard("a漢字", 2), ["a", "漢", "字"]);
+    }
+
+    #[test]
+    fn hard_wrapping_starts_the_row_after_a_full_one_with_the_space() {
+        assert_eq!(hard("aaaa bbbb cc", 9), ["aaaa bbbb", " cc"]);
     }
 
     #[test]

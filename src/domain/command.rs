@@ -634,6 +634,18 @@ mod tests {
     }
 
     #[test]
+    fn a_typed_name_names_a_command_only_in_its_own_case() {
+        // '/EXIT' with the menu closed is an unknown command in the comparator (evidence
+        // 72a1d676, case120).
+        let catalog = Catalog::new(Vec::new(), Vec::new(), false);
+        let named = |name: &str| catalog.find(name).map(|command| command.name.as_str());
+        assert_eq!(named("exit"), Some("exit"));
+        assert_eq!(named("quit"), Some("exit"));
+        assert_eq!(named("EXIT"), None);
+        assert_eq!(named("Quit"), None);
+    }
+
+    #[test]
     fn only_a_word_of_name_characters_after_the_slash_opens_the_menu() {
         // A second '/' opens no menu (evidence of the P04 wave 7 parity check, slash120).
         assert!(is_name(""));

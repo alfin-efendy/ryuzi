@@ -384,6 +384,29 @@ mod tests {
     }
 
     #[test]
+    fn the_no_match_row_wraps_four_cells_short_of_the_width() {
+        // The comparator at 80 columns (evidence 72a1d676, long80): two cells in, as the list's
+        // other rows.
+        let draft = format!("/{}-tail", "x".repeat(70));
+        let menu = Menu::NoMatch(draft.clone());
+        let rows = [
+            format!("  No commands match \"/{}", "x".repeat(56)),
+            format!("  {}-tail\"", "x".repeat(14)),
+        ];
+        assert_eq!(menu.fullscreen(80), rows);
+        assert_eq!(
+            menu.fullscreen(120),
+            [format!("  No commands match \"{draft}\"")]
+        );
+        // The classic list pads the row with blank rows to its size, less one.
+        let classic = menu.classic(80, 24);
+        assert_eq!(classic.len(), 13);
+        assert_eq!(classic[..2], rows);
+        assert!(classic[2..].iter().all(String::is_empty));
+        assert_eq!(Menu::NoMatch("/zz".into()).classic(80, 24).len(), 12);
+    }
+
+    #[test]
     fn the_classic_list_takes_its_rows_whole() {
         // Half the screen, at least six rows and at most three fewer than the screen, padded.
         let menu = Menu::Mentions {
