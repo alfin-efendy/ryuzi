@@ -22,9 +22,9 @@
  },
  "argv": [],
  "stdinUtf8": null,
- "summary": "user and project agents (agents/*.md) in the @ mention list, the agent column and name clashes, and how the run directory's path changes the rows, and how the run directory's path changes the rows",
+ "summary": "user and project agents (agents/*.md) in the @ mention list, the agent column and name clashes, and how the run directory's path changes the rows",
  "runDirForms": {
-  "A": "{runDir} is {labelDir}\\kq1 or {labelDir}\\kq2: no folder from the drive root down to the workspace or the profile holds the letters of 'shared', 'agent' or 'no-desc' in order, so the only absolute paths that match are the loaded agent files themselves and, for 'agent', their agents\\ folders",
+  "A": "{runDir} is {labelDir}\\kq1 or {labelDir}\\kq2: no folder from the drive root down to the folders that hold the loaded agent files ({profileDir}\\agents\\ and {workspace}\\.claude\\agents\\) has a path that holds the letters of 'shared' or 'no-desc' in order, and of those folders only these two agents\\ folders hold the letters of 'agent', so the only absolute paths that match are the loaded agent files themselves and, for 'agent', their agents\\ folders",
   "B": "{runDir} is {labelDir}\\shared-agent-no-desc-1 or -2: the run directory's own name holds every query's letters in order, so the run directory and every folder below it that holds a loaded agent file also match",
   "C": "{runDir} is {labelDir}\\shared-agent-no-descx-1 or -2: form B's name one character longer",
   "labelDir": "{labelDir} is the folder that holds this evidence's run directories, 21 characters long with the drive and two folders below the drive root; no query's letters occur in it in order. {runDir} is a run directory in it, named as runDirForms says."

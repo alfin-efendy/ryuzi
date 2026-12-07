@@ -23,9 +23,9 @@
  },
  "argv": [],
  "stdinUtf8": null,
- "summary": "what a submitted agent mention and a submitted MCP resource mention send, with a workspace agent and a local stdio MCP server, and how the run directory's path changes the rows and the selection, and how the run directory's path changes the rows and the selection",
+ "summary": "what a submitted agent mention and a submitted MCP resource mention send, with a workspace agent and a local stdio MCP server, and how the run directory's path changes the rows and the selection",
  "runDirForms": {
-  "A": "{runDir} is {labelDir}\\km1 or {labelDir}\\km2: no folder from the drive root down to the workspace holds the letters of 'probe-ag' or 'archive' in order, so the only absolute path that matches is the loaded agent file itself, for 'probe-ag'",
+  "A": "{runDir} is {labelDir}\\km1 or {labelDir}\\km2: no folder from the drive root down to the folder that holds the loaded agent file ({workspace}\\.claude\\agents\\) has a path that holds the letters of 'probe-ag' or 'archive' in order, so the only absolute path that matches is the loaded agent file itself, for 'probe-ag'. The condition covers the folders below the workspace too: under a label folder that holds 'probe' and a later '-', {workspace}\\.claude\\agents\\ matches '@probe-ag' with the 'a' of .claude and the 'g' of agents, and is listed (run km1 of evidence 19920cd3-86f3-469e-bf16-31519860ba15)",
   "B": "{runDir} is {labelDir}\\probe-ag-archive-1 or -2: the run directory's own name holds both queries' letters in order, so the run directory and every folder below it that holds the loaded agent file also match",
   "C": "{runDir} is {labelDir}\\probe-ag-archivex-1 or -2: form B's name one character longer",
   "labelDir": "{labelDir} is the folder that holds this evidence's run directories, 21 characters long with the drive and two folders below the drive root; no query's letters occur in it in order. {runDir} is a run directory in it, named as runDirForms says."

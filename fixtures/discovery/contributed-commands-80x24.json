@@ -2,7 +2,10 @@
  "case": "contributed-commands-80x24",
  "family": "F03",
  "status": "characterized",
- "evidenceId": "3278d8a6-d4ff-4ca5-8a4d-d602692c543d",
+ "evidenceId": "58b2db97-a7b8-4563-a674-0e0b96ce9fe3",
+ "earlierEvidence": {
+  "3278d8a6-d4ff-4ca5-8a4d-d602692c543d": "the first measurement (wave 7, runs c80-1 and c80-2); its readings agree with this evidence's"
+ },
  "platform": "Windows",
  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
  "conditions": [
@@ -468,10 +471,19 @@
      },
      "exitCode": 0,
      "mainScreenAfterExit": {},
+     "files": {
+      "profile": [
+       "modified .claude.json (the exit write)"
+      ]
+     },
      "note": "the main screen is blank after exit: nothing was submitted, and the comparator printed no resume line"
     }
    ],
-   "files": {},
+   "files": {
+    "profile": [
+     "modified .claude.json (the exit write)"
+    ]
+   },
    "timedFiles": [
     "added sessions/{pid}.json",
     "added sessions/{pid}.{hash}.key",
@@ -640,6 +652,11 @@
      "mainScreenAfterExit": {
       "1": "Resume this session with:",
       "2": "{command} --resume {sessionId}"
+     },
+     "files": {
+      "profile": [
+       "modified .claude.json (the exit write)"
+      ]
      }
     }
    ],
@@ -650,6 +667,7 @@
      "added projects/{projectKey}",
      "added projects/{projectKey}/memory",
      "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified .claude.json (the exit write)",
      "modified projects/{projectKey}/{sessionId}.jsonl"
     ]
    },
@@ -772,12 +790,18 @@
      "mainScreenAfterExit": {
       "1": "Resume this session with:",
       "2": "{command} --resume {sessionId}"
+     },
+     "files": {
+      "profile": [
+       "modified .claude.json (the exit write)"
+      ]
      }
     }
    ],
    "files": {
     "profile": [
      "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified .claude.json (the exit write)",
      "modified history.jsonl",
      "modified projects/{projectKey}/{sessionId}.jsonl"
     ]
@@ -900,12 +924,18 @@
      "mainScreenAfterExit": {
       "1": "Resume this session with:",
       "2": "{command} --resume {sessionId}"
+     },
+     "files": {
+      "profile": [
+       "modified .claude.json (the exit write)"
+      ]
      }
     }
    ],
    "files": {
     "profile": [
      "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified .claude.json (the exit write)",
      "modified history.jsonl",
      "modified projects/{projectKey}/{sessionId}.jsonl"
     ]
@@ -978,5 +1008,5 @@
   "selectedNames lists the selected entry's name after each press, with ' (user)' for an entry the probe contributed (its description carries that tag); descriptions are given by the rows of the other steps.",
   "In mockRequests, {titleInstruction} stands for the naming request's instruction, which is not copied, and {profileDir} for the profile directory."
  ],
- "coverage": "Two runs, each in its own fresh run directory (c80-1 and c80-2 of this evidence; first input 1.8 to 1.9 s after the composer's first frame), agreed on every listed row, selection, drawn cursor, exit status, file change, mock request and proxy event of the measured launches after the normalizations. Unverified: a project command clashing with a built-in, a clash with a built-in agent, plugin commands of the same name, and other YAML errors"
+ "coverage": "Two runs, each in its own fresh run directory (c80-1 and c80-2 of this evidence; first input 1.8 to 1.8 s after the composer's first frame), agreed on every listed row, selection, drawn cursor, exit status, file change, mock request and proxy event of the measured launches after the normalizations. The earlier evidence (earlierEvidence) agrees with these runs on every listed value. Unverified: a project command clashing with a built-in, a clash with a built-in agent, plugin commands of the same name, and other YAML errors"
 }

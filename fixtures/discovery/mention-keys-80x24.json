@@ -1,7 +1,10 @@
 {
  "family": "F03",
  "status": "characterized",
- "evidenceId": "3278d8a6-d4ff-4ca5-8a4d-d602692c543d",
+ "evidenceId": "58b2db97-a7b8-4563-a674-0e0b96ce9fe3",
+ "earlierEvidence": {
+  "3278d8a6-d4ff-4ca5-8a4d-d602692c543d": "the first measurement (wave 7, runs k80-1 and k80-2). Its driver pressed End only before four clears (b7 and s4 of the menu keys, x6 and m6 of the @ list keys), which include every clear that follows a cursor inside the draft; its readings agree with this evidence's"
+ },
  "platform": "Windows",
  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
  "conditions": [
@@ -887,6 +890,11 @@
      "mainScreenAfterExit": {
       "1": "Resume this session with:",
       "2": "{command} --resume {sessionId}"
+     },
+     "files": {
+      "profile": [
+       "modified .claude.json (the exit write)"
+      ]
      }
     }
    ],
@@ -896,6 +904,7 @@
      "added projects/{projectKey}",
      "added projects/{projectKey}/memory",
      "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified .claude.json (the exit write)",
      "modified history.jsonl",
      "modified projects/{projectKey}/{sessionId}.jsonl"
     ]
@@ -943,7 +952,7 @@
  "normalizations": [
   "Placeholders as in fixtures/discovery/slash-menu-80x24.json and fixtures/discovery/file-mention.json. {agentRow 'name'} (or {agentRow 'name' selected}) stands for a built-in agent's row, whose description is not copied: four spaces (or '  ❯ '), '* ', the name and ' (agent)', padded to column 34, then the description cut to end at cell 77 with '…'.",
   "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), as in fixtures/terminal/composer-editing-120x40.json; prompt echoes in the transcript use an ordinary space. drawnCursor is the single inverse cell the comparator draws as its cursor. A step with no drawnCursor showed none (an open picker).",
-  "Step inputs: text is typed in one write at the cursor. afterDraft \"\" means the driver first deleted the draft that the previous step left with Backspace presses (two more than its length) and typed the text into the empty composer. A text step without afterDraft is typed into the draft the previous step left, which is empty at the start of a launch. keys are sent in order. repeat n sends the keys n times, one press at a time once the screen has settled; 'selected' lists the selection after each press. Rows are read about 500 ms after the output that followed the input settled (400 ms of quiet), unless waitMs says otherwise. readAfterMs n: the rows are read about n ms after the output settled. afterMs n: the text is typed about n ms after the previous step's keys. gapMs n: about n ms between repeated keys. rowsAfterEachPress and drawnCursorAfterEachPress give the rows and cursor after each press of a repeat.",
+  "Step inputs: text is typed in one write at the cursor. afterDraft \"\" means the driver first cleared the draft that the previous step left: it pressed End, then Backspace two more times than the draft's length, and typed the text into the empty composer. A text step without afterDraft is typed into the draft the previous step left, which is empty at the start of a launch. keys are sent in order. repeat n sends the keys n times, one press at a time once the screen has settled; 'selected' lists the selection after each press. Rows are read about 500 ms after the output that followed the input settled (400 ms of quiet), unless waitMs says otherwise. readAfterMs n: the rows are read about n ms after the output settled. afterMs n: the text is typed about n ms after the previous step's keys. gapMs n: about n ms between repeated keys. rowsAfterEachPress and drawnCursorAfterEachPress give the rows and cursor after each press of a repeat.",
   "escAgainToClearDrawn says whether the output between the Esc and the reading drew 'esc again to clear'; the hint is a timed effect (its double-press window) and had gone in every reading.",
   "Row 19, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json, with row 19 in place of row 35. Row 19 is listed only when a list row holds it. Footer rows are listed without the suffix. File lists leave out .claude.json's boot write, its backups and the transient .claude.json.lock and .claude.json.tmp.* files. They list .claude.json's exit write, in the last step and in the launch's files.",
   "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch added, modified or removed, read from the step snapshots and the watcher (the key file's temporary sessions/{pid}.{hash}.key.tmp.{hex8} is left out, as in the earlier fixtures); timedTemp lists the file-watch probe claude/fswatch-probe-{hex12}/ and its file probe, read from the watcher. Both are timed effects, observed but not compared (ADR 0015); sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {hex12} and gives the order of the writes.",
@@ -951,5 +960,5 @@
   "proxyEvents lists the connections the refusing logger received during the launch; empty means none. They depend on launch 1 having recorded the marketplace attempt (conditions).",
   "In mockRequests, {attributionReminder} and {environmentBlock} stand for comparator text that is not copied, as in fixtures/discovery/mention-submit-120x40.json. {verb}, {seconds} and {clock} in the completion line vary and are not compared."
  ],
- "coverage": "Two runs, each in its own fresh run directory (k80-1 and k80-2 of this evidence; first input 1.8 to 1.8 s after the composer's first frame), agreed on every listed row, drawn cursor, hint, exit status, file change, mock request and proxy event of the measured launch after the normalizations. Unverified: quoted paths with spaces, a folder whose contents follow after Tab, and Tab when the suggestions share a longer prefix outside git."
+ "coverage": "Two runs, each in its own fresh run directory (k80-1 and k80-2 of this evidence; first input 1.8 to 1.8 s after the composer's first frame), agreed on every listed row, drawn cursor, hint, exit status, file change, mock request and proxy event of the measured launch after the normalizations. Every draft clear was End, then the Backspace presses. The earlier evidence (earlierEvidence) agrees with these runs on every listed value. Unverified: quoted paths with spaces, a folder whose contents follow after Tab, and Tab when the suggestions share a longer prefix outside git."
 }
