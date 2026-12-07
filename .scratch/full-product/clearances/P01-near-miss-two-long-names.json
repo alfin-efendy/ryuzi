@@ -1,0 +1,15 @@
+{
+  "ticket": "P01",
+  "entry": "Near misses of options with two long names (fixtures/cli/near-miss-two-long-names.json) with all three standard streams piped and stdin at EOF: --backgrond, --backgroud, --allowedTool, --allowed-tool, --allowedtools and --disallowedTool.",
+  "seam": "S1",
+  "conditions": "Each reports \"error: unknown option '<argument>'\" and the option's second long name as its only suggestion: --background for the first two, --allowed-tools for the next three and --disallowed-tools for the last, even where the first spelling is closer (--allowedTool is one edit from --allowedTools and three from --allowed-tools). Empty stdout, exit 1, no entries in the six observed directories. Each case runs twice in fresh directories. This confirms the static reading that P01-near-miss-option.json cleared without a measurement: for an option with two long names only the second is a suggestion candidate (help::suggestion_candidates). Builds on P01-near-miss-option.json.",
+  "evidence": { "F01": ["fixtures/cli/near-miss-two-long-names.json", "fixtures/cli/near-miss-option.json", "fixtures/cli/root-help.json"] },
+  "gates": [],
+  "predecessors": [],
+  "testName": "near_miss_two_long_names_in_a_fresh_pipe",
+  "read": ["fixtures/cli/near-miss-two-long-names.json"],
+  "tests": ["tests/common/mod.rs", "tests/common/json.rs", "tests/cli_root.rs"],
+  "source": ["build.rs", "src/main.rs", "src/adapters.rs", "src/adapters/input.rs", "src/adapters/input/cli.rs", "src/adapters/input/cli/help.rs", "src/adapters/input/cli/hidden.rs", "src/adapters/input/cli/suggest.rs"],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-07)"
+}

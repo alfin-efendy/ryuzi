@@ -44,6 +44,8 @@ enum Plan {
     Drop(usize),
     /// Close the connection after reading the request, before the status line.
     Close,
+    /// Like `Close`, but abortive: the connection ends with a TCP reset.
+    Reset,
 }
 
 struct Shared {
@@ -187,8 +189,9 @@ fn parse_plan(spec: &str) -> Result<Plan, String> {
         }
         "drop" => Ok(Plan::Drop(number(arg)?)),
         "close" if arg.is_none() => Ok(Plan::Close),
+        "reset" if arg.is_none() => Ok(Plan::Reset),
         _ => Err(format!(
-            "--respond {spec}: expected reply[:TEXT], status:CODE[;NAME=VALUE]..., drop:N or close"
+            "--respond {spec}: expected reply[:TEXT], status:CODE[;NAME=VALUE]..., drop:N, close or reset"
         )),
     }
 }
@@ -367,6 +370,14 @@ fn respond(
                     let _ = writer.shutdown(Shutdown::Both);
                     return (0, 0, false);
                 }
+                Plan::Reset => {
+                    // The reset is sent when the caller drops the last handle.
+                    log_dropped(shared, seq, 0);
+                    if let Err(error) = set_linger_zero(writer) {
+                        eprintln!("mock-provider: cannot arm a reset: {error}");
+                    }
+                    return (0, 0, false);
+                }
                 Plan::Drop(_) | Plan::Reply(_) if json_bool_field(&body, "stream") == Some(true) => {
                     let drop_at = match plan {
                         Plan::Drop(index) => Some(index),
@@ -517,6 +528,87 @@ fn peer_closed(stream: &TcpStream) -> bool {
     };
     let _ = stream.set_nonblocking(false);
     closed
+}
+
+/// Turns on SO_LINGER with a zero timeout, so closing the socket sends a TCP
+/// reset instead of a FIN. `TcpStream::set_linger` is not stable yet.
+#[cfg(windows)]
+fn set_linger_zero(stream: &TcpStream) -> io::Result<()> {
+    use std::os::windows::io::AsRawSocket;
+
+    #[repr(C)]
+    struct Linger {
+        l_onoff: u16,
+        l_linger: u16,
+    }
+    #[link(name = "ws2_32")]
+    extern "system" {
+        fn setsockopt(socket: usize, level: i32, name: i32, value: *const Linger, len: i32) -> i32;
+        fn WSAGetLastError() -> i32;
+    }
+    const SOL_SOCKET: i32 = 0xffff;
+    const SO_LINGER: i32 = 0x0080;
+    let linger = Linger {
+        l_onoff: 1,
+        l_linger: 0,
+    };
+    let size = std::mem::size_of::<Linger>() as i32;
+    // SAFETY: the socket handle is open for the borrow, and the option value
+    // is a live `linger` struct of the size passed.
+    let result = unsafe {
+        setsockopt(
+            stream.as_raw_socket() as usize,
+            SOL_SOCKET,
+            SO_LINGER,
+            &linger,
+            size,
+        )
+    };
+    if result == 0 {
+        Ok(())
+    } else {
+        // SAFETY: reads the calling thread's last Winsock error.
+        Err(io::Error::from_raw_os_error(unsafe { WSAGetLastError() }))
+    }
+}
+
+#[cfg(unix)]
+fn set_linger_zero(stream: &TcpStream) -> io::Result<()> {
+    use std::os::fd::AsRawFd;
+    use std::os::raw::c_int;
+
+    #[repr(C)]
+    struct Linger {
+        l_onoff: c_int,
+        l_linger: c_int,
+    }
+    extern "C" {
+        fn setsockopt(
+            fd: c_int,
+            level: c_int,
+            name: c_int,
+            value: *const Linger,
+            len: u32,
+        ) -> c_int;
+    }
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    const SOL_SOCKET_SO_LINGER: (c_int, c_int) = (1, 13);
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    const SOL_SOCKET_SO_LINGER: (c_int, c_int) = (0xffff, 0x0080);
+    let linger = Linger {
+        l_onoff: 1,
+        l_linger: 0,
+    };
+    let (level, name) = SOL_SOCKET_SO_LINGER;
+    let size = std::mem::size_of::<Linger>() as u32;
+    // SAFETY: the descriptor is open for the borrow, and the option value is a
+    // live `linger` struct of the size passed.
+    let result = unsafe { setsockopt(stream.as_raw_fd(), level, name, &linger, size) };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
 }
 
 fn log_closed(shared: &Shared, seq: u64, written: usize) {
@@ -773,9 +865,11 @@ mod tests {
         assert_eq!(parse_plan("status:529"), Ok(Plan::Status(529, Vec::new())));
         assert_eq!(parse_plan("drop:3"), Ok(Plan::Drop(3)));
         assert_eq!(parse_plan("close"), Ok(Plan::Close));
+        assert_eq!(parse_plan("reset"), Ok(Plan::Reset));
         assert!(parse_plan("status").is_err());
         assert!(parse_plan("drop:x").is_err());
         assert!(parse_plan("close:1").is_err());
+        assert!(parse_plan("reset:1").is_err());
         assert!(parse_plan("hang").is_err());
     }
 
@@ -926,6 +1020,28 @@ mod tests {
         assert_eq!(answer(&shared, 1, "main", true), "");
         assert_eq!(answer(&shared, 2, "main", false), "");
         assert!(answer(&shared, 3, "main", true).starts_with("HTTP/1.1 200 OK\r\n"));
+    }
+
+    #[test]
+    fn a_reset_plan_resets_the_connection_without_a_byte() {
+        let shared = shared_with(&["--respond", "reset"]);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut server, _) = listener.accept().unwrap();
+        let request = Request {
+            method: "POST".to_owned(),
+            target: "/v1/messages".to_owned(),
+            headers: Vec::new(),
+            body: br#"{"model":"main","stream":true}"#.to_vec(),
+        };
+        let outcome = respond(&request, "/v1/messages", 1, &mut server, &shared);
+        drop(server);
+        let mut received = Vec::new();
+        let error = io::Read::read_to_end(&mut client, &mut received).unwrap_err();
+        assert_eq!(outcome, (0, 0, false));
+        assert!(received.is_empty());
+        assert_eq!(error.kind(), io::ErrorKind::ConnectionReset);
+        assert!(answer(&shared, 2, "main", true).starts_with("HTTP/1.1 200 OK\r\n"));
     }
 
     #[test]

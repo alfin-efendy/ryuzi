@@ -2,6 +2,7 @@
 //! query's answer reaches stdout.
 
 mod help;
+mod hidden;
 mod suggest;
 mod terminal;
 
@@ -13,20 +14,46 @@ use std::process::ExitCode;
 /// The commit `build.rs` found in the package's git metadata; empty for a build without it.
 const BUILD_COMMIT: &str = env!("RYUZI_BUILD_COMMIT");
 
-/// A root request this build answers without opening a session.
+/// A root request.
 pub enum Invocation {
     /// The version line, followed with `verbose` by the build commit line.
     Version {
         verbose: bool,
     },
     Help,
+    /// No arguments: the interactive shell.
+    Interactive,
     /// One prompt, answered on stdout without a session.
     Print(PrintOptions),
+    /// A start-up check of an option failed, of one hidden from help or of print mode's input
+    /// format: `message` on stderr, nothing on stdout, and `status`. With `set_up`, the comparator
+    /// checks after start-up has set up its temporary directory.
+    Refused {
+        message: String,
+        status: u8,
+        set_up: bool,
+    },
+    /// `--remote` alone, which needs stdout on a terminal.
+    Cloud,
+    /// `--rc` alone, which needs stdout on a terminal or a trusted Workspace.
+    RemoteControl,
+    /// `--pool` with a self-hosted environment ID and the prompt argument, if there is one: with
+    /// a prompt, from the argument or stdin, a hosted-service use (ADR 0022).
+    Environment {
+        prompt: Option<String>,
+    },
     /// Not implemented yet; it must not report success.
     Unsupported,
 }
 
-/// What `-p` was given besides the prompt on stdin.
+/// `--remote` alone with stdout not on a terminal.
+pub const CLOUD_NEEDS_TERMINAL: &str = hidden::CLOUD_NEEDS_TERMINAL;
+/// `--rc` alone with stdout not on a terminal, in a Workspace no trust record trusts.
+pub const REMOTE_CONTROL_UNTRUSTED: &str = hidden::REMOTE_CONTROL_UNTRUSTED;
+/// `--pool` with a self-hosted environment ID and no prompt.
+pub const ENVIRONMENT_NEEDS_PROMPT: &str = hidden::ENVIRONMENT_NEEDS_PROMPT;
+
+/// What `-p` was given besides stdin.
 pub struct PrintOptions {
     /// The prompt argument, if there is one.
     pub prompt: Option<String>,
@@ -40,6 +67,9 @@ pub enum OutputFormat {
     Text,
     /// One compact JSON result object and LF.
     Json,
+    /// Streamed records, which print mode refuses without `--verbose`. With it, the format is
+    /// not implemented yet.
+    StreamJson,
 }
 
 /// The values `--output-format` accepts.
@@ -98,6 +128,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
     let args: Option<Vec<&str>> = args.iter().map(|arg| arg.to_str()).collect();
     let version = |verbose| Ok(Invocation::Version { verbose });
     match args.as_deref() {
+        Some([]) => Ok(Invocation::Interactive),
         Some(["--version" | "-v" | "-V"]) => version(false),
         // Only a version flag followed by --verbose adds the commit; the reverse order does not.
         Some(["--version" | "-v" | "-V", "--verbose"]) => version(true),
@@ -106,48 +137,131 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
         Some(["--version", "--help"] | ["--help", "--version"]) => version(false),
         Some(["--version", operand]) if !operand.starts_with('-') => version(false),
         Some(["--help" | "-h"]) => Ok(Invocation::Help),
+        // An unknown option does not stop the parser: a version option after it still answers,
+        // and help is looked for among the unknown arguments before any of them is reported.
+        Some([option, "--version"]) if is_unknown_option(option) => version(false),
+        Some([option, "--help"]) if is_unknown_option(option) => Ok(Invocation::Help),
         Some(["--model"]) => Err(UsageError::MissingValue(help::MODEL)),
         Some(["--output-format"]) => Err(UsageError::MissingValue(help::OUTPUT_FORMAT)),
+        Some([format]) if format.starts_with(OUTPUT_FORMAT_EQUALS) => invalid_choice(
+            help::OUTPUT_FORMAT,
+            OUTPUT_FORMATS,
+            &format[OUTPUT_FORMAT_EQUALS.len()..],
+        ),
         Some(args) if args.iter().any(|arg| matches!(*arg, "-p" | "--print")) => print(args),
-        // An unknown option, alone or before one operand, which the diagnostic does not mention.
+        // An unknown option before operands, which the diagnostic does not mention.
         Some([option, operands @ ..])
-            if operands.len() <= 1
-                && !operands.iter().any(|operand| operand.starts_with('-'))
+            if is_unknown_option(option)
+                && !operands.iter().any(|operand| operand.starts_with('-')) =>
+        {
+            Err(unknown_option(option))
+        }
+        // An operand that names no command, then an unknown option.
+        Some([operand, option])
+            if !operand.starts_with('-')
+                && !hidden::may_name_command(operand)
                 && is_unknown_option(option) =>
         {
-            Err(UsageError::UnknownOption {
-                option: option.to_string(),
-                suggestions: suggest::closest(option, help::suggestion_candidates()),
-            })
+            Err(unknown_option(option))
         }
+        Some([option, rest @ ..]) => match hidden::signature(option) {
+            Some(signature) => hidden::parse(option, signature, rest),
+            None => Ok(Invocation::Unsupported),
+        },
         _ => Ok(Invocation::Unsupported),
     }
 }
 
-/// The cleared print argument lists, in this order only: `-p` alone, `-p` and one prompt
-/// argument, and `-p`, a prompt argument and `--output-format json`; and `-p` followed by a format
-/// option whose value is not one of its choices. Every other argument list with `-p` or `--print`
-/// is not implemented yet: another spelling or order, a repeated option, any valid format after
-/// `-p`, and a format option without its value.
-fn print(args: &[&str]) -> Result<Invocation, UsageError> {
-    let print = |prompt: Option<&str>, output| {
-        Ok(Invocation::Print(PrintOptions {
-            prompt: prompt.map(str::to_owned),
-            output,
-        }))
-    };
-    match args {
-        ["-p"] => print(None, OutputFormat::Text),
-        ["-p", prompt] if !prompt.starts_with('-') => print(Some(prompt), OutputFormat::Text),
-        ["-p", prompt, "--output-format", "json"] if !prompt.starts_with('-') => {
-            print(Some(prompt), OutputFormat::Json)
-        }
-        ["-p", "--output-format", value] => {
-            invalid_choice(help::OUTPUT_FORMAT, OUTPUT_FORMATS, value)
-        }
-        ["-p", "--input-format", value] => invalid_choice(help::INPUT_FORMAT, INPUT_FORMATS, value),
-        _ => Ok(Invocation::Unsupported),
+/// `--output-format` spelled with its value in the same argument.
+const OUTPUT_FORMAT_EQUALS: &str = "--output-format=";
+
+/// The diagnostic for the unknown option `option`, with the listed options closest to its
+/// spelling.
+fn unknown_option(option: &str) -> UsageError {
+    UsageError::UnknownOption {
+        option: option.to_owned(),
+        suggestions: suggest::closest(option, help::suggestion_candidates()),
     }
+}
+
+/// `--input-format stream-json` without `--output-format stream-json`, refused at start-up.
+const STREAM_JSON_INPUT: &str =
+    "Error: --input-format=stream-json requires output-format=stream-json.";
+
+/// A print argument list, read as the comparator's parser reads it: `-p` once or more, or
+/// `--print` once, at most one prompt argument, and `--output-format` and `--input-format` with a
+/// value each, in any order. Each format value is checked against its choices as it is read, so
+/// the first invalid one is reported before the rest of the list is looked at.
+///
+/// The forms the print fixtures leave out are not implemented yet: `--print` repeated, with `-p`
+/// or with an output format other than text; two different output formats; a repeated input
+/// format; stream-json in any list but `-p` and that one format option; any other option, a
+/// format value that looks like an option, more than one prompt argument, and a prompt spelled
+/// like a command name, which the comparator's parser may hand to that command.
+fn print(args: &[&str]) -> Result<Invocation, UsageError> {
+    let (mut flags, mut prompts, mut outputs, mut inputs) = (vec![], vec![], vec![], vec![]);
+    let mut words = args.iter().copied();
+    while let Some(word) = words.next() {
+        let (values, option, choices) = match word {
+            "-p" | "--print" => {
+                flags.push(word);
+                continue;
+            }
+            "--output-format" => (&mut outputs, help::OUTPUT_FORMAT, OUTPUT_FORMATS),
+            "--input-format" => (&mut inputs, help::INPUT_FORMAT, INPUT_FORMATS),
+            _ if word.starts_with('-') => return Ok(Invocation::Unsupported),
+            prompt => {
+                prompts.push(prompt);
+                continue;
+            }
+        };
+        match words.next() {
+            None => return Err(UsageError::MissingValue(option)),
+            Some(value) if value.starts_with('-') => return Ok(Invocation::Unsupported),
+            Some(value) if choices.contains(&value) => values.push(value),
+            Some(value) => {
+                return Err(UsageError::InvalidChoice {
+                    option,
+                    value: value.to_owned(),
+                    choices,
+                })
+            }
+        }
+    }
+    let prompt = match prompts.as_slice() {
+        [] => None,
+        [prompt] if !hidden::may_name_command(prompt) => Some(prompt.to_string()),
+        _ => return Ok(Invocation::Unsupported),
+    };
+    let long = match flags.as_slice() {
+        ["--print"] => true,
+        _ if flags.iter().all(|flag| *flag == "-p") => false,
+        _ => return Ok(Invocation::Unsupported),
+    };
+    let output = match outputs.as_slice() {
+        [] => "text",
+        [first, rest @ ..] if rest.iter().all(|value| value == first) => first,
+        _ => return Ok(Invocation::Unsupported),
+    };
+    let input = match inputs.as_slice() {
+        [] => "text",
+        [one] => one,
+        _ => return Ok(Invocation::Unsupported),
+    };
+    let output = match (args, output, input, long) {
+        (["-p", "--output-format", "stream-json"], ..) => OutputFormat::StreamJson,
+        (["-p", "--input-format", "stream-json"], ..) => {
+            return Ok(Invocation::Refused {
+                message: STREAM_JSON_INPUT.to_owned(),
+                status: 1,
+                set_up: false,
+            })
+        }
+        (_, "text", "text", _) => OutputFormat::Text,
+        (_, "json", "text", false) => OutputFormat::Json,
+        _ => return Ok(Invocation::Unsupported),
+    };
+    Ok(Invocation::Print(PrintOptions { prompt, output }))
 }
 
 /// Rejects an option value outside the option's choices. A valid one, or one that looks like an
@@ -169,8 +283,29 @@ fn invalid_choice(
 
 /// Ends an invocation this build does not answer yet: never a success, and nothing on stdout.
 pub fn unsupported() -> ExitCode {
-    eprintln!("ryuzi: unsupported invocation");
+    report("ryuzi: unsupported invocation");
     ExitCode::FAILURE
+}
+
+/// Ends an invocation with `message` on stderr, nothing on stdout, and `status`.
+pub fn refuse(message: &str, status: u8) -> ExitCode {
+    report(message);
+    ExitCode::from(status)
+}
+
+/// The line a hosted-service use earns (ADR 0022), naming `option` as the comparator's messages
+/// name it.
+pub fn unavailable(option: &str) -> String {
+    hidden::unavailable(option)
+}
+
+/// Writes `message` and LF to stderr in one write. A failed write is ignored, so a diagnostic can
+/// neither panic nor change the status, even when nothing reads stderr
+/// (`fixtures/cli/parser-error-stderr-closed.json`).
+pub fn report(message: impl fmt::Display) {
+    let _ = io::stderr()
+        .lock()
+        .write_all(format!("{message}\n").as_bytes());
 }
 
 /// The version query's answer: the package version and display name, then with `verbose` the
@@ -200,16 +335,39 @@ pub fn answer(text: &str) -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) if error.kind() == io::ErrorKind::BrokenPipe => ExitCode::SUCCESS,
         Err(error) => {
-            let _ = writeln!(io::stderr(), "ryuzi: {error}");
+            report(format_args!("ryuzi: {error}"));
             ExitCode::FAILURE
         }
     }
 }
 
-/// A spelling that looks like an option help does not list: `--name` without `=`, or `-` and one
-/// ASCII letter.
+/// The short options the parser reads as the first letter of a combined word such as `-pc`.
+/// `-h` and `-V` are not among them: help is recognized only as a whole word, and `-V` only by
+/// the version fast path.
+const COMBINABLE: &[u8] = b"cdnprvw";
+
+/// A word the parser takes for an option it does not know: `--name`, or `--name=value` whose
+/// `--name` no option has; or a short word no option has whose first letter starts no combined
+/// word, such as `-x`, `-1` or `-hv`. Options hidden from help are known.
 fn is_unknown_option(arg: &str) -> bool {
-    let long = arg.len() > 2 && arg.starts_with("--") && !arg.contains('=');
-    let short = arg.len() == 2 && arg.starts_with('-') && arg.as_bytes()[1].is_ascii_alphabetic();
-    (long || short) && !help::lists_option(arg)
+    if let Some(long) = arg.strip_prefix("--") {
+        let name = long.split('=').next().unwrap_or_default();
+        return !name.is_empty() && !is_option(&arg[..2 + name.len()]);
+    }
+    let Some(short) = arg.strip_prefix('-') else {
+        return false;
+    };
+    match short.as_bytes() {
+        [] => false,
+        [first, rest @ ..] => {
+            first.is_ascii_graphic()
+                && !is_option(arg)
+                && (rest.is_empty() || !COMBINABLE.contains(first))
+        }
+    }
+}
+
+/// Whether `spelling` names an option, listed in help or hidden from it.
+fn is_option(spelling: &str) -> bool {
+    help::lists_option(spelling) || hidden::signature(spelling).is_some()
 }

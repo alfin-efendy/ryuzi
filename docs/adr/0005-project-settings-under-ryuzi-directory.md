@@ -9,6 +9,6 @@ Project settings are `.ryuzi/settings.json` and `.ryuzi/settings.local.json`. Pr
 ## Consequences
 
 - Precedence, discovery above the workspace and trust follow the comparator's measured rules for `.claude/`, with the directory name substituted. The global git ignore entry is `**/.ryuzi/settings.local.json` ([ADR 0004](0004-own-profile-and-environment-namespace.md)).
-- Instruction sources other than `AGENTS.md` (`CLAUDE.md`, `CLAUDE.local.md` and `.claude/rules/`) have no `.ryuzi/` counterpart.
+- Instruction sources other than `AGENTS.md` (`CLAUDE.md`, `CLAUDE.local.md` and `.claude/rules/`) have no `.ryuzi/` counterpart. Amended by [ADR 0026](0026-read-agents-md-where-the-comparator-reads-claude-md.md): Ryuzi reads `AGENTS.local.md`, `.ryuzi/AGENTS.md` and `.ryuzi/rules/` where the comparator reads `CLAUDE.local.md`, `.claude/CLAUDE.md` and `.claude/rules/`, and never reads the `CLAUDE` names.
 - Text that names the project file, such as the trust dialog's "Trusting this folder loads .claude/settings.json" and the untrusted allow-rule notice, names `.ryuzi/settings.json` instead.
 - Ryuzi never reads `.claude/` (ADR 0001).

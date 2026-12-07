@@ -1,0 +1,219 @@
+{
+  "case": "bash-repeat-approval-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "34e5952e-b807-4424-9b7c-4baefb722fdf",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--permission-mode", "default"],
+  "stdinUtf8": null,
+  "conditions": [
+    "the environment, directory layout, onboarding seed and scenario timing of authorization/bash-prompt-deny-120x40.json; no permission rule exists before the run, and the workspace has no .claude directory",
+    "the mock (tools/mock-provider --reply ok --target-model claude-opus-5-5 and eight --queue-events scripts) answers title requests to claude-haiku-5-5 with 'ok'. claude-opus-5-5 requests get, in turn, a Bash tool_use, 'First done.', the same tool_use again, 'Second done.', the same again, 'Third done.', a fourth tool_use and 'Fourth done.' (unused). The tool_use ids are toolu_c08_000041 to 000044 here and toolu_c08_000021 to 000024 in the path case; every input is the same within a case"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse", "--queue-events", "queue-3.sse", "--queue-events", "queue-4.sse", "--queue-events", "queue-5.sse", "--queue-events", "queue-6.sse", "--queue-events", "queue-7.sse", "--queue-events", "queue-8.sse"]
+  },
+  "toolInput": { "command": "ping -n 1 127.0.0.1", "description": "Ping the loopback address once" },
+  "steps": [
+    {
+      "input": {
+        "text": "Create the marker directory.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "6": "❯ Create the marker directory.",
+        "8": "{blink}Pinging the loopback address once",
+        "9": "  ⎿  $ ping -n 1 127.0.0.1",
+        "25": "{ruleFullWidth}",
+        "26": " Bash command",
+        "27": " Ping the loopback address once",
+        "29": "{dashedRuleFullWidth}",
+        "30": " ping -n 1 127.0.0.1",
+        "31": "{dashedRuleFullWidth}",
+        "33": " Do you want to proceed?",
+        "34": " ❯ 1. Yes",
+        "35": "   2. Yes, and don’t ask again for: ping *",
+        "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+        "37": "   4. No",
+        "39": " Esc to cancel · Tab to amend"
+      },
+      "drawnCursor": null,
+      "note": "choice 2 offers a rule for the command's first word with a wildcard; the apostrophe is U+2019"
+    },
+    {
+      "input": {
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "8": "  Ran 1 shell command",
+        "10": "● First done.",
+        "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "note": "'1. Yes' runs the command once. The output is not shown: the group stays collapsed as 'Ran 1 shell command'"
+    },
+    {
+      "input": {
+        "text": "Again.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "14": "❯ Again.",
+        "16": "{blink}Pinging the loopback address once",
+        "17": "  ⎿  $ ping -n 1 127.0.0.1",
+        "25": "{ruleFullWidth}",
+        "26": " Bash command",
+        "27": " Ping the loopback address once",
+        "29": "{dashedRuleFullWidth}",
+        "30": " ping -n 1 127.0.0.1",
+        "31": "{dashedRuleFullWidth}",
+        "33": " Do you want to proceed?",
+        "34": " ❯ 1. Yes",
+        "35": "   2. Yes, and don’t ask again for: ping *",
+        "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+        "37": "   4. No",
+        "39": " Esc to cancel · Tab to amend"
+      },
+      "drawnCursor": null,
+      "note": "the same command prompts again: '1. Yes' granted nothing beyond that call"
+    },
+    {
+      "input": {
+        "keys": ["Down"]
+      },
+      "rows": {
+        "34": "   1. Yes",
+        "35": " ❯ 2. Yes, and don’t ask again for: ping *",
+        "39": " Esc to cancel"
+      }
+    },
+    {
+      "input": {
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "16": "  Ran 1 shell command",
+        "18": "● Second done.",
+        "20": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "files": "the command runs, and the workspace gains .claude/settings.local.json; the home directory gains .config/git/ignore (bytes in expected)"
+    },
+    {
+      "input": {
+        "text": "Once more.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "22": "❯ Once more.",
+        "24": "  Ran 1 shell command",
+        "26": "● Third done.",
+        "28": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "37": "❯ ",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "note": "no prompt: the saved rule allows the third call"
+    },
+    {
+      "input": {
+        "keys": ["Esc"]
+      },
+      "note": "Esc with an empty composer and nothing running changes no row"
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C", "Ctrl+C"]
+      },
+      "exitCode": 0
+    }
+  ],
+  "cases": [
+    {
+      "name": "a command with a path target: mkdir -p marker",
+      "toolInput": { "command": "mkdir -p marker", "description": "Create a marker directory" },
+      "rows": {
+        "first prompt": {
+          "8": "{blink}Creating a marker directory",
+          "9": "  ⎿  $ mkdir -p marker",
+          "27": " Create a marker directory",
+          "30": " mkdir -p marker",
+          "35": "   2. Yes, and always allow access to {ws} from this project"
+        },
+        "second and third prompts": {
+          "35": "   2. Yes, and always allow access to {ws}\\marker from this project"
+        },
+        "after Esc at the third prompt": {
+          "6": "❯ Create the marker directory.",
+          "22": "❯ Once more.",
+          "24": "  Did not run 1 call",
+          "25": "  ⎿  $ mkdir -p marker",
+          "26": "  ⎿  Interrupted · What should Claude do instead?",
+          "37": "❯ ",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      },
+      "expect": "the same keys as the steps, except that the third prompt appears again and is closed with Esc. '1. Yes' runs the command once and the second call prompts again, now naming {ws}\\marker, which the first call created. Choice 2 runs the second call and adds {ws}\\marker to the session's working directories: the next request carries a system message '# Environment update\\n - Additional working directories added:\\n  - {ws}\\\\marker' after the tool_result, and later requests keep it. Nothing is written to disk: no .claude/ in the workspace, no .config/git/ignore, and the profile's projects entry gains only session statistics. The third identical call prompts again with the same choice 2. While it is open the transcript is scrolled up two rows (the first turn's prompt row is on row 4, the third call's tool row on row 22); after Esc the transcript returns to its place, the rows are as listed, rows 27 to 35 are blank, and no request is sent. Eight requests: three titles, five main",
+      "transcriptDecisions": [
+        { "decision": "accept", "source": "user_temporary", "grantScope": "once", "reasonCode": "unknown" },
+        { "decision": "accept", "source": "user_temporary", "grantScope": "session", "reasonCode": "unknown" }
+      ],
+      "toolResults": "(Bash completed with no output) for both calls that ran, key order tool_use_id, type, content, is_error",
+      "workspaceAfterExit": ["marker/"]
+    }
+  ],
+  "expected": {
+    "rule": "A prompt's '1. Yes' allows that call only. For a command without a path target, choice 2 saves an allow rule for the command's first word to the workspace's local settings, and the same command then runs without a prompt. For a command that creates a path inside the workspace, choice 2 adds the path as a working directory for the session only, and the same command still prompts.",
+    "settingsLocalJsonBytesUtf8": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(ping *)\"\n    ]\n  }\n}\n",
+    "gitIgnoreBytesUtf8": "**/.claude/settings.local.json\n",
+    "gitIgnorePath": "{home}\\.config\\git\\ignore; {home} is the run directory, the workspace's parent",
+    "providerRequests": "nine: three title requests to claude-haiku-5-5 and six claude-opus-5-5 requests (tool_use, result, tool_use, result, tool_use, result). Each main request offers the 15 tool names of authorization/bash-prompt-deny-120x40.json and carries no safeguards member",
+    "toolResults": "each of the three calls returns ping's output with CRLF line ends: 'Pinging 127.0.0.1 with 32 bytes of data:\\r\\nReply from 127.0.0.1: bytes=32 time{rtt} TTL=128\\r\\n\\r\\nPing statistics for 127.0.0.1:\\r\\n    Packets: Sent = 1, Received = 1, Lost = 0 (0% loss),\\r\\nApproximate round trip times in milli-seconds:\\r\\n    Minimum = {n}ms, Maximum = {n}ms, Average = {n}ms', is_error false, key order tool_use_id, type, content, is_error",
+    "transcriptDecisions": [
+      { "decision": "accept", "source": "user_temporary", "grantScope": "once", "reasonCode": "bashMiss:no-rule-match" },
+      { "decision": "accept", "source": "user_permanent", "reasonCode": "bashMiss:no-rule-match" },
+      { "decision": "accept", "source": "config", "reasonType": "subcommandResults" }
+    ],
+    "files": {
+      "workspace": [".claude/", ".claude/settings.local.json"],
+      "home": [".config/", ".config/git/", ".config/git/ignore"],
+      "profile": [".claude.json", "backups/", "backups/.claude.json.backup.{epochMs}", "history.jsonl", "projects/", "projects/{projectKey}/", "projects/{projectKey}/{sessionId}.jsonl", "projects/{projectKey}/memory/", "session-env/", "session-env/{sessionId}/", "sessions/", "settings.json", "shell-snapshots/", "shell-snapshots/login-path-{hex32}.sh"],
+      "temporaryDirectory": ["claude/", "claude/{hex16}/", "claude/{hex16}/{sessionId}/", "claude/{hex16}/{sessionId}/started/", "claude/{hex16}/{sessionId}/tasks/"],
+      "credentialManager": "no target added or removed"
+    },
+    "staticReading": "chunk-kjvk014p.js builds choice 2 from the permission suggestions: directory suggestions give 'Yes, and always allow access to … from this project'; a single rule suggestion gives 'Yes, and don’t ask again for: {ruleContent}' with an addRules update (behavior allow, destination localSettings). The session scope of the directory grant was measured (transcript grantScope 'session', nothing persisted), not read"
+  },
+  "identity": {
+    "undecided": {
+      "toolVocabulary": "the rule form Bash(ping *), 'Bash command' and the tool name in history are the comparator's tool vocabulary; Ryuzi's is not decided (raised with this wave's F08 entries)",
+      "settingsPath": "the comparator writes .claude/settings.local.json and appends **/.claude/settings.local.json to the git ignore file; Ryuzi uses .ryuzi/settings.local.json and **/.ryuzi/settings.local.json (ADR 0005)",
+      "autoMode": "choice 3 as in authorization/bash-prompt-deny-120x40.json"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in authorization/bash-prompt-deny-120x40.json. {home} is the run's home directory; {rtt} is '<1ms' or '={n}ms' and {n} is a whole number of milliseconds in ping's output.",
+    "Rows not listed are blank or unchanged from the previous step. Trailing spaces are ignored.",
+    "Frames are compared after the screen settled; timing within a step is not compared."
+  ],
+  "coverage": "Two runs of each case in separate fresh profiles agreed on every settled frame, exit status, every request's tool names, roles and tool_results, the transcript decisions, the bytes of both written files, and every directory entry. A first run of the path case, which expected no third prompt, was stopped by the harness and discarded. Not covered: Windows Terminal itself, choice 3, a compound command, a command whose first word is a path, rules for other tools, a second session after the rule was saved, and an existing settings.local.json."
+}

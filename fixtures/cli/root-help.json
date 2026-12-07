@@ -387,12 +387,12 @@
       {
         "row": "--bare",
         "span": "CLAUDE_CODE_SIMPLE=1",
-        "reason": "environment variable name; ADR 0001 does not name Ryuzi's variables"
+        "reason": "environment variable name; ADR 0004 names Ryuzi's variables and ADR 0003 gives the wording"
       },
       {
         "row": "--bare",
         "span": "Anthropic auth is strictly ANTHROPIC_API_KEY or apiKeyHelper via --settings (OAuth and keychain are never read). Third-party providers (Bedrock/Vertex/Foundry) use their own credentials.",
-        "reason": "single-vendor credential wording; multi-provider access is ADR 0001's functional exception and its wording is not decided"
+        "reason": "single-vendor credential wording; ADR 0003 gives wording that names Ryuzi's own credential store (ADR 0002)"
       },
       {
         "row": "--chrome",
@@ -427,12 +427,12 @@
       {
         "row": "--safe-mode",
         "span": "CLAUDE_CODE_SAFE_MODE=1",
-        "reason": "environment variable name; ADR 0001 does not name Ryuzi's variables"
+        "reason": "environment variable name; ADR 0004 names Ryuzi's variables and ADR 0003 gives the wording"
       },
       {
         "row": "purge [options] [path]",
         "span": "~/.claude.json",
-        "reason": "profile path; ADR 0001 requires Ryuzi's own data directory but does not name it"
+        "reason": "profile path; ADR 0004 names Ryuzi's global state file and ADR 0003 gives the wording"
       },
       {
         "row": "setup-token",
@@ -443,7 +443,7 @@
   },
   "normalizations": [
     "Expected lines already apply the ADR 0001 substitutions listed under identity.substitutions; compare the comparator only after applying them and re-wrapping each changed row with the layout rule.",
-    "Spans listed under identity.undecided keep the comparator wording until the owner decides them; a row containing one is not a settled contract."
+    "Spans listed under identity.undecided are settled by ADR 0003 (D1): Ryuzi prints ADR 0003's wording in place of each span and re-wraps the row with the layout rule, and every other word of those rows stays parity. The expected lines keep the comparator's wording for these spans, so compare Ryuzi only after applying the ADR 0003 table. The list keeps its earlier key name."
   ],
   "coverage": "Full text for piped stdout. Re-rendering the comparator rows with the layout rule reproduced its 22465-byte capture exactly before substitution. Terminal widths other than 80 columns and the behavior of each advertised option and command are not covered."
 }

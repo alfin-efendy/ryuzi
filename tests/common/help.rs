@@ -6,6 +6,10 @@
 const TERM_WIDTH: usize = 36;
 /// Where a row's description starts: the two-space indent, the term column and a two-space gap.
 const DESCRIPTION_COLUMN: usize = TERM_WIDTH + 4;
+/// Below this many cells beside the term column, a term stands alone on its row.
+const MIN_DESCRIPTION_WIDTH: usize = 30;
+/// Where the description of a term that stands alone starts.
+const ALONE_COLUMN: usize = 6;
 
 /// Ryuzi's wording for each identity span, as the ADR 0003 table maps it. This is Ryuzi's own
 /// text; only the rows around it and the layout rule are parity.
@@ -29,8 +33,10 @@ const WORDING: &[(&str, &str)] = &[
 ];
 
 /// Help lines that the comparator laid out `columns` wide, with each identity span replaced by
-/// Ryuzi's wording and every row holding one re-wrapped by the same rule: descriptions wrap
-/// greedily at spaces to `columns` minus the description column. Every other line is kept.
+/// Ryuzi's wording and every row holding one re-wrapped by the same rule: from 70 columns the
+/// description sits beside the term and wraps greedily at spaces to `columns` minus the
+/// description column; below that the term stands alone and the description follows at indent 6,
+/// wrapped to `columns` minus 6. Every other line is kept.
 pub fn with_ryuzi_identity(lines: &[String], columns: usize) -> Vec<String> {
     let root_help = super::fixture("cli/root-help.json");
     let spans: Vec<(String, String)> = root_help["identity"]["undecided"]
@@ -50,33 +56,47 @@ pub fn with_ryuzi_identity(lines: &[String], columns: usize) -> Vec<String> {
         );
     }
 
-    let continuation = " ".repeat(DESCRIPTION_COLUMN);
+    let beside = columns >= DESCRIPTION_COLUMN + MIN_DESCRIPTION_WIDTH;
+    let column = if beside {
+        DESCRIPTION_COLUMN
+    } else {
+        ALONE_COLUMN
+    };
+    let continuation = " ".repeat(column);
     let mut replaced = 0;
     let mut out = Vec::new();
     let mut lines = lines.iter().peekable();
     while let Some(line) = lines.next() {
         let row_spans: Vec<&str> = spans
             .iter()
-            .filter(|(row, _)| line.starts_with(&format!("  {row:<TERM_WIDTH$}  ")))
+            .filter(|(row, _)| match beside {
+                true => line.starts_with(&format!("  {row:<TERM_WIDTH$}  ")),
+                false => *line == format!("  {row}"),
+            })
             .map(|(_, span)| span.as_str())
             .collect();
         if row_spans.is_empty() {
             out.push(line.clone());
             continue;
         }
-        let (term, first) = line.split_at(DESCRIPTION_COLUMN);
+        let (term, first) = line.split_at(if beside { column } else { line.len() });
         let mut description = first.to_owned();
         while let Some(next) = lines.next_if(|next| next.starts_with(&continuation)) {
-            description.push(' ');
-            description.push_str(&next[DESCRIPTION_COLUMN..]);
+            if !description.is_empty() {
+                description.push(' ');
+            }
+            description.push_str(&next[column..]);
         }
         for span in row_spans {
             assert!(description.contains(span), "{span:?} is not in {term:?}");
             description = description.replacen(span, wording(span), 1);
             replaced += 1;
         }
-        let mut wrapped = wrap(&description, columns - DESCRIPTION_COLUMN).into_iter();
-        out.push(format!("{term}{}", wrapped.next().unwrap()));
+        let mut wrapped = wrap(&description, columns - column).into_iter();
+        match beside {
+            true => out.push(format!("{term}{}", wrapped.next().unwrap())),
+            false => out.push(term.to_owned()),
+        }
         out.extend(wrapped.map(|line| format!("{continuation}{line}")));
     }
     assert_eq!(replaced, spans.len(), "identity spans replaced");
