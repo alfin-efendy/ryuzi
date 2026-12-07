@@ -83,7 +83,7 @@ Wave 7 assignments, measured as entries 26 to 33 (comparator only):
 - [ ] P02's same-moment grants, interactive: entry 30.
 - [x] Entry 25 with the prompt on stdin, and `--output-format json` for the CR case: entry 31.
 - [ ] Custom headers: repeated and case-variant names, U+0080 to U+00FF, the "header i of n" numbering and the comparator's own header names: entry 32.
-- [ ] Ask rules at the interactive permission prompt: entry 33.
+- [x] Ask rules at the interactive permission prompt: entry 33.
 
 ### Probe conditions
 
@@ -421,6 +421,20 @@ All entries share these conditions, unless an entry says otherwise:
    - Negative path: CR in every form.
    - Two runs per case in fresh profiles agreed, JSON compared without session ID, UUID and timing.
    - Not measured: stream-json output, the other characters with JSON output, and interactive mode.
+32. Reserved for custom header names and Latin-1 values (below, measured separately).
+33. **Ask rules at the interactive permission prompt, 120x40.** [permission-ask-rules-prompt-120x40](../../../fixtures/settings/permission-ask-rules-prompt-120x40.json), evidence `9ccdd6bd-d09c-42fb-90a7-dff48d3745e9`. Interactive counterpart of entry 21.
+   - Invocation: no arguments (auto mode, the interactive default), or `--permission-mode default`. Trusted, onboarded profile; the prompt `Create the marker directory.`. The mock answers with a Bash `tool_use` for `mkdir c09-marker`, then `Done.`. Each rule is `Bash(mkdir c09-marker)` in the named source.
+   - Ask alone (user, project, local): the call stops at a prompt with two choices, `1. Yes` and `2. No`. Above them it shows ` Rule Bash(mkdir c09-marker) from {source} overrides auto mode.` and ` /permissions to let auto mode decide`. The sources read `user settings`, `shared project settings` and `project local settings`.
+   - In default mode the rule rows read `says to ask.` and ` /permissions to update rules`. Focus starts on Yes, and Down moves it to No without wrapping. Unlike the prompt with no rule, there is no "always allow" or auto-mode choice.
+   - Ask against allow: with user allow and project ask, project allow and local ask, local allow and user ask, or local allow and project ask, the prompt appears and names the ask rule's source.
+   - Ask against deny: with user deny and local ask, or local deny and user ask, there is no prompt. The transcript shows `Not run · permission denied · rule from {deny source}` and the reason, and the error `tool_result` is `Permission to use Bash with command mkdir c09-marker has been denied.`.
+   - Choices: Yes runs the call (`(Bash completed with no output)`, marker created), and a second matching call in the same session asks again. No (Down, Enter) and Esc end the turn with `Interrupted · What should Claude do instead?`: no tool result and no further request.
+   - No choice changes a settings file, and no local file is created.
+   - Controls: no rule in auto mode, and a user allow in default mode, run the call without a prompt.
+   - Files: the profile entries of an interactive turn. When the call runs, `session-env/`, the temporary `claude/{hex16}/{sessionId}/` tree and the marker are added. With a local file, the home excludes file is written. Every launch exits 0 after Ctrl+C twice.
+   - Negative path: deny (no prompt), and No or Esc at the prompt.
+   - Two runs per case (15 cases) in fresh profiles agreed on every snapshot, normalized for the blinking bullet, clock, duration and spinner verb, and on requests, tool results, the marker, settings and directory entries. The footer's ` · ← for agents` suffix is timed and not compared.
+   - Not measured: Tab to amend, other tools and rule forms, `--allowed-tools` and `--disallowed-tools`, acceptEdits, plan and bypass modes, untrusted workspaces, managed ask rules, and several calls in one response.
 
 ### Blocked
 
