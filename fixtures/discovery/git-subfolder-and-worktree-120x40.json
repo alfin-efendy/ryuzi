@@ -60,7 +60,7 @@
   }
  },
  "paths": "in a subfolder, git's paths are made relative to the launch folder with the platform's separator: files below it read 'deep\\leaf.rs', files elsewhere in the repository '..\\README.md' and '..\\src\\app\\main.rs', and a directory row ends with '\\'. In a linked worktree the launch folder is the worktree's root, so the paths are git's own with '/', as at an ordinary repository root",
- "staticReading": "the file index runs 'git ls-files' in the repository root that the launch folder belongs to (found from a .git folder or a .git file holding 'gitdir:'), then maps every path to path.relative(launch folder, root + path) unless the launch folder is the root. The bare @ reads only the launch folder's own entries from disk",
+ "staticReading": "the file index runs 'git ls-files' in the repository root that the launch folder belongs to (found from a .git folder or a .git file holding 'gitdir:'), then maps every path to path.relative(launch folder, root + path) unless the launch folder is the root. The bare @ reads only the launch folder's own entries from disk. A query searches an index that holds those paths and also the absolute paths of the configuration markdown files the comparator loads (commands, agents, output styles, skills, workflows and routines; here the project commands, whose folders are walked from the launch folder upward), and every folder that holds any indexed path, at any depth, with a trailing separator ('.' and the drive root excepted). An entry matches when it holds the query's characters in order, ignoring case when the query has no capital letter. Matches are ranked by a fuzzy score that favors consecutive characters, characters after a separator, '-', '_', '.' or a space, and shorter paths; equal scores keep the index's order, and at most 15 are offered",
  "launches": [
   {
    "name": "repository subfolder: launch 2",
@@ -229,20 +229,89 @@
      },
      "rows": {
       "rowRange": [
-       31,
+       36,
        39
       ],
-      "31": "    + {runDir}\\repo\\.claude\\",
-      "32": "    + {runDir}\\repo\\.claude\\commands\\",
-      "33": "    + {workspace}\\.claude\\",
-      "34": "    + {runDir}\\repo\\.claude\\commands\\root-cmd.md",
-      "35": "    + {workspace}\\.claude\\commands\\",
       "36": "{ruleFullWidth}",
       "37": "❯ @sec",
       "38": "{ruleFullWidth}",
       "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
      },
-     "note": "the ignored secret.log is not offered. The five rows hold absolute paths: the repository's and the subfolder's .claude\\ folders, their commands\\ folders and the root's command file, which the comparator indexes as configuration files (compare fixtures/discovery/agent-mentions-120x40.json). Why these paths match 'sec' was not read"
+     "pathDependentRows": {
+      "rows": [
+       31,
+       35
+      ],
+      "compared": false,
+      "rule": "no path relative to the launch folder holds 's', 'e' and 'c' in that order, and the ignored secret.log is not in the index, so every row is an absolute path from the index (staticReading): one of the two loaded project command files, {workspace}\\.claude\\commands\\sub-cmd.md and {runDir}\\repo\\.claude\\commands\\root-cmd.md, or a folder that holds one of them at any depth, written with a trailing '\\' (the drive root is never one). Each of these paths that holds 's', 'e' and 'c' in that order, ignoring case, is offered, ranked by the comparator's fuzzy score. Which paths qualify depends on the letters of {runDir} and of the folders above it, and their order also on its length, so rows 31-35 are recorded for the run directories below and not compared",
+      "observed": [
+       {
+        "runDirectory": "form A: {runDir} is {labelDir}\\sub-<n>. The path of {runDir} holds an 's' (in the probe root's name and in its own), and no folder from the drive root down to {workspace} holds 's', 'e' and 'c' in that order",
+        "runs": "run-sub-1 and run-sub-2 of evidence 1bf62380-7bb7-414b-b899-6baf73ebf493, and run-sub-1 and run-sub-2 of evidenceId",
+        "rows": {
+         "31": "    + {runDir}\\repo\\.claude\\",
+         "32": "    + {runDir}\\repo\\.claude\\commands\\",
+         "33": "    + {workspace}\\.claude\\",
+         "34": "    + {runDir}\\repo\\.claude\\commands\\root-cmd.md",
+         "35": "    + {workspace}\\.claude\\commands\\"
+        },
+        "wholeList": [
+         "+ {runDir}\\repo\\.claude\\",
+         "+ {runDir}\\repo\\.claude\\commands\\",
+         "+ {workspace}\\.claude\\",
+         "+ {runDir}\\repo\\.claude\\commands\\root-cmd.md",
+         "+ {workspace}\\.claude\\commands\\",
+         "+ {workspace}\\.claude\\commands\\sub-cmd.md"
+        ]
+       },
+       {
+        "runDirectory": "form B: {runDir} is {labelDir}\\sec-sub-<n>, in the same {labelDir} as form A, so {runDir}'s own name holds 's', 'e' and 'c'",
+        "runs": "run-sec-sub-1 and run-sec-sub-2 of evidence 1bf62380-7bb7-414b-b899-6baf73ebf493",
+        "rows": {
+         "31": "    + {runDir}\\",
+         "32": "    + {runDir}\\repo\\",
+         "33": "    + {workspace}\\",
+         "34": "    + {runDir}\\repo\\.claude\\",
+         "35": "    + {workspace}\\.claude\\"
+        },
+        "wholeList": [
+         "+ {runDir}\\",
+         "+ {runDir}\\repo\\",
+         "+ {workspace}\\",
+         "+ {runDir}\\repo\\.claude\\",
+         "+ {workspace}\\.claude\\",
+         "+ {runDir}\\repo\\.claude\\commands\\",
+         "+ {workspace}\\.claude\\commands\\",
+         "+ {workspace}\\.claude\\commands\\sub-cmd.md",
+         "+ {runDir}\\repo\\.claude\\commands\\root-cmd.md"
+        ]
+       },
+       {
+        "runDirectory": "form C: {runDir} is {labelDir}\\sub-1 or {labelDir}\\subx-1 in a {labelDir} whose path holds 's', 'e' and 'c' in that order",
+        "runs": "sub-1 and subx-1 of the verification evidence ab3ed384-2897-40be-b782-3718f114f33b (rows 31-35 alike in both)",
+        "rows": {
+         "31": "    + {labelDir}\\",
+         "32": "    + {runDir}\\",
+         "33": "    + {runDir}\\repo\\",
+         "34": "    + {workspace}\\",
+         "35": "    + {runDir}\\repo\\.claude\\"
+        },
+        "wholeList": [
+         "+ {labelDir}\\",
+         "+ {runDir}\\",
+         "+ {runDir}\\repo\\",
+         "+ {workspace}\\",
+         "+ {runDir}\\repo\\.claude\\",
+         "+ {workspace}\\.claude\\",
+         "+ {runDir}\\repo\\.claude\\commands\\",
+         "+ {workspace}\\.claude\\commands\\",
+         "+ {runDir}\\repo\\.claude\\commands\\root-cmd.md",
+         "+ {workspace}\\.claude\\commands\\sub-cmd.md"
+        ]
+       }
+      ]
+     },
+     "note": "the ignored secret.log is not offered, and no path relative to the launch folder matches. Every row is the absolute path of a loaded configuration file or of a folder above one (compare fixtures/discovery/agent-mentions-120x40.json), so the list changes with the run directory's path"
     },
     {
      "input": {
@@ -459,18 +528,89 @@
      },
      "rows": {
       "rowRange": [
-       31,
+       36,
        39
       ],
-      "33": "    + .claude/commands/probe-cmd.md",
-      "34": "    + {workspace}\\.claude\\commands\\",
-      "35": "    + {workspace}\\.claude\\commands\\probe-cmd.md",
       "36": "{ruleFullWidth}",
       "37": "❯ @sec",
       "38": "{ruleFullWidth}",
       "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
      },
-     "note": "the tracked command file with '/', then the absolute paths of the worktree's command folder and file (configuration files)"
+     "pathDependentRows": {
+      "rows": [
+       31,
+       35
+      ],
+      "compared": false,
+      "rule": "the tracked .claude/commands/probe-cmd.md holds 's', 'e' and 'c' in that order and is offered with git's '/'. Every other row is an absolute path from the index (staticReading): the loaded project command file {workspace}\\.claude\\commands\\probe-cmd.md or a folder that holds it at any depth, written with a trailing '\\' (the drive root is never one), offered when it holds 's', 'e' and 'c' in that order, ignoring case, and ranked with the tracked path by the comparator's fuzzy score. Which paths qualify depends on the letters of {runDir} and of the folders above it, and the order also on its length, so rows 31-35 are recorded for the run directories below and not compared. The list is drawn bottom-aligned when it has fewer than five entries",
+      "observed": [
+       {
+        "runDirectory": "form A: {runDir} is {labelDir}\\wt-<n>. The path of {runDir} holds an 's' (in the probe root's name), and no folder from the drive root down to {workspace}\\.claude holds 's', 'e' and 'c' in that order",
+        "runs": "run-wt-1 and run-wt-2 of evidence 1bf62380-7bb7-414b-b899-6baf73ebf493, and run-wt-1 and run-wt-2 of evidenceId",
+        "rows": {
+         "33": "    + .claude/commands/probe-cmd.md",
+         "34": "    + {workspace}\\.claude\\commands\\",
+         "35": "    + {workspace}\\.claude\\commands\\probe-cmd.md"
+        },
+        "wholeList": [
+         "+ .claude/commands/probe-cmd.md",
+         "+ {workspace}\\.claude\\commands\\",
+         "+ {workspace}\\.claude\\commands\\probe-cmd.md"
+        ]
+       },
+       {
+        "runDirectory": "form B: {runDir} is {labelDir}\\sec-wt-<n>, in the same {labelDir} as form A, so {runDir}'s own name holds 's', 'e' and 'c'",
+        "runs": "run-sec-wt-1 and run-sec-wt-2 of evidence 1bf62380-7bb7-414b-b899-6baf73ebf493",
+        "rows": {
+         "31": "    + {runDir}\\",
+         "32": "    + .claude/commands/probe-cmd.md",
+         "33": "    + {workspace}\\",
+         "34": "    + {workspace}\\.claude\\",
+         "35": "    + {workspace}\\.claude\\commands\\"
+        },
+        "wholeList": [
+         "+ {runDir}\\",
+         "+ .claude/commands/probe-cmd.md",
+         "+ {workspace}\\",
+         "+ {workspace}\\.claude\\",
+         "+ {workspace}\\.claude\\commands\\",
+         "+ {workspace}\\.claude\\commands\\probe-cmd.md"
+        ]
+       },
+       {
+        "runDirectory": "form C: {runDir} is {labelDir}\\wt-1 in a {labelDir} whose path holds 's', 'e' and 'c' in that order",
+        "runs": "wt-1 of the verification evidence ab3ed384-2897-40be-b782-3718f114f33b",
+        "rows": {
+         "31": "    + .claude/commands/probe-cmd.md",
+         "32": "    + {labelDir}\\",
+         "33": "    + {runDir}\\",
+         "34": "    + {workspace}\\",
+         "35": "    + {workspace}\\.claude\\"
+        }
+       },
+       {
+        "runDirectory": "form C with a run directory name one character longer: {runDir} is {labelDir}\\wtx-1 in the same {labelDir}. {workspace}\\ comes before {runDir}\\, the reverse of wt-1's; in the model of staticReading the two score alike here and keep the index's order, in which a folder comes before the folder that holds it",
+        "runs": "wtx-1 of the verification evidence ab3ed384-2897-40be-b782-3718f114f33b",
+        "rows": {
+         "31": "    + .claude/commands/probe-cmd.md",
+         "32": "    + {labelDir}\\",
+         "33": "    + {workspace}\\",
+         "34": "    + {runDir}\\",
+         "35": "    + {workspace}\\.claude\\"
+        },
+        "wholeList": [
+         "+ .claude/commands/probe-cmd.md",
+         "+ {labelDir}\\",
+         "+ {workspace}\\",
+         "+ {runDir}\\",
+         "+ {workspace}\\.claude\\",
+         "+ {workspace}\\.claude\\commands\\",
+         "+ {workspace}\\.claude\\commands\\probe-cmd.md"
+        ]
+       }
+      ]
+     },
+     "note": "the tracked command file with '/', and the absolute paths of the loaded command file and of folders above it; which of these appear, and where, changes with the run directory's path"
     },
     {
      "input": {
@@ -656,7 +796,8 @@
   "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch added, modified or removed, read from the step snapshots and the watcher (the key file's temporary sessions/{pid}.{hash}.key.tmp.{hex8} is left out, as in the earlier fixtures); timedTemp lists the file-watch probe claude/fswatch-probe-{hex12}/ and its file probe, read from the watcher. Both are timed effects, observed but not compared (ADR 0015); sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {hex12} and gives the order of the writes.",
   "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
   "{runDirFwd} is {runDir} with forward slashes, as the profile's projects keys are written.",
-  "profileProjects lists the profile's .claude.json projects keys after the run, and whether the comparator wrote its session statistics (lastSessionId and the other last* fields) under the key or the key holds only the seed."
+  "profileProjects lists the profile's .claude.json projects keys after the run, and whether the comparator wrote its session statistics (lastSessionId and the other last* fields) under the key or the key holds only the seed.",
+  "{labelDir} is the folder that holds {runDir}, with backslashes. Every @ query in this fixture also searches the absolute paths of the loaded command files and of the folders above them (staticReading), so a run directory whose path holds a query's characters in order adds rows. pathDependentRows describe rows that their step's rows leave out for that reason: they are recorded for each run-directory form listed and not compared. wholeList gives every entry of that list in order, read in launch 3 of each run of evidence 1bf62380-7bb7-414b-b899-6baf73ebf493 ('@sec' typed into an empty composer, then Down pressed one at a time until the selection wrapped) and in the verification's exploratory runs. For '@READ', '@leaf', '@app' and '@notes' no absolute path matched in any of the three forms, so their rows hold for run directories whose paths add no match"
  ],
- "coverage": "Two runs of each case in fresh run directories (run-sub-1 and run-sub-2, run-wt-1 and run-wt-2 of this evidence; first input 1.83 to 1.86 s after the composer's first frame, watcher time) agreed on every listed row, selection, drawn cursor, file change, profile key and proxy event of the measured launches, after the normalizations. No measured launch opened a proxy connection or reached the mock. Unverified: the full command menu in these folders (only '/', Up and two filters were read), a submitted mention from a subfolder or a worktree (what the Read call names and whether the git status reminder reads the worktree), which key the trust check reads for a worktree, a subfolder of a worktree, nested repositories and submodules."
+ "coverage": "Two runs of each case in fresh run directories (run-sub-1 and run-sub-2, run-wt-1 and run-wt-2 of this evidence; first input 1.83 to 1.86 s after the composer's first frame, watcher time) agreed on every listed row, selection, drawn cursor, file change, profile key and proxy event of the measured launches, after the normalizations. Evidence 1bf62380-7bb7-414b-b899-6baf73ebf493 repeated launch 2 of both cases, unchanged, in two runs of each of two run-directory forms (form A, as in this evidence: run-sub-1, run-sub-2, run-wt-1, run-wt-2; form B, with 'sec' in the run directory's name: run-sec-sub-1, run-sec-sub-2, run-sec-wt-1, run-sec-wt-2), and added launch 3, which read each '@sec' list whole. All eight runs agreed with this fixture on every compared row, selection, drawn cursor, file change, profile key and proxy event, and the two runs of each form agreed on the '@sec' rows and whole lists. The verification of 4f3e296 (evidence ab3ed384-2897-40be-b782-3718f114f33b) reported that every other value matched; its '@sec' lists are form C. In each of the three forms, the '@sec' rows and whole lists equal those of a model of the index and ranking that staticReading describes (driver/predict.py of evidence 1bf62380-7bb7-414b-b899-6baf73ebf493), applied to the run directory's path. No measured launch opened a proxy connection or reached the mock. Unverified: the full command menu in these folders (only '/', Up and two filters were read), a submitted mention from a subfolder or a worktree (what the Read call names and whether the git status reminder reads the worktree), which key the trust check reads for a worktree, a subfolder of a worktree, nested repositories and submodules."
 }
