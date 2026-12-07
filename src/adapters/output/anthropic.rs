@@ -313,6 +313,8 @@ struct Stream {
     message_id: String,
     model: String,
     request_id: Option<String>,
+    /// The usage object of `message_start`, as the Provider sent it.
+    started_usage: Option<String>,
     /// The text or thinking block being streamed.
     block: Option<Streaming>,
     stop_reason: Option<String>,
@@ -340,6 +342,7 @@ impl Stream {
             message_id: String::new(),
             model: model.to_owned(),
             request_id,
+            started_usage: None,
             block: None,
             stop_reason: None,
             usage: Usage::default(),
@@ -367,6 +370,9 @@ impl Stream {
                 }
                 if let Some(model) = message["model"].as_str() {
                     self.model = model.to_owned();
+                }
+                if message["usage"].is_object() {
+                    self.started_usage = Some(message["usage"].to_string());
                 }
                 self.count(&message["usage"]);
             }
@@ -427,6 +433,7 @@ impl Stream {
                     message_id: self.message_id.clone(),
                     model: self.model.clone(),
                     request_id: self.request_id.clone(),
+                    started_usage: self.started_usage.clone(),
                     usage: self.usage,
                     block,
                 });

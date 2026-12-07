@@ -50,14 +50,15 @@ pub enum Block {
 }
 
 /// A content block as it completed, with the message it belongs to: the message's ID and Model
-/// as the Provider named them, the request's ID if the Provider gave one, and the usage reported
-/// so far.
+/// as the Provider named them, the request's ID if the Provider gave one, the usage reported so
+/// far, and the usage object the message's start reported, as the Provider's JSON text, if any.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Part {
     pub message_id: String,
     pub model: String,
     pub request_id: Option<String>,
     pub usage: Usage,
+    pub started_usage: Option<String>,
     pub block: Block,
 }
 

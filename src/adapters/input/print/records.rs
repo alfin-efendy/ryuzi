@@ -165,6 +165,21 @@ impl Records {
         };
         let usage = &part.usage;
         let null = || "null".to_owned();
+        // The comparator copies message_start's usage object as the Provider sent it.
+        let usage = part.started_usage.clone().unwrap_or_else(|| {
+            object(&[
+                ("input_tokens", usage.input_tokens.to_string()),
+                (
+                    "cache_creation_input_tokens",
+                    usage.cache_creation_input_tokens.to_string(),
+                ),
+                (
+                    "cache_read_input_tokens",
+                    usage.cache_read_input_tokens.to_string(),
+                ),
+                ("output_tokens", usage.output_tokens.to_string()),
+            ])
+        });
         let message = object(&[
             ("id", string(&part.message_id)),
             ("type", string("message")),
@@ -173,21 +188,7 @@ impl Records {
             ("content", format!("[{content}]")),
             ("stop_reason", null()),
             ("stop_sequence", null()),
-            (
-                "usage",
-                object(&[
-                    ("input_tokens", usage.input_tokens.to_string()),
-                    (
-                        "cache_creation_input_tokens",
-                        usage.cache_creation_input_tokens.to_string(),
-                    ),
-                    (
-                        "cache_read_input_tokens",
-                        usage.cache_read_input_tokens.to_string(),
-                    ),
-                    ("output_tokens", usage.output_tokens.to_string()),
-                ]),
-            ),
+            ("usage", usage),
             ("context_management", null()),
         ]);
         let mut members = vec![
