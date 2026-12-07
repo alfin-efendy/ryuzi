@@ -66,7 +66,12 @@ pub fn run(
             // Stream-json never gets here: it was refused above.
             OutputFormat::Text | OutputFormat::StreamJson => format!("{}\n", reply.text),
         }),
-        Err(TurnError::Failed(reason)) => {
+        // As the comparator does, the message is the turn's text result, and the run fails.
+        Err(TurnError::Invalid(message)) if options.output == OutputFormat::Text => {
+            let _ = cli::answer(&format!("{message}\n"));
+            ExitCode::FAILURE
+        }
+        Err(TurnError::Failed(reason) | TurnError::Invalid(reason)) => {
             cli::report(format_args!("ryuzi: {reason}"));
             ExitCode::FAILURE
         }

@@ -42,4 +42,7 @@ pub struct Reply {
 pub enum TurnError {
     /// The request was sent but did not end in a complete reply; holds the reason.
     Failed(String),
+    /// The Provider's settings cannot make a valid request, so nothing was sent; holds the
+    /// message that says which setting to fix.
+    Invalid(String),
 }
