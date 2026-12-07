@@ -272,14 +272,19 @@ fn version_reader_closed_in_a_fresh_pipe() {
 }
 
 /// Argument lists next to cleared entries that stay uncleared, so they must not succeed or
-/// answer on stdout. None of them has a fixture.
+/// answer on stdout (P01-uncleared-boundaries.json). None of them has a fixture. The last four
+/// are the unknown-option shapes that P01-unknown-option-shapes.json pins (ADR 0028).
 #[test]
 fn uncleared_boundaries_stay_non_successful_in_a_fresh_pipe() {
-    let boundaries: [&[&str]; 4] = [
+    let boundaries: [&[&str]; 8] = [
         &["--version", "a", "b"],
         &["a", "--version"],
         &["-v", "--help"],
         &["-h", "--version"],
+        &["--verbose=1"],
+        &["--input-format=nope"],
+        &["-vx"],
+        &["mcp", "--verison"],
     ];
 
     for argv in boundaries {
@@ -432,7 +437,7 @@ fn hidden_options_in_a_fresh_pipe() {
                 .iter()
                 .map(|arg| arg.replace("{loggerPort}", "9"))
                 .collect();
-            let (output, temp) = run_with_temp_entries(&argv, "");
+            let (output, temp) = run_with_temp_entries(&argv, b"");
             let stderr = String::from_utf8_lossy(&output.stderr);
             assert!(!stderr.starts_with("error: unknown option"), "{argv:?}");
             assert_text(&output.stdout, "");
@@ -481,17 +486,81 @@ fn hidden_options_in_a_fresh_pipe() {
     }
 }
 
-/// Each hosted-service check on its other side, as this cycle's differential measured the
-/// comparator, with ADR 0022's wording; and the hosted uses Ryuzi reports unavailable: `--pool`
-/// with a self-hosted environment ID and a prompt. Stdout stays empty in every case.
+/// The `--attach-serve`, `--sdk-url` and `--forward-home-settings` checks as C01 wave 6 recorded
+/// them, each case and each negative path with a measured result, with ADR 0022's wording. The
+/// comparator's profile writes are recorded, not prescribed: Ryuzi leaves every observed
+/// directory empty. The uses P01-hidden-options.json keeps pinned stay non-successful.
+#[test]
+fn hidden_option_checks_match_their_fixtures_in_a_fresh_pipe() {
+    let mut checked = 0;
+    for name in [
+        "attach-serve-session-id.json",
+        "sdk-url-refusals.json",
+        "forward-home-settings-choice.json",
+    ] {
+        let fixture = fixture(name);
+        let expected = &fixture["expected"];
+        let cases = fixture["cases"].array().iter().map(|case| {
+            let stderr = case.get("stderrUtf8").unwrap_or(&expected["stderrUtf8"]);
+            (vec![case["argv"].strings()], expected, stderr)
+        });
+        // A negative path whose `expect` is text names another fixture's result or none.
+        let negative_paths = fixture["negativePaths"]
+            .array()
+            .iter()
+            .filter(|path| matches!(path["expect"], Json::Object(_)))
+            .map(|path| {
+                let argvs = match path.get("argvs") {
+                    Some(argvs) => argvs.array().iter().map(Json::strings).collect(),
+                    None => vec![path["argv"].strings()],
+                };
+                (argvs, &path["expect"], &path["expect"]["stderrUtf8"])
+            });
+        for (argvs, expect, stderr) in cases.chain(negative_paths) {
+            for argv in argvs {
+                let argv: Vec<String> = argv
+                    .iter()
+                    .map(|arg| arg.replace("{loggerPort}", "9"))
+                    .collect();
+                for _ in 0..RUNS {
+                    let (output, temp) = run_with_temp_entries(&argv, b"");
+                    assert_text(&output.stdout, "");
+                    assert_eq!(temp, Vec::<String>::new(), "{argv:?}");
+                    if PINNED_CHECK_USES.iter().any(|pinned| argv == *pinned) {
+                        assert!(!output.status.success(), "{argv:?} succeeded");
+                        assert_text(&output.stderr, "ryuzi: unsupported invocation\n");
+                        continue;
+                    }
+                    assert_eq!(
+                        output.status.code().map(i64::from),
+                        Some(expect["exitCode"].integer()),
+                        "{argv:?}"
+                    );
+                    assert_text(&output.stderr, &with_hosted_wording(stderr.str()));
+                }
+                checked += 1;
+            }
+        }
+    }
+    assert_eq!(checked, 19);
+}
+
+/// The uses C01 wave 6 recorded that P01-hidden-options.json keeps pinned (a boundary, not
+/// parity): a URL whose segment is a session ID, an empty value, and two different values.
+const PINNED_CHECK_USES: [&[&str]; 3] = [
+    &["--attach-serve", "https://127.0.0.1:9/code/session_x"],
+    &["--forward-home-settings", ""],
+    &["--sdk-url", "x", "--sdk-url", "y"],
+];
+
+/// `--pool`'s checks, which only P01's differentials measured on the comparator
+/// (`ae768f8b-7487-4d71-a6e5-aa35ecf3bdf6`, `2d659b16-906a-4b36-8d60-5c1cc111b34c`), and
+/// `--client-data-url`'s, with ADR 0022's wording; and the hosted uses Ryuzi reports unavailable:
+/// `--pool` with a self-hosted environment ID and a prompt. The prompt is read as print mode
+/// reads its input: the prompt argument and stdin joined, stdin decoded with replacement
+/// characters, and blank by the comparator's whitespace set. Stdout stays empty in every case.
 #[test]
 fn hosted_uses_are_unavailable_in_a_fresh_pipe() {
-    let sdk_url = |reason: &str| {
-        format!(
-            "Error: --sdk-url rejected: {reason}. This flag is reserved for Remote Control worker \
-             processes connecting to the hosted backend.\n"
-        )
-    };
     let needs_prompt = "Error: non-interactive --environment requires a prompt (positional or \
                         stdin). Run from a TTY for an interactive cloud session.\n";
     let unavailable = "Error: --environment is not available in Ryuzi.\n";
@@ -503,106 +572,60 @@ fn hosted_uses_are_unavailable_in_a_fresh_pipe() {
             .unwrap()["withValue"]["stderrUtf8"]
             .str(),
     );
-    let cases: [HostedCase; 11] = [
-        (
-            &["--attach-serve", "cse_abc"],
-            "",
-            "Error: --attach-serve requires the serve-only headless launch (non-interactive, \
-             --input-format stream-json and --output-format stream-json) and an enabled headless \
-             cloud client; it never falls back to a plain attach\n"
-                .to_owned(),
-            85,
-            &[],
-        ),
+    let cases: [HostedCase; 8] = [
+        (&["--pool", "ccpool_x"], b"", needs_prompt, &["ryuzi/"]),
+        (&["--pool", "ccpool_x"], b" \n", needs_prompt, &["ryuzi/"]),
         (
             &["--pool", "ccpool_x"],
-            "",
-            needs_prompt.to_owned(),
-            1,
-            &["ryuzi/"],
-        ),
-        (
-            &["--pool", "ccpool_x"],
-            " \n",
-            needs_prompt.to_owned(),
-            1,
+            "\u{FEFF}\n".as_bytes(),
+            needs_prompt,
             &["ryuzi/"],
         ),
         (
             &["--pool", "ccpool_x", "Reply with one line."],
-            "",
-            unavailable.to_owned(),
-            1,
+            b"",
+            unavailable,
             &["ryuzi/"],
         ),
         (
             &["--pool", "ccpool_x"],
-            "Reply with one line.\n",
-            unavailable.to_owned(),
-            1,
+            b"Reply with one line.\n",
+            unavailable,
             &["ryuzi/"],
         ),
         (
-            &["--sdk-url", "wss://localhost:1/x"],
-            "",
-            sdk_url("host \"localhost\" is not an approved hosted endpoint"),
-            1,
-            &[],
+            &["--pool", "ccpool_x"],
+            b"\xFFhi\n",
+            unavailable,
+            &["ryuzi/"],
         ),
         (
-            &["--sdk-url", "x"],
-            "",
-            sdk_url("could not parse \"x\" as a URL"),
-            1,
-            &[],
-        ),
-        (
-            &["--sdk-url", "mailto:x"],
-            "",
-            sdk_url("\"mailto:x\" must begin with https:// or wss://"),
-            1,
-            &[],
+            &["--pool", "ccpool_x", " "],
+            b"Reply with one line.\n",
+            unavailable,
+            &["ryuzi/"],
         ),
         (
             &["--client-data-url", "ftp://h/p"],
-            "",
-            client_data_url,
-            1,
+            b"",
+            &client_data_url,
             &["ryuzi/"],
-        ),
-        (
-            &["--forward-home-settings", "0"],
-            "",
-            "Error: --forward-home-settings says whether this machine's settings go into a cloud \
-             session; pass --cloud (a new session, or one to attach to) or --environment\n"
-                .to_owned(),
-            1,
-            &[],
-        ),
-        (
-            &["--forward-home-settings", "x"],
-            "",
-            "error: option '--forward-home-settings <true|false>' argument 'x' is invalid. \
-             Allowed choices are true, false, 1, 0.\n"
-                .to_owned(),
-            1,
-            &[],
         ),
     ];
 
-    for (argv, stdin, stderr, code, temp) in cases {
+    for (argv, stdin, stderr, temp) in cases {
         let argv: Vec<String> = argv.iter().map(|arg| arg.to_string()).collect();
         let (output, entries) = run_with_temp_entries(&argv, stdin);
-        assert_eq!(output.status.code(), Some(code), "{argv:?}");
-        assert_text(&output.stderr, &stderr);
+        assert_eq!(output.status.code(), Some(1), "{argv:?}");
+        assert_text(&output.stderr, stderr);
         assert_text(&output.stdout, "");
         assert_eq!(entries, temp, "{argv:?}");
     }
 }
 
-/// An argument list, its stdin, the expected stderr and status, and the temporary directory's
-/// entries after it.
-type HostedCase<'a> = (&'a [&'a str], &'a str, String, i32, &'a [&'a str]);
+/// An argument list, its stdin, the expected stderr, and the temporary directory's entries after
+/// it.
+type HostedCase<'a> = (&'a [&'a str], &'a [u8], &'a str, &'a [&'a str]);
 
 /// The 11 options hidden from help whose check messages name a hosted service (ADR 0022).
 const HOSTED: [&str; 11] = [
@@ -647,7 +670,7 @@ fn with_hosted_wording(message: &str) -> String {
 /// Runs `argv` in fresh directories with `stdin` written and closed and every stream piped. Fails
 /// if the workspace, home, profile or app data directories gained an entry; returns the output
 /// and the entries of the temporary directory.
-fn run_with_temp_entries(argv: &[String], stdin: &str) -> (Output, Vec<String>) {
+fn run_with_temp_entries(argv: &[String], stdin: &[u8]) -> (Output, Vec<String>) {
     use std::io::Write;
 
     let dirs = common::FreshDirs::new();
@@ -659,7 +682,7 @@ fn run_with_temp_entries(argv: &[String], stdin: &str) -> (Output, Vec<String>) 
         .spawn()
         .expect("launch the packaged binary");
     let mut pipe = child.stdin.take().unwrap();
-    if let Err(error) = pipe.write_all(stdin.as_bytes()) {
+    if let Err(error) = pipe.write_all(stdin) {
         assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe, "write stdin");
     }
     drop(pipe);
