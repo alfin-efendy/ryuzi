@@ -109,15 +109,29 @@ impl Session {
     /// Access to `provider`, whose catalog has `default`, was added. A usable Active Model stays;
     /// only an empty Session without one takes the Default Model.
     pub fn login(&mut self, provider: &str, default: Option<&str>) -> Login {
-        // P06: the routing rules are not written yet; a login only adds access.
-        let _ = (provider, default);
-        Login::AccessOnly
+        if self.active.is_some() {
+            return Login::Kept;
+        }
+        match default {
+            Some(id) if self.history.is_empty() => {
+                let model = ModelRef {
+                    provider: provider.to_owned(),
+                    id: id.to_owned(),
+                };
+                self.active = Some(model.clone());
+                Login::Adopted(model)
+            }
+            _ => Login::AccessOnly,
+        }
     }
 
     /// Access to `provider` was lost: an Active Model there is unset and any pending selection is
     /// discarded. The history stays.
     pub fn lose(&mut self, provider: &str) {
-        todo!("P06")
+        if self.active.as_ref().is_some_and(|m| m.provider == provider) {
+            self.active = None;
+        }
+        self.pending = None;
     }
 
     /// `model` is no longer available: it is unset if active, and any pending selection is
@@ -130,36 +144,69 @@ impl Session {
         )
     )]
     pub fn remove_model(&mut self, model: &ModelRef) {
-        todo!("P06")
+        if self.active.as_ref() == Some(model) {
+            self.active = None;
+        }
+        self.pending = None;
     }
 
     /// An explicit selection of `model`. In an empty Session, or between Models of the Active
     /// Model's Provider, it applies at once and leaves the wait for a prompt as it is; otherwise it
     /// waits for consent.
     pub fn choose(&mut self, model: ModelRef) -> Choice {
-        todo!("P06")
+        let same_provider = self
+            .active
+            .as_ref()
+            .is_some_and(|active| active.provider == model.provider);
+        if self.history.is_empty() || same_provider {
+            self.pending = None;
+            self.active = Some(model.clone());
+            return Choice::Selected(model);
+        }
+        self.pending = Some(model.clone());
+        Choice::Confirm(Consent {
+            target: model,
+            from: self.active.clone(),
+            messages: self.history.len(),
+        })
     }
 
     /// Consent was given: the pending Model becomes the Active Model, which receives nothing until
     /// the next submitted prompt.
     pub fn confirm(&mut self) -> Option<ModelRef> {
-        todo!("P06")
+        let model = self.pending.take()?;
+        self.active = Some(model.clone());
+        self.awaiting_prompt = true;
+        Some(model)
     }
 
     /// Consent was refused: the pending Model is discarded and the selection stays.
     pub fn cancel(&mut self) -> Option<ModelRef> {
-        todo!("P06")
+        self.pending.take()
     }
 
     /// Checks a request for `intent` to `recipient` immediately before it is sent, and returns
     /// the Model it may name. A submitted prompt releases the wait for one.
     pub fn dispatch(&mut self, intent: Intent, recipient: &str) -> Result<ModelRef, Denied> {
-        todo!("P06")
+        let active = self.active.clone().ok_or(Denied::NoModel)?;
+        if active.provider != recipient {
+            return Err(Denied::OtherProvider {
+                recipient: recipient.to_owned(),
+                active: active.provider,
+            });
+        }
+        match intent {
+            Intent::Prompt => self.awaiting_prompt = false,
+            _ if self.awaiting_prompt => return Err(Denied::AwaitingPrompt),
+            _ => {}
+        }
+        Ok(active)
     }
 
     /// A completed exchange joins the history.
     pub fn record(&mut self, prompt: &str, reply: &str) {
-        todo!("P06")
+        self.history.push(Message::User(prompt.to_owned()));
+        self.history.push(Message::Assistant(reply.to_owned()));
     }
 }
 

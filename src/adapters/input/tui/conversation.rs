@@ -127,23 +127,78 @@ impl Conversation {
 
     /// Consent given: the target becomes the Active Model and is saved as the default.
     fn accept(&mut self, transcript: &mut Vec<Entry>) -> Vec<Effect> {
-        todo!("P06")
+        let Some(panel) = self.panel.take() else {
+            return Vec::new();
+        };
+        let Some(model) = self.chat.confirm() else {
+            return Vec::new();
+        };
+        let result = self.set(&model, &panel.selector);
+        transcript.push(Entry::Submitted {
+            line: panel.line,
+            result,
+        });
+        vec![Effect::SaveModel(panel.selector)]
     }
 
     /// Consent refused: the selection stays.
     fn refuse(&mut self, transcript: &mut Vec<Entry>) {
-        todo!("P06")
+        let Some(panel) = self.panel.take() else {
+            return;
+        };
+        self.chat.cancel();
+        let kept = match self.chat.active() {
+            Some(model) => format!("Kept model as {}", model.id),
+            None => "Kept no model selected".to_owned(),
+        };
+        transcript.push(Entry::Submitted {
+            line: panel.line,
+            result: vec![kept],
+        });
     }
 
     /// `/login <provider>`, typed as `line`.
     pub fn login(&mut self, provider: &str, line: String, transcript: &mut Vec<Entry>) {
-        todo!("P06")
+        let result = match self.chat.login(provider) {
+            Ok(logged) => match logged.login {
+                Login::Adopted(model) => {
+                    format!("Logged in to {} · Using {}", logged.name, model.id)
+                }
+                Login::Kept => format!("Logged in to {}", logged.name),
+                Login::AccessOnly => {
+                    format!(
+                        "Logged in to {} · Run /model to choose a model",
+                        logged.name
+                    )
+                }
+            },
+            Err(LoginError::UnknownProvider(id)) => format!("Unknown provider: {id}"),
+            Err(LoginError::NoCredential(name)) => format!("No credential for {name}"),
+            Err(LoginError::Failed { name, reason }) => format!("Login to {name} failed: {reason}"),
+        };
+        transcript.push(Entry::Submitted {
+            line,
+            result: vec![result],
+        });
     }
 
     /// `/logout <provider>`, typed as `line`: the Provider's credential and access go, and so
     /// does an Active Model there; the history stays.
     pub fn logout(&mut self, provider: &str, line: String, transcript: &mut Vec<Entry>) {
-        todo!("P06")
+        let result = match self.chat.name(provider).map(str::to_owned) {
+            Some(name) => {
+                self.chat.logout(provider);
+                if self.chat.active().is_none() {
+                    self.origin = None;
+                }
+                format!("Logged out of {name}")
+            }
+            None => format!("Unknown provider: {provider}"),
+        };
+        transcript.push(Entry::Submitted {
+            line,
+            result: vec![result],
+        });
     }
 
     /// `/model <selector>`, typed as `line`: sets the Model, or opens the consent panel when the
@@ -154,7 +209,31 @@ impl Conversation {
         line: String,
         transcript: &mut Vec<Entry>,
     ) -> Vec<Effect> {
-        todo!("P06")
+        match self.chat.choose(selector) {
+            Ok(Choice::Selected(model)) => {
+                let result = self.set(&model, selector);
+                transcript.push(Entry::Submitted { line, result });
+                vec![Effect::SaveModel(selector.to_owned())]
+            }
+            Ok(Choice::Confirm(consent)) => {
+                let name = self.chat.name(&consent.target.provider).unwrap_or_default();
+                self.panel = Some(Panel {
+                    name: name.to_owned(),
+                    consent,
+                    line,
+                    selector: selector.to_owned(),
+                    focus: 0,
+                });
+                Vec::new()
+            }
+            Err(unresolved) => {
+                transcript.push(Entry::Submitted {
+                    line,
+                    result: vec![chat::describe(&unresolved)],
+                });
+                Vec::new()
+            }
+        }
     }
 
     /// The result rows of /model setting `model`, selected as `selector`, worded as the
@@ -184,7 +263,19 @@ impl Conversation {
 
     /// A submitted prompt: echoed, and sent on its own thread when the Session may send it.
     pub fn submit(&mut self, prompt: String, now: Instant, transcript: &mut Vec<Entry>) {
-        todo!("P06")
+        match self.chat.submit(&prompt) {
+            Ok(turn) => {
+                transcript.push(Entry::Submitted {
+                    line: prompt.clone(),
+                    result: Vec::new(),
+                });
+                self.running = Some(start(turn, prompt, now));
+            }
+            Err(denied) => transcript.push(Entry::Submitted {
+                line: prompt,
+                result: vec![refusal(&denied)],
+            }),
+        }
     }
 
     /// Takes the events the running Turn's thread sent: a text block's end adds the reply, and

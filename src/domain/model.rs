@@ -57,7 +57,32 @@ impl SelectedModel {
     /// Provider among them and is sent as given. A bare ID belongs to the one Provider whose
     /// catalog lists it or does not list its Models.
     pub fn resolve(&self, offers: &[Offer]) -> Result<ModelRef, Unresolved> {
-        todo!("P06")
+        if self.id.is_empty() || self.provider.as_deref() == Some("") {
+            return Err(Unresolved::Empty);
+        }
+        let model = |provider: &str| ModelRef {
+            provider: provider.to_owned(),
+            id: self.id.clone(),
+        };
+        if let Some(named) = &self.provider {
+            return match offers.iter().any(|offer| offer.provider == named) {
+                true => Ok(model(named)),
+                false => Err(Unresolved::NoProvider(named.clone())),
+            };
+        }
+        let offering: Vec<&str> = offers
+            .iter()
+            .filter(|offer| offer.models.is_none_or(|models| models.contains(&self.id)))
+            .map(|offer| offer.provider)
+            .collect();
+        match offering.as_slice() {
+            [one] => Ok(model(one)),
+            [] => Err(Unresolved::Unknown(self.id.clone())),
+            many => Err(Unresolved::Ambiguous {
+                id: self.id.clone(),
+                providers: many.iter().map(|provider| provider.to_string()).collect(),
+            }),
+        }
     }
 }
 

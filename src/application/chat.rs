@@ -229,7 +229,9 @@ impl Chat {
 
     /// Logs out of `provider`: its credential and access go, and so does an Active Model there.
     pub fn logout(&mut self, provider: &str) {
-        todo!("P06")
+        self.store.remove(provider);
+        self.access.retain(|(id, _)| id != provider);
+        self.session.lose(provider);
     }
 
     /// `model` is no longer offered.
@@ -241,36 +243,73 @@ impl Chat {
         )
     )]
     pub fn forget_model(&mut self, model: &ModelRef) {
-        todo!("P06")
+        for (provider, catalog) in &mut self.access {
+            if *provider == model.provider {
+                if let Some(models) = &mut catalog.models {
+                    models.retain(|id| *id != model.id);
+                }
+                if catalog.default.as_ref() == Some(&model.id) {
+                    catalog.default = None;
+                }
+            }
+        }
+        self.session.remove_model(model);
     }
 
     /// The Model `selected` names among the Providers the user has access to.
     pub fn resolve(&self, selected: &str) -> Result<ModelRef, Unresolved> {
-        todo!("P06")
+        let offers: Vec<Offer> = self
+            .access
+            .iter()
+            .map(|(provider, catalog)| Offer {
+                provider,
+                models: catalog.models.as_deref(),
+            })
+            .collect();
+        SelectedModel::parse(selected).resolve(&offers)
     }
 
     /// An explicit selection from the shell, which can ask for consent.
     pub fn choose(&mut self, selected: &str) -> Result<Choice, Unresolved> {
-        todo!("P06")
+        let model = self.resolve(selected)?;
+        Ok(self.session.choose(model))
     }
 
     /// A selection in a run that cannot ask for consent: one that would need it is refused and
     /// changes nothing.
     pub fn choose_headless(&mut self, selected: &str) -> Result<ModelRef, Refused> {
-        todo!("P06")
+        let model = self.resolve(selected).map_err(Refused::Unresolved)?;
+        match self.session.choose(model) {
+            Choice::Selected(model) => Ok(model),
+            Choice::Confirm(consent) => {
+                self.session.cancel();
+                let name = self.name(&consent.target.provider).unwrap_or_default();
+                Err(Refused::Consent {
+                    name: name.to_owned(),
+                    model: consent.target,
+                })
+            }
+        }
     }
 
     pub fn confirm(&mut self) -> Option<ModelRef> {
-        todo!("P06")
+        self.session.confirm()
     }
 
     pub fn cancel(&mut self) -> Option<ModelRef> {
-        todo!("P06")
+        self.session.cancel()
     }
 
     /// The Turn for a submitted `prompt`: the history and the prompt, to the Active Model.
     pub fn submit(&mut self, prompt: &str) -> Result<Turn, Denied> {
-        todo!("P06")
+        let recipient = self
+            .session
+            .active()
+            .map(|model| model.provider.clone())
+            .ok_or(Denied::NoModel)?;
+        let mut turn = self.turn(Intent::Prompt, &recipient)?;
+        turn.request.messages.push(Message::User(prompt.to_owned()));
+        Ok(turn)
     }
 
     /// The Turn for a helper request with `intent` to `recipient`, carrying the history.
@@ -279,16 +318,36 @@ impl Chat {
         expect(dead_code, reason = "the helpers that send history are later tickets'")
     )]
     pub fn helper(&mut self, intent: Intent, recipient: &str) -> Result<Turn, Denied> {
-        todo!("P06")
+        self.turn(intent, recipient)
     }
 
     fn turn(&mut self, intent: Intent, recipient: &str) -> Result<Turn, Denied> {
-        todo!("P06")
+        let provider = self.provider(recipient).cloned();
+        let credential = self.store.load(recipient);
+        let (Some(provider), Some(credential)) = (provider, credential) else {
+            return Err(match self.session.active() {
+                Some(active) if active.provider != recipient => Denied::OtherProvider {
+                    recipient: recipient.to_owned(),
+                    active: active.provider.clone(),
+                },
+                _ => Denied::NoModel,
+            });
+        };
+        let model = self.session.dispatch(intent, recipient)?;
+        Ok(Turn {
+            provider,
+            credential,
+            intent,
+            request: Request {
+                model: model.id,
+                messages: self.session.history().to_vec(),
+            },
+        })
     }
 
     /// The reply to `prompt` completed.
     pub fn finish(&mut self, prompt: &str, reply: &str) {
-        todo!("P06")
+        self.session.record(prompt, reply);
     }
 
     pub fn active(&self) -> Option<&ModelRef> {
