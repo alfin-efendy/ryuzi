@@ -1,0 +1,148 @@
+{
+  "case": "esc-in-pickers-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "fdaa395f-2af3-44f8-a838-582c20b9ab9d",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the probe directories, environment and seeded onboarding of fixtures/terminal/lone-esc-hold-120x40.json: trusted workspace, no arguments, the default fullscreen renderer, the program run directly in the pseudo console at 120x40. Keys are win32-input-mode records; Esc is one write holding its key-down and key-up records; typed text is one write",
+    "ANTHROPIC_BASE_URL points at the loopback mock provider of fixtures/cli (an ephemeral 127.0.0.1 port, replying 'ok', or 'Mock reply for resume.' in the resume cases), with a dummy key; HTTPS_PROXY and HTTP_PROXY point at a loopback logger on the node's assigned port that resets every connection. The logger logged no connection. The mock received two requests per run in the resume cases, both during the first launch, and none in the others",
+    "each launch: the command typed into the empty composer 2517-2650 ms after its first frame, Enter 807-828 ms later, the first measured key 1511-1544 ms after Enter, each later key 408-632 ms after the previous one, a snapshot 0.4 s after each key, then Ctrl+C twice (the first 2121-2150 ms after the last key). Every measured key comes less than 5 s after the previous input, so no mode rewrite precedes it",
+    "list focused: /theme, /model, /resume and /config with Down, then Esc; ten launches each, each in a fresh profile (pk-theme, pk-model, pk-resume and pk-config, r01 to r10 of evidenceId)",
+    "search box focused: /config opens with its search box focused, so Esc, then Esc (pk-config-search r01 to r10); /resume opens with its list focused, so Up moves the focus to the search box, then Esc, then Esc (pk-resume-search r01 to r10); ten launches each. With typed search text, three launches each: /config with 'zz' typed, then Esc three times (pk-config-text r01 to r03); /resume with Up, 'zz' typed, then Esc three times (pk-resume-text r01 to r03)",
+    "the /resume cases run two launches in one profile: launch 0 submits 'hello there' to the mock, waits for the reply and exits with Ctrl+C twice, so the workspace has one saved session; launch 1 opens the picker over it. Down in the list has nothing to move to and draws nothing",
+    "times are milliseconds on the harness clock from the key's write to the first output chunk after it; they are observed minimum-maximum values over the launches named, not compared. The runs held the serial probe lock"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "hold": {
+      "rule": "in every picker a lone Esc takes effect only after the input reader's 50 ms incomplete-escape hold (fixtures/terminal/lone-esc-hold-120x40.json): nothing is drawn in the first 50 ms after its write, while Down, Up and typed text in the same pickers are drawn within 3-20 ms",
+      "observed": {
+        "enterOpensPicker": "30-82 ms after Enter, in every picker",
+        "theme": { "down": "3-14 ms", "escCloses": "79-116 ms" },
+        "model": { "down": "4-7 ms", "escCloses": "89-102 ms" },
+        "config": { "down": "13-20 ms", "escCloses": "79-117 ms" },
+        "resume": { "down": "no output", "escCloses": "95-120 ms" },
+        "configSearchFocused": { "escToList": "63-68 ms", "escCloses": "79-105 ms" },
+        "resumeSearchFocused": { "up": "5-17 ms", "escToList": "55-79 ms", "escCloses": "94-131 ms" },
+        "configWithText": { "text": "10-12 ms", "escClears": "65-72 ms", "escToList": "62-69 ms", "escCloses": "82-93 ms" },
+        "resumeWithText": { "text": "4 ms", "escClears": "54-56 ms", "escToList": "56-59 ms", "escCloses": "94-105 ms" }
+      }
+    },
+    "theme": {
+      "picker": {
+        "rows": {
+          "18": "{upperRuleFullWidth}",
+          "19": "  Theme",
+          "20": "  Choose the text style that looks best with your terminal",
+          "22": "  ❯ ✔ Auto (match terminal)",
+          "23": "      Dark mode",
+          "24": "      Light mode",
+          "25": "      Dark mode (colorblind-friendly)",
+          "26": "      Light mode (colorblind-friendly)",
+          "27": "      Dark mode (ANSI colors only)",
+          "28": "      Light mode (ANSI colors only)",
+          "29": "      New custom theme…",
+          "37": "   Syntax theme: Monokai Extended (ctrl+t to disable)",
+          "39": "  ↑/↓ to navigate · Enter to select · Esc to cancel"
+        },
+        "note": "rows 31-36 hold the diff preview; rows 1-8 are the header and notice of the composer frame. Down moves '❯' to 'Dark mode' (row 23, '  ❯   Dark mode') and the check mark stays on Auto (row 22, '    ✔ Auto (match terminal)')"
+      },
+      "esc": {
+        "closes": "the picker without applying the highlighted theme; the composer frame returns with no transcript row: nothing is printed for /theme",
+        "rowsAfter": { "36": "{ruleFullWidth}", "37": "❯ ", "38": "{ruleFullWidth}", "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents" },
+        "files": "settings.json keeps {\"theme\":\"auto\"} and no session transcript is written. history.jsonl gained '/theme' when Enter submitted the command"
+      }
+    },
+    "model": {
+      "picker": {
+        "rows": {
+          "26": "{upperRuleFullWidth}",
+          "27": "  Select model",
+          "28": "  Your pick is the default for new sessions. For other models, use --model.",
+          "30": "  ❯ 1. Default (recommended) ✔  Use the default model (currently Opus 5.5) · $4/$20 per Mtok",
+          "31": "    2. Opus                     Opus 5.5 · Best for everyday, complex tasks · $4/$20 per Mtok",
+          "37": "  ◐ Medium effort (default) ←/→ to adjust",
+          "39": "  ↑/↓ to navigate · s to use this session only · Enter to save · Esc to cancel"
+        },
+        "note": "rows 32-35 list the other models with their prices; the list is the comparator's model catalogue and is not compared here. Down moves '❯' to '2. Opus'"
+      },
+      "esc": {
+        "closes": "the picker without saving the highlighted model, and prints the command and its result in the transcript",
+        "rowsAfter": { "10": "❯ /model", "11": "  ⎿  Kept model as Opus 5.5 (default)", "37": "❯ ", "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents" },
+        "files": "a session transcript projects/{workspaceKey}/{sessionId}.jsonl is created by the snapshot 0.4 s after Esc, holding the /model command and its output; settings.json is unchanged. The exit prints 'Resume this session with:' and 'claude --resume {sessionId}' on the main screen (rows 1 and 2)"
+      }
+    },
+    "config": {
+      "panel": {
+        "rows": {
+          "2": "{upperRuleFullWidth}",
+          "3": "  Settings  Status   Config   Usage   Stats",
+          "5": "  ⌕ Search settings…",
+          "7": "  ❯ Auto-compact                                on",
+          "37": "    ↓ 13 more",
+          "39": "  ↓ to navigate · ↑ to switch tabs · Esc to go back"
+        },
+        "focus": "the panel opens on the Config tab (inverse cells 20-27 of row 3) with the search box focused (inverse cell at row 5, column 4). Rows 0-1 are the end of the auto-mode notice",
+        "note": "rows 8-36 list the settings and their values; the list is not compared here"
+      },
+      "listFocused": {
+        "down": "moves the focus from the search box to the list: the search box's inverse cell goes, the selection stays on 'Auto-compact' and row 39 becomes '  ↑/↓ to navigate · Space to toggle · / to search · Esc to close'",
+        "esc": "closes the panel; the composer frame returns with no transcript row and no file written"
+      },
+      "searchFocused": {
+        "firstEsc": "does not close the panel: it moves the focus from the search box to the list exactly as Down does (the same rows, footer and selection)",
+        "secondEsc": "closes the panel as above"
+      },
+      "withSearchText": {
+        "text": "'zz' typed into the focused search box filters the list to nothing: row 5 '  ⌕ zz' (inverse cell at column 6), row 7 '  No settings match \"zz\"', row 9 '  ↓ to navigate · ↑ to switch tabs · Esc to clear'; rows 10-39 are blank",
+        "firstEsc": "clears the search text and keeps the search box focused: the panel of 'panel' above returns, footer '… Esc to go back'",
+        "secondEsc": "moves the focus to the list (footer '… Esc to close')",
+        "thirdEsc": "closes the panel with no transcript row"
+      },
+      "files": "none from any Esc: no transcript and no settings change"
+    },
+    "resume": {
+      "picker": {
+        "rows": {
+          "29": "{upperRuleFullWidth}",
+          "30": "  Resume session",
+          "32": "  ⌕ type to search",
+          "33": "    {workspaceName}",
+          "35": "  ❯ hello there",
+          "36": "    {age} · HEAD · {size}",
+          "38": "  Space to preview · Enter to resume · ctrl+a to show all projects · ctrl+b to only show current branch · ctrl+r to",
+          "39": "  rename · Esc to close"
+        },
+        "focus": "the picker opens with its list focused: no inverse cell"
+      },
+      "listFocused": {
+        "esc": "closes the picker without resuming, and prints the command and its result",
+        "rowsAfter": { "6": "❯ /resume", "7": "  ⎿  Resume cancelled", "37": "❯ ", "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents" }
+      },
+      "searchFocused": {
+        "up": "on the first session, Up moves the focus to the search box: rows 31 '{upperRuleFullWidth}', 32 '  Resume session', 34 '  ⌕ type to search' (inverse cell at column 4), 36 '  ❯ hello there', 37 '    {age} · HEAD · {size}', 39 '  ↓ to navigate · Esc to go back'; the workspace-name row goes",
+        "firstEsc": "moves the focus back to the list: the picker rows above return",
+        "secondEsc": "closes the picker with 'Resume cancelled', as from the list"
+      },
+      "withSearchText": {
+        "text": "'zz' typed into the focused search box: rows 32 '{upperRuleFullWidth}', 33 '  Resume session', 35 '  ⌕ zz' (inverse cell at column 6), 37 '  No sessions match \"zz\".', 39 '  Esc to clear'",
+        "firstEsc": "clears the text and keeps the search box focused (the search-focused rows above)",
+        "secondEsc": "moves the focus to the list",
+        "thirdEsc": "closes the picker with 'Resume cancelled'"
+      },
+      "files": "a new session transcript for this launch, projects/{workspaceKey}/{sessionId}.jsonl, is created by the snapshot after the closing Esc, holding the /resume command and 'Resume cancelled'; the saved session is not changed. The exit prints the resume hint naming the new session"
+    },
+    "afterEsc": "the frame after the closing Esc is unchanged until the exit in every picker; Ctrl+C twice then exits 0 with the terminal restored as in fixtures/terminal/exit-paths.json. Theme and config leave an empty main screen; model and resume leave the two resume-hint rows",
+    "sessionRecord": "sessions/{pid}.json turns to status 'waiting' with waitingFor 'dialog open' when the picker opens and back to 'idle' at the closing Esc (observed in every picker; transient under ADR 0015, not compared)"
+  },
+  "staticReading": "the 50 ms hold is the input reader's (fixtures/terminal/lone-esc-hold-120x40.json): a lone ESC byte becomes the Escape key only when no further byte arrives within it, so every consumer of the key, pickers included, sees it after the hold. The bundle holds the strings 'Kept model as ', 'Resume cancelled' and 'Esc to go back'; what each picker does with Esc in each focus is stated from observation",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/first-run-120x40.json; {upperRuleFullWidth} is a full-width row of '▔'; {workspaceName} is the workspace directory's name; {age} is '{n} seconds ago' and {size} the saved session's size ('167.1KB' in every run), both depending on the transcript; {workspaceKey} is the workspace path with ':' and '\\' replaced by '-'; {sessionId} is a random UUID. Trailing spaces are ignored; the composer prompt is ❯ followed by U+00A0, and the result marker is '⎿', a space and U+00A0; U+00A0 is compared as a space.",
+    "Rows not listed are compared as in the snapshots of the evidence after the run label, {age} and {sessionId} are normalized; the model catalogue and the settings list are recorded there but are not part of this fixture's rule. Byte sequences and timing are not compared; the 50 ms hold is."
+  ],
+  "coverage": "Ten launches per list-focused and search-focused case and three per typed-text case, each in a fresh profile, agreed on every snapshot (visible rows with the run label, age and session id normalized, buffer, inverse cells, process state and exit code) and on the file changes from the Esc to the exit; the only other differences were the spinner's verb in the resume cases' setup launch. Not covered: Windows Terminal itself, the classic renderer, other sizes, Esc inside a picker's sub-view (a theme preview, the effort control, a session preview or a settings value editor), other pickers and dialogs. Supersedes the wave 6 draft of this case, whose evidence (af8cd1ba-…) was never collected."
+}
