@@ -296,6 +296,25 @@ mod tests {
     }
 
     #[test]
+    fn ctrl_c_leaves_the_esc_window_to_run_out() {
+        let start = Instant::now();
+        let mut composer = Composer::default();
+        typed(&mut composer, "draft text", start);
+        press(&mut composer, Key::Esc, start);
+        press(
+            &mut composer,
+            Key::CtrlC,
+            start + Duration::from_millis(400),
+        );
+        assert!(composer.draft().is_empty());
+        assert_eq!(composer.footer(), Some("  Press Ctrl-C again to exit"));
+        assert_eq!(composer.notice().as_deref(), Some("esc again to clear"));
+        composer.expire(start + Duration::from_millis(810));
+        assert_eq!(composer.notice(), None);
+        assert_eq!(composer.footer(), Some("  Press Ctrl-C again to exit"));
+    }
+
+    #[test]
     fn the_editor_hint_starts_with_a_second_line_and_ends_with_it() {
         let start = Instant::now();
         let mut composer = Composer::default();
@@ -373,5 +392,24 @@ mod tests {
         composer = Composer::default();
         composer.handle(Input::Paste("a\rb".into()), start, WIDTH, 10);
         assert_eq!(composer.draft().text(), "[Pasted text #1 +1 lines]");
+    }
+
+    #[test]
+    fn the_paste_hint_ends_when_its_placeholder_leaves_the_draft() {
+        let start = Instant::now();
+        let mut composer = Composer::default();
+        composer.handle(Input::Paste("1\r2\r3\r4".into()), start, WIDTH, ROWS);
+        typed(&mut composer, " and more", start);
+        assert_eq!(composer.footer(), Some("  paste again to expand"));
+        // Ctrl+C clears the draft: the exit hint shows, then nothing.
+        press(&mut composer, Key::CtrlC, start);
+        assert_eq!(composer.footer(), Some("  Press Ctrl-C again to exit"));
+        composer.expire(start + Duration::from_millis(900));
+        assert_eq!(composer.footer(), None);
+
+        composer.handle(Input::Paste("1\r2\r3\r4".into()), start, WIDTH, ROWS);
+        press(&mut composer, Key::Backspace, start);
+        assert_eq!(composer.draft().text(), "[Pasted text #2 +3 lines");
+        assert_eq!(composer.footer(), None);
     }
 }
