@@ -1,0 +1,736 @@
+//! Print mode's stream-json formats (P08, ADR 0028): `--output-format stream-json` with the
+//! `--verbose` it requires, `--input-format stream-json` with user records, and a stream cut after
+//! its response started (ADR 0009), checked against C05's print fixtures with the packaged binary
+//! and `tools/mock-provider` (seams S1 and S3). The live lane runs against the local Ollama
+//! server (S6, ADR 0017).
+
+mod common;
+
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Command, Output, Stdio};
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use common::json::Json;
+use common::mock::MockProvider;
+use common::FreshDirs;
+
+/// The dummy key the adapter is given.
+const DUMMY_KEY: &str = "sk-ant-mock-not-a-real-key";
+/// The Model the fixtures' requests name, given through `ANTHROPIC_MODEL` (ADR 0020).
+const MODEL: &str = "claude-opus-5-5";
+/// The terminal message of a stream cut after its response started.
+const DROPPED: &str = "API Error: Connection dropped (ECONNRESET). Check the gateway set in \
+                       ANTHROPIC_BASE_URL, then try again.";
+
+/// One finished run: its streams, exit status, the requests the mock received and its
+/// directories.
+struct Run {
+    stdout: String,
+    stderr: String,
+    code: Option<i32>,
+    requests: Vec<Json>,
+    dirs: FreshDirs,
+}
+
+impl Run {
+    /// Runs `argv` with `stdin` written at once and closed, against the mock started with `mock`
+    /// (`{dir}` stands for the harness directory, where each of `files` is written first).
+    fn new<S: AsRef<str>>(argv: &[S], stdin: &str, mock: &[&str], files: &[(&str, &str)]) -> Run {
+        let dirs = FreshDirs::new();
+        for (name, content) in files {
+            fs::write(dirs.harness().join(name), content).unwrap();
+        }
+        let harness = dirs.harness().to_string_lossy().into_owned();
+        let args: Vec<String> = mock
+            .iter()
+            .map(|arg| arg.replace("{dir}", &harness))
+            .collect();
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let provider = MockProvider::start_with(dirs.harness(), &args);
+        let argv: Vec<&str> = argv.iter().map(AsRef::as_ref).collect();
+        let mut command = command(&dirs, &argv);
+        command.env("ANTHROPIC_BASE_URL", provider.base_url());
+        let output = feed(&mut command, stdin);
+        Run {
+            stdout: String::from_utf8(output.stdout).expect("UTF-8 stdout"),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+            code: output.status.code(),
+            requests: provider.finish(),
+            dirs,
+        }
+    }
+
+    /// The stdout records, after checking their framing.
+    fn records(&self) -> Vec<Json> {
+        records(&self.stdout)
+    }
+
+    /// The request bodies, in order.
+    fn bodies(&self) -> Vec<Json> {
+        self.requests
+            .iter()
+            .map(|request| Json::parse(request["bodyUtf8"].str()))
+            .collect()
+    }
+
+    /// Workspace, home, profile and app data stay empty; the temporary directory holds `ryuzi/`.
+    fn assert_entries(&self) {
+        assert_eq!(self.dirs.entries("temp"), ["ryuzi/"], "temporary directory");
+        for name in ["workspace", "home", "config", "local", "roaming"] {
+            assert!(self.dirs.entries(name).is_empty(), "{name}");
+        }
+    }
+}
+
+/// The packaged binary in `dirs` with `argv`, a dummy key and `ANTHROPIC_MODEL`, its profile in
+/// the config directory.
+fn command(dirs: &FreshDirs, argv: &[&str]) -> Command {
+    let mut command = dirs.command(argv);
+    command
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+        .env("ANTHROPIC_MODEL", MODEL);
+    command
+}
+
+/// Starts `command` with piped streams, writes `stdin` and closes it, and waits for the output.
+fn feed(command: &mut Command, stdin: &str) -> Output {
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("launch the packaged binary");
+    // A child that exits without reading stdin leaves the write a broken pipe.
+    let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
+    child
+        .wait_with_output()
+        .expect("wait for the packaged binary")
+}
+
+/// The records of `stdout`: compact JSON objects, one per line, each ended by LF, with no CR and
+/// no blank line.
+fn records(stdout: &str) -> Vec<Json> {
+    assert!(!stdout.contains('\r'), "CR on stdout: {stdout:?}");
+    let body = stdout
+        .strip_suffix('\n')
+        .unwrap_or_else(|| panic!("no final LF: {stdout:?}"));
+    body.split('\n')
+        .map(|line| {
+            assert!(line.starts_with('{'), "not a record: {line:?}");
+            assert_compact(line);
+            Json::parse(line)
+        })
+        .collect()
+}
+
+/// `type` and `subtype` of each record, joined by `/`.
+fn kinds(records: &[Json]) -> Vec<String> {
+    records
+        .iter()
+        .map(|record| match record.get("subtype") {
+            Some(subtype) => format!("{}/{}", record["type"].str(), subtype.str()),
+            None => record["type"].str().to_owned(),
+        })
+        .collect()
+}
+
+/// Fails if `json` has whitespace outside its strings.
+fn assert_compact(json: &str) {
+    let mut in_string = false;
+    let mut escaped = false;
+    for (at, c) in json.char_indices() {
+        if in_string {
+            match c {
+                _ if escaped => escaped = false,
+                '\\' => escaped = true,
+                '"' => in_string = false,
+                _ => {}
+            }
+        } else if c == '"' {
+            in_string = true;
+        } else {
+            assert!(!c.is_whitespace(), "whitespace at byte {at}: {json}");
+        }
+    }
+}
+
+/// The member names of an object, in order.
+fn names(object: &Json) -> Vec<&str> {
+    match object {
+        Json::Object(members) => members.iter().map(|(name, _)| name.as_str()).collect(),
+        other => panic!("not an object: {other:?}"),
+    }
+}
+
+/// Every record carries the same session ID, and each its own uuid.
+fn assert_one_session(records: &[Json]) {
+    let session = records[0]["session_id"].str();
+    assert!(is_uuid_v4(session), "{session:?}");
+    let mut uuids: Vec<&str> = Vec::new();
+    for record in records {
+        assert_eq!(record["session_id"].str(), session, "{record:?}");
+        let uuid = record["uuid"].str();
+        assert!(uuid != session && !uuids.contains(&uuid), "{uuid} repeats");
+        uuids.push(uuid);
+    }
+}
+
+/// What a record's value at a path is where Ryuzi's differs from the fixture's by decision:
+/// ADR 0020's values where the comparator's come from its catalog, price list or vendor features,
+/// and Ryuzi's own init values (tests' `extra` first).
+fn decided(path: &str, extra: &dyn Fn(&str) -> Option<Json>) -> Option<Json> {
+    if let Some(value) = extra(path) {
+        return Some(value);
+    }
+    let text = |value: &str| Some(Json::String(value.to_owned()));
+    let usage = ["modelUsage.", "model_usage_since_last_result."]
+        .iter()
+        .find_map(|prefix| path.strip_prefix(prefix))
+        .and_then(|rest| rest.strip_prefix(MODEL))
+        .and_then(|rest| rest.strip_prefix('.'));
+    match (path, usage) {
+        ("total_cost_usd", _) | (_, Some("costUSD" | "contextWindow" | "maxOutputTokens")) => {
+            Some(Json::Number(0.0))
+        }
+        (_, Some("canonicalModel")) => text(MODEL),
+        (_, Some("provider")) => text("anthropic"),
+        (_, Some("costBasis")) => text("unknown"),
+        ("memory_paths.auto" | "messaging_socket_path" | "powershell_path", _) => text(""),
+        ("per_turn_effort_active", _) => Some(Json::Bool(false)),
+        _ => None,
+    }
+}
+
+/// Compares a record with a fixture's template: the same keys in the same order at every level
+/// and equal values, except the normalized placeholders and the decided values.
+fn assert_like(
+    actual: &Json,
+    template: &Json,
+    path: &str,
+    workspace: &str,
+    extra: &dyn Fn(&str) -> Option<Json>,
+) {
+    if let Some(value) = decided(path, extra) {
+        assert_eq!(actual, &value, "{path} (decided)");
+        return;
+    }
+    match (actual, template) {
+        (actual, Json::String(placeholder)) if placeholder.starts_with('{') => {
+            match placeholder.as_str() {
+                "{ms}" => assert!(
+                    matches!(actual, Json::Number(ms) if *ms >= 0.0 && ms.fract() == 0.0),
+                    "{path}: {actual:?} is not ms"
+                ),
+                "{sessionId}" | "{uuid}" => {
+                    assert!(is_uuid_v4(actual.str()), "{path}: {actual:?}")
+                }
+                "{isoTime}" => assert!(is_iso_time(actual.str()), "{path}: {actual:?}"),
+                "{workspace}" => assert_eq!(actual.str(), workspace, "{path}"),
+                "{packageVersion}" => {
+                    assert_eq!(actual.str(), env!("CARGO_PKG_VERSION"), "{path}")
+                }
+                // Print mode offers no tools, commands, agents, skills, plugins or capabilities
+                // yet.
+                "{builtInInventory}" => assert_eq!(actual, &Json::Array(vec![]), "{path}"),
+                other => panic!("{path}: no rule for {other}"),
+            }
+        }
+        (Json::Object(members), Json::Object(expected)) => {
+            let keyed_by_model = matches!(path, "modelUsage" | "model_usage_since_last_result");
+            let expected_names: Vec<&str> = match keyed_by_model {
+                true => vec![MODEL; expected.len()],
+                false => expected.iter().map(|(name, _)| name.as_str()).collect(),
+            };
+            assert_eq!(names(actual), expected_names, "keys of {path:?}");
+            for ((name, actual), (_, template)) in members.iter().zip(expected) {
+                let inner = match path {
+                    "" => name.clone(),
+                    _ => format!("{path}.{name}"),
+                };
+                assert_like(actual, template, &inner, workspace, extra);
+            }
+        }
+        (Json::Array(actual), Json::Array(expected)) => {
+            assert_eq!(actual.len(), expected.len(), "length of {path}");
+            for (index, (actual, template)) in actual.iter().zip(expected).enumerate() {
+                let inner = format!("{path}[{index}]");
+                assert_like(actual, template, &inner, workspace, extra);
+            }
+        }
+        (actual, template) => assert_eq!(actual, template, "{path}"),
+    }
+}
+
+fn no_extra(_: &str) -> Option<Json> {
+    None
+}
+
+fn is_uuid_v4(id: &str) -> bool {
+    let groups: Vec<&str> = id.split('-').collect();
+    let lengths: Vec<usize> = groups.iter().map(|group| group.len()).collect();
+    lengths == [8, 4, 4, 4, 12]
+        && id
+            .bytes()
+            .all(|byte| byte == b'-' || matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        && groups[2].starts_with('4')
+        && matches!(groups[3].as_bytes()[0], b'8' | b'9' | b'a' | b'b')
+}
+
+/// `YYYY-MM-DDTHH:MM:SS.mmmZ`.
+fn is_iso_time(text: &str) -> bool {
+    let digits = |range: std::ops::Range<usize>| {
+        text.get(range)
+            .is_some_and(|part| part.bytes().all(|byte| byte.is_ascii_digit()))
+    };
+    text.len() == 24
+        && digits(0..4)
+        && digits(5..7)
+        && digits(8..10)
+        && digits(11..13)
+        && digits(14..16)
+        && digits(17..19)
+        && digits(20..23)
+        && text.as_bytes()[4] == b'-'
+        && text.as_bytes()[7] == b'-'
+        && &text[10..11] == "T"
+        && &text[19..20] == "."
+        && text.ends_with('Z')
+}
+
+/// The request's body: the Model ID unchanged, then the messages, the output limit, thinking off
+/// and a stream, in that order; `texts` are the messages' roles and texts.
+fn assert_body(body: &Json, texts: &[(&str, &str)]) {
+    assert_eq!(
+        names(body),
+        ["model", "messages", "max_tokens", "thinking", "stream"]
+    );
+    assert_eq!(body["model"].str(), MODEL);
+    assert_eq!(body["thinking"]["type"].str(), "disabled");
+    assert!(body["stream"].bool());
+    let messages: Vec<(&str, &str)> = body["messages"]
+        .array()
+        .iter()
+        .map(|message| {
+            (
+                message["role"].str(),
+                message["content"].array()[0]["text"].str(),
+            )
+        })
+        .collect();
+    assert_eq!(messages, texts);
+}
+
+/// `-p "Say hello." --output-format stream-json --verbose`
+/// (`print/stream-json-two-deltas.json`): system/init, one assistant record for the text block and
+/// the result, each record compact on its own line, from one request.
+#[test]
+fn stream_json_writes_init_one_assistant_record_per_block_and_the_result() {
+    let fixture = common::fixture("print/stream-json-two-deltas.json");
+    let expected = &fixture["expected"];
+    let mock = ["--target-model", MODEL, "--respond", "reply:Hello world."];
+    let run = Run::new(&fixture["argv"].strings(), "", &mock, &[]);
+
+    assert_eq!(run.stderr, expected["stderrUtf8"].str());
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    let records = run.records();
+    let templates = expected["records"].array();
+    assert_eq!(records.len(), templates.len(), "{}", run.stdout);
+    let workspace = run.dirs.workspace.to_string_lossy().into_owned();
+    for (record, template) in records.iter().zip(templates) {
+        assert_like(record, &template["template"], "", &workspace, &no_extra);
+    }
+    assert_one_session(&records);
+    assert_eq!(run.requests.len(), 1);
+    assert_body(&run.bodies()[0], &[("user", "Say hello.")]);
+    run.assert_entries();
+}
+
+/// The same run with the mock holding each event until a tick releases it: system/init comes
+/// before the first event, the assistant record only after `content_block_stop` and the result
+/// only after `message_stop`; no other event adds a record.
+#[test]
+fn stream_json_writes_each_record_once_its_event_arrives() {
+    let fixture = common::fixture("print/stream-json-two-deltas.json");
+    let dirs = FreshDirs::new();
+    let mock = [
+        "--manual-ticks",
+        "--target-model",
+        MODEL,
+        "--respond",
+        "reply:Hello world.",
+    ];
+    let provider = MockProvider::start_with(dirs.harness(), &mock);
+    let argv = fixture["argv"].strings();
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let mut child = command(&dirs, &argv)
+        .env("ANTHROPIC_BASE_URL", provider.base_url())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("launch the packaged binary");
+    let stdout = child.stdout.take().unwrap();
+    let (sender, lines) = mpsc::channel();
+    let reader = thread::spawn(move || {
+        for line in BufReader::new(stdout).lines() {
+            let _ = sender.send(line.expect("read stdout"));
+        }
+    });
+    let record = |wait: Duration| lines.recv_timeout(wait).ok().map(|line| Json::parse(&line));
+
+    let init = record(Duration::from_secs(30)).expect("system/init");
+    assert_eq!(kinds(&[init]), ["system/init"]);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !provider
+        .log()
+        .iter()
+        .any(|entry| entry["type"].str() == "request")
+    {
+        assert!(Instant::now() < deadline, "no request reached the mock");
+        thread::sleep(Duration::from_millis(50));
+    }
+    let after = ["", "", "", "", "assistant", "", "result/success"];
+    for (event, expected) in after.iter().enumerate() {
+        provider.tick(1);
+        match *expected {
+            "" => assert!(
+                record(Duration::from_millis(500)).is_none(),
+                "a record after event {event}"
+            ),
+            kind => {
+                let next = record(Duration::from_secs(10)).expect("a record");
+                assert_eq!(kinds(&[next]), [kind], "after event {event}");
+            }
+        }
+    }
+    let status = child.wait().expect("wait for the packaged binary");
+    reader.join().unwrap();
+    assert_eq!(status.code(), Some(0));
+    let requests = provider.finish();
+    assert_eq!(requests.len(), 1);
+    assert_body(
+        &Json::parse(requests[0]["bodyUtf8"].str()),
+        &[("user", "Say hello.")],
+    );
+}
+
+/// The thinking variant's ten events (`print/stream-json-thinking-and-tool.json`).
+const THINKING_SSE: &str = "event: message_start
+data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_c05w3_thinking\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"{{model}}\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":12,\"output_tokens\":1}}}
+
+event: content_block_start
+data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}
+
+event: content_block_delta
+data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"The user wants a short greeting.\"}}
+
+event: content_block_delta
+data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"c2lnbmF0dXJlLWMwNXcz\"}}
+
+event: content_block_stop
+data: {\"type\":\"content_block_stop\",\"index\":0}
+
+event: content_block_start
+data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}
+
+event: content_block_delta
+data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello world.\"}}
+
+event: content_block_stop
+data: {\"type\":\"content_block_stop\",\"index\":1}
+
+event: message_delta
+data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":20}}
+
+event: message_stop
+data: {\"type\":\"message_stop\"}
+";
+
+/// A thinking block, then a text block (`print/stream-json-thinking-and-tool.json`, variant
+/// thinking): system/thinking_tokens with the estimate, one assistant record per block in block
+/// order with the same message id, the thinking record with its duration and display, and the
+/// result of the text.
+#[test]
+fn stream_json_reports_a_thinking_block_and_its_token_estimate() {
+    let fixture = common::fixture("print/stream-json-thinking-and-tool.json");
+    let variant = &fixture["variants"].array()[0];
+    assert_eq!(variant["variant"].str(), "thinking");
+    let mock = [
+        "--reply",
+        "ok",
+        "--target-model",
+        MODEL,
+        "--queue-events",
+        "{dir}/thinking.sse",
+    ];
+    let run = Run::new(
+        &variant["argv"].strings(),
+        "",
+        &mock,
+        &[("thinking.sse", THINKING_SSE)],
+    );
+
+    let expected = &variant["expected"];
+    assert_eq!(run.stderr, expected["stderrUtf8"].str());
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    let records = run.records();
+    assert_eq!(
+        kinds(&records),
+        [
+            "system/init",
+            "system/thinking_tokens",
+            "assistant",
+            "assistant",
+            "result/success"
+        ]
+    );
+    assert_one_session(&records);
+    let tokens = &records[1];
+    assert_eq!(
+        names(tokens),
+        expected["records"].array()[1]["keys"].strings()
+    );
+    assert_eq!(tokens["estimated_tokens"].integer(), 8);
+    assert_eq!(tokens["estimated_tokens_delta"].integer(), 8);
+
+    let base = [
+        "type",
+        "message",
+        "parent_tool_use_id",
+        "session_id",
+        "uuid",
+        "timestamp",
+    ];
+    let thinking = &records[2];
+    let mut keys = base.map(str::to_owned).to_vec();
+    keys.extend(expected["records"].array()[2]["extraKeys"].strings());
+    assert_eq!(names(thinking), keys);
+    assert_eq!(thinking["thinking_display"].str(), "updates");
+    assert!(thinking["thinking_duration_ms"].integer() >= 0);
+    let message = &thinking["message"];
+    assert_eq!(message["id"].str(), "msg_c05w3_thinking");
+    assert_eq!(message["stop_reason"], Json::Null);
+    let block = &message["content"].array()[0];
+    assert_eq!(names(block), ["type", "thinking", "signature"]);
+    assert_eq!(block["thinking"].str(), "The user wants a short greeting.");
+    assert_eq!(block["signature"].str(), "c2lnbmF0dXJlLWMwNXcz");
+    assert_eq!(message["usage"]["output_tokens"].integer(), 1);
+
+    let text = &records[3];
+    assert_eq!(names(text), [&base[..], &["request_id"][..]].concat());
+    assert_eq!(text["message"]["id"].str(), "msg_c05w3_thinking");
+    assert_eq!(
+        text["message"]["content"].array()[0]["text"].str(),
+        "Hello world."
+    );
+
+    let result = &records[4];
+    let fields = &expected["records"].array()[4]["fields"];
+    for name in ["is_error", "result", "stop_reason", "num_turns"] {
+        assert_eq!(result[name], fields[name], "{name}");
+    }
+    assert_eq!(result["usage"]["output_tokens"].integer(), 20);
+    assert_eq!(run.requests.len(), 1);
+}
+
+/// `-p --input-format stream-json --output-format stream-json --verbose` with two user records
+/// (`print/stream-json-input.json`, variant two-user-records): two Turns one after the other, each
+/// with its own init, assistant and result records under one session; the second request carries
+/// the first exchange, and the second result counts the run's usage in modelUsage.
+#[test]
+fn stream_json_input_runs_each_user_record_as_its_own_turn() {
+    let fixture = common::fixture("print/stream-json-input.json");
+    let variant = variant(&fixture, "two-user-records");
+    let mut mock = vec!["--reply", "ok", "--target-model", MODEL];
+    let plan = variant["providerPlan"].strings();
+    mock.extend(plan.iter().map(String::as_str));
+    let run = Run::new(
+        &fixture["argv"].strings(),
+        variant["stdinUtf8"].str(),
+        &mock,
+        &[],
+    );
+
+    let expected = &variant["expected"];
+    assert_eq!(run.stderr, expected["stderrUtf8"].str());
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    let records = run.records();
+    let templates = expected["records"].array();
+    assert_eq!(records.len(), templates.len(), "{}", run.stdout);
+    let workspace = run.dirs.workspace.to_string_lossy().into_owned();
+    for (record, template) in records.iter().zip(templates) {
+        assert_like(record, &template["template"], "", &workspace, &no_extra);
+    }
+    assert_one_session(&records);
+    let bodies = run.bodies();
+    assert_eq!(bodies.len(), 2);
+    assert_body(&bodies[0], &[("user", "Say hello.")]);
+    assert_body(
+        &bodies[1],
+        &[
+            ("user", "Say hello."),
+            ("assistant", "Hello world."),
+            ("user", "Say goodbye."),
+        ],
+    );
+    run.assert_entries();
+}
+
+fn variant<'a>(fixture: &'a Json, name: &str) -> &'a Json {
+    fixture["variants"]
+        .array()
+        .iter()
+        .find(|variant| variant["variant"].str() == name)
+        .unwrap_or_else(|| panic!("no variant {name}"))
+}
+
+/// stdin closed with no record: exit 0 with nothing on stdout or stderr and no request.
+#[test]
+fn stream_json_input_without_records_answers_nothing() {
+    let fixture = common::fixture("print/stream-json-input.json");
+    let expected = &variant(&fixture, "no-record")["expected"];
+    let run = Run::new(&fixture["argv"].strings(), "", &["--reply", "ok"], &[]);
+
+    assert_eq!(run.stdout, expected["stdoutUtf8"].str());
+    assert_eq!(run.stderr, expected["stderrUtf8"].str());
+    assert_eq!(run.code, Some(0));
+    assert!(run.requests.is_empty(), "{:?}", run.requests);
+}
+
+/// A line that is not JSON, alone or after a valid record in the same read: one stderr line that
+/// names it, exit 1, nothing on stdout and no request.
+#[test]
+fn stream_json_input_with_a_malformed_line_sends_nothing() {
+    let fixture = common::fixture("print/stream-json-input.json");
+    for name in ["malformed-line", "user-record-then-malformed-line"] {
+        let variant = variant(&fixture, name);
+        let expected = &variant["expected"];
+        let run = Run::new(
+            &fixture["argv"].strings(),
+            variant["stdinUtf8"].str(),
+            &["--reply", "ok"],
+            &[],
+        );
+
+        assert_eq!(run.stdout, expected["stdoutUtf8"].str(), "{name}");
+        assert_eq!(run.stderr, expected["stderrUtf8"].str(), "{name}");
+        assert_eq!(run.code, Some(1), "{name}");
+        assert!(run.requests.is_empty(), "{name}: {:?}", run.requests);
+    }
+}
+
+/// A stream cut after `message_start` (event 1) or after the first text delta (event 3), by a
+/// reset or an orderly close, ends the Turn once and is not re-sent (ADR 0009's deliberate
+/// difference): text output prints the comparator's terminal message on stdout with exit 1;
+/// stream-json writes init, the synthetic assistant record and the error result of
+/// `print/connection-reset-after-response-start.json`, with the one attempt's usage.
+#[test]
+fn a_stream_cut_after_its_response_started_ends_the_turn_once() {
+    let fixture = common::fixture("print/connection-reset-after-response-start.json");
+    let templates = variant(&fixture, "reset-after-text-delta-on-every-attempt-sj")["expected"]
+        ["records"]
+        .array();
+    let (synthetic, result) = (&templates[11]["template"], &templates[12]["template"]);
+    // The one attempt's message_start usage, where the comparator adds eleven.
+    let usage = |path: &str| {
+        let count = |value: f64| Some(Json::Number(value));
+        match path.rsplit('.').next() {
+            Some("input_tokens" | "inputTokens") if !path.contains("details") => count(12.0),
+            Some("output_tokens" | "outputTokens") => count(1.0),
+            _ => None,
+        }
+    };
+    for plan in ["reset:1", "drop:1", "reset:3", "drop:3"] {
+        let mock = ["--tick-ms", "50", "--respond", plan];
+        let text = Run::new(&["-p"], "Say hello.\n", &mock, &[]);
+        assert_eq!(text.stdout, format!("{DROPPED}\n"), "{plan}");
+        assert_eq!(text.stderr, "", "{plan}");
+        assert_eq!(text.code, Some(1), "{plan}");
+        assert_eq!(text.requests.len(), 1, "{plan}: re-sent");
+
+        let argv = ["-p", "--output-format", "stream-json", "--verbose"];
+        let run = Run::new(&argv, "Say hello.\n", &mock, &[]);
+        assert_eq!(run.stderr, "", "{plan}");
+        assert_eq!(run.code, Some(1), "{plan}");
+        assert_eq!(run.requests.len(), 1, "{plan}: re-sent");
+        let records = run.records();
+        assert_eq!(
+            kinds(&records),
+            ["system/init", "assistant", "result/success"],
+            "{plan}"
+        );
+        assert_one_session(&records);
+        let workspace = run.dirs.workspace.to_string_lossy().into_owned();
+        assert_like(&records[1], synthetic, "", &workspace, &no_extra);
+        assert_like(&records[2], result, "", &workspace, &usage);
+    }
+}
+
+/// The live lane (ADR 0017): stream-json output from the local Ollama server's `/v1/messages`.
+/// The reply, its usage and the timings are the server's and are not compared.
+#[test]
+#[ignore = "live lane: needs the local Ollama server at 127.0.0.1:11434 with qwen3:0.6b"]
+fn stream_json_against_the_local_ollama_server() {
+    let records = live(
+        &["-p", "--output-format", "stream-json", "--verbose"],
+        "Reply with one line.\n",
+    );
+    let kinds = kinds(&records);
+    assert_eq!(kinds.first().map(String::as_str), Some("system/init"));
+    assert_eq!(kinds.last().map(String::as_str), Some("result/success"));
+    assert!(kinds.iter().any(|kind| kind == "assistant"), "{kinds:?}");
+    let result = records.last().unwrap();
+    assert!(!result["is_error"].bool());
+    assert!(!result["result"].str().trim().is_empty(), "an empty reply");
+    assert_one_session(&records);
+}
+
+/// The live lane with two user records: two Turns, the second result counting one before it.
+#[test]
+#[ignore = "live lane: needs the local Ollama server at 127.0.0.1:11434 with qwen3:0.6b"]
+fn stream_json_input_against_the_local_ollama_server() {
+    let user = |text: &str| {
+        format!("{{\"type\":\"user\",\"message\":{{\"role\":\"user\",\"content\":\"{text}\"}}}}\n")
+    };
+    let stdin = user("Reply with one line.") + &user("Reply with another line.");
+    let argv = [
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+    ];
+    let records = live(&argv, &stdin);
+    let results: Vec<&Json> = records
+        .iter()
+        .filter(|record| record["type"].str() == "result")
+        .collect();
+    assert_eq!(results.len(), 2, "{records:?}");
+    for (index, result) in results.iter().enumerate() {
+        assert!(!result["is_error"].bool());
+        assert_eq!(result["result_index"].integer(), index as i64);
+    }
+    assert_one_session(&records);
+}
+
+/// Runs `argv` with `stdin` against the local Ollama server and returns its records after
+/// checking for an empty stderr and exit 0.
+fn live(argv: &[&str], stdin: &str) -> Vec<Json> {
+    let dirs = FreshDirs::new();
+    let mut command = dirs.command(argv);
+    command
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_API_KEY", "ollama")
+        .env("ANTHROPIC_BASE_URL", "http://127.0.0.1:11434")
+        .env("ANTHROPIC_MODEL", "qwen3:0.6b")
+        .env("NO_PROXY", "127.0.0.1,localhost");
+    let output = feed(&mut command, stdin);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    records(&String::from_utf8(output.stdout).expect("UTF-8 stdout"))
+}

@@ -22,11 +22,17 @@ impl MockProvider {
     /// Starts the mock on a free loopback port. It answers every Messages request with `reply`,
     /// streamed when the request asks for a stream, and logs to `mock.jsonl` in `dir`.
     pub fn start(dir: &Path, reply: &str) -> MockProvider {
+        MockProvider::start_with(dir, &["--reply", reply])
+    }
+
+    /// Starts the mock with `args`, its options other than `--log` (README), logging to
+    /// `mock.jsonl` in `dir`.
+    pub fn start_with(dir: &Path, args: &[&str]) -> MockProvider {
         let log = dir.join("mock.jsonl");
         let mut child = Command::new(binary())
             .arg("--log")
             .arg(&log)
-            .args(["--reply", reply])
+            .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -53,14 +59,34 @@ impl MockProvider {
         format!("http://127.0.0.1:{}", self.port)
     }
 
-    /// Stops the mock and returns the requests it logged, in the order they arrived.
-    pub fn finish(mut self) -> Vec<Json> {
+    /// Every record the mock has logged so far: requests, events, ticks and responses.
+    pub fn log(&self) -> Vec<Json> {
+        fs::read_to_string(&self.log)
+            .unwrap_or_default()
+            .lines()
+            .map(Json::parse)
+            .collect()
+    }
+
+    /// Releases `n` held stream events (`--manual-ticks`).
+    pub fn tick(&self, n: usize) {
+        self.control(&format!("/__mock/tick?n={n}"));
+    }
+
+    fn control(&self, target: &str) {
         if let Ok(mut control) = TcpStream::connect(("127.0.0.1", self.port)) {
-            let _ = control.write_all(
-                b"POST /__mock/shutdown HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n",
+            let request = format!(
+                "POST {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\
+                 Connection: close\r\n\r\n"
             );
+            let _ = control.write_all(request.as_bytes());
             let _ = control.read_to_end(&mut Vec::new());
         }
+    }
+
+    /// Stops the mock and returns the requests it logged, in the order they arrived.
+    pub fn finish(mut self) -> Vec<Json> {
+        self.control("/__mock/shutdown");
         let _ = self.child.wait();
         fs::read_to_string(&self.log)
             .unwrap_or_default()
