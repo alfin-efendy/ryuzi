@@ -65,7 +65,7 @@
     "evidenceId": "bfccc80f-d25e-44b4-bb48-b5c0967bd905",
     "summary": "In a trusted workspace with the prompt on stdin the model key follows the same order as above: local over project over user. ANTHROPIC_MODEL wins over every settings file, and --model wins over ANTHROPIC_MODEL and the settings. The winning ID is sent unchanged.",
     "conditions": [
-      "the conditions above, with these differences: each run has a fresh probe root under a new probe directory (D:\\ryuzi-probes\\c09-w7), and the check before each run found no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git from it up to the drive root; HOME and USERPROFILE are the probe root and the workspace is {home}\\ws",
+      "the conditions above, with these differences: each run has a fresh probe root under a new probe directory outside the account's home directory, and the check before each run found no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git from it up to the drive root; HOME and USERPROFILE are the probe root and the workspace is {home}\\ws",
       "HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19130, a loopback port assigned to this runner that nothing bound: before each run the runner waited until nothing had listened there for 1 s, then polled it every 0.3 s until the run ended, and no poll saw a listener",
       "the dummy key has the form sk-ant-api03-… (68 characters); ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL are unset, and ANTHROPIC_MODEL is unset unless a case sets it",
       "the workspace is trusted: the profile's .claude.json holds only projects[{workspaceFwd}].hasTrustDialogAccepted true",
