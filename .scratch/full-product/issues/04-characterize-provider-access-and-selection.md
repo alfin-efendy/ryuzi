@@ -363,6 +363,14 @@ Measured in wave 7:
     - Observed: the flag and the variable give the same screens and requests; only the resume hint differs (`claude --model <value> --resume <id>` for the flag). No screen names either origin, and nothing is written to `settings.json`.
     - Negative path: an unknown ID is not refused at start; an interactive 404 was not measured.
     - Unmeasured: either value against local or managed settings.
+28. **Session-naming model under `ANTHROPIC_SMALL_FAST_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` and `ANTHROPIC_AUTH_TOKEN`.** [session-naming-helper-variables-120x40](../../../fixtures/selection/session-naming-helper-variables-120x40.json), evidence `d7176ede-1d6a-4da0-a72b-40143f15fb88`.
+    - Invocation: interactive, one prompt and Ctrl+C twice; print, `-p` with the prompt as an argument (stdin at EOF) or on stdin. Each case sets one variable, with a dummy key of each form of entry 16; one case sets a dummy token and no key.
+    - Observed, interactive: with `ANTHROPIC_SMALL_FAST_MODEL`, the session-naming request goes to that ID for every key form; with `ANTHROPIC_DEFAULT_HAIKU_MODEL`, to that ID for every key form. Both are sent with effort `high` and `max_tokens` 32000; only the first has `claude-code-20250219` in its beta list.
+    - Observed, interactive: with `ANTHROPIC_AUTH_TOKEN`, it goes to the main model `claude-opus-5-5` for every key form, `sk-ant-api03-` included. Requests carry `Authorization: Bearer` with the token, and `x-api-key` when a key is set. With both set, the start screen warns `⚠ Both ANTHROPIC_AUTH_TOKEN and ANTHROPIC_API_KEY set · auth may not work as expected` with two hint lines.
+    - Observed: the turn is unchanged in every case (`claude-opus-5-5`, effort `medium`).
+    - Observed, print: every case makes one request, to `claude-opus-5-5` with 14 tools, and no session-naming request. Stdout is `Mock reply.`, stderr is empty and nothing warns about two credentials. No output contains any part of the key or the token.
+    - Negative path: without these variables the key form decides (entry 16).
+    - Unmeasured: a gateway, another provider and an account.
 
 ### Multi-provider differences (ADR 0001)
 
@@ -434,5 +442,6 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - Batch 1 measured entry 22, with 1 new fixture under `fixtures/access/`, evidence `7f4469cd-9096-4a6a-b63e-a61f2a34e6ca`.
   - Batch 2 measured entries 23 to 25, with 3 new fixtures under `fixtures/selection/`, evidence `6fb4c80b-3339-4239-bbba-d423e2e38fd7`.
   - Batch 3 measured entries 26 and 27, with 1 new fixture under `fixtures/selection/` and 1 under `fixtures/access/`, evidence `333b4f01-4c0e-4acd-9c24-b9bbba3275be`.
+  - Batch 4 measured entry 28, with 1 new fixture under `fixtures/selection/`, evidence `d7176ede-1d6a-4da0-a72b-40143f15fb88`.
   - Incident in a pilot of entry 22 (evidence `7f4469cd-…`, directory `pilot-no`, with a note). After No, the pilot's next step sent Enter without waiting for a known screen. That selected "Claude account with subscription" on the login-method list. The comparator printed a sign-in URL and called `rundll32` to open it, which started the system browser under the probe's app-data directory. The browser created a fresh profile there and, judging by a seed file it wrote, reached at least one of its vendor's services beyond loopback. Whether it loaded the sign-in URL is unknown. No credential was entered and no sign-in completed. The browser had exited when checked 40 s later; its profile directory and the run's copy of the probe directories were deleted. This breaks the rule that nothing goes beyond loopback, and is reported as such. Since then every Enter waits for the screen it is meant for, and no driver sends Enter, Space or a digit on the login-method list.
   - These record the comparator's behavior; they are not a Ryuzi delivery.
