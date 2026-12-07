@@ -258,6 +258,21 @@ The `--model` cases kept the conditions of [print-model-full-id](../../../fixtur
 
 The comparator checks the input and the stream-json requirement before it uses the key or the base URL, and it has no model check: whether a model is set does not change these results. Ryuzi's model check (ADR 0020) sits between those input checks and the Provider settings and has no comparator counterpart (`P05-no-model-conditions.json`).
 
+#### Entries 4 and 6: P01's queued points
+
+These cases kept the conditions of [hidden options](../../../fixtures/cli/hidden-options.json): no key and no mock. From this batch on, the harness also sampled the TCP table every 25–30 ms for the processes in each run's job. No run had a connection.
+
+- [x] `--pool ccpool_<id>` with stdout piped and no prompt, stdin empty, whitespace only, and U+FEFF followed by LF
+- [x] `--verbose=1`, `--input-format=nope`, `-vx` and `mcp --verison` at piped EOF
+
+| Invocation | Mode and preconditions | Observable result | Negative path | Evidence |
+| --- | --- | --- | --- | --- |
+| [`--pool ccpool_x`](../../../fixtures/cli/pool-without-prompt.json), no prompt argument | Hosted launch, piped; stdin empty, whitespace only, or `EF BB BF 0A`; no key | `Error: non-interactive --environment requires a prompt (positional or stdin). Run from a TTY for an interactive cloud session.` and LF on stderr, exit 1, empty stdout. The profile is initialized (`.claude.json`, one backup, `sessions/`) and `claude/` appears in the temporary directory. A byte order mark counts as blank. The message names `--environment`, not `--pool` | A value without `ccpool_`: [hidden options](../../../fixtures/cli/hidden-options.json). With a prompt: entry 5 | `14219f3b-f9ba-4311-832b-11bac8cb18fe` |
+| [`--verbose=1`](../../../fixtures/cli/attached-value-and-subcommand-option-shapes.json) | Root, piped, stdin at EOF | `error: unknown option '--verbose=1'` and LF, `(Did you mean --verbose?)` and LF, exit 1, no entries | — | `b5515df2-b48c-4a0a-a9f4-642f31b22c82` |
+| [`--input-format=nope`](../../../fixtures/cli/attached-value-and-subcommand-option-shapes.json) | As above | `error: option '--input-format <format>' argument 'nope' is invalid. Allowed choices are text, stream-json.` and LF, exit 1, no entries; no `-p` is needed | — | As above |
+| [`-vx`](../../../fixtures/cli/attached-value-and-subcommand-option-shapes.json) | As above | `2.1.337 (Claude Code)` and LF on stdout, empty stderr, exit 0, no entries: `-v` prints and exits before `-x` is read | P01 pins Ryuzi's `-vx` as non-successful, so this is a recorded difference, not a target | As above |
+| [`mcp --verison`](../../../fixtures/cli/attached-value-and-subcommand-option-shapes.json) | As above | `error: unknown option '--verison'` and LF, exit 1, no entries. The subcommand has no `--version`, so there is no suggestion | The root's `--verison` suggests `--version` ([unknown option shapes](../../../fixtures/cli/unknown-option-shapes.json)) | As above |
+
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
 
 ## Comments
