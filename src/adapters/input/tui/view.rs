@@ -311,11 +311,12 @@ impl Entry {
 }
 
 /// The command echoed after '❯' and an ordinary space, and the result of /tui naming the
-/// renderer that is running (fixtures/terminal/tui-noops-120x40.json).
+/// renderer that is running, after '⎿', a space and a no-break space
+/// (fixtures/terminal/tui-noops-120x40.json).
 pub fn already_using(command: &str, renderer: &str) -> Entry {
     Entry::Rows(vec![
         format!("❯ {command}"),
-        format!("  ⎿  Already using the {renderer} renderer."),
+        format!("  ⎿ \u{a0}Already using the {renderer} renderer."),
     ])
 }
 
