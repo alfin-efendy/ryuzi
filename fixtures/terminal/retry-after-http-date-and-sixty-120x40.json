@@ -3,6 +3,34 @@
   "family": "F05",
   "status": "characterized",
   "evidenceId": "fd06020c-22d8-447e-8861-72a8dc856e39",
+  "remeasurement": {
+    "evidenceId": "4af0bf53-88bd-4a36-a756-01b0affcca39",
+    "why": "the independent verifier of 056edb2 (evidence f6f9d984-21a5-494c-b3b4-3fce051cd045) saw the main request (mock seq 1) arrive 2 ms before the session-title request (seq 2) in its run tra1-429-retry-after-60.5-1, against the order that requests lists; everything else in that run, and all of its rerun, matched. The pair normalization below now covers that order",
+    "conditions": "the conditions above, with the same driver, the same mock and conpty-capture sources and a probe root of its own. The five first launches ran one at a time, then the five relaunches ran together, 0.3-40.7 s after their own first launch ended (evidenceId's runs: 338.4-436.3 s); the machine-wide serial lock was held from before the first launch until the last relaunch ended",
+    "runs": {
+      "429-retry-after-http-date": [
+        "fix-tty-429-date-1",
+        "fix-tty-429-date-2"
+      ],
+      "429-retry-after-60.5": [
+        "fix-tty-429-ra60-1",
+        "fix-tty-429-ra60-2",
+        "fix-tty-429-ra60-3"
+      ]
+    },
+    "observedRetryGapMs": {
+      "429-retry-after-http-date": [
+        565,
+        629
+      ],
+      "429-retry-after-60.5": [
+        71960,
+        73606,
+        66515
+      ]
+    },
+    "result": "every run matched every listed row, title and drawn cursor in order, the request sequence in arrival order (the title request came first in all five, 0-1 ms before the main request), the main transcript after exit, exit status 0, the provider plan and the compared profile and temporary-directory entries. The proxy logged no connection during any relaunch, no Credential Manager target was added or removed and the mock's stderr was empty"
+  },
   "platform": "Windows",
   "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
   "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
@@ -509,8 +537,8 @@
     }
   ],
   "expected": {
-    "httpDate": "an HTTP-date one hour ahead is ignored: the retry row ('✻ API error · retrying in {n}s · attempt 1/10') counts down the backoff and the retry is sent 522-529 ms after the 429, as in print mode (print/retry-after-http-date-and-sixty.json)",
-    "sixty": "retry-after: 60.5 is honored: the retry is sent 63249-65993 ms after the 429 (print: print/retry-after-http-date-and-sixty.json); the row first reads '✻ API error · retrying in 1m {n}s · attempt 1/10' and, once the countdown is under a minute, 'retrying in {n}s'. The composer keeps focus and the footer shows ' · esc to interrupt'; the reply's completion row gives the time in minutes and seconds",
+    "httpDate": "an HTTP-date one hour ahead is ignored: the retry row ('✻ API error · retrying in {n}s · attempt 1/10') counts down the backoff, and the retry follows the 429 after the first backoff wait, 500-625 ms by the rule of print/retry-before-stream.json, as in print mode (print/retry-after-http-date-and-sixty.json). Measured from the 429's end to the retry on the mock's clock, which adds the client's scheduling time, the gap was 522-529 ms in evidenceId and 565-629 ms in the re-measurement (observed, not compared)",
+    "sixty": "retry-after: 60.5 is honored: the retry follows the 429 after a wait of 60-75 s (the header's 60 s plus 0-25 %, the rule of print/retry-after-http-date-and-sixty.json); the gap was 63249-65993 ms in evidenceId and 66515-73606 ms in the re-measurement (observed, not compared). The row first reads '✻ API error · retrying in 1m {n}s · attempt 1/10' and, once the countdown is under a minute, 'retrying in {n}s'. The composer keeps focus and the footer shows ' · esc to interrupt'; the reply's completion row gives the time in minutes and seconds",
     "files": {
       "profile": [
         ".claude.json",
@@ -539,7 +567,8 @@
     "A step's rows are the rows that changed since the previous step's state; the first step lists its non-blank rows, and a step marked full lists every row. Trailing spaces are ignored. The composer prompt is ❯ followed by U+00A0, and in rows that start with '  ⎿' the space after ⎿ is U+00A0; both are compared as spaces.",
     "observedMs gives, per run, the first and last capture times at which the step's state was seen; observed values are not compared.",
     "requests lists every request of the relaunch in order: the model, for claude-opus-5-5 the history (role and text blocks, with {systemReminder} for the leading <system-reminder> block and {environment} for the environment block), whether the body equals the first main request's, and how the mock ended it.",
+    "A session-title request and the main request sent for the same prompt are started together and reach the mock on separate connections, so their arrival order is a race. Over the 84 such pairs in the evidence of the eight wave-7 terminal fixtures, the re-measurement 4af0bf53-88bd-4a36-a756-01b0affcca39 and the verifier's f6f9d984-21a5-494c-b3b4-3fce051cd045, the main request arrived from 2 ms before to 37 ms after the title request on the mock's clock, and first once (f6f9d984, run tra1-429-retry-after-60.5-1). requests lists each such pair title first and their relative order is not compared; the order of the main requests among themselves and each pair's place among the other requests are compared. Static reading (chunk-7efwbsvy.js): at the start of a Turn the client calls requestSessionTitle and goes on without awaiting it.",
     "{httpDate+3600s} is that IMF-fixdate; {minutes} in a retry row is the countdown's whole minutes."
   ],
-  "coverage": "Each variant ran twice in separate fresh profiles; the runs agreed on every listed row, title, drawn cursor, request sequence, main transcript after exit and exit status. Not covered: an HTTP-date on a 529 or 500, and retry-after above 60 s interactively (print/retry-after-529-long-and-short.json)."
+  "coverage": "Each variant ran twice in separate fresh profiles (evidenceId), and the re-measurement (remeasurement.evidenceId) ran the HTTP-date variant twice and the 60.5 variant three times more; all runs agreed on every listed row, title, drawn cursor, request sequence (under the pair normalization), main transcript after exit and exit status. Not covered: an HTTP-date on a 529 or 500, and retry-after above 60 s interactively (print/retry-after-529-long-and-short.json)."
 }
