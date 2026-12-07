@@ -971,6 +971,124 @@ fn the_mention_list_outside_git() {
     probe.assert_no_provider_request();
 }
 
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_mention_list_for_a_folder_a_line_range_and_a_spaced_path() {
+    // fixtures/discovery/mention-breadth-120x40.json, the list rows before each submission, in
+    // one launch: what a submitted mention sends needs a Provider (M2, ADR 0007).
+    let probe = Probe::new();
+    let run = probe.dir("run");
+    let workspace = probe.dir("run/ws");
+    probe.seed_profile(&[&workspace]);
+    let notes: String = (1..=6).map(|n| format!("note line {n}\n")).collect();
+    let files = [
+        ("README.md", "# Probe workspace\n".to_string()),
+        ("notes.txt", notes),
+        ("secret.log", "secret probe line\n".into()),
+        (".gitignore", "secret.log\n".into()),
+        ("src/lib.rs", "pub fn probe() {}\n".into()),
+        ("src/app/main.rs", "fn main() {}\n".into()),
+        ("src/app/util.rs", "pub fn util() {}\n".into()),
+        ("docs/guide.md", "# Guide\n".into()),
+        ("my notes.txt", "spaced line one\nspaced line two\n".into()),
+    ];
+    for (name, content) in &files {
+        let path = workspace.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+    fs::write(
+        run.join("outside.txt"),
+        "outside line one\noutside line two\n",
+    )
+    .unwrap();
+    let steps = [
+        composer(),
+        text("src", "look at @src"),
+        keys("src down", &["Down"]),
+        keys("src enter", &["Enter"]),
+        text("src please", "please"),
+        keys("src cleared", &["Backspace"; 22]),
+        text("range", "look at @notes.txt#L2-4 please"),
+        keys("range cleared", &["Backspace"; 30]),
+        text("my", "look at @my"),
+        keys("my down", &["Down"]),
+        keys("my enter", &["Enter"]),
+        text("my please", "please"),
+        keys("my cleared", &["Backspace"; 31]),
+        text("outside", "look at @..\\outside.txt please"),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ];
+    let capture = probe.launch(&workspace, (120, 40), &steps);
+    let head = [
+        (31, mention(false, "src\\")),
+        (32, mention(false, "src\\app\\")),
+        (33, mention(false, "src\\lib.rs")),
+        (37, "❯\u{a0}look at @src".to_string()),
+    ];
+    assert_rows(capture.screen("src"), &head, "look at @src");
+    assert_drawn_cursor(capture.screen("src"), 37, 14, "look at @src");
+    assert_tied(
+        &capture,
+        "src",
+        [34, 35],
+        ["src\\app\\main.rs", "src\\app\\util.rs"],
+    );
+    assert_rows(
+        capture.screen("src down"),
+        &[(31, mention(true, "src\\"))],
+        "src down",
+    );
+    assert_tied(
+        &capture,
+        "src down",
+        [34, 35],
+        ["src\\app\\main.rs", "src\\app\\util.rs"],
+    );
+    // Enter on a folder inserts its path, ending with '\', and one space.
+    let mut entered = blank(31..=35);
+    entered.extend(composer_rows((120, 40), "look at @src\\"));
+    assert_rows(capture.screen("src enter"), &entered, "src enter");
+    assert_drawn_cursor(capture.screen("src enter"), 37, 16, "src enter");
+    assert_rows(
+        capture.screen("src please"),
+        &[(37, "❯\u{a0}look at @src\\ please".to_string())],
+        "src please",
+    );
+    // Typed in one write, the list closes at the space.
+    let mut range = blank(31..=35);
+    range.extend(composer_rows((120, 40), "look at @notes.txt#L2-4 please"));
+    assert_rows(capture.screen("range"), &range, "line range");
+    assert_drawn_cursor(capture.screen("range"), 37, 32, "line range");
+    let mut my = blank(31..=34);
+    my.push((35, mention(false, "my notes.txt")));
+    my.push((37, "❯\u{a0}look at @my".into()));
+    assert_rows(capture.screen("my"), &my, "look at @my");
+    assert_drawn_cursor(capture.screen("my"), 37, 13, "look at @my");
+    assert_rows(
+        capture.screen("my down"),
+        &[(35, mention(true, "my notes.txt"))],
+        "my down",
+    );
+    // A path that holds a space is inserted in double quotes, then one space.
+    let mut quoted = blank(31..=35);
+    quoted.extend(composer_rows((120, 40), "look at @\"my notes.txt\""));
+    assert_rows(capture.screen("my enter"), &quoted, "my enter");
+    assert_drawn_cursor(capture.screen("my enter"), 37, 26, "my enter");
+    assert_rows(
+        capture.screen("my please"),
+        &[(37, "❯\u{a0}look at @\"my notes.txt\" please".to_string())],
+        "my please",
+    );
+    let mut outside = blank(31..=35);
+    outside.extend(composer_rows((120, 40), "look at @..\\outside.txt please"));
+    assert_rows(capture.screen("outside"), &outside, "outside the workspace");
+    assert_drawn_cursor(capture.screen("outside"), 37, 32, "outside the workspace");
+    assert_profile(&probe, &[], "mention breadth");
+    probe.assert_no_provider_request();
+}
+
 /// The folder that holds git, from this process's PATH.
 fn git_folder() -> PathBuf {
     let path = env::var_os("PATH").expect("PATH");
