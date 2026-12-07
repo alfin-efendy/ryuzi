@@ -94,12 +94,12 @@
   "negativePath": "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 suppresses every source, user and local included. A child folder's file is never in messages[0]; it is attached only after a tool reads in that folder. A user-level AGENTS.md is ignored.",
   "unmeasuredTriggers": "Only Read was measured as the trigger for a child folder's file; Edit, Write, search tools and a second read in the same folder were not.",
   "ryuziDifference": {
-    "adr": "docs/adr/0001-parity-contract.md, docs/adr/0004-own-profile-and-environment-namespace.md and docs/adr/0005-project-settings-under-ryuzi-directory.md",
-    "instructionFileName": "Ryuzi reads project instructions only from AGENTS.md (ADR 0001), so its counterpart layout puts AGENTS.md where this one puts CLAUDE.md; CLAUDE.local.md has no counterpart (ADR 0005).",
-    "undecided": [
-      "a Ryuzi user-level instructions file in the profile (~/.ryuzi/, ADR 0004): the comparator reads {profile}\\CLAUDE.md and ignores {profile}\\AGENTS.md, and ADR 0001 speaks only of project instructions",
-      "whether Ryuzi reads AGENTS.md in ancestors above the workspace and attaches a child folder's AGENTS.md after a tool reads there, as the comparator does for CLAUDE.md",
-      "a counterpart of CLAUDE_CODE_DISABLE_CLAUDE_MDS"
+    "adr": "docs/adr/0001-parity-contract.md, docs/adr/0004-own-profile-and-environment-namespace.md, docs/adr/0005-project-settings-under-ryuzi-directory.md and docs/adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md",
+    "instructionFileName": "Under ADR 0026 Ryuzi's counterpart layout puts AGENTS.md where this one puts CLAUDE.md, in the profile directory and on the walk, and AGENTS.local.md where it puts CLAUDE.local.md. Ryuzi never reads the CLAUDE names (ADR 0001, ADR 0005).",
+    "decided": [
+      "The user-level file is AGENTS.md in Ryuzi's profile directory, ~/.ryuzi/AGENTS.md or that file under RYUZI_CONFIG_DIR (ADR 0026, ADR 0004): the counterpart of {profile}\\CLAUDE.md here, loaded first with the user label. The two user-level AGENTS.md cases record that the comparator ignores a profile AGENTS.md; where 'user-level AGENTS.md alone' sends nothing, Ryuzi sends its profile AGENTS.md as the user source, as the comparator sends {profile}\\CLAUDE.md (the file name substituted).",
+      "The walk: AGENTS.md in ancestors above the workspace, the order user, outermost ancestor down to the workspace, then AGENTS.local.md, and a child folder's AGENTS.md attached after a Read in that folder as a reminder after the tool result follow the comparator's CLAUDE.md behavior recorded here (ADR 0026; parity with the file name substituted).",
+      "The disable variable: RYUZI_DISABLE_AGENTS_MDS suppresses every source, user and local included, as CLAUDE_CODE_DISABLE_CLAUDE_MDS does here (ADR 0026, extending ADR 0004's mapping)."
     ]
   },
   "remeasure": {

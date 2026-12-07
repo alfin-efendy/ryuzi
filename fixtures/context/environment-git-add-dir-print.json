@@ -74,11 +74,11 @@
   "negativePath": "Outside a repository the git context block is absent (not empty) and the environment says 'Is a git repository: false'. Without the variable, an added directory contributes only its environment line: neither its CLAUDE.md nor its AGENTS.md is read.",
   "staticOnly": "By static reading, an added directory's instruction files are also read when a hidden settings option for additional-directory instructions is set, or once an interactive question about them has been answered; neither was measured. How the main-branch value is chosen when a remote exists was not measured.",
   "ryuziDifference": {
-    "adr": "docs/adr/0001-parity-contract.md and docs/adr/0004-own-profile-and-environment-namespace.md",
+    "adr": "docs/adr/0001-parity-contract.md, docs/adr/0004-own-profile-and-environment-namespace.md, docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md and docs/adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md",
     "identity": "the git context block's closing note names the comparator (bundled text); Ryuzi's own text substitutes its name.",
-    "undecided": [
-      "whether Ryuzi reads an added directory's AGENTS.md, and under which RYUZI_ variable or setting, given that the comparator needs CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD",
-      "the wording of Ryuzi's git context and environment blocks (the comparator's are bundled text)"
+    "decided": [
+      "Added directories: without a variable, an added directory contributes only its environment line. RYUZI_ADDITIONAL_DIRECTORIES_AGENTS_MD is the counterpart of CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD; with it set, Ryuzi reads the added directory's AGENTS.md as a project source where the comparator reads its CLAUDE.md (ADR 0026, extending ADR 0004's mapping). Ryuzi never reads the added directory's CLAUDE.md.",
+      "Wording: the git context and environment blocks are bundled text sent to the Provider. ADR 0026 does not cover them; under ADR 0025's rule for such prose Ryuzi writes its own wording, and the comparison is the recorded field values, the facts the environment lines carry, and each block's presence and place."
     ]
   },
   "normalizations": [

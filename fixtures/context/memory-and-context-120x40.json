@@ -42,7 +42,7 @@
       "rows": {
         "33": "  ❯ /memory                     Edit CLAUDE.md files and memory settings",
         "36": "{ruleFullWidth}",
-        "37": "❯ /memory",
+        "37": "❯\u00a0/memory",
         "38": "{ruleFullWidth}",
         "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
       },
@@ -99,9 +99,9 @@
       "input": { "keys": ["Esc"] },
       "rows": {
         "10": "❯ /memory",
-        "11": "  ⎿  Closed memory",
+        "11": "  ⎿ \u00a0Closed memory",
         "36": "{ruleFullWidth}",
-        "37": "❯",
+        "37": "❯\u00a0",
         "38": "{ruleFullWidth}",
         "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
       },
@@ -113,7 +113,7 @@
       "layout": "all",
       "rows": {
         "13": "❯ /context",
-        "14": "  ⎿  Context usage",
+        "14": "  ⎿ \u00a0Context usage",
         "15": "     ⛀ ⛀ ⛀ ⛀ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   Opus 5.5",
         "16": "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   claude-opus-5-5",
         "17": "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   2.3k/400k tokens (0.6%)",
@@ -128,7 +128,7 @@
         "27": "     Auto-compact window:  auto (400k tokens)",
         "29": "     5 memory files · 13 skills",
         "30": "     /context all to expand",
-        "37": "❯"
+        "37": "❯\u00a0"
       },
       "agentsLayoutDifferences": {
         "17": "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   2.2k/400k tokens (0.6%)",
@@ -181,13 +181,13 @@
         "21": "     Built-in",
         "22-34": "thirteen built-in skill rows, '     ├ {name}: ~{n} tokens', the last with └ (bundled skills, F10)",
         "36": "{ruleFullWidth}",
-        "37": "❯",
+        "37": "❯\u00a0",
         "38": "{ruleFullWidth}",
         "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
       },
       "agentsLayout": {
         "rows": {
-          "1": "  ⎿  Context usage",
+          "1": "  ⎿ \u00a0Context usage",
           "16": "     Memory files · /memory",
           "17": "     └ AGENTS.md: 12 tokens"
         },
@@ -203,7 +203,7 @@
     {
       "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
       "exitCode": 0,
-      "afterExit": "'Resume this session with:' and '{command} --resume {sessionId}' on the main screen"
+      "afterExit": "'Resume this session with:' and '{executable} --resume {sessionId}' on the main screen"
     }
   ],
   "expected": {
@@ -218,13 +218,20 @@
     "note": "unlike the print runs, no plugins/store/ entry is written"
   },
   "negativePath": "Esc closes /memory with 'Closed memory' and changes nothing; no request is sent by /memory. A child folder's CLAUDE.md is neither listed nor counted.",
-  "decisionInputs": [
-    "ADR 0007 (docs/adr/0007-no-model-request-before-a-submitted-prompt.md) says no model request of any kind is sent before an explicitly submitted prompt and that slash-command input never triggers one. The comparator's /context sends 32 or 28 count_tokens requests with an empty history, among them the instruction files' text. Whether a token-count request is a model request under ADR 0007, and how Ryuzi's /context counts otherwise, is not decided here.",
-    "The comparator keeps /memory and /context records, and the /context output, in the history that the counting request carries; ADR 0013 decides only /login and /model.",
-    "Ryuzi reads project instructions only from AGENTS.md (ADR 0001), so its memory view lists AGENTS.md where this one lists CLAUDE.md; the 'User instructions' and 'Project instructions' rows name CLAUDE.md, and the menu row reads 'Edit CLAUDE.md files and memory settings'. Which file the Ryuzi rows name, and whether a user-level file exists, follows the open user-level question of ancestor-local-user-print.json. The rule and CLAUDE.local.md rows have no Ryuzi counterpart (ADR 0005)."
+  "decided": [
+    "The token counts: docs/adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md (ADR 0026) puts /context outside ADR 0007's rule, because submitting the command is the explicit request. Where the Provider has a token-count endpoint, the Anthropic Messages count_tokens endpoint, Ryuzi's /context counts through it as the comparator does (parity); otherwise it counts with a local estimate and the view labels the figures as an estimate (deliberate difference). The count of the conversation carries Session content, so the design's history dispatch rule applies to it. /memory, a lone '/' and a command still being typed send nothing.",
+    "Command records: under ADR 0026, which extends ADR 0013, the /memory and /context records and the /context output are command records. Ryuzi shows them in the transcript and stores them as non-turn events, but never sends them to the Provider: not in later Messages requests and not in /context's counts. Its count of the conversation therefore carries neither the /memory record and its 'Closed memory' output nor, for /context all, the first /context's record and output, and its Messages figure differs from the comparator's by them (deliberate difference).",
+    "Rows that name files: under ADR 0026 the /memory and /context all rows name Ryuzi's files where the comparator names its own, AGENTS.md for CLAUDE.md (ADR 0001): the user file in Ryuzi's profile directory (~/.ryuzi/AGENTS.md, or ~/profile/AGENTS.md under this fixture's profile override), ./AGENTS.md for the workspace, .ryuzi\\rules\\style.md for the rule and AGENTS.local.md for the local file. The menu row's description names AGENTS.md where this one names CLAUDE.md. The 'agents' layout shows the comparator's fallback from CLAUDE.md to AGENTS.md, which has no separate Ryuzi counterpart because AGENTS.md is already Ryuzi's primary name (ADR 0026)."
   ],
+  "recheck": {
+    "kind": "text only; no comparator run",
+    "evidenceIds": ["e2a6ae34-a237-4015-a9b8-67ca9c51773d", "50519160-0fab-4cb4-b1eb-0a42243e8c0c"],
+    "observed": "every row this fixture gives as an exact text, commonRows included, was compared with the matching snapshot after the placeholders and with trailing ASCII spaces removed: 358 rows in the main evidence's four runs (98 in each 'all' run, 81 in each 'agents' run) and 65 in the one 'agents' run of a wave-5 verifier (R3, 50519160), which ran /memory, Esc and /context only. All 423 were equal. Over every snapshot of the five runs, U+00A0 appeared at row 37 column 1 in each alternate-screen snapshot except those of the open memory dialog, which covers the composer; at column 4 of rows 11 and 14 from the snapshot where each result is drawn until /context all scrolls the view; and at column 4 of row 1 in the agents layout after /context all; nowhere else. Main-screen rows 1 and 2 after exit read 'Resume this session with:' and 'claude --resume {sessionId}' in all five runs",
+    "correction": "the earlier versions wrote U+0020 in rows 11, 14 and 37 and in row 1 of the agents layout where the comparator draws U+00A0, did not state the no-break-space rule, and named the executable in the resume hint {command}, the placeholder compact-120x40.json uses for the typed command; it is now {executable}"
+  },
   "normalizations": [
-    "{overlineFullWidth} is 120 '▔' and {ruleFullWidth} 120 '─'. {sessionId} varies. Rows not listed in a step are blank or as in the previous step.",
+    "{overlineFullWidth} is 120 '▔' and {ruleFullWidth} 120 '─'. {sessionId} varies. {executable} is the command name the resume hint prints: 'claude' in every capture; Ryuzi prints its own command name (ADR 0001). Rows not listed in a step are blank or as in the previous step.",
+    "Trailing ASCII spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), also before a typed command, and in result rows that start with '  ⎿' the character after '⎿ ' is U+00A0; both are written \\u00a0 here: row 37 throughout, rows 11 ('Closed memory') and 14 ('Context usage'), and row 1 of the agents layout after /context all. The echoes of a submitted command (rows 10 and 13), the menu pointer (row 33) and the memory dialog's pointer use an ordinary space.",
     "The order of the concurrent count_tokens requests is not compared; their contents are compared as a multiset.",
     "Bundled system-prompt sections, tool definitions and the markdown form of /context's output are not recorded. The token figures depend on the mock's count reply."
   ],

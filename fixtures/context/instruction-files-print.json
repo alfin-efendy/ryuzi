@@ -117,15 +117,15 @@
   "negativePath": "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 removes the whole {instructionsReminder} block, AGENTS.md included. With CLAUDE.md present, AGENTS.md is not sent (cases 'both' and 'AGENTS.md in the parent, CLAUDE.md in the workspace').",
   "staticOnly": "The AGENTS.md support is a built-in plugin (agents-md) whose default mode reads AGENTS.md or .claude/AGENTS.md only when no CLAUDE.md, .claude/CLAUDE.md or CLAUDE.local.md exists on the walk, and drops a file whose trimmed text equals one already loaded. A settings option selects claude-md, claude-md-or-agents-md (default), claude-md-and-agents-md or managed-only; a legacy option maps none, claude, agents-fallback and both. The setting values, the deduplication and a feature flag that can turn the plugin off were not measured.",
   "ryuziDifference": {
-    "adr": "docs/adr/0001-parity-contract.md and docs/adr/0005-project-settings-under-ryuzi-directory.md",
-    "instructionFileName": "Ryuzi reads project instructions only from AGENTS.md (ADR 0001). The comparator reads CLAUDE.md first and falls back to AGENTS.md only when no CLAUDE name exists on the walk. So for the same workspace the comparator's source is CLAUDE.md where both exist, and Ryuzi's is AGENTS.md: the placement, path form and probe text are the comparison, the file name is the identity difference. In 'both', the comparator sends CLAUDE.md and drops AGENTS.md; Ryuzi never reads CLAUDE.md.",
-    "noCounterpart": "CLAUDE.md, .claude/CLAUDE.md, CLAUDE.local.md and .claude/rules/ have no .ryuzi/ counterpart, and Ryuzi never reads .claude/ (ADR 0005), so the .claude\\AGENTS.md case has no Ryuzi equivalent as recorded.",
-    "undecided": [
-      "whether Ryuzi reads AGENTS.md at every level of the ancestor walk, as the comparator does when it falls back",
-      "whether Ryuzi has an alternate location such as .ryuzi/AGENTS.md for .claude/AGENTS.md",
-      "whether Ryuzi expands @path imports inside AGENTS.md",
-      "the Ryuzi counterpart, if any, of CLAUDE_CODE_DISABLE_CLAUDE_MDS (ADR 0004 names the RYUZI_ variable namespace)",
-      "the wording and source label of Ryuzi's instructions block (the comparator's are bundled text)"
+    "adr": "docs/adr/0001-parity-contract.md, docs/adr/0004-own-profile-and-environment-namespace.md, docs/adr/0005-project-settings-under-ryuzi-directory.md, docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md and docs/adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md",
+    "instructionFileName": "AGENTS.md is Ryuzi's only instruction file name (ADR 0001). Under ADR 0026 Ryuzi reads AGENTS.md, .ryuzi/AGENTS.md and AGENTS.local.md where the comparator reads CLAUDE.md, .claude/CLAUDE.md and CLAUDE.local.md, and it never reads a CLAUDE name or .claude/ (ADR 0005). So for the same workspace the comparator's source is CLAUDE.md where both exist, and Ryuzi's is AGENTS.md: the placement, path form and probe text are the comparison, the file name is the identity difference. In 'both', the comparator sends CLAUDE.md and drops AGENTS.md; Ryuzi sends AGENTS.md.",
+    "fallback": "The comparator reads AGENTS.md only as a fallback when no CLAUDE name exists on the walk. That fallback has no separate Ryuzi counterpart, because AGENTS.md is already Ryuzi's primary name (ADR 0026). Ryuzi's counterpart of a case is its layout with each comparator name replaced: 'AGENTS.md alone' and 'AGENTS.md in the parent and in the workspace' give the results recorded here; in 'AGENTS.md in the parent, CLAUDE.md in the workspace' Ryuzi ignores the CLAUDE.md and sends the parent's AGENTS.md, as the comparator sends an ancestor's CLAUDE.md (ancestor-local-user-print.json); and the counterpart of '.claude\\AGENTS.md alone' is .ryuzi\\AGENTS.md alone, the place of .claude\\CLAUDE.md.",
+    "decided": [
+      "The walk: Ryuzi reads AGENTS.md at every level where the comparator reads CLAUDE.md, with the same order, label kinds and placement (ADR 0026; parity with the file name substituted).",
+      "The alternate location: .ryuzi/AGENTS.md, where the comparator reads .claude/CLAUDE.md (ADR 0026, amending ADR 0005's consequence).",
+      "@path imports inside AGENTS.md are expanded with the comparator's syntax, depth limit and silent drops (ADR 0026; parity), as imports-and-rules-print.json records them.",
+      "The disable variable: RYUZI_DISABLE_AGENTS_MDS is the counterpart of CLAUDE_CODE_DISABLE_CLAUDE_MDS (ADR 0026, extending ADR 0004's mapping); with it set, Ryuzi sends no instructions block, as in the negative case.",
+      "The instructions block: its placement, the source order and the labels follow the comparator (ADR 0026); this fixture records the labels by kind only. The block's preamble is bundled prose sent to the Provider, which Ryuzi writes itself (ADR 0025)."
     ]
   },
   "normalizations": [

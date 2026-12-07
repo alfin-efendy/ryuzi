@@ -53,10 +53,10 @@
       "rows": {
         "/compact": {
           "34": "  ❯ /compact                    Free up context by summarizing the conversation so far",
-          "37": "❯ /compact"
+          "37": "❯\u00a0/compact"
         },
         "/compact with instructions": {
-          "37": "❯ /compact Keep C07 probe instruction text.",
+          "37": "❯\u00a0/compact Keep C07 probe instruction text.",
           "note": "no menu rows once the argument is typed"
         }
       },
@@ -67,8 +67,8 @@
       "rows": {
         "10-20": "the two turns stay on screen unchanged",
         "22": "❯ {command}",
-        "23": "  ⎿  Compacted (ctrl+o to see full summary)",
-        "37": "❯",
+        "23": "  ⎿ \u00a0Compacted (ctrl+o to see full summary)",
+        "37": "❯\u00a0",
         "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
       },
       "requests": [
@@ -116,7 +116,7 @@
       "input": { "text": "Third probe prompt.", "then": ["Enter"] },
       "rows": {
         "22": "❯ {command}",
-        "23": "  ⎿  Compacted (ctrl+o to see full summary)",
+        "23": "  ⎿ \u00a0Compacted (ctrl+o to see full summary)",
         "25": "❯ Third probe prompt.",
         "27": "● Reply three.",
         "29": "✻ {verb} for {seconds}s · done {clock}"
@@ -153,7 +153,7 @@
     {
       "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
       "exitCode": 0,
-      "afterExit": "'Resume this session with:' and '{command} --resume {sessionId}' on the main screen"
+      "afterExit": "'Resume this session with:' and '{executable} --resume {sessionId}' on the main screen"
     }
   ],
   "expected": {
@@ -167,11 +167,11 @@
     "temporaryDirectoryAfterExit": ["claude/"]
   },
   "negativePath": "Not measured as an error path: a failed or interrupted compaction request, /compact in an empty session, and Esc during compaction. The instructions case differs from the plain one only in the command row, the instructions line of the compaction request and the command-args of the next request.",
-  "decisionInputs": [
-    "ADR 0007 (docs/adr/0007-no-model-request-before-a-submitted-prompt.md) says slash-command input never triggers a model request. The comparator's /compact sends the whole conversation, with tools, to the active model when the command is entered. Whether Ryuzi's /compact may do so, and to which Provider and model, is not decided here.",
-    "ADR 0013 keeps /login and /model records out of requests and leaves other commands to their own entries. The comparator sends the /compact caveat, command record (with its instructions) and output in the next request.",
-    "The summary message names the comparator's transcript path inside its profile; Ryuzi's profile is ~/.ryuzi/ (ADR 0004). The summary preamble, compaction instructions and caveat are bundled text that Ryuzi does not copy.",
-    "After compaction the comparator re-attaches the instruction file to the next user message. With Ryuzi's AGENTS.md (ADR 0001) the same placement would carry AGENTS.md."
+  "decided": [
+    "The compaction request: docs/adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md (ADR 0026) puts /compact outside ADR 0007's rule, because submitting the command is the explicit request. Ryuzi sends the compaction request to the selected Provider when /compact is submitted; the design's history dispatch rule applies to it, and it does not release a first-transfer restriction. A lone '/', a command still being typed and every other command still send nothing (ADR 0007).",
+    "What is sent after compaction follows this fixture (parity), except the command records: under ADR 0026, which extends ADR 0013, the /compact caveat, command record (with its arguments) and output are command records. Ryuzi shows them in the transcript and stores them as non-turn events, but never sends them to the Provider, so its first request after compaction has no caveat, command-record or stdout block in messages[3] (deliberate difference). The compaction summary is content and is sent as messages[0], as here.",
+    "The compaction instructions and the summary message's fixed wording (its opening paragraph, the transcript line and the closing directions) are prose sent to the Provider, so Ryuzi writes its own (ADR 0026, citing ADR 0025; deliberate difference). The summary text taken from the reply's <summary> element, its place in messages[0] and the dropped <analysis> element are the comparison. The transcript the summary names lies in Ryuzi's profile, ~/.ryuzi/ (ADR 0004).",
+    "After compaction the next user message carries the instructions reminder again. Ryuzi does the same with AGENTS.md where this fixture carries CLAUDE.md (ADR 0026: parity with the file name substituted)."
   ],
   "remeasure": {
     "evidenceId": "ce01a9d6-e3a3-4895-937a-834aa0173b9c",
@@ -182,8 +182,15 @@
     "observed": "the four runs agreed with each other, with the two runs of the main evidence for each case and with a verifier's run of each case (ffc8f44f-ebe3-48e9-bc1d-1ab1e4a942f0) on every request marked remeasuredIn and on messages[1] of the first prompt's request, read from the bytes sent: each request's target, model and message roles; whether each listed message is a string or a block list; each listed block's members, cache_control and exact text where this fixture gives it; the instructions line of the compaction request; and the byte identity of the messages this fixture calls byte-identical. Against the main evidence they also agreed on every request's tool count, block kinds and probe text, on the screen of every snapshot step except row 35 and the footer suffix, on the transcript's sequence of entries, on exit status 0 and on the files the runs added. Each run's profile, temp and workspace effects are those listed in expected. No listener appeared on the proxy port, the Credential Manager target names did not change, and the comparator's sha256 matched the pin before the first and after the last run",
     "correction": "the earlier versions of this fixture gave the stdout block of the first request after compaction without its trailing LF and did not say that the caveat and command-record blocks end with one; described messages[0-4] of the compaction request as the conversation sent with the second prompt, although messages[3] changes from a block list with cache_control to a plain string; and said that the second prompt's request repeats messages[1] 'as before', although it changes from a block list with cache_control to a plain string. The main evidence and the verifier's runs show the same wire forms as the re-measurement"
   },
+  "recheck": {
+    "kind": "text only; no comparator run",
+    "evidenceIds": ["50519160-0fab-4cb4-b1eb-0a42243e8c0c", "4386c10c-cd58-41ab-8ee8-927a7fe0c736", "ce01a9d6-e3a3-4895-937a-834aa0173b9c"],
+    "observed": "every row this fixture gives as an exact text (66 per evidence ID: 17 in each /compact run and 16 in each run with instructions) was compared with the matching snapshot of each evidence ID's four runs, a wave-5 verifier's (R3, 50519160), the main evidence's and the re-measurement's, after the placeholders and with trailing ASCII spaces removed. All 198 were equal. Over every snapshot of the twelve runs, U+00A0 appeared at row 37 column 1 in each alternate-screen snapshot and at row 23 column 4 in each one from Enter on the command onward, and nowhere else. Main-screen rows 1 and 2 after exit read 'Resume this session with:' and 'claude --resume {sessionId}' in all twelve runs",
+    "correction": "the earlier versions wrote U+0020 in rows 23 and 37 where the comparator draws U+00A0, did not state the no-break-space rule, and used {command} both for the typed command and for the executable in the resume hint; the executable is now {executable}"
+  },
   "normalizations": [
-    "Placeholders and row conventions as in memory-and-context-120x40.json; marker(tag), {instructionsReminder} and {attributionReminder} as in instruction-files-print.json. {verb}, {seconds} and {clock} in completion rows vary; {sessionId} varies.",
+    "Placeholders and row conventions as in memory-and-context-120x40.json; marker(tag), {instructionsReminder} and {attributionReminder} as in instruction-files-print.json. {verb}, {seconds} and {clock} in completion rows vary; {sessionId} varies. {command} is the case's typed command (cases[].command): '/compact' or '/compact Keep C07 probe instruction text.'. {executable} is the command name in the resume hint, as defined in memory-and-context-120x40.json.",
+    "Trailing ASCII spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), also before a typed command, and in the result row under the command (row 23) the character after '⎿ ' is U+00A0; both are written \\u00a0 in rows 37 and 23. The echoes of a submitted prompt or command (rows 10, 16, 22 and 25) and the menu pointer (row 34) use an ordinary space.",
     "Row 35 (the effort notice) and the footer suffix ' · ← for agents' depend on elapsed time (timedRows in the /compact step) and are not compared in any step; footer rows are listed without the suffix.",
     "Request bodies are compared in the fields listed; system prompts, tool definitions, the compaction instructions, reminders and the summary preamble are bundled text and are not recorded. compactMetadata token counts and durations depend on the mock and timing and are not compared.",
     "Listed message contents and block texts are compared exactly, in their wire form: a string and a list of blocks differ, members such as cache_control are compared, and a trailing LF is part of the text."
