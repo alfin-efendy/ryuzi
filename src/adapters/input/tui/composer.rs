@@ -49,7 +49,8 @@ pub struct Composer {
     exit: Option<(ExitKey, Instant)>,
     esc: Option<Instant>,
     editor_hint: Option<Instant>,
-    paste_hint: Option<Instant>,
+    /// The placeholder of the last long paste, and when it was pasted.
+    paste_hint: Option<(String, Instant)>,
     pastes: usize,
 }
 
@@ -74,6 +75,12 @@ impl Composer {
             _ if lines == 1 => self.editor_hint = Some(now),
             _ => {}
         }
+        // The paste hint ends with its placeholder: cleared, deleted or edited.
+        let text = self.draft.text();
+        self.paste_hint = self
+            .paste_hint
+            .take()
+            .filter(|(placeholder, _)| text.contains(placeholder.as_str()));
         effects
     }
 
@@ -84,8 +91,8 @@ impl Composer {
                 if self.exit.is_some_and(|(key, _)| key == ExitKey::CtrlC) {
                     return vec![Effect::Exit];
                 }
+                // The Esc window, and its notice, run out on their own.
                 draft.clear();
-                self.esc = None;
                 self.exit = Some((ExitKey::CtrlC, now));
             }
             Key::CtrlD if !draft.is_empty() => draft.delete(),
@@ -155,7 +162,7 @@ impl Composer {
             _ => format!("[Pasted text #{} +{breaks} lines]", self.pastes),
         };
         self.draft.insert(&placeholder);
-        self.paste_hint = Some(now);
+        self.paste_hint = Some((placeholder, now));
     }
 
     /// Ends the windows and hints whose time is over.
@@ -164,7 +171,10 @@ impl Composer {
         self.exit = self.exit.filter(|(_, since)| now < *since + EXIT_WINDOW);
         self.esc = over(self.esc, ESC_WINDOW);
         self.editor_hint = over(self.editor_hint, EDITOR_HINT);
-        self.paste_hint = over(self.paste_hint, PASTE_HINT);
+        self.paste_hint = self
+            .paste_hint
+            .take()
+            .filter(|(_, since)| now < *since + PASTE_HINT);
     }
 
     /// When the next window or hint ends.
@@ -173,7 +183,9 @@ impl Composer {
             self.exit.map(|(_, since)| since + EXIT_WINDOW),
             self.esc.map(|since| since + ESC_WINDOW),
             self.editor_hint.map(|since| since + EDITOR_HINT),
-            self.paste_hint.map(|since| since + PASTE_HINT),
+            self.paste_hint
+                .as_ref()
+                .map(|(_, since)| *since + PASTE_HINT),
         ]
         .into_iter()
         .flatten()
@@ -185,7 +197,7 @@ impl Composer {
         match self.exit {
             Some((ExitKey::CtrlC, _)) => Some("  Press Ctrl-C again to exit"),
             Some((ExitKey::CtrlD, _)) => Some("  Press Ctrl-D again to exit"),
-            None => self.paste_hint.map(|_| "  paste again to expand"),
+            None => self.paste_hint.as_ref().map(|_| "  paste again to expand"),
         }
     }
 
