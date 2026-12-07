@@ -9,7 +9,7 @@ use adapters::input::cli::{self, Invocation};
 use adapters::input::{print, tui};
 use adapters::output::anthropic::Anthropic;
 use adapters::output::profile::{self, GlobalState};
-use adapters::output::{repository, settings};
+use adapters::output::{repository, settings, temporary};
 use application::workspace::{Opening, Profile};
 use domain::workspace::{ProjectValues, TrustRoot};
 
@@ -42,12 +42,64 @@ fn main() -> ExitCode {
                     .map(|provider| move |prompt: &str| provider.reply(prompt)),
             )
         }
-        Ok(Invocation::Unsupported) => cli::unsupported(),
+        Ok(Invocation::Refused {
+            message,
+            status,
+            set_up,
+        }) => {
+            if set_up {
+                temporary::create_directory();
+            }
+            cli::refuse(&message, status)
+        }
+        Ok(Invocation::Cloud) if !io::stdout().is_terminal() => {
+            cli::refuse(cli::CLOUD_NEEDS_TERMINAL, 1)
+        }
+        Ok(Invocation::RemoteControl) if !io::stdout().is_terminal() && !workspace_trusted() => {
+            cli::refuse(cli::REMOTE_CONTROL_UNTRUSTED, 1)
+        }
+        Ok(Invocation::Environment { prompt }) if !io::stdout().is_terminal() => {
+            environment(prompt)
+        }
+        Ok(
+            Invocation::Cloud
+            | Invocation::RemoteControl
+            | Invocation::Environment { .. }
+            | Invocation::Unsupported,
+        ) => cli::unsupported(),
         Err(error) => {
-            eprintln!("{error}");
+            cli::report(error);
             ExitCode::FAILURE
         }
     }
+}
+
+/// `--pool` with a self-hosted environment ID and stdout not on a terminal: after start-up sets up
+/// the temporary directory, no prompt is refused, and a prompt from the argument or stdin would
+/// start a session in a hosted environment, which Ryuzi does not have (ADR 0022). Stdin on a
+/// terminal is not read; that use is not implemented yet.
+fn environment(prompt: Option<String>) -> ExitCode {
+    let prompt = match prompt {
+        Some(prompt) => prompt,
+        None if io::stdin().is_terminal() => return cli::unsupported(),
+        None => io::read_to_string(io::stdin()).unwrap_or_default(),
+    };
+    temporary::create_directory();
+    match prompt.trim().is_empty() {
+        true => cli::refuse(cli::ENVIRONMENT_NEEDS_PROMPT, 1),
+        false => cli::refuse(&cli::unavailable("--environment"), 1),
+    }
+}
+
+/// Whether a trust record trusts the current directory, as a launch decides it.
+fn workspace_trusted() -> bool {
+    let Ok(workspace) = env::current_dir() else {
+        return false;
+    };
+    let home = profile::home_dir();
+    let root = TrustRoot::of(&workspace, repository::root(&workspace), home.as_deref());
+    GlobalState::load()
+        .is_some_and(|state| root.trusts(&workspace, |folder| state.accepted(folder)))
 }
 
 /// The current directory as a Workspace to open in the shell. `None` when stdin or stdout is not

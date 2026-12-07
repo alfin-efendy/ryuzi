@@ -35,7 +35,7 @@ pub fn run(
     let prompt = join_input(options.prompt.as_deref().unwrap_or(""), &stdin);
     if let Some(message) = input_error(&prompt) {
         temporary::create_directory();
-        eprintln!("{message}");
+        cli::report(message);
         return ExitCode::FAILURE;
     }
     let Some(reply) = reply else {
@@ -43,7 +43,7 @@ pub fn run(
     };
     temporary::create_directory();
     for notice in notices {
-        eprintln!("{notice}");
+        cli::report(notice);
     }
     match reply(&prompt) {
         Ok(reply) => cli::answer(&match options.output {
@@ -51,7 +51,7 @@ pub fn run(
             OutputFormat::Json => format!("{}\n", result(&reply, started)),
         }),
         Err(TurnError::Failed(reason)) => {
-            eprintln!("ryuzi: {reason}");
+            cli::report(format_args!("ryuzi: {reason}"));
             ExitCode::FAILURE
         }
     }

@@ -2,6 +2,7 @@
 //! query's answer reaches stdout.
 
 mod help;
+mod hidden;
 mod suggest;
 mod terminal;
 
@@ -24,9 +25,33 @@ pub enum Invocation {
     Interactive,
     /// One prompt, answered on stdout without a session.
     Print(PrintOptions),
+    /// A check of an option hidden from help failed: `message` on stderr, nothing on stdout, and
+    /// `status`. With `set_up`, the comparator checks after start-up has set up its temporary
+    /// directory.
+    Refused {
+        message: String,
+        status: u8,
+        set_up: bool,
+    },
+    /// `--remote` alone, which needs stdout on a terminal.
+    Cloud,
+    /// `--rc` alone, which needs stdout on a terminal or a trusted Workspace.
+    RemoteControl,
+    /// `--pool` with a self-hosted environment ID and the prompt argument, if there is one: with
+    /// a prompt, from the argument or stdin, a hosted-service use (ADR 0022).
+    Environment {
+        prompt: Option<String>,
+    },
     /// Not implemented yet; it must not report success.
     Unsupported,
 }
+
+/// `--remote` alone with stdout not on a terminal.
+pub const CLOUD_NEEDS_TERMINAL: &str = hidden::CLOUD_NEEDS_TERMINAL;
+/// `--rc` alone with stdout not on a terminal, in a Workspace no trust record trusts.
+pub const REMOTE_CONTROL_UNTRUSTED: &str = hidden::REMOTE_CONTROL_UNTRUSTED;
+/// `--pool` with a self-hosted environment ID and no prompt.
+pub const ENVIRONMENT_NEEDS_PROMPT: &str = hidden::ENVIRONMENT_NEEDS_PROMPT;
 
 /// What `-p` was given besides the prompt on stdin.
 pub struct PrintOptions {
@@ -109,21 +134,50 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
         Some(["--version", "--help"] | ["--help", "--version"]) => version(false),
         Some(["--version", operand]) if !operand.starts_with('-') => version(false),
         Some(["--help" | "-h"]) => Ok(Invocation::Help),
+        // An unknown option does not stop the parser: a version option after it still answers,
+        // and help is looked for among the unknown arguments before any of them is reported.
+        Some([option, "--version"]) if is_unknown_option(option) => version(false),
+        Some([option, "--help"]) if is_unknown_option(option) => Ok(Invocation::Help),
         Some(["--model"]) => Err(UsageError::MissingValue(help::MODEL)),
         Some(["--output-format"]) => Err(UsageError::MissingValue(help::OUTPUT_FORMAT)),
+        Some([format]) if format.starts_with(OUTPUT_FORMAT_EQUALS) => invalid_choice(
+            help::OUTPUT_FORMAT,
+            OUTPUT_FORMATS,
+            &format[OUTPUT_FORMAT_EQUALS.len()..],
+        ),
         Some(args) if args.iter().any(|arg| matches!(*arg, "-p" | "--print")) => print(args),
-        // An unknown option, alone or before one operand, which the diagnostic does not mention.
+        // An unknown option before operands, which the diagnostic does not mention.
         Some([option, operands @ ..])
-            if operands.len() <= 1
-                && !operands.iter().any(|operand| operand.starts_with('-'))
+            if is_unknown_option(option)
+                && !operands.iter().any(|operand| operand.starts_with('-')) =>
+        {
+            Err(unknown_option(option))
+        }
+        // An operand that names no command, then an unknown option.
+        Some([operand, option])
+            if !operand.starts_with('-')
+                && !hidden::may_name_command(operand)
                 && is_unknown_option(option) =>
         {
-            Err(UsageError::UnknownOption {
-                option: option.to_string(),
-                suggestions: suggest::closest(option, help::suggestion_candidates()),
-            })
+            Err(unknown_option(option))
         }
+        Some([option, rest @ ..]) => match hidden::signature(option) {
+            Some(signature) => hidden::parse(option, signature, rest),
+            None => Ok(Invocation::Unsupported),
+        },
         _ => Ok(Invocation::Unsupported),
+    }
+}
+
+/// `--output-format` spelled with its value in the same argument.
+const OUTPUT_FORMAT_EQUALS: &str = "--output-format=";
+
+/// The diagnostic for the unknown option `option`, with the listed options closest to its
+/// spelling.
+fn unknown_option(option: &str) -> UsageError {
+    UsageError::UnknownOption {
+        option: option.to_owned(),
+        suggestions: suggest::closest(option, help::suggestion_candidates()),
     }
 }
 
@@ -172,8 +226,29 @@ fn invalid_choice(
 
 /// Ends an invocation this build does not answer yet: never a success, and nothing on stdout.
 pub fn unsupported() -> ExitCode {
-    eprintln!("ryuzi: unsupported invocation");
+    report("ryuzi: unsupported invocation");
     ExitCode::FAILURE
+}
+
+/// Ends an invocation with `message` on stderr, nothing on stdout, and `status`.
+pub fn refuse(message: &str, status: u8) -> ExitCode {
+    report(message);
+    ExitCode::from(status)
+}
+
+/// The line a hosted-service use earns (ADR 0022), naming `option` as the comparator's messages
+/// name it.
+pub fn unavailable(option: &str) -> String {
+    hidden::unavailable(option)
+}
+
+/// Writes `message` and LF to stderr in one write. A failed write is ignored, so a diagnostic can
+/// neither panic nor change the status, even when nothing reads stderr
+/// (`fixtures/cli/parser-error-stderr-closed.json`).
+pub fn report(message: impl fmt::Display) {
+    let _ = io::stderr()
+        .lock()
+        .write_all(format!("{message}\n").as_bytes());
 }
 
 /// The version query's answer: the package version and display name, then with `verbose` the
@@ -203,16 +278,39 @@ pub fn answer(text: &str) -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) if error.kind() == io::ErrorKind::BrokenPipe => ExitCode::SUCCESS,
         Err(error) => {
-            let _ = writeln!(io::stderr(), "ryuzi: {error}");
+            report(format_args!("ryuzi: {error}"));
             ExitCode::FAILURE
         }
     }
 }
 
-/// A spelling that looks like an option help does not list: `--name` without `=`, or `-` and one
-/// ASCII letter.
+/// The short options the parser reads as the first letter of a combined word such as `-pc`.
+/// `-h` and `-V` are not among them: help is recognized only as a whole word, and `-V` only by
+/// the version fast path.
+const COMBINABLE: &[u8] = b"cdnprvw";
+
+/// A word the parser takes for an option it does not know: `--name`, or `--name=value` whose
+/// `--name` no option has; or a short word no option has whose first letter starts no combined
+/// word, such as `-x`, `-1` or `-hv`. Options hidden from help are known.
 fn is_unknown_option(arg: &str) -> bool {
-    let long = arg.len() > 2 && arg.starts_with("--") && !arg.contains('=');
-    let short = arg.len() == 2 && arg.starts_with('-') && arg.as_bytes()[1].is_ascii_alphabetic();
-    (long || short) && !help::lists_option(arg)
+    if let Some(long) = arg.strip_prefix("--") {
+        let name = long.split('=').next().unwrap_or_default();
+        return !name.is_empty() && !is_option(&arg[..2 + name.len()]);
+    }
+    let Some(short) = arg.strip_prefix('-') else {
+        return false;
+    };
+    match short.as_bytes() {
+        [] => false,
+        [first, rest @ ..] => {
+            first.is_ascii_graphic()
+                && !is_option(arg)
+                && (rest.is_empty() || !COMBINABLE.contains(first))
+        }
+    }
+}
+
+/// Whether `spelling` names an option, listed in help or hidden from it.
+fn is_option(spelling: &str) -> bool {
+    help::lists_option(spelling) || hidden::signature(spelling).is_some()
 }
