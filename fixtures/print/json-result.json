@@ -2,11 +2,11 @@
   "case": "print-json-result",
   "family": "F01",
   "status": "characterized",
-  "evidenceId": "4bbb8509-d3d0-4291-8ccb-4461aa699fe5",
+  "evidenceId": "19b6b496-bc15-4466-85fc-548fcb23e053",
   "platform": "Windows",
   "host": "none: all three standard streams piped",
   "conditions": [
-    "fresh profile, workspace, home and temporary directories; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
+    "fresh profile, workspace, home and temporary directories under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git from the probe root up to the drive root; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
     "project instruction-file discovery disabled so no directory above the probe root can contribute",
     "dummy API key; provider base URL at the loopback recording mock (tools/mock-provider) answering every Messages request with a streamed one-line reply",
     "telemetry, nonessential traffic and updates disabled; other outbound traffic sent to a dead loopback proxy",

@@ -23,6 +23,7 @@ Blocked by: [Milestone entry](../../../plans/README.md); [P20: Approve or deny a
 ## Delivery
 
 - [ ] Start a harmless test child under the displayed scope; compare output, status and process cleanup on interrupt. Denial starts no process.
+- [ ] The shell environment: whether Ryuzi offers a setting for the shell tool's own temporary directory, the comparator's `CLAUDE_TMPDIR` use, and if so its `RYUZI_` name, stated in this entry's clearance after the comparator's use is characterized ([ADR 0024](../../../docs/adr/0024-map-only-claude-code-tmpdir-to-ryuzi-tmpdir.md)).
 - [ ] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
 
 Contract tracks: [C08](08-characterize-action-authorization.md), [C09](09-characterize-settings-and-policy.md). A track being open or partially measured is not clearance for this slice.

@@ -22,7 +22,7 @@ Blocked by: [Milestone entry](../../../plans/README.md); [P14: Continue a named 
 
 ## Delivery
 
-- [ ] Pipe a supported input stream and replay/partial/schema option through the real command. Correlate accepted records and terminal status across EOF, malformed input and interrupted output.
+- [ ] Pipe a supported input stream and replay/partial/schema option through the real command. Correlate accepted records and terminal status across EOF, malformed input and interrupted output. The stream-json formats themselves are [P08](22-stream-an-anthropic-reply.md)'s, in M2 ([ADR 0028](../../../docs/adr/0028-close-m1-with-p01-cycle-6-and-p05-cycle-3.md)); this entry builds its options on them.
 - [ ] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
 
 Contract tracks: [C01](01-characterize-cli-arguments-and-pipes.md), [C11](11-characterize-peer-and-control-protocols.md). A track being open or partially measured is not clearance for this slice.

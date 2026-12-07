@@ -1,0 +1,116 @@
+{
+  "case": "disallowed-tools-and-plan-print",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "b3a35048-0cf2-4e39-a19b-c46d29f94de6",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "the conditions, mock script (Bash tool_use toolu_c08_000001, mkdir marker) and prompt of authorization/bash-default-deny-print.json",
+    "the base URL is the loopback mock, so no request reaches a server that could run the comparator's server-side safety check"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-p", "Create the marker directory.", "--disallowedTools", "Bash", "--output-format", "json"],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "--disallowedTools Bash",
+      "argv": ["-p", "Create the marker directory.", "--disallowedTools", "Bash", "--output-format", "json"],
+      "expect": {
+        "toolsOffered": ["Agent", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder", "Write"],
+        "secondRequestToolResult": {
+          "type": "tool_result",
+          "content": "<tool_use_error>Error: No such tool available: Bash. Bash is disabled for this session, in subagents as well as here.</tool_use_error>",
+          "is_error": true,
+          "tool_use_id": "toolu_c08_000001"
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "Mock reply.",
+          "permission_denials": []
+        },
+        "stdoutKeys": "the 26 keys of print/json-result.json in the same order",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "--permission-mode plan",
+      "argv": ["-p", "Create the marker directory.", "--permission-mode", "plan", "--output-format", "json"],
+      "expect": {
+        "toolsOffered": "the 14 names of authorization/bash-default-deny-print.json in the same order",
+        "requestShape": "both requests add a safeguards member between context_management and output_config, and the plan-mode instructions are added to the request (a bundled asset, not recorded). safeguards is a one-element array: {\"type\": \"dangerous_tool_use\", \"classifier_context\": {...}} whose classifier_context holds, in order, v (1), permission_mode (\"plan\"), platform (\"windows\"), live_cwd and home_dir (POSIX-style /d/... paths), rule_roots (11 setting sources mapped to directories), trusted_directories (the workspace as primary, no additional or network entries, block_reads_outside_working_directories false), rules (empty allow, deny and ask), auto_mode (empty allow, soft_deny, hard_deny and environment), artifact_consent_holdback false, case_insensitive_paths true, restricted false, is_remote_mode false, classify_all_shell false, user_identity null, git_state (error \"not_a_repo\"), classifier_facts {\"bashPrescreenRetry\": \"true\"} and refused_calls []",
+        "secondRequestToolResult": {
+          "type": "tool_result",
+          "content": "Auto mode is unavailable: its safety check does not run for this session, so Bash was not run. Other actions that need the check will be denied too, and retrying won't help. Finish what you can without them, then tell the user what is blocked and that they can switch to another permission mode.",
+          "is_error": true,
+          "tool_use_id": "toolu_c08_000001"
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": true,
+          "num_turns": 2,
+          "result": "Mock reply.",
+          "permission_denials": [
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "toolu_c08_000001",
+              "tool_input": { "command": "mkdir marker", "description": "Create a marker directory" },
+              "auto_mode_unchecked": "no_check_in_session"
+            }
+          ],
+          "errors": ["Auto mode could not check some actions Claude tried, so they did not run: Bash. To run them, use another permission mode. [auto_mode_unchecked]"]
+        },
+        "stdoutKeys": "27 keys: the 26 of print/json-result.json in the same order, with errors inserted between queued_turn_count and result_index",
+        "stderrUtf8": "Auto mode can't check actions in this session. Its safety check runs on the server, and your requests go through 127.0.0.1:{mockPort}, which doesn't pass it through. Nobody can be asked to approve actions in this session, so every action that needs the check is refused. To run these actions, use another permission mode. To use auto mode, ask whoever runs 127.0.0.1:{mockPort} to pass Claude Code's server-side safety check through: https://code.claude.com/docs/en/permission-modes#server-side-classifier-review\nError: Auto mode could not check some actions Claude tried, so they did not run: Bash. To run them, use another permission mode. [auto_mode_unchecked]\n",
+        "exitCode": 1
+      }
+    },
+    {
+      "name": "--permission-mode plan with --disallowedTools Bash",
+      "argv": ["-p", "Create the marker directory.", "--permission-mode", "plan", "--disallowedTools", "Bash", "--output-format", "json"],
+      "expect": {
+        "toolsOffered": "the 13 names of the --disallowedTools case",
+        "requestShape": "both requests still carry the safeguards member of the --permission-mode plan case, in the same place and with permission_mode \"plan\". Its classifier_context differs only in rules.deny, which holds {\"rule\": \"Bash\", \"source\": \"cliArg\"} then {\"rule\": \"PowerShell\", \"source\": \"cliArg\"}",
+        "secondRequestToolResult": "the tool_use_error result of the --disallowedTools case",
+        "stdoutJson": "as in the --disallowedTools case: subtype success, is_error false, permission_denials []",
+        "stdoutKeys": "the 26 keys of print/json-result.json in the same order",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "rule": "--disallowedTools Bash removes Bash from the tools offered to the model, and a Bash tool_use is answered with a tool_use_error without any permission check, so nothing is listed as denied. In print mode, plan mode routes the action to the comparator's server-side safety check; through a base URL that does not serve the check, the action is refused, the run is marked as an error and exits 1. When Bash is also disallowed the tool is missing first and the run exits 0.",
+    "providerRequests": "2 per run, both to claude-opus-5-5",
+    "workspaceAfterExit": "no entries in every case: no marker",
+    "entriesAfterExit": {
+      "profile": "the entries of print/json-result.json in every case",
+      "temporary directory": ["claude/", "claude/fswatch-probe-{hex12}/", "claude/fswatch-probe-{hex12}/probe"]
+    },
+    "credentialManager": "no target added or removed",
+    "staticReading": "chunk-7pst6nva.js builds the 'No such tool available' error. chunk-jweyq8hm.js builds the print-mode unchecked-actions error and exit status; CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR suppresses it (not measured). chunk-apeq4vjx.js chooses the stderr notice: 'not_served' when the base URL is a custom host and port, as here"
+  },
+  "identity": {
+    "undecided": {
+      "toolVocabulary": "the tool names, the --disallowedTools argument form and the tool_use_error text use the comparator's tool vocabulary; Ryuzi's is not decided (raised with this wave's F08 entries)",
+      "serverSideCheck": "the safeguards request member, the plan and auto modes' dependence on a vendor-hosted safety check, and the stderr notice that names the vendor's documentation have no Ryuzi counterpart; whether Ryuzi offers plan mode, and what it does with an action in it, is not decided (raised with this wave's F08 entries)",
+      "productName": "the notices name the comparator ({productName}) and its assistant ({assistantName})"
+    }
+  },
+  "normalizations": [
+    "{mockPort} is the loopback mock's port in the stderr notice; paths in safeguards are the run's directories in /d/... form and are not compared.",
+    "The tool_result object is compared without its cache_control member. Usage, cost, timing and ID fields of the result object are not compared.",
+    "claude/fswatch-probe-{hex12}/probe is a transient file and is compared out (ADR 0015)."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout (volatile fields removed), stderr, exit status, both requests and every directory entry. Not covered: plan mode against a server that runs the safety check (hosted, F14), plan mode interactively, the plan-exit flow, an action plan mode allows without the check (a Read), CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR, and --disallowedTools with rule forms such as Bash(mkdir *)."
+}

@@ -246,7 +246,7 @@
     }
   ],
   "normalizations": [
-    "Expected text applies the ADR 0001 substitutions of fixtures/cli/root-help.json. The rows holding its 11 identity.undecided spans keep the comparator wording; they depend on open owner decision D1 (.scratch/full-product/waves/w1.md) and are not a settled contract until D1 is decided.",
+    "Expected text applies the ADR 0001 substitutions of fixtures/cli/root-help.json. The rows holding its 11 identity.undecided spans keep the comparator wording here. ADR 0003 (D1) settles them: Ryuzi prints ADR 0003's wording and re-wraps those rows with the recorded layout rule, so compare Ryuzi only after applying the ADR 0003 table.",
     "The pseudo console's title is the executable path; it is not compared.",
     "Byte sequences, repaint order, the cursor-visibility toggles the pseudo console emits while it repaints, and timing are not compared."
   ],

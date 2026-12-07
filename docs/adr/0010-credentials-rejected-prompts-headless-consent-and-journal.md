@@ -17,4 +17,5 @@ Rationale: an environment credential is an explicit choice for this process, and
 - A failed first Turn leaves the selection unchanged; the user retries explicitly.
 - A refused headless transfer sends nothing and leaves the selection unchanged. The stderr wording is Ryuzi's own.
 - A torn final record fails its checksum and is reported as a damaged tail; the valid prefix is kept ([design](../../plans/001-product-design.md#data-recovery-and-trust)).
+- A fork's copied records and their `requestSessionId` follow the comparator's format ([ADR 0027](0027-record-fork-ancestry-as-the-comparator-does.md)). The rest of part 4 is unchanged.
 - The open inputs in the acceptance spec and the M3 journal note in the [delivery map](../../plans/README.md) are settled.

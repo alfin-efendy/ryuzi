@@ -12,7 +12,8 @@ The [parity decision](0001-parity-contract.md) gives Ryuzi its own global data d
 
 ## Consequences
 
-- Static reading of the comparator found one name under both prefixes: `CLAUDE_CODE_TMPDIR` and `CLAUDE_TMPDIR`, read in that order. Both become `RYUZI_TMPDIR`.
+- Static reading of the comparator found one name under both prefixes: `CLAUDE_CODE_TMPDIR` and `CLAUDE_TMPDIR`. Only `CLAUDE_CODE_TMPDIR` becomes `RYUZI_TMPDIR`. `CLAUDE_TMPDIR` does not move the comparator's temporary root, and a counterpart for the shell tool's temporary directory is named with that tool ([ADR 0024](0024-map-only-claude-code-tmpdir-to-ryuzi-tmpdir.md), which corrects this consequence).
+- A variable that names the comparator's instruction file has the file name substituted too: `CLAUDE_CODE_DISABLE_CLAUDE_MDS` becomes `RYUZI_DISABLE_AGENTS_MDS`, and `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD` becomes `RYUZI_ADDITIONAL_DIRECTORIES_AGENTS_MD` ([ADR 0026](0026-read-agents-md-where-the-comparator-reads-claude-md.md)).
 - Product variables outside both prefixes, such as `CLAUDECODE`, which the comparator sets for its child processes, are not covered. Each is decided with the entry that first needs it.
 - `RYUZI_CONFIG_DIR` gives differential probes the isolated Ryuzi profile that the wave 1 report found missing.
 - `auth status` reports Ryuzi's directory where the comparator reports its own. `ANTHROPIC_API_KEY` is provider-owned, so its name and source label stay.

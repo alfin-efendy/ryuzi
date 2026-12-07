@@ -6,7 +6,7 @@
   "evidence": { "F01": ["fixtures/cli/version-verbose.json", "fixtures/cli/root-version.json", "docs/adr/0012-embed-the-build-commit.md", "docs/adr/0001-parity-contract.md"] },
   "gates": [],
   "predecessors": [],
-  "testName": "version_verbose_in_a_fresh_pipe",
+  "testName": ["version_verbose_in_a_fresh_pipe", "version_verbose_without_git_metadata"],
   "read": ["fixtures/cli/version-verbose.json"],
   "tests": ["tests/common/mod.rs", "tests/common/json.rs", "tests/common/help.rs", "tests/cli_root.rs"],
   "source": ["Cargo.toml", "build.rs", "src/main.rs", "src/adapters.rs", "src/adapters/input.rs", "src/adapters/input/cli.rs"],
