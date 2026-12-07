@@ -22,8 +22,8 @@ Blocked by: [Milestone entry](../../../plans/README.md); [P03: Edit a draft and 
 
 ## Delivery
 
-- [ ] Filter and invoke a supported alias/argument; dismissal restores the draft and focus. An unavailable command cannot be invoked through a stale selection.
-- [ ] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
+- [x] Filter and invoke a supported alias/argument; dismissal restores the draft and focus. An unavailable command cannot be invoked through a stale selection.
+- [x] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
 
 Contract tracks: [C02](02-characterize-terminal-input-and-restoration.md), [C03](03-characterize-command-and-mention-discovery.md). A track being open or partially measured is not clearance for this slice.
 
@@ -343,3 +343,91 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
     - Enter with the menu open on a name typed in capitals, which runs the selected command by the selection rule (unit test only);
     - wrapped notices with wide characters, and wrapped no-match rows in the classic renderer at sizes other than 80x24 (unit tests only);
     - what the comparator does to secret-like text in 'Args from unknown skill' and to very long names (read from the reference module, not measured).
+- 2026-12-07, workflow under owner delegation: verified delivery of the eight recorded entries on `p04/w7-p04-slash-menu-and-mentions` at `07f35175e3dd757cd38bfe8dcbdb7c90508ceb52`, whose code is `30ba02d49c8208c08de8bbbfeff9c33a1cfc3b6d` (`07f3517` changes only records). The Parity, Standards and Spec checks of this workflow passed: Parity matched all eight entries (evidence `4ebadf88-287f-44c6-a52c-27f9a901fb59`), and Standards and Spec approved with minor findings only. This is not integration.
+  - Delivery: both boxes are now checked.
+    - Compared at S2, with the profile effects at S4, in both renderers, and matched: filtering, Tab with the argument hint, aliases, and Enter on /exit, /quit and /tui with its argument; Esc keeping the draft, the cursor and focus; the no-match row and unknown commands; and `--disable-slash-commands`, where no menu opens, so no selection can run a command.
+    - The negative paths were compared with them. The conditions that were not tested are listed under Unverified.
+    - The masked rows the first comment named are not part of that claim and stay with their own entries:
+      - skill, plugin and MCP rows (Ryuzi ships none; skill commands are P29, ticket 43);
+      - agent rows, and agent mentions with absolute paths (M6);
+      - submitted-mention payloads (M2);
+      - running listed commands other than /exit and /tui (each command's own entry).
+
+      The fixed argument rows after a completed name are narrowed out as well (see Notes for the owner). This replaces the first comment's reason for leaving the boxes unchecked.
+  - Commits. The branch starts at `main` `b04ea3c70b40baa9b8b2def7db4ab76cf3b28c4b`, which is unchanged.
+    - First round, recorded at `bfb500f00b133df55940de692c16f11ae30c0848`:
+      - `46f10e1ff12b7b4a6ff0e3f97519f4e711b703b2` (clearance);
+      - `21c69f4375b4e75da231ff4ef90b1282494c3c0b` (failing tests);
+      - `ea057392c4466399748e239c9cf86420ee79247f` (implementation);
+      - `63e3890855d73532cc8b8be621f4c4ebdede9b70` (the @ list's breadth-row test, written after the implementation);
+      - `0b465e995a9b5aa8f61136c96dcc1e0c003c3f08` (failing tests) and `381e36786d7e84b89965b02afdb850519d34fb66` (fix);
+      - `966f612a6a5eda1fab7256a6d88c2b5700b92dc2` (failing test) and `2fa6c37b61325b5b5d954aa6da104dc2f7ca0e96` (fix).
+    - First fix round, recorded at `a772993e04c89108a7ef2c6c08bad000ee0ba084`:
+      - `5766e72390ef6ff7b46e596142d9d1cf336c8a3d` (refactor);
+      - `73b2d2bb2d95d08196967972b90b50219028492b` (failing tests) and `c9258d9800dce8ab78870bd18c60ac8a55f72914` (fix);
+      - `44b8636db0ccf03258548044f0232a3bfa189002` (failing tests) and `65cea02621fd7776308b190a34d587f7d1a4efdc` (fix);
+      - `9be2720bb4d6b4643d70aee7da816b4f613136b8` (failing test) and `294469d71f83b8bcbc4decce9094e174d867e496` (fix).
+    - Second fix round, recorded at `07f35175e3dd757cd38bfe8dcbdb7c90508ceb52`:
+      - `8179f07818e85d73418447d67d8095a73d27b868` (refactor);
+      - `283076001f99da138e962872130c09cb5c62ea8e` (failing tests) and `30ba02d49c8208c08de8bbbfeff9c33a1cfc3b6d` (fix).
+    - The git note on `ea05739` carries the verified result. The commit that adds this comment records the delivery.
+  - Test first, reproduced by the Standards review in temporary detached worktrees:
+    - At `21c69f4`, 7 of 7 discovery tests fail on what they check (a required wait that never matched, or a mismatched row such as 'bare @: row 15'), not on harness errors. The eighth, the breadth-row test, came in `63e3890`.
+    - `0b465e9` has 4 failures and passes at `381e367`; `966f612` has 1 and passes at `2fa6c37`; `73b2d2b` has 11 and passes at `c9258d9`; `44b8636` has 2 and passes at `65cea02`; `9be2720` has 1 and passes at `294469d`.
+    - At `2830760`, the round's 9 new unit tests fail. `an_alias_that_names_another_command_completes_the_entrys_own_name` already passes there; it guards a rule read from the reference, not measured. `hard_wrapping_drops_the_space_after_a_full_row` came in `30ba02d`. It replaces a test of the same round whose expectation the long80 capture in `72a1d676` contradicted, and Standards judged that it would fail against that round's one-row stub.
+    - All of them pass at `07f3517`.
+  - Checks at `07f3517`, re-run independently by the Parity, Standards and Spec checks, each with a scrubbed environment, `RYUZI_TEST_ROOT`, TEMP and TMP under the probe root, and the refusing proxy at the node's assigned loopback port:
+    - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings`: clean (Standards).
+    - `cargo test --locked`: passed in all three checks, with 164 unit tests, cli_root 23, cli_version 1, print 25 (1 ignored) and terminal_shell 1 (11 ignored).
+    - `cargo test --locked --test terminal_discovery -- --ignored --test-threads=1`, under the serial lock: 8 of 8 in each check. Parity took 122 s; Standards held the lock from 22:05:16 to 22:08:44 (117 s of tests); Spec from 22:03:13 to 22:05:11.
+    - The implementer's run at `30ba02d` passed all 44 ignored tests under the serial lock (21:49:02 to 21:57:37): terminal_discovery 8, terminal_exit 5, terminal_composer 8, terminal_shell 11, terminal_help 11, and the live print lane against the local Ollama server 1. The outputs are in evidence `d857c358-632c-476b-b7df-53086169d931`.
+    - `Cargo.toml` and `tools/` are unchanged from `main`. Standards found no `unwrap`, `expect` or `panic` in non-test code, and no user or host name, home path, key, raw capture or reference asset in the diff.
+    - Spec: the eight clearance files match the eight entries and carry the fields of `P01.json` plus `clearedBy`; every cited evidence, read, test and source path exists; every `testName` exists in `tests/terminal_discovery.rs`; and the five evidence folders the clearances cite exist.
+  - Parity, evidence `4ebadf88-287f-44c6-a52c-27f9a901fb59`, an independent check of `07f3517` (code `30ba02d`), separate from the implementer's differentials `86d3c667`, `c3e1fd9c`, `53c4d5d6`, `72a1d676` and `d857c358`:
+    - Setup: 90 comparator and Ryuzi pairs over 57 cases, each pair with the same argv, input and size; fresh run directories; a scrubbed environment; the refusing loopback logger at the node's assigned port as proxy. Runs named `ns1` turned the comparator's bundled skills off.
+    - The command menu (`P04.json`): menu120 and menu80 (runs 1, 2 and ns1), ov120, ov80x5 and ov80x8 have no differing step. The Down walks and the '/he' list are the same in both programs (143 and 126 entry renderings equal). The only masks are the fixtures' own: header, skill rows and offset, column, footer.
+    - Filtering and aliases:
+      - fz120, fzcl120, case120 and case2x120 (runs 1 and 2), exit120 and quitsel2 have no differing step. case2x120 adds capital-letter notices with suggestions, and '/EXIT' with the menu open, which exits 0 in both programs.
+      - Tab drafts: atab120 25 of 26, atab2x120 25 of 27 (26 of 27 in ns1), atab2cl120 26 of 27, atab3x120 47 of 49 (48 of 49 in ns1), atabuser120 7 of 7. In every differing draft the comparator completed a bundled skill (/doctor, /batch).
+      - hint120: 80 of 81 hint rows (/effort narrowed) and 19 of 19 alias drafts.
+      - desc120, a new case, walked 10 description-word filters with Down. The non-skill order is the same in all 10. In '/sess' and '/conv' (run 1), skill rows end the comparator's ten-step walk sooner, and the rows after them keep the same order. In '/cont', the comparator's first window shows 4 rows against Ryuzi's 5, because its fifth entry is the /doctor skill, whose description takes two rows; its walk then reaches /autocompact and /subtask, as Ryuzi's does. This also explains the remaining atab3x120 ns1 '/cont' difference, so it is not a ranking difference.
+      - skillfree: 166 of 169 steps with skill rows show the same non-skill rows and selection. The other 3 are /agents (narrowed) and a column cut.
+      - The /help panel and /clear steps in status120 are narrowed: Enter on a command Ryuzi does not run yet leaves '/name' in the draft.
+    - Dismissal and negative paths:
+      - No differing step in nm120, mid120, mid2120, near120, dup120, slash120, slashcl120, hist120, unavail120, long80 and long120 (runs 1 and 2), wide80 (wide characters in notices wider than the screen wrap the same) and dismiss120 (runs 1 and 2, under the serial lock).
+      - long2x80 and long2x100 have no differing step with the release build. The debug build drew long filter text 475-780 ms after it was written, so their e3 and e4 steps were captured before it appeared.
+      - nr120 differs only from '/a' → /add-dir onward: the dialog is narrowed, and the harness ended the comparator (exit 49374). extra120 differs only on /upgrade (narrowed).
+    - User and project commands: menu120 with user and project commands seeded, including a name clash, dup120 and atabuser120 (user commands reset, quit and bg; all 7 Tab drafts equal) have no differing step. Ryuzi's profile held the seeded `commands/` files unchanged.
+    - The @ list: mention80 (runs 1 and 2), kinds120, breadth120 and filemention120 have no differing step after the fixtures' agent-row (M6) and tied-file masks. The workspace trees are equal in every pair.
+    - The @ list in git: kindsgit120, gitcommits120 and gitnocommit120 have no differing step. gitsub2120 and gitwt2120 differ only in the '@sec' absolute config-file rows and in where the bare '@' list places `.ryuzi\` against `.claude\`; both are narrowed (identity).
+    - The classic renderer:
+      - classic120 and classic80 (runs 1, 2 and ns1): the walks are equal in ns1, and in run 1 up to where skills shift them. Every differing window differs only in its indicator row. Each indicator was counted against the program's own list: 78 of 78 steps agree for both programs in ns1, and for Ryuzi in every run. With skills, the comparator's list is longer than its walk, so its indicators could not be checked.
+      - classicat120 and classicat80 have no differing step.
+      - longcl80, longcl120 and long2cl80 (release run 1) differ only in the narrowed classic redraw after a frame shrinks (ticket 64, ADR 0030), the description column and the resume hint (M3). Their no-match steps are equal.
+    - Session-file status, observed and not compared (ADR 0015), evidence `4ebadf88`:
+      - Ryuzi created no `sessions/` folder in any of the 90 runs. Its profile held only the seed and, where a draft was submitted or cleared, `history.jsonl`.
+      - The comparator's rewrites, timed from the input to the change its watcher saw, in runs 1 and 2 under the serial lock (each includes the harness's start-up): /help Enter to 'waiting' 53-54 ms; Esc to 'idle' 88-91 ms; /clear Enter to 'idle' 34-39 ms; exit to removed 26-29 ms; a prompt's Enter to 'busy' (submit120) 113-120 ms; the first Ctrl+C to 'idle' 39-43 ms.
+    - Effects:
+      - The workspace trees were equal in 90 of 90 pairs, and the comparator's TEMP stayed empty.
+      - Ryuzi's history matched in 83 of 90 pairs. The other 7 are narrowed: /agents, /add-dir, the /help panel and /clear in status120, and prompt submission in submit120.
+      - Ryuzi made no network request. The comparator made 90 update checks and 24 refused POST /v1/messages calls with a dummy key, and git made 6 refused CONNECTs to github.com; all of them went to the loopback logger.
+    - Timing, observed and not compared (evidence `4ebadf88`): the echo of long filter text took 24-38 ms in Ryuzi's release build, 8-14 ms in the comparator and 475-780 ms in Ryuzi's debug build.
+    - Hygiene: the comparator's SHA-256 was `22c67de30d21ccd540329b9c81d045f023338be79ebfbce700be8656bae44a9a` before the first probe and after the last. The 41 Credential Manager target names did not change. Two home-path occurrences in the evidence's scripts were replaced with `<home>`, and the final scan for the account name, host name and home path found nothing. No repository file was edited.
+  - Reviews: Standards and Spec both checked `07f3517` and approved, with four minor findings each; none blocks. Neither ran a comparator probe, so neither has an evidence ID of its own. Each finding is listed below under Unverified or Notes for the owner.
+  - Unverified, in addition to the lists in the comments above:
+    - a hand-typed '/HELP ': since `30ba02d` a typed name finds a command only in its own case, and `Composer::hint()` uses the same lookup, so it now shows no '[command]' hint, where it showed one before. Neither program was measured (Spec);
+    - the first @ query in a large workspace: the index is built on the UI thread from `git ls-files --recurse-submodules` or a walk of up to 100,000 files, then cached for the session, so files created later do not appear. The comparator's timing and refresh were not checked (Standards);
+    - platforms other than Windows: `src/adapters/output/files.rs` looks only for `git.exe` and always writes '\' in relative paths, and its unit test `a_subfolder_sees_git_paths_relative_to_it` uses a Windows path without `cfg(windows)` (Standards);
+    - wrapped notices with wide characters in the classic renderer or at sizes other than 80x24 (wide80 compared the fullscreen renderer at 80x24 only);
+    - narrowed in the parity check and not claimed: the auto-mode notice after /tui classic, /tui's tips, the '@sec' absolute config-file rows, and the place of `.ryuzi\` against `.claude\` in the bare '@' list.
+  - Notes for the owner:
+    - Record corrections, not made here because this step records only the delivery:
+      - /color's choice list (Spec). `P04-filter-and-aliases.json` narrows it out as session state (M3), and the second fix round queues it for C03 with the other argument rows. Neither reason holds for /color: `fixtures/discovery/argument-commands.json`, which the entry cites, already characterizes the list. Tab on '/col' lists the nine choices with nothing selected, Down walks them and wraps (ten presses), Up wraps to 'default', and Tab inserts 'default' without a space. Only applying the color is session state. Ryuzi shows the '[red|blue|...]' hint with rows 31-35 blank. Either implement the list (and likely /tui's, a command Ryuzi already runs), or record a reason that holds and drop the C03 queue claim for /color.
+      - `P04-classic-renderer.json` claims the wrapped no-match row with its blank rows and the classic notices' wrap, but its `tests` and `source` lists leave out `src/adapters/input/tui/wrap.rs`, which `P04-dismissal-and-negative-paths.json` lists (Spec). The auto-mode notice in `classic-renderer-120x40.json` (rows 7-11), which puts 110 cells on its first row and drops the space after that full row, also supports the wrap rule and could be cited.
+      - The C03 queue items of the three comments above and the classic redraw item for the later P03 classic cycle exist only in this ticket; ticket 03 and ticket 64 have nothing for them (Spec). P03 set the precedent in `58363bf`, adding a 'Queued by P03' item to ticket 02. The Integrate phase should carry them over.
+    - Integration hazard: the main checkout still has the untracked, empty `src/adapters/input/tui/menu.rs` (0 bytes). This branch adds that file, so the merge will refuse until it is removed (Standards; see also the first fix round).
+    - Code (Standards, minor):
+      - `src/domain/fuzzy.rs` re-implements Fuse.js's bitap search and scoring: distance 100, the 0.001 floor, an EPSILON for an exact match, the 1/sqrt(tokens) field norm rounded to three decimals, and a product of grade^(weight × norm). Its module docs cite only 'the comparator's matcher'. Fuse.js is Apache-2.0, CONTRIBUTING.md requires keeping third-party notices, and the workflow forbids transliterating the minified bundle. Record where the algorithm came from: a THIRD_PARTY_NOTICES entry if it was adapted from Fuse.js source, or a note that it is an independent reimplementation of the measured ranking, so that the owner can confirm it is not a port of the bundled code.
+      - Terminal presentation in the domain layer: `Catalog::column()` computes a cell column (4 + the longest '/name' + 3), `Command::shown_description()` adds the ' (user)' and ' (project)' suffixes, and `src/domain/mention.rs` parses the draft's @ token at the cursor. AGENTS.md and the plans/001 layout keep terminal rendering in adapters; the column could move next to `column_at` in `tui/menu.rs` and the label formatting into the composer.
+      - The synchronous @ index and the Windows-only assumptions in `files.rs` are listed under Unverified above.
+  - Integrated: pending until the owner integrates the branch.
