@@ -542,13 +542,60 @@ Session files, evidence `3790c10e-7fdf-4a25-aa05-f410118b389d`, recorded as `ses
     - Observed: the merged list shows at most 15 rows. `@agent` holds 15 while more files match, such as `.claude\agents\shared-agent.md`.
     - Fixture: both fixtures now carry `evidenceId` `17180a8e-…`, `runDirForms`, `pathDependence` and `staticReading`. Rows that differ between forms are `pathDependentRows`, given per form and not compared across forms; so are `drawnCursorByForm`, `selectedByForm`, `mockRequestsByForm` and `serverMethodsByForm`. `{labelDir}` is defined. Each case gains a launch with the whole lists and an exit step.
     - Negative path: no measured launch opened a proxy connection; the agent and resource lists were dismissed with Esc without a change.
+34. **The warm-up launch and the marketplace record.** [warmup-marketplace-record-120x40](../../../fixtures/discovery/warmup-marketplace-record-120x40.json), evidence `43c5b924-c44d-453c-b6a5-bc19eee4b0ef` (`mk-<repository>-<variant>-<n>`). The precondition is now part of the warm-up condition in the nine fixtures that use launch 1 as a warm-up (entries 13, 23 and 26-32).
+    - Mode: interactive, fullscreen, 120x40, seeded onboarding, mock provider; git on `PATH`. `GIT_SSH_COMMAND` names a stub (Git for Windows' `sh` running a one-line script) that logs its arguments in the run directory and exits 255.
+    - Preconditions: the repositories of [mention-list-git-commits-120x40](../../../fixtures/discovery/mention-list-git-commits-120x40.json) (`gitc`) and [git-subfolder-and-worktree-120x40](../../../fixtures/discovery/git-subfolder-and-worktree-120x40.json) (`sub`), two runs of each variant:
+      - quiet: launch 1 is the composer, 8 s idle, Ctrl+C twice;
+      - load: as quiet, with 16 busy-loop processes, one per logical processor, keeping CPU use at 100% through launch 1;
+      - short: 0.3 s idle;
+      - none: no launch 1.
+
+      A load monitor sampled CPU use and counted pseudo-console harness processes. Other probe nodes ran at the same time (2-8 such processes).
+    - Invocation: launch 1 as the variant says, then launch 2 with the committed fixture's steps.
+    - Observed: every launch 1 made the attempt:
+      1. `CONNECT downloads.claude.ai:443`, refused;
+      2. `CONNECT github.com:443`, refused;
+      3. two SSH commands to the stub: `-G -o SendEnv=GIT_PROTOCOL git@github.com`, then `git@github.com git-upload-pack 'anthropics/claude-plugins-official.git'`.
+
+      `.claude.json` then recorded fail reason `unknown`, retry count 1 and a next retry 7,200,000 ms after the attempt.
+    - Observed, timing (watcher clock, from the composer's first frame):
+      - quiet: the record came 0.59-0.79 s after the first frame;
+      - load: 5.3-8.6 s, against Ctrl+C at 8.5-9.0 s. Every load run recorded before Ctrl+C, with 0.44, 0.91, 1.62 and 3.22 s to spare.
+    - Observed: in the 12 runs with launch 1, launch 2 opened no proxy connection and ran no SSH command. Its rows, selections and drawn cursors matched the committed fixture (`check2.py`: 0 differences in every run).
+    - Observed, none: launch 2 made the attempt itself: the same two CONNECTs and two SSH commands, with the record at 0.62-2.24 s. It also added `plugins/marketplaces/` to the profile and a `claude` folder to temp. Its rows, selections and drawn cursors still matched. So the fixtures' empty `proxyEvents` depend on launch 1's record; their screens do not.
+    - Observed, short: this was meant as a control and did not work as one. Its Ctrl+C came 1.30-1.53 s after the first frame, after the record (0.59-0.73 s).
+    - Static reading: the auto-install is skipped when the record says installed, `policy_blocked` or 10 or more attempts, or when the next retry time is still in the future. `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL` records `policy_blocked`. Each failure n sets the next retry 3,600,000 ms × 2^n later, at most 7 days.
+    - Finding, probe discipline: with git on `PATH`, the clone falls back to SSH after the refused HTTPS clone, and SSH does not use `HTTPS_PROXY`. Earlier git runs had no SSH stub: entry 16's git case, entries 26-28 and 30, and R2. In those runs git's own ssh ran toward `github.com`, and whether it connected is unverified. Their captures were not touched.
+    - Negative path: launch 1 under load in a workspace without git, where the attempt is a single refused CONNECT that records `git_unavailable`, was not measured.
+35. **80x24 in a repository with commits, and the classic renderer's panels and submissions.** [mention-list-git-commits-80x24](../../../fixtures/discovery/mention-list-git-commits-80x24.json) (`g80-1`, `g80-2`) and [classic-renderer-panels-80x24](../../../fixtures/discovery/classic-renderer-panels-80x24.json) (`c80p-1`, `c80p-2`), evidence `43c5b924-…`.
+    - Mode: interactive, 80x24 from launch 1 on, seeded onboarding, mock provider. The git case uses the fullscreen renderer, with git on `PATH` and the SSH stub. The classic case uses the classic renderer (`tui: "default"`) without git.
+    - Preconditions: the git case uses entry 26's repository with two commits. The classic case uses entry 16's workspace outside git.
+    - Invocation, git: launch 2 repeats entry 26's steps: `@`, Down ×14, Esc; `@sec`; `@app`, Down ×3, Tab; `@src`, Down, Tab, Esc.
+    - Invocation, classic launch 2: `/help`, Enter, Right, Right, Esc; then `/model`, Enter, Esc.
+    - Invocation, classic launch 3: `look at @README.md please`, Enter; then `thanks`, Enter.
+    - Observed, git: the list window is rows 15-19, above the rule on row 20, the composer on row 21 and the footer on row 23. Its entries, their order, the selection and what Tab inserts equal entry 26 row for row, shifted from rows 31-39:
+      - the bare `@` shows `.git\`, `.gitignore`, `docs\`, `notes.txt` and `README.md`, and Down visits the 13 entries;
+      - `@sec` offers nothing;
+      - Tab on `@app` gives `@src/app` and keeps the list open;
+      - Tab on the selected `src\` gives `@src\` and closes the list.
+
+      No request and no proxy event.
+    - Observed, classic `/help`: the help panel opens below the command line on the main screen. The screen scrolls so that the panel ends on row 22, and the header's first rows leave it. The General tab wraps the shortcut table into three columns. The tab name is shown inverse, not as a drawn cursor.
+    - Observed, help tabs:
+      - Right shows Commands: a `⌕ type to search` row, then the commands with descriptions at column 32, cut to end at cell 77 with `…`, and `↓ 66 more`. The hint reads `↓ to navigate · ←/→ to switch · Esc to close`.
+      - Right again shows Custom commands: `No custom commands yet` and `Add a command as a SKILL.md file in .claude/skills/<name>/`. The panel is shorter, so the header returns to the top.
+      - Esc prints `⎿  Help dialog dismissed`.
+    - Observed, classic `/model`: the menu lists eight matches on rows 11-21, with the descriptions of `/update-config`, `/loop` and `/status` wrapped onto a second row at column 32. Enter opens `Select model` with the line `Your pick is the default for new sessions. For other models, use --model.`, five models on rows 8-18 (not copied), `◐ Medium effort (default) ←/→ to adjust`, and the hint `↑/↓ to navigate · s to use this session only · Enter to save · Esc to cancel`. Esc prints `⎿  Kept model as {activeModelLabel} (default)`.
+    - Observed, classic submissions: the transcript grows on the main screen above the composer. The first submission shows the prompt, `⎿  Read README.md (3 lines)`, `● ok` and the completion line; the second shows `thanks` and `● ok`. Each submission sent a naming request and its turn within milliseconds, and they reached the mock in either order (`mockRequestOrder`). Both naming requests carry the first prompt as the session text. After exit, the main screen keeps the transcript and the resume line.
+    - Negative path: Esc on the help panel and on the picker changes nothing but the transcript line. No proxy event in either measured launch.
 
 Unverified:
 
 - colors;
 - Windows Terminal itself, and sizes other than 120x40 and 80x24;
-- at 80x24: a git workspace, contributed commands that push the description column past 32, Enter on an @ suggestion, and panels and submissions in the classic renderer;
-- in the classic renderer: help and other panels, `/tui fullscreen`, and scrollback after many turns;
+- at 80x24: contributed commands that push the description column past 32, Enter on an @ suggestion, and a submitted mention in a git repository;
+- in the classic renderer: panels other than `/help` and `/model`, `/tui fullscreen`, scrollback after many turns, and a git workspace;
+- launch 1's marketplace record under load in a workspace without git, and whether git's own ssh connected in the git runs before entry 34;
 - profiles signed in to an account;
 - clashes of a contributed name with a built-in command or a bundled skill, between a command and a skill, and between an agent and a built-in agent;
 - invalid front matter, and commands in subdirectories of the profile's `commands/`;
