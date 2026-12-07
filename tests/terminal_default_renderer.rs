@@ -1110,11 +1110,12 @@ fn tui_naming_the_running_renderer() {
         let capture = probe.launch(&workspace, SIZE, &steps);
         let rows = &cases[case]["rows"];
         // Below the header's blank row and the entry's own blank row; the comparator's
-        // auto-mode notice above them is not drawn (ADR 0018).
+        // auto-mode notice above them is not drawn (ADR 0018). The fixture spells the space
+        // after '⎿' and the U+00A0 after it as two spaces.
         let expected = [
             (5, String::new()),
             (6, rows["10"].str().to_owned()),
-            (7, rows["11"].str().to_owned()),
+            (7, rows["11"].str().replacen("⎿  ", "⎿ \u{a0}", 1)),
             (37, PROMPT.to_owned()),
         ];
         for label in ["enter", "later"] {

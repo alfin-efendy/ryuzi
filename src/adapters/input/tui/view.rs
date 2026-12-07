@@ -669,6 +669,14 @@ mod tests {
     }
 
     #[test]
+    fn the_no_op_result_follows_its_marker_with_a_space_and_a_no_break_space() {
+        // fixtures/terminal/tui-noops-120x40.json
+        let rows = already_using("/tui fullscreen", "fullscreen").rows(120);
+        assert_eq!(rows[0], "❯ /tui fullscreen");
+        assert_eq!(rows[1], "  ⎿ \u{a0}Already using the fullscreen renderer.");
+    }
+
+    #[test]
     fn the_header_cuts_a_path_by_grapheme_and_cell() {
         // fixtures/terminal/header-wide-and-space-paths-120x40.json and
         // header-emoji-and-combining-paths-120x40.json: at most 105 cells, else whole graphemes
