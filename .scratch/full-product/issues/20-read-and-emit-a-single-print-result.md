@@ -383,7 +383,7 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - Parity, evidence `8072996c-b690-481a-8cd6-658132f34b57`:
     - The comparator's SHA-256 was `22c67de3…a9a` before the first probe and after the last.
     - Probe discipline:
-      - Fresh per-run directories under `D:\ryuzi-probes\p05-w6`, with no guarded file in any ancestor. HOME, USERPROFILE, `CLAUDE_CONFIG_DIR`, `RYUZI_CONFIG_DIR`, the cwd, TEMP, TMP and app data were all inside.
+      - Fresh per-run directories under a probe root on another drive than the account's home, with no guarded file in any ancestor. HOME, USERPROFILE, `CLAUDE_CONFIG_DIR`, `RYUZI_CONFIG_DIR`, the cwd, TEMP, TMP and app data were all inside.
       - The environment was built from scratch: git was not on PATH and XDG_CONFIG_HOME was unset.
       - A refusing proxy on 127.0.0.1:19170 was never contacted, and the dummy key was used with a fresh mock per run.
       - Each run held one process in a kill-on-close job. Credential Manager target names were unchanged (41 and 41) in every batch.
