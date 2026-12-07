@@ -296,6 +296,7 @@ fn the_command_menu_in_the_fullscreen_renderer() {
         text("open", "/"),
         keys("up", &["Up"]),
         keys("down", &["Down"]),
+        keys("down3", &["Down"; 3]),
         keys("exit", &["Ctrl+C", "Ctrl+C"]),
         wait_exit("exited"),
     ];
@@ -345,6 +346,28 @@ fn the_command_menu_in_the_fullscreen_renderer() {
     ];
     assert_rows(capture.screen("up"), &up, "80x24 up");
     assert_rows(capture.screen("down"), &open, "80x24 down");
+    // The comparator's window: at most half its rows above the selected entry, then what fits
+    // below, then more above. /branch below /background takes two rows and does not fit, so
+    // /add-dir fills the top row (differential of P04 wave 7, menu80 walk03).
+    let mut background = from(
+        15,
+        &entries(
+            &["/add-dir", "/auto-mode-setup", "/autocompact"],
+            None,
+            COLUMN,
+        ),
+    );
+    background.push((
+        18,
+        entry(
+            true,
+            "/background",
+            "Send this session to the background and free the",
+            COLUMN,
+        ),
+    ));
+    background.push((19, continued("terminal", COLUMN)));
+    assert_rows(capture.screen("down3"), &background, "80x24 /background");
     assert_profile(&probe, &[], "80x24");
     probe.assert_no_provider_request();
 }

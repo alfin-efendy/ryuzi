@@ -276,4 +276,87 @@ mod tests {
         assert!(rows[5].starts_with("  ❯ /c15"));
         assert_eq!(rows[11], "    ↑ 10 more  ↓ 10 more");
     }
+
+    #[test]
+    fn a_window_fills_from_above_when_the_entry_below_does_not_fit() {
+        // The comparator at 120x40, column 38, with /bug selected: /clear below it takes two
+        // rows and does not fit, so /background above it fills the fifth row (evidence of the
+        // P04 wave 7 differential, menu120 walk06).
+        let long = "Start a new session with empty context; loops carry over, and the old one";
+        let list = [
+            ("/a0", "zero"),
+            ("/a1", "one"),
+            ("/a2", "two"),
+            ("/a3", "three"),
+            ("/a4", "four"),
+            ("/a5", "five"),
+            ("/a6", "six"),
+            ("/a7", "seven"),
+            ("/a8", long),
+            ("/a9", "nine"),
+        ];
+        let menu = Menu::Commands {
+            items: items(&list),
+            selected: 6,
+            column: 10,
+        };
+        let rows = menu.fullscreen(60);
+        let labels: Vec<&str> = rows.iter().map(|row| &row[..row.len().min(10)]).collect();
+        assert_eq!(rows.len(), 5, "{rows:?}");
+        assert!(rows[0].starts_with("    /a3"), "{labels:?}");
+        assert!(rows[3].starts_with("  ❯ /a6"), "{labels:?}");
+        assert!(rows[4].starts_with("    /a7"), "{labels:?}");
+    }
+
+    #[test]
+    fn the_column_is_held_at_two_fifths_of_the_width() {
+        // The comparator at 80 columns with a 31-cell name: column 36, not 38 (menu80).
+        let menu = Menu::Commands {
+            items: items(&[("/add-dir", "Add a working directory")]),
+            selected: 0,
+            column: 38,
+        };
+        assert_eq!(
+            menu.fullscreen(80),
+            [format!(
+                "  ❯ /add-dir{}Add a working directory",
+                " ".repeat(24)
+            )]
+        );
+        assert_eq!(
+            menu.fullscreen(120),
+            [format!(
+                "  ❯ /add-dir{}Add a working directory",
+                " ".repeat(26)
+            )]
+        );
+    }
+
+    #[test]
+    fn a_label_longer_than_the_held_column_is_cut() {
+        let menu = Menu::Commands {
+            items: items(&[("/zqx-differential-column-anchor", "Anchor the column")]),
+            selected: 0,
+            column: 38,
+        };
+        assert_eq!(
+            menu.fullscreen(80),
+            ["  ❯ /zqx-differential-column-anch…  Anchor the column"]
+        );
+    }
+
+    #[test]
+    fn the_classic_list_takes_its_rows_whole() {
+        // Half the screen, at least six rows and at most three fewer than the screen, padded.
+        let menu = Menu::Mentions {
+            paths: vec!["a.txt".into(), "b.txt".into()],
+            selected: None,
+        };
+        let rows = menu.classic(80, 24);
+        assert_eq!(rows.len(), 12);
+        assert_eq!(rows[..2], ["    + a.txt", "    + b.txt"]);
+        assert!(rows[2..].iter().all(String::is_empty));
+        assert_eq!(menu.classic(80, 10).len(), 6);
+        assert_eq!(menu.classic(80, 7).len(), 4);
+    }
 }
