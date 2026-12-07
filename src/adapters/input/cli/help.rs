@@ -216,7 +216,7 @@ pub(super) fn suggestion_candidates() -> impl Iterator<Item = &'static str> {
 
 /// The names in an option's term, without its argument: `-d` and `--debug` in
 /// `-d, --debug [filter]`.
-fn names(term: &'static str) -> impl Iterator<Item = &'static str> {
+pub(super) fn names(term: &'static str) -> impl Iterator<Item = &'static str> {
     term.split([' ', ','])
         .take_while(|token| !token.starts_with(['<', '[']))
         .filter(|token| !token.is_empty())

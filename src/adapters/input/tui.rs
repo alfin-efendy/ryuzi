@@ -16,6 +16,7 @@ use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 use ratatui::{Terminal, TerminalOptions, Viewport};
 
+use super::cli;
 use crate::adapters::output::{profile, temporary};
 use crate::application::workspace::{Opening, Profile};
 use crate::domain::workspace::{Decision, SettingsError, TrustRoot};
@@ -44,7 +45,7 @@ pub fn run<P: Profile>(opening: Opening<P>) -> ExitCode {
     match ended {
         Ok(code) => ExitCode::from(code),
         Err(error) => {
-            eprintln!("{}: {error}", view::COMMAND);
+            cli::report(format_args!("{}: {error}", view::COMMAND));
             ExitCode::FAILURE
         }
     }

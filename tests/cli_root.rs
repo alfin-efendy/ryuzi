@@ -437,7 +437,7 @@ fn hidden_options_in_a_fresh_pipe() {
             assert!(!stderr.starts_with("error: unknown option"), "{argv:?}");
             assert_text(&output.stdout, "");
             match case.get("stderrUtf8").map(Json::str) {
-                Some(expected) if expected.starts_with("error: option '") => {
+                Some(expected) if expected.ends_with("' argument missing\n") => {
                     assert_eq!(
                         expected,
                         format!("error: option '{signature}' argument missing\n")
@@ -503,7 +503,7 @@ fn hosted_uses_are_unavailable_in_a_fresh_pipe() {
             .unwrap()["withValue"]["stderrUtf8"]
             .str(),
     );
-    let cases: [(&[&str], &str, String, i32, &[&str]); 11] = [
+    let cases: [HostedCase; 11] = [
         (
             &["--attach-serve", "cse_abc"],
             "",
@@ -599,6 +599,10 @@ fn hosted_uses_are_unavailable_in_a_fresh_pipe() {
         assert_eq!(entries, temp, "{argv:?}");
     }
 }
+
+/// An argument list, its stdin, the expected stderr and status, and the temporary directory's
+/// entries after it.
+type HostedCase<'a> = (&'a [&'a str], &'a str, String, i32, &'a [&'a str]);
 
 /// The 11 options hidden from help whose check messages name a hosted service (ADR 0022).
 const HOSTED: [&str; 11] = [
