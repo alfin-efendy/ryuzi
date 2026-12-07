@@ -8,13 +8,13 @@
 //! commands Ryuzi does not run yet, wait for M2 (ADR 0007).
 
 use std::env;
-use std::path::{Path, PathBuf};
+use std::fmt::Debug;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use super::draft::Draft;
 use super::keys::{Input, Key};
 use super::menu::{Item, Menu};
-use crate::adapters::output::files;
 use crate::domain::command::{Catalog, Command, Found};
 use crate::domain::mention::{self, Token};
 use crate::domain::renderer::Renderer;
@@ -57,12 +57,13 @@ pub enum Effect {
     Transcript(String),
 }
 
-/// The open list and what it was made from.
+/// The open list and what it was made from. Nothing is selected until Down or Up when the list
+/// says so.
 #[derive(Debug, Clone)]
 enum List {
     Commands {
         found: Vec<Found>,
-        selected: usize,
+        selected: Option<usize>,
     },
     /// The draft names no command.
     NoMatch,
@@ -73,11 +74,19 @@ enum List {
     },
 }
 
-/// Where the @ list finds paths: the launch folder, and the index a query searches, read the
-/// first time a query needs it.
+/// Where the @ list finds paths. The shell gives the composer the Workspace's files.
+pub trait Paths: Debug {
+    /// The entries a bare '@' lists.
+    fn top_level(&self) -> Vec<String>;
+    /// The index a query searches.
+    fn index(&self) -> mention::Index;
+}
+
+/// The source of the @ list's paths, and the index a query searches, read the first time a
+/// query needs it.
 #[derive(Debug)]
 struct Files {
-    workspace: PathBuf,
+    source: Box<dyn Paths>,
     index: Option<mention::Index>,
 }
 
@@ -98,12 +107,12 @@ pub struct Composer {
 }
 
 impl Composer {
-    /// A composer that offers the commands of `catalog` and the files of `workspace`.
-    pub fn new(catalog: Catalog, workspace: Option<PathBuf>) -> Composer {
+    /// A composer that offers the commands of `catalog` and the paths of `paths`.
+    pub fn new(catalog: Catalog, paths: Option<Box<dyn Paths>>) -> Composer {
         Composer {
             catalog,
-            files: workspace.map(|workspace| Files {
-                workspace,
+            files: paths.map(|source| Files {
+                source,
                 index: None,
             }),
             ..Composer::default()
@@ -213,7 +222,7 @@ impl Composer {
                 Some((Vec::new(), false))
             }
             (Key::Up | Key::Down, List::Commands { found, selected }) => {
-                *selected = step(*selected, found.len(), down);
+                *selected = Some(step(*selected, found.len(), down));
                 Some((Vec::new(), false))
             }
             (
@@ -222,21 +231,25 @@ impl Composer {
                     paths, selected, ..
                 },
             ) => {
-                *selected = Some(match *selected {
-                    Some(at) => step(at, paths.len(), down),
-                    None if down => 0,
-                    None => paths.len() - 1,
-                });
+                *selected = Some(step(*selected, paths.len(), down));
                 Some((Vec::new(), false))
             }
+            // Tab with nothing selected completes the first entry.
             (Key::Tab, List::Commands { found, selected }) => {
-                let name = self.catalog.get(found[*selected].index).name.clone();
+                let at = selected.unwrap_or(0);
+                let name = self.catalog.get(found[at].index).name.clone();
                 self.draft.clear();
                 self.draft.insert(&format!("/{name} "));
                 Some((Vec::new(), true))
             }
-            (Key::Enter, List::Commands { found, selected }) => {
-                let found = found[*selected].clone();
+            (
+                Key::Enter,
+                List::Commands {
+                    found,
+                    selected: Some(at),
+                },
+            ) => {
+                let found = found[*at].clone();
                 Some((self.choose(found), false))
             }
             (Key::Tab, List::Mentions { .. }) => Some(self.complete_mention(true)),
@@ -348,7 +361,10 @@ impl Composer {
             false => self.catalog.search(query),
         };
         if !found.is_empty() {
-            return Some(List::Commands { found, selected: 0 });
+            return Some(List::Commands {
+                found,
+                selected: Some(0),
+            });
         }
         let named = !query.is_empty()
             && query
@@ -358,12 +374,12 @@ impl Composer {
     }
 
     fn mentions(&mut self, token: Token) -> Option<List> {
-        let source = self.files.as_mut()?;
+        let files = self.files.as_mut()?;
         let paths = match token.query.is_empty() {
-            true => files::top_level(&source.workspace),
-            false => source
+            true => files.source.top_level(),
+            false => files
                 .index
-                .get_or_insert_with(|| files::index(&source.workspace))
+                .get_or_insert_with(|| files.source.index())
                 .search(&token.query),
         };
         (!paths.is_empty()).then_some(List::Mentions {
@@ -542,11 +558,14 @@ fn command_query(text: &str) -> Option<&str> {
     (!query.contains(char::is_whitespace)).then_some(query)
 }
 
-/// The next or previous of `count` entries after `at`, wrapping at either end.
-fn step(at: usize, count: usize, down: bool) -> usize {
-    match down {
-        true => (at + 1) % count,
-        false => (at + count - 1) % count,
+/// The next or previous of `count` entries after `at`, wrapping at either end; with nothing
+/// selected, the first or the last.
+fn step(at: Option<usize>, count: usize, down: bool) -> usize {
+    match (at, down) {
+        (Some(at), true) => (at + 1) % count,
+        (Some(at), false) => (at + count - 1) % count,
+        (None, true) => 0,
+        (None, false) => count - 1,
     }
 }
 
@@ -766,7 +785,7 @@ mod tests {
         match composer.menu()? {
             Menu::Commands {
                 items, selected, ..
-            } => Some(items[selected].label.clone()),
+            } => selected.map(|at| items[at].label.clone()),
             Menu::Mentions { paths, selected } => selected.map(|at| paths[at].clone()),
             Menu::NoMatch(draft) => Some(format!("no match for {draft}")),
         }
@@ -864,25 +883,45 @@ mod tests {
         );
     }
 
+    /// Paths for the @ list without a Workspace on disk.
+    #[derive(Debug)]
+    struct Listed(Vec<&'static str>);
+
+    impl Paths for Listed {
+        fn top_level(&self) -> Vec<String> {
+            self.0
+                .iter()
+                .filter(|path| !path.trim_end_matches('\\').contains('/'))
+                .map(|path| path.to_string())
+                .collect()
+        }
+
+        fn index(&self) -> mention::Index {
+            mention::Index::new(self.0.iter().map(|path| path.to_string()).collect())
+        }
+    }
+
     #[test]
     fn the_mention_list_completes_a_prefix_then_a_path() {
         let start = Instant::now();
-        let mut composer = fresh();
-        let index = mention::Index::new(
-            [
-                "src/app\\",
-                "src/app/main.rs",
-                "src/app/util.rs",
-                "src\\",
-                "src/lib.rs",
-            ]
-            .map(String::from)
-            .to_vec(),
+        let paths = Listed(vec![
+            "src/app\\",
+            "src/app/main.rs",
+            "src/app/util.rs",
+            "src\\",
+            "src/lib.rs",
+        ]);
+        let catalog = Catalog::new(Vec::new(), Vec::new(), false);
+        let mut composer = Composer::new(catalog, Some(Box::new(paths)));
+        typed(&mut composer, "@", start);
+        assert_eq!(
+            composer.menu(),
+            Some(Menu::Mentions {
+                paths: vec!["src\\".into()],
+                selected: None
+            })
         );
-        composer.files = Some(Files {
-            workspace: PathBuf::new(),
-            index: Some(index),
-        });
+        press(&mut composer, Key::Backspace, start);
         typed(&mut composer, "look @app", start);
         assert_eq!(selected(&composer), None);
         press(&mut composer, Key::Up, start);

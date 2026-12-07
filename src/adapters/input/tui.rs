@@ -23,12 +23,13 @@ use ratatui::widgets::Paragraph;
 use ratatui::{Terminal, TerminalOptions, Viewport};
 
 use super::cli;
-use crate::adapters::output::{commands, history, process, profile, settings, temporary};
+use crate::adapters::output::{commands, files, history, process, profile, settings, temporary};
 use crate::application::workspace::{Opening, Profile};
 use crate::domain::command::Catalog;
+use crate::domain::mention;
 use crate::domain::renderer::{self, Launch, Pending, Renderer, Verdict, HEALTHY_AFTER};
 use crate::domain::workspace::{Decision, SettingsError, TrustRoot};
-use composer::{Composer, Effect, EXIT_WINDOW};
+use composer::{Composer, Effect, Paths, EXIT_WINDOW};
 use keys::{Input, Key};
 use menu::Menu;
 use terminal::{Console, Event};
@@ -184,15 +185,30 @@ fn session<P: Profile>(
         ),
         false => Catalog::default(),
     };
+    let paths = WorkspaceFiles(workspace.clone());
     let mut shell = Shell {
         shown: view::shown_workspace(&workspace, home.as_deref()),
-        composer: Composer::new(catalog, Some(workspace.clone())),
+        composer: Composer::new(catalog, Some(Box::new(paths))),
         workspace,
         session: history::new_session_id(),
         transcript: Vec::new(),
         boot,
     };
     shell.run(console, renderer)
+}
+
+/// The Workspace's files, as the @ list offers them.
+#[derive(Debug)]
+struct WorkspaceFiles(PathBuf);
+
+impl Paths for WorkspaceFiles {
+    fn top_level(&self) -> Vec<String> {
+        files::top_level(&self.0)
+    }
+
+    fn index(&self) -> mention::Index {
+        files::index(&self.0)
+    }
 }
 
 /// A decision on screen.

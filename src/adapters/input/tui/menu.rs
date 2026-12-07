@@ -19,10 +19,10 @@ pub struct Item {
 /// An open list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Menu {
-    /// Commands, the selected one, and the column where descriptions start.
+    /// Commands, the selected one if any, and the column where descriptions start.
     Commands {
         items: Vec<Item>,
-        selected: usize,
+        selected: Option<usize>,
         column: usize,
     },
     /// No command matches this draft.
@@ -37,7 +37,8 @@ pub enum Menu {
 impl Menu {
     /// The rows above the fullscreen composer, at most [`FULLSCREEN_ROWS`], to be drawn with the
     /// last directly above its top rule. A description wraps at word boundaries onto a second row
-    /// at most, and the window over the entries is picked as [`span`] picks it.
+    /// at most, and the window over the entries is picked as [`span`] picks it, from the first
+    /// entry while nothing is selected.
     pub fn fullscreen(&self, width: usize) -> Vec<String> {
         match self {
             Menu::NoMatch(draft) => vec![no_match(draft)],
@@ -50,10 +51,10 @@ impl Menu {
                 let entries: Vec<Vec<String>> = items
                     .iter()
                     .enumerate()
-                    .map(|(index, item)| entry(item, index == *selected, column, width, 2))
+                    .map(|(index, item)| entry(item, Some(index) == *selected, column, width, 2))
                     .collect();
                 let heights: Vec<usize> = entries.iter().map(Vec::len).collect();
-                let (first, end) = span(&heights, *selected, FULLSCREEN_ROWS);
+                let (first, end) = span(&heights, selected.unwrap_or(0), FULLSCREEN_ROWS);
                 entries[first..end].concat()
             }
             Menu::Mentions { paths, selected } => {
@@ -82,11 +83,11 @@ impl Menu {
             } => {
                 let column = column_at(*column, width);
                 classic_window(items.len(), *selected, size, |index, most| {
-                    entry(&items[index], index == *selected, column, width, most)
+                    entry(&items[index], Some(index) == *selected, column, width, most)
                 })
             }
             Menu::Mentions { paths, selected } => {
-                classic_window(paths.len(), selected.unwrap_or(0), size, |index, _| {
+                classic_window(paths.len(), *selected, size, |index, _| {
                     vec![mention(&paths[index], Some(index) == *selected)]
                 })
             }
@@ -179,12 +180,13 @@ fn span(heights: &[usize], selected: usize, limit: usize) -> (usize, usize) {
     (first, end)
 }
 
-/// A classic window over `count` entries in `size` rows. `rows(index, most)` gives an entry's
-/// rows when its description may take `most` rows. A list longer than `size` keeps the last row
-/// for the counts of the entries above and below the window.
+/// A classic window over `count` entries in `size` rows, from the first entry while nothing is
+/// selected. `rows(index, most)` gives an entry's rows when its description may take `most`
+/// rows. A list longer than `size` keeps the last row for the counts of the entries above and
+/// below the window.
 fn classic_window(
     count: usize,
-    selected: usize,
+    selected: Option<usize>,
     size: usize,
     rows: impl Fn(usize, usize) -> Vec<String>,
 ) -> Vec<String> {
@@ -192,7 +194,7 @@ fn classic_window(
     let limit = if counted { size - 1 } else { size };
     let wraps = limit >= 2;
     let wrapped: Vec<Vec<String>> = (0..count)
-        .map(|index| match wraps && (!counted || index == selected) {
+        .map(|index| match wraps && (!counted || Some(index) == selected) {
             true => rows(index, 2),
             false => rows(index, 1),
         })
@@ -203,14 +205,14 @@ fn classic_window(
         .into_iter()
         .enumerate()
         .map(
-            |(index, entry)| match every || (alone && index == selected) {
+            |(index, entry)| match every || (alone && Some(index) == selected) {
                 true => entry,
                 false => rows(index, 1),
             },
         )
         .collect();
     let heights: Vec<usize> = entries.iter().map(Vec::len).collect();
-    let (first, end) = span(&heights, selected, limit);
+    let (first, end) = span(&heights, selected.unwrap_or(0), limit);
     let mut lines = entries[first..end].concat();
     if counted {
         let counts: Vec<String> = [(first, '↑'), (count - end, '↓')]
@@ -274,7 +276,7 @@ mod tests {
                     "Help teammates ramp on Ryuzi with a guide from your usage",
                 ),
             ]),
-            selected: 4,
+            selected: Some(4),
             column: 23,
         };
         let rows = menu.fullscreen(80);
@@ -298,7 +300,7 @@ mod tests {
             .collect();
         let menu = Menu::Commands {
             items: items(&list),
-            selected: 15,
+            selected: Some(15),
             column: 10,
         };
         let rows = menu.classic(40, 24);
@@ -330,7 +332,7 @@ mod tests {
         ];
         let menu = Menu::Commands {
             items: items(&list),
-            selected: 6,
+            selected: Some(6),
             column: 10,
         };
         let rows = menu.fullscreen(60);
@@ -346,7 +348,7 @@ mod tests {
         // The comparator at 80 columns with a 31-cell name: column 36, not 38 (menu80).
         let menu = Menu::Commands {
             items: items(&[("/add-dir", "Add a working directory")]),
-            selected: 0,
+            selected: Some(0),
             column: 38,
         };
         assert_eq!(
@@ -370,7 +372,7 @@ mod tests {
         // The comparator cuts a label that holds '/' from its start (menu80 run 2, '/zqx').
         let menu = Menu::Commands {
             items: items(&[("/zqx-differential-column-anchor", "Anchor the column")]),
-            selected: 0,
+            selected: Some(0),
             column: 38,
         };
         assert_eq!(
