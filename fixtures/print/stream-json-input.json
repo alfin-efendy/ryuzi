@@ -3,6 +3,67 @@
   "family": "F05",
   "status": "characterized",
   "evidenceId": "64ccb11c-c4ea-4e87-81dd-5b18a8fe70c9",
+  "remeasurement": {
+    "evidenceId": "866da4de-56f6-4963-8a22-164dd8f7d711",
+    "why": "the independent verifier of 056edb2 (evidence f6f9d984-21a5-494c-b3b4-3fce051cd045) found only claude/ in the temporary directory of its run sjin1-two-user-records-1, which exited 1026.7 ms after start; the earlier version of this fixture listed claude/fswatch-probe-{hex12}/ and its probe file as always present",
+    "conditions": "the conditions above, with the same driver, the same mock and conpty-capture sources and a probe root of its own; every variant ran three times in separate fresh profiles, up to eight runs at a time",
+    "runs": {
+      "one-user-record": [
+        "fix-sjin-one-1",
+        "fix-sjin-one-2",
+        "fix-sjin-one-3"
+      ],
+      "two-user-records": [
+        "fix-sjin-two-1",
+        "fix-sjin-two-2",
+        "fix-sjin-two-3"
+      ],
+      "malformed-line": [
+        "fix-sjin-malformed-1",
+        "fix-sjin-malformed-2",
+        "fix-sjin-malformed-3"
+      ],
+      "user-record-then-malformed-line": [
+        "fix-sjin-record-then-malformed-1",
+        "fix-sjin-record-then-malformed-2",
+        "fix-sjin-record-then-malformed-3"
+      ],
+      "no-record": [
+        "fix-sjin-empty-1",
+        "fix-sjin-empty-2",
+        "fix-sjin-empty-3"
+      ]
+    },
+    "observedExitMs": {
+      "one-user-record": [
+        718,
+        765,
+        800
+      ],
+      "two-user-records": [
+        769,
+        754,
+        734
+      ],
+      "malformed-line": [
+        467,
+        439,
+        420
+      ],
+      "user-record-then-malformed-line": [
+        473,
+        451,
+        480
+      ],
+      "no-record": [
+        468,
+        433,
+        430
+      ]
+    },
+    "result": "every run matched every compared value of its variant (stdout records, stderr, exit status, request count, responses and request history) and the compared entries of its files group; the second request of two-user-records followed the first response by 61-66 ms. All 15 runs left claude/fswatch-probe-{hex12}/ and its probe file in the temporary directory",
+    "control": "runs fix-sjinslow-one-1 and fix-sjinslow-one-2: the one-user-record input with the reply released on 250 ms ticks, otherwise the same conditions; exit 0 after 2346 and 2315 ms, and the temporary directory held only claude/"
+  },
   "platform": "Windows",
   "host": "none: all three standard streams piped",
   "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
@@ -712,7 +773,9 @@
           "sessions/"
         ],
         "temporary directory": [
-          "claude/",
+          "claude/"
+        ],
+        "temporary directory, only in some runs (timing-dependent, not compared)": [
           "claude/fswatch-probe-{hex12}/",
           "claude/fswatch-probe-{hex12}/probe"
         ],
@@ -729,7 +792,9 @@
           "sessions/"
         ],
         "temporary directory": [
-          "claude/",
+          "claude/"
+        ],
+        "temporary directory, only in some runs (timing-dependent, not compared)": [
           "claude/fswatch-probe-{hex12}/",
           "claude/fswatch-probe-{hex12}/probe"
         ],
@@ -749,7 +814,9 @@
           "sessions/"
         ],
         "temporary directory": [
-          "claude/",
+          "claude/"
+        ],
+        "temporary directory, only in some runs (timing-dependent, not compared)": [
           "claude/fswatch-probe-{hex12}/",
           "claude/fswatch-probe-{hex12}/probe"
         ],
@@ -759,7 +826,7 @@
         "credentialManager": "no target added or removed"
       }
     },
-    "note": "claude/fswatch-probe-{hex12}/ in the temporary directory is a file-watch probe that a quick exit leaves behind"
+    "note": "claude/fswatch-probe-{hex12}/ is a file-watch probe. Static reading (chunk-yx01g0pp.js): the probe makes that directory and its probe file, rewrites the file every 100 ms until the watcher reports a change or 1500 ms pass, waits 200 ms, closes the watcher and removes the directory; a process that exits before the removal leaves it behind. Observed: present in all 10 runs of evidenceId and all 15 runs of the re-measurement (exits 420-800 ms); absent in the verifier's run sjin1-two-user-records-1 (evidence f6f9d984-21a5-494c-b3b4-3fce051cd045, exit 1026.7 ms; the verifier's other eleven runs of this fixture had it, exits 385.8-790.1 ms) and in both control runs of the re-measurement (exits 2315 and 2346 ms). Present in run sjin-two-1 of evidenceId at 1021 ms, so the exit time alone does not decide it"
   },
   "normalizations": [
     "{sessionId}, {uuid}, {isoTime}, \"{ms}\", {projectKey}, {epochMs}, {hash} and {packageVersion} are as in print/retry-before-stream.json. {mockPort} is the mock's loopback port, chosen per run. {hex12} is 12 lowercase hex digits.",
@@ -768,5 +835,5 @@
     "Every observed* value is per run, in the order of the variant's runs; observed values are not compared.",
     "{systemReminder} is the user message's leading <system-reminder> text block and {environment} the environment text block; requestHistory lists each message's role and text blocks in order."
   ],
-  "coverage": "Each variant ran twice in separate fresh profiles and the runs agreed on stdout records, stderr, exit status, request count, responses and request history. Not covered: records written one at a time with the process waiting in between (here all input arrives in one write), a malformed line after a record that is already running, control_request records, other record types and --replay-user-messages."
+  "coverage": "Each variant ran twice in separate fresh profiles (evidenceId) and three more times in the re-measurement (remeasurement.evidenceId); all runs agreed on stdout records, stderr, exit status, request count, responses, request history and the compared profile and temporary-directory entries. Not covered: records written one at a time with the process waiting in between (here all input arrives in one write), a malformed line after a record that is already running, control_request records, other record types and --replay-user-messages."
 }
