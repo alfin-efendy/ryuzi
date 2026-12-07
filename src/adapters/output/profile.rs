@@ -104,10 +104,17 @@ impl Lock {
                         io::ErrorKind::AlreadyExists | io::ErrorKind::PermissionDenied
                     ) =>
                 {
-                    let age = fs::metadata(&lock)
-                        .and_then(|lock| lock.modified())
-                        .ok()
-                        .and_then(|modified| modified.elapsed().ok());
+                    let age = match fs::metadata(&lock) {
+                        Ok(lock) => lock.modified().ok().and_then(|at| at.elapsed().ok()),
+                        // No lock to wait for: the folder refuses the file.
+                        Err(gone)
+                            if gone.kind() == io::ErrorKind::NotFound
+                                && error.kind() == io::ErrorKind::PermissionDenied =>
+                        {
+                            return Err(error)
+                        }
+                        Err(_) => None,
+                    };
                     match age {
                         Some(age) if age > LOCK_STALE => match fs::remove_file(&lock) {
                             Err(error) if error.kind() != io::ErrorKind::NotFound => {
