@@ -1,0 +1,1882 @@
+{
+  "case": "print-x-should-retry",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "9930ffde-18f1-41c8-a7ac-877ec4171bf4",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor (checked before each run); the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
+    "the environment is built from scratch: SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS, a minimal PATH (system32, Windows, Wbem, WindowsPowerShell), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w5AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19120 and NO_COLOR=1; ProgramFiles is not set",
+    "127.0.0.1:19120 is owned by the probe for the whole session; it logs and refuses every connection, and it logged none during any print run",
+    "the comparator runs in its own hidden console with Ctrl+C processing enabled, inside a job object that ends it if the driver stops; stdin is piped, carries 'Say hello.' and LF and is then closed; stdout and stderr are piped separately",
+    "the loopback mock is tools/mock-provider as changed on this branch (the reset plan added to main's status plans with response headers and close plan), built outside the repository; it applies its --respond plans, in order, to requests for claude-opus-5-5. No print run requested any other model",
+    "an error status is answered at once, before any streaming, with the headers content-type (application/json), request-id, the plan's named headers, content-length and connection, and the mock's error body for that status: 400 {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"mock-provider: invalid request\"}}, 500 {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"Internal server error\"}}, 529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}. The plan's only named header is x-should-retry; no anthropic-ratelimit-* or retry-after header is sent"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}"
+  },
+  "argv": "see variants",
+  "stdinUtf8": "Say hello.\n",
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "{providerPlan}"
+    ]
+  },
+  "expected": {
+    "falseStops": "x-should-retry: false on a 500 or a 529 ends the Turn after the first response: one request, no wait, no api_retry record, exit 1. Without the header both are retried (print/retry-before-stream.json)",
+    "trueRetries400": "x-should-retry: true makes a 400 retryable. The 400 first runs its fallback (six requests in print mode, as terminal/error-400-120x40.json describes for the terminal), then the last form is retried 10 times with the backoff rule and the Turn fails after 16 requests. Without the header the Turn fails after the six fallback requests",
+    "fallbackBeforeHeader": "with one 400 and then a reply, the header changes nothing: the fallback's first resend takes the reply",
+    "messages": "the 529 message, 'API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:{mockPort}).', has the 500 message's form (print/retry-after-529-500.json); a 400 gives 'API Error: 400 mock-provider: invalid request'",
+    "staticRule": "p$i in chunk-apeq4vjx.js: for a 429 or 529 (and a 503 on some providers), x-should-retry: false stops retries before the status rules; x-should-retry: true retries whatever the status while the session does not use a claude.ai subscription login (or the error qualifies otherwise); any other x-should-retry: false stops retries before the 408/409/429/5xx rules. Subscription logins were not measured (no Claude subscription is used by this project)"
+  },
+  "variants": [
+    {
+      "variant": "500-x-should-retry-false-text",
+      "argv": [
+        "-p"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:500;x-should-retry=false",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p500-xsrf-text-1",
+        "p500-xsrf-text-2",
+        "p500-xsrf-text-3"
+      ],
+      "expected": {
+        "stdoutUtf8": "API Error: 500 Internal server error. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:{mockPort}).\n",
+        "stdoutNote": "{mockPort} is the port of ANTHROPIC_BASE_URL; the message names the base URL's host and port",
+        "retryNotice": "none: with stderr piped no retry line is written",
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 1,
+        "responses": [
+          500
+        ],
+        "observedExitMs": [
+          599,
+          518,
+          578
+        ]
+      }
+    },
+    {
+      "variant": "500-x-should-retry-false-sj",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:500;x-should-retry=false",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p500-xsrf-sj-1",
+        "p500-xsrf-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "assistant (synthetic)",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "diagnostics": null,
+                "id": "{uuid}",
+                "container": null,
+                "model": "<synthetic>",
+                "role": "assistant",
+                "stop_details": null,
+                "stop_reason": "stop_sequence",
+                "stop_sequence": "",
+                "type": "message",
+                "usage": {
+                  "output_tokens_details": null,
+                  "input_tokens": 0,
+                  "output_tokens": 0,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": null,
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": null,
+                  "iterations": null,
+                  "speed": null,
+                  "fallback_credit": null
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "API Error: 500 Internal server error. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:{mockPort})."
+                  }
+                ],
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "error": "server_error",
+              "request_id": "req_mock_000001",
+              "is_api_error_message": true,
+              "api_error_status": 500,
+              "api_error_type": "api_error"
+            }
+          },
+          {
+            "record": "result/success with is_error true",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "stop_sequence",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0,
+              "usage": {
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "input_tokens": 0,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 0,
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {},
+              "permission_denials": [],
+              "terminal_reason": "api_error",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": true,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": 500,
+              "api_error_type": "api_error",
+              "result": "API Error: 500 Internal server error. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:{mockPort}).",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {},
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 1,
+        "responses": [
+          500
+        ],
+        "observedExitMs": [
+          560,
+          657
+        ]
+      }
+    },
+    {
+      "variant": "529-x-should-retry-false-text",
+      "argv": [
+        "-p"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:529;x-should-retry=false",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p529-xsrf-text-1",
+        "p529-xsrf-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:{mockPort}).\n",
+        "stdoutNote": "{mockPort} is the port of ANTHROPIC_BASE_URL; the message names the base URL's host and port",
+        "retryNotice": "none: with stderr piped no retry line is written",
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 1,
+        "responses": [
+          529
+        ],
+        "observedExitMs": [
+          629,
+          655
+        ]
+      }
+    },
+    {
+      "variant": "529-x-should-retry-false-sj",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:529;x-should-retry=false",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p529-xsrf-sj-1",
+        "p529-xsrf-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "assistant (synthetic)",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "diagnostics": null,
+                "id": "{uuid}",
+                "container": null,
+                "model": "<synthetic>",
+                "role": "assistant",
+                "stop_details": null,
+                "stop_reason": "stop_sequence",
+                "stop_sequence": "",
+                "type": "message",
+                "usage": {
+                  "output_tokens_details": null,
+                  "input_tokens": 0,
+                  "output_tokens": 0,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": null,
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": null,
+                  "iterations": null,
+                  "speed": null,
+                  "fallback_credit": null
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:{mockPort})."
+                  }
+                ],
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "error": "server_error",
+              "request_id": "req_mock_000001",
+              "is_api_error_message": true,
+              "api_error_status": 529,
+              "api_error_type": "overloaded_error"
+            }
+          },
+          {
+            "record": "result/success with is_error true",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "stop_sequence",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0,
+              "usage": {
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "input_tokens": 0,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 0,
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {},
+              "permission_denials": [],
+              "terminal_reason": "api_error",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": true,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": 529,
+              "api_error_type": "overloaded_error",
+              "result": "API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:{mockPort}).",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {},
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 1,
+        "responses": [
+          529
+        ],
+        "observedExitMs": [
+          540,
+          591
+        ]
+      }
+    },
+    {
+      "variant": "400-x-should-retry-true-then-reply-text",
+      "argv": [
+        "-p"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p400-xsrt-text-1",
+        "p400-xsrt-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "Hello world.\n",
+        "retryNotice": "none: with stderr piped no retry line is written",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 2,
+        "responses": [
+          400,
+          200
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            5,
+            7
+          ]
+        },
+        "observedExitMs": [
+          582,
+          611
+        ],
+        "requestShape": "the second request is not a retry: it follows the 400 with no retry wait, X-Stainless-Retry-Count 0, a byte-identical body and one beta fewer (thinking-token-count-2026-05-13), the first step of the 400 fallback (terminal/error-400-120x40.json); the reply answers it"
+      }
+    },
+    {
+      "variant": "400-x-should-retry-true-then-reply-sj",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p400-xsrt-sj-1",
+        "p400-xsrt-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_mock_000002",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000002"
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "end_turn",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0.00014800000000000002,
+              "usage": {
+                "input_tokens": 12,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 5,
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 5,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00014800000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "Hello world.",
+              "ttft_ms": "{ms}",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid}",
+              "ttft_stream_ms": "{ms}",
+              "time_to_request_ms": "{ms}",
+              "first_content_frame_ms": "{ms}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 5,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00014800000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 2,
+        "responses": [
+          400,
+          200
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            5,
+            5
+          ]
+        },
+        "observedExitMs": [
+          645,
+          1199
+        ],
+        "requestShape": "the second request is not a retry: it follows the 400 with no retry wait, X-Stainless-Retry-Count 0, a byte-identical body and one beta fewer (thinking-token-count-2026-05-13), the first step of the 400 fallback (terminal/error-400-120x40.json); the reply answers it"
+      }
+    },
+    {
+      "variant": "400-then-reply-text",
+      "argv": [
+        "-p"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:400",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p400-plain-text-1",
+        "p400-plain-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "Hello world.\n",
+        "retryNotice": "none: with stderr piped no retry line is written",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 2,
+        "responses": [
+          400,
+          200
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            7,
+            4
+          ]
+        },
+        "observedExitMs": [
+          596,
+          590
+        ],
+        "requestShape": "the second request is not a retry: it follows the 400 with no retry wait, X-Stainless-Retry-Count 0, a byte-identical body and one beta fewer (thinking-token-count-2026-05-13), the first step of the 400 fallback (terminal/error-400-120x40.json); the reply answers it"
+      }
+    },
+    {
+      "variant": "400-then-reply-sj",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:400",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p400-plain-sj-1",
+        "p400-plain-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_mock_000002",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000002"
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "end_turn",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0.00014800000000000002,
+              "usage": {
+                "input_tokens": 12,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 5,
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 5,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00014800000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "Hello world.",
+              "ttft_ms": "{ms}",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid}",
+              "ttft_stream_ms": "{ms}",
+              "time_to_request_ms": "{ms}",
+              "first_content_frame_ms": "{ms}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 5,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00014800000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 2,
+        "responses": [
+          400,
+          200
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            5,
+            5
+          ]
+        },
+        "observedExitMs": [
+          562,
+          618
+        ],
+        "requestShape": "the second request is not a retry: it follows the 400 with no retry wait, X-Stainless-Retry-Count 0, a byte-identical body and one beta fewer (thinking-token-count-2026-05-13), the first step of the 400 fallback (terminal/error-400-120x40.json); the reply answers it"
+      }
+    },
+    {
+      "variant": "400-x-should-retry-true-persistent-text",
+      "argv": [
+        "-p"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p400x20-xsrt-text-1",
+        "p400x20-xsrt-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "API Error: 400 mock-provider: invalid request\n",
+        "retryNotice": "none: with stderr piped no retry line is written",
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 16,
+        "responses": [
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            5,
+            6
+          ],
+          "afterAttempt2": [
+            3,
+            3
+          ],
+          "afterAttempt3": [
+            12,
+            11
+          ],
+          "afterAttempt4": [
+            4,
+            3
+          ],
+          "afterAttempt5": [
+            4,
+            3
+          ],
+          "afterAttempt6": [
+            570,
+            572
+          ],
+          "afterAttempt7": [
+            1144,
+            1094
+          ],
+          "afterAttempt8": [
+            2238,
+            2371
+          ],
+          "afterAttempt9": [
+            4707,
+            4005
+          ],
+          "afterAttempt10": [
+            8457,
+            9075
+          ],
+          "afterAttempt11": [
+            18599,
+            17087
+          ],
+          "afterAttempt12": [
+            34184,
+            33819
+          ],
+          "afterAttempt13": [
+            35054,
+            39578
+          ],
+          "afterAttempt14": [
+            32047,
+            39356
+          ],
+          "afterAttempt15": [
+            35791,
+            36246
+          ]
+        },
+        "observedExitMs": [
+          173397,
+          183844
+        ],
+        "requestShape": "requests 1-6 are the print-mode 400 fallback, sent back to back with no retry wait and X-Stainless-Retry-Count 0: 1 the full request; 2 without the thinking-token-count-2026-05-13 beta; 3 also without thinking.display (and, in stream-json, without the thinking-display-updates-2026-08-18 beta); 4 the full request again without the advanced-tool-use-2025-11-20 beta, with every tool sent in full instead of a deferred placeholder (23 tool definitions instead of 14); 5 and 6 repeat the drops of 2 and 3 on that form. Requests 7-16 are 10 retries of request 6: byte-identical body and headers, X-Stainless-Retry-Count 0",
+        "retryRule": "after the fallback the 400 is retried 10 times with the backoff rule, min(500 ms x 2^(n-1), 32000 ms) plus 0-25 %, as for 529 and 500 (print/retry-before-stream.json): 500-625, 1000-1250, 2000-2500, 4000-5000, 8000-10000, 16000-20000 ms, then 32000-40000 ms for retries 7-10"
+      }
+    },
+    {
+      "variant": "400-x-should-retry-true-persistent-sj",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "status:400;x-should-retry=true",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p400x20-xsrt-sj-1",
+        "p400x20-xsrt-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 1,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 400,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 2,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 400,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 3,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 400,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 4,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 400,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 5,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 400,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 6,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 400,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 7,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 400,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 8,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 400,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 9,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 400,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 10,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 400,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "assistant (synthetic)",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "diagnostics": null,
+                "id": "{uuid}",
+                "container": null,
+                "model": "<synthetic>",
+                "role": "assistant",
+                "stop_details": null,
+                "stop_reason": "stop_sequence",
+                "stop_sequence": "",
+                "type": "message",
+                "usage": {
+                  "output_tokens_details": null,
+                  "input_tokens": 0,
+                  "output_tokens": 0,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": null,
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": null,
+                  "iterations": null,
+                  "speed": null,
+                  "fallback_credit": null
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "API Error: 400 mock-provider: invalid request"
+                  }
+                ],
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "error": "unknown",
+              "request_id": "req_mock_000016",
+              "is_api_error_message": true,
+              "api_error_status": 400,
+              "api_error_type": "invalid_request_error"
+            }
+          },
+          {
+            "record": "result/success with is_error true",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "stop_sequence",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0,
+              "usage": {
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "input_tokens": 0,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 0,
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {},
+              "permission_denials": [],
+              "terminal_reason": "api_error",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": true,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": 400,
+              "api_error_type": "invalid_request_error",
+              "result": "API Error: 400 mock-provider: invalid request",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {},
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 16,
+        "responses": [
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400,
+          400
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            6,
+            6
+          ],
+          "afterAttempt2": [
+            4,
+            3
+          ],
+          "afterAttempt3": [
+            11,
+            11
+          ],
+          "afterAttempt4": [
+            4,
+            3
+          ],
+          "afterAttempt5": [
+            4,
+            3
+          ],
+          "afterAttempt6": [
+            597,
+            523
+          ],
+          "afterAttempt7": [
+            1075,
+            1086
+          ],
+          "afterAttempt8": [
+            2395,
+            2062
+          ],
+          "afterAttempt9": [
+            4010,
+            4465
+          ],
+          "afterAttempt10": [
+            9412,
+            9558
+          ],
+          "afterAttempt11": [
+            18381,
+            18854
+          ],
+          "afterAttempt12": [
+            36329,
+            35934
+          ],
+          "afterAttempt13": [
+            34468,
+            35312
+          ],
+          "afterAttempt14": [
+            33892,
+            32660
+          ],
+          "afterAttempt15": [
+            35971,
+            35555
+          ]
+        },
+        "observedAnnouncedDelayMs": {
+          "attempt1": [
+            589,
+            501
+          ],
+          "attempt2": [
+            1071,
+            1081
+          ],
+          "attempt3": [
+            2391,
+            2057
+          ],
+          "attempt4": [
+            4006,
+            4460
+          ],
+          "attempt5": [
+            9408,
+            9553
+          ],
+          "attempt6": [
+            18376,
+            18850
+          ],
+          "attempt7": [
+            36324,
+            35929
+          ],
+          "attempt8": [
+            34463,
+            35307
+          ],
+          "attempt9": [
+            33888,
+            32655
+          ],
+          "attempt10": [
+            35966,
+            35551
+          ]
+        },
+        "observedExitMs": [
+          177184,
+          176679
+        ],
+        "requestShape": "requests 1-6 are the print-mode 400 fallback, sent back to back with no retry wait and X-Stainless-Retry-Count 0: 1 the full request; 2 without the thinking-token-count-2026-05-13 beta; 3 also without thinking.display (and, in stream-json, without the thinking-display-updates-2026-08-18 beta); 4 the full request again without the advanced-tool-use-2025-11-20 beta, with every tool sent in full instead of a deferred placeholder (23 tool definitions instead of 14); 5 and 6 repeat the drops of 2 and 3 on that form. Requests 7-16 are 10 retries of request 6: byte-identical body and headers, X-Stainless-Retry-Count 0",
+        "retryRule": "after the fallback the 400 is retried 10 times with the backoff rule, min(500 ms x 2^(n-1), 32000 ms) plus 0-25 %, as for 529 and 500 (print/retry-before-stream.json): 500-625, 1000-1250, 2000-2500, 4000-5000, 8000-10000, 16000-20000 ms, then 32000-40000 ms for retries 7-10"
+      }
+    },
+    {
+      "variant": "400-persistent-text",
+      "argv": [
+        "-p"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p400x20-plain-text-1",
+        "p400x20-plain-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "API Error: 400 mock-provider: invalid request\n",
+        "retryNotice": "none: with stderr piped no retry line is written",
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 6,
+        "responses": [
+          400,
+          400,
+          400,
+          400,
+          400,
+          400
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            6,
+            4
+          ],
+          "afterAttempt2": [
+            3,
+            3
+          ],
+          "afterAttempt3": [
+            11,
+            10
+          ],
+          "afterAttempt4": [
+            4,
+            3
+          ],
+          "afterAttempt5": [
+            2,
+            3
+          ]
+        },
+        "observedExitMs": [
+          644,
+          664
+        ],
+        "requestShape": "requests 1-6 are the print-mode 400 fallback, sent back to back with no retry wait and X-Stainless-Retry-Count 0: 1 the full request; 2 without the thinking-token-count-2026-05-13 beta; 3 also without thinking.display (and, in stream-json, without the thinking-display-updates-2026-08-18 beta); 4 the full request again without the advanced-tool-use-2025-11-20 beta, with every tool sent in full instead of a deferred placeholder (23 tool definitions instead of 14); 5 and 6 repeat the drops of 2 and 3 on that form; then the Turn ends: no retry"
+      }
+    },
+    {
+      "variant": "400-persistent-sj",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p400x20-plain-sj-1",
+        "p400x20-plain-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "assistant (synthetic)",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "diagnostics": null,
+                "id": "{uuid}",
+                "container": null,
+                "model": "<synthetic>",
+                "role": "assistant",
+                "stop_details": null,
+                "stop_reason": "stop_sequence",
+                "stop_sequence": "",
+                "type": "message",
+                "usage": {
+                  "output_tokens_details": null,
+                  "input_tokens": 0,
+                  "output_tokens": 0,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": null,
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": null,
+                  "iterations": null,
+                  "speed": null,
+                  "fallback_credit": null
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "API Error: 400 mock-provider: invalid request"
+                  }
+                ],
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "error": "unknown",
+              "request_id": "req_mock_000006",
+              "is_api_error_message": true,
+              "api_error_status": 400,
+              "api_error_type": "invalid_request_error"
+            }
+          },
+          {
+            "record": "result/success with is_error true",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "stop_sequence",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0,
+              "usage": {
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "input_tokens": 0,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 0,
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {},
+              "permission_denials": [],
+              "terminal_reason": "api_error",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": true,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": 400,
+              "api_error_type": "invalid_request_error",
+              "result": "API Error: 400 mock-provider: invalid request",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {},
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 6,
+        "responses": [
+          400,
+          400,
+          400,
+          400,
+          400,
+          400
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            5,
+            4
+          ],
+          "afterAttempt2": [
+            3,
+            3
+          ],
+          "afterAttempt3": [
+            10,
+            9
+          ],
+          "afterAttempt4": [
+            3,
+            2
+          ],
+          "afterAttempt5": [
+            3,
+            2
+          ]
+        },
+        "observedExitMs": [
+          626,
+          591
+        ],
+        "requestShape": "requests 1-6 are the print-mode 400 fallback, sent back to back with no retry wait and X-Stainless-Retry-Count 0: 1 the full request; 2 without the thinking-token-count-2026-05-13 beta; 3 also without thinking.display (and, in stream-json, without the thinking-display-updates-2026-08-18 beta); 4 the full request again without the advanced-tool-use-2025-11-20 beta, with every tool sent in full instead of a deferred placeholder (23 tool definitions instead of 14); 5 and 6 repeat the drops of 2 and 3 on that form; then the Turn ends: no retry"
+      }
+    }
+  ],
+  "files": {
+    "profile": [
+      ".claude.json",
+      "backups/",
+      "backups/.claude.json.backup.{epochMs}",
+      "plugins/",
+      "plugins/store/",
+      "plugins/store/cc-plugin-agents-md_builtin-{hash}.json",
+      "projects/",
+      "projects/{projectKey}/",
+      "projects/{projectKey}/memory/",
+      "projects/{projectKey}/{sessionId}.jsonl",
+      "sessions/"
+    ],
+    "profile, only in some runs (timing-dependent, not compared)": [
+      ".last-cleanup"
+    ],
+    "temporary directory": [
+      "claude/"
+    ],
+    "temporary directory, only in some runs (timing-dependent, not compared)": [
+      "claude/fswatch-probe-{hex12}/",
+      "claude/fswatch-probe-{hex12}/probe"
+    ],
+    "workspace": "no entries",
+    "app data (Roaming and Local)": "no entries",
+    "home": "no entries outside the probe directories",
+    "credentialManager": "no target added or removed"
+  },
+  "identity": {
+    "undecided": {
+      "errorText": "the 500 and 529 messages are the comparator's wording and name the base URL's host and port as an 'inference gateway'",
+      "fallback": "the 400 fallback (which betas and fields are dropped, and in what order) is the comparator's own request shaping; ADR 0009 does not name it"
+    }
+  },
+  "decisionInput": "ADR 0009 (D7) settles retries before response content and left x-should-retry unmeasured. This fixture shows the header overriding the status rules both ways; it does not amend the ADR",
+  "normalizations": [
+    "{sessionId}, {uuid}, {isoTime}, \"{ms}\", {projectKey}, {epochMs}, {hash} and {packageVersion} are as in print/retry-before-stream.json. {mockPort} is the mock's loopback port, chosen per run. {hex12} is 12 lowercase hex digits.",
+    "msg_mock_{seq} and req_mock_{seq} are the mock's own ids; {seq} counts the mock's requests from 1, zero-padded to six digits.",
+    "retry_delay_ms and the request gaps are jittered; compare them against the delay rule, not as exact values. A gap is measured on the mock's clock from the end of one response to the next request, so it adds the client's scheduling time to the wait.",
+    "'No retry wait' before a 400 fallback request is a timed rule with a tolerance: its gap is compared as shorter than 500 ms, the shortest backoff wait, so it cannot be mistaken for a retry. The millisecond figures of these runs are observations (observedGapsMs, evidence 9930ffde-18f1-41c8-a7ac-877ec4171bf4: 4-7 ms before the second request of the 400-then-reply variants, 2-12 ms between requests 1-6 of the persistent variants) and depend on load; an independent re-run under eight-way parallel load (evidence f75c4b99-3428-47eb-bdd2-0a6712f1cf59) observed 5-6 ms and 4-28 ms for the same gaps.",
+    "Every observed* value is per run, in the order of the variant's runs; observed values are not compared."
+  ],
+  "coverage": "Each variant ran twice in separate fresh profiles (the 500 text variant three times, its first run in a separate smoke session under the same conditions) and the runs agreed on stdout or record order and content, stderr, exit status, request count, responses and the pattern of request identity. Not covered: x-should-retry on 429, 401, 408 or 409; x-should-retry: true on a 2xx stream error; a claude.ai subscription login; a stderr on a terminal; interactive mode."
+}

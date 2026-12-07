@@ -1,0 +1,244 @@
+{
+  "case": "esc-during-401-retry-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "c9c42bc0-e589-4151-bfc3-d0577c07a017",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor (checked before each run); the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
+    "the environment is built from scratch: SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS, a minimal PATH (system32, Windows, Wbem, WindowsPowerShell), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w5AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19120, NO_COLOR=1, WT_SESSION and NODE_EXTRA_CA_CERTS (the probe CA); ProgramFiles is not set",
+    "127.0.0.1:19120 is owned by the probe for the whole session. During each first launch it terminates CONNECT to api.anthropic.com:443 and platform.claude.com:443 with the probe CA and answers the two reachability GETs; it refuses every other request (each first launch also tried CONNECT downloads.claude.ai:443). During the measured relaunch it logs and refuses everything; it saw no connection in any measured relaunch",
+    "a first launch in the same run, with the same environment and mock, completes the theme, custom-key approval, security notes and workspace trust, then exits with Ctrl+C twice; the mock received nothing during it. Only the relaunch (no arguments) is described here. All first launches of the session ran one after another before any relaunch, and relaunches ran up to five at a time, so each relaunch started 51-91 s after its own first launch had exited",
+    "the loopback mock is tools/mock-provider as changed on this branch, built outside the repository; it answers requests for other models (the session-title request to claude-haiku-5-5) at once with a streamed 'ok'; plans given with --respond apply, in order, to requests for claude-opus-5-5 only",
+    "the session-title request is a helper request; with this key form and none of ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL set, it goes to claude-haiku-5-5 (rule in terminal/rate-limit-429-120x40.json). Every run here logged one claude-haiku-5-5 request per submitted prompt, sent with that prompt's first main request",
+    "conpty-capture (built outside the repository from main's tools/conpty-capture at 60fc892) at 120x40 on the inbox pseudo console; keys are win32-input-mode records; terminal queries are left unanswered",
+    "the prompt is typed 13.42-13.49 s after the composer's first frame (the first output chunk that draws the composer prompt ❯), after the effort notice and the footer's ' · ← for agents' suffix have expired; a snapshot at 13.01-13.08 s showed both gone in every run. Enter is written 420-430 ms after the prompt",
+    "the first three claude-opus-5-5 requests get HTTP 401 at once ({\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"}}); the fourth streams 'Hello world.' at once",
+    "Esc is pressed 441-444 ms after the third 401, inside the third wait (2000-2500 ms by the rule); Enter follows 3758-3759 ms after Esc",
+    "after Enter the harness sleeps 150 ms before each of 4 snapshots, then waits for 'attempt 3/10', sleeps 400 ms, takes one, and presses Esc; after Esc and after the second Enter it sleeps 250 ms before each of 14 and 16 snapshots"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "{providerPlan}"
+    ]
+  },
+  "runs": [
+    "tty-401-esc-1",
+    "tty-401-esc-2"
+  ],
+  "providerPlan": [
+    "--respond",
+    "status:401",
+    "--respond",
+    "status:401",
+    "--respond",
+    "status:401",
+    "--respond",
+    "reply:Hello world.",
+    "--respond",
+    "reply:Second answer."
+  ],
+  "steps": [
+    {
+      "input": {
+        "text": "Say hello.",
+        "keys": [
+          "Enter"
+        ]
+      },
+      "rows": {
+        "6": "❯ Say hello.",
+        "34": "✻ API error · retrying in {n}s · attempt 1/10",
+        "35": "",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+      },
+      "title": "{titleSpinner} {productName}",
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "note": "a 401 with an API key is retried like a 529 (terminal/error-401-120x40.json); the row is that of terminal/retry-before-stream-120x40.json"
+    },
+    {
+      "after": "the second 401",
+      "note": "not compared: one run's snapshot showed row 34 '✻ API error · retrying in {n}s · attempt 2/10'; the other run's snapshots ended in the first wait (showing 'retrying…') and resumed at attempt 3"
+    },
+    {
+      "after": "the third 401",
+      "rows": {
+        "34": "✻ 401 invalid x-api-key · retrying in {n}s · attempt 3/10"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "note": "from attempt 3 the label is the formatted provider error"
+    },
+    {
+      "input": {
+        "keys": [
+          "Esc"
+        ]
+      },
+      "rows": {
+        "6": "",
+        "34": "",
+        "35": "",
+        "36": "{ruleFullWidth}",
+        "37": "❯ Say hello.",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "title": "✳ {productName}",
+      "drawnCursor": {
+        "row": 37,
+        "column": 12
+      },
+      "provider": "no request is open, so nothing is closed; the pending retry is cancelled and no fourth request is sent before the next Enter",
+      "note": "the same withdrawal as Esc during a 529 wait (terminal/esc-during-retry-wait-120x40.json): the retry row and the prompt row disappear, the prompt returns to the composer, and no interruption row is drawn"
+    },
+    {
+      "after": "3.5 s",
+      "rows": "unchanged",
+      "provider": "no request"
+    },
+    {
+      "input": {
+        "keys": [
+          "Enter"
+        ]
+      },
+      "rows": {
+        "6": "❯ Say hello.",
+        "33": "{spinner} {verb}…",
+        "34": "  ⎿  Tip: {tip}",
+        "37": "❯ ",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "note": "the snapshot 65 ms after Enter in both runs; both showed the tip 'Start small, ask Claude for a plan, and check its edits'"
+    },
+    {
+      "after": "the fourth request's stream ends",
+      "rows": {
+        "6": "❯ Say hello.",
+        "8": "● Hello world.",
+        "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "33": "",
+        "34": "",
+        "35": "",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "title": "✳ {productName}",
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      }
+    },
+    {
+      "input": {
+        "keys": [
+          "Ctrl+C",
+          "Ctrl+C"
+        ]
+      },
+      "exitCode": 0,
+      "buffer": "main",
+      "mainScreen": {
+        "1": "Resume this session with:",
+        "2": "{command} --resume {sessionId}"
+      },
+      "note": "the first Ctrl+C shows '  Press Ctrl-C again to exit' on row 39; the second exits"
+    }
+  ],
+  "expected": {
+    "providerRequests": "first submission: one session-title request and three claude-opus-5-5 requests, all answered 401. Resubmission: one more session-title request and one main request whose body and headers are byte-identical to the three before; it carries 'Say hello.' once and no interruption marker",
+    "retryWaits": "the backoff rule: 500-625 ms, then 1000-1250 ms before the second and third requests",
+    "timing": {
+      "typedFromFirstFrame": [
+        13439,
+        13417
+      ],
+      "enterFromFirstFrame": [
+        13859,
+        13838
+      ],
+      "gapsMs": [
+        [
+          521,
+          1187
+        ],
+        [
+          609,
+          1207
+        ]
+      ],
+      "escAfterThird401": [
+        444,
+        441
+      ],
+      "resubmitAfterEsc": [
+        3759,
+        3758
+      ],
+      "fourthRequestAfterResubmit": [
+        45,
+        40
+      ]
+    },
+    "decisionInput": "Retries, settled by ADR 0009 (D7): Esc cancels a pending automatic retry and withdraws the Turn, for a 401 as for a 529",
+    "files": {
+      "profile": [
+        ".claude.json",
+        "backups/",
+        "backups/.claude.json.backup.{epochMs}",
+        "history.jsonl",
+        "projects/",
+        "projects/{projectKey}/",
+        "projects/{projectKey}/memory/",
+        "projects/{projectKey}/{sessionId}.jsonl",
+        "sessions/",
+        "settings.json"
+      ],
+      "temporary directory": [
+        "claude/"
+      ],
+      "backups": "a write adds backups/.claude.json.backup.{epochMs} when the newest backup is at least 60 s old and keeps five (rule in terminal/rate-limit-429-120x40.json); not compared",
+      "workspace": "no entries",
+      "home": "no entries outside the probe directories",
+      "credentialManager": "no target added or removed"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in terminal/stream-two-chunks-120x40.json: {spinner} is one animation frame of · ✢ ✳ ✶ ✻ ✽ *; {titleSpinner} is ◐ or ◑; {verb} is a random present-participle verb and {pastVerb} a random past-tense verb; {seconds} is elapsed whole seconds; {clock} is local time as h:mm AM/PM; {sessionId} is the session UUID; {productName} is the comparator's name in the title. {command} and {ruleFullWidth} are as in terminal/first-run-120x40.json.",
+    "Rows not listed are blank or unchanged from the previous step. Trailing spaces are ignored. The composer prompt is ❯ followed by U+00A0. In rows that start with '  ⎿', the space after ⎿ is U+00A0; it is compared as a space.",
+    "Every step comes more than 10 s after the composer's first frame, so row 35 (the effort notice) is blank and the footer has no ' · ← for agents' suffix in every step (the timed-row rule of terminal/rate-limit-429-120x40.json).",
+    "A drawn cursor is an inverse one-cell span (NO_COLOR leaves no other style). The terminal cursor stays hidden in the alternate buffer.",
+    "Frames are compared after the screen settled; byte sequences, repaint order and timing within a step are not compared. Times marked 'observed' are per run, in the order of the variant's runs, on the capture clock, from the composer's first frame unless another anchor is named; mock times are aligned to it by the sync tick posted at the start of the relaunch. They are not compared.",
+    "{n} is the countdown value: the remaining wait rounded up to whole seconds, redrawn on each second boundary; at 0 the row reads 'retrying…' (without any reset time) until the next state is drawn. Snapshots 90-250 ms apart catch that state in some runs only; it is not compared.",
+    "{tip} is the tip text."
+  ],
+  "coverage": "Two runs in separate fresh profiles agreed on every listed row, title, drawn cursor, request sequence and exit status; they differ only in which states the snapshots caught between attempts 1 and 3 (see the second step). Not covered: Esc during the first or second 401 wait, a 401 that persists to the end, a second Esc, and the classic renderer."
+}
