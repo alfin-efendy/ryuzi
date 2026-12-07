@@ -516,5 +516,5 @@
     "retry_delay_ms and the request gaps are jittered; compare them against the delay rule, not as exact values. A gap is measured on the mock's clock from the end of one response to the next request, so it adds the client's scheduling time to the wait.",
     "Every observed* value is per run, in the order of the variant's runs; observed values are not compared."
   ],
-  "coverage": "Each variant ran twice in separate fresh profiles and the runs agreed on stdout or record order and content, stderr, exit status, request count, responses and request identity. The 500 and 529 forms are print/x-should-retry.json; the interactive forms are terminal/x-should-retry-120x40.json once measured."
+  "coverage": "Each variant ran twice in separate fresh profiles and the runs agreed on stdout or record order and content, stderr, exit status, request count, responses and request identity. The 500 and 529 forms are print/x-should-retry.json; the interactive forms are terminal/x-should-retry-120x40.json."
 }
