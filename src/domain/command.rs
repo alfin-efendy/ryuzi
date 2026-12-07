@@ -288,6 +288,23 @@ impl Catalog {
     }
 }
 
+impl Catalog {
+    /// The name or alias an unknown `name` most likely meant.
+    pub fn suggest(&self, _name: &str) -> Option<String> {
+        None
+    }
+}
+
+/// Whether `text`, the word after '/', can name a command.
+pub fn is_name(_text: &str) -> bool {
+    true
+}
+
+/// Whether `query` leads `command`, so that a filter selects it at once.
+pub fn leads(_command: &Command, _query: &str) -> bool {
+    true
+}
+
 struct Row {
     index: usize,
     bucket: i64,
@@ -545,6 +562,78 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(catalog.get(found[0].index).description, "User copy");
         assert_eq!(catalog.find("quit").map(|c| c.name.as_str()), Some("exit"));
+    }
+
+    #[test]
+    fn only_a_word_of_name_characters_after_the_slash_opens_the_menu() {
+        // A second '/' opens no menu (evidence of the P04 wave 7 parity check, slash120).
+        assert!(is_name(""));
+        assert!(is_name("frontend:forms_f.1-x"));
+        assert!(!is_name("/dep"));
+        assert!(!is_name("d/dep"));
+        assert!(!is_name("é"));
+    }
+
+    #[test]
+    fn a_query_leads_when_a_name_or_alias_or_their_end_from_a_part_starts_with_it() {
+        let catalog = Catalog::new(
+            vec![user("probe-command-with-a-long-name", "Long")],
+            Vec::new(),
+            false,
+        );
+        let leads_with = |name: &str, query: &str| leads(catalog.find(name).unwrap(), query);
+        assert!(leads_with("help", "he"));
+        assert!(leads_with("help", " HEL "));
+        assert!(leads_with("clear", "rese"));
+        assert!(leads_with("probe-command-with-a-long-name", "probe-c"));
+        assert!(leads_with("probe-command-with-a-long-name", "command-w"));
+        assert!(leads_with("probe-command-with-a-long-name", "longname"));
+        assert!(!leads_with("help", "helx"));
+        assert!(!leads_with("rename", "rene"));
+        assert!(!leads_with("probe-command-with-a-long-name", "probe-ce"));
+        assert!(!leads_with("help", "-"));
+    }
+
+    #[test]
+    fn an_unknown_name_suggests_the_nearest_name_or_alias() {
+        // Measured in the comparator (P04 fix differential, md120): within two edits, the
+        // nearest; between equals, the first in registry order, a command's name before its
+        // aliases.
+        let catalog = Catalog::new(vec![user("zz-plain", "Plain")], Vec::new(), false);
+        let suggest = |name: &str| catalog.suggest(name);
+        assert_eq!(suggest("helx").as_deref(), Some("help"));
+        assert_eq!(suggest("hlep").as_deref(), Some("help"));
+        assert_eq!(suggest("qiut").as_deref(), Some("quit"));
+        assert_eq!(suggest("claer").as_deref(), Some("clear"));
+        assert_eq!(suggest("exot").as_deref(), Some("exit"));
+        assert_eq!(suggest("stat").as_deref(), Some("stats"));
+        assert_eq!(suggest("ab").as_deref(), Some("cd"));
+        assert_eq!(suggest("zzz-plain").as_deref(), Some("zz-plain"));
+        assert_eq!(suggest("nosuch"), None);
+        assert_eq!(suggest("xyzzyq"), None);
+        assert_eq!(Catalog::default().suggest("help"), None);
+    }
+
+    #[test]
+    fn hints_and_aliases_are_the_comparators() {
+        // Every built-in name and alias typed with a space, and every alias as a filter, in the
+        // comparator (P04 fix differential, hints120).
+        let catalog = Catalog::new(Vec::new(), Vec::new(), false);
+        let hint = |name: &str| catalog.find(name).and_then(|command| command.hint.clone());
+        assert_eq!(
+            hint("resume").as_deref(),
+            Some("[session ID or search term]")
+        );
+        assert_eq!(
+            hint("continue").as_deref(),
+            Some("[session ID or search term]")
+        );
+        assert_eq!(hint("auto-mode-setup"), None);
+        assert_eq!(hint("focus"), None);
+        assert_eq!(hint("share").as_deref(), Some("[report]"));
+        let named = |alias: &str| catalog.find(alias).map(|command| command.name.as_str());
+        assert_eq!(named("share"), Some("bug"));
+        assert_eq!(names(&catalog, &catalog.search("share"))[0], "bug (share)");
     }
 
     #[test]

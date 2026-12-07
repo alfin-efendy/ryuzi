@@ -410,6 +410,7 @@ fn cut(text: &str, room: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::menu::Item;
     use super::*;
     use std::path::PathBuf;
 
@@ -584,6 +585,52 @@ mod tests {
         assert_eq!(row(22), rule(80));
         assert_eq!(row(23), "  Press Ctrl-C again to exit");
         assert!(buf[(5, 21)].modifier.contains(Modifier::REVERSED));
+    }
+
+    #[test]
+    fn an_open_list_hides_the_transcript_rows_it_covers_and_the_row_above() {
+        // The comparator at 80x24 keeps the transcript where the closed composer has it (P04 fix
+        // differential, ov80 and ov80x7).
+        let area = Rect::new(0, 0, 80, 24);
+        let mut buf = Buffer::empty(area);
+        let mut transcript: Vec<String> = (1..=6).map(|n| format!("e{n}")).collect();
+        transcript.push("x".repeat(79));
+        let menu = Menu::Commands {
+            items: ["/a", "/b", "/c"]
+                .iter()
+                .map(|label| Item {
+                    label: (*label).into(),
+                    description: "d".into(),
+                })
+                .collect(),
+            selected: Some(0),
+            column: 10,
+        };
+        let rows = menu.fullscreen(80);
+        assert_eq!(rows.len(), 3);
+        let frame = Frame {
+            workspace: "w",
+            message: None,
+            transcript: &transcript,
+            menu: Some(menu),
+            draft: DraftView::new(&draft("/"), 80),
+            notice: None,
+            footer: None,
+        };
+        (&frame).render(area, &mut buf);
+        let row = |y: u16| -> String {
+            (0..80)
+                .map(|x| buf[(x, y)].symbol().to_string())
+                .collect::<String>()
+                .trim_end_matches(' ')
+                .to_string()
+        };
+        assert_eq!(row(13), "e5");
+        assert_eq!(row(15), "e6");
+        assert_eq!(row(16), "");
+        assert_eq!(row(17), rows[0].trim_end());
+        assert_eq!(row(19), rows[2].trim_end());
+        assert_eq!(row(20), "❯\u{a0}/");
     }
 
     #[test]

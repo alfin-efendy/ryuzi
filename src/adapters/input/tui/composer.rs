@@ -588,6 +588,7 @@ fn editor_name() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::command::Origin;
 
     const WIDTH: usize = 116;
 
@@ -823,9 +824,159 @@ mod tests {
         assert_eq!(composer.menu(), None);
         typed(&mut composer, "x", start);
         assert_eq!(selected(&composer).as_deref(), Some("no match for /hex"));
-        press(&mut composer, Key::Esc, start);
-        press(&mut composer, Key::Esc, start);
+    }
+
+    #[test]
+    fn esc_on_the_no_match_row_arms_a_clear_that_the_row_hides() {
+        // The comparator keeps the row, and a second Esc within the window clears the draft
+        // (P04 fix differential, ma120 and macl120).
+        let start = Instant::now();
+        let mut composer = fresh();
+        typed(&mut composer, "/zzq", start);
+        assert!(press(&mut composer, Key::Esc, start).is_empty());
+        assert_eq!(composer.menu(), Some(Menu::NoMatch("/zzq".into())));
         assert_eq!(composer.notice().as_deref(), Some("esc again to clear"));
+        let later = start + Duration::from_millis(150);
+        assert_eq!(
+            press(&mut composer, Key::Esc, later),
+            [Effect::History("/zzq".into())]
+        );
+        assert!(composer.draft().is_empty());
+        assert_eq!(composer.menu(), None);
+    }
+
+    #[test]
+    fn a_fuzzy_only_match_selects_nothing_until_up_or_down() {
+        // No name, alias or part of one starts with the query (P04 fix differential, mb120 and
+        // mbcl120).
+        let start = Instant::now();
+        let mut composer = fresh();
+        typed(&mut composer, "/rene", start);
+        let Some(Menu::Commands {
+            items,
+            selected: first,
+            ..
+        }) = composer.menu()
+        else {
+            panic!("no menu for /rene");
+        };
+        assert_eq!(first, None);
+        assert!(items.len() > 1);
+        press(&mut composer, Key::Up, start);
+        assert_eq!(
+            selected(&composer),
+            items.last().map(|item| item.label.clone())
+        );
+        press(&mut composer, Key::Down, start);
+        assert_eq!(selected(&composer), Some(items[0].label.clone()));
+        composer = fresh();
+        typed(&mut composer, "/helx", start);
+        assert_eq!(selected(&composer), None);
+        press(&mut composer, Key::Tab, start);
+        assert_eq!(composer.draft().text(), "/help ");
+        // A prefix, an alias and a part still select the first match.
+        composer = fresh();
+        typed(&mut composer, "/rese", start);
+        assert_eq!(selected(&composer).as_deref(), Some("/clear (reset)"));
+    }
+
+    #[test]
+    fn enter_with_nothing_selected_submits_the_draft_and_suggests_a_name() {
+        // '/hel', Down, 'x', Enter in the comparator (evidence c3e1fd9c, dismiss120).
+        let start = Instant::now();
+        let mut composer = fresh();
+        typed(&mut composer, "/hel", start);
+        press(&mut composer, Key::Down, start);
+        typed(&mut composer, "x", start);
+        assert_eq!(selected(&composer), None);
+        assert_eq!(
+            press(&mut composer, Key::Enter, start),
+            [
+                Effect::History("/helx".into()),
+                Effect::Transcript("∷ Unknown command: /helx. Did you mean /help?".into())
+            ]
+        );
+        assert!(composer.draft().is_empty());
+    }
+
+    #[test]
+    fn a_second_slash_opens_no_menu() {
+        // Evidence c3e1fd9c, slash120 and slashcl120, with a user command /deploy.
+        let start = Instant::now();
+        let deploy = Command {
+            name: "deploy".into(),
+            description: "Deploy".into(),
+            aliases: Vec::new(),
+            hint: None,
+            origin: Origin::User,
+            fullscreen_only: false,
+        };
+        let catalog = Catalog::new(vec![deploy], Vec::new(), false);
+        let mut composer = Composer::new(catalog, None);
+        typed(&mut composer, "/dep", start);
+        assert_eq!(selected(&composer).as_deref(), Some("/deploy"));
+        press(&mut composer, Key::Home, start);
+        typed(&mut composer, "/", start);
+        assert_eq!(composer.draft().text(), "//dep");
+        assert_eq!(composer.menu(), None);
+        press(&mut composer, Key::Delete, start);
+        press(&mut composer, Key::Right, start);
+        typed(&mut composer, "/", start);
+        assert_eq!(composer.draft().text(), "/d/ep");
+        assert_eq!(composer.menu(), None);
+    }
+
+    #[test]
+    fn an_unknown_command_with_arguments_adds_them_in_a_second_notice() {
+        // P04 fix differential, md120.
+        let start = Instant::now();
+        let mut composer = fresh();
+        typed(&mut composer, "/nosuch foo bar", start);
+        assert_eq!(
+            press(&mut composer, Key::Enter, start),
+            [
+                Effect::History("/nosuch foo bar".into()),
+                Effect::Transcript("∷ Unknown command: /nosuch".into()),
+                Effect::Transcript("∷ Args from unknown skill: foo bar".into())
+            ]
+        );
+        typed(&mut composer, "/hlep foo", start);
+        assert_eq!(
+            press(&mut composer, Key::Enter, start)[1..],
+            [
+                Effect::Transcript("∷ Unknown command: /hlep. Did you mean /help?".into()),
+                Effect::Transcript("∷ Args from unknown skill: foo".into())
+            ]
+        );
+    }
+
+    #[test]
+    fn the_history_skips_a_draft_equal_to_the_last_one_kept() {
+        // The comparator in one session (evidence c3e1fd9c, dup120): '/he' cleared twice,
+        // '/xyzzy' submitted twice and '/he' cleared once more keep '/he', '/xyzzy', '/he'.
+        let start = Instant::now();
+        let mut composer = fresh();
+        let mut kept = Vec::new();
+        let mut keep = |effects: Vec<Effect>| {
+            kept.extend(effects.into_iter().filter_map(|effect| match effect {
+                Effect::History(text) => Some(text),
+                _ => None,
+            }));
+        };
+        for (text, keys) in [
+            ("/he", &[Key::Esc, Key::Esc, Key::Esc][..]),
+            ("/he", &[Key::Esc, Key::Esc, Key::Esc]),
+            ("/xyzzy", &[Key::Enter]),
+            ("/xyzzy", &[Key::Enter]),
+            ("/he", &[Key::Esc, Key::Esc, Key::Esc]),
+        ] {
+            typed(&mut composer, text, start);
+            for key in keys {
+                keep(press(&mut composer, *key, start));
+            }
+            assert!(composer.draft().is_empty(), "{text}");
+        }
+        assert_eq!(kept, ["/he", "/xyzzy", "/he"]);
     }
 
     #[test]

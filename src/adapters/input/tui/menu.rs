@@ -194,10 +194,12 @@ fn classic_window(
     let limit = if counted { size - 1 } else { size };
     let wraps = limit >= 2;
     let wrapped: Vec<Vec<String>> = (0..count)
-        .map(|index| match wraps && (!counted || Some(index) == selected) {
-            true => rows(index, 2),
-            false => rows(index, 1),
-        })
+        .map(
+            |index| match wraps && (!counted || Some(index) == selected) {
+                true => rows(index, 2),
+                false => rows(index, 1),
+            },
+        )
         .collect();
     let every = !counted && wrapped.iter().map(Vec::len).sum::<usize>() <= limit;
     let alone = counted || count < limit;
