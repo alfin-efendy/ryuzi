@@ -1,0 +1,168 @@
+{
+  "case": "print-interrupt-text-output",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "ac26de5e-7991-4f30-9096-732a56cd13b8",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor (checked before each run); the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
+    "the environment is built from scratch: SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS, a minimal PATH (system32, Windows, Wbem, WindowsPowerShell), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w5AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19120 and NO_COLOR=1; ProgramFiles is not set",
+    "127.0.0.1:19120 is owned by the probe for the whole session; it logs and refuses every connection, and it logged none during any print run",
+    "the comparator runs in its own hidden console (CREATE_NEW_CONSOLE, SW_HIDE) inside a kill-on-close job object, with stdin piped and already at EOF, stdout and stderr piped separately, and Ctrl+C processing enabled as a shell would start it. Console control events come from a helper that attaches to that console and raises CTRL_C_EVENT for all of its processes; the helper records the shared QueryPerformanceCounter time just before and after GenerateConsoleCtrlEvent, and the call returned within 1 ms in every run. The helper then stays attached to that console for 0.3 s before it detaches and exits, so the console host stays open at least that long whatever the comparator does",
+    "the loopback mock is tools/mock-provider as changed on this branch (the reset plan added to main's status plans with response headers and close plan), built outside the repository; it applies its --respond plans and queued event scripts, in order, to requests for claude-opus-5-5. No print run requested any other model"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}"
+  },
+  "argv": "see variants",
+  "stdinUtf8": "",
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--target-model",
+      "claude-opus-5-5",
+      "{providerPlan}"
+    ]
+  },
+  "expected": {
+    "result": "text output prints the result's text form: for an interrupted Turn (result subtype error_during_execution) that is 'Execution error' with no line feed, and the exit status stays 0. Nothing goes to stderr",
+    "staticRule": "chunk-jweyq8hm.js: the text printer writes 'Execution error' for error_during_execution, preceded on stderr by a stop notice only when one was recorded for that result; none was"
+  },
+  "variants": [
+    {
+      "variant": "before-first-event",
+      "argv": [
+        "-p",
+        "Say hello."
+      ],
+      "providerPlan": [
+        "--manual-ticks"
+      ],
+      "runs": [
+        "txt-int-before-first-1",
+        "txt-int-before-first-2"
+      ],
+      "conditions": [
+        "stdin is piped and already at EOF",
+        "the mock holds the claude-opus-5-5 stream with no event written (--manual-ticks, no tick); the helper starts 1.5 s after the driver sees that request in the mock's log and raises CTRL_C_EVENT 87-97 ms after it starts; a tick posted 3 s after the event finds the process gone"
+      ],
+      "expected": {
+        "stdoutUtf8": "Execution error",
+        "stdoutNote": "no line feed follows",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "provider": "the client closes the held connection; the mock had written 0 events and the late tick writes nothing",
+        "order": "stdout, then exit",
+        "observedFromEventMs": {
+          "txt-int-before-first-1": {
+            "stdout": 11.4,
+            "exit": 38.8
+          },
+          "txt-int-before-first-2": {
+            "stdout": 9.0,
+            "exit": 35.9
+          }
+        },
+        "timingAnchor": "the return of the helper's GenerateConsoleCtrlEvent call, on the QueryPerformanceCounter clock that the driver and the helper share; stdout is timed when the driver read it and the exit when the driver's wait on the process returned; not compared",
+        "processes": "the job held the comparator and its console host; none was active 1 s after exit",
+        "sameTurnAs": "the stream-json form of this interrupt is print/interrupt-before-first-event.json (result subtype error_during_execution, terminal_reason aborted_streaming)"
+      }
+    },
+    {
+      "variant": "during-tool-call",
+      "argv": [
+        "-p",
+        "Ping the loopback address."
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "{toolPingScript}"
+      ],
+      "runs": [
+        "txt-int-tool-1",
+        "txt-int-tool-2"
+      ],
+      "conditions": [
+        "stdin is piped and already at EOF",
+        "the profile's settings.json holds a probe-local allow rule: {\"permissions\":{\"allow\":[\"Bash(ping -n 30 127.0.0.1)\",\"Bash(echo c05w3-marker)\"]}}",
+        "{toolPingScript} is the six-event script of print/interrupt-during-tool-call.json: message_start (msg_c05w3_tool_ping), a tool_use block (toolu_c05w3_000001, Bash) whose single input_json_delta is {\"command\": \"ping -n 30 127.0.0.1\", \"description\": \"Ping the loopback address for thirty seconds\"}, content_block_stop, message_delta (stop_reason tool_use, output_tokens 20) and message_stop; the mock answers the claude-opus-5-5 request with it at once",
+        "a process sampler (Toolhelp32 snapshots, 25 ms requested; 36-49 ms between the last sighting and the first miss of a process in these runs) records every descendant of the comparator; the helper starts 2 s after the sampler first sees PING.EXE and raises CTRL_C_EVENT 77-85 ms after it starts, while ping runs"
+      ],
+      "expected": {
+        "stdoutUtf8": "Execution error",
+        "stdoutNote": "no line feed follows",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": "one; the tool result is not sent",
+        "order": "stdout, then exit",
+        "process": "PING.EXE ran under the comparator's bash.exe and was no longer active when the comparator's exit was seen, and no process was active in the job 1 s later. As in print/interrupt-during-tool-call.json, whether the control event, which reaches every process attached to the console, or the comparator ended ping is not distinguished",
+        "processObserved": "not compared: these values depend on the driver. The sampler last saw PING.EXE 24.6-31.8 ms and first missed it 64.5-67.9 ms after the event (observedFromEventMs). The job's active-process count, read as soon as the driver's wait on the comparator returned, was 1 in both runs: the console host of the run's own console, which the sampler last saw 292.4-294.8 ms and first missed 329.8-333.8 ms after the event, held open by the helper's 0.3 s attachment (conditions). An independent re-run whose helper detaches at once (evidence f75c4b99-3428-47eb-bdd2-0a6712f1cf59) read 0, with that console host last seen 23.4-36.6 ms and first missed 57.2-71.2 ms after the event. Ping was not among the active processes in either reading; in txt-int-tool-2 that count is what places ping's end before the exit, because the sampler first missed ping at 67.9 ms, after the exit at 57.9 ms",
+        "observedFromEventMs": {
+          "txt-int-tool-1": {
+            "stdout": 48.7,
+            "exit": 71.7,
+            "pingLastSeen": 24.6,
+            "pingFirstMissing": 64.5
+          },
+          "txt-int-tool-2": {
+            "stdout": 37.8,
+            "exit": 57.9,
+            "pingLastSeen": 31.8,
+            "pingFirstMissing": 67.9
+          }
+        },
+        "timingAnchor": "as in the before-first-event variant; not compared",
+        "sameTurnAs": "the stream-json form of this interrupt is print/interrupt-during-tool-call.json (result subtype error_during_execution, terminal_reason aborted_tools)"
+      }
+    }
+  ],
+  "files": {
+    "profile": [
+      ".claude.json",
+      "backups/",
+      "backups/.claude.json.backup.{epochMs}",
+      "plugins/",
+      "plugins/store/",
+      "plugins/store/cc-plugin-agents-md_builtin-{hash}.json",
+      "projects/",
+      "projects/{projectKey}/",
+      "projects/{projectKey}/memory/",
+      "projects/{projectKey}/{sessionId}.jsonl",
+      "sessions/"
+    ],
+    "profile, only in some runs (timing-dependent, not compared)": [
+      "session-env/",
+      "session-env/{sessionId}/",
+      "settings.json",
+      "shell-snapshots/",
+      "shell-snapshots/login-path-{hash}.sh"
+    ],
+    "temporary directory": [
+      "claude/"
+    ],
+    "temporary directory, only in some runs (timing-dependent, not compared)": [
+      "claude/{hash}/",
+      "claude/{hash}/{sessionId}/",
+      "claude/{hash}/{sessionId}/started/",
+      "claude/{hash}/{sessionId}/tasks/"
+    ],
+    "workspace": "no entries",
+    "app data (Roaming and Local)": "no entries",
+    "home": "no entries outside the probe directories",
+    "credentialManager": "no target added or removed"
+  },
+  "identity": {
+    "undecided": {
+      "text": "'Execution error' without a line feed is the comparator's wording and framing"
+    }
+  },
+  "normalizations": [
+    "{sessionId}, {uuid}, {isoTime}, \"{ms}\", {projectKey}, {epochMs}, {hash} and {packageVersion} are as in print/retry-before-stream.json. {mockPort} is the mock's loopback port, chosen per run. {hex12} is 12 lowercase hex digits.",
+    "msg_mock_{seq} and req_mock_{seq} are the mock's own ids; {seq} counts the mock's requests from 1, zero-padded to six digits.",
+    "{sessionId}, {projectKey}, {hash} and {epochMs} in files as in print/interrupt-during-tool-call.json."
+  ],
+  "coverage": "Each variant ran twice in separate fresh profiles and the runs agreed on stdout, stderr, exit status, request count and the provider's connection outcome. Not covered: an interrupt during a retry wait or a held stream in text output, --output-format json, a second Ctrl+C, and a tool that ignores termination."
+}

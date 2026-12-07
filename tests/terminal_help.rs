@@ -22,24 +22,253 @@ use common::json::{quote, Json};
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn help_on_an_80x24_pseudo_console() {
     let fixture = common::fixture("terminal/help-80x24.json");
+
+    help_at_80x24(&fixture, &fixture["argv"].strings());
+}
+
+/// `-h` takes the path of `--help` (`fixtures/cli/short-help.json`), so on an 80x24 pseudo
+/// console it shows the `--help` transcript.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn short_help_on_an_80x24_pseudo_console() {
+    let fixture = common::fixture("terminal/help-80x24.json");
+    let short_help = common::fixture("cli/short-help.json");
+
+    help_at_80x24(&fixture, &short_help["argv"].strings());
+}
+
+/// The piped help lines, each split where the terminal wraps it: the comparator's rows, then
+/// Ryuzi's.
+fn help_at_80x24(fixture: &Json, argv: &[String]) {
     let expect = &fixture["steps"][0]["expect"];
     let columns = fixture["size"]["columns"].integer() as usize;
-    // The piped help lines, each split where the terminal wraps it: the comparator's rows, then
-    // Ryuzi's.
     let help = common::fixture("cli/root-help.json")["expected"]["stdoutUtf8Lines"].strings();
-    let rows = |lines: &[String]| -> Vec<String> {
-        lines
-            .iter()
-            .flat_map(|line| soft_wrapped(line, columns))
-            .collect()
-    };
     assert_eq!(
-        rows(&help).len() as i64,
+        rows(&help, columns).len() as i64,
         expect["transcript"]["rowCount"].integer()
     );
-    let transcript = rows(&with_ryuzi_identity(&help, columns));
+    let transcript = rows(&with_ryuzi_identity(&help, columns), columns);
+
+    run(fixture, argv).assert_matches(expect, &transcript);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn help_on_a_70x24_pseudo_console() {
+    narrow_help("terminal/help-70x24.json");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn help_on_a_69x24_pseudo_console() {
+    narrow_help("terminal/help-69x24.json");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn help_on_a_60x20_pseudo_console() {
+    narrow_help("terminal/help-60x20.json");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn help_on_a_40x20_pseudo_console() {
+    narrow_help("terminal/help-40x20.json");
+}
+
+/// Help on a console narrower than 80 columns. The fixture's lines are root help laid out by the
+/// terminal-width rule with the comparator's wording in the identity rows; Ryuzi's are the same
+/// with ADR 0003's rows re-wrapped by that rule, and the terminal wraps every line wider than
+/// the console.
+fn narrow_help(name: &str) {
+    let fixture = common::fixture(name);
+    let expect = &fixture["steps"][0]["expect"];
+    let columns = fixture["size"]["columns"].integer() as usize;
+    let lines = expect["transcript"]["lines"].strings();
+    assert_eq!(
+        lines.len() as i64,
+        expect["transcript"]["lineCount"].integer()
+    );
+    assert_eq!(
+        rows(&lines, columns).len() as i64,
+        expect["transcript"]["rowCount"].integer()
+    );
+    let transcript = rows(&with_ryuzi_identity(&lines, columns), columns);
 
     run(&fixture, &fixture["argv"].strings()).assert_matches(expect, &transcript);
+}
+
+/// The console modes after help (`fixtures/terminal/help-console-mode-80x24.json`, the direct
+/// wrapper): this test binary, started on the pseudo console as `console_mode_wrapper`, reads the
+/// input and output modes, runs help on its own console handles, waits for it and reads them
+/// again.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn help_leaves_the_console_modes_unchanged_on_an_80x24_pseudo_console() {
+    let fixture = common::fixture("terminal/help-console-mode-80x24.json");
+    let expected = &fixture["expected"];
+    let dirs = common::FreshDirs::new();
+    let report = dirs.harness().join("modes.txt");
+    let mut args = vec![WRAPPER_TEST.to_owned()];
+    args.extend(WRAPPER_FLAGS.iter().map(|flag| flag.to_string()));
+    let wrapper = env::current_exe().unwrap();
+    let capture = run_program(
+        &dirs,
+        &fixture,
+        &wrapper,
+        &args,
+        &[
+            (REPORT, report.to_string_lossy().into_owned()),
+            (TARGET, env!("CARGO_BIN_EXE_ryuzi").to_owned()),
+            (TARGET_ARGS, fixture["argv"].strings().join("\n")),
+        ],
+    );
+    assert!(!capture.result["exit"]["terminatedByHarness"].bool());
+    assert_eq!(capture.result["exit"]["code"].integer(), 0, "the wrapper");
+
+    let modes = ConsoleModes::read(&report);
+    assert_eq!(
+        modes.help_exit_code,
+        expected["exitCode"].integer(),
+        "help's exit code"
+    );
+    assert_eq!(modes.input_after, modes.input_before, "console input mode");
+    assert_eq!(
+        modes.output_after, modes.output_before,
+        "console output mode"
+    );
+    // The pseudo console starts with the modes the fixture's direct wrapper read.
+    let direct = fixture["wrappers"]
+        .array()
+        .iter()
+        .find(|wrapper| wrapper["name"].str() == "direct")
+        .expect("the direct wrapper");
+    let hex = |name: &str| {
+        let value = direct["observed"][name].str().trim_start_matches("0x");
+        u32::from_str_radix(value, 16).unwrap()
+    };
+    assert_eq!(modes.input_before, hex("inputBefore"), "input mode before");
+    assert_eq!(
+        modes.output_before,
+        hex("outputBefore"),
+        "output mode before"
+    );
+
+    // Help's rows stand between the wrapper's own lines, as at 80x24 without it.
+    let columns = fixture["size"]["columns"].integer() as usize;
+    let help = common::fixture("cli/root-help.json")["expected"]["stdoutUtf8Lines"].strings();
+    let help_rows = rows(&with_ryuzi_identity(&help, columns), columns);
+    let help_rows = without_trailing_blanks(&help_rows);
+    let transcript = capture.result["mainTranscript"].strings();
+    assert!(
+        transcript
+            .windows(help_rows.len())
+            .any(|window| window == help_rows),
+        "help's rows are not in the transcript"
+    );
+}
+
+/// The wrapper side of the console-mode test. It does nothing unless that test starts it on the
+/// pseudo console with the report path, the program and its arguments in the environment.
+#[test]
+#[ignore = "started on the pseudo console by the console-mode test"]
+fn console_mode_wrapper() {
+    let Some(report) = env::var_os(REPORT) else {
+        return;
+    };
+    let target = env::var_os(TARGET).expect("the program to wrap");
+    let args = env::var(TARGET_ARGS).expect("its arguments");
+    let read = || (console_mode("CONIN$"), console_mode("CONOUT$"));
+    let (input_before, output_before) = read();
+    let status = Command::new(target)
+        .args(args.split('\n'))
+        .env_remove(REPORT)
+        .env_remove(TARGET)
+        .env_remove(TARGET_ARGS)
+        .status()
+        .expect("run the wrapped program on the console");
+    let (input_after, output_after) = read();
+    fs::write(
+        report,
+        format!(
+            "{input_before} {input_after}\n{output_before} {output_after}\n{}\n",
+            status.code().expect("an exit code")
+        ),
+    )
+    .unwrap();
+}
+
+/// The console-mode test's wrapper: this test, alone and quiet.
+const WRAPPER_TEST: &str = "console_mode_wrapper";
+const WRAPPER_FLAGS: [&str; 5] = [
+    "--exact",
+    "--ignored",
+    "--quiet",
+    "--test-threads=1",
+    "--color=never",
+];
+/// Environment names the wrapper reads: where it writes the modes, and the program it runs.
+const REPORT: &str = "CONSOLE_MODE_REPORT";
+const TARGET: &str = "CONSOLE_MODE_TARGET";
+const TARGET_ARGS: &str = "CONSOLE_MODE_TARGET_ARGS";
+
+/// The modes the wrapper read before and after the program, and the program's exit code.
+struct ConsoleModes {
+    input_before: u32,
+    input_after: u32,
+    output_before: u32,
+    output_after: u32,
+    help_exit_code: i64,
+}
+
+impl ConsoleModes {
+    fn read(report: &Path) -> ConsoleModes {
+        let text = fs::read_to_string(report).expect("the wrapper's report");
+        let values: Vec<i64> = text
+            .split_whitespace()
+            .map(|value| value.parse().unwrap())
+            .collect();
+        let [input_before, input_after, output_before, output_after, help_exit_code] = values[..]
+        else {
+            panic!("report: {text:?}")
+        };
+        let mode = |value: i64| u32::try_from(value).unwrap();
+        ConsoleModes {
+            input_before: mode(input_before),
+            input_after: mode(input_after),
+            output_before: mode(output_before),
+            output_after: mode(output_after),
+            help_exit_code,
+        }
+    }
+}
+
+/// The mode of the console input or screen buffer `name` (`CONIN$`, `CONOUT$`) opens.
+fn console_mode(name: &str) -> u32 {
+    use std::ffi::c_void;
+    use std::fs::OpenOptions;
+    use std::os::windows::io::AsRawHandle;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetConsoleMode(console: *mut c_void, mode: *mut u32) -> i32;
+    }
+
+    let console = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(name)
+        .unwrap_or_else(|error| panic!("open {name}: {error}"));
+    let mut mode = 0;
+    // SAFETY: the handle is open for the duration of the call, and `mode` is valid for writes.
+    let ok = unsafe { GetConsoleMode(console.as_raw_handle(), &mut mode) };
+    assert_ne!(
+        ok,
+        0,
+        "GetConsoleMode({name}): {}",
+        std::io::Error::last_os_error()
+    );
+    mode
 }
 
 #[test]
@@ -81,6 +310,19 @@ struct Capture {
 /// terminal query answered, and fails if any observed directory gained an entry.
 fn run(fixture: &Json, argv: &[String]) -> Capture {
     let dirs = common::FreshDirs::new();
+    let executable = Path::new(env!("CARGO_BIN_EXE_ryuzi"));
+    run_program(&dirs, fixture, executable, argv, &[])
+}
+
+/// Runs `executable` with `argv` in `dirs`, with their environment and `extra`, under the
+/// fixture's console size, and fails if any observed directory gained an entry.
+fn run_program(
+    dirs: &common::FreshDirs,
+    fixture: &Json,
+    executable: &Path,
+    argv: &[String],
+    extra: &[(&str, String)],
+) -> Capture {
     let mut env: Vec<String> = dirs
         .environment()
         .into_iter()
@@ -91,13 +333,18 @@ fn run(fixture: &Json, argv: &[String]) -> Capture {
         quote("WT_SESSION"),
         quote("6a1d3c52-0d3e-4c3b-9b8e-2f9d7f0c1a11")
     ));
+    env.extend(
+        extra
+            .iter()
+            .map(|(name, value)| format!("{}: {}", quote(name), quote(value))),
+    );
     let args: Vec<String> = argv.iter().map(|arg| quote(arg)).collect();
     let size = &fixture["size"];
     let scenario = format!(
         r#"{{"executable": {executable}, "args": [{args}], "cwd": {cwd}, "inheritEnv": [], "env": {{{env}}},
 "size": {{"columns": {columns}, "rows": {rows}}}, "scrollback": {scrollback}, "replies": "none",
 "steps": [{{"label": "start", "waitExit": true, "timeoutMs": 20000, "required": true}}]}}"#,
-        executable = quote(env!("CARGO_BIN_EXE_ryuzi")),
+        executable = quote(&executable.to_string_lossy()),
         args = args.join(", "),
         cwd = quote(&dirs.workspace.to_string_lossy()),
         env = env.join(", "),
@@ -155,8 +402,9 @@ impl Capture {
 
         let screen = &self.after_exit["screen"];
         assert_eq!(screen["buffer"].str(), expect["buffer"].str());
-        let Json::Object(rows) = &expect["rows"] else {
-            panic!("rows is not an object")
+        let rows = expect.get("rows").or_else(|| expect.get("rowsAtBottom"));
+        let Some(Json::Object(rows)) = rows else {
+            panic!("no screen rows recorded")
         };
         for (row, text) in rows {
             let index: usize = row.parse().unwrap();
@@ -201,6 +449,14 @@ impl Capture {
     }
 }
 
+/// Lines as the rows a terminal `columns` cells wide shows them in.
+fn rows(lines: &[String], columns: usize) -> Vec<String> {
+    lines
+        .iter()
+        .flat_map(|line| soft_wrapped(line, columns))
+        .collect()
+}
+
 /// A line as the rows a terminal `columns` cells wide shows it in, for text whose characters
 /// are one cell each.
 fn soft_wrapped(line: &str, columns: usize) -> Vec<String> {
@@ -208,9 +464,10 @@ fn soft_wrapped(line: &str, columns: usize) -> Vec<String> {
     if chars.is_empty() {
         return vec![String::new()];
     }
+    // The transcript drops a row's trailing blanks, such as a space the wrap left at its end.
     chars
         .chunks(columns)
-        .map(|row| row.iter().collect())
+        .map(|row| row.iter().collect::<String>().trim_end().to_owned())
         .collect()
 }
 
