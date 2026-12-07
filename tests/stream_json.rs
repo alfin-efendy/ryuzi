@@ -518,6 +518,9 @@ fn stream_json_reports_a_thinking_block_and_its_token_estimate() {
     assert_eq!(names(block), ["type", "thinking", "signature"]);
     assert_eq!(block["thinking"].str(), "The user wants a short greeting.");
     assert_eq!(block["signature"].str(), "c2lnbmF0dXJlLWMwNXcz");
+    // message_start's usage object as the Provider sent it (evidence of this entry's
+    // differential: the comparator copies it, here without the cache counts).
+    assert_eq!(names(&message["usage"]), ["input_tokens", "output_tokens"]);
     assert_eq!(message["usage"]["output_tokens"].integer(), 1);
 
     let text = &records[3];
