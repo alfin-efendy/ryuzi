@@ -16,7 +16,7 @@ Predecessors: none
 
 Clearance: characterization only
 
-Integrated: pending
+Integrated: e141716bbc971f5182b425b7527d7ff1e3e61b99 for entries 1 to 8, with the re-measurement of entries 1 and 5. Later entries: pending.
 
 Blocked by: none. [D0](../../../plans/README.md) is Approved.
 
@@ -113,3 +113,10 @@ These are new questions; no ADR covers them yet. The fixtures mark the affected 
 ### Not covered
 
 Windows Terminal itself. Prompt choice 3 and the accept-edits choice. Tab to amend, Shift+Tab and typed digits. An interactive prompt for an outside read. `--add-dir`. bypassPermissions and dontAsk. Ask rules. Wildcard rules given on the command line. Compound commands. Plan mode against a server that runs the check (hosted, F14), and plan mode interactively. A riskier command in auto mode. Write over an existing file. MultiEdit. Notebook edits, network tools, questions and task tools.
+
+## Comments
+
+- 2026-12-07, integration under owner delegation: `c08/w5-c08-deny-and-approve-actions` (`00d756a`) was merged into `main` with `--no-ff` as `e141716bbc971f5182b425b7527d7ff1e3e61b99`, without conflict. The wave 5 consolidation had skipped the branch because its last fix round made no commit ([wave 5 report](../waves/w5.md), finding 1). Two independent verifiers at `00d756a` reproduced all 8 fixtures and rejected none: R2 `3fdbcdff-4493-43fc-8b42-40dfebffc8c2` and R3 `a3130120-9a70-4b90-bfd5-25d8a7d515b6`. R3 ran each case once. No capture of R1, which rejected the stated conditions of entries 1 and 5, was found.
+  - Checks on the merge commit, with the environment scrubbed, `RYUZI_TEST_ROOT`, TEMP and TMP under the probe root, and `RYUZI_TEST_PROXY`, `HTTPS_PROXY` and `HTTP_PROXY` at a refusing logger on this phase's assigned loopback port: in the root crate, `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` and `cargo test --locked` pass (58 unit, 22 `cli_root`, 1 `cli_version`, 15 `print` with 1 ignored, `terminal_help` 10 ignored, 1 `terminal_shell` with 10 ignored). `tools/conpty-capture` (2/2) and `tools/mock-provider` (13/13) pass fmt, Clippy with `-D warnings` and their tests. All 165 fixtures and 51 clearances parse.
+  - The F08 register rows come from the node's proposal at `00d756a`, checked against the 8 fixtures. Every claim agreed.
+  - Informational notes the verifiers left open: the fixtures record the measured proxy port as a run condition, and `bash-repeat-approval-120x40.json` does not list an inverse one-cell span after "ping *" (its normalization does not cover the drawn cursor there).
