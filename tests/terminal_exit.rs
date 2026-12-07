@@ -33,6 +33,9 @@ const CTRL_D_HINT: &str = "  Press Ctrl-D again to exit";
 /// previous one (fixtures/terminal/exit-paths.json timedEffects.modeRewrite).
 const REWRITE: &str =
     "\x1b[?2004h\x1b[<u\x1b[>5u\x1b[>4;2m\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h";
+/// The classic renderer's rewrite: the same without the mouse modes, which it never sets
+/// (timedEffects.classicRenderer.modeRewrite).
+const CLASSIC_REWRITE: &str = "\x1b[?2004h\x1b[<u\x1b[>5u\x1b[>4;2m";
 const BOOT_KEYS: [&str; 3] = [
     "fullscreenBootPending",
     "fullscreenBootStrikes",
@@ -65,6 +68,64 @@ fn after_shell(capture: &Capture) -> Vec<String> {
         .iter()
         .map(|line| line.trim_end_matches(' ').to_owned())
         .collect()
+}
+
+/// The classic frame that /tui fullscreen leaves on the main screen, still there after the
+/// fullscreen renderer exits: the header and two blank rows, the command echoed after '❯' and an
+/// ordinary space as the fixture's `afterExit` text writes it, a blank row, the comparator's
+/// spinner row (not compared: the comparator relaunches itself there, Ryuzi switches in its own
+/// process), a blank row and the emptied composer, its drawn cursor in column 2. The cursor is in
+/// column 0 of the row below the footer, with a blank row below it, as the comparator's relaunch
+/// leaves it (evidence 325ce115 exit/e1 and e2 launch 6, and 2d8c94ed). Returns the screen row of
+/// the emptied prompt.
+fn assert_switched_from_classic(
+    capture: &Capture,
+    command: &str,
+    after_exit: &str,
+    shown: &str,
+    context: &str,
+) -> usize {
+    let echo = format!("❯ {command}");
+    assert!(
+        after_exit.contains(&format!("'{echo}'")),
+        "{context}: the fixture's echo row"
+    );
+    let mut expected: Vec<String> = composer_header(0, SIZE.0, shown)
+        .into_iter()
+        .map(|(_, text)| text)
+        .collect();
+    expected.extend([String::new(), String::new(), echo, String::new()]);
+    let spinner = expected.len();
+    expected.extend([
+        String::new(),
+        String::new(),
+        rule(),
+        "❯\u{a0}".into(),
+        rule(),
+    ]);
+    // The footer row is blank until M2 and M4 (ADR 0018), so the transcript ends at the rule.
+    let rows = after_shell(capture);
+    assert_eq!(rows.len(), expected.len(), "{context}: {rows:?}");
+    for (index, (got, want)) in rows.iter().zip(&expected).enumerate() {
+        if index != spinner {
+            assert_eq!(got, want, "{context}: row {index} after the shell lines");
+        }
+    }
+    let after = capture.screen("exit");
+    let prompt = (0..SIZE.1)
+        .rfind(|index| row(after, *index) == "❯\u{a0}")
+        .expect("the emptied prompt");
+    assert_drawn_cursor(after, prompt, 2, context);
+    let cursor = after["cursor"]["row"].integer() as usize;
+    assert_eq!(cursor, prompt + 3, "{context}: the cursor below the footer");
+    assert_eq!(after["cursor"]["col"].integer(), 0, "{context}");
+    assert!(cursor + 1 < SIZE.1, "{context}: no row below the cursor");
+    assert_eq!(
+        row(after, cursor + 1),
+        "",
+        "{context}: the row below the cursor"
+    );
+    prompt
 }
 
 /// A clean exit from the fullscreen renderer under cmd: status 0, the modes restored and the 45
@@ -235,10 +296,13 @@ fn exit_paths_under_cmd() {
         "{context}: settings.json"
     );
 
-    // The classic renderer, then /tui fullscreen.
+    // The classic renderer, then /tui fullscreen after more than 5 s without input.
+    let launch = &fixture["launches"].array()[4];
+    let command = launch["steps"][1]["text"].str();
     let steps = [
         composer(),
-        text("command", "/tui fullscreen"),
+        sleep("idle", 5300),
+        text("command", command),
         keys("switch", &["Enter"]),
         keys("ctrl-c-1", &["Ctrl+C"]),
         keys("ctrl-c-2", &["Ctrl+C"]),
@@ -249,6 +313,14 @@ fn exit_paths_under_cmd() {
     let first = capture.screen("composer");
     assert_eq!(first["buffer"].str(), "main", "{context}");
     assert_shell_modes(first, false, context);
+    assert!(
+        contains(capture.raw_of("command"), CLASSIC_REWRITE),
+        "{context}: no mode rewrite before the late key"
+    );
+    assert!(
+        !contains(capture.raw_of("command"), "\x1b[?1000h"),
+        "{context}: the classic renderer's rewrite set the mouse modes"
+    );
     let switched = capture.screen("switch");
     assert_eq!(switched["buffer"].str(), "alternate", "{context}");
     assert_shell_modes(switched, true, context);
@@ -259,11 +331,15 @@ fn exit_paths_under_cmd() {
     expected.push((39, String::new()));
     assert_rows(switched, &expected, context);
     assert_eq!(capture.exit_code(), 0, "{context}");
-    assert_restored(capture.screen("exit"), context);
-    let rows = after_shell(&capture);
-    assert!(
-        rows.iter().any(|text| text == "❯\u{a0}/tui fullscreen"),
-        "{context}: the classic frame stays: {rows:?}"
+    let after = capture.screen("exit");
+    assert_restored(after, context);
+    let after_exit = launch["steps"][2]["expect"]["afterExit"].str();
+    let prompt = assert_switched_from_classic(&capture, command, after_exit, &shown, context);
+    // No resume hint follows, so the blank row below the cursor is the screen's last.
+    assert_eq!(
+        prompt + 3,
+        SIZE.1 - 2,
+        "{context}: the row below the cursor"
     );
     assert_eq!(
         probe.settings(),
@@ -459,10 +535,14 @@ fn forced_termination_strikes_and_fallback() {
         [("fullscreenAutoDisabled".into(), disabled)]
     );
 
-    // /tui fullscreen clears the state; a later launch is fullscreen and leaves no boot key.
+    // /tui fullscreen clears the state and leaves the classic frame as exit-paths.json's
+    // launch does; the comparator's resume hint below it waits for M3. A later launch is
+    // fullscreen and leaves no boot key.
+    let launch = &launches[5];
+    let command = launch["keys"][0]["text"].str();
     let steps = [
         composer(),
-        text("command", "/tui fullscreen"),
+        text("command", command),
         keys("switch", &["Enter"]),
         keys("ctrl-c-1", &["Ctrl+C"]),
         keys("ctrl-c-2", &["Ctrl+C"]),
@@ -471,6 +551,8 @@ fn forced_termination_strikes_and_fallback() {
     let capture = probe.launch_under_cmd(&workspace, SIZE, &steps);
     assert_eq!(capture.screen("switch")["buffer"].str(), "alternate");
     assert_eq!(capture.exit_code(), 0);
+    let exit = launch["expect"]["exit"].str();
+    assert_switched_from_classic(&capture, command, exit, &shown, "/tui fullscreen when off");
     assert!(boot_keys(&probe).is_empty(), "after /tui fullscreen");
     let capture = probe.launch_under_cmd(&workspace, SIZE, &ctrl_c_twice());
     assert_eq!(capture.screen("composer")["buffer"].str(), "alternate");

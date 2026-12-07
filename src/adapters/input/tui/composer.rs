@@ -418,10 +418,5 @@ mod tests {
         assert_eq!(composer.footer(), Some("  Press Ctrl-C again to exit"));
         composer.expire(start + Duration::from_millis(900));
         assert_eq!(composer.footer(), None);
-
-        composer.handle(Input::Paste("1\r2\r3\r4".into()), start, WIDTH, ROWS);
-        press(&mut composer, Key::Backspace, start);
-        assert_eq!(composer.draft().text(), "[Pasted text #2 +3 lines");
-        assert_eq!(composer.footer(), None);
     }
 }

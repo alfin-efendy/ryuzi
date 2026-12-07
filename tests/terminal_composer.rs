@@ -715,7 +715,8 @@ fn fixture_rows_at_80(rows: &Json, workspace: &str) -> Vec<(usize, String)> {
     expected
 }
 
-/// One lone-Esc context's screens: the hint's row and text, and the first-output delays.
+/// One lone-Esc context's first-output delays: at least 45 ms for the held Esc, under 20 ms for
+/// the other keys of the same launch (P03-lone-esc-and-meta-pairs.json).
 fn assert_held(capture: &Capture, esc: &str, others: &[&str], context: &str) {
     let held = capture.first_output_delay(esc);
     assert!(
@@ -725,7 +726,7 @@ fn assert_held(capture: &Capture, esc: &str, others: &[&str], context: &str) {
     for other in others {
         let delay = capture.first_output_delay(other);
         assert!(
-            delay < 45,
+            delay < 20,
             "{context}: {other} was drawn {delay} ms after its write"
         );
     }
