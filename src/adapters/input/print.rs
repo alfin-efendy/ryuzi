@@ -17,29 +17,44 @@ use crate::domain::workspace::PrintValues;
 const NO_INPUT: &str =
     "Error: Input must be provided either through stdin or as a prompt argument when using --print";
 const WHITESPACE_ONLY: &str = "Error: Input contained only whitespace. Provide a prompt with text through stdin or as a prompt argument when using --print";
+const STREAM_JSON_NEEDS_VERBOSE: &str =
+    "Error: When using --print, --output-format=stream-json requires --verbose";
+/// ADR 0020's line for print mode without a configured Model.
+const NO_MODEL: &str = "Error: No model is configured. Pass --model, set \"model\" in settings, or set ANTHROPIC_MODEL.";
 
-/// Reads the prompt and, for a cleared input, answers it on stdout with `reply`, the configured
-/// Provider, after writing `notices` to stderr. Input errors are reported before `reply` is
-/// called, so they send nothing. Any other input, and a prompt with no Provider configured, is
-/// not answered yet and leaves nothing behind.
+/// Why print mode has no Provider to send a prompt to.
+pub enum Unconfigured {
+    /// No Model is configured, and Ryuzi has none of its own (ADR 0020).
+    NoModel,
+    /// The Provider's settings are missing, or name a server this build cannot reach yet.
+    Unsupported,
+}
+
+/// Reads the prompt from the prompt argument and stdin and answers it on stdout with `reply`,
+/// the configured Provider, after writing `notices` to stderr. The input errors, then the
+/// stream-json output check, then a missing Model, are reported before `reply` is called, so they
+/// send nothing. Without a usable Provider the prompt is not answered yet; that, and a missing
+/// Model, leave nothing behind.
 pub fn run(
     options: PrintOptions,
     notices: &[String],
-    reply: Option<impl FnOnce(&str) -> Result<Reply, TurnError>>,
+    reply: Result<impl FnOnce(&str) -> Result<Reply, TurnError>, Unconfigured>,
 ) -> ExitCode {
     let started = Instant::now();
     let stdin = read_stdin();
-    if !cleared(&options, &stdin) {
-        return cli::unsupported();
-    }
     let prompt = join_input(options.prompt.as_deref().unwrap_or(""), &stdin);
     if let Some(message) = input_error(&prompt) {
         temporary::create_directory();
-        cli::report(message);
-        return ExitCode::FAILURE;
+        return cli::refuse(message, 1);
     }
-    let Some(reply) = reply else {
-        return cli::unsupported();
+    if options.output == OutputFormat::StreamJson {
+        temporary::create_directory();
+        return cli::refuse(STREAM_JSON_NEEDS_VERBOSE, 1);
+    }
+    let reply = match reply {
+        Ok(reply) => reply,
+        Err(Unconfigured::NoModel) => return cli::refuse(NO_MODEL, 1),
+        Err(Unconfigured::Unsupported) => return cli::unsupported(),
     };
     temporary::create_directory();
     for notice in notices {
@@ -47,8 +62,9 @@ pub fn run(
     }
     match reply(&prompt) {
         Ok(reply) => cli::answer(&match options.output {
-            OutputFormat::Text => format!("{}\n", reply.text),
             OutputFormat::Json => format!("{}\n", result(&reply, started)),
+            // Stream-json never gets here: it was refused above.
+            OutputFormat::Text | OutputFormat::StreamJson => format!("{}\n", reply.text),
         }),
         Err(TurnError::Failed(reason)) => {
             cli::report(format_args!("ryuzi: {reason}"));
@@ -87,20 +103,6 @@ pub fn untrusted_notices(values: &PrintValues, key: &str, state_file: &str) -> V
         ));
     }
     notices
-}
-
-/// Whether `options` with `stdin` is a cleared input: `-p` with any piped stdin, and with empty
-/// stdin a whitespace prompt argument as text (whitespace-only-input.json) or a prompt argument
-/// with text as JSON (json-result.json).
-fn cleared(options: &PrintOptions, stdin: &str) -> bool {
-    match (options.prompt.as_deref(), options.output) {
-        (None, OutputFormat::Text) => true,
-        (Some(argument), OutputFormat::Text) => {
-            stdin.is_empty() && !argument.is_empty() && is_blank(argument)
-        }
-        (Some(argument), OutputFormat::Json) => stdin.is_empty() && !is_blank(argument),
-        (None, OutputFormat::Json) => false,
-    }
 }
 
 /// The message for a prompt without text, if it has none.
@@ -187,8 +189,9 @@ fn result(reply: &Reply, started: Instant) -> String {
         ("speed", string("standard")),
         ("fallback_credit", "null".to_owned()),
     ]);
-    // No catalog or price list is decided (ADR 0001): cost, context window and the canonical
-    // Model are reported as unknown.
+    // ADR 0020: no cost, and no context window or output limit without a model listing, which
+    // this Provider does not read; the Provider's registry ID; the Model ID as sent; and the
+    // comparator's own cost basis for a model with no known price.
     let model_usage = object(&[(
         reply.model.as_str(),
         object(&[
@@ -205,7 +208,7 @@ fn result(reply: &Reply, started: Instant) -> String {
             ("webSearchRequests", zero()),
             ("costUSD", zero()),
             ("contextWindow", zero()),
-            ("maxOutputTokens", reply.max_output_tokens.to_string()),
+            ("maxOutputTokens", zero()),
             ("thinkingTokens", zero()),
             ("cacheCreationEphemeral5mInputTokens", zero()),
             ("cacheCreationEphemeral1hInputTokens", zero()),

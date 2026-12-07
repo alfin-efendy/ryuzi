@@ -1,5 +1,6 @@
 //! Print mode with piped streams: the prompt on stdin or as an argument, text and JSON results,
-//! and the input and option errors, checked against the C01 print fixtures (seams S1 and S3).
+//! the input and option errors, the no-model line (ADR 0020) and the temporary root (ADR 0019),
+//! checked against the C01 print fixtures (seams S1 and S3).
 //! The reply comes from the Anthropic Messages adapter, configured from the environment and run
 //! against `tools/mock-provider` (ADR 0008).
 
@@ -39,33 +40,258 @@ fn print_stdin_text_against_the_mock_provider() {
 }
 
 /// `-p "<prompt>" --output-format json`: one compact JSON object and LF, with the measured keys in
-/// order. Timings and IDs are normalized; cost and model usage come from the comparator's
-/// built-in catalog, so only their shape and token counts are compared.
+/// order. Timings and IDs are normalized. Where the comparator takes a value from its built-in
+/// catalog and price list, Ryuzi reports ADR 0020's.
 #[test]
 fn print_json_result_against_the_mock_provider() {
     let fixture = common::fixture("print/json-result.json");
     let expected = &fixture["expected"];
-    let run = Run::print(&fixture, Some(expected["request"]["model"].str()));
+    let model = expected["request"]["model"].str();
+    let run = Run::print(&fixture, Some(model));
 
     run.assert_streams(expected);
-    let stdout = run.stdout();
-    let object = stdout
-        .strip_suffix('\n')
-        .unwrap_or_else(|| panic!("no final LF: {stdout:?}"));
-    assert!(
-        !object.contains(['\n', '\r']),
-        "more than one line: {stdout:?}"
-    );
-    assert_compact(object);
-    let result = Json::parse(object);
-    assert_like_template(&result, &expected["stdoutJsonTemplate"], "");
-    assert_ne!(
-        result["session_id"].str(),
-        result["uuid"].str(),
-        "the result's uuid repeats the session ID"
-    );
+    assert_json_result(run.stdout(), &expected["stdoutJsonTemplate"], model);
     run.assert_request(&fixture);
     run.assert_entries(expected);
+}
+
+/// ADR 0020: with no Model configured, print mode names the ways to configure one on stderr,
+/// sends nothing and leaves no entry, where the comparator answers with its built-in default (the
+/// control case of `prompt-argument-and-text-formats.json`, and the stdin-text and JSON-result
+/// fixtures' own environment). The input errors are still reported first.
+#[test]
+fn print_without_a_model_names_the_ways_to_configure_one() {
+    let line = format!("{}\n", no_model_line());
+    let forms = common::fixture("print/prompt-argument-and-text-formats.json");
+    let control = forms["cases"]
+        .array()
+        .iter()
+        .find(|case| case.get("control").is_some())
+        .expect("the control case");
+    assert_eq!(control["control"].str(), "ANTHROPIC_MODEL unset");
+    let mut cases = vec![(control["argv"].strings(), control["stdinUtf8"].str())];
+    let stdin_text = common::fixture("print/stdin-text.json");
+    let json_result = common::fixture("print/json-result.json");
+    for fixture in [&stdin_text, &json_result] {
+        assert!(fixture["comparatorEnvironment"]
+            .get("ANTHROPIC_MODEL")
+            .is_none());
+        cases.push((fixture["argv"].strings(), fixture["stdinUtf8"].str()));
+    }
+    for (argv, stdin) in cases {
+        let run = Run::with(&argv, stdin, None);
+
+        assert_eq!(run.stderr(), line, "{argv:?}");
+        assert_eq!(run.output.status.code(), Some(1), "{argv:?}");
+        assert_eq!(run.stdout(), "", "{argv:?}");
+        run.assert_no_request();
+        run.dirs.assert_untouched();
+    }
+
+    let whitespace = common::fixture("print/whitespace-only-input.json");
+    let expected = &whitespace["expected"];
+    let run = Run::print(&whitespace, None);
+    run.assert_streams(expected);
+    assert_eq!(run.stdout(), expected["stdoutUtf8"].str());
+    run.assert_no_request();
+    run.assert_entries(expected);
+}
+
+/// The print argument forms C01 measured with a Model configured: a prompt argument, the explicit
+/// text formats, `--print`, `-p -p`, a prompt before `-p`, and a reordered or repeated
+/// `--output-format json`. Each gives the reply or the JSON result from one request, as `-p`
+/// with the prompt on stdin does; `--output-format nope -p` gives the invalid choice while
+/// parsing.
+#[test]
+fn print_argument_forms_answer_as_measured() {
+    let shape = common::fixture("print/stdin-text.json");
+    let json = common::fixture("print/json-result.json");
+    let template = &json["expected"]["stdoutJsonTemplate"];
+    for name in [
+        "print/prompt-argument-and-text-formats.json",
+        "print/print-long-name-and-repeat.json",
+    ] {
+        let fixture = common::fixture(name);
+        let expected = &fixture["expected"];
+        let model = expected["request"]["model"].str();
+        let cases = fixture["cases"].array();
+        for case in cases.iter().filter(|case| case.get("control").is_none()) {
+            let argv = case["argv"].strings();
+            let run = Run::with(&argv, case["stdinUtf8"].str(), Some(model));
+
+            run.assert_streams(expected);
+            assert_eq!(run.stdout(), expected["stdoutUtf8"].str(), "{argv:?}");
+            run.assert_request_with(&shape, model, case["promptBlockUtf8"].str());
+            run.assert_entries(&shape["expected"]);
+        }
+    }
+
+    let fixture = common::fixture("print/option-orders-and-repeats.json");
+    let model = fixture["expected"]["request"]["model"].str();
+    for case in fixture["cases"].array() {
+        let argv = case["argv"].strings();
+        let expect = &case["expect"];
+        let run = Run::with(&argv, fixture["stdinUtf8"].str(), Some(model));
+
+        run.assert_streams(expect);
+        match expect.get("stdoutJsonTemplate") {
+            Some(reference) => {
+                assert!(reference
+                    .str()
+                    .starts_with("fixtures/print/json-result.json"));
+                assert_json_result(run.stdout(), template, model);
+            }
+            None => assert_eq!(run.stdout(), expect["stdoutUtf8"].str(), "{argv:?}"),
+        }
+        match expect["entries"].str() {
+            "answered" => {
+                run.assert_request_with(&shape, model, expect["promptBlockUtf8"].str());
+                run.assert_entries(&shape["expected"]);
+            }
+            "none" => {
+                run.assert_no_request();
+                run.dirs.assert_untouched();
+            }
+            other => panic!("entries {other}"),
+        }
+    }
+}
+
+/// A prompt argument and non-empty stdin are one prompt, the argument, LF, then stdin unchanged,
+/// as text or JSON; a whitespace argument is kept untrimmed. JSON output with the prompt on stdin
+/// alone sends stdin's trailing LF too.
+#[test]
+fn print_joins_the_argument_and_stdin() {
+    let shape = common::fixture("print/stdin-text.json");
+    let json = common::fixture("print/json-result.json");
+    let fixture = common::fixture("print/argument-and-stdin-join.json");
+    let expected = &fixture["expected"];
+    let model = expected["request"]["model"].str();
+    for case in fixture["cases"].array() {
+        let argv = case["argv"].strings();
+        let expect = &case["expect"];
+        let run = Run::with(&argv, case["stdinUtf8"].str(), Some(model));
+
+        run.assert_streams(expected);
+        match expect.get("stdoutUtf8") {
+            Some(stdout) => assert_eq!(run.stdout(), stdout.str(), "{argv:?}"),
+            None => {
+                assert_json_result(run.stdout(), &json["expected"]["stdoutJsonTemplate"], model)
+            }
+        }
+        run.assert_request_with(&shape, model, expect["promptBlockUtf8"].str());
+        run.assert_entries(&shape["expected"]);
+    }
+}
+
+/// The input and value errors C01 measured: `-p ""` and a whitespace argument with JSON get the
+/// input messages, a format option without its value the missing-value message, and the two
+/// stream-json formats their requirement errors, each with its measured effects and no request.
+/// The fixture's missing-key and non-`http` cases stay pinned boundaries, and its stderr case is
+/// `print_no_input_with_stderr_closed`.
+#[test]
+fn print_input_and_value_errors_as_measured() {
+    let fixture = common::fixture("print/input-and-value-errors.json");
+    let model = fixture["comparatorEnvironment"]["ANTHROPIC_MODEL"].str();
+    let initialized = &fixture["expected"]["entriesInitialized"];
+    let cases = fixture["cases"]
+        .array()
+        .iter()
+        .filter(|case| case.get("environment").is_none() && case.get("stderr").is_none());
+    let mut count = 0;
+    for case in cases {
+        count += 1;
+        let argv = case["argv"].strings();
+        let expect = &case["expect"];
+        let run = Run::with(&argv, case["stdinUtf8"].str(), Some(model));
+
+        run.assert_streams(expect);
+        assert_eq!(run.stdout(), expect["stdoutUtf8"].str(), "{argv:?}");
+        run.assert_no_request();
+        match &expect["entries"] {
+            Json::String(entries) if entries == "initialized" => run.assert_effects(initialized),
+            Json::String(entries) if entries == "none" => run.dirs.assert_untouched(),
+            // Only the comparator's global configuration: Ryuzi writes no profile.
+            Json::Object(_) => {
+                assert!(expect["entries"]["others"].str().starts_with("none"));
+                run.dirs.assert_untouched();
+            }
+            other => panic!("{argv:?}: entries {other:?}"),
+        }
+    }
+    assert_eq!(count, 7, "the fixture's argument-list cases");
+}
+
+/// ADR 0019: `ryuzi/` goes where the comparator's `claude/` goes, under `RYUZI_TMPDIR` (ADR 0004's
+/// name for the comparator's `CLAUDE_CODE_TMPDIR`) when it is set, otherwise under TEMP, and
+/// under TMP when TEMP is absent. Every other temporary directory stays empty. The fixture's
+/// `CLAUDE_TMPDIR` cases have no Ryuzi counterpart: it moves nothing on the comparator.
+#[test]
+fn print_temporary_root_follows_ryuzi_tmpdir_then_temp_then_tmp() {
+    let fixture = common::fixture("print/temporary-directory-order.json");
+    let expected = &fixture["expected"];
+    let model = fixture["comparatorEnvironment"]["ANTHROPIC_MODEL"].str();
+    let mut count = 0;
+    for case in fixture["cases"].array() {
+        let Json::Object(variables) = &case["temporaryVariables"] else {
+            panic!("temporaryVariables")
+        };
+        if variables.iter().any(|(name, _)| name == "CLAUDE_TMPDIR") {
+            continue;
+        }
+        count += 1;
+        let dirs = FreshDirs::new();
+        let root = |placeholder: &str| {
+            let name = placeholder.trim_start_matches('{').trim_end_matches('}');
+            let dir = dirs.harness().join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            dir
+        };
+        let mock = MockProvider::start(dirs.harness(), "Mock reply.");
+        let mut command = dirs.command(&fixture["argv"].strings());
+        command
+            .env_remove("TEMP")
+            .env_remove("TMP")
+            .env_remove("TMPDIR")
+            .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+            .env("ANTHROPIC_BASE_URL", mock.base_url())
+            .env("ANTHROPIC_MODEL", model);
+        for (name, value) in variables {
+            let name = match name.as_str() {
+                "CLAUDE_CODE_TMPDIR" => "RYUZI_TMPDIR",
+                other => other,
+            };
+            command.env(name, root(value.str()));
+        }
+        let output = feed(&mut command, fixture["stdinUtf8"].str());
+        let requests = mock.finish();
+
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            expected["stdoutUtf8"].str()
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            expected["stderrUtf8"].str()
+        );
+        assert_eq!(
+            output.status.code().map(i64::from),
+            Some(expected["exitCode"].integer())
+        );
+        assert_eq!(requests.len(), 1, "{variables:?}");
+        let under = case["claudeDirectoryUnder"].str();
+        assert_eq!(
+            common::entries_of(&root(under)),
+            ["ryuzi/"],
+            "{variables:?}"
+        );
+        for empty in case["emptyAfterExit"].strings() {
+            let entries = common::entries_of(&root(&empty));
+            assert!(entries.is_empty(), "{variables:?}: {empty} {entries:?}");
+        }
+        dirs.assert_untouched();
+    }
+    assert_eq!(count, 4, "the fixture's cases without CLAUDE_TMPDIR");
 }
 
 /// `-p` with stdin at EOF and no prompt argument: the input error, and no request, whether or not
@@ -207,52 +433,74 @@ fn print_invalid_formats_are_rejected_while_parsing() {
 }
 
 /// Print invocations beside the cleared entries that stay uncleared (P05-uncleared-boundaries.json):
-/// no configured model (no decision names Ryuzi's model then); another spelling, order or
-/// repetition of the cleared argument lists; explicit text formats; a prompt argument as text
-/// other than whitespace with empty stdin; JSON output with the prompt on stdin, or with a prompt
-/// argument that has no text; a prompt argument together with non-empty stdin; a format option
-/// after `-p` without its value; and the stream-json formats. Each must fail with `ryuzi:
-/// unsupported invocation`, with no request, nothing on stdout and no entry in any observed
-/// directory. None of them is a parity claim.
+/// the stream-json formats themselves, and stream-json in other forms; the forms the fixtures
+/// leave out (`--print` repeated or with `-p`, the long name with JSON, two different output
+/// formats, a repeated input format, `--option=value`, the `--` separator, two prompt arguments,
+/// a prompt spelled like a command, `--model`); a format value that starts with `-`; and Provider
+/// settings this build cannot use (no key, an empty key, no base URL, a base URL that is not
+/// `http://`). Each must fail with `ryuzi: unsupported invocation` and exit 1, with no request,
+/// nothing on stdout and no entry in any observed directory. None of them is a parity claim.
 #[test]
 fn print_boundaries_stay_non_successful_without_a_request() {
-    const MODEL: Option<&str> = Some("claude-opus-5-5");
     let prompt = "Reply with one line.";
     let line = "Reply with one line.\n";
     let (output, input) = ("--output-format", "--input-format");
-    let cases: [(&[&str], &str, Option<&str>); 20] = [
-        (&["-p"], line, None),
-        (&["-p", prompt, output, "json"], "", None),
-        (&["--print"], line, MODEL),
-        (&["-p", "-p"], line, MODEL),
-        (&[prompt, "-p"], "", MODEL),
-        (&[output, "json", "-p", prompt], "", MODEL),
-        (&["-p", prompt, output, "json", output, "json"], "", MODEL),
-        (&[output, "nope", "-p"], "", MODEL),
-        (&["-p", output, "text"], line, MODEL),
-        (&["-p", input, "text"], line, MODEL),
-        (&["-p", prompt], "", MODEL),
-        (&["-p", ""], "", MODEL),
-        (&["-p", output, "json"], line, MODEL),
-        (&["-p", " \t ", output, "json"], "", MODEL),
-        (&["-p", prompt, output, "json"], line, MODEL),
-        (&["-p", " \t "], line, MODEL),
-        (&["-p", output], line, MODEL),
-        (&["-p", input], line, MODEL),
-        (&["-p", output, "stream-json"], line, MODEL),
-        (&["-p", input, "stream-json"], line, MODEL),
+    let lists: [(&[&str], &str); 17] = [
+        (&["-p", output, "stream-json", "--verbose"], line),
+        (
+            &[
+                "-p",
+                input,
+                "stream-json",
+                output,
+                "stream-json",
+                "--verbose",
+            ],
+            line,
+        ),
+        (&[output, "stream-json", "-p"], line),
+        (&["-p", prompt, output, "stream-json"], ""),
+        (&["--print", "--print"], line),
+        (&["--print", "-p"], line),
+        (&["--print", prompt, output, "json"], ""),
+        (&["-p", prompt, output, "json", output, "text"], ""),
+        (&["-p", input, "text", input, "text"], line),
+        (&["-p", "--output-format=json", prompt], ""),
+        (&["-p", prompt, "Another prompt."], ""),
+        (&["-p", "mcp"], ""),
+        (&["-p", "--model", "claude-opus-5-5"], line),
+        (&["-p", output, "--verbose"], line),
+        (&["-p", input, "-t"], line),
+        (&["-p", output, "-p"], line),
+        (&["-p", "--", prompt], ""),
     ];
-    for (argv, stdin, model) in cases {
+    let settings: [(&str, Option<&str>); 5] = [
+        ("ANTHROPIC_API_KEY", None),
+        ("ANTHROPIC_API_KEY", Some("")),
+        ("ANTHROPIC_BASE_URL", None),
+        ("ANTHROPIC_BASE_URL", Some("ftp://127.0.0.1:{mockPort}")),
+        ("ANTHROPIC_BASE_URL", Some("https://127.0.0.1:{mockPort}")),
+    ];
+    let cases = lists
+        .iter()
+        .map(|(argv, stdin)| (*argv, *stdin, None))
+        .chain(
+            settings
+                .iter()
+                .map(|setting| (&["-p"][..], line, Some(*setting))),
+        );
+    for (argv, stdin, setting) in cases {
         let argv: Vec<String> = argv.iter().map(|arg| arg.to_string()).collect();
-        let run = Run::with(&argv, stdin, model);
+        let env = Vec::from_iter(setting);
+        let run = Run::with_env(&argv, stdin, Some("claude-opus-5-5"), &env);
 
         assert_eq!(
-            String::from_utf8_lossy(&run.output.stderr),
+            run.stderr(),
             "ryuzi: unsupported invocation\n",
-            "{argv:?} with stdin {stdin:?}"
+            "{argv:?} {env:?} with stdin {stdin:?}"
         );
-        assert!(!run.output.status.success(), "{argv:?} succeeded");
-        assert_eq!(run.stdout(), "", "{argv:?}");
+        assert_eq!(run.output.status.code(), Some(1), "{argv:?} {env:?}");
+        assert_eq!(run.stdout(), "", "{argv:?} {env:?}");
         run.assert_no_request();
         run.dirs.assert_untouched();
     }
@@ -629,8 +877,20 @@ impl Run {
 
     /// Runs `argv` with `stdin`, a dummy key, the mock's base URL and, when given, the model.
     fn with(argv: &[String], stdin: &str, model: Option<&str>) -> Run {
+        Run::with_env(argv, stdin, model, &[])
+    }
+
+    /// As `with`, then sets each variable of `env` to its value, with `{mockPort}` replaced by
+    /// the mock's port, or removes it when the value is `None`.
+    fn with_env(
+        argv: &[String],
+        stdin: &str,
+        model: Option<&str>,
+        env: &[(&str, Option<&str>)],
+    ) -> Run {
         let dirs = FreshDirs::new();
         let mock = MockProvider::start(dirs.harness(), "Mock reply.");
+        let port = mock.port();
         let mut command = dirs.command(argv);
         command
             .env("ANTHROPIC_API_KEY", DUMMY_KEY)
@@ -638,8 +898,13 @@ impl Run {
         if let Some(model) = model {
             command.env("ANTHROPIC_MODEL", model);
         }
+        for (name, value) in env {
+            match value {
+                Some(value) => command.env(name, value.replace("{mockPort}", &port.to_string())),
+                None => command.env_remove(name),
+            };
+        }
         let output = feed(&mut command, stdin);
-        let port = mock.port();
         Run {
             output,
             requests: mock.finish(),
@@ -650,6 +915,10 @@ impl Run {
 
     fn stdout(&self) -> &str {
         std::str::from_utf8(&self.output.stdout).expect("UTF-8 stdout")
+    }
+
+    fn stderr(&self) -> String {
+        String::from_utf8_lossy(&self.output.stderr).into_owned()
     }
 
     fn assert_streams(&self, expected: &Json) {
@@ -671,14 +940,24 @@ impl Run {
         );
     }
 
-    /// One request: the fixture's method and path without the comparator's beta query, a stream,
-    /// the configured model, and the prompt as the last user text block. Ryuzi sends its own
-    /// User-Agent and none of the comparator's identity headers; the API headers it shares with
-    /// the comparator keep their recorded spelling and value.
+    /// The fixture's one request, for its own model and prompt block.
     fn assert_request(&self, fixture: &Json) {
-        let expected = &fixture["expected"]["request"];
-        let count = fixture["expected"]["providerRequests"].integer() as usize;
-        assert_eq!(self.requests.len(), count, "{:?}", self.requests);
+        let expected = &fixture["expected"];
+        assert_eq!(expected["providerRequests"].integer(), 1);
+        self.assert_request_with(
+            fixture,
+            expected["request"]["model"].str(),
+            expected["request"]["promptBlockUtf8"].str(),
+        );
+    }
+
+    /// One request in the shape `shape` records: its method and path without the comparator's
+    /// beta query, a stream, `model`, and `prompt` as the last user text block. Ryuzi sends its
+    /// own User-Agent and none of the comparator's identity headers; the API headers it shares
+    /// with the comparator keep their recorded spelling and value.
+    fn assert_request_with(&self, shape: &Json, model: &str, prompt: &str) {
+        let expected = &shape["expected"]["request"];
+        assert_eq!(self.requests.len(), 1, "{:?}", self.requests);
         let request = &self.requests[0];
         assert_eq!(request["method"].str(), expected["method"].str());
         let path = expected["target"].str().split('?').next().unwrap();
@@ -686,9 +965,9 @@ impl Run {
 
         let body_text = request["bodyUtf8"].str();
         let body = Json::parse(body_text);
-        assert_eq!(body["model"].str(), expected["model"].str());
+        assert_eq!(body["model"].str(), model);
         assert_eq!(body["stream"].bool(), expected["stream"].bool());
-        assert_eq!(last_user_text(&body), expected["promptBlockUtf8"].str());
+        assert_eq!(last_user_text(&body), prompt);
 
         let headers: Vec<(&str, &str)> = request["headers"]
             .array()
@@ -697,7 +976,7 @@ impl Run {
             .collect();
         let user_agent = format!("ryuzi/{}", env!("CARGO_PKG_VERSION"));
         assert_eq!(header(&headers, "User-Agent"), Some(user_agent.as_str()));
-        let identity = identity_headers(fixture);
+        let identity = identity_headers(shape);
         let recorded: Vec<(String, String)> = expected["headersInOrder"]
             .array()
             .iter()
@@ -743,7 +1022,12 @@ impl Run {
     /// (ADR 0015), with `claude/` named `ryuzi/`. The profile's layout is the comparator's own;
     /// Ryuzi writes none, and with no profile override its profile would be in home.
     fn assert_entries(&self, expected: &Json) {
-        let temp: Vec<String> = expected["entriesAfterExit"]
+        self.assert_effects(&expected["entriesAfterExit"]);
+    }
+
+    /// As `assert_entries`, for the entries object `entries` itself.
+    fn assert_effects(&self, entries: &Json) {
+        let temp: Vec<String> = entries
             .get("temporary directory")
             .map(Json::strings)
             .unwrap_or_default()
@@ -830,20 +1114,68 @@ fn assert_compact(json: &str) {
     }
 }
 
-/// Model usage fields the comparator takes from its built-in catalog and price list
-/// (`identity.undecided.result`); their values are unverified.
-const CATALOG_MODEL_USAGE: [&str; 6] = [
-    "costUSD",
-    "contextWindow",
-    "maxOutputTokens",
-    "canonicalModel",
-    "provider",
-    "costBasis",
-];
+/// ADR 0020's no-model line, as the decision quotes it.
+fn no_model_line() -> String {
+    let adr = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/docs/adr/0020-require-a-configured-model-in-print-mode.md"
+    ))
+    .expect("read ADR 0020");
+    let quoted = adr
+        .split("The line is `")
+        .nth(1)
+        .expect("ADR 0020 quotes the line");
+    quoted[..quoted.find('`').expect("the closing backquote")].to_owned()
+}
+
+/// One compact JSON result and LF on stdout, like the fixture's template for a reply from
+/// `model` (`assert_like_template`), with a `uuid` other than its `session_id`.
+fn assert_json_result(stdout: &str, template: &Json, model: &str) {
+    let object = stdout
+        .strip_suffix('\n')
+        .unwrap_or_else(|| panic!("no final LF: {stdout:?}"));
+    assert!(
+        !object.contains(['\n', '\r']),
+        "more than one line: {stdout:?}"
+    );
+    assert_compact(object);
+    let result = Json::parse(object);
+    assert_like_template(&result, template, "", model);
+    assert_ne!(
+        result["session_id"].str(),
+        result["uuid"].str(),
+        "the result's uuid repeats the session ID"
+    );
+}
+
+/// ADR 0020's value at `path` of a JSON result for `model`, where the comparator's comes from its
+/// built-in catalog and price list: no cost, no limits without a model listing, the Provider's
+/// registry ID, the Model ID as sent and an unknown cost basis.
+fn adr_0020_value(path: &str, model: &str) -> Option<Json> {
+    let usage = path
+        .strip_prefix("modelUsage.")
+        .and_then(|rest| rest.strip_prefix(model))
+        .and_then(|rest| rest.strip_prefix('.'));
+    let text = |value: &str| Some(Json::String(value.to_owned()));
+    match (path, usage) {
+        ("total_cost_usd", _) | (_, Some("costUSD" | "contextWindow" | "maxOutputTokens")) => {
+            Some(Json::Number(0.0))
+        }
+        (_, Some("canonicalModel")) => text(model),
+        (_, Some("provider")) => text("anthropic"),
+        (_, Some("costBasis")) => text("unknown"),
+        _ => None,
+    }
+}
 
 /// Compares a JSON result with the fixture's template: the same keys in the same order at every
-/// level, and equal values, except the normalized placeholders and the catalog-derived values.
-fn assert_like_template(actual: &Json, template: &Json, path: &str) {
+/// level, and equal values, except the normalized placeholders and ADR 0020's values. The
+/// fast-mode values are the comparator's own with fast mode off, which ADR 0020 keeps.
+fn assert_like_template(actual: &Json, template: &Json, path: &str, model: &str) {
+    if let Some(value) = adr_0020_value(path, model) {
+        assert_eq!(actual, &value, "{path} (ADR 0020)");
+        return;
+    }
     match (actual, template) {
         (Json::Number(ms), Json::String(placeholder)) if placeholder == "{ms}" => {
             assert!(*ms >= 0.0 && ms.fract() == 0.0, "{path}: {ms} is not ms");
@@ -853,7 +1185,6 @@ fn assert_like_template(actual: &Json, template: &Json, path: &str) {
         {
             assert!(is_uuid_v4(id), "{path}: {id:?} is not a UUID v4");
         }
-        (Json::Number(_), Json::Number(_)) if path == "total_cost_usd" => {}
         (Json::Object(actual), Json::Object(template)) => {
             let names = |members: &[(String, Json)]| -> Vec<String> {
                 members.iter().map(|(name, _)| name.clone()).collect()
@@ -865,17 +1196,13 @@ fn assert_like_template(actual: &Json, template: &Json, path: &str) {
                 } else {
                     format!("{path}.{name}")
                 };
-                let catalog =
-                    path.starts_with("modelUsage.") && CATALOG_MODEL_USAGE.contains(&name.as_str());
-                if !catalog {
-                    assert_like_template(actual, template, &inner);
-                }
+                assert_like_template(actual, template, &inner, model);
             }
         }
         (Json::Array(actual), Json::Array(template)) => {
             assert_eq!(actual.len(), template.len(), "length of {path}");
             for (index, (actual, template)) in actual.iter().zip(template).enumerate() {
-                assert_like_template(actual, template, &format!("{path}[{index}]"));
+                assert_like_template(actual, template, &format!("{path}[{index}]"), model);
             }
         }
         (actual, template) => assert_eq!(actual, template, "{path}"),

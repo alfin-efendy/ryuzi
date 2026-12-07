@@ -35,11 +35,17 @@ fn main() -> ExitCode {
                     .map(|(_, value)| value.clone())
                     .or_else(|| env::var(name).ok())
             };
+            // ADR 0020: no built-in default; print mode's Model comes from ANTHROPIC_MODEL.
+            let provider = match var("ANTHROPIC_MODEL").filter(|model| !model.is_empty()) {
+                None => Err(print::Unconfigured::NoModel),
+                Some(model) => {
+                    Anthropic::from_vars(model, var).ok_or(print::Unconfigured::Unsupported)
+                }
+            };
             print::run(
                 options,
                 &notices,
-                Anthropic::from_vars(var)
-                    .map(|provider| move |prompt: &str| provider.reply(prompt)),
+                provider.map(|provider| move |prompt: &str| provider.reply(prompt)),
             )
         }
         Ok(Invocation::Refused {
