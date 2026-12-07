@@ -127,8 +127,9 @@ impl Session {
         !self.history.is_empty() || self.running.is_some()
     }
 
-    /// Access to `provider`, whose catalog has `default`, was added. A usable Active Model stays;
-    /// only an empty Session without one takes the Default Model.
+    /// Access to `provider`, whose catalog has `default`, was added. An Active Model stays, the
+    /// launch's configured one whose Provider had no access included; only an empty Session
+    /// without one takes the Default Model.
     pub fn login(&mut self, provider: &str, default: Option<&str>) -> Login {
         if self.active.is_some() {
             return Login::Kept;

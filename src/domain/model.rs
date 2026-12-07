@@ -1,7 +1,8 @@
 //! Model identity (ADR 0001): an ID is used as the user gives it, with no built-in list or alias,
 //! and `<provider-id>::<model-id>` names the Provider it belongs to. Only the first `::` separates
 //! the Provider. A bare ID belongs to the one Provider that offers it; an ID several Providers
-//! offer names no destination and fails without dispatch.
+//! offer names no destination and fails without dispatch. A launch's configured ID may name a
+//! Provider the user has no access to yet.
 
 /// A Model as selected: the Provider it names, if any, and its ID unchanged.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,8 +18,8 @@ pub struct ModelRef {
     pub id: String,
 }
 
-/// A Provider the user has access to, as a selection is resolved against it: its ID and its
-/// catalog's Model IDs, `None` when the Provider does not list them.
+/// A Provider as a selection is resolved against it: its ID and its catalog's Model IDs, `None`
+/// when the Provider does not list them or its catalog is unread.
 #[derive(Debug, Clone, Copy)]
 pub struct Offer<'a> {
     pub provider: &'a str,
@@ -85,14 +86,28 @@ impl SelectedModel {
         }
     }
 
-    /// The Model a launch's configuration names, among the Providers of `offers` first, then
-    /// among `unread`, the known Providers the user has no access to yet.
+    /// The Model a launch's configuration names (`--model`, `ANTHROPIC_MODEL` or a settings
+    /// file), which is user configuration (ADR 0001): resolved among the Providers of `offers`,
+    /// and when none of them offers it, among `unread`, the known Providers the user has no access
+    /// to yet. Their catalogs are unread, so each offers any ID, and an ID they share is ambiguous.
     pub fn resolve_configured(
         &self,
         offers: &[Offer],
-        _unread: &[&str],
+        unread: &[&str],
     ) -> Result<ModelRef, Unresolved> {
-        self.resolve(offers)
+        match self.resolve(offers) {
+            Err(Unresolved::Unknown(_) | Unresolved::NoProvider(_)) => {
+                let unread: Vec<Offer> = unread
+                    .iter()
+                    .map(|provider| Offer {
+                        provider,
+                        models: None,
+                    })
+                    .collect();
+                self.resolve(&unread)
+            }
+            resolved => resolved,
+        }
     }
 }
 

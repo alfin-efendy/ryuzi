@@ -236,28 +236,45 @@ impl Chat {
         self.session.remove_model(model);
     }
 
-    /// The Model `selected` names among the Providers the user has access to.
-    pub fn resolve(&self, selected: &str) -> Result<ModelRef, Unresolved> {
-        let offers: Vec<Offer> = self
-            .access
+    /// The Providers the user has access to, with their catalogs, as a selection is resolved.
+    fn offers(&self) -> Vec<Offer<'_>> {
+        self.access
             .iter()
             .map(|(provider, catalog)| Offer {
                 provider,
                 models: catalog.models.as_deref(),
             })
-            .collect();
-        SelectedModel::parse(selected).resolve(&offers)
+            .collect()
+    }
+
+    fn has_access(&self, provider: &str) -> bool {
+        self.access.iter().any(|(id, _)| id == provider)
+    }
+
+    /// The Model `selected` names among the Providers the user has access to.
+    pub fn resolve(&self, selected: &str) -> Result<ModelRef, Unresolved> {
+        SelectedModel::parse(selected).resolve(&self.offers())
     }
 
     /// The Model a launch's configuration names (`--model`, `ANTHROPIC_MODEL` or a settings
-    /// file).
+    /// file): among the Providers the user has access to, and otherwise among the chat's other
+    /// Providers, as the comparator shows the model its configuration names before any login
+    /// (evidence 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa, x-model-no-key).
     pub fn resolve_configured(&self, selected: &str) -> Result<ModelRef, Unresolved> {
-        self.resolve(selected)
+        let unread: Vec<&str> = self
+            .providers
+            .iter()
+            .map(|provider| provider.id())
+            .filter(|id| !self.has_access(id))
+            .collect();
+        SelectedModel::parse(selected).resolve_configured(&self.offers(), &unread)
     }
 
-    /// The launch's configured Model, selected in the empty Session.
+    /// The launch's configured Model, selected in the empty Session, where it needs no consent.
+    /// Until a login gives access to its Provider, nothing is sent to it.
     pub fn configure(&mut self, selected: &str) -> Result<Choice, Unresolved> {
-        self.choose(selected)
+        let model = self.resolve_configured(selected)?;
+        Ok(self.session.choose(model))
     }
 
     /// An explicit selection from the shell, which can ask for consent.
@@ -335,18 +352,21 @@ impl Chat {
         })
     }
 
-    /// The adapter and the credential for a request to `recipient`.
+    /// The adapter and the credential for a request to `recipient`, which needs access to it.
     fn route(&self, recipient: &str) -> Result<(Arc<dyn Provider>, Credential), Denied> {
         let provider = self.provider(recipient).cloned();
         let credential = self.store.load(recipient);
         match (provider, credential) {
-            (Some(provider), Some(credential)) => Ok((provider, credential)),
+            (Some(provider), Some(credential)) if self.has_access(recipient) => {
+                Ok((provider, credential))
+            }
             _ => Err(match self.session.active() {
                 Some(active) if active.provider != recipient => Denied::OtherProvider {
                     recipient: recipient.to_owned(),
                     active: active.provider.clone(),
                 },
-                _ => Denied::NoModel,
+                Some(_) => Denied::NotLoggedIn(recipient.to_owned()),
+                None => Denied::NoModel,
             }),
         }
     }
@@ -375,12 +395,16 @@ impl Chat {
         self.session.history()
     }
 
-    /// How the Active Model's credential is billed.
+    /// How requests to the Active Model are billed: as its credential is, or by API usage while
+    /// it has none, as the comparator labels its model without a key (evidence
+    /// 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa, x-model-no-key).
     pub fn billing(&self) -> Option<Billing> {
         let active = self.session.active()?;
-        self.store
-            .load(&active.provider)
-            .map(|credential| credential.billing())
+        Some(
+            self.store
+                .load(&active.provider)
+                .map_or(Billing::ApiUsage, |credential| credential.billing()),
+        )
     }
 }
 

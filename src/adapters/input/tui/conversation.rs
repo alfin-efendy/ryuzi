@@ -362,8 +362,8 @@ impl Conversation {
     }
 
     /// The spinner row of a running Turn at `now`: the frame and verb, and from the first reply
-    /// text on the elapsed seconds and the received text's length divided by four and rounded.
-    /// Before any reply text, the elapsed seconds alone once [`TIMER`] has passed.
+    /// text on the elapsed time and the received text's length divided by four and rounded.
+    /// Before any reply text, the elapsed time alone once [`TIMER`] has passed.
     pub fn spinner(&self, now: Instant) -> Option<String> {
         let running = self.running.as_ref()?;
         let elapsed = now.saturating_duration_since(running.started);
@@ -412,9 +412,37 @@ impl Conversation {
     }
 }
 
-/// A Turn's elapsed time as the spinner and completion rows write it.
+/// A Turn's elapsed time as the spinner and completion rows write it, in the comparator's format:
+/// whole seconds under a minute; from a minute on, minutes and seconds rounded to the nearest
+/// second, with hours before them from an hour on, and days, hours and minutes from a day on
+/// (evidence 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa, claude-b-stream-one-line run 1: '1m 1s' at
+/// 61,143 ms; hours and days by static reading of its bundle's duration format).
 pub fn duration(elapsed: Duration) -> String {
-    format!("{}s", elapsed.as_secs())
+    let ms = elapsed.as_millis();
+    if ms < 60_000 {
+        return format!("{}s", ms / 1000);
+    }
+    let mut days = ms / 86_400_000;
+    let mut hours = ms % 86_400_000 / 3_600_000;
+    let mut minutes = ms % 3_600_000 / 60_000;
+    let mut seconds = (ms % 60_000 + 500) / 1000;
+    if seconds == 60 {
+        seconds = 0;
+        minutes += 1;
+    }
+    if minutes == 60 {
+        minutes = 0;
+        hours += 1;
+    }
+    if hours == 24 {
+        hours = 0;
+        days += 1;
+    }
+    match (days, hours) {
+        (0, 0) => format!("{minutes}m {seconds}s"),
+        (0, _) => format!("{hours}h {minutes}m {seconds}s"),
+        _ => format!("{days}d {hours}h {minutes}m"),
+    }
 }
 
 /// Sends a submitted prompt's request on its own thread, whose events the shell polls.
@@ -436,11 +464,13 @@ fn start(outgoing: Outgoing, now: Instant) -> Running {
     }
 }
 
-/// Why a submitted prompt was not sent.
+/// Why a submitted prompt was not sent. A Model without Provider access is refused in the words of
+/// the comparator's message for a request without a credential (static reading of its bundle, not
+/// compared).
 fn refusal(denied: &Denied) -> String {
     match denied {
         Denied::NoModel => "No model selected · Run /model to choose one".to_owned(),
-        Denied::NotLoggedIn(_) => "Not sent".to_owned(),
+        Denied::NotLoggedIn(_) => "Not logged in · Please run /login".to_owned(),
         Denied::OtherProvider { recipient, .. } => format!("Not sent to {recipient}"),
         Denied::AwaitingPrompt | Denied::TurnRunning => "Not sent".to_owned(),
     }

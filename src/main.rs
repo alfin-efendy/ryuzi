@@ -28,10 +28,13 @@ fn main() -> ExitCode {
             model,
         }) => match open_workspace() {
             Some(opening) => {
-                let chat =
-                    chat_with(Anthropic::from_vars(|name| env::var(name).ok()).map(Arc::new));
+                // The shell has the environment's Provider even without its key, as the
+                // comparator shows a configured model before any login.
+                let chat = chat_with(Some(Arc::new(Anthropic::new(|name| env::var(name).ok()))));
                 // A `--model` that names no Model ends the launch before the shell opens.
-                if let Some(Err(unresolved)) = model.as_deref().map(|model| chat.resolve(model)) {
+                if let Some(Err(unresolved)) =
+                    model.as_deref().map(|model| chat.resolve_configured(model))
+                {
                     return cli::refuse(
                         &format!("error: {}", selection::unresolved(&unresolved)),
                         1,
@@ -126,14 +129,16 @@ fn main() -> ExitCode {
     }
 }
 
-/// A chat with the Anthropic adapter as the environment configures it (ADR 0008), if it does,
-/// with the environment's key kept in memory only (ADR 0010) and access added without a request
-/// (ADR 0021).
+/// A chat with the Anthropic adapter as the environment configures it (ADR 0008), if given, with
+/// the environment's key, if any, kept in memory only (ADR 0010) and access added without a
+/// request (ADR 0021) when there is a key.
 fn chat_with(anthropic: Option<Arc<Anthropic>>) -> Chat {
     let mut providers: Vec<Arc<dyn Provider>> = Vec::new();
     let mut store = Memory::default();
     if let Some(anthropic) = anthropic {
-        store = store.with(Anthropic::PROVIDER, anthropic.credential());
+        if let Some(credential) = anthropic.credential() {
+            store = store.with(Anthropic::PROVIDER, credential);
+        }
         providers.push(anthropic);
     }
     let mut chat = Chat::new(providers, Box::new(store));

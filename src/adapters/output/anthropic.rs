@@ -38,11 +38,15 @@ const OWN_HEADERS: [&str; 9] = [
 const INVALID_CUSTOM_HEADERS: &str =
     "Invalid ANTHROPIC_CUSTOM_HEADERS · Fix the environment variable";
 
-/// The Messages endpoint of one Anthropic-compatible server, with the environment's key and the
-/// user's custom headers, or the message that refuses them.
+/// The base URL of the Anthropic API, which requests go to when `ANTHROPIC_BASE_URL` is unset.
+const DEFAULT_BASE_URL: &str = "https://api.anthropic.com";
+
+/// The Messages endpoint of one Anthropic-compatible server, or why this build cannot reach its
+/// base URL, with the environment's key, if any, and the user's custom headers, or the message
+/// that refuses them.
 pub struct Anthropic {
-    endpoint: Endpoint,
-    api_key: String,
+    endpoint: Result<Endpoint, String>,
+    api_key: Option<String>,
     custom_headers: Result<Vec<(String, String)>, String>,
 }
 
@@ -51,31 +55,43 @@ impl Anthropic {
     pub const PROVIDER: &str = "anthropic";
 
     /// The adapter as `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and `ANTHROPIC_CUSTOM_HEADERS`
-    /// configure it, looked up by `var`. `None` when one of the first two is missing or empty, or
-    /// when the base URL is not a plain `http://` URL, which this build cannot reach yet.
-    pub fn from_vars(var: impl Fn(&str) -> Option<String>) -> Option<Anthropic> {
-        let var = |name| var(name).filter(|value| !value.is_empty());
-        Some(Anthropic {
-            endpoint: Endpoint::parse(&var("ANTHROPIC_BASE_URL")?)?,
-            api_key: var("ANTHROPIC_API_KEY")?,
+    /// configure it, looked up by `var`; an empty value counts as unset. The shell's Provider
+    /// even without a key, which gives no access, or with a base URL this build cannot reach yet,
+    /// one that is not a plain `http://` URL: a request to it then fails before anything is sent.
+    pub fn new(var: impl Fn(&str) -> Option<String>) -> Anthropic {
+        let var = |name| var(name).filter(|value: &String| !value.is_empty());
+        let base_url = var("ANTHROPIC_BASE_URL").unwrap_or_else(|| DEFAULT_BASE_URL.to_owned());
+        Anthropic {
+            endpoint: Endpoint::parse(&base_url).ok_or_else(|| {
+                format!("{base_url} is not a plain http:// URL, which this build cannot reach yet")
+            }),
+            api_key: var("ANTHROPIC_API_KEY"),
             custom_headers: custom_headers(&var("ANTHROPIC_CUSTOM_HEADERS").unwrap_or_default()),
-        })
+        }
+    }
+
+    /// The adapter print mode sends with: `None` when the key is missing or empty, or when the base
+    /// URL is unset or is not a plain `http://` URL.
+    pub fn from_vars(var: impl Fn(&str) -> Option<String>) -> Option<Anthropic> {
+        Some(Anthropic::new(var))
+            .filter(|anthropic| anthropic.endpoint.is_ok() && anthropic.api_key.is_some())
     }
 
     /// The environment's key, which is kept for this process only (ADR 0010).
-    pub fn credential(&self) -> Credential {
-        Credential::api_key(self.api_key.clone())
+    pub fn credential(&self) -> Option<Credential> {
+        self.api_key.clone().map(Credential::api_key)
     }
 
     /// Sends `prompt` to `model` as the only user message and reads the streamed reply to its end.
     pub fn reply(&self, model: &str, prompt: &str) -> Result<Reply, TurnError> {
         let messages = [Message::User(prompt.to_owned())];
-        self.send(model, &messages, &self.api_key, &mut |_| {})
+        let api_key = self.api_key.as_deref().unwrap_or_default();
+        self.send(model, &messages, api_key, &mut |_| {})
     }
 
     /// Sends `messages` to `model` with `api_key`, reports each part of the reply to `delta` as
-    /// it arrives, and reads the reply to its end. A custom header value that cannot be sent
-    /// refuses the turn before any request.
+    /// it arrives, and reads the reply to its end. A custom header value that cannot be sent, or a
+    /// base URL this build cannot reach, refuses the turn before any request.
     fn send(
         &self,
         model: &str,
@@ -87,6 +103,10 @@ impl Anthropic {
             .custom_headers
             .as_ref()
             .map_err(|message| TurnError::Invalid(message.clone()))?;
+        let endpoint = self
+            .endpoint
+            .as_ref()
+            .map_err(|why| failed(format!("cannot reach the Provider: {why}")))?;
         let body = request_body(model, messages);
         let mut headers = vec![
             ("Accept", "application/json"),
@@ -100,9 +120,9 @@ impl Anthropic {
                 .iter()
                 .map(|(name, value)| (name.as_str(), value.as_str())),
         );
-        let target = self.endpoint.target("/v1/messages");
+        let target = endpoint.target("/v1/messages");
         let sent = Instant::now();
-        let response = http::post(&self.endpoint, &target, &headers, body.as_bytes())
+        let response = http::post(endpoint, &target, &headers, body.as_bytes())
             .map_err(|error| failed(format!("cannot reach the Provider: {error}")))?;
         let status = response.status;
         let mut body = response.body();
@@ -545,14 +565,71 @@ mod tests {
             message("3 of 4", "2 (4 characters on 3 lines)")
         );
         let refused = Anthropic {
-            endpoint: Endpoint::parse("http://127.0.0.1:9").unwrap(),
-            api_key: "k".to_owned(),
+            endpoint: Ok(Endpoint::parse("http://127.0.0.1:9").unwrap()),
+            api_key: Some("k".to_owned()),
             custom_headers: custom_headers("X-C09-Ctl: a\rb"),
         };
         assert!(matches!(
             refused.reply("m", "hi"),
             Err(TurnError::Invalid(_))
         ));
+    }
+
+    /// The shell's Provider exists without a key or a reachable base URL; print mode needs both.
+    #[test]
+    fn the_shell_has_the_provider_without_a_key_and_print_mode_needs_one_and_an_http_url() {
+        let vars = |pairs: &'static [(&'static str, &'static str)]| {
+            move |name: &str| {
+                pairs
+                    .iter()
+                    .find(|(other, _)| *other == name)
+                    .map(|(_, value)| value.to_string())
+            }
+        };
+        let http = vars(&[
+            ("ANTHROPIC_API_KEY", "k"),
+            ("ANTHROPIC_BASE_URL", "http://127.0.0.1:9"),
+        ]);
+        assert!(Anthropic::from_vars(http).is_some());
+        let unconfigured: [&'static [(&str, &str)]; 4] = [
+            &[("ANTHROPIC_BASE_URL", "http://127.0.0.1:9")],
+            &[
+                ("ANTHROPIC_API_KEY", ""),
+                ("ANTHROPIC_BASE_URL", "http://127.0.0.1:9"),
+            ],
+            &[("ANTHROPIC_API_KEY", "k")],
+            &[
+                ("ANTHROPIC_API_KEY", "k"),
+                ("ANTHROPIC_BASE_URL", "https://127.0.0.1:9/"),
+            ],
+        ];
+        for pairs in unconfigured {
+            assert!(Anthropic::from_vars(vars(pairs)).is_none(), "{pairs:?}");
+        }
+        assert!(
+            Anthropic::new(vars(&[("ANTHROPIC_BASE_URL", "http://127.0.0.1:9")]))
+                .credential()
+                .is_none()
+        );
+        // A request to a base URL this build cannot reach fails before anything is sent.
+        for (pairs, url) in [
+            (unconfigured[2], "https://api.anthropic.com"),
+            (unconfigured[3], "https://127.0.0.1:9/"),
+        ] {
+            let anthropic = Anthropic::new(vars(pairs));
+            assert_eq!(anthropic.credential(), Some(Credential::api_key("k")));
+            let request = Request {
+                model: "m".into(),
+                messages: vec![Message::User("hi".into())],
+            };
+            assert_eq!(
+                anthropic.stream(&request, &Credential::api_key("k"), &mut |_| {}),
+                Err(TurnError::Failed(format!(
+                    "cannot reach the Provider: {url} is not a plain http:// URL, which this \
+                     build cannot reach yet"
+                )))
+            );
+        }
     }
 
     #[test]
