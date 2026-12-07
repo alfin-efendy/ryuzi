@@ -16,7 +16,7 @@ Predecessors: none
 
 Clearance: characterization only
 
-Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for entries 1–8 below as first measured; c2c77408e606e8305430822966bba239f8f842c1 for their re-measurement; 7e7a4951ef405419cb2bc9853a3aa4380cb8e9fa for wave-3 entries 1–8; 3dbc9eaa57ea36e1749c273746d1bb39b54a0ba9 for wave-4 entries 1–8. Later entries: pending.
+Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for entries 1–8 below as first measured; c2c77408e606e8305430822966bba239f8f842c1 for their re-measurement; 7e7a4951ef405419cb2bc9853a3aa4380cb8e9fa for wave-3 entries 1–8; 3dbc9eaa57ea36e1749c273746d1bb39b54a0ba9 for wave-4 entries 1–8; 1dcc292f037a8e782a179bba8cf8385d2d809551 for wave-5 entries 1–8. Later entries: pending.
 
 Blocked by: none. [D0](../../../plans/README.md) is Approved.
 
@@ -418,3 +418,8 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - These record the comparator's behavior; they are not a Ryuzi delivery. Round 1 (`43680b05-…`) at `ccaeb93` rejected the two interactive fixtures, which were re-measured (`ac5ac1f4-…`, `3ef0a7fe-…`); round 2 (`a390b128-…`) at `f11110d` confirmed the five changed fixtures and rejected none (wave 4 report, outcome table).
   - Accepted with the integration (wave 4 report, finding 4): the F05 register rows for the 429, connection-error, `retry-after` and helper key-form entries were written by the consolidation from this ticket and the fixtures, and no verifier read them; the completeness check compared a sample with the fixtures and found them in agreement.
   - Still open: the unchecked Measurement item above and the items under "Still open after wave 4".
+- 2026-12-07, integration under owner delegation: `w5/tip` (`4eae552`), which carries `c05/w5-c05-retry-inputs-and-tcp-reset` (`dd22139`) and the [wave 5 report](../waves/w5.md), was merged into `main` with `--no-ff` as `1dcc292f037a8e782a179bba8cf8385d2d809551`, without conflict. On that commit the root crate passes `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` and `cargo test --locked`, with the ignored pseudo-console and live print lanes; `tools/conpty-capture` passes fmt, Clippy with `-D warnings` and 2/2 tests; `tools/mock-provider` passes fmt, Clippy with `-D warnings` and 13/13 tests; and all 157 fixtures and 51 clearances parse.
+  - Integrated: wave-5 entries 1–8, with their 9 new fixtures (6 under `fixtures/print/` and 3 under `fixtures/terminal/`), and `tools/mock-provider`'s `reset` plan and its test. With it, F05 covers the remaining retry inputs that P08 and P10 need: `x-should-retry`, the unified rate-limit headers, a TCP reset before the status line and `retry-after` above 60 s and below the backoff. The [register](../../../plans/compatibility-register.md) and the M0 exit cell of the [delivery map](../../../plans/README.md) list them.
+  - These record the comparator's behavior; they are not a Ryuzi delivery. Round 1 (`f75c4b99-…`) at `3fe5cb2` rejected no case and raised the two hygiene points fixed above; round 2 (`424d2dd4-…`) at `dd22139` re-ran the two changed fixtures and confirmed them. The other seven rest on round 1 alone (wave 5 report, outcome table and finding 7).
+  - Accepted with the integration (wave 5 report, finding 7): that each reset was an RST is inferred from a raw-client check of the same mock binary, not captured per run.
+  - Still open: the unchecked Measurement item above and the items under "Still open after wave 5".
