@@ -105,7 +105,7 @@ All entries share these conditions, unless an entry says otherwise:
 
 ### Decisions raised
 
-These are new questions; no ADR covers them yet. The fixtures mark the affected spans as `identity.undecided`.
+These questions were raised as D23 in the wave 5 report. [ADR 0025](../../../docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md) settles both, as recorded on 2026-12-07 under owner delegation. The tool interface is parity with identity spans substituted, and the prose sent to the Provider is Ryuzi's own. Ryuzi offers five modes without the hosted check and no auto mode, and its interactive default is `default`. The fixtures still mark the affected spans as `identity.undecided`, as recorded when they were measured.
 
 - Tool vocabulary: Ryuzi's tool names (Bash, Read, Edit, Write and the rest), their input keys, the permission-rule syntax (`Bash(ping *)`) and the provider-facing `tool_result` texts. The comparator's texts name its assistant and product.
 - Auto and plan modes: the comparator's interactive default is auto mode. Auto and plan modes send a `safeguards` member and rely on a vendor-hosted safety check. Through a base URL that does not serve the check, plan mode in print refuses every checked action and exits 1. Whether Ryuzi offers these modes, which mode is its interactive default, and what it does without such a check are not decided.
