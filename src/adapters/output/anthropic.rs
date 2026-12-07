@@ -715,6 +715,72 @@ mod tests {
         );
     }
 
+    /// Once message_delta has given a stop reason, with no block open and no content event after
+    /// it, the message is complete when the body ends there, by an orderly end or a cut, as on the
+    /// comparator (evidence 2d901d77-efe7-4fc8-a19a-2acb8b65c325, n-nostop-then-reply,
+    /// p-drop5-then-reply and p-reset5-then-reply). A ping after it changes nothing. A block still
+    /// open, a content event after it, or a message_delta without a stop reason leaves the stream
+    /// dropped.
+    #[test]
+    fn a_stream_that_ends_after_its_stop_reason_is_complete() {
+        let start = "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":12,\"output_tokens\":1}}}\n\n\
+            data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n\
+            data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello world.\"}}\n\n";
+        let block_stop = "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n";
+        let stop_reason = |reason: &str| {
+            format!(
+                "data: {{\"type\":\"message_delta\",\"delta\":{{\"stop_reason\":{reason},\"stop_sequence\":null}},\"usage\":{{\"output_tokens\":5}}}}\n\n"
+            )
+        };
+        let end_turn = stop_reason("\"end_turn\"");
+        let ping = "data: {\"type\":\"ping\"}\n\n";
+        let later_block = "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n\
+            data: {\"type\":\"content_block_stop\",\"index\":1}\n\n";
+        // The wire, ended by an orderly end of the body or by a reset after it.
+        let read = |wire: String, cut: bool| {
+            let wire: &'static [u8] = Box::leak(wire.into_bytes().into_boxed_slice());
+            let body: Box<dyn BufRead> = match cut {
+                true => Box::new(std::io::BufReader::new(Failing(
+                    Some(wire),
+                    io::ErrorKind::ConnectionReset,
+                ))),
+                false => Box::new(wire),
+            };
+            let mut stream = Stream::new(Instant::now(), "m", None);
+            read_events(body, |event| stream.apply(event, &mut |_| {}, &mut |_| {}))?;
+            stream.finish("m")
+        };
+        let usage = Usage {
+            input_tokens: 12,
+            output_tokens: 5,
+            ..Usage::default()
+        };
+        for cut in [false, true] {
+            for wire in [
+                format!("{start}{block_stop}{end_turn}"),
+                format!("{start}{block_stop}{end_turn}{ping}"),
+            ] {
+                let reply = read(wire.clone(), cut).unwrap_or_else(|error| {
+                    panic!("cut {cut}: {error:?} for {wire}");
+                });
+                assert_eq!(reply.text, "Hello world.");
+                assert_eq!(reply.stop_reason.as_deref(), Some("end_turn"));
+                assert_eq!(reply.usage, usage);
+            }
+            for wire in [
+                format!("{start}{end_turn}"),
+                format!("{start}{block_stop}{end_turn}{later_block}"),
+                format!("{start}{block_stop}{}", stop_reason("null")),
+            ] {
+                assert_eq!(
+                    read(wire.clone(), cut).map(|reply| reply.text),
+                    Err(TurnError::Dropped(usage)),
+                    "cut {cut}: {wire}"
+                );
+            }
+        }
+    }
+
     /// A body that yields its bytes, if any, then fails with an error of this kind.
     struct Failing(Option<&'static [u8]>, io::ErrorKind);
 

@@ -940,6 +940,77 @@ fn a_stream_cut_after_its_response_started_ends_the_turn_once() {
     }
 }
 
+/// A stream that ends after message_delta has given its stop reason, before message_stop, holds a
+/// complete reply on the comparator, whether the body ends in order or the connection is closed
+/// (FIN) or reset (RST) in place of message_stop: the Turn succeeds after one request with the
+/// records of a complete stream (`print/stream-json-two-deltas.json`), and text output prints the
+/// reply (evidence 2d901d77-efe7-4fc8-a19a-2acb8b65c325, n-nostop-then-reply, p-drop5-then-reply
+/// and p-reset5-then-reply).
+#[test]
+fn a_stream_that_ends_after_its_stop_reason_completes_the_turn() {
+    let fixture = common::fixture("print/stream-json-two-deltas.json");
+    let templates = fixture["expected"]["records"].array();
+    let endings: [(&str, &[&str]); 3] = [
+        (
+            "an orderly end",
+            &["--queue-events", "{dir}/no-message-stop.sse"],
+        ),
+        ("a close", &["--respond", "drop:6"]),
+        ("a reset", &["--respond", "reset:6"]),
+    ];
+    let files = [("no-message-stop.sse", NO_MESSAGE_STOP_SSE)];
+    for (ending, plan) in endings {
+        let mut mock = vec![
+            "--reply",
+            "Hello world.",
+            "--target-model",
+            MODEL,
+            "--tick-ms",
+            "50",
+        ];
+        mock.extend(plan);
+        let text = Run::new(&["-p"], "Say hello.\n", &mock, &files);
+        assert_eq!(text.stdout, "Hello world.\n", "{ending}");
+        assert_eq!(text.stderr, "", "{ending}");
+        assert_eq!(text.code, Some(0), "{ending}");
+        assert_eq!(text.requests.len(), 1, "{ending}: re-sent");
+
+        let run = Run::new(&fixture["argv"].strings(), "", &mock, &files);
+        assert_eq!(run.stderr, "", "{ending}");
+        assert_eq!(run.code, Some(0), "{ending}: {}", run.stdout);
+        let records = run.records();
+        assert_eq!(records.len(), templates.len(), "{ending}: {}", run.stdout);
+        let workspace = run.dirs.workspace.to_string_lossy().into_owned();
+        for (record, template) in records.iter().zip(templates) {
+            assert_like(record, &template["template"], "", &workspace, &no_extra);
+        }
+        assert_one_session(&records);
+        assert_eq!(run.requests.len(), 1, "{ending}: re-sent");
+        assert_body(&run.bodies()[0], &[("user", "Say hello.")]);
+        run.assert_entries();
+    }
+}
+
+/// The mock's own stream for "Hello world." without its last event, message_stop.
+const NO_MESSAGE_STOP_SSE: &str = "event: message_start
+data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_mock_000001\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"{{model}}\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":12,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":1}}}
+
+event: content_block_start
+data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}
+
+event: content_block_delta
+data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello \"}}
+
+event: content_block_delta
+data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"world.\"}}
+
+event: content_block_stop
+data: {\"type\":\"content_block_stop\",\"index\":0}
+
+event: message_delta
+data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":5}}
+";
+
 /// The live lane (ADR 0017): stream-json output from the local Ollama server's `/v1/messages`.
 /// The reply, its usage and the timings are the server's and are not compared.
 #[test]
