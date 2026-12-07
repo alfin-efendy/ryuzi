@@ -14,11 +14,11 @@ Requires gates: D0, M1
 
 Predecessors: P06
 
-Clearance: pending
+Clearance: recorded ([P08.json](../clearances/P08.json), [P08-stream-json-input.json](../clearances/P08-stream-json-input.json), [P08-dropped-stream.json](../clearances/P08-dropped-stream.json), [P08-live-ollama.json](../clearances/P08-live-ollama.json))
 
 Integrated: pending
 
-Blocked by: [Milestone entry](../../../plans/README.md); [P06: Prove provider routing and consent offline](../../multi-provider-chat/issues/01-offline-provider-routing.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md).
+Blocked by: [Milestone entry](../../../plans/README.md); [P06: Prove provider routing and consent offline](../../multi-provider-chat/issues/01-offline-provider-routing.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md). For the four recorded entries (stream-json output, stream-json input, a stream cut after its response started, and the live S6 run in print mode), P06 is verified on its branch with its integration pending, and their contracts are C05's characterized print fixtures named in each record. Still blocked by their own clearance: the cancel of a second request (P10's interrupt), and the interactive entries (80x24, markdown, replies taller than the screen, three prompts, the thinking display and the failure display), whose C05 fixtures are characterized but not cleared by this run.
 
 ## Delivery
 
