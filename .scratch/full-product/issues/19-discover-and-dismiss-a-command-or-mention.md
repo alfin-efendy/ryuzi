@@ -269,3 +269,77 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
     - session-file rewrites around a submission;
     - the synchronous workspace index on the first @ query;
     - C03's pending wave 7 fixtures.
+- 2026-12-07, workflow under owner delegation, second fix round. The parity check of `a772993` found a mismatch (evidence `72a1d676-6f4f-438c-959e-441df441dbe5`).
+  - Commits, on top of `a772993e04c89108a7ef2c6c08bad000ee0ba084`:
+    - `8179f07818e85d73418447d67d8095a73d27b868`: a refactor. Each transcript entry gets a kind, notice or row, so that a notice can be drawn after its glyph. Behavior does not change. The existing tests pass with their expectations rewritten to the new type, and their text is unchanged.
+    - `283076001f99da138e962872130c09cb5c62ea8e`: the failing tests. Nine failed at this commit. One new test, `an_alias_that_names_another_command_completes_the_entrys_own_name`, already passed, because it pins the exception to the alias rule. Clippy also failed at this commit on one test line (`cloned_ref_to_slice_refs`); the next commit fixes it.
+    - `30ba02d49c8208c08de8bbbfeff9c33a1cfc3b6d`: the fix.
+  - Correcting a test from this round: in `2830760`, a wrap test expected the space after an exactly full row to start the next row. long80's second arguments notice in `72a1d676` shows that space dropped, so `30ba02d` replaces that test with `hard_wrapping_drops_the_space_after_a_full_row`. The replaced test was written in this round; no fixture or earlier test was changed.
+  - Parity, item by item as `72a1d676` found it:
+    1. Tab on a filter led by an alias. Fixed: Tab now writes the alias the entry shows, as Enter already recorded it in history.jsonl. In evidence `d857c358-632c-476b-b7df-53086169d931` (atab120, two runs), 25 of the 26 drafts after Tab equal the comparator's; in `72a1d676`, all 26 differed. The other, '/chec', is led in the comparator by its bundled skill row '/doctor (checkup)', which Ryuzi does not ship (P04.json). In hint120 all 19 alias Tab drafts are equal.
+    2. The comparator's hidden built-ins listed by exact name. Not changed, and narrowed out of `P04-filter-and-aliases.json`. Whether Ryuzi carries them is an owner question (proposed below).
+    3. '/EXIT' with the menu closed. Fixed: a typed name finds a command only in its own case. In `d857c358` (case120, two runs), no compared step differs.
+    4. Notices and the no-match row wider than the screen. Fixed:
+       - notices wrap at the width less ten cells, under the glyph, with later rows two cells in;
+       - the no-match row wraps at the width less four cells;
+       - in the classic renderer, the no-match row is followed by one blank row fewer than the list's size.
+
+       In `d857c358`, no compared step differs in long80 (two runs) or long120. In the new case longcl80 (long80's steps in the classic renderer, two runs), every step through Esc on the no-match row matches, including its two rows and the blank rows below them. After the next Enter the comparator draws the frame again from the top, and Ryuzi does not (below). The notice rows are equal once aligned on the first notice.
+    5. Fixed argument choices listed as rows after a completed name (/tui, /mcp, /plugin, /config and others). Not implemented, and narrowed out of `P04-filter-and-aliases.json`. Queued for C03.
+  - Differential, evidence `d857c358-632c-476b-b7df-53086169d931`, Ryuzi at `30ba02d`:
+    - The comparator's sha256 was `22c67de30d21ccd540329b9c81d045f023338be79ebfbce700be8656bae44a9a` at 21:41:37, before the first probe, and at 21:47:24, after the last.
+    - Runs:
+      - Comparator: longcl80, two runs. Its other runs are `72a1d676`'s.
+      - Ryuzi: longcl80, atab120, case120 and long80, two runs each; long120, hint120, nm120, nr120, ov80x8 and fz120, one run each.
+      - Ryuzi, for regression, one run each: dismiss120, near120, classic80, menu80, mention80 and dup120.
+    - Results:
+      - atab120's differing steps fell from 58 to 16, and hint120's from 53 to 18. What remains is narrowed: the argument rows, labels cut at columns 32 and 23 (P04.json), the /doctor skill row, and /effort's hint.
+      - nm120, ov80x8, fz120, dismiss120, near120, menu80, mention80 and dup120 differ in no compared step.
+      - classic80 (he-tab and tab-bs) and nr120 (the /add-dir dialog and what follows it) differ in the same steps as in `72a1d676`.
+      - history.jsonl is equal in 19 of 20 pairs. The exception is nr120's '/add-dir', as in `72a1d676`.
+      - The profile, temporary directory and home of every Ryuzi run hold only the seed, history.jsonl and the empty `ryuzi/`.
+    - Hygiene:
+      - The logger saw two refused CONNECTs from the comparator and none from Ryuzi.
+      - The 41 Credential Manager target names did not change; only names were compared.
+      - No redaction was needed, and the scan for the account, host and home found nothing.
+  - Checks at `30ba02d`. RYUZI_TEST_ROOT, TEMP and TMP were under the probe root for every run.
+    - `cargo fmt --check`: clean.
+    - `cargo clippy --all-targets --locked -- -D warnings`: clean.
+    - `cargo test --locked`: passed. That is:
+      - 164 unit tests;
+      - cli_root 23, cli_version 1;
+      - print 25, with 1 ignored;
+      - terminal_shell 1, with 11 ignored;
+      - terminal_composer, terminal_discovery, terminal_exit and terminal_help all ignored.
+    - The ignored pseudo-console and live tests, `cargo test --locked --test <file> -- --ignored --test-threads=1`, ran in a scrubbed environment under the serial lock (21:49:02 to 21:57:37). Each passed:
+      - terminal_discovery: 8 passed;
+      - terminal_exit: 5 passed;
+      - terminal_composer: 8 passed;
+      - terminal_shell: 11 passed;
+      - terminal_help: 11 passed;
+      - print: the live lane against the local Ollama server, 1 passed.
+
+      Their outputs are in evidence `d857c358` (`reports/ignored-*.txt`). No fixture or earlier test expectation was weakened.
+  - Queued for C03 (characterize), each a comparator observation outside the fixtures:
+    - Tab writing the alias an entry shows (`72a1d676` atab120 and hint120; `d857c358` atab120 and hint120);
+    - a name in other capitals submitted with the menu closed (`72a1d676` and `d857c358`, case120);
+    - notices and the no-match row wider than the screen, in both renderers (`72a1d676` long80 and long120; `d857c358` long80, long120 and longcl80);
+    - the fixed argument rows after a completed name (`72a1d676` args120 and hint120);
+    - the hidden built-ins' rows, if the decision keeps them (`72a1d676` hidden120).
+  - For the later P03 classic cycle that [ticket 64](64-close-the-release-scope-against-evidence.md) tracks under ADR 0030, not for P04:
+    - In the classic renderer, a frame that has grown taller than the screen may shrink back to fit, as after the no-match row or the menu closes over a long transcript.
+    - The comparator then clears the screen and draws the frame again from its top, header first. Ryuzi keeps the scrolled rows (`d857c358`, longcl80 b-enter and d-esc, two runs).
+    - The P04 classic and dismissal clearances do not claim it.
+  - Proposed for the next decision round (an owner decision, not this ticket's): the comparator's hidden built-ins.
+    - The comparator lists them only when the query is exactly their name, in any case: /agents, which shows '/agents (removed)' and says on Enter that the wizard has been removed, plus /heapdump, /pro-trial-expired, /workflow-launch-exec, /__remote-workflow and /sandbox (`72a1d676` hidden120).
+    - The options are to carry them as the comparator does, to carry only some, or to leave them out.
+    - The number is the one after the hosted-service proposal above. Until the decision, Ryuzi shows 'No commands match' for them, and none of this is claimed.
+  - Process note: early in this round, a .NET file call with a relative path resolved against the main checkout instead of this worktree. It rewrote the main checkout's `src/adapters/input/tui/composer.rs` with identical bytes. Afterwards, `git diff --quiet` in the main checkout exits 0, and its status shows only its earlier untracked `src/adapters/input/tui/menu.rs`. Nothing else there was touched, and every later write used an absolute path inside this worktree.
+  - Unverified, in addition to the list above:
+    - the fixed argument rows after a completed name (queued for C03);
+    - the hidden built-ins (proposed decision);
+    - the classic renderer's repaint after a frame that overflowed (later P03 classic cycle, ticket 64);
+    - Tab and Enter on an alias that is also a user or project command's name (unit test only);
+    - Enter with the menu open on a name typed in capitals, which runs the selected command by the selection rule (unit test only);
+    - wrapped notices with wide characters, and wrapped no-match rows in the classic renderer at sizes other than 80x24 (unit tests only);
+    - what the comparator does to secret-like text in 'Args from unknown skill' and to very long names (read from the reference module, not measured).
