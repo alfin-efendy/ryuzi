@@ -174,6 +174,44 @@
       "compared": "the comparator's choice is recorded as an input. Ryuzi's title request follows ADR 0007 (docs/adr/0007-no-model-request-before-a-submitted-prompt.md): it goes only to the active model's provider, with that provider's configured helper model, and without one the title is derived locally and the request count differs by one. Which Ryuzi setting or RYUZI_ variable (ADR 0004) configures that helper model is not decided here"
     }
   },
+  "projectEnvOverProcess": {
+    "evidenceId": "a26463bc-b740-4f86-b784-cf61c86a58eb",
+    "conditions": "print mode as above, piped with stdin at end of file, but: HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19140, a loopback port assigned to that runner that nothing bound (no listener before or during any run); the dummy key is sk-ant-api03-… with 68 characters; the mock gives only its text reply; no user settings file. The project settings hold only {\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-C09-Project: from-project-env\"}}, and the comparator's process environment sets ANTHROPIC_CUSTOM_HEADERS to 'X-C09-Process: from-process-env'",
+    "argv": ["-p", "Reply with one line."],
+    "cases": [
+      { "name": "untrusted", "preconditions": "no .claude.json at the start", "header": ["X-C09-Project", "from-project-env"], "profileProjects": "none: .claude.json is created with no projects entry" },
+      { "name": "trusted", "preconditions": "the profile's .claude.json holds projects[{workspaceFwd}].hasTrustDialogAccepted true", "header": ["X-C09-Project", "from-project-env"], "profileProjects": "the seeded entry" },
+      { "name": "process value alone (control)", "preconditions": "no project settings file, no .claude.json", "header": ["X-C09-Process", "from-process-env"] }
+    ],
+    "expect": {
+      "rule": "the project env value replaces the process value of the same variable, trusted or not: the request carries the project's header only, and no X-C09-Process header. The variable is replaced whole; its header lines are not merged",
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "providerRequests": 1,
+      "requestModel": "claude-opus-5-5, the built-in default"
+    },
+    "coverage": "Two runs per case in fresh profiles agreed on stdout, stderr, exit status, the request's model and custom headers, and every directory entry added. Not measured: a project env value for another variable, a local file's env against the process value, and interactive mode"
+  },
+  "textOnlyNotice": {
+    "evidenceId": "7172e7ac-1887-4493-8e5e-6a7ab32aa3b4",
+    "conditions": "as projectEnvOverProcess, with the project settings holding only permissions.allow and no process ANTHROPIC_CUSTOM_HEADERS; the mock replies with text only, so no tool is called",
+    "cases": [
+      { "name": "one allow entry, untrusted", "projectSettings": { "permissions": { "allow": ["Bash(mkdir c09-marker)"] } }, "argv": ["-p", "Reply with one line."], "stderrUtf8": "Ignoring 1 permissions.allow entry from .claude/settings.json: this workspace has not been trusted. Run {productName} interactively here once and accept the trust dialog, or set projects[\"{workspaceFwd}\"].hasTrustDialogAccepted: true in {profile}\\.claude.json.\n" },
+      { "name": "two allow entries, untrusted", "projectSettings": { "permissions": { "allow": ["Bash(mkdir c09-marker)", "Bash(mkdir c09-other)"] } }, "argv": ["-p", "Reply with one line."], "stderrUtf8": "Ignoring 2 permissions.allow entries from .claude/settings.json: this workspace has not been trusted. Run {productName} interactively here once and accept the trust dialog, or set projects[\"{workspaceFwd}\"].hasTrustDialogAccepted: true in {profile}\\.claude.json.\n" },
+      { "name": "one allow entry, untrusted, JSON output", "argv": ["-p", "Reply with one line.", "--output-format", "json"], "stderrUtf8": "the one-entry notice above", "stdoutJson": "the result object of fixtures/print/json-result.json: subtype success, num_turns 1, result 'Mock reply.', permission_denials []" },
+      { "name": "one allow entry, trusted (control)", "argv": ["-p", "Reply with one line."], "stderrUtf8": "" }
+    ],
+    "expect": {
+      "rule": "the notice is printed whenever an untrusted project's allow entries are dropped, whether or not a tool is called: here the provider never asked for one. It is also printed with --output-format json, which suppresses the settings-error notice (fixtures/settings/settings-schema-errors-print.json)",
+      "stdoutUtf8": "'Mock reply.\\n' for text output",
+      "exitCode": 0,
+      "providerRequests": 1,
+      "requestModel": "claude-opus-5-5, the built-in default",
+      "profileProjects": "untrusted: none, .claude.json created by the run; trusted: the seeded entry"
+    },
+    "coverage": "Two runs per case in fresh profiles agreed on stdout (the JSON result without usage, cost, timing and identifiers), stderr, exit status, the request and every directory entry added. Not measured: an untrusted local file's allow entries (entry 13 of the C09 ticket: no notice), additionalDirectories, and stream-json output"
+  },
   "identity": {
     "undecided": {
       "settingsPath": "the comparator's file is .claude/settings.json; Ryuzi's is .ryuzi/settings.json (ADR 0005, docs/adr/0005-project-settings-under-ryuzi-directory.md), also in the trust dialog's sentence and the stderr notice",
@@ -191,5 +229,5 @@
     "claude/fswatch-probe-{hex}/ is the comparator's file-watch probe, removed once the probe settles (static reading), so a process that exits earlier leaves it. It was left after every untrusted run (about 0.6 s) and gone after every trusted run (about 1.0 to 1.2 s). Compare the temporary directory without it, as in permission-allow-vs-deny-print.json.",
     "Interactive placeholders as in fixtures/terminal/first-run-120x40.json; byte sequences and timing are not compared."
   ],
-  "coverage": "Two runs per mode in separate fresh profiles, and two more runs of the trusted print control, agreed on stdout, stderr, exit status, request models and headers, tool results, the drawn rows and the file effects. The key-form and variable runs (evidence 66137385-565f-4f3e-b1b6-dcc2f5669e37) agreed within each case on the same items. Not measured: project hooks, MCP servers and additionalDirectories before trust (the bundle drops additionalDirectories with the allow rules), and print mode in a child of a trusted folder."
+  "coverage": "Two runs per mode in separate fresh profiles, and two more runs of the trusted print control, agreed on stdout, stderr, exit status, request models and headers, tool results, the drawn rows and the file effects. The key-form and variable runs (evidence 66137385-565f-4f3e-b1b6-dcc2f5669e37) agreed within each case on the same items. Not measured: project hooks, MCP servers and additionalDirectories before trust (the bundle drops additionalDirectories with the allow rules). Wave 6 added projectEnvOverProcess and textOnlyNotice above; print mode in a folder below a trusted parent is the parent-folder case of print-trust-home-and-repo-subfolder.json (evidence a26463bc-b740-4f86-b784-cf61c86a58eb)."
 }

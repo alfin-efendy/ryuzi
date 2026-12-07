@@ -5,7 +5,7 @@
   "evidenceId": "bfd53e58-67b8-4e5b-b260-c51d01d4a342",
   "platform": "Windows",
   "host": "none: all three standard streams piped, stdin at end of file",
-  "summary": "Print mode decides trust by one projects entry: the home directory's own entry when the workspace is the home directory, and the repository root's entry when the workspace is a repository subfolder. An entry for the subfolder itself does not count, and the stderr remedy names the repository root.",
+  "summary": "Print mode decides trust by one projects entry: the home directory's own entry when the workspace is the home directory, and the repository root's entry when the workspace is a repository subfolder. An entry for the subfolder itself does not count, and the stderr remedy names the repository root. Outside a repository, a trusted parent folder's entry does not trust a folder below it (wave 6).",
   "conditions": [
     "same environment and probe-root conditions as invalid-project-settings-print.json, except that HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19110, a loopback port assigned to this runner that nothing bound: no listener was seen before each run or at any poll during it",
     "the dummy key has the form sk-ant-api03-… (68 characters); ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL are unset. Print mode sends no helper request here",
@@ -23,7 +23,8 @@
   "stdinUtf8": "",
   "layouts": {
     "home": "the workspace is the home directory itself: HOME and USERPROFILE point at it, and the profile and temporary directories are its subfolders",
-    "repoSubfolder": "the workspace is {repo}\\sub, an empty folder in the repository {repo} = {home}\\outer\\repo"
+    "repoSubfolder": "the workspace is {repo}\\sub, an empty folder in the repository {repo} = {home}\\outer\\repo",
+    "parentFolder": "the workspace is {parent}\\ws with {parent} = {home}\\outer; neither folder is in a repository"
   },
   "cases": [
     {
@@ -96,6 +97,23 @@
         "profileAfterExit": "as in the previous case, except that .claude.json is created by the run, with no projects entry",
         "temporaryDirectoryAfterExit": "as in the untrusted home case"
       }
+    },
+    {
+      "name": "folder below a trusted parent, outside a repository",
+      "evidenceId": "a26463bc-b740-4f86-b784-cf61c86a58eb",
+      "layout": "parentFolder",
+      "conditions": "the conditions above, except that HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19140, a loopback port assigned to that runner that nothing bound (no listener before or during any run), and the project settings are in {parent}\\ws\\.claude\\settings.json",
+      "profileProjects": { "{parentFwd}": { "hasTrustDialogAccepted": true } },
+      "expect": {
+        "trusted": false,
+        "stderrUtf8": "Ignoring 1 permissions.allow entry from .claude/settings.json: this workspace has not been trusted. Run {productName} interactively here once and accept the trust dialog, or set projects[\"{parentFwd}/ws\"].hasTrustDialogAccepted: true in {profile}\\.claude.json.\n",
+        "secondRequestToolResult": { "tool_use_id": "toolu_c09_000001", "is_error": true, "content": "mkdir in '{parent}\\ws\\c09-marker' needs approval. The path is inside the working directories for this session ('{parent}\\ws'), and {productName} asks before a shell command creates, changes or removes files there." },
+        "permission_denials": "as in the untrusted home case",
+        "workspaceAfterExit": "no c09-marker",
+        "profileAfterExit": "the entries of fixtures/print/json-result.json, with the transcript and memory folder under the workspace's own key; projects keeps only the seeded parent entry, and no entry is added for the workspace",
+        "temporaryDirectoryAfterExit": "as in the untrusted home case",
+        "note": "print mode does not inherit a parent's trust: the parent's record is not consulted, and the remedy names the workspace's own key. Interactively, a child of an accepted folder opens without a dialog (fixtures/terminal/trust-child-folder.json). The tool_result content had no reminder block in these runs"
+      }
     }
   ],
   "expected": {
@@ -120,9 +138,9 @@
     }
   },
   "normalizations": [
-    "{home} is the home directory with backslashes and {homeFwd} the same path with forward slashes; {repo} and {repoFwd} likewise for the repository root; {profile} is the configuration directory; {subKey} and {repoKey} are the comparator's folder names for {repo}\\sub and {repo} under projects/, its path with ':' and each path separator replaced by '-' (other characters not measured).",
+    "{home} is the home directory with backslashes and {homeFwd} the same path with forward slashes; {repo} and {repoFwd} likewise for the repository root, and {parent} and {parentFwd} for the parent folder; {profile} is the configuration directory; {subKey} and {repoKey} are the comparator's folder names for {repo}\\sub and {repo} under projects/, its path with ':' and each path separator replaced by '-' (other characters not measured).",
     "The tool_result object is compared without its cache_control member and its trailing context reminder; {sessionId}, {hex16}, login-path-{hex32}.sh and claude/fswatch-probe-{hex}/ as in permission-allow-vs-deny-print.json. Compare the temporary directory without the file-watch probe (ADR 0015, docs/adr/0015-compare-persistent-files-not-transient-ones.md).",
     "Usage, cost and timing fields of the result object are not compared."
   ],
-  "coverage": "Two runs per case, each in a fresh profile under a new probe directory, agreed on stdout, stderr, exit status, both requests' models, tool counts, headers and last tool result, the projects entries and every directory entry added. Not measured: a repository with commits, a worktree or a .git file, a repository whose root is the home directory, a trusted folder above the repository root in print mode (interactive: the dialog is shown, trust-git-subfolder-and-home.json), and git on PATH."
+  "coverage": "Two runs per case, each in a fresh profile under a new probe directory, agreed on stdout, stderr, exit status, both requests' models, tool counts, headers and last tool result, the projects entries and every directory entry added. The parent-folder case (wave 6, evidence a26463bc-b740-4f86-b784-cf61c86a58eb) ran twice on the same terms. Not measured: a repository with commits, a worktree or a .git file, a repository whose root is the home directory, a trusted folder above the repository root in print mode (interactive: the dialog is shown, trust-git-subfolder-and-home.json), and git on PATH."
 }
