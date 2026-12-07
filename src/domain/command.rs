@@ -130,7 +130,7 @@ pub fn built_ins() -> Vec<Command> {
         .collect()
 }
 
-/// A command in a filtered list, with the alias the query matched when the name did not.
+/// A command in a filtered list, with its first alias that the query starts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {
     pub index: usize,
@@ -270,20 +270,13 @@ impl Catalog {
         };
         rows.sort_by_key(|row| rank(row));
         rows.into_iter()
-            .map(|row| {
-                let command = &self.commands[row.index];
-                let alias = match command.name.to_lowercase().starts_with(&query) {
-                    true => None,
-                    false => command
-                        .aliases
-                        .iter()
-                        .find(|alias| alias.to_lowercase().starts_with(&query))
-                        .cloned(),
-                };
-                Found {
-                    index: row.index,
-                    alias,
-                }
+            .map(|row| Found {
+                index: row.index,
+                alias: self.commands[row.index]
+                    .aliases
+                    .iter()
+                    .find(|alias| alias.to_lowercase().starts_with(&query))
+                    .cloned(),
             })
             .collect()
     }
