@@ -13,6 +13,7 @@ use ratatui::widgets::Widget;
 use super::draft::{self, Draft};
 use super::menu::Menu;
 use super::wrap;
+use crate::application::chat::Billing;
 use crate::domain::workspace::{SettingsError, TrustRoot};
 
 pub const PRODUCT: &str = "Ryuzi";
@@ -184,6 +185,14 @@ fn header(width: usize, workspace: &str, model: Option<&str>) -> [String; 3] {
 /// credential (fixtures/terminal/model-origin-display.json).
 pub fn model_label(id: &str, billing: &str) -> String {
     format!("{id} · {billing}")
+}
+
+/// How the header names the way a credential is billed: the comparator's label for an API key
+/// (fixtures/terminal/model-origin-display.json).
+pub fn billing(billing: Billing) -> &'static str {
+    match billing {
+        Billing::ApiUsage => "API Usage Billing",
+    }
 }
 
 /// The cells the draft's text wraps at on a screen `width` columns wide: two for the prompt or

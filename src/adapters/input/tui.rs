@@ -13,7 +13,6 @@ mod terminal;
 mod view;
 mod wrap;
 
-use std::env;
 use std::io::{self, Stdout};
 use std::path::{Path, PathBuf, MAIN_SEPARATOR};
 use std::process::ExitCode;
@@ -34,7 +33,7 @@ use crate::domain::mention;
 use crate::domain::renderer::{self, Launch, Pending, Renderer, Verdict, HEALTHY_AFTER};
 use crate::domain::workspace::{Decision, SettingsError, TrustRoot};
 use composer::{Composer, Effect, Paths, EXIT_WINDOW};
-use conversation::{Conversation, Pin};
+use conversation::{Conversation, Pin, Save};
 use keys::{Input, Key};
 use menu::Menu;
 use terminal::{Console, Event};
@@ -48,14 +47,22 @@ struct Ending {
     spare_row: bool,
 }
 
+/// The Models the launch names outside the settings files.
+pub struct Models {
+    /// `--model`.
+    pub option: Option<String>,
+    /// `ANTHROPIC_MODEL` in the process environment.
+    pub environment: Option<String>,
+}
+
 /// Runs the shell in the console that stdin and stdout are attached to, offering its commands
-/// unless `slash_commands` is false, with `chat`'s Providers and the Model `model` (`--model`)
-/// names, if any.
+/// unless `slash_commands` is false, with `chat`'s Providers and the Model `models` or the
+/// settings files name, if any.
 pub fn run<P: Profile>(
     opening: Opening<P>,
     slash_commands: bool,
     chat: Chat,
-    model: Option<String>,
+    models: Models,
 ) -> ExitCode {
     temporary::create_directory();
     let renderer = start_renderer();
@@ -63,7 +70,7 @@ pub fn run<P: Profile>(
     let launch = Launched {
         slash_commands,
         chat,
-        model,
+        models,
     };
     let ended = Console::open().and_then(|mut console| {
         let ending = session(&mut console, opening, renderer, launch, &mut boot)?;
@@ -168,7 +175,7 @@ impl Boot {
 struct Launched {
     slash_commands: bool,
     chat: Chat,
-    model: Option<String>,
+    models: Models,
 }
 
 fn session<P: Profile>(
@@ -209,10 +216,14 @@ fn session<P: Profile>(
         false => Catalog::default(),
     };
     let paths = WorkspaceFiles(workspace.clone());
+    let shown = view::shown_workspace(&workspace, home.as_deref());
+    let save: Save = Box::new(move |model: &str| {
+        settings::set_user_model(model).map_err(|error| unsaved(&error, home.as_deref()))
+    });
     let mut shell = Shell {
-        shown: view::shown_workspace(&workspace, home.as_deref()),
+        shown,
         composer: Composer::new(catalog, Some(Box::new(paths))),
-        conversation: conversation(launch.chat, launch.model, &workspace),
+        conversation: conversation(launch.chat, launch.models, &workspace, save),
         workspace,
         session: history::new_session_id(),
         transcript: Vec::new(),
@@ -226,22 +237,35 @@ fn session<P: Profile>(
 /// When the project settings file named it, the notice under the header says so
 /// (fixtures/terminal/model-origin-display.json); the comparator shows none for `--model` or
 /// `ANTHROPIC_MODEL` (fixtures/selection/env-model-120x40.json).
-fn conversation(mut chat: Chat, option: Option<String>, workspace: &Path) -> Conversation {
+fn conversation(mut chat: Chat, models: Models, workspace: &Path, save: Save) -> Conversation {
     let settings = settings::model_settings(workspace);
     let pin = pin(&settings);
     let sources = ModelSources {
-        option,
-        environment: env::var("ANTHROPIC_MODEL").ok(),
+        option: models.option,
+        environment: models.environment,
         settings,
     };
     let origin = sources
         .pick()
         .filter(|(selected, _)| chat.choose(selected).is_ok())
         .map(|(_, origin)| origin);
-    let conversation = Conversation::new(chat, pin);
+    let conversation = Conversation::new(chat, pin, save);
     match origin {
         Some(Origin::ProjectSettings) => conversation.with_origin(&project_file("settings.json")),
         _ => conversation,
+    }
+}
+
+/// Why the `model` user setting was not saved: the user settings file as the shell shows it, and
+/// that it is not a JSON object or cannot be written, in the words of the comparator's message
+/// (static reading of its bundle, not compared).
+fn unsaved(error: &io::Error, home: Option<&Path>) -> String {
+    let file = settings::user_settings_file()
+        .map(|file| view::shown_workspace(&file, home))
+        .unwrap_or_else(|| "settings.json".into());
+    match error.kind() {
+        io::ErrorKind::InvalidData => format!("{file} isn't valid JSON"),
+        _ => format!("{file} can't be written ({error})"),
     }
 }
 
@@ -468,8 +492,8 @@ impl Shell<'_> {
     /// detailed transcript take keys before the composer.
     fn input(&mut self, input: Input, now: Instant, width: usize, height: usize) -> Vec<Effect> {
         if let Input::Key(key) = input {
-            if let Some(effects) = self.conversation.key(key, &mut self.transcript) {
-                return effects;
+            if self.conversation.key(key, &mut self.transcript) {
+                return Vec::new();
             }
         }
         self.composer.set_busy(self.conversation.busy());
@@ -488,11 +512,10 @@ impl Shell<'_> {
                     self.conversation
                         .logout(&provider, line, &mut self.transcript)
                 }
-                Effect::Model { selector, line } => effects.extend(self.conversation.model(
-                    &selector,
-                    line,
-                    &mut self.transcript,
-                )),
+                Effect::Model { selector, line } => {
+                    self.conversation
+                        .model(&selector, line, &mut self.transcript)
+                }
                 effect => effects.push(effect),
             }
         }
@@ -503,6 +526,7 @@ impl Shell<'_> {
     fn tick(&mut self, now: Instant) {
         self.conversation.poll(now, &mut self.transcript);
     }
+
     /// Runs the composer until it exits.
     fn run(&mut self, console: &mut Console, renderer: Renderer) -> io::Result<Ending> {
         let mut drawing = self.open(console, renderer, None)?;
@@ -542,9 +566,6 @@ impl Shell<'_> {
                             Effect::Switch(target, command) => {
                                 self.composer.set_renderer(target);
                                 drawing = self.switch(console, drawing, target, &command)?;
-                            }
-                            Effect::SaveModel(selected) => {
-                                let _ = settings::set_user_model(&selected);
                             }
                             // The shell's own effects were taken in `input`.
                             Effect::Transcript(_)

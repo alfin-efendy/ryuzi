@@ -73,8 +73,6 @@ pub enum Effect {
         selector: String,
         line: String,
     },
-    /// Saves this selection as the `model` user setting.
-    SaveModel(String),
 }
 
 /// The open list and what it was made from. Nothing is selected until Down or Up when the list

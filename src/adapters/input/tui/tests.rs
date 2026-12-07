@@ -3,7 +3,7 @@
 //! and S3).
 
 use std::sync::mpsc::Sender;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -12,7 +12,7 @@ use ratatui::Terminal;
 
 use super::*;
 use crate::adapters::output::credentials::Memory;
-use crate::application::chat::recording::Recording;
+use crate::adapters::output::recording::Recording;
 use crate::application::chat::{Credential, Provider, Request};
 use crate::domain::session::Message;
 
@@ -48,6 +48,30 @@ fn chat(providers: &[Arc<Recording>]) -> Chat {
         .map(|provider| provider.clone() as Arc<dyn Provider>)
         .collect();
     Chat::new(providers, Box::new(store))
+}
+
+/// The selections saved as the `model` user setting.
+type Saved = Arc<Mutex<Vec<String>>>;
+
+/// A save that records each selection, and fails with `failure` when there is one.
+fn saving(failure: Option<&'static str>) -> (Save, Saved) {
+    let saved = Saved::default();
+    let record = saved.clone();
+    let save: Save = Box::new(move |model: &str| {
+        record.lock().unwrap().push(model.to_owned());
+        failure.map_or(Ok(()), |why| Err(why.to_owned()))
+    });
+    (save, saved)
+}
+
+/// A conversation with `chat`, no pinning settings file, and saves that succeed.
+fn talk(chat: Chat) -> (Conversation, Saved) {
+    let (save, saved) = saving(None);
+    (Conversation::new(chat, None, save), saved)
+}
+
+fn saved(saved: &Saved) -> Vec<String> {
+    saved.lock().unwrap().clone()
 }
 
 fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
@@ -148,7 +172,7 @@ fn the_scenario_routes_three_prompts_through_the_terminal() {
     let anthropic = anthropic().shared();
     let openai = openai().shared();
     let mut boot = Boot::default();
-    let conversation = Conversation::new(chat(&[anthropic.clone(), openai.clone()]), None);
+    let (conversation, settings) = talk(chat(&[anthropic.clone(), openai.clone()]));
     let mut shell = shell(&mut boot, conversation);
     assert_eq!(shell.screen()[2], "  █▀█");
 
@@ -208,13 +232,12 @@ fn the_scenario_routes_three_prompts_through_the_terminal() {
     );
     assert_eq!(openai.requests(), []);
     assert_eq!(anthropic.requests().len(), 2);
+    assert_eq!(saved(&settings), [] as [String; 0]);
 
     // Confirmed: the Model is set and saved, and still nothing is sent.
     shell.enter("/model openai::openai-default");
-    assert_eq!(
-        shell.key(Key::Enter),
-        [Effect::SaveModel("openai::openai-default".into())]
-    );
+    assert!(shell.key(Key::Enter).is_empty());
+    assert_eq!(saved(&settings), ["openai::openai-default"]);
     assert_eq!(
         shell.transcript.last(),
         Some(&result(
@@ -284,7 +307,7 @@ fn a_selection_from_none_waits_for_consent_and_going_back_leaves_no_model() {
     let anthropic = anthropic().shared();
     let openai = openai().shared();
     let mut boot = Boot::default();
-    let conversation = Conversation::new(chat(&[anthropic.clone(), openai.clone()]), None);
+    let (conversation, settings) = talk(chat(&[anthropic.clone(), openai.clone()]));
     let mut shell = shell(&mut boot, conversation);
     shell.enter("/login anthropic");
     shell.prompt("First prompt.");
@@ -330,6 +353,7 @@ fn a_selection_from_none_waits_for_consent_and_going_back_leaves_no_model() {
     assert_eq!(shell.screen()[2], "  █▀█");
     assert_eq!(openai.requests(), []);
     assert_eq!(anthropic.requests().len(), 1);
+    assert_eq!(saved(&settings), [] as [String; 0]);
 }
 
 #[test]
@@ -337,7 +361,7 @@ fn an_ambiguous_or_unknown_selection_changes_nothing() {
     let anthropic = Recording::new("anthropic", "Anthropic", &["org/model"], None).shared();
     let openai = Recording::new("openai", "OpenAI", &["org/model"], None).shared();
     let mut boot = Boot::default();
-    let conversation = Conversation::new(chat(&[anthropic.clone(), openai.clone()]), None);
+    let (conversation, settings) = talk(chat(&[anthropic.clone(), openai.clone()]));
     let mut shell = shell(&mut boot, conversation);
     shell.enter("/login anthropic");
     shell.enter("/login openai");
@@ -356,13 +380,12 @@ fn an_ambiguous_or_unknown_selection_changes_nothing() {
         shell.transcript.last(),
         Some(&result("/login nowhere", "Unknown provider: nowhere"))
     );
+    assert_eq!(saved(&settings), [] as [String; 0]);
     assert_eq!(
         shell.enter("/model openai::org/model"),
-        [
-            Effect::History("/model openai::org/model".into()),
-            Effect::SaveModel("openai::org/model".into())
-        ]
+        [Effect::History("/model openai::org/model".into())]
     );
+    assert_eq!(saved(&settings), ["openai::org/model"]);
     shell.prompt("Hello.");
     assert_eq!(openai.requests()[0].model, "org/model");
     assert_eq!(anthropic.requests(), []);
@@ -378,7 +401,7 @@ fn a_reply_streams_into_the_spinner_and_is_drawn_once_its_block_ends() {
     let (anthropic, release): (Recording, Sender<()>) = anthropic().gated(&["Hello ", "world."]);
     let anthropic = anthropic.shared();
     let mut boot = Boot::default();
-    let conversation = Conversation::new(chat(std::slice::from_ref(&anthropic)), None);
+    let (conversation, _) = talk(chat(std::slice::from_ref(&anthropic)));
     let mut shell = shell(&mut boot, conversation);
     shell.enter("/login anthropic");
     shell.transcript.clear();
@@ -441,7 +464,7 @@ fn a_reply_of_two_lines_takes_two_rows() {
     let (anthropic, release) = anthropic().gated(&["Hello\n", "world."]);
     let anthropic = anthropic.shared();
     let mut boot = Boot::default();
-    let mut shell = shell(&mut boot, Conversation::new(chat(&[anthropic]), None));
+    let mut shell = shell(&mut boot, talk(chat(&[anthropic])).0);
     shell.enter("/login anthropic");
     shell.transcript.clear();
     shell.enter("Say hello.");
@@ -464,8 +487,9 @@ fn listing_haiku_and_sonnet() -> Recording {
     )
 }
 
-/// A shell whose Active Model came from the project settings file, which pins it.
-fn from_project(boot: &mut Boot) -> Shell<'_> {
+/// A shell whose Active Model came from the project settings file, which pins it, and whose saves
+/// fail with `failure` when there is one.
+fn from_project<'a>(boot: &'a mut Boot, failure: Option<&'static str>) -> (Shell<'a>, Saved) {
     let anthropic = listing_haiku_and_sonnet();
     let mut chat = chat(&[anthropic.shared()]);
     chat.login("anthropic").unwrap();
@@ -474,14 +498,16 @@ fn from_project(boot: &mut Boot) -> Shell<'_> {
         file: ".ryuzi\\settings.json".into(),
         model: "claude-haiku-4-5".into(),
     };
-    let conversation = Conversation::new(chat, Some(pin)).with_origin(".ryuzi\\settings.json");
-    shell(boot, conversation)
+    let (save, saved) = saving(failure);
+    let conversation =
+        Conversation::new(chat, Some(pin), save).with_origin(".ryuzi\\settings.json");
+    (shell(boot, conversation), saved)
 }
 
 #[test]
 fn the_model_origin_shows_under_the_header_and_in_the_detailed_transcript() {
     let mut boot = Boot::default();
-    let mut shell = from_project(&mut boot);
+    let (mut shell, _) = from_project(&mut boot, None);
     let notice = "▎ Using claude-haiku-4-5 (from .ryuzi\\settings.json) · /model";
     let screen = shell.screen();
     assert_eq!(screen[2], model_row("claude-haiku-4-5 · API Usage Billing"));
@@ -506,14 +532,12 @@ fn the_model_origin_shows_under_the_header_and_in_the_detailed_transcript() {
 #[test]
 fn a_model_set_over_a_pinned_one_names_the_pin_and_ends_the_origin_notice() {
     let mut boot = Boot::default();
-    let mut shell = from_project(&mut boot);
+    let (mut shell, settings) = from_project(&mut boot, None);
     assert_eq!(
         shell.enter("/model claude-sonnet-4-6"),
-        [
-            Effect::History("/model claude-sonnet-4-6".into()),
-            Effect::SaveModel("claude-sonnet-4-6".into())
-        ]
+        [Effect::History("/model claude-sonnet-4-6".into())]
     );
+    assert_eq!(saved(&settings), ["claude-sonnet-4-6"]);
     assert_eq!(
         shell.rows(2, 8),
         [
@@ -546,7 +570,7 @@ fn without_an_origin_there_is_no_notice_under_the_header() {
     chat.login("anthropic").unwrap();
     chat.choose("claude-haiku-4-5").unwrap();
     let mut boot = Boot::default();
-    let shell = shell(&mut boot, Conversation::new(chat, None));
+    let shell = shell(&mut boot, talk(chat).0);
     let screen = shell.screen();
     assert_eq!(screen[2], model_row("claude-haiku-4-5 · API Usage Billing"));
     assert!(screen[4..36].iter().all(String::is_empty), "{screen:#?}");

@@ -16,8 +16,8 @@ fn with_history(active: &ModelRef) -> Session {
         session.choose(active.clone()),
         Choice::Selected(active.clone())
     );
-    session.dispatch(Intent::Prompt, &active.provider).unwrap();
-    session.record("First prompt.", "First reply.");
+    session.submit("First prompt.", &active.provider).unwrap();
+    session.complete("First reply.");
     session
 }
 
@@ -71,18 +71,18 @@ fn another_provider_with_history_waits_for_consent_and_cancel_keeps_the_selectio
         session.choose(target.clone()),
         Choice::Confirm(Consent {
             target: target.clone(),
-            from: Some(first.clone()),
             messages: 2,
         })
     );
     // Pending: the previous selection stays and still receives requests.
     assert_eq!(session.active(), Some(&first));
     assert_eq!(session.pending(), Some(&target));
+    assert!(session.submit("Second prompt.", "openai").is_err());
     assert_eq!(
-        session.dispatch(Intent::Prompt, "anthropic"),
+        session.submit("Second prompt.", "anthropic"),
         Ok(first.clone())
     );
-    assert!(session.dispatch(Intent::Prompt, "openai").is_err());
+    session.complete("Second reply.");
     assert_eq!(session.cancel(), Some(target));
     assert_eq!(session.active(), Some(&first));
     assert_eq!(session.pending(), None);
@@ -96,7 +96,9 @@ fn accepting_sets_the_model_and_only_a_submitted_prompt_releases_the_wait() {
     session.choose(target.clone());
     assert_eq!(session.confirm(), Some(target.clone()));
     assert_eq!(session.active(), Some(&target));
+    // Only a submitted prompt releases the wait, not a helper's request of any intent.
     for intent in [
+        Intent::Prompt,
         Intent::Compaction,
         Intent::Suggestion,
         Intent::Fallback,
@@ -121,14 +123,14 @@ fn accepting_sets_the_model_and_only_a_submitted_prompt_releases_the_wait() {
     );
     // The old Provider receives nothing more.
     assert_eq!(
-        session.dispatch(Intent::Prompt, "anthropic"),
+        session.submit("Second prompt.", "anthropic"),
         Err(Denied::OtherProvider {
             recipient: "anthropic".into(),
             active: "openai".into(),
         })
     );
     assert_eq!(
-        session.dispatch(Intent::Prompt, "openai"),
+        session.submit("Second prompt.", "openai"),
         Ok(sibling.clone())
     );
     assert_eq!(session.dispatch(Intent::Compaction, "openai"), Ok(sibling));
@@ -173,7 +175,7 @@ fn lost_access_unsets_the_model_keeps_history_and_a_later_login_adds_access_only
     );
     assert_eq!(session.history().len(), 2);
     assert_eq!(
-        session.dispatch(Intent::Prompt, "anthropic"),
+        session.submit("Second prompt.", "anthropic"),
         Err(Denied::NoModel)
     );
     // A Default Model cannot acquire the history.
@@ -183,7 +185,7 @@ fn lost_access_unsets_the_model_keeps_history_and_a_later_login_adds_access_only
     );
     assert_eq!(session.active(), None);
     assert_eq!(
-        session.dispatch(Intent::Prompt, "openai"),
+        session.submit("Second prompt.", "openai"),
         Err(Denied::NoModel)
     );
     // A selection from none waits for consent; cancelling leaves the Model unset.
@@ -192,7 +194,6 @@ fn lost_access_unsets_the_model_keeps_history_and_a_later_login_adds_access_only
         session.choose(target.clone()),
         Choice::Confirm(Consent {
             target,
-            from: None,
             messages: 2,
         })
     );
@@ -215,7 +216,8 @@ fn an_unavailable_model_is_unset() {
 fn history_holds_completed_exchanges_in_order() {
     let first = model("anthropic", "anthropic-default");
     let mut session = with_history(&first);
-    session.record("Second prompt.", "Second reply.");
+    session.submit("Second prompt.", "anthropic").unwrap();
+    session.complete("Second reply.");
     assert_eq!(
         session.history(),
         [

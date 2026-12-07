@@ -57,6 +57,13 @@ pub struct Credential {
     secret: String,
 }
 
+/// How the use of a credential is billed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Billing {
+    /// By API usage, as an API key is.
+    ApiUsage,
+}
+
 impl Credential {
     pub fn api_key(secret: impl Into<String>) -> Credential {
         Credential {
@@ -68,9 +75,8 @@ impl Credential {
         &self.secret
     }
 
-    /// How the header names the access this credential gives.
-    pub fn billing(&self) -> &'static str {
-        "API Usage Billing"
+    pub fn billing(&self) -> Billing {
+        Billing::ApiUsage
     }
 }
 
@@ -118,42 +124,16 @@ pub enum Refused {
     },
 }
 
-impl fmt::Display for Refused {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Refused::Unresolved(unresolved) => write!(f, "{}", describe(unresolved)),
-            Refused::Consent { model, name } => write!(
-                f,
-                "Sending this conversation to {name} ({}::{}) needs your confirmation, which a \
-                 non-interactive run cannot give. Nothing was sent.",
-                model.provider, model.id
-            ),
-        }
-    }
-}
-
-/// How the shell and the command line describe a selection that names no Model.
-pub fn describe(unresolved: &Unresolved) -> String {
-    match unresolved {
-        Unresolved::Empty => "A model is named as <provider>::<model> or <model>".into(),
-        Unresolved::NoProvider(provider) => format!("Not logged in to provider: {provider}"),
-        Unresolved::Unknown(id) => format!("No provider offers the model {id}"),
-        Unresolved::Ambiguous { id, providers } => format!(
-            "More than one provider offers the model {id}: {}. Name one as <provider>::{id}",
-            providers.join(", ")
-        ),
-    }
-}
-
-/// A request that passed the check, ready to be sent on any thread.
-pub struct Turn {
+/// A request that passed the check, ready to be sent on any thread: a submitted prompt's, or a
+/// helper's.
+pub struct Outgoing {
     provider: Arc<dyn Provider>,
     credential: Credential,
     pub intent: Intent,
     pub request: Request,
 }
 
-impl Turn {
+impl Outgoing {
     pub fn recipient(&self) -> &str {
         self.provider.id()
     }
@@ -164,9 +144,9 @@ impl Turn {
     }
 }
 
-impl fmt::Debug for Turn {
+impl fmt::Debug for Outgoing {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Turn")
+        f.debug_struct("Outgoing")
             .field("recipient", &self.recipient())
             .field("intent", &self.intent)
             .field("request", &self.request)
@@ -300,41 +280,38 @@ impl Chat {
         self.session.cancel()
     }
 
-    /// The Turn for a submitted `prompt`: the history and the prompt, to the Active Model.
-    pub fn submit(&mut self, prompt: &str) -> Result<Turn, Denied> {
+    /// The request for a submitted `prompt`, which starts its Turn: the history and the prompt,
+    /// to the Active Model.
+    pub fn submit(&mut self, prompt: &str) -> Result<Outgoing, Denied> {
         let recipient = self
             .session
             .active()
             .map(|model| model.provider.clone())
             .ok_or(Denied::NoModel)?;
-        let mut turn = self.turn(Intent::Prompt, &recipient)?;
-        turn.request.messages.push(Message::User(prompt.to_owned()));
-        Ok(turn)
+        let (provider, credential) = self.route(&recipient)?;
+        let mut messages = self.session.history().to_vec();
+        let model = self.session.submit(prompt, &recipient)?;
+        messages.push(Message::User(prompt.to_owned()));
+        Ok(Outgoing {
+            provider,
+            credential,
+            intent: Intent::Prompt,
+            request: Request {
+                model: model.id,
+                messages,
+            },
+        })
     }
 
-    /// The Turn for a helper request with `intent` to `recipient`, carrying the history.
+    /// The request for a helper with `intent` to `recipient`, carrying the history.
     #[cfg_attr(
         not(test),
         expect(dead_code, reason = "the helpers that send history are later tickets'")
     )]
-    pub fn helper(&mut self, intent: Intent, recipient: &str) -> Result<Turn, Denied> {
-        self.turn(intent, recipient)
-    }
-
-    fn turn(&mut self, intent: Intent, recipient: &str) -> Result<Turn, Denied> {
-        let provider = self.provider(recipient).cloned();
-        let credential = self.store.load(recipient);
-        let (Some(provider), Some(credential)) = (provider, credential) else {
-            return Err(match self.session.active() {
-                Some(active) if active.provider != recipient => Denied::OtherProvider {
-                    recipient: recipient.to_owned(),
-                    active: active.provider.clone(),
-                },
-                _ => Denied::NoModel,
-            });
-        };
+    pub fn helper(&self, intent: Intent, recipient: &str) -> Result<Outgoing, Denied> {
+        let (provider, credential) = self.route(recipient)?;
         let model = self.session.dispatch(intent, recipient)?;
-        Ok(Turn {
+        Ok(Outgoing {
             provider,
             credential,
             intent,
@@ -345,9 +322,30 @@ impl Chat {
         })
     }
 
-    /// The reply to `prompt` completed.
-    pub fn finish(&mut self, prompt: &str, reply: &str) {
-        self.session.record(prompt, reply);
+    /// The adapter and the credential for a request to `recipient`.
+    fn route(&self, recipient: &str) -> Result<(Arc<dyn Provider>, Credential), Denied> {
+        let provider = self.provider(recipient).cloned();
+        let credential = self.store.load(recipient);
+        match (provider, credential) {
+            (Some(provider), Some(credential)) => Ok((provider, credential)),
+            _ => Err(match self.session.active() {
+                Some(active) if active.provider != recipient => Denied::OtherProvider {
+                    recipient: recipient.to_owned(),
+                    active: active.provider.clone(),
+                },
+                _ => Denied::NoModel,
+            }),
+        }
+    }
+
+    /// The running Turn's reply completed as `reply`.
+    pub fn finish(&mut self, reply: &str) {
+        self.session.complete(reply);
+    }
+
+    /// The running Turn ended without a reply.
+    pub fn fail(&mut self) {
+        self.session.fail();
     }
 
     pub fn active(&self) -> Option<&ModelRef> {
@@ -364,8 +362,8 @@ impl Chat {
         self.session.history()
     }
 
-    /// The billing label of the Active Model's credential.
-    pub fn billing(&self) -> Option<&'static str> {
+    /// How the Active Model's credential is billed.
+    pub fn billing(&self) -> Option<Billing> {
         let active = self.session.active()?;
         self.store
             .load(&active.provider)
@@ -373,7 +371,5 @@ impl Chat {
     }
 }
 
-#[cfg(test)]
-pub mod recording;
 #[cfg(test)]
 mod tests;

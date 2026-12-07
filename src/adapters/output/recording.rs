@@ -4,7 +4,7 @@
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
-use super::{Catalog, Credential, Delta, Provider, Request};
+use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
 use crate::domain::turn::TurnError;
 
 pub struct Recording {

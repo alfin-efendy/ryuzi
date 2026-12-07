@@ -8,12 +8,12 @@ use std::sync::Arc;
 use std::{env, process::ExitCode};
 
 use adapters::input::cli::{self, Invocation};
-use adapters::input::{print, tui};
+use adapters::input::{print, selection, tui};
 use adapters::output::anthropic::Anthropic;
 use adapters::output::credentials::Memory;
 use adapters::output::profile::{self, GlobalState};
 use adapters::output::{git_ignore, repository, settings, temporary};
-use application::chat::{self, Chat, Provider};
+use application::chat::{Chat, Provider};
 use application::model::ModelSources;
 use application::workspace::{Opening, Profile};
 use domain::workspace::{ProjectValues, TrustRoot};
@@ -32,9 +32,16 @@ fn main() -> ExitCode {
                     chat_with(Anthropic::from_vars(|name| env::var(name).ok()).map(Arc::new));
                 // A `--model` that names no Model ends the launch before the shell opens.
                 if let Some(Err(unresolved)) = model.as_deref().map(|model| chat.resolve(model)) {
-                    return cli::refuse(&format!("error: {}", chat::describe(&unresolved)), 1);
+                    return cli::refuse(
+                        &format!("error: {}", selection::unresolved(&unresolved)),
+                        1,
+                    );
                 }
-                tui::run(opening, slash_commands, chat, model)
+                let models = tui::Models {
+                    option: model,
+                    environment: env::var("ANTHROPIC_MODEL").ok(),
+                };
+                tui::run(opening, slash_commands, chat, models)
             }
             None => cli::unsupported(),
         },

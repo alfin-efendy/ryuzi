@@ -1,7 +1,7 @@
 //! The Anthropic Messages API: one streamed request per prompt, carrying the history before it,
-//! configured from the Provider's own environment variables (ADR 0008). Ryuzi identifies itself with its own User-Agent and
-//! sends no other client's headers (ADR 0017); the user's own `ANTHROPIC_CUSTOM_HEADERS` are sent
-//! after them.
+//! configured from the Provider's own environment variables (ADR 0008). Ryuzi identifies itself
+//! with its own User-Agent and sends no other client's headers (ADR 0017); the user's own
+//! `ANTHROPIC_CUSTOM_HEADERS` are sent after them.
 
 use std::io::{BufRead, Read};
 use std::time::Instant;
@@ -481,6 +481,7 @@ mod tests {
             ]
         );
     }
+
     #[test]
     fn a_stream_without_its_stop_event_is_a_failure() {
         let result = events(

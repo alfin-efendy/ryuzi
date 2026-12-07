@@ -3,9 +3,9 @@
 
 use std::sync::Arc;
 
-use super::recording::Recording;
 use super::*;
 use crate::adapters::output::credentials::Memory;
+use crate::adapters::output::recording::Recording;
 
 const ANTHROPIC_KEY: &str = "test-anthropic-key-p06";
 const OPENAI_KEY: &str = "test-openai-key-p06";
@@ -63,7 +63,7 @@ fn exchange(chat: &mut Chat, prompt: &str) -> Result<String, Denied> {
         }
     })
     .unwrap();
-    chat.finish(prompt, &text);
+    chat.finish(&text);
     Ok(text)
 }
 
@@ -88,7 +88,7 @@ fn login_reads_the_catalog_with_the_stored_key_and_sends_no_conversation() {
     );
     assert_eq!(f.anthropic.logins(), [ANTHROPIC_KEY]);
     assert_eq!(f.anthropic.requests(), []);
-    assert_eq!(f.chat.billing(), Some("API Usage Billing"));
+    assert_eq!(f.chat.billing(), Some(Billing::ApiUsage));
     assert_eq!(
         f.chat.login("nowhere"),
         Err(LoginError::UnknownProvider("nowhere".into()))
@@ -132,7 +132,6 @@ fn the_scenario_routes_three_prompts_and_transfers_history_once_confirmed() {
     let consent = |messages| {
         Choice::Confirm(crate::domain::session::Consent {
             target: target.clone(),
-            from: Some(model("anthropic", "anthropic-default")),
             messages,
         })
     };
@@ -218,11 +217,6 @@ fn a_bare_id_in_both_catalogs_fails_and_a_qualified_one_sends_only_the_id() {
         f.chat.resolve("org::model"),
         Err(Unresolved::NoProvider("org".into()))
     );
-    assert_eq!(
-        describe(&f.chat.resolve("org/model").unwrap_err()),
-        "More than one provider offers the model org/model: anthropic, openai. Name one as \
-         <provider>::org/model"
-    );
 }
 
 #[test]
@@ -242,9 +236,6 @@ fn a_headless_transfer_fails_before_dispatch_and_changes_nothing() {
             name: "OpenAI".into(),
         }
     );
-    assert!(refused
-        .to_string()
-        .contains("OpenAI (openai::openai-default)"));
     assert_eq!(
         f.chat.active(),
         Some(&model("anthropic", "anthropic-default"))

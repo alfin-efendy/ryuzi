@@ -9,12 +9,12 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::composer::Effect;
 use super::keys::Key;
 use super::view::{self, Entry};
 use super::wrap;
+use crate::adapters::input::selection;
 use crate::adapters::output::process;
-use crate::application::chat::{self, Chat, Delta, LoginError, Turn};
+use crate::application::chat::{Chat, Delta, LoginError, Outgoing};
 use crate::domain::model::ModelRef;
 use crate::domain::session::{Choice, Consent, Denied, Login};
 use crate::domain::turn::TurnError;
@@ -33,6 +33,10 @@ pub struct Pin {
     pub model: String,
 }
 
+/// Saves a selection as the `model` user setting, the default for new sessions, or says why it
+/// was not saved.
+pub type Save = Box<dyn FnMut(&str) -> Result<(), String>>;
+
 pub struct Conversation {
     chat: Chat,
     running: Option<Running>,
@@ -41,12 +45,12 @@ pub struct Conversation {
     /// is active.
     origin: Option<(ModelRef, String)>,
     pin: Option<Pin>,
+    save: Save,
     detailed: bool,
 }
 
 /// A Turn whose thread is sending its request and reading the reply.
 struct Running {
-    prompt: String,
     events: Receiver<Event>,
     started: Instant,
     /// Characters of reply text received.
@@ -72,13 +76,14 @@ struct Panel {
 }
 
 impl Conversation {
-    pub fn new(chat: Chat, pin: Option<Pin>) -> Conversation {
+    pub fn new(chat: Chat, pin: Option<Pin>, save: Save) -> Conversation {
         Conversation {
             chat,
             running: None,
             panel: None,
             origin: None,
             pin,
+            save,
             detailed: false,
         }
     }
@@ -97,48 +102,41 @@ impl Conversation {
         self.running.is_some()
     }
 
-    /// The keys the conversation takes before the composer: every key while the consent panel
-    /// is open or the detailed transcript is shown, and Ctrl+O, which toggles that transcript.
-    /// `None` leaves the key to the composer.
-    pub fn key(&mut self, key: Key, transcript: &mut Vec<Entry>) -> Option<Vec<Effect>> {
+    /// Whether the conversation takes a key before the composer: every key while the consent
+    /// panel is open or the detailed transcript is shown, and Ctrl+O, which toggles that
+    /// transcript.
+    pub fn key(&mut self, key: Key, transcript: &mut Vec<Entry>) -> bool {
         if let Some(panel) = &mut self.panel {
-            return Some(match key {
-                Key::Up | Key::Down => {
-                    panel.focus = 1 - panel.focus;
-                    Vec::new()
-                }
+            match key {
+                Key::Up | Key::Down => panel.focus = 1 - panel.focus,
                 Key::Enter if panel.focus == 0 => self.accept(transcript),
-                Key::Enter | Key::Esc => {
-                    self.refuse(transcript);
-                    Vec::new()
-                }
-                _ => Vec::new(),
-            });
+                Key::Enter | Key::Esc => self.refuse(transcript),
+                _ => {}
+            }
+            return true;
         }
         match key {
             Key::CtrlO => {
                 self.detailed = !self.detailed;
-                Some(Vec::new())
+                true
             }
-            _ if self.detailed => Some(Vec::new()),
-            _ => None,
+            _ => self.detailed,
         }
     }
 
     /// Consent given: the target becomes the Active Model and is saved as the default.
-    fn accept(&mut self, transcript: &mut Vec<Entry>) -> Vec<Effect> {
+    fn accept(&mut self, transcript: &mut Vec<Entry>) {
         let Some(panel) = self.panel.take() else {
-            return Vec::new();
+            return;
         };
         let Some(model) = self.chat.confirm() else {
-            return Vec::new();
+            return;
         };
         let result = self.set(&model, &panel.selector);
         transcript.push(Entry::Submitted {
             line: panel.line,
             result,
         });
-        vec![Effect::SaveModel(panel.selector)]
     }
 
     /// Consent refused: the selection stays.
@@ -203,18 +201,9 @@ impl Conversation {
 
     /// `/model <selector>`, typed as `line`: sets the Model, or opens the consent panel when the
     /// history would go to a new destination.
-    pub fn model(
-        &mut self,
-        selector: &str,
-        line: String,
-        transcript: &mut Vec<Entry>,
-    ) -> Vec<Effect> {
-        match self.chat.choose(selector) {
-            Ok(Choice::Selected(model)) => {
-                let result = self.set(&model, selector);
-                transcript.push(Entry::Submitted { line, result });
-                vec![Effect::SaveModel(selector.to_owned())]
-            }
+    pub fn model(&mut self, selector: &str, line: String, transcript: &mut Vec<Entry>) {
+        let result = match self.chat.choose(selector) {
+            Ok(Choice::Selected(model)) => self.set(&model, selector),
             Ok(Choice::Confirm(consent)) => {
                 let name = self.chat.name(&consent.target.provider).unwrap_or_default();
                 self.panel = Some(Panel {
@@ -224,23 +213,19 @@ impl Conversation {
                     selector: selector.to_owned(),
                     focus: 0,
                 });
-                Vec::new()
+                return;
             }
-            Err(unresolved) => {
-                transcript.push(Entry::Submitted {
-                    line,
-                    result: vec![chat::describe(&unresolved)],
-                });
-                Vec::new()
-            }
-        }
+            Err(unresolved) => vec![selection::unresolved(&unresolved)],
+        };
+        transcript.push(Entry::Submitted { line, result });
     }
 
-    /// The result rows of /model setting `model`, selected as `selector`, worded as the
-    /// comparator's (evidence 9073b279-a8ab-44a8-8a15-b92411b8c6d4): the setting the local or
-    /// project file pins is named when it differs. The notice under the header goes with the
-    /// Model it named.
+    /// Saves `selector` as the default for new sessions, and returns the result rows of /model
+    /// setting `model`, worded as the comparator's (evidence
+    /// 9073b279-a8ab-44a8-8a15-b92411b8c6d4): the setting the local or project file pins is named
+    /// when it differs. The notice under the header goes with the Model it named.
     fn set(&mut self, model: &ModelRef, selector: &str) -> Vec<String> {
+        let _ = (self.save)(selector);
         if self
             .origin
             .as_ref()
@@ -263,67 +248,63 @@ impl Conversation {
 
     /// A submitted prompt: echoed, and sent on its own thread when the Session may send it.
     pub fn submit(&mut self, prompt: String, now: Instant, transcript: &mut Vec<Entry>) {
-        match self.chat.submit(&prompt) {
-            Ok(turn) => {
-                transcript.push(Entry::Submitted {
-                    line: prompt.clone(),
-                    result: Vec::new(),
-                });
-                self.running = Some(start(turn, prompt, now));
+        let result = match self.chat.submit(&prompt) {
+            Ok(outgoing) => {
+                self.running = Some(start(outgoing, now));
+                Vec::new()
             }
-            Err(denied) => transcript.push(Entry::Submitted {
-                line: prompt,
-                result: vec![refusal(&denied)],
-            }),
-        }
+            Err(denied) => vec![refusal(&denied)],
+        };
+        transcript.push(Entry::Submitted {
+            line: prompt,
+            result,
+        });
     }
 
     /// Takes the events the running Turn's thread sent: a text block's end adds the reply, and
-    /// the Turn's end adds the completion row. Whether anything changed.
-    pub fn poll(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
-        let mut changed = false;
-        while let Some(running) = &mut self.running {
-            let event = match running.events.try_recv() {
-                Ok(event) => event,
-                Err(TryRecvError::Empty) => return changed,
-                Err(TryRecvError::Disconnected) => Event::End(Err(TurnError::Failed(
-                    "the request ended unexpectedly".into(),
-                ))),
-            };
-            changed = true;
-            match event {
-                Event::Delta(Delta::Text(text)) => {
+    /// the Turn's end adds the completion row.
+    pub fn poll(&mut self, now: Instant, transcript: &mut Vec<Entry>) {
+        let Some(running) = &mut self.running else {
+            return;
+        };
+        let ended = loop {
+            match running.events.try_recv() {
+                Ok(Event::Delta(Delta::Text(text))) => {
                     running.received += text.chars().count();
                     running.block.push_str(&text);
                     running.reply.push_str(&text);
                 }
-                Event::Delta(Delta::BlockEnd) => {
+                Ok(Event::Delta(Delta::BlockEnd)) => {
                     transcript.push(Entry::Reply(std::mem::take(&mut running.block)));
                 }
-                Event::End(result) => {
-                    let Some(running) = self.running.take() else {
-                        break;
-                    };
-                    match result {
-                        Ok(()) => {
-                            if !running.block.is_empty() {
-                                transcript.push(Entry::Reply(running.block));
-                            }
-                            self.chat.finish(&running.prompt, &running.reply);
-                            let seconds = now.saturating_duration_since(running.started).as_secs();
-                            transcript.push(Entry::Row(format!(
-                                "✻ Worked for {seconds}s · done {}",
-                                process::clock()
-                            )));
-                        }
-                        Err(error) => {
-                            transcript.push(Entry::Row(format!("  ⎿ \u{a0}{}", failure(&error))))
-                        }
-                    }
+                Ok(Event::End(result)) => break result,
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => {
+                    break Err(TurnError::Failed("the request ended unexpectedly".into()))
                 }
             }
+        };
+        let block = std::mem::take(&mut running.block);
+        let reply = std::mem::take(&mut running.reply);
+        let elapsed = now.saturating_duration_since(running.started);
+        self.running = None;
+        match ended {
+            Ok(()) => {
+                if !block.is_empty() {
+                    transcript.push(Entry::Reply(block));
+                }
+                self.chat.finish(&reply);
+                transcript.push(Entry::Row(format!(
+                    "✻ Worked for {}s · done {}",
+                    elapsed.as_secs(),
+                    process::clock()
+                )));
+            }
+            Err(error) => {
+                self.chat.fail();
+                transcript.push(Entry::Row(format!("  ⎿ \u{a0}{}", failure(&error))));
+            }
         }
-        changed
     }
 
     /// When the shell next looks for a running Turn's events.
@@ -334,10 +315,8 @@ impl Conversation {
     /// Header row 2's label for the Active Model.
     pub fn model_label(&self) -> Option<String> {
         let model = self.chat.active()?;
-        Some(view::model_label(
-            &model.id,
-            self.chat.billing().unwrap_or_default(),
-        ))
+        let billing = self.chat.billing().map(view::billing).unwrap_or_default();
+        Some(view::model_label(&model.id, billing))
     }
 
     /// The notice under the header.
@@ -397,18 +376,17 @@ impl Conversation {
     }
 }
 
-/// Sends `turn` on its own thread, whose events the shell polls.
-fn start(turn: Turn, prompt: String, now: Instant) -> Running {
+/// Sends a submitted prompt's request on its own thread, whose events the shell polls.
+fn start(outgoing: Outgoing, now: Instant) -> Running {
     let (send, events) = mpsc::channel();
     thread::spawn(move || {
         let parts = send.clone();
-        let result = turn.run(&mut |delta| {
+        let result = outgoing.run(&mut |delta| {
             let _ = parts.send(Event::Delta(delta));
         });
         let _ = send.send(Event::End(result));
     });
     Running {
-        prompt,
         events,
         started: now,
         received: 0,

@@ -58,8 +58,6 @@ pub enum Login {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Consent {
     pub target: ModelRef,
-    /// The Active Model the selection would replace, if any.
-    pub from: Option<ModelRef>,
     /// How many messages of history the target would receive with the next prompt.
     pub messages: usize,
 }
@@ -76,6 +74,8 @@ pub enum Choice {
 #[derive(Debug, Clone)]
 pub struct Session {
     history: Vec<Message>,
+    /// The prompt of the Turn being answered, which joins the history with its reply.
+    running: Option<String>,
     active: Option<ModelRef>,
     pending: Option<ModelRef>,
     awaiting_prompt: bool,
@@ -85,6 +85,7 @@ impl Default for Session {
     fn default() -> Session {
         Session {
             history: Vec::new(),
+            running: None,
             active: None,
             pending: None,
             awaiting_prompt: true,
@@ -166,7 +167,6 @@ impl Session {
         self.pending = Some(model.clone());
         Choice::Confirm(Consent {
             target: model,
-            from: self.active.clone(),
             messages: self.history.len(),
         })
     }
@@ -185,9 +185,28 @@ impl Session {
         self.pending.take()
     }
 
-    /// Checks a request for `intent` to `recipient` immediately before it is sent, and returns
-    /// the Model it may name. A submitted prompt releases the wait for one.
-    pub fn dispatch(&mut self, intent: Intent, recipient: &str) -> Result<ModelRef, Denied> {
+    /// Checks a submitted `prompt` to `recipient` immediately before it is sent, and returns the
+    /// Model it may name. Its Turn starts, and it releases the wait for a prompt.
+    pub fn submit(&mut self, prompt: &str, recipient: &str) -> Result<ModelRef, Denied> {
+        let active = self.route(recipient)?;
+        self.awaiting_prompt = false;
+        self.running = Some(prompt.to_owned());
+        Ok(active)
+    }
+
+    /// Checks a helper request for `_intent` to `recipient` immediately before it is sent, and
+    /// returns the Model it may name. Every intent is checked alike: only [`Session::submit`]
+    /// releases the wait for a prompt.
+    pub fn dispatch(&self, _intent: Intent, recipient: &str) -> Result<ModelRef, Denied> {
+        let active = self.route(recipient)?;
+        if self.awaiting_prompt {
+            return Err(Denied::AwaitingPrompt);
+        }
+        Ok(active)
+    }
+
+    /// The Active Model, when `recipient` is its Provider.
+    fn route(&self, recipient: &str) -> Result<ModelRef, Denied> {
         let active = self.active.clone().ok_or(Denied::NoModel)?;
         if active.provider != recipient {
             return Err(Denied::OtherProvider {
@@ -195,18 +214,21 @@ impl Session {
                 active: active.provider,
             });
         }
-        match intent {
-            Intent::Prompt => self.awaiting_prompt = false,
-            _ if self.awaiting_prompt => return Err(Denied::AwaitingPrompt),
-            _ => {}
-        }
         Ok(active)
     }
 
-    /// A completed exchange joins the history.
-    pub fn record(&mut self, prompt: &str, reply: &str) {
-        self.history.push(Message::User(prompt.to_owned()));
-        self.history.push(Message::Assistant(reply.to_owned()));
+    /// The running Turn completed with `reply`: its prompt and the reply join the history.
+    pub fn complete(&mut self, reply: &str) {
+        if let Some(prompt) = self.running.take() {
+            self.history.push(Message::User(prompt));
+            self.history.push(Message::Assistant(reply.to_owned()));
+        }
+    }
+
+    /// The running Turn ended without a reply: its prompt is dropped (a failed Turn's record is
+    /// M3's).
+    pub fn fail(&mut self) {
+        self.running = None;
     }
 }
 

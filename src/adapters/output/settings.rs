@@ -49,24 +49,30 @@ fn set_renderer_in(file: &Path, renderer: Renderer) -> io::Result<()> {
 /// keeps every other key in its place.
 pub fn set_user_model(model: &str) -> io::Result<()> {
     match user_settings_file() {
-        Some(file) => change(&file, |settings| {
-            settings.insert("model".into(), model.into());
-        }),
+        Some(file) => set_model_in(&file, model),
         None => Ok(()),
     }
 }
 
+/// As `set_user_model`, in the settings file `file`.
+fn set_model_in(file: &Path, model: &str) -> io::Result<()> {
+    change(file, |settings| {
+        settings.insert("model".into(), model.into());
+    })
+}
+
 /// Applies `edit` to the JSON object in the settings file `file`, or to an empty one when there
-/// is no file. A file that is not a JSON object is left as it is. A missing directory is made.
+/// is no file. A file that is not a JSON object is left as it is, and the error is of the kind
+/// `InvalidData`. A missing directory is made.
 fn change(file: &Path, edit: impl FnOnce(&mut Map<String, Value>)) -> io::Result<()> {
     let mut settings = match fs::read(file) {
         Ok(bytes) => match serde_json::from_slice(&bytes) {
             Ok(Value::Object(settings)) => settings,
             _ => {
-                return Err(io::Error::other(format!(
-                    "{}: not a JSON object",
-                    file.display()
-                )))
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("{}: not a JSON object", file.display()),
+                ))
             }
         },
         Err(error) if error.kind() == io::ErrorKind::NotFound => Map::new(),
@@ -89,7 +95,8 @@ fn set_tui(settings: &mut Map<String, Value>, renderer: Renderer) {
     settings.insert("tui".into(), value.into());
 }
 
-fn user_settings_file() -> Option<PathBuf> {
+/// The user settings file, `settings.json` in the global data directory.
+pub fn user_settings_file() -> Option<PathBuf> {
     Some(profile::data_dir()?.join("settings.json"))
 }
 
