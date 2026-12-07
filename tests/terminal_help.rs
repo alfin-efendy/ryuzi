@@ -101,32 +101,21 @@ fn narrow_help(name: &str) {
 /// The console modes after help (`fixtures/terminal/help-console-mode-80x24.json`, the direct
 /// wrapper): this test binary, started on the pseudo console as `console_mode_wrapper`, reads the
 /// input and output modes, runs help on its own console handles, waits for it and reads them
-/// again.
+/// again. The modes after help must equal those before; their values belong to the pseudo
+/// console, so they are not compared with the fixture's. The fixture's mode-setting control runs
+/// under the same wrapper and must leave a changed mode behind, which shows that the wrapper
+/// sees one.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn help_leaves_the_console_modes_unchanged_on_an_80x24_pseudo_console() {
     let fixture = common::fixture("terminal/help-console-mode-80x24.json");
     let expected = &fixture["expected"];
-    let dirs = common::FreshDirs::new();
-    let report = dirs.harness().join("modes.txt");
-    let mut args = vec![WRAPPER_TEST.to_owned()];
-    args.extend(WRAPPER_FLAGS.iter().map(|flag| flag.to_string()));
-    let wrapper = env::current_exe().unwrap();
-    let capture = run_program(
-        &dirs,
+    let (capture, modes) = wrap(
         &fixture,
-        &wrapper,
-        &args,
-        &[
-            (REPORT, report.to_string_lossy().into_owned()),
-            (TARGET, env!("CARGO_BIN_EXE_ryuzi").to_owned()),
-            (TARGET_ARGS, fixture["argv"].strings().join("\n")),
-        ],
+        env!("CARGO_BIN_EXE_ryuzi"),
+        &fixture["argv"].strings(),
+        &[],
     );
-    assert!(!capture.result["exit"]["terminatedByHarness"].bool());
-    assert_eq!(capture.result["exit"]["code"].integer(), 0, "the wrapper");
-
-    let modes = ConsoleModes::read(&report);
     assert_eq!(
         modes.help_exit_code,
         expected["exitCode"].integer(),
@@ -137,22 +126,19 @@ fn help_leaves_the_console_modes_unchanged_on_an_80x24_pseudo_console() {
         modes.output_after, modes.output_before,
         "console output mode"
     );
-    // The pseudo console starts with the modes the fixture's direct wrapper read.
-    let direct = fixture["wrappers"]
-        .array()
-        .iter()
-        .find(|wrapper| wrapper["name"].str() == "direct")
-        .expect("the direct wrapper");
-    let hex = |name: &str| {
-        let value = direct["observed"][name].str().trim_start_matches("0x");
-        u32::from_str_radix(value, 16).unwrap()
-    };
-    assert_eq!(modes.input_before, hex("inputBefore"), "input mode before");
-    assert_eq!(
-        modes.output_before,
-        hex("outputBefore"),
-        "output mode before"
+
+    let mut control_args = vec![CONTROL_TEST.to_owned()];
+    control_args.extend(WRAPPER_FLAGS.iter().map(|flag| flag.to_string()));
+    let test_binary = env::current_exe().unwrap();
+    let (_, control) = wrap(
+        &fixture,
+        &test_binary.to_string_lossy(),
+        &control_args,
+        &[(CONTROL, "1".to_owned())],
     );
+    assert_eq!(control.help_exit_code, 0, "the control's exit code");
+    assert_ne!(control.input_before, 0, "input mode before the control");
+    assert_eq!(control.input_after, 0, "input mode after the control");
 
     // Help's rows stand between the wrapper's own lines, as at 80x24 without it.
     let columns = fixture["size"]["columns"].integer() as usize;
@@ -166,6 +152,32 @@ fn help_leaves_the_console_modes_unchanged_on_an_80x24_pseudo_console() {
             .any(|window| window == help_rows),
         "help's rows are not in the transcript"
     );
+}
+
+/// Runs `target` with `args` under the console-mode wrapper on the fixture's pseudo console, in
+/// fresh directories with `extra` in the environment, and returns the capture and the modes the
+/// wrapper read.
+fn wrap(
+    fixture: &Json,
+    target: &str,
+    args: &[String],
+    extra: &[(&str, String)],
+) -> (Capture, ConsoleModes) {
+    let dirs = common::FreshDirs::new();
+    let report = dirs.harness().join("modes.txt");
+    let mut wrapper_args = vec![WRAPPER_TEST.to_owned()];
+    wrapper_args.extend(WRAPPER_FLAGS.iter().map(|flag| flag.to_string()));
+    let mut env = vec![
+        (REPORT, report.to_string_lossy().into_owned()),
+        (TARGET, target.to_owned()),
+        (TARGET_ARGS, args.join("\n")),
+    ];
+    env.extend(extra.iter().cloned());
+    let wrapper = env::current_exe().unwrap();
+    let capture = run_program(&dirs, fixture, &wrapper, &wrapper_args, &env);
+    assert!(!capture.result["exit"]["terminatedByHarness"].bool());
+    assert_eq!(capture.result["exit"]["code"].integer(), 0, "the wrapper");
+    (capture, ConsoleModes::read(&report))
 }
 
 /// The wrapper side of the console-mode test. It does nothing unless that test starts it on the
@@ -198,8 +210,37 @@ fn console_mode_wrapper() {
     .unwrap();
 }
 
-/// The console-mode test's wrapper: this test, alone and quiet.
+/// The fixture's mode-setting control, run by the wrapper: it sets the console input mode to 0
+/// and exits without restoring it. It does nothing unless the console-mode test starts it with
+/// `CONTROL` in the environment.
+#[test]
+#[ignore = "started on the pseudo console by the console-mode test"]
+fn console_mode_control() {
+    use std::ffi::c_void;
+    use std::os::windows::io::AsRawHandle;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn SetConsoleMode(console: *mut c_void, mode: u32) -> i32;
+    }
+
+    if env::var_os(CONTROL).is_none() {
+        return;
+    }
+    let console = open_console("CONIN$");
+    // SAFETY: the handle is open for the duration of the call.
+    let ok = unsafe { SetConsoleMode(console.as_raw_handle(), 0) };
+    assert_ne!(
+        ok,
+        0,
+        "SetConsoleMode(CONIN$): {}",
+        std::io::Error::last_os_error()
+    );
+}
+
+/// The console-mode test's wrapper and control: these tests, alone and quiet.
 const WRAPPER_TEST: &str = "console_mode_wrapper";
+const CONTROL_TEST: &str = "console_mode_control";
 const WRAPPER_FLAGS: [&str; 5] = [
     "--exact",
     "--ignored",
@@ -211,6 +252,8 @@ const WRAPPER_FLAGS: [&str; 5] = [
 const REPORT: &str = "CONSOLE_MODE_REPORT";
 const TARGET: &str = "CONSOLE_MODE_TARGET";
 const TARGET_ARGS: &str = "CONSOLE_MODE_TARGET_ARGS";
+/// The environment name the control acts on, which the wrapper passes to its program.
+const CONTROL: &str = "CONSOLE_MODE_CONTROL";
 
 /// The modes the wrapper read before and after the program, and the program's exit code.
 struct ConsoleModes {
@@ -246,7 +289,6 @@ impl ConsoleModes {
 /// The mode of the console input or screen buffer `name` (`CONIN$`, `CONOUT$`) opens.
 fn console_mode(name: &str) -> u32 {
     use std::ffi::c_void;
-    use std::fs::OpenOptions;
     use std::os::windows::io::AsRawHandle;
 
     #[link(name = "kernel32")]
@@ -254,11 +296,7 @@ fn console_mode(name: &str) -> u32 {
         fn GetConsoleMode(console: *mut c_void, mode: *mut u32) -> i32;
     }
 
-    let console = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(name)
-        .unwrap_or_else(|error| panic!("open {name}: {error}"));
+    let console = open_console(name);
     let mut mode = 0;
     // SAFETY: the handle is open for the duration of the call, and `mode` is valid for writes.
     let ok = unsafe { GetConsoleMode(console.as_raw_handle(), &mut mode) };
@@ -269,6 +307,16 @@ fn console_mode(name: &str) -> u32 {
         std::io::Error::last_os_error()
     );
     mode
+}
+
+/// The console input or screen buffer `name` (`CONIN$`, `CONOUT$`), opened for reading and
+/// writing.
+fn open_console(name: &str) -> fs::File {
+    fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(name)
+        .unwrap_or_else(|error| panic!("open {name}: {error}"))
 }
 
 #[test]

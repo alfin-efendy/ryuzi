@@ -8,8 +8,11 @@ mod terminal;
 
 use std::ffi::OsString;
 use std::fmt;
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
+
+use super::print;
+use crate::adapters::output::temporary;
 
 /// The commit `build.rs` found in the package's git metadata; empty for a build without it.
 const BUILD_COMMIT: &str = env!("RYUZI_BUILD_COMMIT");
@@ -50,8 +53,6 @@ pub enum Invocation {
 pub const CLOUD_NEEDS_TERMINAL: &str = hidden::CLOUD_NEEDS_TERMINAL;
 /// `--rc` alone with stdout not on a terminal, in a Workspace no trust record trusts.
 pub const REMOTE_CONTROL_UNTRUSTED: &str = hidden::REMOTE_CONTROL_UNTRUSTED;
-/// `--pool` with a self-hosted environment ID and no prompt.
-pub const ENVIRONMENT_NEEDS_PROMPT: &str = hidden::ENVIRONMENT_NEEDS_PROMPT;
 
 /// What `-p` was given besides stdin.
 pub struct PrintOptions {
@@ -293,10 +294,21 @@ pub fn refuse(message: &str, status: u8) -> ExitCode {
     ExitCode::from(status)
 }
 
-/// The line a hosted-service use earns (ADR 0022), naming `option` as the comparator's messages
-/// name it.
-pub fn unavailable(option: &str) -> String {
-    hidden::unavailable(option)
+/// `--pool` with a self-hosted environment ID and stdout not on a terminal. Its prompt is read as
+/// print mode reads its input, after which start-up sets up the temporary directory. Without a
+/// prompt the use is refused; with one it would start a session in a hosted environment, which
+/// Ryuzi does not have (ADR 0022). With no prompt argument and stdin on a terminal it is not
+/// implemented yet.
+pub fn environment(prompt: Option<String>) -> ExitCode {
+    if prompt.is_none() && io::stdin().is_terminal() {
+        return unsupported();
+    }
+    let prompt = print::read_input(prompt.as_deref());
+    temporary::create_directory();
+    match print::is_blank(&prompt) {
+        true => refuse(hidden::ENVIRONMENT_NEEDS_PROMPT, 1),
+        false => refuse(&hidden::unavailable("--environment"), 1),
+    }
 }
 
 /// Writes `message` and LF to stderr in one write. A failed write is ignored, so a diagnostic can

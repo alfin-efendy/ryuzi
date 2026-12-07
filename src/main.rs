@@ -65,7 +65,7 @@ fn main() -> ExitCode {
             cli::refuse(cli::REMOTE_CONTROL_UNTRUSTED, 1)
         }
         Ok(Invocation::Environment { prompt }) if !io::stdout().is_terminal() => {
-            environment(prompt)
+            cli::environment(prompt)
         }
         Ok(
             Invocation::Cloud
@@ -77,23 +77,6 @@ fn main() -> ExitCode {
             cli::report(error);
             ExitCode::FAILURE
         }
-    }
-}
-
-/// `--pool` with a self-hosted environment ID and stdout not on a terminal: after start-up sets up
-/// the temporary directory, no prompt is refused, and a prompt from the argument or stdin would
-/// start a session in a hosted environment, which Ryuzi does not have (ADR 0022). Stdin on a
-/// terminal is not read; that use is not implemented yet.
-fn environment(prompt: Option<String>) -> ExitCode {
-    let prompt = match prompt {
-        Some(prompt) => prompt,
-        None if io::stdin().is_terminal() => return cli::unsupported(),
-        None => io::read_to_string(io::stdin()).unwrap_or_default(),
-    };
-    temporary::create_directory();
-    match prompt.trim().is_empty() {
-        true => cli::refuse(cli::ENVIRONMENT_NEEDS_PROMPT, 1),
-        false => cli::refuse(&cli::unavailable("--environment"), 1),
     }
 }
 
