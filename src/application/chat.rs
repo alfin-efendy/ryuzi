@@ -249,6 +249,17 @@ impl Chat {
         SelectedModel::parse(selected).resolve(&offers)
     }
 
+    /// The Model a launch's configuration names (`--model`, `ANTHROPIC_MODEL` or a settings
+    /// file).
+    pub fn resolve_configured(&self, selected: &str) -> Result<ModelRef, Unresolved> {
+        self.resolve(selected)
+    }
+
+    /// The launch's configured Model, selected in the empty Session.
+    pub fn configure(&mut self, selected: &str) -> Result<Choice, Unresolved> {
+        self.choose(selected)
+    }
+
     /// An explicit selection from the shell, which can ask for consent.
     pub fn choose(&mut self, selected: &str) -> Result<Choice, Unresolved> {
         let model = self.resolve(selected)?;

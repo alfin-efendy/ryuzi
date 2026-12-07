@@ -19,8 +19,8 @@ use std::fs;
 use std::path::Path;
 
 use common::shell::{
-    assert_screen, composer_header, keys, sleep, wait_exit, wait_for, Probe, Step, LOGO, PRODUCT,
-    VERSION,
+    assert_screen, composer_header, keys, sleep, text, wait_exit, wait_for, Probe, Step, LOGO,
+    PRODUCT, VERSION,
 };
 
 const COLUMNS: usize = 120;
@@ -192,41 +192,78 @@ fn a_model_option_on_an_unknown_provider_ends_the_launch_before_the_shell() {
     probe.assert_no_provider_request();
 }
 
-/// With no Provider configured, no catalog offers the Model `--model` names, so the launch ends
-/// before the shell, as for an unknown Provider (Ryuzi's own: the comparator has no Providers and
-/// opens its shell with any ID). The Anthropic adapter is configured only by a key and a plain
-/// `http://` base URL.
+/// Without access to a Provider, a launch still opens the shell with the Model its configuration
+/// names, as the comparator does (evidence 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa, x-model-no-key,
+/// x-model-https-url and x-origin-project-no-key): header row 2 shows it with the billing label,
+/// the project file's origin notice shows under the header, and Ctrl+C twice exits 0. A key with
+/// an https base URL gives access, but this build cannot reach that URL yet. Nothing is sent.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
-fn a_model_option_with_no_provider_configured_ends_the_launch_before_the_shell() {
-    let cases = [
-        ("no key", ("ANTHROPIC_API_KEY", String::new())),
-        (
-            "an https base URL",
-            ("ANTHROPIC_BASE_URL", "https://127.0.0.1:9/".to_owned()),
-        ),
-    ];
-    for (context, variable) in cases {
-        let probe = Probe::new();
-        let workspace = probe.dir("ws");
-        probe.seed_profile(&[&workspace]);
-        let capture = probe.launch_with(
-            &["--model", "claude-haiku-4-5"],
-            &workspace,
-            (COLUMNS, ROWS),
-            &[wait_exit("exit")],
-            &[variable],
-        );
-        assert_eq!(capture.exit_code(), 1, "{context}");
-        let text = capture.transcript().join("\n");
-        assert!(
-            text.contains("error: No provider offers the model claude-haiku-4-5"),
-            "{context}: {text}"
-        );
-        assert!(
-            !text.contains(&format!("{PRODUCT} v{VERSION}")),
-            "{context}: {text}"
-        );
-        probe.assert_no_provider_request();
-    }
+fn a_configured_model_without_provider_access_opens_the_shell_with_that_model() {
+    let no_key = ("ANTHROPIC_API_KEY", String::new());
+    check(
+        "--model with no key",
+        &["--model", "claude-haiku-4-5"],
+        std::slice::from_ref(&no_key),
+        |_, _| {},
+        "claude-haiku-4-5",
+        None,
+    );
+    check(
+        "--model with an https base URL",
+        &["--model", "claude-haiku-4-5"],
+        &[("ANTHROPIC_BASE_URL", "https://127.0.0.1:9/".to_owned())],
+        |_, _| {},
+        "claude-haiku-4-5",
+        None,
+    );
+    check(
+        "the project file with no key",
+        &[],
+        &[no_key],
+        |_, workspace| {
+            project_file(
+                workspace,
+                "settings.json",
+                "{\"model\": \"claude-haiku-4-5\"}\n",
+            )
+        },
+        "claude-haiku-4-5",
+        Some("Using claude-haiku-4-5 (from .ryuzi\\settings.json) · /model"),
+    );
+}
+
+/// A prompt to a configured Model without Provider access is echoed and refused in the words of
+/// the comparator's message for a request without a credential (static reading), and nothing is
+/// sent.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_prompt_to_a_configured_model_without_provider_access_sends_nothing() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let capture = probe.launch_with(
+        &["--model", "claude-haiku-4-5"],
+        &workspace,
+        (COLUMNS, ROWS),
+        &[
+            wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+            text("type", "Hello."),
+            keys("submit", &["Enter"]),
+            sleep("refused", 600),
+            keys("exit-1", &["Ctrl+C"]),
+            keys("exit-2", &["Ctrl+C"]),
+            wait_exit("exit"),
+        ],
+        &[("ANTHROPIC_API_KEY", String::new())],
+    );
+    let shown = workspace.to_string_lossy().into_owned();
+    let mut rows = composer(&shown, "claude-haiku-4-5", None);
+    rows.extend([
+        (6, "❯ Hello.".to_owned()),
+        (7, "  ⎿ \u{a0}Not logged in · Please run /login".to_owned()),
+    ]);
+    assert_screen(capture.screen("refused"), &rows, "refused");
+    assert_eq!(capture.exit_code(), 0);
+    probe.assert_no_provider_request();
 }

@@ -84,6 +84,16 @@ impl SelectedModel {
             }),
         }
     }
+
+    /// The Model a launch's configuration names, among the Providers of `offers` first, then
+    /// among `unread`, the known Providers the user has no access to yet.
+    pub fn resolve_configured(
+        &self,
+        offers: &[Offer],
+        _unread: &[&str],
+    ) -> Result<ModelRef, Unresolved> {
+        self.resolve(offers)
+    }
 }
 
 #[cfg(test)]
@@ -207,5 +217,64 @@ mod tests {
                 providers: vec!["listing".into(), "anthropic".into()],
             })
         );
+    }
+
+    /// The comparator shows the model its configuration names before any login (evidence
+    /// 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa, x-model-no-key and x-origin-project-no-key).
+    #[test]
+    fn a_configured_id_no_provider_with_access_offers_belongs_to_the_one_without_access() {
+        let listed = ["listed".to_owned()];
+        let both = ["org/model".to_owned()];
+        let offers = [
+            Offer {
+                provider: "listing",
+                models: Some(&listed),
+            },
+            Offer {
+                provider: "other",
+                models: Some(&both),
+            },
+            Offer {
+                provider: "third",
+                models: Some(&both),
+            },
+        ];
+        let configured = |selected: &str, unread: &[&str]| {
+            SelectedModel::parse(selected).resolve_configured(&offers, unread)
+        };
+        // A Provider with access decides first, an ambiguous ID included.
+        assert_eq!(
+            configured("listed", &["anthropic"]),
+            on("listing", "listed")
+        );
+        assert_eq!(
+            configured("org/model", &["anthropic"]),
+            Err(Unresolved::Ambiguous {
+                id: "org/model".into(),
+                providers: vec!["other".into(), "third".into()],
+            })
+        );
+        // Otherwise the one Provider without access, whose catalog is unread, takes the ID as given.
+        assert_eq!(
+            configured("claude-haiku-4-5", &["anthropic"]),
+            on("anthropic", "claude-haiku-4-5")
+        );
+        assert_eq!(
+            configured("anthropic::vendor::model", &["anthropic"]),
+            on("anthropic", "vendor::model")
+        );
+        assert_eq!(
+            configured("m", &["a", "b"]),
+            Err(Unresolved::Ambiguous {
+                id: "m".into(),
+                providers: vec!["a".into(), "b".into()],
+            })
+        );
+        assert_eq!(configured("m", &[]), Err(Unresolved::Unknown("m".into())));
+        assert_eq!(
+            configured("nowhere::m", &["anthropic"]),
+            Err(Unresolved::NoProvider("nowhere".into()))
+        );
+        assert_eq!(configured("", &["anthropic"]), Err(Unresolved::Empty));
     }
 }

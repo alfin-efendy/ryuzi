@@ -668,6 +668,133 @@ fn the_spinner_shows_the_elapsed_seconds_after_16_seconds_without_reply_text() {
     shell.wait(|shell| !shell.conversation.busy());
 }
 
+/// The comparator writes a minute or more as minutes and rounded seconds on its spinner and
+/// completion rows (evidence 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa, claude-b-stream-one-line run 1:
+/// '(1m 1s · ↓ 3 tokens)' at 61,143 ms after Enter and '✻ Cogitated for 1m 1s'; its bundle's
+/// duration format, static reading, for hours and days).
+#[test]
+fn a_turn_of_a_minute_or_more_shows_minutes_and_rounded_seconds() {
+    for (ms, shown) in [
+        (0, "0s"),
+        (999, "0s"),
+        (59_999, "59s"),
+        (60_000, "1m 0s"),
+        (61_143, "1m 1s"),
+        (61_500, "1m 2s"),
+        (119_600, "2m 0s"),
+        (3_599_600, "1h 0m 0s"),
+        (3_723_000, "1h 2m 3s"),
+        (86_399_600, "1d 0h 0m"),
+        (90_061_000, "1d 1h 1m"),
+    ] {
+        assert_eq!(
+            conversation::duration(Duration::from_millis(ms)),
+            shown,
+            "{ms} ms"
+        );
+    }
+    let (anthropic, release) = anthropic().gated(&["Hello."]);
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[anthropic.shared()])).0);
+    shell.enter("/login anthropic");
+    shell.key(Key::Char('H'));
+    let start = Instant::now();
+    shell.input(
+        Input::Key(Key::Enter),
+        start,
+        view::text_width(WIDTH),
+        HEIGHT,
+    );
+    let later = start + Duration::from_millis(61_143);
+    let row = shell.conversation.spinner(later).unwrap();
+    assert!(row.ends_with("Working… (1m 1s)"), "{row}");
+    release.send(()).unwrap();
+    shell.wait(|shell| {
+        shell
+            .conversation
+            .spinner(Instant::now())
+            .is_some_and(|row| row.contains("tokens"))
+    });
+    let row = shell.conversation.spinner(later).unwrap();
+    assert!(row.ends_with("Working… (1m 1s · ↓ 2 tokens)"), "{row}");
+    for _ in 0..2 {
+        release.send(()).unwrap();
+    }
+    let until = Instant::now() + Duration::from_secs(10);
+    while shell.conversation.busy() {
+        assert!(Instant::now() < until, "timed out");
+        shell.tick(later);
+        thread::sleep(Duration::from_millis(2));
+    }
+    let Some(Entry::Row(done)) = shell.transcript.last() else {
+        panic!("{:#?}", shell.transcript)
+    };
+    assert!(done.starts_with("✻ Worked for 1m 1s · done "), "{done}");
+}
+
+/// Without Provider access, the Model a launch's configuration names is still shown with its
+/// billing label and, when the project file named it, its origin, as the comparator shows its
+/// configured model without a key (evidence 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa, x-model-no-key
+/// and x-origin-project-no-key, header row 2 and row 5). A prompt to it is refused, in the words of
+/// the comparator's message for a request without a credential (static reading), and nothing is
+/// sent.
+#[test]
+fn a_configured_model_without_access_is_shown_and_a_prompt_to_it_sends_nothing() {
+    let anthropic = listing_haiku_and_sonnet().shared();
+    let launch = |option: Option<&str>, project: Option<&str>| {
+        let chat = Chat::new(
+            vec![anthropic.clone() as Arc<dyn Provider>],
+            Box::new(Memory::default()),
+        );
+        let sources = ModelSources {
+            option: option.map(str::to_owned),
+            environment: None,
+            settings: [None, project.map(str::to_owned), None],
+        };
+        launched(chat, sources, None, saving(None).0)
+    };
+    {
+        let mut boot = Boot::default();
+        let mut shell = shell(&mut boot, launch(None, Some("claude-haiku-4-5")));
+        let screen = shell.screen();
+        assert_eq!(screen[2], model_row("claude-haiku-4-5 · API Usage Billing"));
+        assert_eq!(
+            screen[5],
+            format!("▎ Using claude-haiku-4-5 (from .ryuzi{MAIN_SEPARATOR}settings.json) · /model")
+        );
+        assert_eq!(screen[35], "");
+        shell.enter("Hello.");
+        assert_eq!(
+            shell.transcript.last(),
+            Some(&result("Hello.", "Not logged in · Please run /login"))
+        );
+        assert!(!shell.conversation.busy());
+        shell.enter("/login anthropic");
+        assert_eq!(
+            shell.transcript.last(),
+            Some(&result("/login anthropic", "No credential for Anthropic"))
+        );
+        assert_eq!(
+            shell.screen()[2],
+            model_row("claude-haiku-4-5 · API Usage Billing")
+        );
+    }
+    // `--model` wins, with no origin notice.
+    let mut boot = Boot::default();
+    let shell = shell(
+        &mut boot,
+        launch(Some("claude-sonnet-4-6"), Some("claude-haiku-4-5")),
+    );
+    let screen = shell.screen();
+    assert_eq!(
+        screen[2],
+        model_row("claude-sonnet-4-6 · API Usage Billing")
+    );
+    assert!(screen[4..36].iter().all(String::is_empty), "{screen:#?}");
+    assert_eq!(anthropic.requests(), []);
+    assert_eq!(anthropic.logins(), [] as [String; 0]);
+}
+
 #[test]
 fn a_model_that_cannot_be_saved_is_set_for_this_session_only() {
     let mut boot = Boot::default();

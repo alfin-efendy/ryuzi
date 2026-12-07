@@ -443,6 +443,71 @@ fn a_removed_credential_unsets_the_model_and_a_second_login_adopts_nothing() {
     assert_eq!(f.anthropic.requests().len(), 1);
 }
 
+/// The comparator shows the model its configuration names before any login (evidence
+/// 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa, x-model-no-key and x-origin-project-no-key). The launch
+/// selects it in the empty Session; nothing is sent to it until a login gives access, and that
+/// login keeps it, as does a login to another Provider with a Default Model.
+#[test]
+fn a_configured_model_without_access_is_selected_and_sends_nothing_until_a_login() {
+    let mut f = fixture();
+    // An explicit selection needs access.
+    assert_eq!(
+        f.chat.resolve("anthropic::claude-haiku-4-5"),
+        Err(Unresolved::NoProvider("anthropic".into()))
+    );
+    // Both Providers are known and neither has access: a bare ID names no one destination.
+    assert_eq!(
+        f.chat.configure("claude-haiku-4-5"),
+        Err(Unresolved::Ambiguous {
+            id: "claude-haiku-4-5".into(),
+            providers: vec!["anthropic".into(), "openai".into()],
+        })
+    );
+    let configured = model("anthropic", "claude-haiku-4-5");
+    assert_eq!(
+        f.chat.configure("anthropic::claude-haiku-4-5"),
+        Ok(Choice::Selected(configured.clone()))
+    );
+    assert_eq!(f.chat.active(), Some(&configured));
+    assert_eq!(f.chat.billing(), Some(Billing::ApiUsage));
+    assert_eq!(
+        f.chat.submit("Hello.").unwrap_err(),
+        Denied::NotLoggedIn("anthropic".into())
+    );
+    assert_eq!(
+        f.chat.helper(Intent::Compaction, "anthropic").unwrap_err(),
+        Denied::NotLoggedIn("anthropic".into())
+    );
+    assert_eq!(f.chat.history(), []);
+    assert_eq!(f.chat.login("openai").unwrap().login, Login::Kept);
+    assert_eq!(f.chat.active(), Some(&configured));
+    assert_eq!(f.chat.login("anthropic").unwrap().login, Login::Kept);
+    exchange(&mut f.chat, "Hello.").unwrap();
+    assert_eq!(
+        f.anthropic.requests(),
+        [Request {
+            model: "claude-haiku-4-5".into(),
+            messages: vec![user("Hello.")],
+        }]
+    );
+    assert_eq!(f.openai.requests(), []);
+    // With access, the configured ID resolves as a selection does.
+    let mut lone = fixture();
+    lone.chat.login("openai").unwrap();
+    assert_eq!(
+        lone.chat.resolve_configured("openai-other"),
+        Ok(model("openai", "openai-other"))
+    );
+    assert_eq!(
+        lone.chat.resolve_configured("claude-haiku-4-5"),
+        Ok(model("anthropic", "claude-haiku-4-5"))
+    );
+    assert_eq!(
+        lone.chat.resolve_configured("nowhere::m"),
+        Err(Unresolved::NoProvider("nowhere".into()))
+    );
+}
+
 #[test]
 fn an_unavailable_model_is_unset_and_no_longer_resolves() {
     let mut f = fixture();

@@ -38,6 +38,9 @@ pub enum Intent {
 pub enum Denied {
     /// There is no usable Active Model.
     NoModel,
+    /// The Active Model's Provider, with this ID, gives no access yet: the Model came from the
+    /// launch's configuration before any login.
+    NotLoggedIn(String),
     /// The recipient is not the Active Model's Provider.
     OtherProvider { recipient: String, active: String },
     /// Only a submitted prompt may be sent until one is: at the Session's start and after a

@@ -328,8 +328,8 @@ impl Conversation {
                 }
                 self.chat.finish(&reply);
                 transcript.push(Entry::Row(format!(
-                    "✻ Worked for {}s · done {}",
-                    elapsed.as_secs(),
+                    "✻ Worked for {} · done {}",
+                    duration(elapsed),
                     process::clock()
                 )));
             }
@@ -371,9 +371,9 @@ impl Conversation {
         let mut row = format!("{} Working…", SPINNER[frame]);
         if running.received > 0 {
             let tokens = (running.received + 2) / 4;
-            row.push_str(&format!(" ({}s · ↓ {tokens} tokens)", elapsed.as_secs()));
+            row.push_str(&format!(" ({} · ↓ {tokens} tokens)", duration(elapsed)));
         } else if elapsed > TIMER {
-            row.push_str(&format!(" ({}s)", elapsed.as_secs()));
+            row.push_str(&format!(" ({})", duration(elapsed)));
         }
         Some(row)
     }
@@ -412,6 +412,11 @@ impl Conversation {
     }
 }
 
+/// A Turn's elapsed time as the spinner and completion rows write it.
+pub fn duration(elapsed: Duration) -> String {
+    format!("{}s", elapsed.as_secs())
+}
+
 /// Sends a submitted prompt's request on its own thread, whose events the shell polls.
 fn start(outgoing: Outgoing, now: Instant) -> Running {
     let (send, events) = mpsc::channel();
@@ -435,6 +440,7 @@ fn start(outgoing: Outgoing, now: Instant) -> Running {
 fn refusal(denied: &Denied) -> String {
     match denied {
         Denied::NoModel => "No model selected · Run /model to choose one".to_owned(),
+        Denied::NotLoggedIn(_) => "Not sent".to_owned(),
         Denied::OtherProvider { recipient, .. } => format!("Not sent to {recipient}"),
         Denied::AwaitingPrompt | Denied::TurnRunning => "Not sent".to_owned(),
     }
