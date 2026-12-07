@@ -165,3 +165,76 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - Reading `ANTHROPIC_MODEL` before M2 is accepted. The JSON result keeps every key and type. `total_cost_usd` and `costUSD` are 0, `contextWindow` and `maxOutputTokens` come from the Provider's model listing or are 0, `provider` is the registry ID, `costBasis` is `"unknown"`, and `fast_mode_*` keep the comparator's fast-mode-off values.
   - For the next P05 cycle: the no-model line `Error: No model is configured. Pass --model, set "model" in settings, or set ANTHROPIC_MODEL.` with its test, and `maxOutputTokens` 0 instead of 32000, which is the `max_tokens` Ryuzi sends and not a listing value. `--model` and the `model` setting in print mode need their own scoped cycles.
   - The temporary directory follows [ADR 0019](../../../docs/adr/0019-leave-at-most-an-empty-ryuzi-temporary-directory.md), and a connection failure follows [ADR 0021](../../../docs/adr/0021-no-start-up-reachability-check.md): its message names the Provider and its base URL.
+- 2026-12-07, workflow under owner delegation: delivered P05 cycle 2 (wave 5) on `p05/w5-p05-no-model-line-and-print-forms` at `84864e24c84a126695b54b0931d540360697b0bf`. The cycle covers [ADR 0020's no-model line](../clearances/P05-no-model-line.json) and [JSON values](../clearances/P05-json-result.json), the [print argument forms](../clearances/P05-print-argument-forms.json), the [argument-plus-stdin join](../clearances/P05-argument-and-stdin-join.json), the [input and value errors](../clearances/P05-input-and-value-errors.json), [ADR 0019's temporary root](../clearances/P05-temporary-root.json), and tests for the [pinned refusals](../clearances/P05-uncleared-boundaries.json).
+  - Commits:
+    - `c0ae2aba317501faed31acd4ea00db3997b14246` records the clearances. It points P05's existing clearances at C01's re-measured 186fa34 fixtures (evidence `19b6b496-bc15-4466-85fc-548fcb23e053`) and cites `fixtures/selection/env-model-120x40.json` for `ANTHROPIC_MODEL` (wave 4 finding 3).
+    - `e4ee13e4d5a17912e02d1b8212d939c9fd668c10` adds the failing tests.
+    - `84864e24c84a126695b54b0931d540360697b0bf` is the implementation.
+    - The commit that adds this comment records the delivery.
+    - The branch starts at `0977fe5` (P01 wave 5, not integrated), and main at `60fc892` is its ancestor.
+  - Design:
+    - Selecting the Model: `main` reads `ANTHROPIC_MODEL` (project env over the process env) before configuring the Anthropic adapter, which now takes the Model as a parameter.
+    - Check order in print mode: the input errors (creating `ryuzi/`), then the `--output-format=stream-json` check (creating `ryuzi/`), then ADR 0020's line for a missing Model (nothing created, nothing sent), then an unusable Provider setting (`ryuzi: unsupported invocation`, nothing created).
+    - The JSON result reports `maxOutputTokens` 0. `domain::turn::Reply` no longer carries the request's `max_tokens`, which resolves the wave 4 Standards note.
+    - The print grammar:
+      - It reads `-p` (repeatable) or one `--print`, at most one prompt argument, and `--output-format` and `--input-format` with a value each, in any order.
+      - Each value is checked against its choices as it is read, so the first invalid or missing value is reported first.
+      - It refuses the forms the fixtures leave out, listed under Unverified.
+      - The stdin-dependent `cleared()` check is gone, so the argument and stdin are always joined (argument, LF, stdin, leaving out an empty part).
+      - `-p --input-format stream-json` is refused at start-up with its message and no temporary entry, as the fixture shows. The comparator's profile writes there are not compared. `-p --output-format stream-json` is refused after the input checks.
+    - The temporary root comes from `RYUZI_TMPDIR`, then TEMP, then TMP on Windows, with an empty value counted as unset and the standard library's lookup as the fallback. The single helper is in `src/adapters/output/temporary.rs`, and P02's shell and the hidden options' start-up use it.
+  - Tests:
+    - New: `print_without_a_model_names_the_ways_to_configure_one`, `print_argument_forms_answer_as_measured`, `print_joins_the_argument_and_stdin`, `print_input_and_value_errors_as_measured` and `print_temporary_root_follows_ryuzi_tmpdir_then_temp_then_tmp`.
+    - Changed: `print_json_result_against_the_mock_provider` now checks ADR 0020's values. `print_boundaries_stay_non_successful_without_a_request` now runs 17 argument lists and 5 Provider settings. The settings are a missing or empty `ANTHROPIC_API_KEY`, a missing `ANTHROPIC_BASE_URL`, and `ftp://` and `https://` base URLs; the lists include format values starting with `-`.
+  - Test first:
+    - At `e4ee13e` six tests fail for the expected reason. Five get `ryuzi: unsupported invocation` or the wrong stderr: no-model, forms, join and input errors, plus the temporary root, where `ryuzi/` is missing under TEMP. The sixth is the JSON result, where `maxOutputTokens` is 32000 against 0.
+    - The boundary test passes, as pins do. All pass at `84864e2`.
+  - Checks at `84864e2`, with `RYUZI_TEST_ROOT`, TEMP and TMP under the probe root:
+    - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` pass.
+    - `cargo test --locked` passes in the dev and release profiles: 58 unit tests, then `cli_root` 22, `cli_version` 1, `print` 15 (1 ignored), `terminal_help` (10 ignored) and `terminal_shell` 1 (10 ignored).
+    - The ignored lanes pass: `terminal_shell` 10/10, the regression lane for the shared temporary helper; `terminal_help` 10/10; and the live `print` lane 1/1 against the local Ollama server.
+    - No tool under `tools/` changed.
+  - Parity, evidence `cb808d5c-4838-4084-9856-fbab0d03f153`, with a harness adapted from `82576cf7`'s:
+    - Binaries: Ryuzi release and debug, and `tools/mock-provider`, were built from `84864e2` with `--locked` into scratch targets outside the repository. The comparator's sha256 was `22c67de3…a9a` before the first probe and after the last.
+    - Environment: built from scratch, the same on both sides, and `ANTHROPIC_MODEL=claude-opus-5-5` set on both sides except in the no-model cases. The refusing proxy at 127.0.0.1:19190 was never contacted. The dummy key was used, with a fresh mock per run.
+    - Directories: fresh per-run directories under a probe root outside the account's home, with HOME, USERPROFILE, `CLAUDE_CONFIG_DIR`, `RYUZI_CONFIG_DIR`, the cwd, TEMP, TMP and app data inside. The clean ancestor check ran before each batch and each run.
+    - Isolation: each process ran in a kill-on-close job and held one process. Credential Manager target names were unchanged, 41 and 41, in all six batches.
+    - The comparator ran the 52 cases twice. They are the fixture cases of `prompt-argument-and-text-formats`, `print-long-name-and-repeat`, `option-orders-and-repeats`, `argument-and-stdin-join`, `input-and-value-errors` (other than the environment and closed-stderr cases) and `temporary-directory-order`, plus `json-result`, 8 no-model cases and 14 compositions the grammar answers that no fixture lists. Every run that names a fixture agrees with it.
+    - Ryuzi release ran them twice and Ryuzi debug once. The 49 cases other than ADR 0020's deviation match in all 147 pairs. The comparison covers stdout and stderr bytes, exit status, request count, method, path, model and stream, and the last user text block byte for byte, for example `" \t \nReply with one line.\n"`. It also covers workspace, home and app data (empty) and the temporary directories (`claude/` mapped to `ryuzi/`, the fswatch probe left out per ADR 0015), plus process counts.
+    - The JSON results are equal key for key, and in order at every level, once ADR 0020's values replace the comparator's catalog values. Timings and UUIDs are normalized.
+    - The temporary root:
+      - `ryuzi/` appears where `claude/` does: under TEMP when TEMP and TMP differ; under TMP alone; and under `RYUZI_TMPDIR` where the comparator has `CLAUDE_CODE_TMPDIR`.
+      - With `CLAUDE_TMPDIR` passed unchanged, neither side moves.
+    - ADR 0020's deviation: without a Model, the comparator answers `-p` on stdin, `-p "<prompt>"` and its JSON form with its built-in default. Ryuzi writes `Error: No model is configured. Pass --model, set "model" in settings, or set ANTHROPIC_MODEL.`, exits 1, sends nothing and leaves no entry, in all 9 runs. Without a Model, the input errors, the stream-json errors and the invalid format still match the comparator, so they are reported first.
+    - Ryuzi release and debug refused all 22 boundary cases with exit 1, `ryuzi: unsupported invocation` and LF, empty stdout, no request and no entry. These are pinned refusals, not parity.
+    - Live (S6): Ryuzi release ran against `http://127.0.0.1:11434` with `qwen3:0.6b`, NO_PROXY including 127.0.0.1, thinking disabled and its own identity. A text prompt, an arithmetic prompt (`2 + 3 = 5`) and a JSON prompt each exited 0 with a non-empty one-line reply and empty stderr. The JSON result has ADR 0020's values, with `modelUsage` keyed by `qwen3:0.6b`. The same invocation without a Model wrote ADR 0020's line and sent nothing. The Ollama log shows three `POST /v1/messages` answered 200. The `ryuzi-ollama` container was only read.
+    - Observed timings, not compared: the comparator took 0.425-1.296 s for answered runs and 0.114-0.315 s for refused ones; Ryuzi release took 0.012-0.016 s and 0.008-0.019 s; live runs took 0.134-2.201 s (evidence `cb808d5c`).
+    - Redaction: a scan of all 1928 files for the account name, computer name and home path, plus a search for tokens and `C:\Users` paths, found nothing. Nothing was replaced, as the capture's REDACTIONS.md records.
+  - Unverified:
+    - The grammar's compositions beyond the 14 that were compared, for example longer `-p` repeats or a prompt between format options. The rule that composes them is commander's as the fixtures show it, but only those 14 were measured.
+    - The forms that stay pinned:
+      - `--print` repeated, with `-p`, or with JSON;
+      - two different output formats;
+      - a repeated `--input-format`;
+      - stream-json in any other list, and the stream-json formats themselves;
+      - `--option=value` and the `--` separator;
+      - more than one prompt argument;
+      - a prompt that may name a command;
+      - `--model` and the `model` setting;
+      - format values starting with `-`.
+    - The Provider settings this build cannot use. With no key, the comparator prints `Not logged in · Please run /login`; with an `ftp://` base URL it prints `ERR_INVALID_ARG_VALUE` after 174-190 s. Ryuzi's wording for a missing key belongs to M2 and ADR 0002, and the `ftp://` case to the retries (P08, P10) and ADR 0021. They stay pinned, now with tests.
+    - The temporary root:
+      - with neither TEMP nor TMP set (the fixture did not run it);
+      - with empty, relative or missing values (Ryuzi counts an empty value as unset and creates a missing root);
+      - on platforms other than Windows.
+    - The closed-stderr input error is still covered by `print_no_input_with_stderr_closed`, not by this differential.
+    - The comparator's profile and session files: Ryuzi writes no profile in print mode.
+    - Request body fields beyond those compared.
+    - The earlier list: stdin that stays open or is a terminal, the stdin size limit, HTTP timeouts, retries and stream errors, non-UTF-8 input and argv, Unicode whitespace beyond the measured set, and closed output streams.
+  - Notes for the owner:
+    - ADR 0004 maps both `CLAUDE_CODE_TMPDIR` and `CLAUDE_TMPDIR` to `RYUZI_TMPDIR`, but `fixtures/print/temporary-directory-order.json` shows that the comparator's `CLAUDE_TMPDIR` moves nothing. Ryuzi reads only `RYUZI_TMPDIR`, which matches the fixture. ADR 0004's mapping for `CLAUDE_TMPDIR` needs reconciling.
+    - ADR 0019 could cite `fixtures/print/temporary-directory-order.json` for the TEMP-before-TMP order.
+    - The compatibility register was not updated in this cycle.
+    - `print::run` still orders the input checks, the temporary-directory effect, the Provider call and the output in the input adapter. The wave 4 layout note stands.
+    - The branch builds on the unintegrated P01 wave 5 branch (`0977fe5`).
+  - Integrated: pending until the owner integrates the branch.
