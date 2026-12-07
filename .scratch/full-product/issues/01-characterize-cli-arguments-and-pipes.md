@@ -291,6 +291,20 @@ These are F05 fixtures, recorded here because C01 measured them. They kept the c
 
 For P10: the comparator applies every one of these options without a notice on stderr, except the unknown effort value. The fallback switch and the per-model effort cap are silent in print text mode. P10 requires Ryuzi to report a fallback and not to report an unsupported option as applied, so these rows record the comparator's behavior; they are not targets for Ryuzi's notices.
 
+#### Entry 8: `--debug-to-stderr` byte for byte
+
+Each case ran three times. The print case kept the conditions of [stdin text](../../../fixtures/print/stdin-text.json). The root queries had no key and no mock.
+
+- [x] `-p --debug-to-stderr` with the prompt on stdin
+- [x] `--debug-to-stderr --version` and `--debug-to-stderr --help`
+
+| Invocation | Mode and preconditions | Observable result | Negative path | Evidence |
+| --- | --- | --- | --- | --- |
+| [`-p --debug-to-stderr`](../../../fixtures/print/debug-to-stderr.json), prompt on stdin | Print, piped; dummy key, mock, `claude-opus-5-5` | stdout, exit status, request and entries as without the option. stderr holds 188 lines, each `<timestamp>Z [<LEVEL>] <text>` and LF (184 DEBUG, 3 ERROR, 1 INFO), the same number of bytes in all three runs. After the stated normalizations the three runs hold the same 188 lines byte for byte. Their order is not the same: in two runs, one or two lines from concurrent work (a configuration save, the plugin list read) sit elsewhere. The fixture lists those lines, and the order of every other line is fixed. Two of the ERROR lines come from the machine's certificate store, and one line names the Git Bash path. Both are normalized | No debug log file is written | `3df74cba-789a-41c5-921c-9e462e21b295` |
+| [`--debug-to-stderr --version`, `--debug-to-stderr --help`](../../../fixtures/print/debug-to-stderr.json) | Root, piped, stdin at EOF, no key | Empty stderr in all three runs, byte for byte. stdout is the version line or the 22465-byte help, exit 0, no entries. The fast paths write no debug line | — | As above |
+
+Normalizations: the timestamp, UUIDs, the run directory and project key, temporary file names, the messaging pipe name, `<number>ms` values, file sizes, loopback ports and the host name. The Git Bash path, and the system certificate store's counts and dropped-certificate lines, are normalized too. The comparator writes the host name into its `[sessionRegistry]` line; the raw captures replace it with `<host>`. The debug text is the comparator's own diagnostics, so it is recorded, not prescribed. What Ryuzi can share is the framing: debug lines on stderr only, with stdout, the status and the root fast paths unchanged.
+
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
 
 ## Comments
