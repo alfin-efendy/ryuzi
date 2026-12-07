@@ -70,7 +70,7 @@ Wave 6 assignments, measured as entries 18 to 25:
 - [x] P02's allow-rules notice with a text-only reply: entry 23.
 - [x] P02's concurrent grants, interactive: entry 24.
 - [x] Control characters in `ANTHROPIC_CUSTOM_HEADERS` values, from the process environment and a trusted project's env, print: entry 25.
-- [ ] Queued by [P02](17-open-a-trusted-or-restricted-workspace.md) on 2026-12-07. P02's wave 6 clearances rely on comparator observations that its own differential makes beyond the fixtures. Characterize them:
+- [x] Queued by [P02](17-open-a-trusted-or-restricted-workspace.md) on 2026-12-07 (wave 7: entries 30 and 31). P02's wave 6 clearances rely on comparator observations that its own differential makes beyond the fixtures. Characterize them:
   - Two grants within the same 20 ms: two launches at 120x40 in one profile whose Down and Enter are sent at the same moment, the case entry 24 left unmeasured ([P02-trust-write-interleaving.json](../clearances/P02-trust-write-interleaving.json)). Whether both entries are kept, and what the comparator's lock leaves in the profile while it is held. P02's differential (evidence `22c1ebed-c899-4877-98b8-66fcf9911d63`) came no closer than 21 ms. When the comparator's two launches started together, their Enter writes came 221 and 252 ms apart. Starting B 50 to 75 ms before A brought them to 21 to 43 ms. Both entries were kept each time, and at 21 ms the second appeared 996 ms after the first.
   - Entry 25 with the prompt on stdin and `-p` alone, as [P02-custom-header-control-characters.json](../clearances/P02-custom-header-control-characters.json) clears it, and with `--output-format json` for the CR case, which no fixture records. In P02's differential, the stdin form matched the fixture. For JSON output the comparator wrote its JSON result with `is_error` true, `subtype` "success", `terminal_reason` "api_error", the message as `result`, and exit 1.
 
@@ -80,7 +80,7 @@ Wave 7 assignments, measured as entries 26 to 33 (comparator only):
 - [x] An untrusted project's provider-qualified model `anthropic::claude-opus-4-6`: entry 27.
 - [x] P05's cases s11, s13 and s14 from `6a809cc2-…`: entry 28.
 - [x] The user file with `CLAUDE_CONFIG_DIR` unset, in `.claude` under the home directory and in the home directory itself: entry 29.
-- [ ] P02's same-moment grants, interactive: entry 30.
+- [x] P02's same-moment grants, interactive: entry 30.
 - [x] Entry 25 with the prompt on stdin, and `--output-format json` for the CR case: entry 31.
 - [x] Custom headers: repeated and case-variant names, U+0080 to U+00FF, the "header i of n" numbering and the comparator's own header names: entry 32.
 - [x] Ask rules at the interactive permission prompt: entry 33.
@@ -412,7 +412,15 @@ All entries share these conditions, unless an entry says otherwise:
    - Negative path: the file in the home directory itself is ignored without a notice.
    - Two runs per case in fresh probe roots agreed on every compared field.
    - Not measured: both variables unset, HOME and USERPROFILE differing, `XDG_CONFIG_HOME`, a trusted workspace, interactive mode, and files at both places.
-30. Reserved for P02's same-moment grants (below, measured separately).
+30. **Same-moment trust grants, interactive, 120x40.** [trust-two-workspaces](../../../fixtures/terminal/trust-two-workspaces.json) (`sameMomentGrants`), evidence `17928a96-be67-4cb1-b05c-e7062e97a48b`. Queued by P02. Its differentials could not bring the Enter writes this close: 221 to 252 ms, and 21 to 218 ms with staggered starts, in `22c1ebed-c899-4877-98b8-66fcf9911d63`; 15 and 16 ms in the parity check `7508d8bd-8b9f-4e90-ade0-040268854369`.
+   - Invocation: two launches in one fresh profile, in sibling untrusted workspaces A and B, started together under the serial lock. Each holds its trust dialog 2 s, then posts to a loopback barrier that answers both posts at once. Each then writes Down and, 150 ms later, Enter. A ends with Ctrl+C twice after 4 s in its composer, B after 7 s.
+   - Observed: the Enter writes came 161.5 and 161.9 ms after the release in run 1, and 163.3 and 163.8 ms in run 2: 0.4 and 0.5 ms apart. Both entries are kept with `hasTrustDialogAccepted: true` and `lastGracefulShutdown: true`. The 10 ms polls saw no entries, then one, then both, and never an entry disappear. The first came 237.4 and 240.0 ms after the release (B in run 1, A in run 2), the second 395.2 and 261.7 ms after it.
+   - The lock while held: each write of `.claude.json` holds the directory `.claude.json.lock` beside it (21 and 23 windows per run, 2.4 to 63.0 ms long). It writes `.claude.json.tmp.{pid}.{hex12}`, sometimes seen at size 0, and renames it over the file.
+   - The second launch's first temporary file appeared after the first launch's grant writes. That fits one retry of the lock, whose first wait is 200 ms times 1 plus a random fraction by static reading; which launch waited is not visible in a listing. All times are observed, not compared.
+   - Exits 0 for both; no request. The profile gains `backups/`, a backup and `sessions/`, and the temporary directory `claude/`. No lock or temporary file is left.
+   - Negative path: none here; a decline at the same moment was not measured.
+   - Two runs agreed on exits, final entries, request count, the order of the projects states and net file changes.
+   - Not measured: the lock directory's contents, a launch stopped while holding the lock, a decline beside an acceptance, and more than two launches.
 31. **Entry 25 with the prompt on stdin, and JSON output for CR, print.** [custom-header-control-characters-print](../../../fixtures/settings/custom-header-control-characters-print.json) (`promptOnStdinAndJson`), evidence `dc53f39e-253d-4781-8cb8-a9aa1e451f92`. Queued from P02's clearance `P02-custom-header-control-characters.json`.
    - Invocation: `-p` with the prompt on stdin, for entry 25's nine source and character cases. `-p --output-format json` with the prompt on stdin for CR from the process and from a trusted project, and `-p "Reply with one line." --output-format json` for CR from the process.
    - Observed, stdin: every case matches entry 25. CR stops with the one-line message on stdout, exit 1, no request. LF sends `X-C09-Ctl: a`; TAB and DEL are sent unchanged; NUL in the project env drops the header.
