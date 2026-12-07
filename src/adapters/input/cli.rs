@@ -65,6 +65,9 @@ pub struct PrintOptions {
     /// The `--model` value, if there is one.
     pub model: Option<String>,
     pub output: OutputFormat,
+    /// Whether the prompts are user records on stdin (`--input-format stream-json`).
+    pub records: bool,
+    pub verbose: bool,
 }
 
 /// How the reply reaches stdout.
@@ -74,8 +77,7 @@ pub enum OutputFormat {
     Text,
     /// One compact JSON result object and LF.
     Json,
-    /// Streamed records, which print mode refuses without `--verbose`. With it, the format is
-    /// not implemented yet.
+    /// Records, one compact JSON object per line, which print mode refuses without `--verbose`.
     StreamJson,
 }
 
@@ -214,20 +216,29 @@ const STREAM_JSON_INPUT: &str =
 /// choices as it is read, so the first invalid one is reported before the rest of the list is
 /// looked at.
 ///
+/// The stream-json lists are those the fixtures measure: `-p`, an optional prompt argument,
+/// `--output-format stream-json` and `--verbose`; `-p --input-format stream-json --output-format
+/// stream-json --verbose`; and the two without `--verbose` that are refused for it.
+///
 /// The forms the print fixtures leave out are not implemented yet: `--print` repeated, with `-p`
 /// or with an output format other than text; two different output formats; a repeated input
-/// format; stream-json in any list but `-p` and that one format option; `--model` repeated or
-/// with an empty value; any other option, a value that looks like an option, more than one
-/// prompt argument, and a prompt spelled like a command name, which the comparator's parser may
-/// hand to that command.
+/// format; stream-json or `--verbose` in any other list; `--model` repeated or with an empty
+/// value; any other option, a value that looks like an option, more than one prompt argument,
+/// and a prompt spelled like a command name, which the comparator's parser may hand to that
+/// command.
 fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let (mut flags, mut prompts, mut outputs, mut inputs) = (vec![], vec![], vec![], vec![]);
     let mut models = vec![];
+    let mut verbose = false;
     let mut words = args.iter().copied();
     while let Some(word) = words.next() {
         let (values, option, choices) = match word {
             "-p" | "--print" => {
                 flags.push(word);
+                continue;
+            }
+            "--verbose" => {
+                verbose = true;
                 continue;
             }
             "--model" => {
@@ -286,8 +297,17 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         [one] => one,
         _ => return Ok(Invocation::Unsupported),
     };
-    let output = match (args, output, input, long) {
-        (["-p", "--output-format", "stream-json"], ..) => OutputFormat::StreamJson,
+    let stream_json = OutputFormat::StreamJson;
+    let (output, records) = match (args, output, input, long) {
+        (["-p", "--output-format", "stream-json"], ..) => (stream_json, false),
+        (["-p", "--output-format", "stream-json", "--verbose"], ..) => (stream_json, false),
+        (["-p", _, "--output-format", "stream-json", "--verbose"], ..) if prompt.is_some() => {
+            (stream_json, false)
+        }
+        (
+            ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
+            ..,
+        ) => (stream_json, true),
         (["-p", "--input-format", "stream-json"], ..) => {
             return Ok(Invocation::Refused {
                 message: STREAM_JSON_INPUT.to_owned(),
@@ -295,14 +315,17 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                 set_up: false,
             })
         }
-        (_, "text", "text", _) => OutputFormat::Text,
-        (_, "json", "text", false) => OutputFormat::Json,
+        _ if verbose => return Ok(Invocation::Unsupported),
+        (_, "text", "text", _) => (OutputFormat::Text, false),
+        (_, "json", "text", false) => (OutputFormat::Json, false),
         _ => return Ok(Invocation::Unsupported),
     };
     Ok(Invocation::Print(PrintOptions {
         prompt,
         model,
         output,
+        records,
+        verbose,
     }))
 }
 

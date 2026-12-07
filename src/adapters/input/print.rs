@@ -1,5 +1,8 @@
 //! Print mode: one prompt, from the prompt argument and piped stdin, answered on stdout as the
-//! reply's text or as one JSON result object.
+//! reply's text, as one JSON result object or as stream-json records; or, with stream-json input,
+//! one Turn for each user record on stdin.
+
+mod records;
 
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, IsTerminal, Read};
@@ -11,8 +14,10 @@ use serde_json::Value;
 use super::cli::{self, OutputFormat, PrintOptions};
 use crate::adapters::output::settings::PROJECT_FILE;
 use crate::adapters::output::temporary;
-use crate::domain::turn::{Reply, TurnError};
+use crate::domain::session::Message;
+use crate::domain::turn::{Part, Reply, TurnError, Usage};
 use crate::domain::workspace::PrintValues;
+use records::Records;
 
 const NO_INPUT: &str =
     "Error: Input must be provided either through stdin or as a prompt argument when using --print";
@@ -21,6 +26,9 @@ const STREAM_JSON_NEEDS_VERBOSE: &str =
     "Error: When using --print, --output-format=stream-json requires --verbose";
 /// ADR 0020's line for print mode without a configured Model.
 const NO_MODEL: &str = "Error: No model is configured. Pass --model, set \"model\" in settings, or set ANTHROPIC_MODEL.";
+/// The comparator's message for a connection that ended after the response started
+/// (fixtures/print/connection-reset-after-response-start.json).
+pub const CONNECTION_DROPPED: &str = "API Error: Connection dropped (ECONNRESET). Check the gateway set in ANTHROPIC_BASE_URL, then try again.";
 
 /// Why print mode has no Provider to send a prompt to.
 pub enum Unconfigured {
@@ -30,39 +38,48 @@ pub enum Unconfigured {
     Unsupported,
 }
 
-/// Reads the prompt from the prompt argument and stdin and answers it on stdout with `reply`,
-/// the configured Provider, after writing `notices` to stderr. The input errors, then the
-/// stream-json output check, then a missing Model, are reported before `reply` is called, so they
-/// send nothing. Without a usable Provider the prompt is not answered yet; that, and a missing
-/// Model, leave nothing behind.
-pub fn run(
+/// Reads the prompt from the prompt argument and stdin and answers it on stdout with `provider`,
+/// the configured Model's ID and the request that sends the history and the prompt to it, after
+/// writing `notices` to stderr. The input errors, then the stream-json output check, then a
+/// missing Model, are reported before anything is sent. Without a usable Provider the prompt is
+/// not answered yet; that, and a missing Model, leave nothing behind. With stream-json input the
+/// prompts are the user records on stdin instead.
+pub fn run<F>(
     options: PrintOptions,
     notices: &[String],
-    reply: Result<impl FnOnce(&str) -> Result<Reply, TurnError>, Unconfigured>,
-) -> ExitCode {
+    provider: Result<(String, F), Unconfigured>,
+) -> ExitCode
+where
+    F: FnMut(&[Message], &mut dyn FnMut(Part)) -> Result<Reply, TurnError>,
+{
     let started = Instant::now();
+    if options.records {
+        return answer_records(notices, provider, started);
+    }
     let prompt = read_input(options.prompt.as_deref());
     if let Some(message) = input_error(&prompt) {
         temporary::create_directory();
         return cli::refuse(message, 1);
     }
-    if options.output == OutputFormat::StreamJson {
+    if options.output == OutputFormat::StreamJson && !options.verbose {
         temporary::create_directory();
         return cli::refuse(STREAM_JSON_NEEDS_VERBOSE, 1);
     }
-    let reply = match reply {
-        Ok(reply) => reply,
-        Err(Unconfigured::NoModel) => return cli::refuse(NO_MODEL, 1),
-        Err(Unconfigured::Unsupported) => return cli::unsupported(),
+    let Some((model, mut send)) = configured(provider, notices) else {
+        return ExitCode::FAILURE;
     };
-    temporary::create_directory();
-    for notice in notices {
-        cli::report(notice);
+    let messages = [Message::User(prompt)];
+    if options.output == OutputFormat::StreamJson {
+        let mut records = Records::new(model);
+        records.init();
+        return match records.turn(&mut send, &messages, started) {
+            Ok(_) => ExitCode::SUCCESS,
+            Err(code) => code,
+        };
     }
-    match reply(&prompt) {
+    match send(&messages, &mut |_| {}) {
         Ok(reply) => cli::answer(&match options.output {
             OutputFormat::Json => format!("{}\n", result(&reply, started)),
-            // Stream-json never gets here: it was refused above.
             OutputFormat::Text | OutputFormat::StreamJson => format!("{}\n", reply.text),
         }),
         // As the comparator does, the message is the turn's text result, and the run fails.
@@ -70,11 +87,87 @@ pub fn run(
             let _ = cli::answer(&format!("{message}\n"));
             ExitCode::FAILURE
         }
-        Err(TurnError::Failed(reason) | TurnError::Invalid(reason)) => {
-            cli::report(format_args!("ryuzi: {reason}"));
+        Err(TurnError::Dropped(_)) if options.output == OutputFormat::Text => {
+            let _ = cli::answer(&format!("{CONNECTION_DROPPED}\n"));
             ExitCode::FAILURE
         }
+        Err(error) => fail(&error),
     }
+}
+
+/// Runs one Turn for each user record on stdin, as stream-json records, each Turn's request
+/// carrying the exchanges before it. A line that is not JSON ends the run before any Turn; no
+/// record at all ends it without output.
+fn answer_records<F>(
+    notices: &[String],
+    provider: Result<(String, F), Unconfigured>,
+    started: Instant,
+) -> ExitCode
+where
+    F: FnMut(&[Message], &mut dyn FnMut(Part)) -> Result<Reply, TurnError>,
+{
+    let prompts = match records::read_prompts(&read_stdin()) {
+        Ok(prompts) => prompts,
+        Err(records::Unread::Malformed(message)) => {
+            temporary::create_directory();
+            return cli::refuse(&message, 1);
+        }
+        Err(records::Unread::Unsupported) => return cli::unsupported(),
+    };
+    if prompts.is_empty() {
+        temporary::create_directory();
+        return ExitCode::SUCCESS;
+    }
+    let Some((model, mut send)) = configured(provider, notices) else {
+        return ExitCode::FAILURE;
+    };
+    let mut records = Records::new(model);
+    let mut history = Vec::new();
+    for (turn, prompt) in prompts.into_iter().enumerate() {
+        let started = if turn == 0 { started } else { Instant::now() };
+        history.push(Message::User(prompt));
+        records.init();
+        match records.turn(&mut send, &history, started) {
+            Ok(reply) => history.push(Message::Assistant(reply.text)),
+            Err(code) => return code,
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+/// The configured Model's ID and request, after setting up the temporary directory and writing
+/// `notices`; `None` after reporting why there is none.
+fn configured<F>(
+    provider: Result<(String, F), Unconfigured>,
+    notices: &[String],
+) -> Option<(String, F)> {
+    let provider = match provider {
+        Ok(provider) => provider,
+        Err(Unconfigured::NoModel) => {
+            cli::report(NO_MODEL);
+            return None;
+        }
+        Err(Unconfigured::Unsupported) => {
+            let _ = cli::unsupported();
+            return None;
+        }
+    };
+    temporary::create_directory();
+    for notice in notices {
+        cli::report(notice);
+    }
+    Some(provider)
+}
+
+/// Reports a Turn that got no reply on stderr; the run fails.
+fn fail(error: &TurnError) -> ExitCode {
+    match error {
+        TurnError::Failed(reason) | TurnError::Invalid(reason) => {
+            cli::report(format_args!("ryuzi: {reason}"))
+        }
+        TurnError::Dropped(_) => cli::report(format_args!("ryuzi: {CONNECTION_DROPPED}")),
+    }
+    ExitCode::FAILURE
 }
 
 /// The lines written before the request about what an untrusted Workspace's project settings
@@ -158,15 +251,102 @@ fn is_whitespace(c: char) -> bool {
 
 /// The compact JSON result of a successful reply, its keys in the characterized order.
 fn result(reply: &Reply, started: Instant) -> String {
-    let usage = &reply.usage;
-    let timeline = &reply.timeline;
-    let finished = Instant::now();
-    let first_content = timeline.first_text.unwrap_or(timeline.first_event);
-    let zero = || "0".to_owned();
-    let zeros = |names: &[&'static str]| -> Vec<(&'static str, String)> {
-        names.iter().map(|name| (*name, zero())).collect()
+    let turn = Turn {
+        session: &uuid_v4(),
+        model: &reply.model,
+        usage: reply.usage,
+        total: reply.usage,
+        index: 0,
+        started,
     };
-    let usage_object = object(&[
+    object(&turn.result(Some(reply)))
+}
+
+/// A Turn as its result reports it: the run's session ID, the Model ID as sent, the Turn's usage
+/// and the run's so far, the results before it, and when it started.
+struct Turn<'a> {
+    session: &'a str,
+    model: &'a str,
+    usage: Usage,
+    total: Usage,
+    index: usize,
+    started: Instant,
+}
+
+impl Turn<'_> {
+    /// The result's members, in the characterized order: of `reply`, or with `None` of a Turn
+    /// whose connection dropped after the response started
+    /// (fixtures/print/connection-reset-after-response-start.json), which has no first-content
+    /// timings.
+    fn result(&self, reply: Option<&Reply>) -> Vec<(&'static str, String)> {
+        let finished = Instant::now();
+        let zero = || "0".to_owned();
+        let null = || "null".to_owned();
+        let api_ms = reply.map_or(ms(self.started, finished), |reply| {
+            ms(reply.timeline.sent, reply.timeline.finished)
+        });
+        let stop_reason = match reply {
+            Some(reply) => reply.stop_reason.as_deref().map_or(null(), string),
+            None => string("stop_sequence"),
+        };
+        let mut members = vec![
+            ("duration_api_ms", api_ms),
+            ("stop_reason", stop_reason),
+            ("session_id", string(self.session)),
+            ("total_cost_usd", zero()),
+            ("usage", usage_object(&self.usage)),
+            ("modelUsage", model_usage(self.model, &self.total)),
+            ("permission_denials", "[]".to_owned()),
+            (
+                "terminal_reason",
+                string(reply.map_or("api_error", |_| "completed")),
+            ),
+            ("fast_mode_state", string("off")),
+            ("fast_mode_disabled_reason", string("sdk_opt_in_required")),
+            ("subagent_stats", subagent_stats()),
+            ("safety_stops", zero()),
+            ("is_error", reply.is_none().to_string()),
+            ("num_turns", "1".to_owned()),
+            ("subtype", string("success")),
+            ("api_error_status", null()),
+        ];
+        let Some(reply) = reply else {
+            members.extend([
+                ("api_error", string("connection_failed")),
+                ("result", string(CONNECTION_DROPPED)),
+                ("type", string("result")),
+                ("duration_ms", ms(self.started, finished)),
+                ("uuid", string(&uuid_v4())),
+                ("queued_turn_count", zero()),
+                ("result_index", self.index.to_string()),
+            ]);
+            return members;
+        };
+        let timeline = &reply.timeline;
+        let first_content = timeline.first_text.unwrap_or(timeline.first_event);
+        members.extend([
+            ("result", string(&reply.text)),
+            ("ttft_ms", ms(self.started, first_content)),
+            ("type", string("result")),
+            ("duration_ms", ms(self.started, finished)),
+            ("uuid", string(&uuid_v4())),
+            ("ttft_stream_ms", ms(self.started, timeline.first_event)),
+            ("time_to_request_ms", ms(self.started, timeline.sent)),
+            ("first_content_frame_ms", ms(self.started, first_content)),
+            ("queued_turn_count", zero()),
+            ("result_index", self.index.to_string()),
+        ]);
+        members
+    }
+}
+
+fn zeros(names: &[&'static str]) -> Vec<(&'static str, String)> {
+    names.iter().map(|name| (*name, "0".to_owned())).collect()
+}
+
+/// A result's usage object.
+fn usage_object(usage: &Usage) -> String {
+    object(&[
         ("input_tokens", usage.input_tokens.to_string()),
         (
             "cache_creation_input_tokens",
@@ -197,12 +377,17 @@ fn result(reply: &Reply, started: Instant) -> String {
         ("iterations", "[]".to_owned()),
         ("speed", string("standard")),
         ("fallback_credit", "null".to_owned()),
-    ]);
-    // ADR 0020: no cost, and no context window or output limit without a model listing, which
-    // this Provider does not read; the Provider's registry ID; the Model ID as sent; and the
-    // comparator's own cost basis for a model with no known price.
-    let model_usage = object(&[(
-        reply.model.as_str(),
+    ])
+}
+
+/// A result's model usage of `usage` for `model`. ADR 0020: no cost, and no context window or
+/// output limit without a model listing, which this Provider does not read; the Provider's
+/// registry ID; the Model ID as sent; and the comparator's own cost basis for a model with no
+/// known price.
+fn model_usage(model: &str, usage: &Usage) -> String {
+    let zero = || "0".to_owned();
+    object(&[(
+        model,
         object(&[
             ("inputTokens", usage.input_tokens.to_string()),
             ("outputTokens", usage.output_tokens.to_string()),
@@ -221,12 +406,17 @@ fn result(reply: &Reply, started: Instant) -> String {
             ("thinkingTokens", zero()),
             ("cacheCreationEphemeral5mInputTokens", zero()),
             ("cacheCreationEphemeral1hInputTokens", zero()),
-            ("canonicalModel", string(&reply.model)),
+            ("canonicalModel", string(model)),
             ("provider", string("anthropic")),
             ("costBasis", string("unknown")),
         ]),
-    )]);
-    let subagent_stats = object(&[
+    )])
+}
+
+/// A result's subagent statistics: none.
+fn subagent_stats() -> String {
+    let zero = || "0".to_owned();
+    object(&[
         ("spawned", zero()),
         (
             "requested",
@@ -243,40 +433,6 @@ fn result(reply: &Reply, started: Instant) -> String {
             object(&zeros(&["depth_limit", "concurrency_limit", "budget"])),
         ),
         ("by_type", "{}".to_owned()),
-    ]);
-    object(&[
-        ("duration_api_ms", ms(timeline.sent, timeline.finished)),
-        (
-            "stop_reason",
-            reply
-                .stop_reason
-                .as_deref()
-                .map_or("null".to_owned(), string),
-        ),
-        ("session_id", string(&uuid_v4())),
-        ("total_cost_usd", zero()),
-        ("usage", usage_object),
-        ("modelUsage", model_usage),
-        ("permission_denials", "[]".to_owned()),
-        ("terminal_reason", string("completed")),
-        ("fast_mode_state", string("off")),
-        ("fast_mode_disabled_reason", string("sdk_opt_in_required")),
-        ("subagent_stats", subagent_stats),
-        ("safety_stops", zero()),
-        ("is_error", "false".to_owned()),
-        ("num_turns", "1".to_owned()),
-        ("subtype", string("success")),
-        ("api_error_status", "null".to_owned()),
-        ("result", string(&reply.text)),
-        ("ttft_ms", ms(started, first_content)),
-        ("type", string("result")),
-        ("duration_ms", ms(started, finished)),
-        ("uuid", string(&uuid_v4())),
-        ("ttft_stream_ms", ms(started, timeline.first_event)),
-        ("time_to_request_ms", ms(started, timeline.sent)),
-        ("first_content_frame_ms", ms(started, first_content)),
-        ("queued_turn_count", zero()),
-        ("result_index", zero()),
     ])
 }
 

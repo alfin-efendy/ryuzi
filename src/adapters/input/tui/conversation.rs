@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use super::keys::Key;
 use super::view::{self, Entry};
 use super::wrap;
-use crate::adapters::input::selection;
+use crate::adapters::input::{print, selection};
 use crate::adapters::output::process;
 use crate::application::chat::{Chat, Delta, LoginError, Outgoing};
 use crate::domain::model::ModelRef;
@@ -479,5 +479,7 @@ fn refusal(denied: &Denied) -> String {
 fn failure(error: &TurnError) -> String {
     match error {
         TurnError::Failed(reason) | TurnError::Invalid(reason) => reason.clone(),
+        // The comparator's display of this failure is a later entry's (P08-dropped-stream.json).
+        TurnError::Dropped(_) => print::CONNECTION_DROPPED.to_owned(),
     }
 }

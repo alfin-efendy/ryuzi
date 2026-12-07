@@ -16,6 +16,8 @@ use adapters::output::{git_ignore, repository, settings, temporary};
 use application::chat::{Chat, Provider};
 use application::model::ModelSources;
 use application::workspace::{Opening, Profile};
+use domain::session::Message;
+use domain::turn::Part;
 use domain::workspace::{ProjectValues, TrustRoot};
 
 fn main() -> ExitCode {
@@ -87,13 +89,18 @@ fn main() -> ExitCode {
                 options,
                 &notices,
                 provider.map(|(provider, model)| {
-                    move |prompt: &str| {
-                        if ignore_local_settings {
-                            // Housekeeping, as on the comparator: a failure does not stop the turn.
-                            let _ = git_ignore::ignore_local_settings();
+                    let send = {
+                        let model = model.clone();
+                        move |messages: &[Message], part: &mut dyn FnMut(Part)| {
+                            if ignore_local_settings {
+                                // Housekeeping, as on the comparator: a failure does not stop the
+                                // turn.
+                                let _ = git_ignore::ignore_local_settings();
+                            }
+                            provider.converse(&model, messages, part)
                         }
-                        provider.reply(&model, prompt)
-                    }
+                    };
+                    (model, send)
                 }),
             )
         }
