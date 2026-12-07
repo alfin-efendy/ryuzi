@@ -7,9 +7,10 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 use crate::application::workspace::Profile;
+use crate::domain::renderer::{BootRecord, Disabled, Pending, Strikes};
 
 /// The global state file as it was read at launch.
 pub struct GlobalState {
@@ -45,20 +46,147 @@ impl Profile for GlobalState {
     /// Reads the file again, so that what another launch wrote since this one read it is kept,
     /// adds the trust record and replaces the file. A failure names the file.
     fn record_trust(&mut self, folder: &Path) -> io::Result<()> {
-        let path = &self.path;
-        let named =
-            |error: io::Error| io::Error::new(error.kind(), format!("{}: {error}", path.display()));
-        let mut state = match serde_json::from_slice(&fs::read(path).map_err(named)?) {
-            Ok(Value::Object(state)) => state,
-            Ok(_) => return Err(named(io::Error::other("not a JSON object"))),
-            Err(error) => return Err(named(error.into())),
-        };
-        add_trust(&mut state, folder);
+        self.state = update_file(&self.path, |state| add_trust(state, folder))?;
+        Ok(())
+    }
+}
+
+/// Reads the global state file at `path` afresh, applies `change` and replaces the file when
+/// anything changed. Returns the state as changed. A failure names the file.
+fn update_file(
+    path: &Path,
+    change: impl FnOnce(&mut Map<String, Value>),
+) -> io::Result<Map<String, Value>> {
+    let named =
+        |error: io::Error| io::Error::new(error.kind(), format!("{}: {error}", path.display()));
+    let mut state = match serde_json::from_slice(&fs::read(path).map_err(named)?) {
+        Ok(Value::Object(state)) => state,
+        Ok(_) => return Err(named(io::Error::other("not a JSON object"))),
+        Err(error) => return Err(named(error.into())),
+    };
+    let before = state.clone();
+    change(&mut state);
+    if state != before {
         let mut text = serde_json::to_string_pretty(&state)?;
         text.push('\n');
         replace(path, |file| file.write_all(text.as_bytes())).map_err(named)?;
-        self.state = state;
-        Ok(())
+    }
+    Ok(state)
+}
+
+/// Applies `change` to the boot record of the global state file, read afresh, and writes the
+/// file when the record changed. Without a profile location, `change` sees an empty record and
+/// nothing is written.
+pub fn change_boot_record<T>(change: impl FnOnce(&mut BootRecord) -> T) -> io::Result<T> {
+    let Some(path) = state_file() else {
+        return Ok(change(&mut BootRecord::default()));
+    };
+    let mut change = Some(change);
+    let mut result = None;
+    update_file(&path, |state| {
+        let mut record = boot_record(state);
+        if let Some(change) = change.take() {
+            result = Some(change(&mut record));
+        }
+        set_boot_record(state, &record);
+    })?;
+    Ok(result.expect("the change ran"))
+}
+
+/// Records that a trailing backslash and Enter inserted a newline, as `hasUsedBackslashReturn`.
+pub fn record_backslash_return() -> io::Result<()> {
+    if let Some(path) = state_file() {
+        update_file(&path, |state| {
+            state.insert("hasUsedBackslashReturn".into(), Value::Bool(true));
+        })?;
+    }
+    Ok(())
+}
+
+const BOOT_PENDING: &str = "fullscreenBootPending";
+const BOOT_STRIKES: &str = "fullscreenBootStrikes";
+const AUTO_DISABLED: &str = "fullscreenAutoDisabled";
+
+/// The boot record as the state keeps it. Entries it cannot read are left out, and so dropped
+/// when the record is written back.
+fn boot_record(state: &Map<String, Value>) -> BootRecord {
+    let text = |value: &Value, key: &str| Some(value.get(key)?.as_str()?.to_owned());
+    let number = |value: &Value, key: &str| value.get(key)?.as_u64();
+    let pending = state
+        .get(BOOT_PENDING)
+        .and_then(Value::as_object)
+        .map(|entries| {
+            entries
+                .iter()
+                .filter_map(|(pid, entry)| {
+                    Some(Pending {
+                        pid: pid.parse().ok().filter(|pid| *pid >= 1)?,
+                        started_at: number(entry, "startedAt")?,
+                        version: text(entry, "version")?,
+                        host: text(entry, "host")?,
+                        platform: text(entry, "platform")?,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let strikes = state.get(BOOT_STRIKES).and_then(|strikes| {
+        Some(Strikes {
+            count: u32::try_from(number(strikes, "count")?).ok()?,
+            version: text(strikes, "version")?,
+        })
+    });
+    let disabled = state.get(AUTO_DISABLED).and_then(|disabled| {
+        Some(Disabled {
+            version: text(disabled, "version")?,
+            at: number(disabled, "at")?,
+            strikes: u32::try_from(number(disabled, "strikes")?).ok()?,
+        })
+    });
+    BootRecord {
+        pending,
+        strikes,
+        disabled,
+    }
+}
+
+/// Writes `record` into the state: each part under its key, and no key for an empty part. Keys
+/// already present keep their place.
+fn set_boot_record(state: &mut Map<String, Value>, record: &BootRecord) {
+    let pending = record.pending.iter().map(|entry| {
+        let value = json!({
+            "startedAt": entry.started_at,
+            "version": entry.version,
+            "host": entry.host,
+            "platform": entry.platform,
+        });
+        (entry.pid.to_string(), value)
+    });
+    let pending = Value::Object(pending.collect());
+    let strikes = record
+        .strikes
+        .as_ref()
+        .map(|strikes| json!({ "count": strikes.count, "version": strikes.version }));
+    let disabled = record.disabled.as_ref().map(|disabled| {
+        json!({ "version": disabled.version, "at": disabled.at, "strikes": disabled.strikes })
+    });
+    let parts = [
+        (
+            BOOT_PENDING,
+            (!record.pending.is_empty()).then_some(pending),
+        ),
+        (BOOT_STRIKES, strikes),
+        (AUTO_DISABLED, disabled),
+    ];
+    for (key, value) in parts {
+        match value {
+            Some(value) => {
+                state.insert(key.into(), value);
+            }
+            None => {
+                state.shift_remove(key);
+            }
+        }
     }
 }
 
@@ -85,8 +213,8 @@ pub fn state_file() -> Option<PathBuf> {
     Some(profile_dir()?.join(".ryuzi.json"))
 }
 
-/// The directory that holds the global state file.
-fn profile_dir() -> Option<PathBuf> {
+/// The directory that holds the global state file, the user settings file and the history.
+pub fn profile_dir() -> Option<PathBuf> {
     env::var_os("RYUZI_CONFIG_DIR")
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from)
@@ -261,6 +389,51 @@ mod tests {
         assert!(result.is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), old);
         assert_eq!(scratch.names(), [".ryuzi.json"]);
+    }
+
+    #[test]
+    fn the_boot_record_is_read_and_written_under_its_three_keys() {
+        let state = object(
+            r#"{"a": 1, "fullscreenBootPending": {
+                "12": {"startedAt": 5, "version": "0.1.0", "host": "h", "platform": "windows"},
+                "0": {"startedAt": 5, "version": "0.1.0", "host": "h", "platform": "windows"},
+                "x": {}, "13": "not an object"},
+               "fullscreenBootStrikes": {"count": 1, "version": "0.1.0"}, "z": 2}"#,
+        );
+        let mut record = boot_record(&state);
+        assert_eq!(record.pending.len(), 1);
+        assert_eq!(record.pending[0].pid, 12);
+        assert_eq!(
+            record.strikes.as_ref().map(|strikes| strikes.count),
+            Some(1)
+        );
+        record.disarm(12);
+        record.disabled = Some(Disabled {
+            version: "0.1.0".into(),
+            at: 9,
+            strikes: 2,
+        });
+        let mut written = state.clone();
+        set_boot_record(&mut written, &record);
+        assert_eq!(
+            Value::Object(written).to_string(),
+            r#"{"a":1,"z":2,"fullscreenAutoDisabled":{"version":"0.1.0","at":9,"strikes":2}}"#
+        );
+    }
+
+    #[test]
+    fn an_unchanged_state_is_not_written() {
+        let scratch = Scratch::new("unchanged");
+        let path = scratch.0.join(".ryuzi.json");
+        let compact = r#"{"hasUsedBackslashReturn":true,"fullscreenBootStrikes":{"count":1,"version":"0.1.0"}}"#;
+        fs::write(&path, compact).unwrap();
+        update_file(&path, |state| {
+            state.insert("hasUsedBackslashReturn".into(), Value::Bool(true));
+            let record = boot_record(state);
+            set_boot_record(state, &record);
+        })
+        .unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), compact);
     }
 
     #[test]

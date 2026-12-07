@@ -15,6 +15,13 @@ pub const FOREIGN_LIMIT_MS: u64 = 30 * 24 * 60 * 60 * 1000;
 /// Strikes for one version that turn fullscreen off.
 pub const STICKY_STRIKES: u32 = 2;
 
+/// How the shell draws: in the alternate screen, or inline on the main screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Renderer {
+    Fullscreen,
+    Classic,
+}
+
 /// A fullscreen launch that has not yet turned healthy.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pending {
@@ -89,8 +96,85 @@ pub fn check(
     launch: &Launch,
     gone: impl Fn(u32) -> bool,
 ) -> (BootRecord, Verdict) {
-    let _ = (launch, &gone);
-    (record.clone(), Verdict::Clear)
+    let disabled = record
+        .disabled
+        .clone()
+        .filter(|disabled| disabled.version == launch.version);
+    let mut count = record
+        .strikes
+        .as_ref()
+        .filter(|strikes| strikes.version == launch.version)
+        .map_or(0, |strikes| strikes.count);
+    let mut failed = 0;
+    let mut alive = false;
+    let mut pending = Vec::new();
+    for entry in &record.pending {
+        let age = launch.now.saturating_sub(entry.started_at);
+        if entry.host != launch.host || entry.platform != launch.platform {
+            // Another machine's launch: this one cannot tell whether it is running.
+            if age <= FOREIGN_LIMIT_MS {
+                pending.push(entry.clone());
+            }
+        } else if entry.pid == launch.pid || gone(entry.pid) {
+            if entry.version == launch.version {
+                failed += 1;
+            }
+        } else if age <= ALIVE_LIMIT_MS {
+            alive = true;
+            pending.push(entry.clone());
+        }
+    }
+    let mut next = BootRecord {
+        pending,
+        strikes: None,
+        disabled,
+    };
+    let verdict = if next.disabled.is_some() {
+        Verdict::Disabled
+    } else if failed > 0 {
+        count += failed;
+        if count >= STICKY_STRIKES {
+            next.disabled = Some(Disabled {
+                version: launch.version.into(),
+                at: launch.now,
+                strikes: count,
+            });
+            count = 0;
+            Verdict::Tripped
+        } else {
+            Verdict::Strike
+        }
+    } else if alive {
+        Verdict::PendingAlive
+    } else {
+        Verdict::Clear
+    };
+    next.strikes = (count > 0).then(|| Strikes {
+        count,
+        version: launch.version.into(),
+    });
+    (next, verdict)
+}
+
+impl BootRecord {
+    /// Records a fullscreen launch that is starting.
+    pub fn arm(&mut self, entry: Pending) {
+        self.pending.retain(|pending| pending.pid != entry.pid);
+        self.pending.push(entry);
+    }
+
+    /// Clears the record of the launch `pid` once it is healthy or ends cleanly, and the strikes
+    /// with it.
+    pub fn disarm(&mut self, pid: u32) {
+        self.pending.retain(|pending| pending.pid != pid);
+        self.strikes = None;
+    }
+
+    /// Turns fullscreen back on, as /tui fullscreen does.
+    pub fn reset(&mut self) {
+        self.strikes = None;
+        self.disabled = None;
+    }
 }
 
 #[cfg(test)]
@@ -269,6 +353,26 @@ mod tests {
         });
         assert_eq!(verdict, Verdict::Strike);
         assert_eq!(next.pending, []);
+    }
+
+    #[test]
+    fn a_healthy_or_clean_launch_clears_its_entry_and_the_strikes() {
+        let mut record = BootRecord {
+            pending: vec![pending(ALIVE, MINUTE, "here")],
+            strikes: strikes(1),
+            disabled: None,
+        };
+        record.arm(pending(OWN, 0, "here"));
+        assert_eq!(record.pending.len(), 2);
+        record.disarm(OWN);
+        assert_eq!(
+            record,
+            BootRecord {
+                pending: vec![pending(ALIVE, MINUTE, "here")],
+                strikes: None,
+                disabled: None,
+            }
+        );
     }
 
     #[test]

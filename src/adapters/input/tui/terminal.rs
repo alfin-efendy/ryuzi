@@ -1,92 +1,156 @@
-//! The console the shell runs in: raw key input, the modes the shell sets while it runs, and
-//! their restoration. The mode sequences are written as the comparator writes them
-//! (fixtures/terminal/first-run-120x40.json); crossterm's own mouse command would use the console
-//! API on Windows and set another mouse encoding.
+//! The console the shell runs in: virtual-terminal key input read on a thread of its own, the
+//! modes the shell sets while it runs, and their restoration. The mode sequences are written as
+//! the comparator writes them (fixtures/terminal/first-run-120x40.json, exit-paths.json); the
+//! console input mode follows fixtures/terminal/console-mode-interactive-80x24.json: 0x0208 while
+//! the shell runs, then 0x0007, then the mode it started with.
 
+use std::collections::VecDeque;
 use std::io::{self, Write};
-use std::time::Instant;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::time::{Duration, Instant};
 
-use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
-use crossterm::terminal;
-
+use super::keys::{Input, Parser, ESCAPE_HOLD};
 use super::view::{COMMAND, PRODUCT};
 
 /// Bracketed paste, 2031, focus reporting, kitty keyboard flags 5 and modifyOtherKeys 2.
 const SHELL_MODES: &str = "\x1b[?2004h\x1b[?2031h\x1b[?1004h\x1b[<u\x1b[>5u\x1b[>4;2m";
+/// The modes written again before a key read long after the previous one.
+const RESUMED_MODES: &str = "\x1b[?2004h\x1b[<u\x1b[>5u\x1b[>4;2m";
 /// Everything `SHELL_MODES` set except focus reporting, which the comparator leaves set too.
 const RESET_SHELL_MODES: &str = "\x1b[>4m\x1b[<u\x1b[?2031l\x1b[?2004l";
 const MOUSE: &str = "\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h";
 const RESET_MOUSE: &str = "\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l";
+/// A key read longer than this after the previous read is preceded by `RESUMED_MODES`.
+const RESUME_AFTER: Duration = Duration::from_secs(5);
 
-/// The keys the shell acts on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Key {
-    Up,
-    Down,
-    Enter,
-    Esc,
-    CtrlC,
+/// What the console reports.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Event {
+    Input(Input),
+    Resize,
 }
 
-/// Waits for the next key the shell acts on. `None` once `deadline` has passed.
-pub fn next_key(deadline: Option<Instant>) -> io::Result<Option<Key>> {
-    loop {
-        if let Some(deadline) = deadline {
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() || !event::poll(left)? {
-                return Ok(None);
-            }
-        }
-        let Event::Key(key) = event::read()? else {
-            continue;
-        };
-        if key.kind != KeyEventKind::Press {
-            continue;
-        }
-        let pressed = match key.code {
-            KeyCode::Up => Key::Up,
-            KeyCode::Down => Key::Down,
-            KeyCode::Enter => Key::Enter,
-            KeyCode::Esc => Key::Esc,
-            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => Key::CtrlC,
-            _ => continue,
-        };
-        return Ok(Some(pressed));
-    }
+/// What the reader thread sends.
+enum Received {
+    Text(String),
+    Resize,
 }
 
 /// The console while the shell runs. Dropping it restores the console.
 pub struct Console {
     alternate: bool,
     restored: bool,
+    modes: mode::Saved,
+    received: Receiver<Received>,
+    parser: Parser,
+    /// When a held ESC becomes the Escape key.
+    held: Option<Instant>,
+    inputs: VecDeque<Input>,
+    last_read: Instant,
 }
 
 impl Console {
-    /// Switches to raw input, sets the shell's modes and title, and hides the cursor.
+    /// Switches the console input to raw virtual-terminal input, starts reading it, sets the
+    /// shell's modes and title, and hides the cursor.
     pub fn open() -> io::Result<Console> {
         #[cfg(windows)]
         crossterm::ansi_support::supports_ansi();
-        terminal::enable_raw_mode()?;
+        let modes = mode::Saved::raw()?;
         let console = Console {
             alternate: false,
             restored: false,
+            modes,
+            received: reader::spawn(),
+            parser: Parser::default(),
+            held: None,
+            inputs: VecDeque::new(),
+            last_read: Instant::now(),
         };
         write(&format!("\x1b]0;{COMMAND}\x07{SHELL_MODES}\x1b[?25l"))?;
         Ok(console)
     }
 
-    /// Enters the alternate screen, clears it and turns on mouse reporting.
+    /// Waits for the next key, paste or resize. `None` once `deadline` has passed. A lone ESC is
+    /// held for [`ESCAPE_HOLD`] in case it starts a sequence.
+    pub fn next(&mut self, deadline: Option<Instant>) -> io::Result<Option<Event>> {
+        loop {
+            if let Some(input) = self.inputs.pop_front() {
+                return Ok(Some(Event::Input(input)));
+            }
+            let until = match (self.held, deadline) {
+                (Some(hold), Some(deadline)) => Some(hold.min(deadline)),
+                (hold, deadline) => hold.or(deadline),
+            };
+            let received = match until {
+                Some(until) => {
+                    let left = until.saturating_duration_since(Instant::now());
+                    self.received.recv_timeout(left)
+                }
+                None => self
+                    .received
+                    .recv()
+                    .map_err(|_| RecvTimeoutError::Disconnected),
+            };
+            match received {
+                Ok(Received::Text(text)) => {
+                    let now = Instant::now();
+                    if now.duration_since(self.last_read) > RESUME_AFTER {
+                        self.resume()?;
+                    }
+                    self.last_read = now;
+                    self.inputs.extend(self.parser.push(&text));
+                    self.held = self.parser.holding().then(|| now + ESCAPE_HOLD);
+                }
+                Ok(Received::Resize) => return Ok(Some(Event::Resize)),
+                Err(RecvTimeoutError::Timeout) => {
+                    let now = Instant::now();
+                    if self.held.is_some_and(|held| now >= held) {
+                        self.inputs.extend(self.parser.flush());
+                        self.held = self.parser.holding().then(|| now + ESCAPE_HOLD);
+                    } else if deadline.is_some_and(|deadline| now >= deadline) {
+                        return Ok(None);
+                    }
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Err(io::Error::other("the console input closed"));
+                }
+            }
+        }
+    }
+
+    /// Writes the shell's modes again, after the terminal may have lost them.
+    fn resume(&self) -> io::Result<()> {
+        let mouse = if self.alternate { MOUSE } else { "" };
+        write(&format!("{RESUMED_MODES}{mouse}"))
+    }
+
+    /// Enters the alternate screen, clears it, turns on mouse reporting and sets the title.
     pub fn enter_alternate(&mut self) -> io::Result<()> {
         self.alternate = true;
-        write("\x1b[?1049h\x1b[2J")?;
-        write_mouse_modes(MOUSE)?;
+        write(&format!(
+            "\x1b[?1049h\x1b[2J{MOUSE}\x1b]0;✳ {PRODUCT}\x07\x1b[?25l"
+        ))
+    }
+
+    /// Turns off mouse reporting and returns to the main screen, where the cursor is back where
+    /// it was before the alternate screen.
+    pub fn leave_alternate(&mut self) -> io::Result<()> {
+        self.alternate = false;
+        write(&format!("{RESET_MOUSE}\x1b[?1049l"))
+    }
+
+    /// Sets the composer's title on the main screen and hides the cursor, which a dropped
+    /// ratatui terminal shows.
+    pub fn start_inline(&self) -> io::Result<()> {
         write(&format!("\x1b]0;✳ {PRODUCT}\x07\x1b[?25l"))
     }
 
-    /// Leaves the alternate screen, resets the shell's modes, shows the cursor and clears the
-    /// title; then prints `message` from the next row, one line per row. With `spare_row`, one
-    /// blank row stays below the cursor, scrolling the screen when the cursor is on its last row.
-    pub fn close(mut self, message: &[String], spare_row: bool) -> io::Result<()> {
+    /// Restores the terminal's modes, shows the cursor, clears the title and returns the console
+    /// input to cooked mode; then prints `message` from the next row, one line per row. With
+    /// `spare_row`, one blank row stays below the cursor, scrolling the screen when the cursor
+    /// is on its last row. The input mode the shell started with comes back when the console is
+    /// dropped.
+    pub fn close(&mut self, message: &[String], spare_row: bool) -> io::Result<()> {
         self.restore()?;
         let mut text = String::new();
         for line in message {
@@ -107,13 +171,15 @@ impl Console {
             return Ok(());
         }
         self.restored = true;
-        let mut written = Ok(());
+        // The mouse resets are written even when mouse reporting was never set, as the
+        // comparator does.
+        let mut text = RESET_MOUSE.to_owned();
         if self.alternate {
-            written = write_mouse_modes(RESET_MOUSE).and_then(|()| write("\x1b[?1049l"));
+            text.push_str("\x1b[?1049l");
         }
-        let reset = format!("\x1b[?25h{RESET_SHELL_MODES}\x1b]0;\x07");
-        written = written.and(write(&reset));
-        terminal::disable_raw_mode()?;
+        text.push_str(&format!("\x1b[?25h{RESET_SHELL_MODES}\x1b]0;\x07"));
+        let written = write(&text);
+        self.modes.cooked();
         written
     }
 }
@@ -121,31 +187,27 @@ impl Console {
 impl Drop for Console {
     fn drop(&mut self) {
         let _ = self.restore();
+        self.modes.restore();
     }
 }
 
-/// Writes mouse mode requests. The Windows console host forwards them to the hosting terminal
-/// only while its client reads input as VT sequences, so that mode is on during the write; the
-/// shell reads console key records otherwise.
-fn write_mouse_modes(text: &str) -> io::Result<()> {
-    #[cfg(windows)]
-    let _vt_input = vt_input::On::new()?;
-    write(text)
-}
-
-fn write(text: &str) -> io::Result<()> {
+pub fn write(text: &str) -> io::Result<()> {
     let mut stdout = io::stdout().lock();
     stdout.write_all(text.as_bytes())?;
     stdout.flush()
 }
 
+/// The console input mode.
 #[cfg(windows)]
-mod vt_input {
+mod mode {
     use std::ffi::c_void;
     use std::io;
     use std::os::windows::io::AsRawHandle;
 
-    const ENABLE_VIRTUAL_TERMINAL_INPUT: u32 = 0x0200;
+    /// Window input and virtual-terminal input: no processed input, line input or echo.
+    const RAW: u32 = 0x0208;
+    /// Processed input, line input and echo.
+    const COOKED: u32 = 0x0007;
 
     #[link(name = "kernel32")]
     extern "system" {
@@ -153,31 +215,210 @@ mod vt_input {
         fn SetConsoleMode(console: *mut c_void, mode: u32) -> i32;
     }
 
-    /// VT input on the console input buffer until dropped.
-    pub struct On {
-        previous: u32,
+    /// The input mode the shell started with, while the shell has set another.
+    pub struct Saved {
+        original: u32,
+        restored: bool,
     }
 
-    impl On {
-        pub fn new() -> io::Result<On> {
-            let console = io::stdin().as_raw_handle();
-            let mut previous = 0;
-            // SAFETY: the handle is this process's stdin, a console, and `previous` is valid.
-            if unsafe { GetConsoleMode(console, &mut previous) } == 0 {
+    impl Saved {
+        pub fn raw() -> io::Result<Saved> {
+            let mut original = 0;
+            // SAFETY: the handle is this process's stdin, and `original` is valid for writes.
+            if unsafe { GetConsoleMode(io::stdin().as_raw_handle(), &mut original) } == 0 {
                 return Err(io::Error::last_os_error());
             }
-            // SAFETY: as above; the mode only adds a documented input flag.
-            if unsafe { SetConsoleMode(console, previous | ENABLE_VIRTUAL_TERMINAL_INPUT) } == 0 {
-                return Err(io::Error::last_os_error());
+            set(RAW)?;
+            Ok(Saved {
+                original,
+                restored: false,
+            })
+        }
+
+        pub fn cooked(&self) {
+            let _ = set(COOKED);
+        }
+
+        pub fn restore(&mut self) {
+            if !self.restored {
+                self.restored = true;
+                let _ = set(self.original);
             }
-            Ok(On { previous })
         }
     }
 
-    impl Drop for On {
-        fn drop(&mut self) {
-            // SAFETY: restores the mode read in `new` on the same handle.
-            unsafe { SetConsoleMode(io::stdin().as_raw_handle(), self.previous) };
+    fn set(mode: u32) -> io::Result<()> {
+        // SAFETY: the handle is this process's stdin, a console; the mode is a plain value.
+        match unsafe { SetConsoleMode(io::stdin().as_raw_handle(), mode) } {
+            0 => Err(io::Error::last_os_error()),
+            _ => Ok(()),
         }
+    }
+}
+
+#[cfg(not(windows))]
+mod mode {
+    use std::io;
+
+    pub struct Saved;
+
+    impl Saved {
+        pub fn raw() -> io::Result<Saved> {
+            crossterm::terminal::enable_raw_mode()?;
+            Ok(Saved)
+        }
+
+        pub fn cooked(&self) {
+            let _ = crossterm::terminal::disable_raw_mode();
+        }
+
+        pub fn restore(&mut self) {}
+    }
+}
+
+/// The thread that reads the console input.
+#[cfg(windows)]
+mod reader {
+    use std::ffi::c_void;
+    use std::io;
+    use std::os::windows::io::AsRawHandle;
+    use std::sync::mpsc::{self, Receiver, Sender};
+    use std::thread;
+
+    use super::Received;
+
+    const KEY_EVENT: u16 = 0x0001;
+    const WINDOW_BUFFER_SIZE_EVENT: u16 = 0x0004;
+    const VK_MENU: u16 = 0x12;
+
+    /// An INPUT_RECORD, read as a key event; the other events are told apart by `kind` only.
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct InputRecord {
+        kind: u16,
+        _padding: u16,
+        key_down: i32,
+        repeat: u16,
+        virtual_key: u16,
+        _scan_code: u16,
+        unit: u16,
+        _control: u32,
+    }
+
+    impl InputRecord {
+        /// The console host types a character outside the keyboard's reach, such as one outside
+        /// the Basic Multilingual Plane in pasted text, as an Alt+numpad sequence whose Alt
+        /// key-up record carries it, one UTF-16 unit each.
+        fn alt_up(&self) -> bool {
+            self.key_down == 0 && self.virtual_key == VK_MENU
+        }
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn ReadConsoleInputW(
+            console: *mut c_void,
+            records: *mut InputRecord,
+            length: u32,
+            read: *mut u32,
+        ) -> i32;
+    }
+
+    /// Reads key and resize records until the console input closes. With virtual-terminal
+    /// input, every key arrives as the characters of its sequence on key-down records; the
+    /// records are read as the comparator's runtime reads them.
+    pub fn spawn() -> Receiver<Received> {
+        let (sender, receiver) = mpsc::channel();
+        let console = io::stdin().as_raw_handle() as usize;
+        thread::spawn(move || read(console as *mut c_void, &sender));
+        receiver
+    }
+
+    fn read(console: *mut c_void, sender: &Sender<Received>) {
+        let mut records = [InputRecord::default(); 128];
+        // A high surrogate whose low half has not arrived yet.
+        let mut units: Vec<u16> = Vec::new();
+        loop {
+            let mut read = 0;
+            // SAFETY: the buffer holds `records.len()` records and `read` is valid for writes.
+            let ok = unsafe {
+                ReadConsoleInputW(
+                    console,
+                    records.as_mut_ptr(),
+                    records.len() as u32,
+                    &mut read,
+                )
+            };
+            if ok == 0 {
+                return;
+            }
+            for record in &records[..read as usize] {
+                match record.kind {
+                    KEY_EVENT if record.unit != 0 && (record.key_down != 0 || record.alt_up()) => {
+                        let repeat = usize::from(record.repeat.max(1));
+                        units.extend(std::iter::repeat_n(record.unit, repeat));
+                    }
+                    WINDOW_BUFFER_SIZE_EVENT => {
+                        let sent =
+                            send_text(&mut units, sender) && sender.send(Received::Resize).is_ok();
+                        if !sent {
+                            return;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if !send_text(&mut units, sender) {
+                return;
+            }
+        }
+    }
+
+    /// Sends the complete characters of `units` and keeps a trailing high surrogate. `false`
+    /// once nobody receives.
+    fn send_text(units: &mut Vec<u16>, sender: &Sender<Received>) -> bool {
+        let keep = match units.last() {
+            Some(unit) if (0xD800..0xDC00).contains(unit) => units.len() - 1,
+            _ => units.len(),
+        };
+        if keep == 0 {
+            return true;
+        }
+        let text = String::from_utf16_lossy(&units[..keep]);
+        units.drain(..keep);
+        sender.send(Received::Text(text)).is_ok()
+    }
+}
+
+#[cfg(not(windows))]
+mod reader {
+    use std::io::{self, Read};
+    use std::sync::mpsc::{self, Receiver};
+    use std::thread;
+
+    use super::Received;
+
+    pub fn spawn() -> Receiver<Received> {
+        let (sender, receiver) = mpsc::channel();
+        thread::spawn(move || {
+            let mut buffer = [0u8; 1024];
+            let mut pending = Vec::new();
+            while let Ok(read) = io::stdin().read(&mut buffer) {
+                if read == 0 {
+                    return;
+                }
+                pending.extend_from_slice(&buffer[..read]);
+                let valid = match std::str::from_utf8(&pending) {
+                    Ok(text) => text.len(),
+                    Err(error) => error.valid_up_to(),
+                };
+                let text = String::from_utf8_lossy(&pending[..valid]).into_owned();
+                pending.drain(..valid);
+                if sender.send(Received::Text(text)).is_err() {
+                    return;
+                }
+            }
+        });
+        receiver
     }
 }

@@ -423,7 +423,8 @@ fn composer_hints_last_their_periods() {
     check("ctrl-j", "Notepad", 5000, 200);
     check("block", "expand", 8000, 200);
     check("ctrl-c", "Ctrl-C", 800, 100);
-    let indicator = |label: &str| row(capture.screen(label), 35);
+    // The draft has two rows, so the indicator row is 34.
+    let indicator = |label: &str| row(capture.screen(label), 34);
     assert_eq!(indicator("editor-hint"), "", "editor hint gone");
     assert_eq!(row(capture.screen("paste-hint"), 39), "", "paste hint gone");
     assert_eq!(

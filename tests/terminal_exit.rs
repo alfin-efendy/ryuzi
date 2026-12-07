@@ -778,6 +778,8 @@ fn interactive_console_mode_wrapper() {
     let label = env::var(LABEL).expect("a label");
     let read = || (console_mode("CONIN$"), console_mode("CONOUT$"));
     let (input_before, output_before) = read();
+    // The test harness has printed the test's name without a line break.
+    println!();
     println!("[conmode {label}-before] in={input_before:#06X} out={output_before:#06X}");
     let stop = Arc::new(AtomicBool::new(false));
     let sampler = {

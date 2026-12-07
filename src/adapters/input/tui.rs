@@ -1,15 +1,20 @@
 //! The interactive shell (seam S2). The decisions that open a Workspace are drawn inline on the
-//! main screen, where the shell's first output starts; the composer opens in the alternate screen
-//! once they are made. Only Up, Down, Enter, Esc and Ctrl+C are handled yet.
+//! main screen, where the shell's first output starts. The composer then opens in the renderer the
+//! user settings ask for: the fullscreen renderer in the alternate screen, or the classic one
+//! inline on the main screen, which a launch also falls back to after a fullscreen start failed
+//! (ADR 0015 for what that leaves in the global state file).
 
+mod composer;
+mod draft;
+mod keys;
 mod terminal;
 mod view;
 mod wrap;
 
 use std::io::{self, Stdout};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use ratatui::backend::CrosstermBackend;
 use ratatui::text::Line;
@@ -17,14 +22,14 @@ use ratatui::widgets::Paragraph;
 use ratatui::{Terminal, TerminalOptions, Viewport};
 
 use super::cli;
-use crate::adapters::output::{profile, temporary};
+use crate::adapters::output::{history, process, profile, settings, temporary};
 use crate::application::workspace::{Opening, Profile};
+use crate::domain::renderer::{self, Launch, Pending, Renderer, Verdict, HEALTHY_AFTER};
 use crate::domain::workspace::{Decision, SettingsError, TrustRoot};
-use terminal::{next_key, Console, Key};
-use view::Composer;
-
-/// A second Ctrl+C within this time of the first exits.
-const EXIT_WINDOW: Duration = Duration::from_millis(800);
+use composer::{Composer, Effect, EXIT_WINDOW};
+use keys::{Input, Key};
+use terminal::{Console, Event};
+use view::{DraftView, Frame};
 
 /// How the shell ends: its exit status, the lines printed below what it left on screen, and
 /// whether a blank row stays below the cursor after them.
@@ -37,9 +42,14 @@ struct Ending {
 /// Runs the shell in the console that stdin and stdout are attached to.
 pub fn run<P: Profile>(opening: Opening<P>) -> ExitCode {
     temporary::create_directory();
+    let renderer = start_renderer();
+    let mut boot = Boot::default();
     let ended = Console::open().and_then(|mut console| {
-        let ending = session(&mut console, opening)?;
+        let ending = session(&mut console, opening, renderer, &mut boot)?;
         console.close(&ending.message, ending.spare_row)?;
+        // The last write to the global state file comes after the console input is back in
+        // cooked mode and before the mode the shell started with returns.
+        boot.end();
         Ok(ending.code)
     });
     match ended {
@@ -51,7 +61,94 @@ pub fn run<P: Profile>(opening: Opening<P>) -> ExitCode {
     }
 }
 
-fn session<P: Profile>(console: &mut Console, mut opening: Opening<P>) -> io::Result<Ending> {
+/// The renderer this launch starts in. The boot record is read and tidied at every launch; when
+/// the settings ask for the fullscreen renderer and a fullscreen start failed, this launch uses
+/// the classic one and says why on stderr.
+fn start_renderer() -> Renderer {
+    let host = process::host_name();
+    let launch = Launch {
+        now: process::now_ms(),
+        version: view::VERSION,
+        host: &host,
+        platform: process::platform(),
+        pid: std::process::id(),
+    };
+    let verdict = profile::change_boot_record(|record| {
+        let (next, verdict) = renderer::check(record, &launch, process::gone);
+        *record = next;
+        verdict
+    })
+    .unwrap_or(Verdict::Clear);
+    if settings::user_renderer() == Renderer::Classic {
+        return Renderer::Classic;
+    }
+    let notice = match verdict {
+        Verdict::Strike => Some(view::strike_notice()),
+        Verdict::Tripped => Some(view::tripped_notice()),
+        _ => None,
+    };
+    if let Some(notice) = notice {
+        eprintln!("{notice}");
+    }
+    match verdict.classic() {
+        true => Renderer::Classic,
+        false => Renderer::Fullscreen,
+    }
+}
+
+/// This launch's entry in the boot record: written before the first fullscreen frame and
+/// cleared once the renderer is healthy, when it is left for the classic one, or at a clean exit.
+#[derive(Default)]
+struct Boot {
+    armed: bool,
+    healthy_at: Option<Instant>,
+}
+
+impl Boot {
+    fn arm(&mut self) {
+        let entry = Pending {
+            pid: std::process::id(),
+            started_at: process::now_ms(),
+            version: view::VERSION.into(),
+            host: process::host_name(),
+            platform: process::platform().into(),
+        };
+        let _ = profile::change_boot_record(|record| record.arm(entry));
+        self.armed = true;
+        self.healthy_at = None;
+    }
+
+    /// The first fullscreen frame is drawn.
+    fn drawn(&mut self, now: Instant) {
+        if self.armed && self.healthy_at.is_none() {
+            self.healthy_at = Some(now + HEALTHY_AFTER);
+        }
+    }
+
+    fn deadline(&self) -> Option<Instant> {
+        self.healthy_at.filter(|_| self.armed)
+    }
+
+    fn tick(&mut self, now: Instant) {
+        if self.deadline().is_some_and(|healthy| now >= healthy) {
+            self.end();
+        }
+    }
+
+    fn end(&mut self) {
+        if std::mem::take(&mut self.armed) {
+            let pid = std::process::id();
+            let _ = profile::change_boot_record(|record| record.disarm(pid));
+        }
+    }
+}
+
+fn session<P: Profile>(
+    console: &mut Console,
+    mut opening: Opening<P>,
+    renderer: Renderer,
+    boot: &mut Boot,
+) -> io::Result<Ending> {
     let workspace = opening.workspace().to_path_buf();
     while let Some(decision) = opening.next_decision() {
         let dialog = match &decision {
@@ -65,15 +162,21 @@ fn session<P: Profile>(console: &mut Console, mut opening: Opening<P>) -> io::Re
             },
             Decision::InvalidSettings(error) => Dialog::Settings(error),
         };
-        match ask(&dialog)? {
+        match ask(console, &dialog)? {
             Answer::Proceed if matches!(decision, Decision::Trust { .. }) => opening.trust()?,
             Answer::Proceed => {}
             Answer::End(ending) | Answer::Erase(ending) => return Ok(ending),
         }
     }
     let home = profile::home_dir();
-    let shown = view::shown_workspace(opening.workspace(), home.as_deref());
-    composer(console, &shown)
+    let mut shell = Shell {
+        shown: view::shown_workspace(&workspace, home.as_deref()),
+        workspace,
+        session: history::new_session_id(),
+        composer: Composer::default(),
+        boot,
+    };
+    shell.run(console, renderer)
 }
 
 /// A decision on screen.
@@ -163,7 +266,7 @@ fn quit(code: u8) -> Ending {
 /// Draws a dialog below the cursor and waits for its answer. Proceeding or erasing erases the
 /// dialog and leaves the cursor where it started; ending leaves the dialog and puts the cursor on
 /// the blank row below it.
-fn ask(dialog: &Dialog) -> io::Result<Answer> {
+fn ask(console: &mut Console, dialog: &Dialog) -> io::Result<Answer> {
     let width = usize::from(crossterm::terminal::size()?.0);
     let height = dialog.rows(width, 0, false).len() + 1;
     let viewport = Viewport::Inline(u16::try_from(height).unwrap_or(u16::MAX));
@@ -171,25 +274,38 @@ fn ask(dialog: &Dialog) -> io::Result<Answer> {
     let choices = dialog.choices();
     let mut focus = 0;
     let mut armed: Option<Instant> = None;
+    let mut drawn = None;
     let answer = loop {
-        let rows = dialog.rows(width, focus, armed.is_some());
-        terminal.draw(|frame| {
-            let lines: Vec<Line> = rows.into_iter().map(Line::raw).collect();
-            frame.render_widget(Paragraph::new(lines), frame.area());
-        })?;
-        match next_key(armed.map(|pressed| pressed + EXIT_WINDOW))? {
-            None => armed = None,
+        let state = (focus, armed.is_some());
+        if drawn != Some(state) {
+            let rows = dialog.rows(width, focus, armed.is_some());
+            terminal.draw(|frame| {
+                let lines: Vec<Line> = rows.into_iter().map(Line::raw).collect();
+                frame.render_widget(Paragraph::new(lines), frame.area());
+            })?;
+            drawn = Some(state);
+        }
+        let key = match console.next(armed.map(|pressed| pressed + EXIT_WINDOW))? {
+            None => {
+                armed = None;
+                continue;
+            }
+            Some(Event::Input(Input::Key(key))) => key,
+            Some(_) => continue,
+        };
+        match key {
             // Focus wraps from either end to the other.
-            Some(Key::Up) => focus = (focus + choices - 1) % choices,
-            Some(Key::Down) => focus = (focus + 1) % choices,
-            Some(Key::Enter) => {
+            Key::Up => focus = (focus + choices - 1) % choices,
+            Key::Down => focus = (focus + 1) % choices,
+            Key::Enter => {
                 if let Some(answer) = dialog.choose(focus) {
                     break answer;
                 }
             }
-            Some(Key::Esc) => break dialog.escape(),
-            Some(Key::CtrlC) if armed.is_some() => break dialog.interrupt(),
-            Some(Key::CtrlC) => armed = Some(Instant::now()),
+            Key::Esc => break dialog.escape(),
+            Key::CtrlC if armed.is_some() => break dialog.interrupt(),
+            Key::CtrlC => armed = Some(Instant::now()),
+            _ => {}
         }
     };
     match answer {
@@ -202,31 +318,188 @@ fn ask(dialog: &Dialog) -> io::Result<Answer> {
     Ok(answer)
 }
 
-/// The composer in the alternate screen, until Ctrl+C is pressed twice.
-fn composer(console: &mut Console, workspace: &str) -> io::Result<Ending> {
-    console.enter_alternate()?;
-    let mut terminal = Terminal::new(backend())?;
-    let mut armed: Option<Instant> = None;
-    loop {
-        terminal.draw(|frame| {
-            let composer = Composer {
-                workspace,
-                armed: armed.is_some(),
+/// The composer and what it needs to act on its effects.
+struct Shell<'a> {
+    workspace: PathBuf,
+    shown: String,
+    session: String,
+    composer: Composer,
+    boot: &'a mut Boot,
+}
+
+/// Where the composer is drawn.
+enum Screen {
+    Fullscreen(Box<Terminal<CrosstermBackend<Stdout>>>),
+    /// Inline on the main screen; the number of rows the frame took when last drawn, with the
+    /// cursor on the row below it.
+    Classic(usize),
+}
+
+/// A drawn screen: what the composer showed, and the message under the header.
+struct Drawing {
+    screen: Screen,
+    message: Option<&'static str>,
+    shown: Option<Shown>,
+}
+
+/// What a frame showed, to leave the screen alone when nothing changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Shown {
+    size: (usize, usize),
+    draft: DraftView,
+    notice: Option<String>,
+    footer: Option<&'static str>,
+}
+
+impl Shell<'_> {
+    /// Runs the composer until it exits.
+    fn run(&mut self, console: &mut Console, renderer: Renderer) -> io::Result<Ending> {
+        let mut drawing = self.open(console, renderer, None)?;
+        loop {
+            self.draw(&mut drawing)?;
+            let deadline = match (self.composer.deadline(), self.boot.deadline()) {
+                (Some(one), Some(other)) => Some(one.min(other)),
+                (one, other) => one.or(other),
             };
-            frame.render_widget(composer, frame.area());
-        })?;
-        match next_key(armed.map(|pressed| pressed + EXIT_WINDOW))? {
-            None => armed = None,
-            Some(Key::CtrlC) if armed.is_some() => break,
-            Some(Key::CtrlC) => armed = Some(Instant::now()),
-            Some(_) => {}
+            let event = console.next(deadline)?;
+            let now = Instant::now();
+            self.boot.tick(now);
+            match event {
+                None => self.composer.expire(now),
+                Some(Event::Resize) => drawing.shown = None,
+                Some(Event::Input(input)) => {
+                    let (width, height) = size()?;
+                    let width = view::text_width(width);
+                    for effect in self.composer.handle(input, now, width, height) {
+                        match effect {
+                            Effect::History(text) => {
+                                let _ = history::append(&text, &self.workspace, &self.session);
+                            }
+                            Effect::BackslashReturn => {
+                                let _ = profile::record_backslash_return();
+                            }
+                            Effect::Exit => return Ok(quit(0)),
+                            Effect::Switch(target) => {
+                                drawing = self.switch(console, drawing, target)?;
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
-    Ok(Ending {
-        code: 0,
-        message: Vec::new(),
-        spare_row: false,
-    })
+
+    /// Opens `renderer`: the alternate screen for the fullscreen one, after recording this
+    /// launch in the boot record; the header printed on the main screen for the classic one.
+    fn open(
+        &mut self,
+        console: &mut Console,
+        renderer: Renderer,
+        message: Option<&'static str>,
+    ) -> io::Result<Drawing> {
+        let screen = match renderer {
+            Renderer::Fullscreen => {
+                self.boot.arm();
+                console.enter_alternate()?;
+                Screen::Fullscreen(Box::new(Terminal::new(backend())?))
+            }
+            Renderer::Classic => {
+                console.start_inline()?;
+                let (width, _) = size()?;
+                let mut text = String::new();
+                for row in view::classic_header(width, &self.shown, message) {
+                    text.push_str(&row);
+                    text.push_str("\r\n");
+                }
+                terminal::write(&text)?;
+                Screen::Classic(0)
+            }
+        };
+        Ok(Drawing {
+            screen,
+            message,
+            shown: None,
+        })
+    }
+
+    /// /tui: records the renderer in the user settings and switches to it. /tui fullscreen
+    /// also clears the strikes and turns fullscreen back on.
+    fn switch(
+        &mut self,
+        console: &mut Console,
+        drawing: Drawing,
+        target: Renderer,
+    ) -> io::Result<Drawing> {
+        let _ = settings::set_user_renderer(target);
+        if target == Renderer::Fullscreen {
+            let _ = profile::change_boot_record(|record| record.reset());
+        }
+        match (drawing.screen, target) {
+            (Screen::Fullscreen(terminal), Renderer::Classic) => {
+                drop(terminal);
+                console.leave_alternate()?;
+                self.boot.end();
+                self.open(console, Renderer::Classic, Some(view::CLASSIC_ON))
+            }
+            (Screen::Classic(_), Renderer::Fullscreen) => {
+                self.open(console, Renderer::Fullscreen, Some(view::FULLSCREEN_ON))
+            }
+            (screen, _) => Ok(Drawing { screen, ..drawing }),
+        }
+    }
+
+    /// Draws the composer when anything it shows changed.
+    fn draw(&mut self, drawing: &mut Drawing) -> io::Result<()> {
+        let (width, height) = size()?;
+        let shown = Shown {
+            size: (width, height),
+            draft: DraftView::new(self.composer.draft(), width),
+            notice: self.composer.notice(),
+            footer: self.composer.footer(),
+        };
+        if drawing.shown.as_ref() == Some(&shown) {
+            return Ok(());
+        }
+        let frame = Frame {
+            workspace: &self.shown,
+            message: drawing.message,
+            draft: shown.draft.clone(),
+            notice: shown.notice.clone(),
+            footer: shown.footer,
+        };
+        match &mut drawing.screen {
+            Screen::Fullscreen(terminal) => {
+                terminal.draw(|area| area.render_widget(&frame, area.area()))?;
+                self.boot.drawn(Instant::now());
+            }
+            Screen::Classic(drawn) => {
+                let rows = view::classic_frame(width, &frame);
+                let mut text = String::new();
+                if *drawn > 0 {
+                    text.push_str(&format!("\x1b[{drawn}A"));
+                }
+                text.push('\r');
+                for row in &rows {
+                    text.push_str("\x1b[2K");
+                    text.push_str(row);
+                    text.push_str("\r\n");
+                }
+                if rows.len() < *drawn {
+                    text.push_str("\x1b[J");
+                }
+                *drawn = rows.len();
+                terminal::write(&text)?;
+            }
+        }
+        drawing.shown = Some(shown);
+        Ok(())
+    }
+}
+
+/// The screen's columns and rows.
+fn size() -> io::Result<(usize, usize)> {
+    let (width, height) = crossterm::terminal::size()?;
+    Ok((usize::from(width), usize::from(height)))
 }
 
 fn backend() -> CrosstermBackend<Stdout> {

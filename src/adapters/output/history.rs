@@ -1,0 +1,93 @@
+//! The prompt history, `history.jsonl` in the profile directory: one JSON object per line, as the
+//! comparator writes it (fixtures/terminal/exit-paths.json, lone-esc-hold-120x40.json). The
+//! `project` field keeps the Workspace's path with backslashes (first-run-120x40.json).
+
+use std::collections::hash_map::RandomState;
+use std::fs::OpenOptions;
+use std::hash::{BuildHasher, Hasher};
+use std::io::{self, Write};
+use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde_json::{json, Map, Value};
+
+use super::{process, profile};
+
+/// Appends `display` to the history of `workspace` in session `session`.
+pub fn append(display: &str, workspace: &Path, session: &str) -> io::Result<()> {
+    let Some(dir) = profile::profile_dir() else {
+        return Ok(());
+    };
+    let mut line = record(display, workspace, session, process::now_ms()).to_string();
+    line.push('\n');
+    OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("history.jsonl"))?
+        .write_all(line.as_bytes())
+}
+
+fn record(display: &str, workspace: &Path, session: &str, timestamp: u64) -> Value {
+    let mut record = Map::new();
+    record.insert("display".into(), display.into());
+    record.insert("pastedContents".into(), json!({}));
+    record.insert("timestamp".into(), timestamp.into());
+    record.insert("project".into(), workspace.to_string_lossy().into());
+    record.insert("sessionId".into(), session.into());
+    Value::Object(record)
+}
+
+/// A new session id: a random version 4 UUID.
+pub fn new_session_id() -> String {
+    let half = || {
+        let mut hasher = RandomState::new().build_hasher();
+        hasher.write_u128(
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos(),
+        );
+        hasher.write_u32(std::process::id());
+        hasher.finish()
+    };
+    let bits = (u128::from(half()) << 64) | u128::from(half());
+    // The version (4) and variant (10) bits.
+    let bits = (bits & !(0xf << 76) & !(0x3 << 62)) | (0x4 << 76) | (0x2 << 62);
+    let hex = format!("{bits:032x}");
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_record_keeps_the_comparators_keys_and_order() {
+        let record = record(
+            "/exit",
+            Path::new(r"D:\w\ws"),
+            "0b8f6a3e-1d2c-4f5e-9a7b-c6d5e4f3a2b1",
+            1_796_579_555_878,
+        );
+        assert_eq!(
+            record.to_string(),
+            r#"{"display":"/exit","pastedContents":{},"timestamp":1796579555878,"project":"D:\\w\\ws","sessionId":"0b8f6a3e-1d2c-4f5e-9a7b-c6d5e4f3a2b1"}"#
+        );
+    }
+
+    #[test]
+    fn session_ids_are_version_4_uuids() {
+        let id = new_session_id();
+        assert_eq!(id.len(), 36);
+        assert_eq!(&id[14..15], "4");
+        assert!(matches!(&id[19..20], "8" | "9" | "a" | "b"), "{id}");
+        assert_ne!(id, new_session_id());
+    }
+}
