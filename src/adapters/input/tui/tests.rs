@@ -635,6 +635,34 @@ fn the_spinner_plays_its_frames_forward_then_back() {
     shell.wait(|shell| !shell.conversation.busy());
 }
 
+/// The comparator shows the elapsed seconds before any reply text once 16 s have passed (evidence
+/// 4732bd02-3b6b-4d20-b5b0-cdd6bd633eed, claude-b-stream-one-line run 2: '(19s)' with no token
+/// count; its bundle's spinner shows the timer when more than 16000 ms have elapsed).
+#[test]
+fn the_spinner_shows_the_elapsed_seconds_after_16_seconds_without_reply_text() {
+    let (anthropic, release) = anthropic().gated(&["Hi."]);
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[anthropic.shared()])).0);
+    shell.enter("/login anthropic");
+    shell.key(Key::Char('H'));
+    let start = Instant::now();
+    shell.input(Input::Key(Key::Enter), start, view::text_width(WIDTH), HEIGHT);
+    let at = |ms| start + Duration::from_millis(ms);
+    for (ms, suffix) in [
+        (16_000, "Working…"),
+        (16_001, "Working… (16s)"),
+        (19_500, "Working… (19s)"),
+    ] {
+        let row = shell.conversation.spinner(at(ms)).unwrap();
+        assert!(row.ends_with(suffix), "{ms} ms: {row}");
+        assert_eq!(row.chars().nth(1), Some(' '), "{ms} ms: {row}");
+    }
+    for _ in 0..3 {
+        release.send(()).unwrap();
+    }
+    shell.wait(|shell| !shell.conversation.busy());
+}
+
 #[test]
 fn a_model_that_cannot_be_saved_is_set_for_this_session_only() {
     let mut boot = Boot::default();
