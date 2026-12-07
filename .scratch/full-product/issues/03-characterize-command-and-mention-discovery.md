@@ -647,11 +647,29 @@ Session files, evidence `3790c10e-7fdf-4a25-aa05-f410118b389d`, recorded as `ses
       - at 80x24 the column is 36, and that name is cut from the left to `…robe-command-with-a-long-name` (30 cells). Descriptions wrap at a word boundary onto a second row at the same column, or are cut with `…`.
     - Static reading: a command's name is its path below `commands/`, with `:` between folders. When the YAML parse fails, values holding a YAML indicator are quoted and the parse is retried. Otherwise the file loads with empty front matter.
     - Negative path: each run sends the naming request and the turn. No proxy event.
+39. **Menu and @ list at 70x24, 60x20 and 40x20.** [menu-and-mention-list-70x24](../../../fixtures/discovery/menu-and-mention-list-70x24.json), [-60x20](../../../fixtures/discovery/menu-and-mention-list-60x20.json) and [-40x20](../../../fixtures/discovery/menu-and-mention-list-40x20.json), evidence `886615d9-242a-4738-98b3-9cc071c25ed0` (`n70-1`, `n70-2`, `n60-1`, `n60-2`, `n40-1`, `n40-2`).
+    - Mode: interactive, fullscreen, seeded onboarding, no git; each size from launch 1 on.
+    - Preconditions: the workspace of entry 36.
+    - Invocation:
+      - `/`, then Up, Down, Down ×79 and Esc;
+      - `/he`, then Down ×10 and Tab;
+      - `@`, then Down ×12 and Esc;
+      - `@alp`, then Down ×5 and Tab.
+    - Observed, every size: the window has five rows directly above the composer's top rule. That is rows 15-19 at 70x24 and rows 11-15 at 60x20 and 40x20, with the composer on row 21 or 17 and the footer on the last row. The menu holds the 79 entries of 120x40, and the 79th Down returns to the first.
+    - Observed, menu layout: a description that does not fit wraps at a word boundary onto a second row at its column, and one needing more than two rows is cut to end at cell width−3 with `…`.
+      - 70x24: descriptions start at column 32, as at 80x24; no name is cut.
+      - 60x20: column 28. `/fewer-permission-prompts` is cut from the left to `…er-permission-prompts` (22 cells).
+      - 40x20: column 20. Nine names are cut from the left to 14 cells, among them `…to-mode-setup` and `…low-authoring`. The dynamic workflow `/deep-research` is cut to 12 cells (`…ep-research`), and its `[dynamic workflow]` description starts at column 18, with only `…` on its second row.
+      - At every width, `/deep-research`'s second row starts after the `[dynamic workflow] ` tag, not at the description column.
+    - Observed, @ list: the file rows keep the 120x40 form. A built-in agent's description starts at column 34 at 70x24, 33 at 60x20 and 25 at 40x20, or three cells after ` (agent)` when the name reaches past that. It is cut to end at cell width−3; all 60 agent rows of each size's two runs follow this rule.
+    - Observed, keys: Tab completes `/help ` with the hint `[command]`. Down ×5 on `@alp` wraps and selects `alpha.txt`, and Tab inserts `@alpha.txt `. Esc closes the menu or the list and keeps the draft, without a hint.
+    - Not described: the header. At 40 columns it shows the product, model and billing on separate rows, and a cut workspace path, which depends on the run directory.
+    - Negative path: no request, no proxy event, and nothing written but the session files and the probe.
 
 Unverified:
 
 - colors;
-- Windows Terminal itself, and sizes other than 120x40 and 80x24;
+- Windows Terminal itself; sizes other than 120x40, 80x24, 70x24, 60x20 and 40x20; contributed commands below 80 columns; and the header at 40 columns;
 - at 80x24: a submitted mention in a git repository;
 - in the menu and the @ list: Home, End, Ctrl+P, Ctrl+N and Shift+Tab, quoted paths with spaces, and Tab when the suggestions share a prefix longer than the query outside git;
 - in the classic renderer: panels other than `/help` and `/model`, `/tui fullscreen`, scrollback after many turns, and a git workspace;
