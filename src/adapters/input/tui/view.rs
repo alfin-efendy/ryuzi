@@ -280,16 +280,27 @@ impl Widget for &Frame<'_> {
             .iter()
             .flat_map(|entry| [entry.as_str(), ""])
             .collect();
-        // The latest entries, when they all do not fit above the notice row.
-        let room = top.saturating_sub(2).saturating_sub(first);
-        let skipped = entries.len().saturating_sub(room);
-        for (row, text) in (first..).zip(&entries[skipped..]) {
-            put(row, text);
-        }
-        match (&self.menu, top.checked_sub(2)) {
+        // The open list, ending on the notice row, and its first row.
+        let list = match (&self.menu, top.checked_sub(2)) {
             (Some(menu), Some(bottom)) => {
                 let rows = menu.fullscreen(width);
                 let from = (bottom + 1).saturating_sub(rows.len());
+                Some((from, rows))
+            }
+            _ => None,
+        };
+        // The latest entries, when they all do not fit above the notice row. An open list does not
+        // move them; it hides the rows it covers and the row above it.
+        let room = top.saturating_sub(2).saturating_sub(first);
+        let skipped = entries.len().saturating_sub(room);
+        let end = list
+            .as_ref()
+            .map_or(usize::MAX, |(from, _)| from.saturating_sub(1));
+        for (row, text) in (first..end).zip(&entries[skipped..]) {
+            put(row, text);
+        }
+        match (list, top.checked_sub(2)) {
+            (Some((from, rows)), _) => {
                 for (row, text) in (from..).zip(&rows) {
                     put(row, text);
                 }
@@ -299,7 +310,7 @@ impl Widget for &Frame<'_> {
                     put(row, &ending_at(notice, width.saturating_sub(2)));
                 }
             }
-            (_, None) => {}
+            _ => {}
         }
         if let Some(footer) = self.footer {
             put(height - 1, footer);
@@ -589,8 +600,8 @@ mod tests {
 
     #[test]
     fn an_open_list_hides_the_transcript_rows_it_covers_and_the_row_above() {
-        // The comparator at 80x24 keeps the transcript where the closed composer has it (P04 fix
-        // differential, ov80 and ov80x7).
+        // The comparator at 80x24 keeps the transcript where the closed composer has it
+        // (evidence 53c4d5d6, ov80 and ov80x7).
         let area = Rect::new(0, 0, 80, 24);
         let mut buf = Buffer::empty(area);
         let mut transcript: Vec<String> = (1..=6).map(|n| format!("e{n}")).collect();
@@ -630,7 +641,8 @@ mod tests {
         assert_eq!(row(16), "");
         assert_eq!(row(17), rows[0].trim_end());
         assert_eq!(row(19), rows[2].trim_end());
-        assert_eq!(row(20), "❯\u{a0}/");
+        assert_eq!(row(20), rule(80));
+        assert_eq!(row(21), "❯\u{a0}/");
     }
 
     #[test]

@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use super::draft::Draft;
 use super::keys::{Input, Key};
 use super::menu::{Item, Menu};
-use crate::domain::command::{Catalog, Command, Found};
+use crate::domain::command::{self, Catalog, Command, Found};
 use crate::domain::mention::{self, Token};
 use crate::domain::renderer::Renderer;
 
@@ -104,6 +104,8 @@ pub struct Composer {
     list: Option<List>,
     /// Esc closed the list; it stays closed until the draft's text changes.
     dismissed: bool,
+    /// The last text this composer added to the history; the same text again is not added.
+    kept: Option<String>,
 }
 
 impl Composer {
@@ -163,6 +165,16 @@ impl Composer {
             .take()
             .filter(|(placeholder, _)| text.contains(placeholder.as_str()));
         effects
+            .into_iter()
+            .filter(|effect| match effect {
+                Effect::History(text) if self.kept.as_ref() == Some(text) => false,
+                Effect::History(text) => {
+                    self.kept = Some(text.clone());
+                    true
+                }
+                _ => true,
+            })
+            .collect()
     }
 
     fn key(&mut self, key: Key, now: Instant, width: usize) -> Vec<Effect> {
@@ -212,10 +224,12 @@ impl Composer {
 
     /// The keys an open list takes: Up and Down move its selection and wrap, Tab completes, Enter
     /// chooses and Esc closes it. Returns the effects, and whether the list is to be made again
-    /// from the draft; `None` when the list does not take the key.
+    /// from the draft; `None` when the list does not take the key. The no-match row takes no key:
+    /// Esc there arms and clears as with the list closed, and the row stays.
     fn list_key(&mut self, key: Key) -> Option<(Vec<Effect>, bool)> {
         let down = key == Key::Down;
         match (key, self.list.as_mut()?) {
+            (_, List::NoMatch) => None,
             (Key::Esc, _) => {
                 self.list = None;
                 self.dismissed = true;
@@ -355,22 +369,26 @@ impl Composer {
         };
     }
 
+    /// The command menu for `query`, which is to be a name: the first match is selected when the
+    /// query leads it, and nothing otherwise.
     fn commands(&self, query: &str) -> Option<List> {
+        if !command::is_name(query) {
+            return None;
+        }
         let found = match query.is_empty() {
             true => self.catalog.listed(),
             false => self.catalog.search(query),
         };
-        if !found.is_empty() {
-            return Some(List::Commands {
-                found,
-                selected: Some(0),
-            });
+        match found.first() {
+            Some(first) => {
+                let leads = command::leads(self.catalog.get(first.index), query);
+                Some(List::Commands {
+                    selected: leads.then_some(0),
+                    found,
+                })
+            }
+            None => (!query.is_empty()).then_some(List::NoMatch),
         }
-        let named = !query.is_empty()
-            && query
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || ".:-_".contains(c));
-        named.then_some(List::NoMatch)
     }
 
     fn mentions(&mut self, token: Token) -> Option<List> {
@@ -390,8 +408,9 @@ impl Composer {
     }
 
     /// Enter after a backslash replaces it with a newline. Enter on a command runs it; on an
-    /// unknown one it adds a notice to the transcript, and on a lone '/' the form of a command.
-    /// Both clear the draft and keep it in the history.
+    /// unknown one it adds a notice to the transcript, with the name it most likely meant, and
+    /// another with its arguments; on a lone '/' the form of a command. Both clear the draft and
+    /// keep it in the history.
     fn enter(&mut self) -> Vec<Effect> {
         if self.draft.before_cursor() == Some('\\') {
             self.draft.backspace();
@@ -420,10 +439,18 @@ impl Composer {
         match self.catalog.find(name).cloned() {
             Some(command) => self.run(&command, name, args).unwrap_or_default(),
             None => {
-                let notice = format!("∷ Unknown command: /{name}");
-                let history = text.to_owned();
+                let notice = match self.catalog.suggest(name) {
+                    Some(meant) => format!("∷ Unknown command: /{name}. Did you mean /{meant}?"),
+                    None => format!("∷ Unknown command: /{name}"),
+                };
+                let mut effects =
+                    vec![Effect::History(text.to_owned()), Effect::Transcript(notice)];
+                if !args.is_empty() {
+                    let notice = format!("∷ Args from unknown skill: {args}");
+                    effects.push(Effect::Transcript(notice));
+                }
                 self.draft.clear();
-                vec![Effect::History(history), Effect::Transcript(notice)]
+                effects
             }
         }
     }
@@ -829,7 +856,7 @@ mod tests {
     #[test]
     fn esc_on_the_no_match_row_arms_a_clear_that_the_row_hides() {
         // The comparator keeps the row, and a second Esc within the window clears the draft
-        // (P04 fix differential, ma120 and macl120).
+        // (evidence 53c4d5d6, ma120 and macl120).
         let start = Instant::now();
         let mut composer = fresh();
         typed(&mut composer, "/zzq", start);
@@ -847,7 +874,7 @@ mod tests {
 
     #[test]
     fn a_fuzzy_only_match_selects_nothing_until_up_or_down() {
-        // No name, alias or part of one starts with the query (P04 fix differential, mb120 and
+        // No name, alias or part of one starts with the query (evidence 53c4d5d6, mb120 and
         // mbcl120).
         let start = Instant::now();
         let mut composer = fresh();
@@ -928,7 +955,7 @@ mod tests {
 
     #[test]
     fn an_unknown_command_with_arguments_adds_them_in_a_second_notice() {
-        // P04 fix differential, md120.
+        // evidence 53c4d5d6, md120.
         let start = Instant::now();
         let mut composer = fresh();
         typed(&mut composer, "/nosuch foo bar", start);

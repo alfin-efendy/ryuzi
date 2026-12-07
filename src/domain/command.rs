@@ -48,10 +48,11 @@ const COLORS: &str = "[red|blue|green|yellow|purple|orange|pink|cyan|default]";
 
 /// The built-in commands in the comparator's registry order, which breaks ties in a filter:
 /// name, description, aliases, argument hint, origin. Descriptions that name the active model
-/// leave it out until M2 (ADR 0018); names of hosted services stay as recorded.
+/// leave it out until M2 (ADR 0018), and /effort has no hint until then, since the comparator's
+/// lists the model's effort levels; names of hosted services stay as recorded.
 const BUILT_INS: &[(&str, &str, &[&str], &str, Origin)] = &[
     ("add-dir", "Add a working directory", &[], "<path>", Origin::Local),
-    ("auto-mode-setup", "Teach auto mode about your environment", &[], "[--request-id <uuid>] (--wizard posture=\u{2026} scope=\u{2026} depth=\u{2026} --propose | --expect-sha256 <64-hex> --apply-file <path>)", Origin::Local),
+    ("auto-mode-setup", "Teach auto mode about your environment", &[], "", Origin::Local),
     ("autocompact", "Set how full the context gets before auto-summarizing", &[], "[auto|<tokens>]", Origin::Local),
     ("fork", "Copy this conversation into a new background session and keep working here", &[], "[prompt]", Origin::Local),
     ("subtask", "Send a subagent off with your full context; its result comes back here", &[], "<task>", Origin::Local),
@@ -70,7 +71,7 @@ const BUILT_INS: &[(&str, &str, &[&str], &str, Origin)] = &[
     ("effort", "Set the model's effort level", &[], "", Origin::Local),
     ("exit", "Exit the CLI", &["quit"], "", Origin::Local),
     ("fast", "Toggle fast mode", &[], "[on|off]", Origin::Local),
-    ("focus", "Toggle focus view: just your prompt, summary, and response", &[], "[on|off]", Origin::Local),
+    ("focus", "Toggle focus view: just your prompt, summary, and response", &[], "", Origin::Local),
     ("help", "Show help and available commands", &[], "[command]", Origin::Local),
     ("ide", "Manage IDE integrations and show status", &[], "[open]", Origin::Local),
     ("init", "Initialize a new AGENTS.md file with codebase documentation", &[], "", Origin::Prompt),
@@ -84,15 +85,15 @@ const BUILT_INS: &[(&str, &str, &[&str], &str, Origin)] = &[
     ("reload-plugins", "Activate pending plugin changes in the current session", &[], "[--force]", Origin::Local),
     ("reload-skills", "Pick up skills added or changed on disk during this session", &[], "", Origin::Local),
     ("rename", "Rename the current conversation", &["name"], "[name]", Origin::Local),
-    ("resume", "Resume a previous session", &["continue"], "", Origin::Local),
+    ("resume", "Resume a previous session", &["continue"], "[session ID or search term]", Origin::Local),
     ("skills", "List available skills", &[], "", Origin::Local),
     ("status", "Show version, account, model, MCP servers, and setup warnings", &[], "", Origin::Local),
     ("statusline", "Set up the status line", &[], "", Origin::Prompt),
     ("stickers", "Check Ryuzi sticker availability", &[], "", Origin::Local),
     ("theme", "Change the theme", &[], "", Origin::Local),
     ("tui", "Set the terminal UI renderer (classic | fullscreen)", &[], "[classic|fullscreen]", Origin::Local),
-    ("feedback", "Send feedback to Anthropic or report a bug", &["share"], "[report]", Origin::Local),
-    ("bug", "Report a bug or share your session", &[], "[report]", Origin::Local),
+    ("feedback", "Send feedback to Anthropic or report a bug", &[], "[report]", Origin::Local),
+    ("bug", "Report a bug or share your session", &["share"], "[report]", Origin::Local),
     ("rewind", "Restore earlier code, conversation, or both", &["checkpoint", "undo"], "", Origin::Local),
     ("terminal-setup", "Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)", &[], "", Origin::Local),
     ("scroll-speed", "Adjust mouse wheel scroll speed", &[], "", Origin::Local),
@@ -289,20 +290,95 @@ impl Catalog {
 }
 
 impl Catalog {
-    /// The name or alias an unknown `name` most likely meant.
-    pub fn suggest(&self, _name: &str) -> Option<String> {
-        None
+    /// The name or alias an unknown `name` most likely meant: the nearest within
+    /// [`SUGGESTION_EDITS`] edits, the first in registry order between equals, a command's name
+    /// before its aliases.
+    pub fn suggest(&self, name: &str) -> Option<String> {
+        let name: Vec<char> = name.chars().collect();
+        let mut best: Option<(usize, &str)> = None;
+        let words = self.commands.iter().flat_map(|command| {
+            std::iter::once(command.name.as_str()).chain(command.aliases.iter().map(String::as_str))
+        });
+        for word in words {
+            let word_chars: Vec<char> = word.chars().collect();
+            let Some(edits) = distance(&name, &word_chars, SUGGESTION_EDITS) else {
+                continue;
+            };
+            if best.is_none_or(|(least, _)| edits < least) {
+                best = Some((edits, word));
+            }
+        }
+        best.map(|(_, word)| word.to_owned())
     }
 }
 
-/// Whether `text`, the word after '/', can name a command.
-pub fn is_name(_text: &str) -> bool {
-    true
+/// The most edits between an unknown name and the one it suggests.
+const SUGGESTION_EDITS: usize = 2;
+
+/// The characters other than letters and digits a command's name can hold.
+const NAME_MARKS: &str = ".:-_";
+
+/// The characters that split a name into parts.
+const SEPARATORS: [char; 3] = [':', '_', '-'];
+
+/// Whether `text`, the word after '/', can name a command: ASCII letters, digits and
+/// [`NAME_MARKS`] only.
+pub fn is_name(text: &str) -> bool {
+    text.chars()
+        .all(|c| c.is_ascii_alphanumeric() || NAME_MARKS.contains(c))
 }
 
-/// Whether `query` leads `command`, so that a filter selects it at once.
-pub fn leads(_command: &Command, _query: &str) -> bool {
-    true
+/// Whether `query` leads `command`, so that a filter selects it at once: an empty query, or one
+/// that, without [`SEPARATORS`], starts the command's name or an alias, or the rest of either
+/// from one of its parts, ignoring case.
+pub fn leads(command: &Command, query: &str) -> bool {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return true;
+    }
+    let wanted: String = query.split(SEPARATORS).collect();
+    if wanted.is_empty() {
+        return false;
+    }
+    std::iter::once(&command.name)
+        .chain(&command.aliases)
+        .any(|word| {
+            let word = word.to_lowercase();
+            let parts: Vec<&str> = word
+                .split(SEPARATORS)
+                .filter(|part| !part.is_empty())
+                .collect();
+            (0..parts.len()).any(|at| parts[at..].concat().starts_with(&wanted))
+        })
+}
+
+/// The edits, counting a swap of two neighbours as one, that turn `a` into `b`; `None` when
+/// that is more than `most`.
+fn distance(a: &[char], b: &[char], most: usize) -> Option<usize> {
+    if a.len().abs_diff(b.len()) > most {
+        return None;
+    }
+    let mut table = vec![vec![0; b.len() + 1]; a.len() + 1];
+    for (i, row) in table.iter_mut().enumerate() {
+        row[0] = i;
+    }
+    for (j, cell) in table[0].iter_mut().enumerate() {
+        *cell = j;
+    }
+    for i in 1..=a.len() {
+        for j in 1..=b.len() {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            let mut edits = (table[i - 1][j] + 1)
+                .min(table[i][j - 1] + 1)
+                .min(table[i - 1][j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                edits = edits.min(table[i - 2][j - 2] + 1);
+            }
+            table[i][j] = edits;
+        }
+    }
+    let edits = table[a.len()][b.len()];
+    (edits <= most).then_some(edits)
 }
 
 struct Row {
@@ -596,7 +672,7 @@ mod tests {
 
     #[test]
     fn an_unknown_name_suggests_the_nearest_name_or_alias() {
-        // Measured in the comparator (P04 fix differential, md120): within two edits, the
+        // Measured in the comparator (evidence 53c4d5d6, md120): within two edits, the
         // nearest; between equals, the first in registry order, a command's name before its
         // aliases.
         let catalog = Catalog::new(vec![user("zz-plain", "Plain")], Vec::new(), false);
@@ -617,7 +693,7 @@ mod tests {
     #[test]
     fn hints_and_aliases_are_the_comparators() {
         // Every built-in name and alias typed with a space, and every alias as a filter, in the
-        // comparator (P04 fix differential, hints120).
+        // comparator (evidence 53c4d5d6, hints120).
         let catalog = Catalog::new(Vec::new(), Vec::new(), false);
         let hint = |name: &str| catalog.find(name).and_then(|command| command.hint.clone());
         assert_eq!(
