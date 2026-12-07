@@ -1,0 +1,48 @@
+{
+  "case": "header-emoji-and-combining-paths-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "08447610-07ac-4665-9cc8-438d24119783",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself. The harness records the pseudo console's output, not the bytes the comparator writes, and its terminal emulator decides the cell widths shown below",
+  "conditions": [
+    "the probe directories, environment and seeded onboarding of fixtures/terminal/lone-esc-hold-120x40.json: trusted workspace, no arguments, no connection opened (the loopback logger used as proxy and base URL logged none). The renderer is the default fullscreen one ('fs') or the classic one ('cl', settings.json with \"tui\":\"default\")",
+    "three workspace names under 'D:\\ryuzi-probes\\c02w7\\{case}\\{run}\\': emo-short 'ws-' + WT + ' ' + EA + ' ' + JP + ' ' + TH; emo-long 'ws-' + 35 × WT (no 'a': the prefix is already odd); comb-long 'ws-a' + 70 × EA. WT is U+1F469 U+200D U+1F4BB (woman technologist, a ZWJ sequence), EA is 'e' U+0301 (e with a combining acute), JP is U+1F1EF U+1F1F5 (the flag of Japan, two regional indicators), TH is U+1F44D U+1F3FD (thumbs up, medium skin tone)",
+    "six comparator cases (emo-short-fs, emo-short-cl, emo-long-fs, emo-long-cl, comb-long-fs, comb-long-cl), two runs each in fresh profiles (r01 and r02 of evidenceId): snapshots at the composer's first frame and 2.5 s later, then Ctrl+C twice to exit",
+    "four controls of the pseudo console itself, two runs each, which print the three names ('ws-a' prefixes as above) without the comparator: ctl-emoji-type (cmd's type of a UTF-16 file), ctl-emoji-u8 (one WriteFile of the UTF-8 text after setting the output code page to 65001), ctl-emoji-wide (one WriteConsoleW) and ctl-emoji-cup (each cluster written after CSI row;col H at the column the comparator's cell count gives it: WT, JP and TH 2 cells, EA 1). The probe-owned writer's source is in the evidence"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "pathRow": "the header's third row (row 3 fullscreen, row 2 classic) is '{logo3}' followed by the path; the two renderers show the same row content",
+    "emo-short": {
+      "text": "{logo3}D:\\ryuzi-probes\\c02w7\\{case}\\{run}\\ws-👩 é🇯 👍🏽",
+      "codePointsAfterWs": ["U+1F469", "U+0020", "U+0065", "U+0301", "U+1F1EF", "U+0020", "U+1F44D", "U+1F3FD"],
+      "cells": { "53": "U+1F469 (2 cells)", "55": "space", "56": "e U+0301 (1 cell)", "57": "U+1F1EF (1 cell)", "58": "space", "59": "U+1F44D (2 cells)", "61": "U+1F3FD (2 cells)" },
+      "note": "the ZWJ and the laptop, the second regional indicator and the space between the e and the flag are absent from the pseudo console's output; the row ends at cell 62, where the comparator's own count (WT, JP and TH 2 cells each) also ends it. The path is not cut"
+    },
+    "emo-long": {
+      "text": "{logo3}D:\\ryuzi-probes\\c02w7\\{case}\\{run}\\ws-{31 × 👩}…",
+      "cells": "31 women U+1F469 at cells 52, 54, ... 112, 2 cells each, then '…' at cell 114; no ZWJ or laptop",
+      "note": "the path is cut after 31 clusters: 41 + 31 × 2 = 103 cells plus '…' fit the 105-cell width max(120 − 15, 20), so the comparator counts each ZWJ sequence as 2 cells"
+    },
+    "comb-long": {
+      "text": "{logo3}D:\\ryuzi-probes\\c02w7\\{case}\\{run}\\ws-a{61 × é}…",
+      "codePoints": "each é is e followed by U+0301, kept in the output; one cell each",
+      "note": "the path is cut after 61 clusters: 43 + 61 = 104 cells plus '…', so the comparator counts e with its combining mark as 1 cell"
+    },
+    "rawWrites": "the pseudo console's output carried the path text 1-9 times per fullscreen run and once per classic run, each time with the same code points as the row",
+    "controls": {
+      "typeU8Wide": "cmd's type, a UTF-8 WriteFile and WriteConsoleW all reach the screen with every code point: WT as U+1F469 U+200D (2 cells) and U+1F4BB (2 cells), each regional indicator 1 cell, TH as two 2-cell characters, EA as one cell with its mark. The 35-WT line wraps at 120 cells",
+      "cup": "placing each cluster with CSI row;col H at the comparator's cell count loses the ZWJ and the laptop, the second regional indicator and every combining mark but the line's last: 'ws-👩 e 🇯 👍🏽'",
+      "reading": "the comparator's rows match neither control: they keep the combining marks, which the cluster-by-cluster control loses, and lose the ZWJ tails and the second regional indicator, which the whole-text controls keep. Whether the comparator or the pseudo console drops them cannot be seen through the pseudo console"
+    },
+    "negativePath": "a path of CJK characters is cut by cells in the same way (fixtures/terminal/header-wide-and-space-paths-120x40.json)"
+  },
+  "staticReading": "the path is cut by grapheme and measured in cells to max(columns − 15, 20) (fixtures/terminal/header-wide-and-space-paths-120x40.json). A cell-width function in the comparator's bundle segments text into graphemes and gives an emoji grapheme that holds a ZWJ or a skin-tone modifier 2 cells, otherwise summing its code points' widths; that the header uses this function, and how the renderer writes such a grapheme to the terminal, were not traced. The cut positions above agree with it",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/first-run-120x40.json; {logo3} is the third logo row with its gap (11 cells); {case} and {run} are the probe's own directory names; trailing spaces are ignored. Cells are 0-based columns as the harness's emulator places them. The logo cells of the fullscreen first frame were blank in some runs (the start-up animation) and are compared only at 2.5 s."
+  ],
+  "coverage": "Two runs per case agreed on every snapshot at 2.5 s, and the classic ones also at the first frame; the fullscreen first frames differed only in the logo cells. Not covered: Windows Terminal, where the pseudo console may forward the sequences differently; the trust dialog's path row; the classic renderer at other widths; other emoji kinds (keycaps, variation selectors, tag sequences)."
+}
