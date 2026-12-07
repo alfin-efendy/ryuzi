@@ -1,8 +1,6 @@
 //! Print mode: one prompt, from the prompt argument and piped stdin, answered on stdout as the
 //! reply's text or as one JSON result object.
 
-use std::env;
-use std::fs;
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, IsTerminal, Read};
 use std::process::ExitCode;
@@ -11,17 +9,22 @@ use std::time::Instant;
 use serde_json::Value;
 
 use super::cli::{self, OutputFormat, PrintOptions};
+use crate::adapters::output::settings::PROJECT_FILE;
+use crate::adapters::output::temporary;
 use crate::domain::turn::{Reply, TurnError};
+use crate::domain::workspace::PrintValues;
 
 const NO_INPUT: &str =
     "Error: Input must be provided either through stdin or as a prompt argument when using --print";
 const WHITESPACE_ONLY: &str = "Error: Input contained only whitespace. Provide a prompt with text through stdin or as a prompt argument when using --print";
 
 /// Reads the prompt and, for a cleared input, answers it on stdout with `reply`, the configured
-/// Provider. Input errors are reported before `reply` is called, so they send nothing. Any other
-/// input, and a prompt with no Provider configured, is not answered yet and leaves nothing behind.
+/// Provider, after writing `notices` to stderr. Input errors are reported before `reply` is
+/// called, so they send nothing. Any other input, and a prompt with no Provider configured, is
+/// not answered yet and leaves nothing behind.
 pub fn run(
     options: PrintOptions,
+    notices: &[String],
     reply: Option<impl FnOnce(&str) -> Result<Reply, TurnError>>,
 ) -> ExitCode {
     let started = Instant::now();
@@ -31,14 +34,17 @@ pub fn run(
     }
     let prompt = join_input(options.prompt.as_deref().unwrap_or(""), &stdin);
     if let Some(message) = input_error(&prompt) {
-        create_temporary_directory();
+        temporary::create_directory();
         eprintln!("{message}");
         return ExitCode::FAILURE;
     }
     let Some(reply) = reply else {
         return cli::unsupported();
     };
-    create_temporary_directory();
+    temporary::create_directory();
+    for notice in notices {
+        eprintln!("{notice}");
+    }
     match reply(&prompt) {
         Ok(reply) => cli::answer(&match options.output {
             OutputFormat::Text => format!("{}\n", reply.text),
@@ -49,6 +55,38 @@ pub fn run(
             ExitCode::FAILURE
         }
     }
+}
+
+/// The lines written before the request about what an untrusted Workspace's project settings
+/// file sets but print mode ignores: the comparator's notice for allow rules, with Ryuzi's names,
+/// then Ryuzi's own for env values withheld under ADR 0006. Both name `key`, the `projects` entry
+/// that would trust the Workspace, in `state_file`.
+pub fn untrusted_notices(values: &PrintValues, key: &str, state_file: &str) -> Vec<String> {
+    let remedy = format!(
+        "this workspace has not been trusted. Run Ryuzi interactively here once and accept the \
+         trust dialog, or set projects[{}].hasTrustDialogAccepted: true in {state_file}.",
+        Value::from(key)
+    );
+    let entries = |count: usize| if count == 1 { "entry" } else { "entries" };
+    let mut notices = Vec::new();
+    let allow = values.ignored_allow_rules;
+    if allow > 0 {
+        notices.push(format!(
+            "Ignoring {allow} permissions.allow {} from {PROJECT_FILE}: {remedy}",
+            entries(allow)
+        ));
+    }
+    let withheld = &values.withheld_env;
+    if !withheld.is_empty() {
+        notices.push(format!(
+            "Ignoring {} env {} from {PROJECT_FILE} that would change where requests go or the \
+             credentials they carry ({}): {remedy}",
+            withheld.len(),
+            entries(withheld.len()),
+            withheld.join(", ")
+        ));
+    }
+    notices
 }
 
 /// Whether `options` with `stdin` is a cleared input: `-p` with any piped stdin, and with empty
@@ -74,11 +112,6 @@ fn input_error(prompt: &str) -> Option<&'static str> {
     } else {
         None
     }
-}
-
-/// Ryuzi's temporary directory, where the comparator keeps its own (ADR 0004, ADR 0015).
-fn create_temporary_directory() {
-    let _ = fs::create_dir_all(env::temp_dir().join("ryuzi"));
 }
 
 /// All of piped stdin, or nothing when stdin is a terminal or cannot be read.
@@ -273,6 +306,29 @@ fn uuid_v4() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn untrusted_notices_name_what_is_ignored_and_the_record_that_trusts() {
+        let remedy = "this workspace has not been trusted. Run Ryuzi interactively here once and \
+                      accept the trust dialog, or set projects[\"D:/o/repo\"].\
+                      hasTrustDialogAccepted: true in D:\\p\\.ryuzi.json.";
+        let values = PrintValues {
+            env: vec![],
+            ignored_allow_rules: 2,
+            withheld_env: vec!["ANTHROPIC_BASE_URL".into()],
+        };
+        assert_eq!(
+            untrusted_notices(&values, "D:/o/repo", r"D:\p\.ryuzi.json"),
+            [
+                format!("Ignoring 2 permissions.allow entries from .ryuzi/settings.json: {remedy}"),
+                format!(
+                    "Ignoring 1 env entry from .ryuzi/settings.json that would change where \
+                     requests go or the credentials they carry (ANTHROPIC_BASE_URL): {remedy}"
+                ),
+            ]
+        );
+        assert!(untrusted_notices(&PrintValues::default(), "D:/w", "f").is_empty());
+    }
 
     #[test]
     fn the_argument_and_stdin_join_with_lf_leaving_out_an_empty_part() {

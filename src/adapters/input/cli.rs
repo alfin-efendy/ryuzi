@@ -13,13 +13,15 @@ use std::process::ExitCode;
 /// The commit `build.rs` found in the package's git metadata; empty for a build without it.
 const BUILD_COMMIT: &str = env!("RYUZI_BUILD_COMMIT");
 
-/// A root request this build answers without opening a session.
+/// A root request.
 pub enum Invocation {
     /// The version line, followed with `verbose` by the build commit line.
     Version {
         verbose: bool,
     },
     Help,
+    /// No arguments: the interactive shell.
+    Interactive,
     /// One prompt, answered on stdout without a session.
     Print(PrintOptions),
     /// Not implemented yet; it must not report success.
@@ -98,6 +100,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
     let args: Option<Vec<&str>> = args.iter().map(|arg| arg.to_str()).collect();
     let version = |verbose| Ok(Invocation::Version { verbose });
     match args.as_deref() {
+        Some([]) => Ok(Invocation::Interactive),
         Some(["--version" | "-v" | "-V"]) => version(false),
         // Only a version flag followed by --verbose adds the commit; the reverse order does not.
         Some(["--version" | "-v" | "-V", "--verbose"]) => version(true),
