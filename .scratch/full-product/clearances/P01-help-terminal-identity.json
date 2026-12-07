@@ -1,0 +1,15 @@
+{
+  "ticket": "P01",
+  "entry": "Root --help as the only argument on an 80x24 and on a 120x40 Windows pseudo console, and root -h as the only argument on a 120x40 one (conhost through tools/conpty-capture, stdin, stdout and stderr all on the console, scrollback 5000, WT_SESSION and NO_COLOR set, no input and no terminal query answered), in a fresh workspace, profile and temporary directory, with ADR 0003's wording in root help's identity rows.",
+  "seam": "S2",
+  "conditions": "The main screen transcript is Ryuzi's root help with the ADR 0003 wording of P01-root-help-identity.json, laid out by the terminal-width rule of fixtures/terminal/help-120x40.json: at 80 columns the piped layout, in which the terminal soft-wraps only the 117-cell --json-schema line; at 120 columns descriptions wrap at 80 cells. The 10 identity rows are re-wrapped by that rule at each width, so the row counts may differ from the comparator's 316 and 183 (ADR 0003). Every other row equals fixtures/terminal/help-80x24.json and help-120x40.json. The recorded screen rows (20-23 at 80x24, 36-39 at 120x40, none of them an identity row) and cursor (last row, column 0, visible, no pending wrap) hold, on the main buffer, with no styles and no bells; exit 0; no entries in the observed directories. The application sets no mode or title and sends no query: the only mode and title events are the pseudo console's own (9001, 1004, its cursor-visibility toggles while repainting, the executable path as title). Byte sequences, repaint order and timing are not compared. -h at 120x40 is the composition of fixtures/cli/short-help.json (-h byte-identical to --help) with fixtures/terminal/help-120x40.json; the differential measures the comparator's -h at 120x40 directly. Only the non-identity rows and the layout rule are parity. Windows Terminal itself (P50), other widths, -h at 80x24, resizing, color and the console modes left after exit are outside this cycle and unverified. Builds on the P01 terminal entries of wave 3, integrated on main at 47da5da.",
+  "evidence": { "F01": ["fixtures/terminal/help-80x24.json", "fixtures/terminal/help-120x40.json", "fixtures/cli/short-help.json", "fixtures/cli/root-help.json", "docs/adr/0003-substitute-identity-in-root-help.md", "docs/adr/0001-parity-contract.md"] },
+  "gates": [],
+  "predecessors": [],
+  "testName": ["help_on_an_80x24_pseudo_console", "help_on_a_120x40_pseudo_console", "short_help_on_a_120x40_pseudo_console"],
+  "read": ["fixtures/terminal/help-80x24.json", "fixtures/terminal/help-120x40.json", "fixtures/cli/short-help.json", "fixtures/cli/root-help.json"],
+  "tests": ["tests/common/mod.rs", "tests/common/json.rs", "tests/common/help.rs", "tests/terminal_help.rs", "tools/conpty-capture"],
+  "source": ["build.rs", "src/main.rs", "src/adapters.rs", "src/adapters/input.rs", "src/adapters/input/cli.rs", "src/adapters/input/cli/help.rs", "src/adapters/input/cli/terminal.rs"],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-07)"
+}

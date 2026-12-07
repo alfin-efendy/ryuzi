@@ -8,8 +8,8 @@
   "predecessors": [],
   "testName": "missing_model_value_in_a_fresh_pipe",
   "read": ["fixtures/cli/missing-model-value.json"],
-  "tests": ["tests/common/mod.rs", "tests/common/json.rs", "tests/cli_root.rs"],
-  "source": ["src/main.rs", "src/adapters.rs", "src/adapters/input.rs", "src/adapters/input/cli.rs", "src/adapters/input/cli/help.rs"],
+  "tests": ["tests/common/mod.rs", "tests/common/json.rs", "tests/common/help.rs", "tests/cli_root.rs"],
+  "source": ["build.rs", "src/main.rs", "src/adapters.rs", "src/adapters/input.rs", "src/adapters/input/cli.rs", "src/adapters/input/cli/help.rs"],
   "bootstrap": false,
   "clearedBy": "workflow under owner delegation (2026-12-06)"
 }

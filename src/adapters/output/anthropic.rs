@@ -1,0 +1,365 @@
+//! The Anthropic Messages API: one streamed request per prompt, configured from the Provider's
+//! own environment variables (ADR 0008). Ryuzi identifies itself with its own User-Agent and
+//! sends no other client's headers (ADR 0017); the user's own `ANTHROPIC_CUSTOM_HEADERS` are sent
+//! after them.
+
+use std::io::{BufRead, Read};
+use std::time::Instant;
+
+use serde_json::Value;
+
+use super::http::{self, Endpoint};
+use crate::domain::turn::{Reply, Timeline, TurnError, Usage};
+
+/// The Messages API version the request and stream follow.
+const API_VERSION: &str = "2023-06-01";
+/// The most output tokens a request allows until a Provider catalog supplies a Model's own limit
+/// (M2). It is the value the comparator sends for a Model outside its catalog.
+const MAX_OUTPUT_TOKENS: u64 = 32000;
+/// Ryuzi's own User-Agent.
+const USER_AGENT: &str = concat!("ryuzi/", env!("CARGO_PKG_VERSION"));
+
+/// The headers the adapter or the HTTP client sets itself, which a custom header cannot repeat.
+const OWN_HEADERS: [&str; 9] = [
+    "Accept",
+    "Content-Type",
+    "User-Agent",
+    "anthropic-version",
+    "x-api-key",
+    "Host",
+    "Content-Length",
+    "Transfer-Encoding",
+    "Connection",
+];
+
+/// The Messages endpoint of one Anthropic-compatible server, with its key, the Model to ask and
+/// the user's custom headers.
+pub struct Anthropic {
+    endpoint: Endpoint,
+    api_key: String,
+    model: String,
+    custom_headers: Vec<(String, String)>,
+}
+
+impl Anthropic {
+    /// The adapter for `model` as `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and
+    /// `ANTHROPIC_CUSTOM_HEADERS` configure it, looked up by `var`. `None` when one of the first
+    /// two is missing or empty, or when the base URL is not a plain `http://` URL, which this
+    /// build cannot reach yet.
+    pub fn from_vars(model: String, var: impl Fn(&str) -> Option<String>) -> Option<Anthropic> {
+        let var = |name| var(name).filter(|value| !value.is_empty());
+        Some(Anthropic {
+            endpoint: Endpoint::parse(&var("ANTHROPIC_BASE_URL")?)?,
+            api_key: var("ANTHROPIC_API_KEY")?,
+            model,
+            custom_headers: custom_headers(&var("ANTHROPIC_CUSTOM_HEADERS").unwrap_or_default()),
+        })
+    }
+
+    /// Sends `prompt` as the only user message and reads the streamed reply to its end.
+    pub fn reply(&self, prompt: &str) -> Result<Reply, TurnError> {
+        let body = request_body(&self.model, prompt);
+        let mut headers = vec![
+            ("Accept", "application/json"),
+            ("Content-Type", "application/json"),
+            ("User-Agent", USER_AGENT),
+            ("anthropic-version", API_VERSION),
+            ("x-api-key", self.api_key.as_str()),
+        ];
+        headers.extend(
+            self.custom_headers
+                .iter()
+                .map(|(name, value)| (name.as_str(), value.as_str())),
+        );
+        let target = self.endpoint.target("/v1/messages");
+        let sent = Instant::now();
+        let response = http::post(&self.endpoint, &target, &headers, body.as_bytes())
+            .map_err(|error| failed(format!("cannot reach the Provider: {error}")))?;
+        let status = response.status;
+        let mut body = response.body();
+        if status != 200 {
+            let mut text = String::new();
+            let _ = body.read_to_string(&mut text);
+            return Err(failed(format!(
+                "the Provider answered {status}: {}",
+                error_message(&text).unwrap_or(text)
+            )));
+        }
+        let mut stream = Stream::new(sent);
+        read_events(body, |event| stream.apply(event))?;
+        stream.finish(&self.model)
+    }
+}
+
+fn failed(reason: String) -> TurnError {
+    TurnError::Failed(reason)
+}
+
+/// `ANTHROPIC_CUSTOM_HEADERS`: one `Name: value` pair per line. A line without a colon, with a
+/// name that is not an HTTP token, or naming a header the adapter sets itself is skipped.
+fn custom_headers(text: &str) -> Vec<(String, String)> {
+    let token = |name: &str| {
+        !name.is_empty()
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte))
+    };
+    text.lines()
+        .filter_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            let (name, value) = (name.trim(), value.trim());
+            let own = OWN_HEADERS.iter().any(|own| own.eq_ignore_ascii_case(name));
+            (token(name) && !own).then(|| (name.to_owned(), value.to_owned()))
+        })
+        .collect()
+}
+
+/// The request: the Model ID unchanged, the prompt as the one text block of the one user message,
+/// thinking off and a streamed reply.
+fn request_body(model: &str, prompt: &str) -> String {
+    format!(
+        r#"{{"model":{},"messages":[{{"role":"user","content":[{{"type":"text","text":{}}}]}}],"max_tokens":{MAX_OUTPUT_TOKENS},"thinking":{{"type":"disabled"}},"stream":true}}"#,
+        Value::from(model),
+        Value::from(prompt)
+    )
+}
+
+/// The `error.message` of an API error body.
+fn error_message(body: &str) -> Option<String> {
+    let body: Value = serde_json::from_str(body).ok()?;
+    body["error"]["message"].as_str().map(str::to_owned)
+}
+
+/// Calls `apply` with the data of each server-sent event, in order, until the body ends or
+/// `apply` reports that the reply is complete or failed.
+fn read_events(
+    mut body: Box<dyn BufRead>,
+    mut apply: impl FnMut(&str) -> Result<bool, TurnError>,
+) -> Result<(), TurnError> {
+    let mut data = String::new();
+    let mut line = String::new();
+    loop {
+        line.clear();
+        let read = body
+            .read_line(&mut line)
+            .map_err(|error| failed(format!("the reply stream broke off: {error}")))?;
+        let text = line.trim_end_matches(['\r', '\n']);
+        if read == 0 || text.is_empty() {
+            if !data.is_empty() && apply(&data)? {
+                return Ok(());
+            }
+            data.clear();
+            if read == 0 {
+                return Ok(());
+            }
+        } else if let Some(value) = text.strip_prefix("data:") {
+            if !data.is_empty() {
+                data.push('\n');
+            }
+            data.push_str(value.strip_prefix(' ').unwrap_or(value));
+        }
+        // `event:` names repeat the data's `type`; comments and other fields are ignored.
+    }
+}
+
+/// A reply being assembled from its stream events.
+struct Stream {
+    sent: Instant,
+    first_event: Option<Instant>,
+    first_text: Option<Instant>,
+    text: String,
+    stop_reason: Option<String>,
+    usage: Usage,
+    complete: bool,
+}
+
+impl Stream {
+    fn new(sent: Instant) -> Stream {
+        Stream {
+            sent,
+            first_event: None,
+            first_text: None,
+            text: String::new(),
+            stop_reason: None,
+            usage: Usage::default(),
+            complete: false,
+        }
+    }
+
+    /// Applies one event's data; `Ok(true)` once the message has stopped.
+    fn apply(&mut self, data: &str) -> Result<bool, TurnError> {
+        let now = Instant::now();
+        self.first_event.get_or_insert(now);
+        let event: Value = serde_json::from_str(data)
+            .map_err(|error| failed(format!("unreadable reply event: {error}")))?;
+        match event["type"].as_str() {
+            Some("message_start") => self.count(&event["message"]["usage"]),
+            Some("content_block_start") if event["content_block"]["type"] == "text" => {
+                self.push_text(event["content_block"]["text"].as_str(), now);
+            }
+            Some("content_block_delta") if event["delta"]["type"] == "text_delta" => {
+                self.push_text(event["delta"]["text"].as_str(), now);
+            }
+            Some("message_delta") => {
+                if let Some(reason) = event["delta"]["stop_reason"].as_str() {
+                    self.stop_reason = Some(reason.to_owned());
+                }
+                self.count(&event["usage"]);
+            }
+            Some("message_stop") => {
+                self.complete = true;
+                return Ok(true);
+            }
+            Some("error") => {
+                let message = event["error"]["message"]
+                    .as_str()
+                    .unwrap_or("unknown error");
+                return Err(failed(format!("the Provider reported an error: {message}")));
+            }
+            // Pings, thinking and other blocks add nothing to the reply's text.
+            _ => {}
+        }
+        Ok(false)
+    }
+
+    fn push_text(&mut self, text: Option<&str>, now: Instant) {
+        if let Some(text) = text.filter(|text| !text.is_empty()) {
+            self.first_text.get_or_insert(now);
+            self.text.push_str(text);
+        }
+    }
+
+    /// Takes the counts a usage object reports, keeping earlier ones it leaves out.
+    fn count(&mut self, usage: &Value) {
+        let fields = [
+            ("input_tokens", &mut self.usage.input_tokens),
+            ("output_tokens", &mut self.usage.output_tokens),
+            (
+                "cache_creation_input_tokens",
+                &mut self.usage.cache_creation_input_tokens,
+            ),
+            (
+                "cache_read_input_tokens",
+                &mut self.usage.cache_read_input_tokens,
+            ),
+        ];
+        for (name, count) in fields {
+            if let Some(value) = usage[name].as_u64() {
+                *count = value;
+            }
+        }
+    }
+
+    fn finish(self, model: &str) -> Result<Reply, TurnError> {
+        let (true, Some(first_event)) = (self.complete, self.first_event) else {
+            return Err(failed(
+                "the reply stream ended before the message was complete".to_owned(),
+            ));
+        };
+        Ok(Reply {
+            model: model.to_owned(),
+            text: self.text,
+            stop_reason: self.stop_reason,
+            usage: self.usage,
+            timeline: Timeline {
+                sent: self.sent,
+                first_event,
+                first_text: self.first_text,
+                finished: Instant::now(),
+            },
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn events(wire: &'static str) -> Result<Reply, TurnError> {
+        let mut stream = Stream::new(Instant::now());
+        read_events(Box::new(wire.as_bytes()), |event| stream.apply(event))?;
+        stream.finish("m")
+    }
+
+    #[test]
+    fn the_request_carries_the_prompt_unchanged_as_the_last_user_text_block() {
+        let body: Value =
+            serde_json::from_str(&request_body("claude-opus-5-5", "Say \"hi\".\n")).unwrap();
+        assert_eq!(body["model"], "claude-opus-5-5");
+        assert_eq!(body["messages"][0]["role"], "user");
+        assert_eq!(body["messages"][0]["content"][0]["text"], "Say \"hi\".\n");
+        assert_eq!(body["max_tokens"], MAX_OUTPUT_TOKENS);
+        assert_eq!(body["thinking"]["type"], "disabled");
+        assert_eq!(body["stream"], true);
+    }
+
+    #[test]
+    fn a_streamed_reply_joins_its_text_deltas_and_usage() {
+        let reply = events(concat!(
+            "event: message_start\r\n",
+            "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":12,\"cache_read_input_tokens\":3,\"output_tokens\":1}}}\r\n\r\n",
+            ": a comment\n\n",
+            "event: content_block_start\n",
+            "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+            "event: ping\ndata: {\"type\":\"ping\"}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"hm\"}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Mock \"}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"reply.\"}}\n\n",
+            "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":5}}\n\n",
+            "data: {\"type\":\"message_stop\"}\n\n",
+        ))
+        .unwrap();
+        assert_eq!(reply.text, "Mock reply.");
+        assert_eq!(reply.stop_reason.as_deref(), Some("end_turn"));
+        assert_eq!(
+            reply.usage,
+            Usage {
+                input_tokens: 12,
+                output_tokens: 5,
+                cache_creation_input_tokens: 0,
+                cache_read_input_tokens: 3,
+            }
+        );
+        assert!(reply.timeline.first_text.is_some());
+    }
+
+    #[test]
+    fn a_stream_without_its_stop_event_is_a_failure() {
+        let result = events(
+            "data: {\"type\":\"message_start\",\"message\":{\"usage\":{}}}\n\n\
+             data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Mock\"}}\n\n",
+        );
+        assert!(matches!(result, Err(TurnError::Failed(_))), "{result:?}");
+    }
+
+    #[test]
+    fn an_error_event_is_a_failure_with_its_message() {
+        let result = events(
+            "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}\n\n",
+        );
+        assert_eq!(
+            result.unwrap_err(),
+            TurnError::Failed("the Provider reported an error: Overloaded".to_owned())
+        );
+    }
+
+    #[test]
+    fn custom_headers_are_name_value_lines_that_do_not_repeat_the_adapters_own() {
+        assert_eq!(
+            custom_headers("X-C09-Project: from-project-env\nAuthorization: Bearer t: u\r\nbad"),
+            [
+                ("X-C09-Project".to_string(), "from-project-env".to_string()),
+                ("Authorization".to_string(), "Bearer t: u".to_string()),
+            ]
+        );
+        assert!(custom_headers("x-api-key: k\nhost: h\nContent-length: 1\nBad Name: v").is_empty());
+        assert!(custom_headers("").is_empty());
+    }
+
+    #[test]
+    fn api_error_bodies_name_their_message() {
+        let body = r#"{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}"#;
+        assert_eq!(error_message(body).as_deref(), Some("invalid x-api-key"));
+        assert_eq!(error_message("not json"), None);
+    }
+}

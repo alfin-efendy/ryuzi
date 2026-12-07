@@ -1,7 +1,11 @@
 // Each test crate uses its own part of these helpers.
 #![allow(dead_code)]
 
+pub mod help;
 pub mod json;
+pub mod mock;
+#[cfg(windows)]
+pub mod shell;
 
 use std::env;
 use std::ffi::{OsStr, OsString};
@@ -9,9 +13,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{self, Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use json::Json;
+
+/// The observed directories, in the order `FreshDirs` keeps them.
+pub const OBSERVED: [&str; 6] = ["workspace", "home", "config", "local", "roaming", "temp"];
 
 /// Fresh workspace, home, profile, app data and temporary directories for one run of the
 /// packaged binary, removed with everything in them when dropped.
@@ -29,9 +37,10 @@ impl FreshDirs {
             .unwrap()
             .as_nanos();
         let run = RUNS.fetch_add(1, Ordering::Relaxed);
-        let root = env::temp_dir().join(format!("ryuzi-cli-{}-{run}-{nonce}", process::id()));
+        let parent = test_root();
+        let root = parent.join(format!("ryuzi-cli-{}-{run}-{nonce}", process::id()));
         fs::create_dir(&root).unwrap();
-        let observed = ["workspace", "home", "config", "local", "roaming", "temp"].map(|name| {
+        let observed = OBSERVED.map(|name| {
             let path = root.join(name);
             fs::create_dir(&path).unwrap();
             path
@@ -46,6 +55,12 @@ impl FreshDirs {
     /// A directory for harness files beside, not inside, the observed directories.
     pub fn harness(&self) -> &Path {
         &self.root
+    }
+
+    /// The observed directory `name`, one of `OBSERVED`.
+    pub fn dir(&self, name: &str) -> &Path {
+        let index = OBSERVED.iter().position(|observed| *observed == name);
+        &self.observed[index.unwrap_or_else(|| panic!("no observed directory {name}"))]
     }
 
     /// The scrubbed environment the S1 fixtures were measured with, pointing at these
@@ -71,7 +86,12 @@ impl FreshDirs {
 
     /// The packaged binary with `args`, this environment and the workspace as its directory.
     pub fn command<S: AsRef<OsStr>>(&self, args: &[S]) -> Command {
-        let mut cli = Command::new(env!("CARGO_BIN_EXE_ryuzi"));
+        self.command_of(env!("CARGO_BIN_EXE_ryuzi"), args)
+    }
+
+    /// `program` with `args`, this environment and the workspace as its directory.
+    pub fn command_of<P: AsRef<OsStr>, S: AsRef<OsStr>>(&self, program: P, args: &[S]) -> Command {
+        let mut cli = Command::new(program);
         cli.args(args)
             .current_dir(&self.workspace)
             .env_clear()
@@ -88,12 +108,75 @@ impl FreshDirs {
             );
         }
     }
+
+    /// The entries in the observed directory `name` (one of `OBSERVED`): paths relative to it,
+    /// with `/` separators and a final `/` for directories, sorted.
+    pub fn entries(&self, name: &str) -> Vec<String> {
+        entries_of(self.dir(name))
+    }
+}
+
+/// The entries under `dir`: paths relative to it, with `/` separators and a final `/` for
+/// directories, sorted.
+pub fn entries_of(dir: &Path) -> Vec<String> {
+    let mut entries = Vec::new();
+    collect_entries(dir, "", &mut entries);
+    entries.sort();
+    entries
+}
+
+fn collect_entries(dir: &Path, prefix: &str, entries: &mut Vec<String>) {
+    for entry in fs::read_dir(dir).unwrap() {
+        let entry = entry.unwrap();
+        let name = format!("{prefix}{}", entry.file_name().to_string_lossy());
+        if entry.file_type().unwrap().is_dir() {
+            entries.push(format!("{name}/"));
+            collect_entries(&entry.path(), &format!("{name}/"), entries);
+        } else {
+            entries.push(name);
+        }
+    }
 }
 
 impl Drop for FreshDirs {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.root);
     }
+}
+
+/// Where fresh directories are made: `RYUZI_TEST_ROOT` when it is set, and otherwise the system
+/// temporary directory. Fails, instead of choosing another directory, when that directory lies
+/// in the user's home, as the temporary directory does by default on Windows, or below a
+/// directory that holds a project or profile marker: a product that looks for files in the
+/// directories above its workspace would reach the real profile's there.
+pub fn test_root() -> PathBuf {
+    static ROOT: OnceLock<PathBuf> = OnceLock::new();
+    ROOT.get_or_init(|| {
+        let root = env::var_os("RYUZI_TEST_ROOT").map_or_else(env::temp_dir, PathBuf::from);
+        fs::create_dir_all(&root).unwrap_or_else(|error| panic!("create {root:?}: {error}"));
+        let root = root.canonicalize().unwrap();
+        for name in ["USERPROFILE", "HOME"] {
+            let home = env::var_os(name).filter(|home| !home.is_empty());
+            if let Some(home) = home.and_then(|home| Path::new(&home).canonicalize().ok()) {
+                assert!(
+                    !root.starts_with(&home),
+                    "{root:?} lies in the home directory: set RYUZI_TEST_ROOT, TEMP and TMP \
+                     outside it"
+                );
+            }
+        }
+        for dir in root.ancestors() {
+            for marker in ["AGENTS.md", ".ryuzi", ".ryuzi.json", ".git"] {
+                assert!(
+                    !dir.join(marker).exists(),
+                    "{dir:?} holds {marker}: set RYUZI_TEST_ROOT elsewhere"
+                );
+            }
+        }
+        // `canonicalize` adds the verbatim prefix, which a program never sees in its cwd.
+        PathBuf::from(root.to_string_lossy().trim_start_matches(r"\\?\"))
+    })
+    .clone()
 }
 
 /// Runs the packaged binary as the S1 fixtures were measured: piped stdin at EOF, a scrubbed

@@ -172,6 +172,10 @@
       "helperModel": "the session-naming request's small model (ADR 0007, D5)"
     }
   },
+  "keyForm": {
+    "dummyKey": "sk-ant-api03-{hex80}-{tag}: 'api' at characters 7-9 in every run",
+    "haikuOccurrences": "every claude-haiku-5-5 request here (the session-naming request before each prompt, and the haiku entries of modelIdsInOrder) is a helper request and depends on the key form (session-naming-key-form-120x40.json); the selected models claude-opus-5-5 and claude-sonnet-5-5 do not"
+  },
   "normalizations": [
     "Placeholders and row conventions as in fixtures/access/login-menu-cancel-120x40.json and model-picker-populated-120x40.json. {verb}, {seconds} and {clock} in completion rows vary. Unlisted rows of a step are as in the previous step unless the step lists a rowRange.",
     "Request bodies are compared only in the fields listed; system prompts, tool definitions, reminders and the model-naming system message are bundled assets and are not recorded.",

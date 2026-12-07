@@ -16,7 +16,7 @@ Predecessors: none
 
 Clearance: characterization only
 
-Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for the offline access and selection entries 1–8 below; 76904eaa72402497252c275bcaf5f0f3472d79a1 for entries 9–15. Account states and later entries: pending.
+Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for the offline access and selection entries 1–8 below; 76904eaa72402497252c275bcaf5f0f3472d79a1 for entries 9–15; 3dbc9eaa57ea36e1749c273746d1bb39b54a0ba9 for entries 16–21 and the wave 4 restatement of entry 13. Account states and later entries: pending.
 
 Blocked by: none. [D0](../../../plans/README.md) is Approved.
 
@@ -28,6 +28,7 @@ Compare access status, cancelled login and model discovery in empty vs populated
 - [x] For each entry, record invocation, mode, preconditions, observable result, negative path and an opaque evidence ID or a specific blocker. Keep raw captures and pins external. A measured reference is not an implementation.
 - [ ] Measure the access states that need a real account: a signed-in Claude account, a key stored by a completed Console login, and organization restrictions on login methods or models. Blocked by: authorized real accounts, which the probe rules exclude (no real credentials; see "To open M2" in the wave 1 report).
 - [x] Measure two states this offline profile can reach: `auth logout` with no stored credential (entry 9), and `/model` in a populated session opened after the prompt cache has gone cold (entry 11). Wave 3 also measured the purpose of the `CONNECT` attempts (entry 10), `s` and the effort keys in the picker (entries 12 and 13), and interactive `--model` and `ANTHROPIC_MODEL` (entries 14 and 15).
+- [x] Wave 4: restate the effort fixture's times from the composer's first frame (entry 13); separate each `claude-haiku-5-5` occurrence into a helper request or a selected model by the key form (entry 16); measure effort keys on a non-default entry, `s` after the effort was changed, `/effort`, a relaunch after a save, and a save while the start-up notice is shown (entries 17 to 21).
 
 ### Probe conditions
 
@@ -60,6 +61,15 @@ Entries 9 to 15 (wave 3) differ in these ways:
 - Before and after each run, the Windows Credential Manager target names were listed (names and types only). A run would delete only targets it added under its profile's service name; none was added or removed.
 - Entry 10 replaced the refusing guard with a TLS-terminating one (see that entry). The probe CA was trusted only by the comparator, through `NODE_EXTRA_CA_CERTS`; nothing was forwarded upstream.
 - The probe driver of the first batch tracked processes by ID and, through a reused ID, killed one of its own comparator runs (the effort pilot). It was stopped and replaced by one that compares process creation times and never kills. Four long runs it had started (two each of the cold and warm-then-cold cases of entry 11) were completed by the same capture harness and a finisher. Their endpoint sampling covers only the time after the finisher started, 268 to 277 s after launch, and their credential check was by service name. The compared runs of entry 11 are two later runs with the fixed driver.
+
+Entries 16 to 21 (wave 4) differ in these ways:
+
+- The proxy address was `http://127.0.0.1:19150`, held by this task's own refusing guard for each batch. The guard logged no request from a comparator process.
+- Each run used a new probe root outside the account's home directory, checked for `.claude`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` and `.git` up to the drive root before each batch. Interactive cases set `WT_SESSION`, `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1` and `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`. The seeded `settings.json` was `{"theme": "auto"}` with two-space indentation and CRLF.
+- The Credential Manager target names were compared before and after each launch (names only); no target was added or removed. The driver compares process creation times and killed nothing.
+- Times are stated from the composer's first frame: the first output chunk that draws the composer (a full-width rule, then `❯`). It carries the start-up effort notice and is the frame the boot-write rule counts from. In every capture of this wave, and in the eleven earlier effort captures re-read for entry 13, it was the chunk at raw offset 181; the analysis is evidence `9f0046b3-c1e5-4051-8417-56bbd5798a77`.
+- Entry 16 varied the dummy key's form; every other entry, and every earlier C04 driver, used `sk-ant-api03-…`.
+- Entry 21 did not wait for the screen to settle between keys.
 
 ### Access
 
@@ -193,10 +203,11 @@ Measured in wave 3:
     - Observed: Enter with High adds `⎿  Set model to Opus 5.5 (default) and saved as your default for new sessions with high effort`. The header becomes `Opus 5.5 with high effort · API Usage Billing` and keeps that suffix.
     - Observed, timed: the save also posts a new effort notice. Row 35 shows `● high · /effort` for about 10 s after the Enter, then stays blank. A prompt sent before then neither ends nor renews the notice. In four runs it was last shown 9.63 to 9.70 s after the Enter key and was gone by 10.15 to 10.21 s, both with no input and with the fixture's prompt at 3.8 s. The bundle posts this notice with a 10000 ms timeout (static reading). The first runs' last snapshot came only about 8.2 s after the save, so they had not shown its end.
     - Observed: user settings become `{"modelSettings": {"claude-opus-5-5": {"effortLevel": "high"}}, "theme": "auto"}`. The effort is keyed by the resolved ID, and no model key is written.
-    - Observed: the save step also writes `.claude.json` itself (tip-history entries) in every run. C03's boot write at about 10 s is separate: in these runs it came about 7 s before the save, and when the save came about 8 s after the composer it fell in the save step or up to 2.5 s after the Enter (independent verification runs, evidence `2c95ffbb-3633-4d02-998a-e281e3e9a9d6`). The fixture leaves it out of file lists.
+    - Observed: the save step also writes `.claude.json` itself (tip-history entries) in every run. C03's boot write at about 10 s after the composer's first frame is separate. In these runs it came 6.6 to 7.6 s before the save, whose Enter came 16.8 to 17.4 s after the first frame. When the save Enter came 9.2 to 9.6 s after the first frame, the boot write fell in the save step or up to 2.5 s after the Enter (independent verification runs, evidence `2c95ffbb-3633-4d02-998a-e281e3e9a9d6`). The fixture leaves it out of file lists.
+    - Restated in wave 4: those times count from the composer's first frame, the frame the boot-write rule uses (evidence `9f0046b3-c1e5-4051-8417-56bbd5798a77`, re-read from the existing captures). The earlier text counted "about 15.5 s" and "about 8 s" from the driver's settled composer step, which ended 1.2 to 1.8 s after that frame. The fixture's `timedEffects.timeReference` lists each run.
     - Observed: the turn request to `claude-opus-5-5` carries `output_config.effort` `"high"`; every other top-level field is the same as at the default effort, including `max_tokens` 128000 and adaptive thinking. The session-naming request stays at `"medium"`. The history record puts the effort in backticks (``with `high` effort``).
     - Negative path: Esc after moving the effort; Right at Max and Left at Low change nothing.
-    - Unmeasured: effort keys on a non-default entry, `s` with a changed effort, `/effort`, and a relaunch after saving.
+    - Effort keys on a non-default entry, `s` with a changed effort, `/effort`, and a relaunch after saving were measured in wave 4 (entries 17 to 20).
 14. **Interactive `--model`.** [launch-model-flag-120x40](../../../fixtures/selection/launch-model-flag-120x40.json), evidence `f4e0d346-6809-49f6-a4a3-de69debb4a69`.
     - Invocation: an interactive launch with `--model claude-sonnet-4-6` or `--model sonnet`. Then Ctrl+O twice, `/status` and Esc, `/model` and Esc, one prompt, and Ctrl+C twice.
     - Observed: the header shows the resolved label (`Sonnet 4.6` or `Sonnet 5.5`), and the footer shows no model.
@@ -220,6 +231,72 @@ Measured in wave 3:
     - Negative path: the control.
     - Unmeasured interactively: `ANTHROPIC_MODEL` with an alias, an unknown ID, together with `--model`, or against local or managed settings.
 
+Measured in wave 4:
+
+16. **Session-naming model by key form.** [session-naming-key-form-120x40](../../../fixtures/selection/session-naming-key-form-120x40.json), evidence `c3f62b8b-0506-4dbe-af53-049ee164aba1`; print control `200bc685-57b2-4436-95ad-1cba6ef1e8b8`.
+    - Invocation: an interactive launch with one prompt and Ctrl+C twice, with a dummy key of three forms: `sk-ant-api03-…`, `sk-ant-dummy-…` and `sk-dummy-…`. Print control: `-p --model haiku "Reply with one line."` with all three forms, and `-p "Reply with one line."` with the first two.
+    - Preconditions: no `ANTHROPIC_SMALL_FAST_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL`, `ANTHROPIC_AUTH_TOKEN` or settings model.
+    - Observed: with `sk-ant-api03-…`, the session-naming request (0 tools, the title schema, effort `medium`) goes to `claude-haiku-5-5`. With the other two forms it goes to `claude-opus-5-5`, the main model, and its `anthropic-beta` list gains a leading `claude-code-20250219`; every other compared field is the same.
+    - Observed: the turn request, every screen and every file change are the same for all three forms.
+    - Observed, print: `--model haiku` sends one request to `claude-haiku-5-5`, and the default sends one to `claude-opus-5-5`, with every form. Print mode makes no helper request.
+    - Classification: the drivers of entries 6, 8 and 11 to 15, and the verification runs `2c95ffbb`, all used an `sk-ant-api03-` key. In those fixtures every `claude-haiku-5-5` session-naming request is a helper request and depends on the key form. The `haiku` alias request of entry 8 is a selected model and does not, and the `5. Haiku` picker rows are catalog entries. Each of the seven fixtures now has a `keyForm` field saying which is which.
+    - Static reading: the bundle sends helper requests to the small model when the key starts with `sk-ant-` with `api` at characters 7 to 9 and `ANTHROPIC_AUTH_TOKEN` is unset; otherwise to the main model, unless a variable, gateway, provider or account check selects the small one. Those checks were not measured.
+    - Negative path: the `sk-ant-api03-` form, as in every earlier fixture.
+17. **Effort keys on a non-default entry.** [model-picker-effort-nondefault-120x40](../../../fixtures/selection/model-picker-effort-nondefault-120x40.json), evidence `7a76ee6a-61e9-414c-a63c-a6eaaf885ce5`.
+    - Invocation: `/model` in an empty session. Down ×4 to Haiku, Right; Up to Sonnet, Right; Up ×3, Down ×4 and Up back to Sonnet; Right (Max), Down, Up, Left; Enter. Then `/model` and Esc, one prompt and Ctrl+C twice.
+    - Observed: before any arrow key, every entry shows `◐ Medium effort (default)`.
+    - Observed: Right on Haiku gives `● High effort`. A changed level stays while the focus moves: Sonnet shows High, and after Right there `◉ xHigh effort` stays on every entry, Default included. Max on Sonnet adds the warning line and moves the panel up one row; Max and the warning stay when the focus moves to Haiku. Left gives xHigh, and the panel stays up.
+    - Observed: Enter on Sonnet with xHigh adds `⎿  Set model to Sonnet 5.5 and saved as your default for new sessions with xhigh effort`. The header becomes `Sonnet 5.5 with xhigh effort · API Usage Billing`, and a new notice `◉ xhigh · /effort` is posted.
+    - Observed: user settings become `{"modelSettings": {"claude-sonnet-5-5": {"effortLevel": "xhigh"}}, "theme": "auto", "model": "sonnet"}`, with LF line endings: one Enter saves the alias and the effort under the resolved ID.
+    - Observed: the reopened picker shows `❯ 4. Sonnet ✔` with `◉ xHigh effort` and no "(default)". Esc adds `⎿  Kept model as Sonnet 5.5`.
+    - Observed: the turn goes to `claude-sonnet-5-5` with effort `xhigh` and `max_tokens` 128000. The history has the save record after a caveat, then the `Kept model as` record without one.
+    - Negative path: Esc in the reopened picker writes nothing.
+    - Unmeasured: a save with Max or xHigh on an entry that does not support it. The bundle shows High there, but all five entries offered every level.
+18. **`s` after the effort was changed.** [model-picker-session-only-effort-120x40](../../../fixtures/selection/model-picker-session-only-effort-120x40.json), evidence `fe86b1fd-80b9-41d6-a477-9bdf518b4fe3`.
+    - Invocation: `/model`, Right (High) on Default, `s`. Then `/model`, Down ×3 to Sonnet, Right (xHigh), `s`. Then `/model` and Esc, one prompt and Ctrl+C twice.
+    - Observed: the first `s` adds `⎿  Set model to Opus 5.5 (default) for this session only with high effort`. The header becomes `Opus 5.5 with high effort`, and a new notice `● high · /effort` is posted.
+    - Observed: the reopened picker keeps Default checked and shows `● High effort`, without "(default)", on every entry the focus reaches.
+    - Observed: the second `s` adds `⎿  Set model to Sonnet 5.5 for this session only with xhigh effort`. The header becomes `Sonnet 5.5 with xhigh effort`, and the notice `◉ xhigh · /effort`.
+    - Observed: the third opening checks and focuses Sonnet with `◉ xHigh effort`. Esc adds `⎿  Kept model as Sonnet 5.5`.
+    - Observed: `settings.json` keeps its seeded bytes and CRLF throughout, and `.claude.json` has no model or effort key.
+    - Observed: the turn goes to `claude-sonnet-5-5` with effort `xhigh`. The history has both session-only records, each after a caveat, then the `Kept model as` record without one. The resume hint is `claude --resume <id>`.
+    - Negative path: Enter saves instead (entry 17); Esc writes nothing.
+    - Unmeasured: a relaunch after `s`.
+19. **`/effort`.** [effort-command-120x40](../../../fixtures/selection/effort-command-120x40.json), evidence `e9325cf3-6717-42a5-8ebe-851cb6f939f2`.
+    - Invocation, case "panel and arguments": `/effort`; Right ×4, Left ×5 and Esc. `/effort`, Right and Enter; one prompt. `/effort`, Left ×2 and `s`. Then `/effort low`, `/effort auto` and `/effort bogus`. `/effort` and Esc; a second prompt.
+    - Invocation, case "max, Tab and the argument max": `/effort`, Right ×3 and Enter. `/effort`, Tab, Tab and Esc. `/effort max`; one prompt.
+    - Observed: `/effort` replaces the composer with an Effort panel. It shows "Faster … Smarter", a slider over `low medium high xhigh max` with `▲` at the level in effect, `Ultracode  off` with `Tab to toggle`, and the footer `←/→ to adjust · s to use this session only · Enter to save · Esc to cancel`.
+    - Observed: Right and Left move the marker and clamp at both ends. At Max the panel adds the warning line and moves up one row, and the footer becomes `←/→ to adjust · Enter to use this session only · Esc to cancel`. Left moves the panel back down.
+    - Observed: Tab at Max shows `Ultracode  on` and `Ultracode: dynamic workflows on every task`; a second Tab turns it off.
+    - Observed: Esc adds `⎿  Cancelled` and writes nothing.
+    - Observed: Enter at High adds `⎿  Set effort level to high (saved as your default for new sessions): Comprehensive implementation with extensive testing and documentation`, wrapped. The header becomes `Opus 5.5 with high effort`, and the notice `● high · /effort`. User settings gain `"modelSettings": {"claude-opus-5-5": {"effortLevel": "high"}}` after `theme`. The next turn has effort `high`.
+    - Observed: the panel reopens at High. `s` at Low adds `⎿  Set effort level to low (this session only): Quick, straightforward implementation with minimal overhead`. The header becomes `with low effort` and the notice `○ low · /effort`; settings are not written.
+    - Observed: `/effort low` saves Low with the "saved as your default" line and rewrites settings with `modelSettings` first.
+    - Observed: `/effort auto` adds `⎿  Effort level set to auto` and leaves `"claude-opus-5-5": {}` in settings. The header suffix goes, a new notice `◐ medium · /effort` is posted, and the next turn has effort `medium`.
+    - Observed: `/effort bogus` adds `⎿  Unknown option: bogus. Options: low, medium, high, xhigh, max, auto, ultracode [on|off]` and changes nothing.
+    - Observed: Enter at Max and `/effort max` both apply Max to this session only (`Set effort level to max (this session only): Maximum capability with deepest reasoning. …`). The header becomes `with max effort` and the notice `◈ max · /effort`; settings are not written. The turn has effort `max`.
+    - Observed: every `/effort` record is sent as history after a local-command caveat, `Cancelled` included, with the argument in `<command-args>`.
+    - Negative path: Esc; `/effort bogus`.
+    - Unmeasured: `/effort medium`, `high`, `xhigh` and `ultracode on|off`; Tab below Max; Enter with Ultracode on; `s` at Max.
+20. **Relaunch after saving a model and an effort.** [relaunch-after-model-effort-save-120x40](../../../fixtures/selection/relaunch-after-model-effort-save-120x40.json), evidence `0da9f51c-5687-4a1f-8d67-3f01ca65c1a4`.
+    - Invocation: launch 1: `/model`, Down ×3 to Sonnet, Right (High), Enter and Ctrl+C twice. Launch 2, with the same profile, key and mock: `/model` and Esc, one prompt and Ctrl+C twice.
+    - Observed, launch 1: `⎿  Set model to Sonnet 5.5 and saved as your default for new sessions with high effort`. User settings become `{"modelSettings": {"claude-sonnet-5-5": {"effortLevel": "high"}}, "theme": "auto", "model": "sonnet"}`. No request is made.
+    - Observed, launch 2: from the composer's first frame, the header reads `Sonnet 5.5 with high effort · API Usage Billing` and row 35 shows the start-up notice `● high · /effort`. The Auto mode banner is not shown again.
+    - Observed: the picker checks and focuses Sonnet with `● High effort`, without "(default)". Esc adds `⎿  Kept model as Sonnet 5.5`.
+    - Observed: the turn goes to `claude-sonnet-5-5` with effort `high`, after a session-naming request. The history holds only the `Kept model as` record, without a caveat.
+    - Observed: launch 2 leaves `settings.json` byte for byte and adds no model or effort key to `.claude.json` and no backup. It adds only its transcript and `memory/`.
+    - Negative path: Esc in launch 2 writes nothing.
+    - Unmeasured: a relaunch after `s`, and a saved effort for a model that is not in effect.
+21. **A save while the start-up notice is shown.** [model-picker-save-during-startup-notice-120x40](../../../fixtures/selection/model-picker-save-during-startup-notice-120x40.json), evidence `a0d7cb95-16b1-4243-ac95-f162c9e8a72b`.
+    - Invocation: without waiting for the screen to settle, `/model` 0.3 s after the composer's first frame, Enter, Right (High), then Enter (case "save") or Esc (case "close") 1.35 to 1.37 s after the first frame. Then a snapshot about every 0.26 s for 19 s, and exit.
+    - Preconditions: times count from the composer's first frame, which arrived 0.40 to 0.89 s after start and carries the start-up notice `◐ medium · /effort`.
+    - Observed, save: from the first snapshot after the Enter (1.70 s), the result line, the header suffix `with high effort` and a new notice `● high · /effort`. The notice was last seen 10.05 to 10.06 s after the save Enter and was gone by 10.31 to 10.32 s; the start-up notice's window plays no part. Settings as in entry 13.
+    - Observed, close: `⎿  Kept model as Opus 5.5 (default)`, and row 35 is blank from the first snapshot (1.69 to 1.71 s) to the end. The start-up notice does not return.
+    - Observed: in both cases the footer suffix ` · ← for agents` was last seen at 9.84 to 9.89 s and gone by 10.10 to 10.15 s, and the boot write fell between 9.84 and 10.15 s. Neither the save nor Esc moves them.
+    - Observed, across entries 17 to 21: closing the picker or the `/effort` panel without changing the level leaves row 35 blank even 5 to 9 s into a notice's window. A slash menu that covers row 35 while a command is typed does not end the notice.
+    - Negative path: case "close".
+    - Unmeasured: why closing ends the notice. The bundle re-posts the notice when the displayed level changes; the rest is a partial static reading.
+
 ### Multi-provider differences (ADR 0001)
 
 - **Provider list.** Status reports one provider and one credential source, and `/login` offers the comparator's own account types and clouds. Ryuzi reports and adds access per Provider (`/login [provider]`).
@@ -230,7 +307,8 @@ Measured in wave 3:
 - **Cold cache.** More than the TTL after the last reply, the comparator applies a different model at once and still sends the whole history to it (entry 11). Under ADR 0001, consent before history goes to a different Provider does not depend on cache state.
 - **Logout scope.** The comparator logs out of its one account, with one message (entry 9). Ryuzi manages access per Provider; the ADRs do not yet say what logout removes or prints per Provider.
 - **Remote settings and policy.** With a key, the comparator fetches `/api/claude_code/settings` and `/api/claude_code/policy_limits` from `api.anthropic.com`, sending the key. It does so with nonessential traffic off, and even for `auth status` and `auth logout` (entry 10). Settled as a deliberate difference by [ADR 0016](../../../docs/adr/0016-no-remote-managed-settings-or-policy-requests.md) (D14): Ryuzi never requests remote managed settings or policy limits.
-- **Per-model parameters and effort.** Effort levels, their default, `max_tokens` and the system-message placement come from the built-in catalog, and the saved effort is keyed by the comparator's model ID (entries 13 to 15). Ryuzi has no built-in catalog.
+- **Per-model parameters and effort.** Effort levels, their default, `max_tokens` and the system-message placement come from the built-in catalog, and the saved effort is keyed by the comparator's model ID (entries 13 to 15 and 17 to 21). Ryuzi has no built-in catalog.
+- **Helper model.** The comparator sends its session-naming request to a small built-in model only when the key has the first-party API-key form, and otherwise to the main model (entry 16). Ryuzi sends a title request only to the Active Model's Provider with its configured helper model ([ADR 0007](../../../docs/adr/0007-no-model-request-before-a-submitted-prompt.md), D5).
 - **Origin display.** `--model` and `ANTHROPIC_MODEL` override a settings model without naming the origin anywhere on screen (entries 14 and 15). F09 asks that a user can tell which setting applied.
 
 ### Inputs to settled decisions
@@ -242,6 +320,8 @@ These records are comparator observations; this ticket decides nothing.
   - so is the `Kept model as` record of a picker opened in a `--model` launch (entry 14);
   - in the cold case, the records go to the new model with no confirmation (entry 11);
   - in each request the records sit in the last user message before the prompt, each command name followed by its result. In all five cases a local-command caveat preceded the record that changed the model, and none preceded a `Kept model as` record.
+  - Wave 4 adds: the session-only results with an effort (entry 18) and every `/effort` record, `Cancelled` and the unknown option included, are sent as history, each `/effort` record after a caveat (entry 19). A relaunch does not carry the previous session's records (entry 20).
+- **D5** (no model request before a submitted prompt), settled by [ADR 0007](../../../docs/adr/0007-no-model-request-before-a-submitted-prompt.md): of the three key forms measured, the comparator's session-naming request goes to `claude-haiku-5-5` only with the `sk-ant-api03-` form, and to the main model with the other two (entry 16). Every earlier fixture's helper request was measured with an `sk-ant-api03-` key.
 - **D7** (retry behaviors), settled by [ADR 0009](../../../docs/adr/0009-retry-only-before-response-content.md), which matches the unknown-ID fallback. The fallback is in entry 8: after one 404, a single non-streaming request goes to the same destination. With a persistent 404, both fail and the exit status is 1, with no further retry. Wave 3 adds no retry measurement; whether logout's second pair of remote-settings requests (entry 10) is a retry after the 403 is unidentified.
 
 Unverified:
@@ -250,7 +330,11 @@ Unverified:
 - what the remote settings and policy endpoints return, and how a successful response changes behavior (nothing was forwarded upstream);
 - the 300000 ms boundary itself, the one-hour TTL and a PreModelSwitch hook (entry 11);
 - the "for this session only (base model: …)" picker line and what sets it (entry 12);
-- a relaunch after `s` or after saving an effort; effort keys on a non-default entry; `/effort`;
+- a relaunch after `s` (entries 12 and 18), and a saved effort for a model that is not in effect;
+- a save with Max or xHigh on an entry that does not support it (entry 17);
+- `/effort medium`, `high`, `xhigh` and `ultracode on|off`, Tab below Max, Enter with Ultracode on, and `s` at Max (entry 19);
+- why closing the picker or the `/effort` panel ends the effort notice (entry 21; partial static reading);
+- the helper model with `ANTHROPIC_SMALL_FAST_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` or `ANTHROPIC_AUTH_TOKEN` set, through a gateway or another provider, or with an account (entry 16);
 - `--model` or `ANTHROPIC_MODEL` with an unknown or provider-qualified ID interactively, `ANTHROPIC_MODEL` with an alias or together with `--model`, and against local or managed settings;
 - for four runs of entry 11 completed by the finisher, endpoint sampling before 268 to 277 s after launch;
 - UDP and DNS traffic, and TCP connections shorter than the 25 ms sampling interval that bypass the proxy;
@@ -270,3 +354,12 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - Corrected with the integration: the evidence-hygiene line under the probe conditions said the wave-2 directories still held the host name and the driver scripts the real-profile search terms. The D9 pass of 2026-12-06 had already redacted both and recorded each change in a `REDACTIONS.md`; the line now says so.
   - Accepted with the integration and left for wave 4: the effort fixture's "after the composer was first seen" counts from the settled composer step, 1.1 to 1.8 s after the first frame that the boot-write rule uses (wave 3 report, finding 7).
   - Still open: the blocked Measurement item above (account states).
+- 2026-12-07, wave 4 characterization on `c04/w4-effort-time-ref-and-key-form`, not integrated:
+  - Measured: entries 16 to 21, with 6 new fixtures under `fixtures/selection/`. Entry 13's times are restated from the composer's first frame (finding 7 above), and the seven fixtures of entry 16 gained a `keyForm` field.
+  - Evidence `9f0046b3-c1e5-4051-8417-56bbd5798a77` holds the first-frame analysis of the earlier effort captures and of this wave's captures; it re-reads the earlier captures and changes none of them.
+  - The comparator's hash matched the pin before the first probe and after the last. No run added or removed a Credential Manager target, sent a request to the proxy or connected beyond loopback.
+  - These record the comparator's behavior; they are not a Ryuzi delivery.
+- 2026-12-07, integration under owner delegation: `w4/tip` (`033ad69`), which carries `c04/w4-effort-time-ref-and-key-form` (`98a9df6`) and the [wave 4 report](../waves/w4.md), was merged into `main` with `--no-ff` as `3dbc9eaa57ea36e1749c273746d1bb39b54a0ba9`, without conflict. On that commit the root crate passes `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` and `cargo test --locked`, with the ignored pseudo-console and live print lanes; both tools pass fmt, Clippy with `-D warnings` and their tests; and every fixture and clearance parses.
+  - Integrated: entries 16–21, with their 6 new fixtures under `fixtures/selection/`; entry 13's times restated from the composer's first frame, which settles the item the previous integration left for wave 4; and the `keyForm` field in the seven fixtures of entry 16. The [register](../../../plans/compatibility-register.md) and the M0 exit cell of the [delivery map](../../../plans/README.md) list them.
+  - These record the comparator's behavior; they are not a Ryuzi delivery. Round 1 (`e43ddf20-…`) at `98a9df6` confirmed all 13 new and changed fixtures and rejected none (wave 4 report, outcome table).
+  - Still open: the blocked Measurement item above (account states), and the items the wave 4 report lists as not yet measured: a relaunch after `s`; `/effort` with `medium`, `high`, `xhigh` or `ultracode`, Tab below Max and `s` at Max; a save at an unsupported level, and why closing a panel ends the notice; and the helper model under `ANTHROPIC_SMALL_FAST_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` or `ANTHROPIC_AUTH_TOKEN`.

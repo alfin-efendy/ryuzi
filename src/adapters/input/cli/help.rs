@@ -19,13 +19,16 @@ const DESCRIPTION: &str =
 pub(super) const MODEL: &str = "--model <model>";
 /// The `--output-format` signature, also quoted by its missing-value diagnostic.
 pub(super) const OUTPUT_FORMAT: &str = "--output-format <format>";
+/// The `--input-format` signature, also quoted by its value diagnostics.
+pub(super) const INPUT_FORMAT: &str = "--input-format <format>";
 
 /// A term and its unwrapped description.
 type Row = (&'static str, &'static str);
 
-// Row text is the characterized contract with Ryuzi's identity substituted. Spans that ADR 0001
-// does not decide (the fixture's `identity.undecided`) keep the recorded wording until the owner
-// decides them.
+// Row text is the characterized contract with Ryuzi's identity substituted (ADR 0001). The spans
+// the fixture lists under `identity.undecided` carry Ryuzi's own wording, as ADR 0003 maps them:
+// the --bare, --chrome, --cloud, --desktop, --environment, --model, --no-chrome and --safe-mode
+// rows and the purge and setup-token commands.
 
 const ARGUMENTS: &[Row] = &[("prompt", "Your prompt")];
 
@@ -39,20 +42,20 @@ const OPTIONS: &[Row] = &[
     ("--autocompact <auto|tokens>", "Auto-compact window size (auto, or at least 100k tokens)"),
     ("--ax-screen-reader", "Render screen-reader friendly output (flat text, no decorative borders or animations)."),
     ("--bg, --background", "Start the session in the background and return immediately. Prints the id that `ryuzi attach`, `logs`, `stop` and `rm` take; `ryuzi agents` lists them. With --resume <session-id>, continues that session in the background under the same ID, or starts a copy and says so when the session is already running"),
-    ("--bare", "Minimal mode: skip hooks (those defined in settings and by installed plugins; features built into Ryuzi and the hooks of your organization's managed plugins are unaffected), LSP, plugin sync, attribution, auto-memory, background prefetches, keychain reads, and AGENTS.md auto-discovery. Sets CLAUDE_CODE_SIMPLE=1. Anthropic auth is strictly ANTHROPIC_API_KEY or apiKeyHelper via --settings (OAuth and keychain are never read). Third-party providers (Bedrock/Vertex/Foundry) use their own credentials. Skills still resolve via /skill-name. Explicitly provide context via: --system-prompt[-file], --append-system-prompt[-file], --add-dir (AGENTS.md dirs), --mcp-config, --settings, --agents, --plugin-dir."),
+    ("--bare", "Minimal mode: skip hooks (those defined in settings and by installed plugins; features built into Ryuzi and the hooks of your organization's managed plugins are unaffected), LSP, plugin sync, attribution, auto-memory, background prefetches, keychain reads, and AGENTS.md auto-discovery. Sets RYUZI_SIMPLE=1. Provider credentials come only from environment variables or apiKeyHelper via --settings (Ryuzi's saved credential store is never read). Skills still resolve via /skill-name. Explicitly provide context via: --system-prompt[-file], --append-system-prompt[-file], --add-dir (AGENTS.md dirs), --mcp-config, --settings, --agents, --plugin-dir."),
     ("--betas <betas...>", "Beta headers to include in API requests (API key users only)"),
     ("--brief", "Turn on the SendUserMessage tool, which Ryuzi uses to message you"),
-    ("--chrome", "Turn on Claude in Chrome"),
-    ("--cloud [description|session_id|url]", "Create a cloud session with the given description, or attach to an existing one by session ID or claude.ai/code URL"),
+    ("--chrome", "Turn on browser integration"),
+    ("--cloud [description|session_id|url]", "Create a cloud session with the given description, or attach to an existing one by session ID or hosted session URL"),
     ("-c, --continue", "Continue the most recent conversation in the current directory"),
     ("--dangerously-skip-permissions", "Bypass all permission checks. Recommended only for sandboxes with no internet access."),
     ("-d, --debug [filter]", "Enable debug mode with optional category filtering (e.g., --debug=hooks,mcp or --debug='!hooks,!mcp')"),
     ("--debug-file <path>", "Write debug logs to a specific file path (implicitly enables debug mode)"),
-    ("--desktop", "Open in the Claude Desktop app instead of the terminal (with --continue or --resume <id> to pick the session)"),
+    ("--desktop", "Open in the desktop app instead of the terminal (with --continue or --resume <id> to pick the session)"),
     ("--disable-slash-commands", "Disable all skills and commands"),
     ("--disallowedTools, --disallowed-tools <tools...>", "Comma or space-separated list of tool names to deny (e.g. \"Bash(git *) Edit\")"),
     ("--effort <level>", "Effort level for the current session (low, medium, high, xhigh, max)"),
-    ("--environment <environment_id>", "Create a new cloud session that runs on the given self-hosted environment (ccpool_...)."),
+    ("--environment <environment_id>", "Create a new cloud session that runs on the given self-hosted environment (hosted environment ID)."),
     ("--exclude-dynamic-system-prompt-sections", "Move per-machine sections (cwd, env info, memory paths, git status) from the system prompt into the first user message. Improves cross-user prompt-cache reuse. Only applies with the default system prompt (ignored with --system-prompt). (default: false)"),
     ("--fallback-model <model>", "Models to fall back to when the main model is busy or unavailable (comma-separated, in order). The main model is tried again at the start of each turn."),
     ("--file <specs...>", "Files to download at startup. Format: file_id:relative_path (e.g., --file file_abc:doc.txt file_def:img.png)"),
@@ -63,13 +66,13 @@ const OPTIONS: &[Row] = &[
     ("--ide", "Automatically connect to IDE on startup if exactly one valid IDE is available"),
     ("--include-hook-events", "Include all hook lifecycle events in the output stream (only works with --output-format=stream-json)"),
     ("--include-partial-messages", "Include partial message chunks as they arrive (only works with --print and --output-format=stream-json)"),
-    ("--input-format <format>", "Input format (only works with --print): \"text\" (default), or \"stream-json\" (realtime streaming input) (choices: \"text\", \"stream-json\")"),
+    (INPUT_FORMAT, "Input format (only works with --print): \"text\" (default), or \"stream-json\" (realtime streaming input) (choices: \"text\", \"stream-json\")"),
     ("--json-schema <schema>", "JSON Schema for structured output validation (only works with --print). Example: {\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}"),
     ("--max-budget-usd <amount>", "Maximum dollar amount to spend on API calls (only works with --print)"),
     ("--mcp-config <configs...>", "Load MCP servers from JSON files or strings (space-separated)"),
-    (MODEL, "Model for the current session. Use an alias for the latest model (e.g. 'fable', 'opus', or 'sonnet') or a model's full name."),
+    (MODEL, "Model for the current session. Use a provider catalog model ID or provider::model-id."),
     ("-n, --name <name>", "Set a display name for this session (shown in the prompt box, /resume picker, and terminal title). Also names a new cloud session."),
-    ("--no-chrome", "Turn off Claude in Chrome"),
+    ("--no-chrome", "Turn off browser integration"),
     ("--no-session-persistence", "Don't save sessions to disk; they can't be resumed (only works with --print)"),
     (OUTPUT_FORMAT, "Output format (only works with --print): \"text\" (default), \"json\" (single result), or \"stream-json\" (realtime streaming) (choices: \"text\", \"json\", \"stream-json\")"),
     ("--permission-mode <mode>", "Permission mode to use for the session (choices: \"acceptEdits\", \"auto\", \"bypassPermissions\", \"manual\", \"dontAsk\", \"plan\")"),
@@ -83,7 +86,7 @@ const OPTIONS: &[Row] = &[
     ("--replay-user-messages", "Re-emit user messages from stdin back on stdout for acknowledgment (only works with --input-format=stream-json and --output-format=stream-json)"),
     ("--restricted", "Restricted mode: removes the built-in tools that run commands or code (Bash, PowerShell and the other code-running tools) and WebFetch unless --tools names them, and ignores user, project and local settings files (managed settings and --settings still apply; add --strict-mcp-config to skip MCP servers too). Also starts no plugin language servers, confines the file tools to the working directories (--add-dir included), refuses bypassPermissions, and lets only a person or the configured permission handler approve writes to settings, git and tool-configuration files."),
     ("-r, --resume [value]", "Resume a conversation by session ID or name, or pick from a list (optionally with a search term)"),
-    ("--safe-mode", "Start with all customizations (AGENTS.md, skills, installed plugins, hooks, MCP servers, custom commands and agents, output styles, workflows, custom themes, keybindings, and more) disabled — useful for troubleshooting a broken configuration. Admin-managed (policy) settings and the hooks of managed plugins still apply. Auth, model selection, built-in tools and plugins, and permissions work normally. Sets CLAUDE_CODE_SAFE_MODE=1."),
+    ("--safe-mode", "Start with all customizations (AGENTS.md, skills, installed plugins, hooks, MCP servers, custom commands and agents, output styles, workflows, custom themes, keybindings, and more) disabled — useful for troubleshooting a broken configuration. Admin-managed (policy) settings and the hooks of managed plugins still apply. Auth, model selection, built-in tools and plugins, and permissions work normally. Sets RYUZI_SAFE_MODE=1."),
     ("--session-id <uuid>", "Use a specific session ID for the conversation (must be a valid UUID)"),
     ("--setting-sources <sources>", "Comma-separated list of setting sources to load (user, project, local)."),
     ("--settings <file-or-json>", "Settings file or JSON string to load more settings from"),
@@ -111,10 +114,10 @@ const COMMANDS: &[Row] = &[
     ("logs <id|name>", "Print a background session's recent terminal output"),
     ("mcp", "Configure and manage MCP servers"),
     ("plugin|plugins", "Manage Ryuzi plugins"),
-    ("purge [options] [path]", "Delete a project's Ryuzi data (transcripts, tasks, file history, and its entry in ~/.claude.json) from this computer only"),
+    ("purge [options] [path]", "Delete a project's Ryuzi data (transcripts, tasks, file history, and its entry in ~/.ryuzi.json) from this computer only"),
     ("respawn [options] [id]", "Restart a background session, or all of them with --all, so it runs the current Ryuzi version"),
     ("rm <id>", "If it's safe, remove a background session from the list and delete its worktree. Its conversation is kept: `ryuzi --resume` lists it. Works on sessions that have already exited"),
-    ("setup-token", "Set up a long-lived authentication token (requires Claude subscription)"),
+    ("setup-token", "Set up a long-lived authentication token (requires an account plan)"),
     ("stop|kill <id>", "Stop a background session. Its conversation is kept: `ryuzi attach <id>` opens it again, `ryuzi --resume` works once it is stopped"),
     ("ultrareview [options] [target]", "Run a cloud-hosted multi-agent code review of the current branch (or a PR number / base branch) and print the findings"),
     ("update|upgrade", "Check for updates and install if available; package-manager installs update through the package manager"),
@@ -213,7 +216,7 @@ pub(super) fn suggestion_candidates() -> impl Iterator<Item = &'static str> {
 
 /// The names in an option's term, without its argument: `-d` and `--debug` in
 /// `-d, --debug [filter]`.
-fn names(term: &'static str) -> impl Iterator<Item = &'static str> {
+pub(super) fn names(term: &'static str) -> impl Iterator<Item = &'static str> {
     term.split([' ', ','])
         .take_while(|token| !token.starts_with(['<', '[']))
         .filter(|token| !token.is_empty())

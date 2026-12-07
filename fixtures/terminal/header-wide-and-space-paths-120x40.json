@@ -1,0 +1,55 @@
+{
+  "case": "header-wide-and-space-paths-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "f13118f7-2ef7-40cc-8f81-1386cb24a47e",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the probe directories, environment and seeded onboarding of fixtures/terminal/lone-esc-hold-120x40.json: trusted workspace, default fullscreen renderer, program run directly in the pseudo console",
+    "one launch per run: the composer's first frame, a snapshot 2.5 s later, then Ctrl+C twice. Two runs per workspace, each in a fresh profile (cjk-short, cjk-long, space-short and space-long, runs r01 and r02 of evidenceId)",
+    "the four workspaces, each an absolute path of 35-38 narrow characters followed by its last component: cjk-short ends in 'ws-工作区 テスト' (46 characters, 52 cells: six wide characters and one space); cjk-long ends in 'ws-a' and 60 × '漢' (99 characters, 159 cells), so that the narrow part before the wide run is an odd 39 cells; space-short ends in 'ws with spaces' (52 characters); space-long ends in 'ws  with  spaces ' (two double spaces) and 'word ' repeated, closed by 'z' (169 characters), so that the last character kept at 120 columns is a space",
+    "cells are counted with East Asian wide and fullwidth characters as two cells"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "rule": "the header's third row is the logo's third row and two spaces (11 cells), then the workspace path. A path of at most columns − 15 cells (105) is shown whole. A longer one is cut by cells, not characters: the longest prefix that fits in columns − 16 cells (104), then '…'. A wide character that would cross that limit is dropped whole, so the cut path can be one cell shorter than columns − 15. Spaces are kept as they are, including runs of spaces and a space just before '…'",
+    "workspaces": {
+      "cjk-short": {
+        "rows": { "3": "{logo} {workspace}" },
+        "pathCells": 52,
+        "rowCells": 63,
+        "note": "shown whole; each CJK character takes two cells and the space stays a single space"
+      },
+      "cjk-long": {
+        "rows": { "3": "{logo} {workspace[0:71]}…" },
+        "pathCells": 104,
+        "rowCells": 115,
+        "note": "the prefix is 39 narrow cells and 32 wide characters (103 cells); a 33rd would make 105, over the 104 allowed before '…', so the row ends one cell short of the 116 that a narrow path gives"
+      },
+      "space-short": {
+        "rows": { "3": "{logo} {workspace}" },
+        "pathCells": 52,
+        "rowCells": 63
+      },
+      "space-long": {
+        "rows": { "3": "{logo} {workspace[0:104]}…" },
+        "pathCells": 105,
+        "rowCells": 116,
+        "note": "character 104 of the path is a space; it is kept, so the row ends in 'word …'. The double spaces in 'ws  with  spaces' are kept"
+      }
+    },
+    "otherRows": "rows 1-2, 5-8 and 35-39 are those of the composer frame of fixtures/terminal/first-run-120x40.json; the header stays three rows in every case",
+    "unchanged": "the path row was the same in the composer's first frame and 2.5 s later",
+    "exit": "Ctrl+C twice exits 0 with the terminal restored as in fixtures/terminal/exit-paths.json",
+    "files": "the .claude.json projects key is the full path with forward slashes, as in fixtures/terminal/header-path-overflow.json"
+  },
+  "staticReading": "the path is cut with a prefix of at most width − 1 cells, taken by grapheme and measured in cells, followed by '…', where the width is max(columns − 15, 20); no whitespace is trimmed. See fixtures/terminal/classic-header-path.json for why a Windows path is cut at its end",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/header-path-overflow.json: {workspace[a:b]} is the slice of the workspace path from character a up to, but not including, character b, and '…' is U+2026. Trailing spaces of a row are ignored; spaces inside the path are compared.",
+    "The logo cells of the composer's first snapshot were blank in one run of each of cjk-short, cjk-long and space-short (the start-up animation); they are not compared in that snapshot. Byte sequences and timing are not compared."
+  ],
+  "coverage": "Two runs per workspace in separate fresh profiles agreed on every snapshot (visible rows with the run label normalized, buffer, drawn cursor, process state and exit code) except the logo cells noted above. Not covered: Windows Terminal itself, the classic renderer and other widths with these paths, combining characters, emoji and other grapheme clusters, and a path whose cut falls inside a run of spaces at other widths. What each run left: the profile's .claude.json, settings.json, one backup and an empty sessions/; an empty claude/ in the temporary directory; home unchanged; the workspace (created by the probe) unchanged."
+}

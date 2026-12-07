@@ -1,0 +1,47 @@
+{
+  "case": "help-console-mode-80x24",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "fc0c1938-4af0-4b34-a4d1-8b7f88774e48",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "fresh profile and workspace per run under a probe root on another drive; the home directory is the workspace's parent and also holds the profile, app data and temporary directories. No directory from the workspace up to the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git",
+    "environment built from scratch: system variables and a minimal PATH; telemetry, nonessential traffic and updates disabled; WT_SESSION set; NO_COLOR=1",
+    "HTTPS_PROXY and HTTP_PROXY at a refusing logger on a loopback port; NO_PROXY=127.0.0.1,localhost. The logger recorded no connection in any run",
+    "no provider keys supplied",
+    "the help process inherits the wrapper's console: stdin, stdout and stderr are all the pseudo console; no input is sent and no terminal query is answered",
+    "the console-mode query is a probe-owned program outside the repository. It opens CONIN$ and CONOUT$, calls GetConsoleMode on each, and prints and records both values; it changes nothing"
+  ],
+  "size": { "columns": 80, "rows": 24 },
+  "scrollback": 5000,
+  "argv": ["--help"],
+  "stdinUtf8": "",
+  "wrappers": [
+    {
+      "name": "cmd",
+      "command": "cmd /d /c <query> before & <comparator> --help & <query> after",
+      "observed": { "inputBefore": "0x01F7", "inputAfter": "0x01F7", "outputBefore": "0x0007", "outputAfter": "0x0007" },
+      "limit": "Inconclusive by itself: cmd restores the console input mode after each program it runs. A control that sets the input mode to 0x0000 and exits without restoring it, in the same position, also reads 0x01F7 afterwards."
+    },
+    {
+      "name": "direct",
+      "command": "<query-wrapper> runs the comparator with --help on its own console handles, waits for it, and queries before and after",
+      "observed": { "inputBefore": "0x01F7", "inputAfter": "0x01F7", "outputBefore": "0x0007", "outputAfter": "0x0007", "helpExitCode": 0 },
+      "control": "The same wrapper running the mode-setting control reads 0x0000 afterwards, so this wrapper does see a mode a child leaves behind."
+    }
+  ],
+  "expected": {
+    "inputModeAfterExit": "unchanged: 0x01F7 before and after (processed input, line input, echo, mouse input, insert, quick edit, extended flags and auto position; no window input and no virtual-terminal input)",
+    "outputModeAfterExit": "unchanged: 0x0007 before and after (processed output, wrap at end of line, virtual-terminal processing)",
+    "helpText": "the 80-column help of fixtures/terminal/help-80x24.json between the two query lines: 316 rows under the cmd wrapper, the same rows under the direct wrapper",
+    "exitCode": 0,
+    "files": "none in the workspace, home, profile, temporary or app data directories"
+  },
+  "staticReading": "The bundle starts early keystroke capture, which puts stdin in raw mode, only when stdin and stdout are terminals and the arguments are empty or debug options only. `--help` is neither, so the input mode is never changed; the measurement agrees. The input mode a bare interactive launch leaves behind is not covered here.",
+  "normalizations": [
+    "The mode values are the inbox conhost's defaults under this harness and are compared as before-versus-after equality, not as fixed numbers.",
+    "The help text follows fixtures/terminal/help-80x24.json and its normalizations. The pseudo console's title, byte sequences, repaint order and timing are not compared."
+  ],
+  "coverage": "Help at 80x24 on conhost under a cmd wrapper and a direct wrapper, with a mode-setting control under each, twice each in fresh profiles. Not covered: Windows Terminal itself, the input mode during the run (only before and after), and any other invocation."
+}

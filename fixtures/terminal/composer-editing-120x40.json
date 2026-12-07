@@ -103,10 +103,10 @@
       },
       "indicator": { "timed": "an editor hint ends at once, because the draft is down to one line, and the effort notice shows again if the hint displaced it. Without a hint showing, the effort notice stays until its period ends (timedEffects.effortNotice)", "observed": "the effort notice in all four runs. In pacing B the editor hint was still up at Enter, 4.1-4.2 s after Ctrl+J; the effort notice replaced it with the request footer" },
       "note": "the draft is submitted with the placeholder expanded. The echo starts at row 6 under the header, uses an ordinary space after ❯, and wraps so that no row is wider than 119 cells (the composer allows 118). The composer returns to one empty line. The request footer ends the paste hint",
-      "provider": "two requests at submit: the small model for the session title (claude-haiku-5-5 here), then the main model (claude-opus-5-5 here). Both carry the draft with the placeholder replaced by a wrapped copy of the paste: 'pasted line three' + '\\n\\n<pasted_content id=\"{pasteId}\">\\n' + the five pasted lines joined by '\\n' + '\\n</pasted_content id=\"{pasteId}\">\\n\\n' + 'ee ✨'. The closing tag repeats the id. {pasteId} is four lowercase hexadecimal digits, the same in both tags and both requests and different in every run (5601, dd11, 953f, 4aa3). The title request puts the draft inside '<session>' and '</session>' lines. The transcript echo shows the pasted lines without the tags or the blank lines",
+      "provider": "two requests at submit: the small model for the session title (claude-haiku-5-5 here, under the key form in keyForm), then the main model (claude-opus-5-5 here). Both carry the draft with the placeholder replaced by a wrapped copy of the paste: 'pasted line three' + '\\n\\n<pasted_content id=\"{pasteId}\">\\n' + the five pasted lines joined by '\\n' + '\\n</pasted_content id=\"{pasteId}\">\\n\\n' + 'ee ✨'. The closing tag repeats the id. {pasteId} is four lowercase hexadecimal digits, the same in both tags and both requests and different in every run (5601, dd11, 953f, 4aa3). The title request puts the draft inside '<session>' and '</session>' lines. The transcript echo shows the pasted lines without the tags or the blank lines",
       "files": {
-        "profile": ["added history.jsonl", "added projects/{workspaceKey}/{sessionId}.jsonl", "added projects/{workspaceKey}/memory/ (empty)", "modified .claude.json", "modified sessions/{pid}.json"],
-        "transientNotCompared": "history.jsonl.lock, and in run 2 also .claude.json.lock, appeared with the reply and were gone by the next snapshot, 0.3-1.1 s later"
+        "profile": ["added history.jsonl", "added projects/{workspaceKey}/{sessionId}.jsonl", "added projects/{workspaceKey}/memory/ (empty)", "modified .claude.json"],
+        "transientNotCompared": "history.jsonl.lock, and in run 2 also .claude.json.lock, appeared with the reply and were gone by the next snapshot, 0.3-1.1 s later. The rewrites of sessions/{pid}.json are in transientFiles"
       }
     },
     { "input": { "text": "shift" }, "draftRows": ["❯\u00a0shift"] },
@@ -132,9 +132,26 @@
       "buffer": "main",
       "mainScreen": ["", "Resume this session with:", "{command} --resume {sessionId}"],
       "cursor": { "visible": true, "row": 3, "column": 0 },
-      "files": { "profile": ["modified .claude.json", "modified projects/{workspaceKey}/{sessionId}.jsonl", "removed sessions/{pid}.json", "removed sessions/{pid}.{hash}.key"] }
+      "files": { "profile": ["modified .claude.json", "modified projects/{workspaceKey}/{sessionId}.jsonl"] }
     }
   ],
+  "keyForm": {
+    "observed": "every launch of evidenceId, 859ebc3c and 82100534 had ANTHROPIC_API_KEY set to a dummy key of the form 'sk-ant-api03-' followed by a run label and filler, ANTHROPIC_BASE_URL set to the loopback mock, and no ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL or ANTHROPIC_DEFAULT_HAIKU_MODEL (read from the probe drivers and the scenario files). Each submit sent the title request to claude-haiku-5-5 and the main request to claude-opus-5-5, in all four runs",
+    "rule": "the title request goes to claude-haiku-5-5 when the key is an Anthropic API key of this form ('sk-ant-' with 'api' in characters 8-10) and ANTHROPIC_AUTH_TOKEN is unset. Static reading: with a custom base URL and another key form, or with ANTHROPIC_AUTH_TOKEN set, both requests go to the main model; ANTHROPIC_SMALL_FAST_MODEL or ANTHROPIC_DEFAULT_HAIKU_MODEL substitutes its own model for the title request. Those variants were not measured",
+    "analysis": "325ce115-577a-4221-b1f8-1dc7e26da03f, _ana/keyform.json (key prefix and request models per launch; no new probe)"
+  },
+  "transientFiles": {
+    "rule": "ADR 0015: observed, not compared. These files are left out of the step file lists above; only the files left after exit are compared",
+    "evidenceId": "63a758f8-64af-427f-a463-b13f62cf97c7",
+    "reReadIn": "325ce115-577a-4221-b1f8-1dc7e26da03f, _ana/existing-composer120.json (wave 4 re-read of launch 2 of the four runs and of launches 2 and 3 of 859ebc3c; no new probe)",
+    "reference": "milliseconds from the arrival of the chunk holding the composer's first frame, which came 392-427 ms after start. A change seen in a snapshot is written (previous snapshot, this snapshot]",
+    "observed": {
+      "sessions/{pid}.{hash}.key": "present in the first snapshot, 1-2 ms after the first frame; removed in the exit step",
+      "sessions/{pid}.json": "present in the first snapshot. Rewritten with status 'idle' in the first step, within (2, 1583] and (1, 1600] at pacing A and (2, 401] and (2, 404] at pacing B; with status 'busy' when the request starts, within (10347, 10408] and (10368, 10431] at pacing A and (4930, 4993] and (4877, 4939] at pacing B; with status 'idle' after the reply, within (10438, 11462], (10470, 11502], (5015, 5333] and (4973, 5297]; and again in the Shift+Enter step. Removed in the exit step with the key file",
+      "temp claude/fswatch-probe-{hex12}/probe": "at pacing B added within (2, 401] and (2, 404] and removed within (401, 680] and (404, 681]; at pacing A not caught, because the first step snapshot came 1.6 s after the first frame. In launch 3 of 859ebc3c, with Ctrl+J 13 ms after the first frame: added within (13, 92] and (80, 296], removed within (316, 527] and (302, 514]. The empty claude/ directory remains",
+      ".claude.json boot write": "one write in the step interval that holds about 10 s after the first frame: (9250, 10269] and (9272, 10291] at pacing A, (5333, 9991] and (5297, 9992] at pacing B; see fixtures/terminal/first-run-120x40.json timedEffects.bootWrite"
+    }
+  },
   "timedEffects": {
     "evidenceId": "859ebc3c-f161-4558-ad5d-ab21de1e6a0e",
     "conditions": [
@@ -193,7 +210,7 @@
     "The composer prompt is ❯ followed by a no-break space (U+00A0), written \\u00a0 in draftRows; the transcript echo uses an ordinary space.",
     "draftRow 0 is the first draft line; absolute rows follow from the layout.",
     "A step field written as {timed, observed} depends on elapsed time. Compare it by its 'timed' rule at the step's own time, counted from the composer's first frame or from the key the rule names. 'observed' records what the evidence runs showed at their step times and is not compared. Every other step field is compared as stated.",
-    "Byte sequences are not compared. Timing is compared only for timedEffects, within its tolerance, and through the timed rules above."
+    "Byte sequences are not compared. Timing is compared only for timedEffects, within its tolerance, and through the timed rules above. keyForm.observed and transientFiles are recorded, not compared (ADR 0015 for the files)."
   ],
   "coverage": "Four runs in separate fresh profiles, two per pacing, agreed on every step of launch 2 after the normalizations: draft rows, drawn cursor, transcript, exit code, main screen, file changes and model requests. Each timed field matched its rule at its own step time in all four runs. Launch 2 of the earlier evidence 859ebc3c agrees with pacing A. In launch 3 of 859ebc3c, the snapshot taken with Ctrl+J, within 15 ms of the first frame, differed in whether the title animation and a temporary file-watch probe had started yet. Unverified: whether Windows Terminal itself delivers Shift+Enter as a win32 record or as CSI 13;2u through its console host, and the classic renderer."
 }
