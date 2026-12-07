@@ -1,0 +1,9 @@
+[package]
+name = "mcp-peer"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+# preserve_order keeps the keys of each reply in the order they are written.
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
