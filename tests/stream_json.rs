@@ -562,8 +562,15 @@ fn stream_json_input_runs_each_user_record_as_its_own_turn() {
     let templates = expected["records"].array();
     assert_eq!(records.len(), templates.len(), "{}", run.stdout);
     let workspace = run.dirs.workspace.to_string_lossy().into_owned();
+    // The init template is "as in print/stream-json-two-deltas.json".
+    let two_deltas = common::fixture("print/stream-json-two-deltas.json");
+    let init = &two_deltas["expected"]["records"].array()[0]["template"];
     for (record, template) in records.iter().zip(templates) {
-        assert_like(record, &template["template"], "", &workspace, &no_extra);
+        let template = match &template["template"] {
+            Json::String(reference) if reference.contains("stream-json-two-deltas") => init,
+            template => template,
+        };
+        assert_like(record, template, "", &workspace, &no_extra);
     }
     assert_one_session(&records);
     let bodies = run.bodies();
