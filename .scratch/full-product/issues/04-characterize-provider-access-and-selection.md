@@ -158,6 +158,14 @@ Measured in wave 7:
     - Negative path: no credential; logout still succeeds.
     - Differs from `auth logout` (entry 9), which keeps onboarding and the approved key tail.
     - Unmeasured: launch 2 with the reachability checks answered, and `/logout` with a stored credential (account states, blocked).
+29. **`auth status` and `auth logout` with a token, an `apiKeyHelper`, or both a key and a helper.** [auth-token-and-key-helper](../../../fixtures/access/auth-token-and-key-helper.json), evidence `03ede2a6-4259-424a-8b70-f12c675b8ee3`.
+    - Invocation: `auth status`, `auth status --text` and `auth logout`, piped with stdin at EOF and no base URL. The three cases are a dummy `ANTHROPIC_AUTH_TOKEN`; user settings with `apiKeyHelper` naming a counting batch file outside the workspace; and that setting plus a dummy `ANTHROPIC_API_KEY`.
+    - Observed, token: `authMethod: "oauth_token"` with no `apiKeySource`; `--text` prints `Auth token: ANTHROPIC_AUTH_TOKEN`. No proxy attempt.
+    - Observed, helper: `authMethod: "api_key_helper"`, `apiKeySource: "apiKeyHelper"`; `--text` prints `Auth token: apiKeyHelper`. No proxy attempt.
+    - Observed, key and helper: `authMethod: "api_key_helper"` but `apiKeySource: "ANTHROPIC_API_KEY"`; `--text` prints `Auth token: apiKeyHelper` and `API key: ANTHROPIC_API_KEY`. The remote settings attempts of entry 10 follow: 2 for status and 4 for logout, all refused.
+    - Observed: every status exits 0 with empty stderr. Every logout prints `Successfully logged out from your Anthropic account.` and exits 0. The helper never ran, and logout leaves the helper setting byte for byte. No Credential Manager target is added or removed, and nothing beyond loopback is contacted. No output contains any part of the token or a key. The process ran 0.23–0.32 s (not compared).
+    - Negative path: no credential (entries 1 and 9).
+    - Unmeasured: which key a request carries when both an environment key and a helper are set, and running the helper (static reading: through the shell, gated on trust).
 
 ### Selection
 
@@ -443,5 +451,6 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - Batch 2 measured entries 23 to 25, with 3 new fixtures under `fixtures/selection/`, evidence `6fb4c80b-3339-4239-bbba-d423e2e38fd7`.
   - Batch 3 measured entries 26 and 27, with 1 new fixture under `fixtures/selection/` and 1 under `fixtures/access/`, evidence `333b4f01-4c0e-4acd-9c24-b9bbba3275be`.
   - Batch 4 measured entry 28, with 1 new fixture under `fixtures/selection/`, evidence `d7176ede-1d6a-4da0-a72b-40143f15fb88`.
+  - Batch 5 measured entry 29, with 1 new fixture under `fixtures/access/`, evidence `03ede2a6-4259-424a-8b70-f12c675b8ee3`.
   - Incident in a pilot of entry 22 (evidence `7f4469cd-…`, directory `pilot-no`, with a note). After No, the pilot's next step sent Enter without waiting for a known screen. That selected "Claude account with subscription" on the login-method list. The comparator printed a sign-in URL and called `rundll32` to open it, which started the system browser under the probe's app-data directory. The browser created a fresh profile there and, judging by a seed file it wrote, reached at least one of its vendor's services beyond loopback. Whether it loaded the sign-in URL is unknown. No credential was entered and no sign-in completed. The browser had exited when checked 40 s later; its profile directory and the run's copy of the probe directories were deleted. This breaks the rule that nothing goes beyond loopback, and is reported as such. Since then every Enter waits for the screen it is meant for, and no driver sends Enter, Space or a digit on the login-method list.
   - These record the comparator's behavior; they are not a Ryuzi delivery.
