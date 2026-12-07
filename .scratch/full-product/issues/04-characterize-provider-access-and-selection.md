@@ -436,7 +436,7 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
 
 ## F04 register proposal (wave 7)
 
-Proposed changes to the F04 section of `plans/compatibility-register.md`, for whoever integrates wave 7. Each item gives the full replacement or added text.
+Proposed changes to the F04 section of `plans/compatibility-register.md`, for whoever integrates wave 7. Each item gives the full replacement or added text. Its links are relative to `plans/`, as they will be in the register, so they do not resolve from this ticket. Every claim in it comes from entries 22 to 29 and their fixtures; this ticket does not change the register.
 
 1. Replace the paragraph that begins `**F04 entries characterized offline (comparator only):**` with:
 
