@@ -9,7 +9,8 @@
     "the probe directories, environment and seeded onboarding of fixtures/terminal/lone-esc-hold-120x40.json: trusted workspace, no arguments, no connection opened (the loopback logger used as proxy and base URL logged none). The renderer is the default fullscreen one ('fs') or the classic one ('cl', settings.json with \"tui\":\"default\")",
     "the workspace path is 170 characters, 'D:\\ryuzi-probes\\c02w7\\{case}\\{run}\\ws-' followed by 'p' to 170, as in fixtures/terminal/header-path-overflow.json",
     "eight cases, two runs each in fresh profiles (r01 and r02 of evidenceId): w30-fs and w30-cl at 30x20, w20-fs and w20-cl at 20x12, and, to see the header, w30t-fs and w30t-cl at 30x50 and w20t-fs and w20t-cl at 20x60",
-    "steps: snapshots at the composer's first frame, 2.5 s and 11.0 s after it, no key; then Ctrl+C twice to exit"
+    "steps: snapshots at the composer's first frame, 2.5 s and 11.0 s after it, no key; then Ctrl+C twice to exit",
+    "re-measurement (evidence 948dc576-60f8-44bb-b86a-f59406a27b59): the same eight cases, seed and steps, two runs each in fresh profiles under another label directory of the same probe root (the 170-character path shows the same first 19 characters)"
   ],
   "sizes": [
     { "columns": 30, "rows": 20 },
@@ -37,12 +38,16 @@
       "agentsSuffix": "at 30 columns the footer shows '  ⏵⏵ auto mode on · ← for a…' (cut to 28 cells with '…') at 2.5 s and '  ⏵⏵ auto mode on' again at 11 s, in both renderers; at 20 columns the suffix never shows",
       "effortNotice": "shown at the first frame and at 2.5 s, gone at 11 s, in both renderers and at every size (fixtures/terminal/first-run-120x40.json timedEffects)"
     },
-    "exit": "Ctrl+C twice exits 0; fullscreen leaves the main screen empty with the cursor at row 0; classic leaves its frame on the main screen with '  Press Ctrl-C again to exit' in the footer row",
+    "exit": {
+      "fullscreen": "Ctrl+C twice exits 0 and leaves the main screen empty with the visible cursor at row 0, column 0",
+      "classic": "Ctrl+C twice exits 0 and leaves the frame on the main screen with the Ctrl+C hint in place of the footer's text. At 30 columns the hint is one row: '  Press Ctrl-C again to exit' in row 17 at 30x20 and row 25 at 30x50. At 20 columns it wraps at the space after 'Ctrl-C' onto the footer row and the row below it, '  Press Ctrl-C' and '  again to exit': rows 9-10 at 20x12 and rows 34-35 at 20x60. The visible cursor is at column 0 of the row after the hint (18, 26, 11 and 36)"
+    },
     "negativePath": "at 40 columns and wider the layouts of fixtures/terminal/composer-narrow-widths.json and fixtures/terminal/header-path-overflow.json apply"
   },
   "staticReading": "the header cuts the path to max(columns − 15, 20) cells (fixtures/terminal/header-path-overflow.json); the 20-cell floor is wider than the text column below 35 columns, so the cut path wraps. The model and billing labels split when wider than the same width (fixtures/terminal/composer-narrow-widths.json). Why the classic frame moves up one row at 30x20 and 20x12 was not traced: at the first frame the cursor sits at the last row's last cell with a pending wrap, and the next output scrolls the screen once",
   "normalizations": [
     "Placeholders as in fixtures/terminal/first-run-120x40.json; {padN} is N spaces, {padToN} pads with spaces so that the row is N cells wide, {logo1} to {logo3} are the three logo rows with their trailing gap (11 cells). The prompt ❯ is followed by U+00A0, compared as a space; trailing spaces are ignored. The logo cells of the fullscreen first frame were blank in some runs (the start-up animation) and are compared only from 2.5 s."
   ],
-  "coverage": "Two runs per case agreed on every snapshot except the logo cells of w30t-fs's first frame (r01 blank, r02 drawn). Not covered: widths below 20, a draft or keys at these widths, dialogs at these widths, Windows Terminal."
+  "correction": "the version verified at fdf77c3 said the classic renderer leaves '  Press Ctrl-C again to exit' in the footer row at every width. An independent verifier (evidence eec6f2b2-8984-41b7-a0d2-74d9c0f47ead) found the hint wrapped onto two rows at 20 columns (w20-cl and w20t-cl), as the runs of evidenceId and of the re-measurement (evidence 948dc576-60f8-44bb-b86a-f59406a27b59) also show; exit now states the screen per renderer and width. Every other row is unchanged",
+  "coverage": "Two runs per case in evidenceId and two in the re-measurement 948dc576 agreed on every snapshot and on the screen after the exit, except the logo cells of the tall fullscreen cases' first frame (the start-up animation: w30t-fs in evidenceId, r01 blank and r02 drawn; w30t-fs and w20t-fs in 948dc576) (_ana/widths-agree.json, _ana/widths-vs-08447610.json and _ana/exit-rows.json of 948dc576). Not covered: widths below 20, a draft or keys at these widths, dialogs at these widths, Windows Terminal."
 }
