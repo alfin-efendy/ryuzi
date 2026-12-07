@@ -1759,7 +1759,13 @@ fn assert_like_template(actual: &Json, template: &Json, path: &str, model: &str)
             let names = |members: &[(String, Json)]| -> Vec<String> {
                 members.iter().map(|(name, _)| name.clone()).collect()
             };
-            assert_eq!(names(actual), names(template), "keys of {path:?}");
+            // The template records a reply from the fixture's own Model; a result is keyed by
+            // the Model it was sent.
+            let expected = match path {
+                "modelUsage" => vec![model.to_owned(); template.len()],
+                _ => names(template),
+            };
+            assert_eq!(names(actual), expected, "keys of {path:?}");
             for ((name, actual), (_, template)) in actual.iter().zip(template) {
                 let inner = if path.is_empty() {
                     name.clone()
