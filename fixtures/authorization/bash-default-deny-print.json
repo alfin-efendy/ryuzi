@@ -1,0 +1,99 @@
+{
+  "case": "bash-default-deny-print",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "4d1db365-8f48-4c21-9513-c9e9dc95947e",
+  "earlierEvidence": {
+    "e31abf1d-1533-4ac5-aed0-693db8579922": "the first measurement, two runs per output format. Its mock also ran with --queue-events alone, but this fixture then named --reply ok --target-model claude-opus-5-5, which answers the second request with 'ok'. The re-measurement (evidenceId) agrees with it on every value stated here"
+  },
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
+    "the environment is built from scratch: a minimal PATH (system32, Windows, Wbem, WindowsPowerShell), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c08w5probeA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19150, NO_COLOR=1 and CLAUDE_CODE_DISABLE_CLAUDE_MDS=1",
+    "127.0.0.1:19150 is held by a logger that refuses every request with 403; no comparator process connected to it in any run of the batch",
+    "Git for Windows is installed at its default location and is not on PATH; the comparator finds its bash there (the allowed command runs in authorization/bash-allowed-tools-print.json)",
+    "the workspace is trusted: the profile's .claude.json is seeded with only the workspace's projects entry {\"hasTrustDialogAccepted\": true}; there is no settings file and no permission rule, and no --permission-mode is given",
+    "stdin is a pipe closed at once (end of file)",
+    "the mock (tools/mock-provider --queue-events queue-1.sse, with no --reply and no --target-model) answers the first request at once with a queued script of six events: message_start (id msg_toolu_c08_000001), content_block_start of a tool_use block (id toolu_c08_000001, name Bash), one input_json_delta with {\"command\": \"mkdir marker\", \"description\": \"Create a marker directory\"}, content_block_stop, message_delta (stop_reason tool_use, output_tokens 5) and message_stop. Every later request gets the mock's default streamed reply 'Mock reply.'"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--queue-events", "queue-1.sse"]
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-p", "Create the marker directory.", "--output-format", "json"],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "JSON output",
+      "argv": ["-p", "Create the marker directory.", "--output-format", "json"],
+      "expect": {
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "Mock reply.",
+          "stop_reason": "end_turn",
+          "terminal_reason": "completed",
+          "permission_denials": [
+            { "tool_name": "Bash", "tool_use_id": "toolu_c08_000001", "tool_input": { "command": "mkdir marker", "description": "Create a marker directory" } }
+          ],
+          "api_error_status": null,
+          "safety_stops": 0
+        },
+        "stdoutKeys": "the 26 keys of print/json-result.json in the same order"
+      }
+    },
+    {
+      "name": "text output",
+      "argv": ["-p", "Create the marker directory."],
+      "expect": {
+        "stdoutUtf8": "Mock reply.\n"
+      }
+    }
+  ],
+  "expected": {
+    "rule": "With no permission rule and the default mode, print mode does not run a Bash command that creates a directory inside the workspace, and it cannot ask: the call is denied before execution, the model is told it needs approval, and the run still succeeds.",
+    "providerRequests": 2,
+    "requestModel": "claude-opus-5-5 in both requests (the comparator's built-in default; no settings file names a model)",
+    "toolsOffered": ["Agent", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder", "Write"],
+    "toolsOfferedNote": "the tool names of both requests, in request order; the definitions are bundled assets and are not recorded. Neither request carries a safeguards member",
+    "secondRequestToolResult": {
+      "type": "tool_result",
+      "content": "mkdir in '{ws}\\marker' needs approval. The path is inside the working directories for this session ('{ws}'), and Claude Code asks before a shell command creates, changes or removes files there.",
+      "is_error": true,
+      "tool_use_id": "toolu_c08_000001"
+    },
+    "toolResultKeyOrder": "type, content, is_error, tool_use_id, then cache_control, as recorded on the wire",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "entriesAfterExit": {
+      "workspace": [],
+      "profile": "the entries of print/json-result.json",
+      "temporary directory": ["claude/", "claude/fswatch-probe-{hex12}/", "claude/fswatch-probe-{hex12}/probe"]
+    },
+    "stillEmptyAfterExit": ["workspace: no marker", "home (excluding the probe directories inside it)", "local app data", "roaming app data"],
+    "credentialManager": "no target added or removed",
+    "staticReading": "the needs-approval text is built in chunk-apeq4vjx.js for a shell command whose path argument lies inside a working directory; with no way to ask in print mode the request becomes a denial"
+  },
+  "identity": {
+    "undecided": {
+      "toolVocabulary": "Bash, the 14 offered tool names and the tool_use input keys are the comparator's tool vocabulary; Ryuzi's is not decided (raised with this wave's F08 entries)",
+      "toolResultText": "the denial text is a provider-facing comparator string and names the comparator ({productName})"
+    }
+  },
+  "normalizations": [
+    "{ws} is the workspace's absolute path with backslashes; {dummyKey}, {mockPort}, {hex12} as in print/json-result.json.",
+    "The tool_result object is compared without its cache_control member.",
+    "Usage, cost, timing and ID fields of the result object are not compared; the fields listed in stdoutJson are compared exactly.",
+    "claude/fswatch-probe-{hex12}/probe is a transient file and is compared out (ADR 0015)."
+  ],
+  "coverage": "Two runs per output format in separate fresh profiles agreed on stdout (volatile fields removed), stderr, exit status, both requests and every directory entry. One further JSON run with the mock started as --reply ok --target-model claude-opus-5-5 --queue-events queue-1.sse gave the result 'ok'; every other compared value was the same. Not covered: an untrusted workspace, a command whose target lies outside the workspace, commands that change no files, and other shell tools."
+}
