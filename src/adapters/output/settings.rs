@@ -1,8 +1,8 @@
 //! A Workspace's project settings file, `.ryuzi/settings.json` (ADR 0005), read only as far as
 //! opening the Workspace needs: whether it parses and whether it sets environment variables, and
 //! in print mode its environment values and the number of its allow rules. Also the user settings
-//! file, `settings.json` in the profile directory, as far as its `tui` setting, and in print mode
-//! the `model` setting of the local, project and user settings files.
+//! file, `settings.json` in the global data directory (ADR 0004), as far as its `tui` setting, and
+//! in print mode the `model` setting of the local, project and user settings files.
 
 use std::fs;
 use std::io;
@@ -34,10 +34,15 @@ fn renderer(tui: Option<&str>) -> Renderer {
 /// Sets `tui` in the user settings file and keeps every other key in its place. A file that is
 /// not a JSON object is left as it is.
 pub fn set_user_renderer(renderer: Renderer) -> io::Result<()> {
-    let Some(file) = user_settings_file() else {
-        return Ok(());
-    };
-    let mut settings = match fs::read(&file) {
+    match user_settings_file() {
+        Some(file) => set_renderer_in(&file, renderer),
+        None => Ok(()),
+    }
+}
+
+/// As `set_user_renderer`, in the settings file `file`. A missing directory for it is made.
+fn set_renderer_in(file: &Path, renderer: Renderer) -> io::Result<()> {
+    let mut settings = match fs::read(file) {
         Ok(bytes) => match serde_json::from_slice(&bytes) {
             Ok(Value::Object(settings)) => settings,
             _ => {
@@ -53,6 +58,9 @@ pub fn set_user_renderer(renderer: Renderer) -> io::Result<()> {
     set_tui(&mut settings, renderer);
     let mut text = serde_json::to_string_pretty(&settings)?;
     text.push('\n');
+    if let Some(directory) = file.parent() {
+        fs::create_dir_all(directory)?;
+    }
     fs::write(file, text)
 }
 
@@ -65,7 +73,7 @@ fn set_tui(settings: &mut Map<String, Value>, renderer: Renderer) {
 }
 
 fn user_settings_file() -> Option<PathBuf> {
-    Some(profile::profile_dir()?.join("settings.json"))
+    Some(profile::data_dir()?.join("settings.json"))
 }
 
 /// The project settings file of `workspace`, relative to it.
@@ -253,6 +261,17 @@ mod tests {
         assert_eq!(
             serde_json::to_string_pretty(&settings).unwrap(),
             "{\n  \"tui\": \"fullscreen\",\n  \"theme\": \"auto\"\n}"
+        );
+    }
+
+    #[test]
+    fn setting_the_renderer_makes_the_settings_files_directory() {
+        let scratch = profile::tests::Scratch::new("renderer-directory");
+        let file = scratch.0.join(".ryuzi").join("settings.json");
+        set_renderer_in(&file, Renderer::Classic).unwrap();
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            "{\n  \"tui\": \"default\"\n}\n"
         );
     }
 

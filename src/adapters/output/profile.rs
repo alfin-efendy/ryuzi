@@ -213,12 +213,22 @@ pub fn state_file() -> Option<PathBuf> {
     Some(profile_dir()?.join(".ryuzi.json"))
 }
 
-/// The directory that holds the global state file, the user settings file and the history.
+/// The directory that holds the global state file and the history: `RYUZI_CONFIG_DIR` when it is
+/// set, and otherwise the home directory.
 pub fn profile_dir() -> Option<PathBuf> {
+    config_dir().or_else(home_dir)
+}
+
+/// The global data directory, which holds the user settings file: `RYUZI_CONFIG_DIR` when it is
+/// set, and otherwise `.ryuzi` in the home directory (ADR 0004).
+pub fn data_dir() -> Option<PathBuf> {
+    config_dir().or_else(|| Some(home_dir()?.join(".ryuzi")))
+}
+
+fn config_dir() -> Option<PathBuf> {
     env::var_os("RYUZI_CONFIG_DIR")
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from)
-        .or_else(home_dir)
 }
 
 /// The user's home directory: `USERPROFILE` on Windows and `HOME` elsewhere.
@@ -265,7 +275,7 @@ fn add_trust(state: &mut Map<String, Value>, workspace: &Path) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn object(text: &str) -> Map<String, Value> {
@@ -309,10 +319,10 @@ mod tests {
     /// A directory of its own under the test root, removed with its contents when dropped.
     /// `RYUZI_TEST_ROOT` when it is set, and otherwise the temporary directory; a root in the
     /// home directory fails the test.
-    struct Scratch(PathBuf);
+    pub(crate) struct Scratch(pub(crate) PathBuf);
 
     impl Scratch {
-        fn new(name: &str) -> Scratch {
+        pub(crate) fn new(name: &str) -> Scratch {
             let root = env::var_os("RYUZI_TEST_ROOT").map_or_else(env::temp_dir, PathBuf::from);
             for home in ["USERPROFILE", "HOME"].into_iter().filter_map(env::var_os) {
                 assert!(
