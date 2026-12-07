@@ -26,7 +26,9 @@ const NO_MODEL: &str = "Error: No model is configured. Pass --model, set \"model
 pub enum Unconfigured {
     /// No Model is configured, and Ryuzi has none of its own (ADR 0020).
     NoModel,
-    /// The Provider's settings are missing, or name a server this build cannot reach yet.
+    /// The Model names a Provider other than print mode's Anthropic adapter, or its Provider or
+    /// model part is empty; or the Provider's key or base URL is missing or empty, or names a
+    /// server this build cannot reach yet.
     Unsupported,
 }
 

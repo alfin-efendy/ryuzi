@@ -145,10 +145,10 @@ impl Drop for FreshDirs {
 }
 
 /// Where fresh directories are made: `RYUZI_TEST_ROOT` when it is set, and otherwise the system
-/// temporary directory. Fails, instead of choosing another directory, when that directory lies
-/// in the user's home, as the temporary directory does by default on Windows, or below a
-/// directory that holds a project or profile marker: a product that looks for files in the
-/// directories above its workspace would reach the real profile's there.
+/// temporary directory. Fails, instead of choosing another directory, when that directory is a
+/// drive root, lies in the user's home, as the temporary directory does by default on Windows,
+/// or is below a directory that holds a project or profile marker: a product that looks for
+/// files in the directories above its workspace would reach the real profile's there.
 pub fn test_root() -> PathBuf {
     static ROOT: OnceLock<PathBuf> = OnceLock::new();
     ROOT.get_or_init(|| {
@@ -161,6 +161,10 @@ pub fn test_root() -> PathBuf {
 pub fn vetted_root(root: PathBuf) -> PathBuf {
     fs::create_dir_all(&root).unwrap_or_else(|error| panic!("create {root:?}: {error}"));
     let root = root.canonicalize().unwrap();
+    assert!(
+        root.parent().is_some(),
+        "{root:?} is a drive root: set RYUZI_TEST_ROOT below it"
+    );
     for name in ["USERPROFILE", "HOME"] {
         let home = env::var_os(name).filter(|home| !home.is_empty());
         if let Some(home) = home.and_then(|home| Path::new(&home).canonicalize().ok()) {

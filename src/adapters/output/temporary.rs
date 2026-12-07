@@ -6,33 +6,38 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::PathBuf;
 
-/// Creates `ryuzi/` in the temporary directory if it is missing. A failure is not reported:
-/// nothing is kept there yet.
+/// Creates `ryuzi/` in the temporary directory if it is missing, with any missing parent. Without
+/// a temporary directory nothing is created. A failure is not reported: nothing is kept there yet.
 pub fn create_directory() {
     if let Some(root) = root(|name| env::var_os(name)) {
         let _ = fs::create_dir_all(root.join("ryuzi"));
     }
 }
 
-/// The temporary directory, each variable looked up with `var`: `RYUZI_TMPDIR` when it is set,
-/// otherwise on Windows TEMP and then TMP, the order the comparator reads them
-/// (`fixtures/print/temporary-directory-order.json`). An empty variable counts as unset. Without
-/// any of them, the standard library's lookup decides, which no fixture measures.
+/// The temporary directory, each variable looked up with `var`: `RYUZI_TMPDIR` when it is set.
+/// Otherwise, on Windows, TEMP and then TMP, the order the comparator reads them
+/// (`fixtures/print/temporary-directory-order.json`), then `temp` in `SystemRoot`, else in
+/// `windir` (ADR 0031, `fixtures/print/temporary-root-without-temp-or-tmp.json`), and none
+/// without either: the comparator's `undefined\temp` is not copied, and the home directory is not
+/// a fallback. An empty variable counts as unset. On other platforms the standard library's
+/// lookup follows `RYUZI_TMPDIR`.
 fn root(var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     let var = |name| {
         var(name)
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
     };
-    let windows = || match cfg!(windows) {
-        true => var("TEMP").or_else(|| var("TMP")),
-        false => None,
-    };
-    Some(
-        var("RYUZI_TMPDIR")
-            .or_else(windows)
-            .unwrap_or_else(env::temp_dir),
-    )
+    if let Some(root) = var("RYUZI_TMPDIR") {
+        return Some(root);
+    }
+    if !cfg!(windows) {
+        return Some(env::temp_dir());
+    }
+    var("TEMP").or_else(|| var("TMP")).or_else(|| {
+        var("SystemRoot")
+            .or_else(|| var("windir"))
+            .map(|windows| windows.join("temp"))
+    })
 }
 
 #[cfg(test)]
