@@ -320,6 +320,32 @@ Measured in wave 4:
     - Negative path: case "close".
     - Unmeasured: why closing ends the notice. The bundle re-posts the notice when the displayed level changes; the rest is a partial static reading.
 
+Measured in wave 7:
+
+23. **Relaunch after `s`.** [relaunch-after-session-only-120x40](../../../fixtures/selection/relaunch-after-session-only-120x40.json), evidence `6fb4c80b-3339-4239-bbba-d423e2e38fd7`.
+    - Invocation: launch 1: `/model`, Down ×3 to Sonnet, then `s` (case "model only") or Right (High) and `s` (case "model and effort"); Ctrl+C twice. Launch 2, with the same profile, key and mock: `/model` and Esc, one prompt and Ctrl+C twice.
+    - Observed, launch 1: `⎿  Set model to Sonnet 5.5 for this session only`, or `… for this session only with high effort` with the header `Sonnet 5.5 with high effort` and the notice `● high · /effort`. No request.
+    - Observed, launch 2, both cases: the header reads `Opus 5.5 · API Usage Billing` and the start-up notice `◐ medium · /effort`. The picker checks and focuses Default with `◐ Medium effort (default)`; Esc adds `⎿  Kept model as Opus 5.5 (default)`. The turn goes to `claude-opus-5-5` with effort `medium`.
+    - Observed: neither launch writes `settings.json` (it keeps its seeded bytes and CRLF) or a model or effort key to `.claude.json`.
+    - Negative path: Enter instead of `s` (entry 20).
+24. **`/effort` levels, Ultracode and the remaining panel keys.** [effort-levels-and-ultracode-120x40](../../../fixtures/selection/effort-levels-and-ultracode-120x40.json), evidence `6fb4c80b-3339-4239-bbba-d423e2e38fd7`.
+    - Invocation, case "arguments": `/effort medium`, `/effort high`, `/effort xhigh`, a prompt, `/effort ultracode on`, a prompt, `/effort ultracode off`, a prompt.
+    - Invocation, case "panel keys": `/effort`, Tab, Tab, Esc; `/effort`, Right ×3, `s`; `/effort`, Right ×3, Tab, Enter; a prompt; `/effort`, Esc.
+    - Observed: each argument saves the level for the model in effect with `(saved as your default for new sessions)` and its description, and the header names it, even `with medium effort`, the model's default. The first write appends `modelSettings` after `theme`; later writes put it first. The next turn has effort `xhigh`.
+    - Observed: `/effort ultracode on` adds `⎿  Ultracode on (this session only): dynamic workflows on every task. Effort stays xhigh.` The logo gains `▄╱✦`, the notice becomes `◉ xhigh · ultracode · /effort` and the composer rule carries ` ultracode `. `off` adds `⎿  Ultracode off. Effort stays xhigh.` and restores them. Neither writes settings.
+    - Observed: with Ultracode on, each turn's user message carries an attached `workflow-authoring` reference and the following system-role text begins `Ultracode is on: optimize for the most exhaustive, correct answer …`; after `off` it reads `Ultracode is off — the Workflow tool's standard opt-in rule applies again.` Model, effort, `max_tokens`, beta list and tool names are unchanged.
+    - Observed: Tab below Max shows `Ultracode  on` and its line, and the footer becomes `←/→ to adjust · Enter to use this session only · Esc to cancel`; a second Tab restores it. `s` at Max applies `max (this session only)`, although the Max footer does not list `s`. Tab and Enter at Max add `Ultracode on (this session only): … Effort stays max.`, and the turn has effort `max`. Esc in a later panel keeps Ultracode on.
+    - Negative path: Esc (`Cancelled`) writes nothing; Right at Max changes nothing.
+    - Unmeasured: `/effort ultracode` with dynamic workflows turned off in `/config` (static reading only).
+25. **A save at an unsupported level.** [effort-save-unsupported-level-120x40](../../../fixtures/selection/effort-save-unsupported-level-120x40.json), evidence `6fb4c80b-3339-4239-bbba-d423e2e38fd7`.
+    - Invocation: `--model claude-sonnet-4-6`. Case "picker": `/model`, Up ×2 to Sonnet, Right ×2 (xHigh), Down ×2 back to the `6. Sonnet 4.6` entry, Enter; `/model` and Esc; a prompt. Case "command": `/effort xhigh`; `/effort` and Esc; a prompt.
+    - Preconditions: by static reading, `claude-sonnet-4-6` supports low, medium, high and max, with default high.
+    - Observed: the picker lists the `--model` ID as `6. Sonnet 4.6 ✔  Newer version available · select Sonnet for Sonnet 5.5` with `● High effort (default)`. Moving back to it from xHigh shows `● High effort (default)`.
+    - Observed: Enter adds `⎿  Set model to Sonnet 4.6 and saved as your default for new sessions with xhigh effort`, and `/effort xhigh` adds `Set effort level to xhigh (saved as your default for new sessions): …`. Both write `"effortLevel": "xhigh"` under `modelSettings.claude-sonnet-4-6`; the picker also saves `"model": "claude-sonnet-4-6"`, the full ID.
+    - Observed: the header says `Sonnet 4.6 with high effort`, the reopened picker shows `● High effort (default)`, and the turn is sent with effort `high` and `max_tokens` 32000. The `/effort` panel puts its marker at xhigh and has no Ultracode column.
+    - Negative path: the same keys on a model that supports the level (entries 17 and 24).
+    - Unmeasured: Max on this model, and a relaunch with the saved xhigh.
+
 ### Multi-provider differences (ADR 0001)
 
 - **Provider list.** Status reports one provider and one credential source, and `/login` offers the comparator's own account types and clouds. Ryuzi reports and adds access per Provider (`/login [provider]`).
@@ -388,5 +414,6 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - Still open: the blocked Measurement item above (account states), and the items the wave 4 report lists as not yet measured: a relaunch after `s`; `/effort` with `medium`, `high`, `xhigh` or `ultracode`, Tab below Max and `s` at Max; a save at an unsupported level, and why closing a panel ends the notice; and the helper model under `ANTHROPIC_SMALL_FAST_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` or `ANTHROPIC_AUTH_TOKEN`.
 - 2026-12-07, wave 7 characterization on `c04/w7-c04-relaunch-effort-helper-approval`, not integrated:
   - Batch 1 measured entry 22, with 1 new fixture under `fixtures/access/`, evidence `7f4469cd-9096-4a6a-b63e-a61f2a34e6ca`.
+  - Batch 2 measured entries 23 to 25, with 3 new fixtures under `fixtures/selection/`, evidence `6fb4c80b-3339-4239-bbba-d423e2e38fd7`.
   - Incident in a pilot of entry 22 (evidence `7f4469cd-…`, directory `pilot-no`, with a note). After No, the pilot's next step sent Enter without waiting for a known screen. That selected "Claude account with subscription" on the login-method list. The comparator printed a sign-in URL and called `rundll32` to open it, which started the system browser under the probe's app-data directory. The browser created a fresh profile there and, judging by a seed file it wrote, reached at least one of its vendor's services beyond loopback. Whether it loaded the sign-in URL is unknown. No credential was entered and no sign-in completed. The browser had exited when checked 40 s later; its profile directory and the run's copy of the probe directories were deleted. This breaks the rule that nothing goes beyond loopback, and is reported as such. Since then every Enter waits for the screen it is meant for, and no driver sends Enter, Space or a digit on the login-method list.
   - These record the comparator's behavior; they are not a Ryuzi delivery.

@@ -1,0 +1,131 @@
+{
+  "case": "effort-save-unsupported-level-120x40",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "6fb4c80b-3339-4239-bbba-d423e2e38fd7",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "directories, environment, seeded profile and endpoint sampling as in model-picker-effort-nondefault-120x40.json, with the refusing proxy guard at 127.0.0.1:19140",
+    "launched with --model claude-sonnet-4-6, a catalog model whose levels are low, medium, high and max (static reading: no xhigh) and whose default is high",
+    "case 'picker': xHigh is set on another entry and the focus is moved back to the claude-sonnet-4-6 entry before Enter; case 'command': /effort xhigh"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-sonnet-4-6"],
+  "stdinUtf8": null,
+  "summary": "A level the model in effect does not support is saved as asked but not applied. Both paths write effortLevel 'xhigh' under modelSettings.claude-sonnet-4-6 and report it ('… with xhigh effort', 'Set effort level to xhigh (saved as your default …)'), while the header says 'with high effort' and the turn is sent with effort 'high'. The picker shows High on that entry, and the reopened picker shows '● High effort (default)'; the /effort panel shows its marker at xhigh and offers no Ultracode toggle.",
+  "cases": [
+    {
+      "name": "picker",
+      "steps": [
+        {
+          "input": null,
+          "label": "the composer at start",
+          "rows": { "2": "{logo} Sonnet 4.6 · {billingLabel}", "35": "{padTo118}● high · /effort" }
+        },
+        {
+          "input": { "text": "/model", "then": ["Enter"] },
+          "focus": 6,
+          "rows": {
+            "29": "    1. Default (recommended)  Use the default model (currently Opus 5.5) · $4/$20 per Mtok",
+            "32": "    4. Sonnet                 Sonnet 5.5 · Efficient for routine tasks · $2/$10 per Mtok",
+            "35": "  ❯ 6. Sonnet 4.6 ✔           Newer version available · select Sonnet for Sonnet 5.5",
+            "37": "  ● High effort (default) ←/→ to adjust",
+            "39": "  ↑/↓ to navigate · s to use this session only · Enter to save · Esc to cancel"
+          },
+          "note": "the --model ID is listed as a sixth entry, checked and focused"
+        },
+        { "input": { "keys": ["Up"] }, "focus": 5, "rowsChanged": { "37": "  ◐ Medium effort (default) ←/→ to adjust" } },
+        { "input": { "keys": ["Up"] }, "focus": 4, "note": "Sonnet (5.5); the level stays Medium" },
+        { "input": { "keys": ["Right"] }, "focus": 4, "rowsChanged": { "37": "  ● High effort ←/→ to adjust" } },
+        { "input": { "keys": ["Right"] }, "focus": 4, "rowsChanged": { "37": "  ◉ xHigh effort ←/→ to adjust" } },
+        { "input": { "keys": ["Down"] }, "focus": 5, "note": "row 37 unchanged in the capture" },
+        { "input": { "keys": ["Down"] }, "focus": 6, "rowsChanged": { "37": "  ● High effort (default) ←/→ to adjust" }, "note": "on the claude-sonnet-4-6 entry the chosen xHigh is displayed as its default High" },
+        {
+          "input": { "keys": ["Enter"] },
+          "rows": {
+            "2": "{logo} Sonnet 4.6 with high effort · {billingLabel}",
+            "10": "❯ /model",
+            "11": "  ⎿  Set model to Sonnet 4.6 and saved as your default for new sessions with xhigh effort",
+            "35": ""
+          },
+          "settingsBytes": "{\n  \"modelSettings\": {\n    \"claude-sonnet-4-6\": {\n      \"effortLevel\": \"xhigh\"\n    }\n  },\n  \"theme\": \"auto\",\n  \"model\": \"claude-sonnet-4-6\"\n}\n",
+          "note": "the saved model is the full ID, not an alias; no new effort notice is posted"
+        },
+        { "input": { "text": "/model", "then": ["Enter"] }, "focus": 6, "rows": { "35": "  ❯ 6. Sonnet 4.6 ✔           Newer version available · select Sonnet for Sonnet 5.5", "37": "  ● High effort (default) ←/→ to adjust" } },
+        { "input": { "keys": ["Esc"] }, "rows": { "13": "❯ /model", "14": "  ⎿  Kept model as Sonnet 4.6" } },
+        {
+          "input": { "text": "Reply with one line.", "then": ["Enter"] },
+          "requests": [
+            { "model": "claude-haiku-5-5", "tools": 0, "purpose": "session naming", "effort": "medium" },
+            { "model": "claude-sonnet-4-6", "tools": 15, "purpose": "the turn", "outputConfig": { "effort": "high" }, "thinking": { "type": "adaptive", "display": "updates" }, "maxTokens": 32000 }
+          ]
+        },
+        { "input": { "keys": ["Ctrl+C", "Ctrl+C"] }, "exitCode": 0, "afterExit": "'Resume this session with:' and '{command} --model claude-sonnet-4-6 --resume {sessionId}'" }
+      ]
+    },
+    {
+      "name": "command",
+      "steps": [
+        { "input": null, "label": "the composer at start", "rows": "as in case 'picker'" },
+        {
+          "input": { "text": "/effort xhigh", "then": ["Enter"] },
+          "rows": {
+            "2": "{logo} Sonnet 4.6 with high effort · {billingLabel}",
+            "10": "❯ /effort xhigh",
+            "11": "  ⎿  Set effort level to xhigh (saved as your default for new sessions): Deeper reasoning than high, just below maximum",
+            "12": "     (on supported models)",
+            "35": "{padTo118}● high · /effort"
+          },
+          "settingsBytes": "{\n  \"theme\": \"auto\",\n  \"modelSettings\": {\n    \"claude-sonnet-4-6\": {\n      \"effortLevel\": \"xhigh\"\n    }\n  }\n}\n"
+        },
+        {
+          "input": { "text": "/effort", "then": ["Enter"] },
+          "rows": {
+            "33": "  Effort",
+            "35": "{pad39}Faster                             Smarter",
+            "36": "{pad39}──────────────────────────────▲───────────",
+            "37": "{pad39}low     medium     high     xhigh      max",
+            "39": "  ←/→ to adjust · s to use this session only · Enter to save · Esc to cancel"
+          },
+          "note": "the marker stands at xhigh (the saved value); the panel has no Ultracode column and is centred ten columns further right than for claude-opus-5-5"
+        },
+        { "input": { "keys": ["Esc"] }, "rows": { "14": "❯ /effort", "15": "  ⎿  Cancelled" } },
+        {
+          "input": { "text": "Reply with one line.", "then": ["Enter"] },
+          "requests": [
+            { "model": "claude-haiku-5-5", "tools": 0, "purpose": "session naming", "effort": "medium" },
+            { "model": "claude-sonnet-4-6", "tools": 15, "purpose": "the turn", "outputConfig": { "effort": "high" }, "maxTokens": 32000 }
+          ]
+        },
+        { "input": { "keys": ["Ctrl+C", "Ctrl+C"] }, "exitCode": 0, "afterExit": "'Resume this session with:' and '{command} --model claude-sonnet-4-6 --resume {sessionId}'" }
+      ]
+    }
+  ],
+  "expected": {
+    "savedEffort": "xhigh under modelSettings.claude-sonnet-4-6, by both paths",
+    "effortInEffect": "high (the model's default) in the header and the request",
+    "proxyRequests": 0,
+    "nonLoopbackConnections": 0,
+    "credentialStore": "no Windows Credential Manager target added or removed",
+    "workspace": "unchanged (empty)"
+  },
+  "negativePath": "On a model that supports the level (claude-opus-5-5, claude-sonnet-5-5), the same keys apply it (model-picker-effort-nondefault-120x40.json, effort-levels-and-ultracode-120x40.json).",
+  "staticOnly": "The bundle lists claude-sonnet-4-6 and claude-opus-4-6 with low, medium, high and max and default high, and maps an unsupported saved level to the model's default when it resolves the effort. Max on these models, and a relaunch with the saved xhigh, were not measured.",
+  "multiProvider": "Per-model level lists and defaults come from the comparator's built-in catalog (ADR 0001: none in Ryuzi). The comparator reports and stores a level it then does not send; F09 asks that a user can tell which setting applied.",
+  "identity": {
+    "undecided": {
+      "catalog": "labels, model IDs and effort levels as in model-picker-effort-nondefault-120x40.json",
+      "settingsKeys": "model, modelSettings and effortLevel (ADR 0004 and ADR 0005 for Ryuzi's layout)"
+    }
+  },
+  "keyForm": {
+    "dummyKey": "sk-ant-api03-{hex80}-{tag}",
+    "haikuOccurrences": "the claude-haiku-5-5 request is a helper request and depends on the key form; the '5. Haiku' picker rows are catalog entries"
+  },
+  "normalizations": [
+    "Placeholders as in effort-levels-and-ultracode-120x40.json; {pad39} is 39 spaces. Unlisted rows of a step are as in the previous step.",
+    "Row 35's start-up notice, the footer suffix, the boot write and .claude.json backups follow timedEffects in fixtures/discovery/slash-menu-120x40.json."
+  ],
+  "coverage": "Each case ran twice in its own fresh directories; the runs agreed on every captured screen, cursor visibility, exit status, settings bytes, listings and request after the timed normalizations. No run sent a request to the proxy, connected beyond loopback, or added or removed a credential target."
+}
