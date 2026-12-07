@@ -74,6 +74,17 @@ Wave 6 assignments, measured as entries 18 to 25:
   - Two grants within the same 20 ms: two launches at 120x40 in one profile whose Down and Enter are sent at the same moment, the case entry 24 left unmeasured ([P02-trust-write-interleaving.json](../clearances/P02-trust-write-interleaving.json)). Whether both entries are kept, and what the comparator's lock leaves in the profile while it is held. P02's differential (evidence `22c1ebed-c899-4877-98b8-66fcf9911d63`) came no closer than 21 ms. When the comparator's two launches started together, their Enter writes came 221 and 252 ms apart. Starting B 50 to 75 ms before A brought them to 21 to 43 ms. Both entries were kept each time, and at 21 ms the second appeared 996 ms after the first.
   - Entry 25 with the prompt on stdin and `-p` alone, as [P02-custom-header-control-characters.json](../clearances/P02-custom-header-control-characters.json) clears it, and with `--output-format json` for the CR case, which no fixture records. In P02's differential, the stdin form matched the fixture. For JSON output the comparator wrote its JSON result with `is_error` true, `subtype` "success", `terminal_reason` "api_error", the message as `result`, and exit 1.
 
+Wave 7 assignments, measured as entries 26 to 33 (comparator only):
+
+- [x] P05's queued points from `8072996c-…`, trusted with the prompt on stdin: the six source combinations with the home excludes file, `ANTHROPIC_MODEL` over all three files and over the user file alone, and `--model` over both: entry 26.
+- [ ] An untrusted project's provider-qualified model `anthropic::claude-opus-4-6`: entry 27.
+- [ ] P05's cases s11, s13 and s14 from `6a809cc2-…`: entry 28.
+- [ ] The user file with `CLAUDE_CONFIG_DIR` unset, in `.claude` under the home directory and in the home directory itself: entry 29.
+- [ ] P02's same-moment grants, interactive: entry 30.
+- [ ] Entry 25 with the prompt on stdin, and `--output-format json` for the CR case: entry 31.
+- [ ] Custom headers: repeated and case-variant names, U+0080 to U+00FF, the "header i of n" numbering and the comparator's own header names: entry 32.
+- [ ] Ask rules at the interactive permission prompt: entry 33.
+
 ### Probe conditions
 
 All entries share these conditions, unless an entry says otherwise:
@@ -124,6 +135,12 @@ All entries share these conditions, unless an entry says otherwise:
   - Hygiene: a scan of all eight captures (984 files) found no account name, host name or account home path, so nothing was replaced; each `REDACTIONS.md` says so. The random dummy keys (`sk-ant-api03-…`, 68 characters) are masked in every file, keeping their prefix and length. Each capture's `_driver/` folder holds the driver, the analysis scripts and the batch log.
   - Discarded: the first git batch stopped after its first print case because the driver could not remove git's read-only object files; that run's capture and probe root were deleted, the driver was fixed, and the batch ran again.
 - Wave 6 fix round: no new probes. An independent verifier checked `d242547`, rejected no fixture and raised two wording issues: timings in entry 24 and its fixture stated as "about" values, and a fixed port in the proposed register text. Entry 24's press times and set-aside runs, and the same kind of wording found in entry 19 (the start-up logo, the proxy poll) and entry 20 (the excludes-file write measured from the typing step rather than the Enter write), are now stated from the step times, key-write logs and output chunk times of `a0ded716-efc8-484c-a53a-c3359ad4f6dc`, `91c7c792-3041-4584-948a-05ce20da1a4a` and `ce8cb7d1-d8fa-4bd6-84f3-d4d9f65166d3`. The register text and the wave 6 proxy condition above no longer name a port. The comparator's hash still matched the pin. No capture was changed.
+- Wave 7 (entries 26 to 33; one evidence ID per entry, listed with each entry) used the wave 6 conditions, with these differences:
+  - Proxy: `HTTPS_PROXY` and `HTTP_PROXY` point at the loopback port assigned to this runner; the fixtures record the port measured. Before each run or launch the runner waited until nothing had listened there for 1 s, then polled it every 0.3 s until the run ended. No poll saw a listener in any cited run.
+  - Runs: every case ran at least twice, each in a fresh probe root under a new probe directory, and the runs agreed after normalizing paths, UUIDs, ports, timings, clock times and the spinner verb. Each entry states its own additions.
+  - Print runs: `PATH` holds only the System32 and Windows directories. Where an entry says "the prompt on stdin", the prompt `Reply with one line.` and LF is written to stdin with `-p` alone, and stdin is then closed; otherwise the prompt is an argument and stdin is at end of file.
+  - Pin, credentials and cleanup: the comparator's SHA-256 matched the pin before the first and after the last probe of every batch. Credential Manager held the same target names before and after every batch; no run created or removed one. No process this runner started was left running, and every probe root was removed after its run; each run's `result.json` or `summary.json` lists what it added.
+  - Hygiene: each capture was scanned for the account name, host name, account home path and names from the real profile (the list was kept outside the evidence directories and deleted after each scan). Each capture's `REDACTIONS.md` states the result. The dummy keys are masked in every file, keeping their prefix and length. Each capture's `_driver/` folder holds the driver, analysis scripts and batch log.
 
 ### Entries
 
@@ -353,6 +370,16 @@ All entries share these conditions, unless an entry says otherwise:
    - Negative path: CR (exit 1) and the silent losses of LF and NUL.
    - Two runs per case in fresh profiles agreed on stdout, stderr, exit status, the request count and model, the raw bytes of every `X-C09` header line and every directory entry added.
    - Not measured: line breaks at the start or end of the value, other C0 controls, characters above U+00FF, a control character in a header name, an untrusted project's `env`, and interactive mode.
+26. **Model precedence, trusted, with the prompt on stdin; `ANTHROPIC_MODEL` and `--model`, print.** [model-precedence-print](../../../fixtures/settings/model-precedence-print.json) (`trustedPromptOnStdin`), evidence `bfccc80f-d25e-44b4-bb48-b5c0967bd905`. Queued by P05 from its differential `8072996c-b690-481a-8cd6-658132f34b57`.
+   - Invocation: `-p` with the prompt on stdin; `-p --model claude-sonnet-4-6` for the option case. Trusted workspace, not in a repository, git not on `PATH`.
+   - Preconditions, 10 cases: entry 1's six combinations of user (`claude-sonnet-4-6`), project (`claude-opus-4-6`) and local (`claude-haiku-4-5`) files; `ANTHROPIC_MODEL=claude-opus-5-5` with all three files and with the user file alone; `ANTHROPIC_MODEL=claude-opus-4-8` with all three files, which tells the variable apart from the built-in default; and `--model claude-sonnet-4-6` with `ANTHROPIC_MODEL=claude-opus-5-5` and all three files.
+   - Observed: trust and stdin change nothing in entry 1's order. Local wins over project, project over user. `ANTHROPIC_MODEL` wins over every file, and `--model` over the variable and the files. The winning ID is sent unchanged. Stdout `Mock reply.`, stderr empty, exit 0, one request whose last user text block is the stdin text with its LF.
+   - Home: every case with a local file writes `{home}\.config\git\ignore` holding `**/.claude/settings.local.json` and LF, also when the variable or the option wins. The other cases write nothing there.
+   - Files: the settings files are unchanged and the seeded projects entry is kept. The profile gains the entries of [json-result](../../../fixtures/print/json-result.json), and the temporary directory the file-watch probe.
+   - Observed, not compared: for `claude-opus-5-5` and `claude-opus-4-8` the request carries the environment block as a second, system-role message; for the other IDs it is a reminder block in the user message.
+   - Negative path: none of these cases fails. With no source, the built-in default is sent (json-result).
+   - Two runs per case in fresh profiles agreed on stdout, stderr, exit status, the request's model, tool count, identity headers and last user text, the settings files, the projects entry, the home excludes file and every directory entry added.
+   - Not measured: an ID outside the catalog in the variable or the option, an untrusted workspace with the prompt on stdin, `ANTHROPIC_MODEL` set through a settings file's `env`, and `--settings` or `--setting-sources` with the variable.
 
 ### Blocked
 
