@@ -2,7 +2,13 @@
   "case": "stream-json-control-requests",
   "family": "F11",
   "status": "characterized",
-  "evidenceId": "197d434b-4695-4aec-b541-a7f732f0e729",
+  "evidenceId": "b4a83257-f97a-4622-8390-8cb0633d4e1a",
+  "earlierEvidence": {
+    "197d434b-4695-4aec-b541-a7f732f0e729": "the first measurement, two runs of each case with the same driver. Its raw records hold the commands, agents and models key sets and the interrupted result stated here, which this fixture misdescribed at commit b45a821. Both runs of every case of the re-measurement (evidenceId) agree with its run 1 on every transcript line, provider request, exit status and listing compared in coverage"
+  },
+  "relatedEvidence": {
+    "independentCheck": "474c95e8-e0f7-468b-803e-27a5b73d860f: the independent check of commit b45a821. It reproduced all nine cases and found the four descriptions corrected here (initializeResponse.values.commands, agents and models, and the interrupted result)"
+  },
   "platform": "Windows",
   "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
   "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
@@ -47,7 +53,7 @@
           "out": ["{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"req-int-1\",\"response\":{\"still_queued\":[]}}}",
                   "assistant record with content [{\"type\":\"text\",\"text\":\"Hello \"}] and \"aborted\": true",
                   "user record with content [{\"type\":\"text\",\"text\":\"[Request interrupted by user]\"}]",
-                  "result: subtype error_during_execution, is_error true, result null, terminal_reason aborted_streaming, stop_reason null, num_turns 2, errors [\"[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null\"]"],
+                  "result record without a result member: subtype error_during_execution, is_error true, terminal_reason aborted_streaming, stop_reason present and null, num_turns 2, errors [\"[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null\"]. Beside result, it lacks the success result's api_error_status, ttft_ms, ttft_stream_ms, time_to_request_ms and first_content_frame_ms, and it adds errors"],
           "note": "the control_response comes before the partial assistant record. The comparator closes its connection to the mock after the 3 released events" },
         { "in": "end of file", "out": ["end of file on stdout and stderr; exit 1"] }
       ]
@@ -116,7 +122,7 @@
         "toolResult": { "type": "tool_result", "content": "Denied by the c11 client.", "is_error": true, "tool_use_id": "toolu_c11_bash01" },
         "tool_result_meta": [{ "id": "toolu_c11_bash01", "non_execution_kind": "permission-rule", "permission_decision": { "decision": "reject", "source": "user_reject" } }],
         "result": { "subtype": "success", "permission_denials": "the Bash call" },
-        "afterResult": "the process stays idle with no output until stdin closes (30646 to 30708 ms after the result in these runs, a driver wait), then exits 0",
+        "afterResult": "the process stays idle with no output until stdin closes, then exits 0. The idle time is a driver wait: the result arrived during the client's 0.3 s read after its reply, so its wait for a result timed out after 30 s. Observed, not compared: stdin closed 30617.1 to 30627.5 ms after the result in the runs of evidenceId, 30646.0 to 30707.9 ms in those of earlierEvidence",
         "workspaceAfter": [],
         "exitCode": 0
       }
@@ -146,12 +152,40 @@
   "initializeResponse": {
     "keys": ["commands", "agents", "output_style", "available_output_styles", "user_output_styles_dir", "models", "account", "pid", "claude_code_version", "current_permission_mode", "hook_on_failure_supported", "hooks_when_unanswered_kept", "other_hook_ask_outranks_host", "feedback_mode", "analytics_disabled", "sandbox_enabled", "remote_control_auto_enable", "remote_control_auto_connect_default", "remote_control_available", "remote_control_auto_on_by_default", "ide_rc_auto_enable_gate", "fast_mode_state", "fast_mode_disabled_reason", "session_state", "capabilities"],
     "values": {
-      "commands": "44 entries of {name, description, argumentHint, builtin, descriptionEnding}: the bundled commands and skills of system/init's slash_commands (bundled assets, not recorded)",
-      "agents": "5 entries of {name, description}: claude, Explore, general-purpose, Plan, statusline-setup",
+      "commands": {
+        "entries": 44,
+        "names": "the bundled commands and skills of system/init's slash_commands, in the same order (bundled assets: names, descriptions and other texts are not recorded)",
+        "everyEntry": ["name", "description", "argumentHint", "builtin"],
+        "keySets": [
+          { "entries": 20, "keys": ["name", "description", "argumentHint", "builtin"] },
+          { "entries": 12, "keys": ["name", "description", "argumentHint", "builtin", "menuDescription"] },
+          { "entries": 3, "keys": ["name", "description", "argumentHint", "aliases", "builtin", "menuDescription"] },
+          { "entries": 5, "keys": ["name", "description", "argumentHint", "aliases", "builtin"] },
+          { "entries": 3, "keys": ["name", "description", "argumentHint", "builtin", "hostLineRunsOwn"] },
+          { "entries": 1, "keys": ["name", "description", "argumentHint", "builtin", "descriptionEnding"] }
+        ],
+        "values": "builtin is true in every entry and hostLineRunsOwn true wherever present"
+      },
+      "agents": [
+        { "name": "claude", "keys": ["name", "description"] },
+        { "name": "Explore", "keys": ["name", "description", "model"], "model": "inherit" },
+        { "name": "general-purpose", "keys": ["name", "description"] },
+        { "name": "Plan", "keys": ["name", "description", "model"], "model": "inherit" },
+        { "name": "statusline-setup", "keys": ["name", "description", "model"], "model": "sonnet" }
+      ],
       "output_style": "default",
       "available_output_styles": ["default", "Proactive", "Concise", "Explanatory", "Learning"],
       "user_output_styles_dir": "{profile}\\output-styles",
-      "models": "5 entries with value default, opus, fable, sonnet and haiku, each with resolvedModel, displayName, description, supportsEffort, supportedEffortLevels, supportsAdaptiveThinking, supportsFastMode, supportsAutoMode and supportsThinkingOff",
+      "models": {
+        "entries": [
+          { "value": "default", "keys": ["value", "resolvedModel", "displayName", "description", "supportsEffort", "supportedEffortLevels", "supportsAdaptiveThinking", "supportsFastMode", "supportsAutoMode", "supportsThinkingOff"] },
+          { "value": "opus", "keys": ["value", "resolvedModel", "displayName", "description", "supportsEffort", "supportedEffortLevels", "supportsAdaptiveThinking", "supportsFastMode", "supportsAutoMode", "supportsThinkingOff"] },
+          { "value": "fable", "keys": ["value", "resolvedModel", "displayName", "description", "supportsEffort", "supportedEffortLevels", "supportsAdaptiveThinking", "supportsFastMode", "supportsAutoMode", "supportsThinkingOff"] },
+          { "value": "sonnet", "keys": ["value", "resolvedModel", "displayName", "description", "supportsEffort", "supportedEffortLevels", "supportsAdaptiveThinking", "supportsAutoMode", "supportsThinkingOff"] },
+          { "value": "haiku", "keys": ["value", "resolvedModel", "displayName", "description", "supportsEffort", "supportedEffortLevels", "supportsAdaptiveThinking", "supportsAutoMode", "supportsThinkingOff"] }
+        ],
+        "values": "supportsFastMode is true in default, opus and fable; sonnet and haiku have no supportsFastMode member. The other values describe the comparator's model catalog and are not recorded"
+      },
       "account": { "tokenSource": "none", "apiKeySource": "ANTHROPIC_API_KEY", "apiProvider": "firstParty" },
       "pid": "the comparator's process ID",
       "claude_code_version": "2.1.337",
@@ -196,7 +230,7 @@
   "normalizations": [
     "{ws}, {profile}, {uuid}, {sessionId}, {hex16} and {hex32} as in the other protocols fixtures; {uuid} in can_use_tool is the comparator's request_id, which the client echoes.",
     "uuid, session_id, timestamp and written_at members of records are not compared; usage, cost and timing fields of results are not compared.",
-    "The relative order of end of file on stdout and stderr is not compared. The profile's .last-cleanup comes from the 5000 ms housekeeping timer and appears only in runs that lived long enough (both deny runs and one wrong-id run); it is not compared (F05)."
+    "The relative order of end of file on stdout and stderr is not compared. The profile's .last-cleanup comes from the 5000 ms housekeeping timer and appears only in runs that lived long enough (both deny runs of evidenceId; both deny runs and wrong-id run 1 of earlierEvidence); it is not compared (F05)."
   ],
-  "coverage": "Two runs per case in separate fresh profiles agreed on every stdin, stdout and stderr line in order (parsed records without volatile keys), exit status, each provider request's model, tool names, roles and tool_results, and every directory entry except the transient and timing-dependent files named above. Not covered: other control subtypes (set_model, mcp_status, mcp_message, hook callbacks, rewind_files and the rest), control_cancel_request, a control_response of subtype error to can_use_tool, updatedInput that differs from the input, updatedPermissions, malformed stdin lines, --replay-user-messages, an interrupt during a tool call, and the comparator's behavior when stdout is closed."
+  "coverage": "Two runs per case in separate fresh profiles agreed on every stdin, stdout and stderr line in order (parsed records without volatile keys), exit status, each provider request's model, tool names, roles and tool_results, and every directory entry except the transient and timing-dependent files named above; both runs of each case also agreed so with run 1 of earlierEvidence. The key sets of initializeResponse held in all 18 initialize responses of the 16 runs that send initialize. Not covered: other control subtypes (set_model, mcp_status, mcp_message, hook callbacks, rewind_files and the rest), control_cancel_request, a control_response of subtype error to can_use_tool, updatedInput that differs from the input, updatedPermissions, malformed stdin lines, --replay-user-messages, an interrupt during a tool call, and the comparator's behavior when stdout is closed."
 }
