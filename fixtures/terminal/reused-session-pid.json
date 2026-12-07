@@ -1,0 +1,69 @@
+{
+  "case": "reused-session-pid",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "f13118f7-2ef7-40cc-8f81-1386cb24a47e",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the probe directories, environment and seeded onboarding of fixtures/terminal/lone-esc-hold-120x40.json: trusted workspace, default fullscreen renderer, 120x40, the program run directly in the pseudo console; no connection was opened",
+    "launch 1 opens the fullscreen composer in a fresh profile, idles 2.5 s and exits with Ctrl+C twice. It writes and then removes its own session files and pending entry, so after it sessions/ is empty and .claude.json has no fullscreen* key",
+    "the probe then starts a process of its own that sleeps for 180 s (a second Python interpreter) and seeds, for that process's id {reusedPid}: sessions/{reusedPid}.json, a copy of launch 1's session record with pid {reusedPid}, a new sessionId, startedAt and nameSince 2 minutes before the seed, and procStart '134000000000000000', which is not that process's start time; and in .claude.json fullscreenBootPending {\"{reusedPid}\": {startedAt: now − 2 min, version: '{version}', host and platform as launch 1 wrote them}}. The record and the entry thus look like those of a comparator that died 2 minutes ago, whose id now belongs to an unrelated live process",
+    "launch 2 waits for its first frame, idles 1.5 s and exits with Ctrl+C twice; the probe process is still alive after it. The probe then ends that process and runs launch 3 the same way, so the same files now name a process that is gone",
+    "negative path: the same seed with launch 1's own process id, whose process has exited, in place of the live one (reuse-dead); launch 2 only",
+    "two runs per case, each in a fresh profile (reuse-live/r01 and r02, reuse-dead/r01 and r02 of evidenceId)"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "liveReusedPid": {
+      "launch": "launch 2, with the id held by the live probe process",
+      "renderer": "fullscreen: alternate screen and mouse 1000, 1002, 1003 and 1006 from the first frame",
+      "notice": "none",
+      "frame": "the composer frame of fixtures/terminal/relaunch-trusted-workspace.json: launch 1's frame without the auto-mode notice rows 5-8, which launch 1 showed and later launches do not",
+      "files": {
+        "sessions/{reusedPid}.json": "kept, unchanged, through the launch and after its exit",
+        "fullscreenBootPending": "by the first frame it holds the seeded {reusedPid} entry and this launch's own entry; the exit removes only its own, so the seeded entry remains in .claude.json",
+        "fullscreenBootStrikes": "absent",
+        "ownSessionFiles": "this launch's sessions/{pid}.json and sessions/{pid}.{hash}.key appear by the first frame and are removed at exit, as in fixtures/terminal/relaunch-trusted-workspace.json"
+      },
+      "exit": "Ctrl+C twice exits 0 with the terminal restored as in fixtures/terminal/exit-paths.json",
+      "rule": "a pending entry or session record whose process id belongs to any live process is treated as a comparator still starting or running: the 2-minute entry is kept without a strike, as the live 9-minute entry of fixtures/terminal/fullscreen-pending-expiry.json is, and the record is neither removed nor reported. The mismatched procStart does not change this"
+    },
+    "afterTheProcessExits": {
+      "launch": "launch 3, the same profile after the probe process has ended",
+      "renderer": "classic, on the main screen",
+      "notice": {
+        "rows": [
+          "{productName}'s fullscreen renderer didn't finish starting last time on this machine, so this launch is using the classic",
+          "renderer. It will try fullscreen again next launch; /tui classic keeps the classic renderer."
+        ]
+      },
+      "frame": {
+        "snapshot": "1.5 s after the first frame, on the main screen below the notice rows 0-1",
+        "rows": { "2": "{logo} {productName} v{version}", "3": "{logo} {activeModelLabel} · {billingLabel}", "4": "{logo} {workspace}", "7": "{ruleFullWidth}", "8": "❯ ", "9": "{ruleFullWidth}", "10": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents{padTo118}◐ medium · /effort" },
+        "cursor": { "row": 10, "column": 53, "visible": false },
+        "firstFrame": "the same rows, with row 10 '  ⏵⏵ auto mode on{padTo118}◐ medium · /effort'"
+      },
+      "files": {
+        "sessions/{reusedPid}.json": "removed by the snapshot 1.5 s after the first frame (it was still present at the first frame)",
+        "fullscreenBootPending": "removed",
+        "fullscreenBootStrikes": "{count: 1, version: '{version}'} by the same snapshot, and after exit",
+        "ownSessionFiles": "the key file by the first frame and the record by the next snapshot, both removed at exit, as in the classic launches of fixtures/terminal/composer-editing-classic-120x40.json"
+      },
+      "exit": "Ctrl+C twice exits 0; the classic frame stays on the main screen",
+      "rule": "the same files, once their process id is gone, count as a failed fullscreen start: one strike and the first notice, as for the dead entries of fixtures/terminal/fullscreen-pending-expiry.json, and the stale session record is deleted"
+    },
+    "negativePath": {
+      "launch": "reuse-dead launch 2: the seed names launch 1's exited process",
+      "expect": "the same as launch 3 above, in both runs: the classic renderer with the first notice, fullscreenBootStrikes {count: 1}, the pending entry removed and sessions/{deadPid}.json removed by the snapshot 1.5 s after the first frame"
+    }
+  },
+  "staticReading": "the pending-entry check counts an entry of this host as a failed start only when signalling its process id with signal 0 fails because no such process exists; it does not compare the process's start time. An entry younger than 10 minutes whose process is alive is kept. The session registry counts a record whose process id answers signal 0 as running and keeps it; it deletes a record whose process is gone when its pidDomain names this host. procStart is written to the record but not used by either check",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/fullscreen-pending-expiry.json; {reusedPid} is the probe process's id, {deadPid} launch 1's id, {pid} and {hash} the launch's own session-file names. The host name in the captured profile files is replaced by <host> in the evidence (REDACTIONS.md).",
+    "File effects are compared as present or absent at the first frame, at the snapshot 1.5 s later and after exit; the moment between snapshots is not compared. Byte sequences and timing are not compared."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on every snapshot of every launch (visible rows with the run label normalized, buffer, drawn cursor, process state and exit code) and on the file effects, except the logo cells of launch 1's first snapshot in one reuse-dead run. Not covered: Windows Terminal itself, a reused id whose process is another comparator, an entry older than 10 minutes with a reused live id (by the pending-expiry fixture's live 11-minute case it would be removed without a strike), a record of another host, and whether any later feature (session list, resume, peer messaging) shows the kept record. What each run left: the profile's .claude.json (reuse-live: no fullscreenBootPending after launch 3, fullscreenBootStrikes {count: 1}; reuse-dead the same after launch 2), settings.json, one backup and an empty sessions/; an empty claude/ in the temporary directory; home and workspace unchanged. The probe process was ended by the probe; nothing it started was left running."
+}

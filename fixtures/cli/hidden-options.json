@@ -74,9 +74,18 @@
           "--debug-to-stderr"
         ],
         "exitCode": 1,
-        "stderr": "about 150 timestamped `[DEBUG]`, `[INFO]` and `[ERROR]` lines (settings lookups, configuration writes, CA certificate checks of the machine's store), with the empty-input error line of the other rows among them; not compared byte for byte",
+        "stderr": "145 to 150 timestamped `[DEBUG]`, `[INFO]` and `[ERROR]` lines (settings lookups, configuration writes, CA certificate checks of the machine's store), with the empty-input error line of the other rows among them: 146 to 151 LF-terminated lines in all. Neither the bytes nor the line count are stable between runs (stderrLines); not compared byte for byte",
         "entries": "initialized",
-        "note": "-d2e, its short spelling, gave the same stream shape, status and entries"
+        "note": "-d2e, its short spelling, gave the same stream shape, status and entries",
+        "stderrLines": {
+          "evidenceId": "24023cec-5cb0-4ff0-97af-fc85fd43a079",
+          "observed": [
+            "24023cec-5cb0-4ff0-97af-fc85fd43a079, 20 runs (--debug-to-stderr and -d2e, five each with no key and five each with a dummy key and the loopback mock): 148 to 151 lines, 147 to 150 of them timestamped; 15 runs had 148, 4 had 150 and 1 had 151",
+            "7cf8e3d3-5d21-4767-90ae-5fc4da4da429, 6 runs: 148 lines each",
+            "fcc32194-e7fb-469d-a618-bfedd315d5a6, 4 runs: 146 lines each"
+          ],
+          "varyingLines": "Runs differed in how many lines a plugin built into the comparator wrote (its session line, its instruction-file ancestor lookups and their settle time) and, in one run, in three configuration writes that logged an EPERM rename failure and an in-place fallback instead of an atomic write. The empty-input error line was line 130 to 133, never the first or the last."
+        }
       }
     },
     {
@@ -1525,7 +1534,7 @@
     "Stderr applies the ADR 0001 identity substitutions where a row's note says so. Rows whose note names a vendor-hosted service, a cloud session or a hosted environment keep the comparator's wording in their expected stderr; Ryuzi applies the ADR 0022 span table to the 11 rows it lists, and reports a use that passes every check as unavailable.",
     "Entry names are the comparator's profile layout under its configuration directory and its temporary-directory folder. ADR 0004 maps the global state file to .ryuzi.json in the directory RYUZI_CONFIG_DIR names; as in fixtures/print/no-input.json, profile file names and formats are recorded, not prescribed, and the workspace, home and app-data directories must stay empty.",
     "{workspace} is the working directory's absolute path; {ms} in a backup file name is a millisecond timestamp; {loggerPort} is the refusing logger's port. File contents are not compared.",
-    "The two runs of every case agreed after these normalizations; --debug-to-stderr agreed in line structure and final effects, not in bytes."
+    "The two runs of every case agreed after these normalizations. --debug-to-stderr and -d2e agreed in status, stdout, entries and the stderr shape their row describes, not in stderr bytes; in further runs the stderr line count was not stable either (stderrLines in that row)."
   ],
-  "coverage": "76 hidden options alone and 55 of them with a value, twice each with no key and twice each with a dummy key and loopback mock. Not covered: what each option does when its own preconditions are met (with -p and a prompt, stream-json formats, an interactive terminal or a resumed session), combinations of hidden options, and the start-up words read before the parser."
+  "coverage": "76 hidden options alone and 55 of them with a value, twice each with no key and twice each with a dummy key and loopback mock; --debug-to-stderr and -d2e five more times each in both conditions (24023cec-5cb0-4ff0-97af-fc85fd43a079). Not covered: what each option does when its own preconditions are met (with -p and a prompt, stream-json formats, an interactive terminal or a resumed session), combinations of hidden options, and the start-up words read before the parser."
 }

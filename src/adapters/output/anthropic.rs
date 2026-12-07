@@ -1,8 +1,8 @@
 //! The Anthropic Messages API: one streamed request per prompt, configured from the Provider's
 //! own environment variables (ADR 0008). Ryuzi identifies itself with its own User-Agent and
-//! sends no other client's headers (ADR 0017).
+//! sends no other client's headers (ADR 0017); the user's own `ANTHROPIC_CUSTOM_HEADERS` are sent
+//! after them.
 
-use std::env;
 use std::io::{BufRead, Read};
 use std::time::Instant;
 
@@ -19,36 +19,58 @@ const MAX_OUTPUT_TOKENS: u64 = 32000;
 /// Ryuzi's own User-Agent.
 const USER_AGENT: &str = concat!("ryuzi/", env!("CARGO_PKG_VERSION"));
 
-/// The Messages endpoint of one Anthropic-compatible server, with its key and the Model to ask.
+/// The headers the adapter or the HTTP client sets itself, which a custom header cannot repeat.
+const OWN_HEADERS: [&str; 9] = [
+    "Accept",
+    "Content-Type",
+    "User-Agent",
+    "anthropic-version",
+    "x-api-key",
+    "Host",
+    "Content-Length",
+    "Transfer-Encoding",
+    "Connection",
+];
+
+/// The Messages endpoint of one Anthropic-compatible server, with its key, the Model to ask and
+/// the user's custom headers.
 pub struct Anthropic {
     endpoint: Endpoint,
     api_key: String,
     model: String,
+    custom_headers: Vec<(String, String)>,
 }
 
 impl Anthropic {
-    /// The adapter as `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and `ANTHROPIC_MODEL` configure
-    /// it. `None` when one is missing or empty, or when the base URL is not a plain `http://`
-    /// URL, which this build cannot reach yet.
-    pub fn from_env() -> Option<Anthropic> {
-        let var = |name| env::var(name).ok().filter(|value| !value.is_empty());
+    /// The adapter for `model` as `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and
+    /// `ANTHROPIC_CUSTOM_HEADERS` configure it, looked up by `var`. `None` when one of the first
+    /// two is missing or empty, or when the base URL is not a plain `http://` URL, which this
+    /// build cannot reach yet.
+    pub fn from_vars(model: String, var: impl Fn(&str) -> Option<String>) -> Option<Anthropic> {
+        let var = |name| var(name).filter(|value| !value.is_empty());
         Some(Anthropic {
             endpoint: Endpoint::parse(&var("ANTHROPIC_BASE_URL")?)?,
             api_key: var("ANTHROPIC_API_KEY")?,
-            model: var("ANTHROPIC_MODEL")?,
+            model,
+            custom_headers: custom_headers(&var("ANTHROPIC_CUSTOM_HEADERS").unwrap_or_default()),
         })
     }
 
     /// Sends `prompt` as the only user message and reads the streamed reply to its end.
     pub fn reply(&self, prompt: &str) -> Result<Reply, TurnError> {
         let body = request_body(&self.model, prompt);
-        let headers = [
+        let mut headers = vec![
             ("Accept", "application/json"),
             ("Content-Type", "application/json"),
             ("User-Agent", USER_AGENT),
             ("anthropic-version", API_VERSION),
             ("x-api-key", self.api_key.as_str()),
         ];
+        headers.extend(
+            self.custom_headers
+                .iter()
+                .map(|(name, value)| (name.as_str(), value.as_str())),
+        );
         let target = self.endpoint.target("/v1/messages");
         let sent = Instant::now();
         let response = http::post(&self.endpoint, &target, &headers, body.as_bytes())
@@ -71,6 +93,25 @@ impl Anthropic {
 
 fn failed(reason: String) -> TurnError {
     TurnError::Failed(reason)
+}
+
+/// `ANTHROPIC_CUSTOM_HEADERS`: one `Name: value` pair per line. A line without a colon, with a
+/// name that is not an HTTP token, or naming a header the adapter sets itself is skipped.
+fn custom_headers(text: &str) -> Vec<(String, String)> {
+    let token = |name: &str| {
+        !name.is_empty()
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte))
+    };
+    text.lines()
+        .filter_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            let (name, value) = (name.trim(), value.trim());
+            let own = OWN_HEADERS.iter().any(|own| own.eq_ignore_ascii_case(name));
+            (token(name) && !own).then(|| (name.to_owned(), value.to_owned()))
+        })
+        .collect()
 }
 
 /// The request: the Model ID unchanged, the prompt as the one text block of the one user message,
@@ -217,7 +258,6 @@ impl Stream {
         };
         Ok(Reply {
             model: model.to_owned(),
-            max_output_tokens: MAX_OUTPUT_TOKENS,
             text: self.text,
             stop_reason: self.stop_reason,
             usage: self.usage,
@@ -301,6 +341,19 @@ mod tests {
             result.unwrap_err(),
             TurnError::Failed("the Provider reported an error: Overloaded".to_owned())
         );
+    }
+
+    #[test]
+    fn custom_headers_are_name_value_lines_that_do_not_repeat_the_adapters_own() {
+        assert_eq!(
+            custom_headers("X-C09-Project: from-project-env\nAuthorization: Bearer t: u\r\nbad"),
+            [
+                ("X-C09-Project".to_string(), "from-project-env".to_string()),
+                ("Authorization".to_string(), "Bearer t: u".to_string()),
+            ]
+        );
+        assert!(custom_headers("x-api-key: k\nhost: h\nContent-length: 1\nBad Name: v").is_empty());
+        assert!(custom_headers("").is_empty());
     }
 
     #[test]

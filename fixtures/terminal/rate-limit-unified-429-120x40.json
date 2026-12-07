@@ -1,0 +1,401 @@
+{
+  "case": "rate-limit-unified-429-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "7b6ae6cf-5760-4be1-8d81-27e7832f6548",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor (checked before each run); the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
+    "the environment is built from scratch: SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS, a minimal PATH (system32, Windows, Wbem, WindowsPowerShell), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w5AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19120, NO_COLOR=1, WT_SESSION and NODE_EXTRA_CA_CERTS (the probe CA); ProgramFiles is not set",
+    "127.0.0.1:19120 is owned by the probe for the whole session. During each first launch it terminates CONNECT to api.anthropic.com:443 and platform.claude.com:443 with the probe CA and answers the two reachability GETs; it refuses every other request (each first launch also tried CONNECT downloads.claude.ai:443). During the measured relaunch it logs and refuses everything; it saw no connection in any measured relaunch",
+    "a first launch in the same run, with the same environment and mock, completes the theme, custom-key approval, security notes and workspace trust, then exits with Ctrl+C twice; the mock received nothing during it. Only the relaunch (no arguments) is described here. All first launches of the session ran one after another before any relaunch, and relaunches ran up to five at a time, so each relaunch started 51-91 s after its own first launch had exited",
+    "the loopback mock is tools/mock-provider as changed on this branch, built outside the repository; it answers requests for other models (the session-title request to claude-haiku-5-5) at once with a streamed 'ok'; plans given with --respond apply, in order, to requests for claude-opus-5-5 only",
+    "the session-title request is a helper request; with this key form and none of ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL set, it goes to claude-haiku-5-5 (rule in terminal/rate-limit-429-120x40.json). Every run here logged one claude-haiku-5-5 request per submitted prompt, sent with that prompt's first main request",
+    "conpty-capture (built outside the repository from main's tools/conpty-capture at 60fc892) at 120x40 on the inbox pseudo console; keys are win32-input-mode records; terminal queries are left unanswered",
+    "the prompt is typed 13.42-13.49 s after the composer's first frame (the first output chunk that draws the composer prompt ❯), after the effort notice and the footer's ' · ← for agents' suffix have expired; a snapshot at 13.01-13.08 s showed both gone in every run. Enter is written 420-430 ms after the prompt",
+    "every claude-opus-5-5 429 is answered at once, before any streaming, with the mock's rate_limit_error body ({\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"mock-provider: rate limited\"}}) and the headers anthropic-ratelimit-unified-status: rejected, anthropic-ratelimit-unified-reset: {resetEpoch} and anthropic-ratelimit-unified-representative-claim: five_hour; no retry-after or x-should-retry header is sent",
+    "{resetEpoch} is a Unix time in seconds, the start of the local hour two hours after the session began; in every run it lay 1-2 hours ahead and fell on 7:00 local time",
+    "after Enter the harness sleeps 90 ms before each of 70 snapshots with three 429s (15 such snapshots, then 230 with 1000 ms sleeps, with the persistent plan), sleeps 1.5 s (2.5 s) and takes one more, then presses Ctrl+C twice, 476-484 ms apart"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "{providerPlan}"
+    ]
+  },
+  "variants": [
+    {
+      "variant": "three-429s-then-reply",
+      "runs": [
+        "tty-429u-1",
+        "tty-429u-2"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:429;anthropic-ratelimit-unified-status=rejected;anthropic-ratelimit-unified-reset={resetEpoch};anthropic-ratelimit-unified-representative-claim=five_hour",
+        "--respond",
+        "status:429;anthropic-ratelimit-unified-status=rejected;anthropic-ratelimit-unified-reset={resetEpoch};anthropic-ratelimit-unified-representative-claim=five_hour",
+        "--respond",
+        "status:429;anthropic-ratelimit-unified-status=rejected;anthropic-ratelimit-unified-reset={resetEpoch};anthropic-ratelimit-unified-representative-claim=five_hour",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "steps": [
+        {
+          "input": {
+            "text": "Say hello.",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "6": "❯ Say hello.",
+            "34": "✻ 5-hour limit reached · retrying in {n}s ({resetTime}) · attempt 1/10",
+            "35": "",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "{titleSpinner} {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "note": "from attempt 1 the label is the limit type, not 'API error'; the reset time follows the countdown in parentheses. The glyph is a fixed ✻ while the title spinner turns; the composer keeps focus with an empty draft. As in terminal/rate-limit-429-120x40.json, a spinner row may show at row 34 for the first ~0.1 s (one run of the persistent variant caught it)"
+        },
+        {
+          "after": "the second 429",
+          "rows": {
+            "34": "✻ 5-hour limit reached · retrying in {n}s ({resetTime}) · attempt 2/10"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "the third 429",
+          "rows": {
+            "34": "✻ 5-hour limit reached · retrying in {n}s ({resetTime}) · attempt 3/10"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "note": "unlike a 429 without these headers, the label does not change to the formatted provider error at attempt 3"
+        },
+        {
+          "after": "the successful request's stream ends (the mock streams 'Hello world.' at once)",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● Hello world.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "34": "",
+            "35": "",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0,
+          "buffer": "main",
+          "mainScreen": {
+            "1": "Resume this session with:",
+            "2": "{command} --resume {sessionId}"
+          },
+          "note": "the first Ctrl+C shows '  Press Ctrl-C again to exit' on row 39; the second exits"
+        }
+      ],
+      "expected": {
+        "providerRequests": "one session-title request (claude-haiku-5-5, answered at once) and 4 claude-opus-5-5 requests to the same destination; the main requests' bodies and header sets are byte-identical, X-Stainless-Retry-Count 0 included",
+        "retryWaits": "the backoff rule, as without the headers (terminal/rate-limit-429-120x40.json): 500-625, 1000-1250, then 2000-2500 ms; the reset time does not set the wait",
+        "timing": {
+          "typedFromFirstFrame": [
+            13435,
+            13461
+          ],
+          "enterFromFirstFrame": [
+            13855,
+            13881
+          ],
+          "mainRequestsFromEnter": [
+            [
+              87,
+              687,
+              1757,
+              4060
+            ],
+            [
+              119,
+              751,
+              1806,
+              4247
+            ]
+          ],
+          "gapsMs": [
+            [
+              599,
+              1070,
+              2303
+            ],
+            [
+              631,
+              1055,
+              2441
+            ]
+          ],
+          "firstRetryRowFromEnter": [
+            183,
+            180
+          ],
+          "replyFromEnter": [
+            4159,
+            4392
+          ]
+        }
+      }
+    },
+    {
+      "variant": "persistent-429",
+      "runs": [
+        "tty-429u12-1",
+        "tty-429u12-2"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:429;anthropic-ratelimit-unified-status=rejected;anthropic-ratelimit-unified-reset={resetEpoch};anthropic-ratelimit-unified-representative-claim=five_hour",
+        "--respond",
+        "status:429;anthropic-ratelimit-unified-status=rejected;anthropic-ratelimit-unified-reset={resetEpoch};anthropic-ratelimit-unified-representative-claim=five_hour",
+        "--respond",
+        "status:429;anthropic-ratelimit-unified-status=rejected;anthropic-ratelimit-unified-reset={resetEpoch};anthropic-ratelimit-unified-representative-claim=five_hour",
+        "--respond",
+        "status:429;anthropic-ratelimit-unified-status=rejected;anthropic-ratelimit-unified-reset={resetEpoch};anthropic-ratelimit-unified-representative-claim=five_hour",
+        "--respond",
+        "status:429;anthropic-ratelimit-unified-status=rejected;anthropic-ratelimit-unified-reset={resetEpoch};anthropic-ratelimit-unified-representative-claim=five_hour",
+        "--respond",
+        "status:429;anthropic-ratelimit-unified-status=rejected;anthropic-ratelimit-unified-reset={resetEpoch};anthropic-ratelimit-unified-representative-claim=five_hour",
+        "--respond",
+        "status:429;anthropic-ratelimit-unified-status=rejected;anthropic-ratelimit-unified-reset={resetEpoch};anthropic-ratelimit-unified-representative-claim=five_hour",
+        "--respond",
+        "status:429;anthropic-ratelimit-unified-status=rejected;anthropic-ratelimit-unified-reset={resetEpoch};anthropic-ratelimit-unified-representative-claim=five_hour",
+        "--respond",
+        "status:429;anthropic-ratelimit-unified-status=rejected;anthropic-ratelimit-unified-reset={resetEpoch};anthropic-ratelimit-unified-representative-claim=five_hour",
+        "--respond",
+        "status:429;anthropic-ratelimit-unified-status=rejected;anthropic-ratelimit-unified-reset={resetEpoch};anthropic-ratelimit-unified-representative-claim=five_hour",
+        "--respond",
+        "status:429;anthropic-ratelimit-unified-status=rejected;anthropic-ratelimit-unified-reset={resetEpoch};anthropic-ratelimit-unified-representative-claim=five_hour",
+        "--respond",
+        "status:429;anthropic-ratelimit-unified-status=rejected;anthropic-ratelimit-unified-reset={resetEpoch};anthropic-ratelimit-unified-representative-claim=five_hour",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "steps": [
+        {
+          "input": {
+            "text": "Say hello.",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "6": "❯ Say hello.",
+            "34": "✻ 5-hour limit reached · retrying in {n}s ({resetTime}) · attempt 1/10",
+            "35": "",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "{titleSpinner} {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "each further 429, up to the tenth",
+          "rows": {
+            "34": "✻ 5-hour limit reached · retrying in {n}s ({resetTime}) · attempt {k}/10"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "note": "{k} runs from 2 to 10; the label stays '5-hour limit reached' at every attempt"
+        },
+        {
+          "after": "the eleventh 429",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "∷ API Error: Request rejected (429) · mock-provider: rate limited",
+            "34": "",
+            "35": "",
+            "36": "{ruleFullWidth}",
+            "37": "❯ Resend your message to try again",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "note": "the final message is the same as without the headers (print/rate-limit-429.json); it names neither the limit type nor the reset time. The composer placeholder is as in terminal/connection-error-120x40.json"
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0,
+          "buffer": "main",
+          "mainScreen": {
+            "1": "Resume this session with:",
+            "2": "{command} --resume {sessionId}"
+          },
+          "note": "the first Ctrl+C shows '  Press Ctrl-C again to exit' on row 39; the second exits"
+        }
+      ],
+      "expected": {
+        "providerRequests": "one session-title request and 11 claude-opus-5-5 requests to the same destination, byte-identical in body and headers",
+        "retryWaits": "the backoff rule: ten waits of min(500 ms x 2^(n-1), 32000 ms) plus 0-25 %, 159.5-199.4 s in all",
+        "timing": {
+          "typedFromFirstFrame": [
+            13482,
+            13476
+          ],
+          "enterFromFirstFrame": [
+            13904,
+            13898
+          ],
+          "mainRequestsFromEnter": [
+            [
+              146,
+              715,
+              1780,
+              4061,
+              8091,
+              17693,
+              37018,
+              71935,
+              111210,
+              145568,
+              185276
+            ],
+            [
+              136,
+              685,
+              1719,
+              3898,
+              8875,
+              18776,
+              36273,
+              72199,
+              105570,
+              138661,
+              176921
+            ]
+          ],
+          "gapsMs": [
+            [
+              569,
+              1065,
+              2281,
+              4029,
+              9602,
+              19325,
+              34916,
+              39274,
+              34358,
+              39708
+            ],
+            [
+              549,
+              1034,
+              2178,
+              4977,
+              9900,
+              17497,
+              35926,
+              33371,
+              33091,
+              38259
+            ]
+          ],
+          "firstRetryRowFromEnter": [
+            290,
+            182
+          ],
+          "errorRowFromEnter": [
+            186038,
+            177097
+          ]
+        }
+      }
+    }
+  ],
+  "expected": {
+    "label": "with anthropic-ratelimit-unified-representative-claim (or -overage-status) present, the retry row's label is '{Limit type} reached' at every attempt, and ' ({resetTime})' follows the countdown while it counts. five_hour reads '5-hour limit'; static (chunk-xprtf9ga.js) seven_day 'weekly limit', seven_day_opus 'Opus limit', seven_day_sonnet 'Sonnet limit', seven_day_overage_included 'Fable limit', overage 'usage credit limit', any other 'usage limit'; the first letter is capitalized",
+    "resetTime": "{resetTime} is anthropic-ratelimit-unified-reset formatted as local time, hour and am/pm with minutes only when they are not zero ('7am' here; static, chunk-k1v8mcjf.js: '3pm', '3:45pm' within 24 hours)",
+    "staticRule": "chunk-d6s07s7y.js builds the row; chunk-1b4j8rqh.js reads the headers into rateLimits only when the representative claim or the overage status is present",
+    "files": {
+      "profile": [
+        ".claude.json",
+        "backups/",
+        "backups/.claude.json.backup.{epochMs}",
+        "history.jsonl",
+        "projects/",
+        "projects/{projectKey}/",
+        "projects/{projectKey}/memory/",
+        "projects/{projectKey}/{sessionId}.jsonl",
+        "sessions/",
+        "settings.json"
+      ],
+      "temporary directory": [
+        "claude/"
+      ],
+      "backups": "a write adds backups/.claude.json.backup.{epochMs} when the newest backup is at least 60 s old and keeps five (rule in terminal/rate-limit-429-120x40.json); not compared",
+      "workspace": "no entries",
+      "home": "no entries outside the probe directories",
+      "credentialManager": "no target added or removed"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in terminal/stream-two-chunks-120x40.json: {spinner} is one animation frame of · ✢ ✳ ✶ ✻ ✽ *; {titleSpinner} is ◐ or ◑; {verb} is a random present-participle verb and {pastVerb} a random past-tense verb; {seconds} is elapsed whole seconds; {clock} is local time as h:mm AM/PM; {sessionId} is the session UUID; {productName} is the comparator's name in the title. {command} and {ruleFullWidth} are as in terminal/first-run-120x40.json.",
+    "Rows not listed are blank or unchanged from the previous step. Trailing spaces are ignored. The composer prompt is ❯ followed by U+00A0. In rows that start with '  ⎿', the space after ⎿ is U+00A0; it is compared as a space.",
+    "Every step comes more than 10 s after the composer's first frame, so row 35 (the effort notice) is blank and the footer has no ' · ← for agents' suffix in every step (the timed-row rule of terminal/rate-limit-429-120x40.json).",
+    "A drawn cursor is an inverse one-cell span (NO_COLOR leaves no other style). The terminal cursor stays hidden in the alternate buffer.",
+    "Frames are compared after the screen settled; byte sequences, repaint order and timing within a step are not compared. Times marked 'observed' are per run, in the order of the variant's runs, on the capture clock, from the composer's first frame unless another anchor is named; mock times are aligned to it by the sync tick posted at the start of the relaunch. They are not compared.",
+    "{n} is the countdown value: the remaining wait rounded up to whole seconds, redrawn on each second boundary; at 0 the row reads 'retrying…' (without any reset time) until the next state is drawn. Snapshots 90-250 ms apart catch that state in some runs only; it is not compared.",
+    "{resetTime} is defined under expected.resetTime; {resetEpoch} under the conditions."
+  ],
+  "coverage": "Each variant ran twice in separate fresh profiles; the runs agreed on every listed row, title, drawn cursor, request sequence and exit status (they differ only in which transient states the snapshots caught: a spinner row before the first retry row, and 'retrying…'). Not covered: other limit types and statuses, a reset more than 24 hours ahead, overage headers, a claude.ai subscription login, and print mode (print/rate-limit-unified-429.json shows no label there)."
+}

@@ -14,3 +14,4 @@ Rationale: the [acceptance spec](../../.scratch/full-product/spec.md) says an un
 - The title helper obeys the design's history dispatch rule. After a protected selection, it cannot be sent before the first prompt's dispatch.
 - Where a Provider has no configured helper model, a fixture's request count differs from Ryuzi's by the title request.
 - No helper request goes to a Provider other than the Active Model's.
+- Commands whose purpose is a request are outside this decision: `/compact`'s model request and `/context`'s token counting are sent when the user submits the command ([ADR 0026](0026-read-agents-md-where-the-comparator-reads-claude-md.md)).

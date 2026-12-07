@@ -30,8 +30,6 @@ pub struct Timeline {
 pub struct Reply {
     /// The Model ID the request named, unchanged.
     pub model: String,
-    /// The most output tokens the request allowed.
-    pub max_output_tokens: u64,
     /// The reply's text blocks, in order.
     pub text: String,
     pub stop_reason: Option<String>,
