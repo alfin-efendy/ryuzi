@@ -255,6 +255,18 @@ impl Probe {
         self.run(env!("CARGO_BIN_EXE_ryuzi"), &[], cwd, size, steps)
     }
 
+    /// Runs the packaged binary with `args` and `extra` variables in its environment.
+    pub fn launch_with(
+        &self,
+        args: &[&str],
+        cwd: &Path,
+        size: (usize, usize),
+        steps: &[Step],
+        extra: &[(&'static str, String)],
+    ) -> Capture {
+        self.run_with(env!("CARGO_BIN_EXE_ryuzi"), args, cwd, size, steps, extra)
+    }
+
     /// Runs the packaged binary under `cmd.exe` after 45 shell lines, as
     /// fixtures/terminal/trust-decline.json measured: cmd returns the program's status.
     pub fn launch_under_cmd(&self, cwd: &Path, size: (usize, usize), steps: &[Step]) -> Capture {
@@ -358,6 +370,8 @@ impl Probe {
         static RUNS: AtomicUsize = AtomicUsize::new(0);
         let path = |dir: &Path| dir.to_string_lossy().into_owned();
         let mut environment = self.environment();
+        // A variable in `extra` replaces the probe's own, such as a PATH with git on it.
+        environment.retain(|(name, _)| !extra.iter().any(|(added, _)| added == name));
         environment.extend(extra.iter().cloned());
         let env: Vec<String> = environment
             .iter()
