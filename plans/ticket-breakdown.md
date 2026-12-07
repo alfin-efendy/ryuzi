@@ -1,6 +1,6 @@
 # Whole-product ticket index
 
-The [acceptance seams](../.scratch/full-product/spec.md#testing-decisions-acceptance-seams) and ticket breakdown are approved. Each link opens the canonical ticket. The [delivery map](README.md) still controls milestone entry: publication authorizes neither implementation nor live access.
+The [acceptance seams](../.scratch/full-product/spec.md#testing-decisions-acceptance-seams) and ticket breakdown are approved. Each link opens the canonical ticket. The [delivery map](README.md) states when a ticket may be cleared ([ADR 0029](../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md)): publication authorizes neither implementation nor live access.
 
 C tickets characterize contracts; P tickets deliver or certify behavior. Numbering is not a global execution order. Publish a narrower entry ticket when a candidate becomes reachable, retaining its parent contract, dependencies and acceptance seam. See the [tracker rules](../docs/agents/issue-tracker.md) for clearance and integration.
 
@@ -109,4 +109,4 @@ C tickets characterize contracts; P tickets deliver or certify behavior. Numberi
 | [P49: Certify an additional claimed platform](../.scratch/full-product/issues/63-certify-an-additional-claimed-platform.md) | F02, F04, F12, F15 | P44, P45, P46 |
 | [P50: Close the release scope against evidence](../.scratch/full-product/issues/64-close-the-release-scope-against-evidence.md) | F01–F15 | P48 |
 
-Ticket predecessors are in addition to milestone gates, per-entry evidence, conditional dependencies and any required human decisions in the linked ticket. P06 is the original multi-provider routing ticket.
+Ticket predecessors are in addition to D0, per-entry evidence, conditional dependencies and any required human decisions in the linked ticket. Milestone gates mark completion only and do not hold back a ticket ([ADR 0029](../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md)). P06 is the original multi-provider routing ticket.

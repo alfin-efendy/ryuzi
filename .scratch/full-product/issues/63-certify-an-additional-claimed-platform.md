@@ -18,7 +18,7 @@ Clearance: pending
 
 Integrated: pending
 
-Blocked by: [Milestone entry](../../../plans/README.md); [P44: Install the independently named executable](58-install-the-independently-named-executable.md); [P45: Update or keep the last runnable version](59-update-or-keep-the-last-runnable-version.md); [P46: Import, purge or uninstall with explicit scope](60-import-purge-or-uninstall-with-explicit-scope.md); accepted M0 contracts for this entry.
+Blocked by: [Milestone entry](../../../plans/README.md); [P44: Install the independently named executable](58-install-the-independently-named-executable.md); [P45: Update or keep the last runnable version](59-update-or-keep-the-last-runnable-version.md); [P46: Import, purge or uninstall with explicit scope](60-import-purge-or-uninstall-with-explicit-scope.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md).
 
 ## Delivery
 

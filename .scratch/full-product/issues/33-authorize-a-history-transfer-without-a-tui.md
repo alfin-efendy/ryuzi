@@ -18,7 +18,7 @@ Clearance: pending
 
 Integrated: pending
 
-Blocked by: [Milestone entry](../../../plans/README.md); [P18: Read and write ordered stream records](32-read-and-write-ordered-stream-records.md); accepted M0 contracts for this entry.
+Blocked by: [Milestone entry](../../../plans/README.md); [P18: Read and write ordered stream records](32-read-and-write-ordered-stream-records.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md).
 
 ## Delivery
 

@@ -18,7 +18,7 @@ Clearance: pending
 
 Integrated: pending
 
-Blocked by: [Milestone entry](../../../plans/README.md); [P14: Continue a named Session, or keep it transient](28-continue-a-named-session-or-keep-it-transient.md); [P05: Read and emit a single print result](20-read-and-emit-a-single-print-result.md); accepted M0 contracts for this entry.
+Blocked by: [Milestone entry](../../../plans/README.md); [P14: Continue a named Session, or keep it transient](28-continue-a-named-session-or-keep-it-transient.md); [P05: Read and emit a single print result](20-read-and-emit-a-single-print-result.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md).
 
 ## Delivery
 

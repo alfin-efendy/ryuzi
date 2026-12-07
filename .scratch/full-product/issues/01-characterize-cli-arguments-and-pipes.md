@@ -16,7 +16,7 @@ Predecessors: none
 
 Clearance: characterization only
 
-Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for the wave 1 and wave 2 entries below; 3dbc9eaa57ea36e1749c273746d1bb39b54a0ba9 for the wave 4 entries; 1dcc292f037a8e782a179bba8cf8385d2d809551 for the wave 5 entries and the wave 4 re-verification's `--debug-to-stderr` line counts; ca04280312e0e9f245c0473e0000f9f914b0beb1 for wave 6's entries 1–5 (the `--attach-serve`, `--sdk-url` and `--forward-home-settings` check messages and print errors with stderr closed). Wave 6's neither-TEMP-nor-TMP entry stays blocked (D28). Later entries: pending.
+Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for the wave 1 and wave 2 entries below; 3dbc9eaa57ea36e1749c273746d1bb39b54a0ba9 for the wave 4 entries; 1dcc292f037a8e782a179bba8cf8385d2d809551 for the wave 5 entries and the wave 4 re-verification's `--debug-to-stderr` line counts; ca04280312e0e9f245c0473e0000f9f914b0beb1 for wave 6's entries 1–5 (the `--attach-serve`, `--sdk-url` and `--forward-home-settings` check messages and print errors with stderr closed). Wave 6's neither-TEMP-nor-TMP entry is pending; ADR 0031 (D28) no longer blocks it. Later entries: pending.
 
 Blocked by: none. [D0](../../../plans/README.md) is Approved.
 
@@ -181,7 +181,7 @@ The hidden-option cases kept the conditions of [hidden options](../../../fixture
 - [x] `--forward-home-settings x`: the invalid choice, with the valid choices as the negative path
 - [x] Print input errors with stderr closed before the start and after a 64-byte read
 - [x] The two stream-json requirement errors and `-p --input-format nope` with stderr closed the same two ways
-- [ ] Neither TEMP nor TMP set: blocked (static reading only; see below)
+- [ ] Neither TEMP nor TMP set: static reading only (see below). No longer blocked: [ADR 0031](../../../docs/adr/0031-without-temp-or-tmp-use-systemroot-temp.md) (D28) has it measured with `SystemRoot` and `windir` pointed into the run's own directories, as a stated run condition
 
 | Invocation | Mode and preconditions | Observable result | Negative path | Evidence |
 | --- | --- | --- | --- | --- |
@@ -251,3 +251,9 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - Accepted with the integration (wave 6 report, raw-capture hygiene): the author directories `f54d336a-…`, `09cd3b47-…` and `66118c2d-…` and the check's `92f10720-…` have no top-level `REDACTIONS.md`; each reports a scan with nothing replaced. The author scanned for the account name, the host name and the home path only, not for real-profile terms.
   - Still blocked: wave 6's entry 6, neither TEMP nor TMP set, on D28 (Open decisions in the delivery map).
   - Still open: the unchecked Measurement items, the static readings above, the items P05 and P01 queued above, `--debug-to-stderr` byte for byte and each hidden option under its own preconditions.
+- 2026-12-07, owner ruling under delegation: [ADR 0031](../../../docs/adr/0031-without-temp-or-tmp-use-systemroot-temp.md) settles D28, so wave 6's entry 6 is no longer blocked. Wave 7 measures `-p` with the prompt on stdin and neither TEMP nor TMP set, with `SystemRoot` and `windir` pointed into the run's own directories as a stated run condition. No disposable machine is needed. The cases are:
+  - both set, to different directories;
+  - `windir` alone;
+  - neither set, where the static reading gives the relative `undefined\temp`.
+
+  The fixture also records whether a missing `temp` directory is created, and whether the changed `SystemRoot` stops the loopback request. Under ADR 0031 Ryuzi follows the static reading; P05's next cycle changes its lookup. ADR 0031 cites the fixture once it exists.

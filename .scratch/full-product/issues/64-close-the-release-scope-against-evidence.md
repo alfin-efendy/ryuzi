@@ -18,12 +18,13 @@ Clearance: pending
 
 Integrated: pending
 
-Blocked by: [Milestone entry](../../../plans/README.md); [P48: Certify Windows terminal access and presentation](62-certify-windows-terminal-access-and-presentation.md); accepted M0 contracts for this entry.
+Blocked by: [Milestone entry](../../../plans/README.md); [P48: Certify Windows terminal access and presentation](62-certify-windows-terminal-access-and-presentation.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md).
 
 ## Delivery
 
 - [ ] Reconcile every candidate against platform/mode/capability and cross-check fixture links. Only verified entries and owner-accepted differences satisfy applicable scope; a blocked applicable entry prevents a full-parity claim.
 - [ ] Repeat the S2 comparisons in Windows Terminal itself. Until this entry, conhost is the comparison terminal, an accepted harness limitation ([ADR 0001](../../../docs/adr/0001-parity-contract.md)); the Windows Terminal parts of C02, C03 and C05 and of the S2 deliveries (P01–P04, P11, P48) move here. Needs a harness that can drive Windows Terminal.
+- [ ] Track P03's classic-renderer entries, which [ADR 0030](../../../docs/adr/0030-close-p03s-m1-scope-in-the-default-renderer.md) (D27) moved out of M1, until a later P03 cycle clears them. They are [the classic header](../../../fixtures/terminal/classic-header-path.json), C02's classic cases (console modes, the Esc pairs and other keys after Esc, and the renderer below 80 columns) and the classic half of [ticket 02](02-characterize-terminal-input-and-restoration.md)'s queued P03 item (the kept classic frame, the boot check under classic settings and the queued keys). They stay required for full parity.
 - [ ] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
 
 Contract tracks: [C01](01-characterize-cli-arguments-and-pipes.md), [C02](02-characterize-terminal-input-and-restoration.md), [C03](03-characterize-command-and-mention-discovery.md), [C04](04-characterize-provider-access-and-selection.md), [C05](05-characterize-turn-streaming-and-interruption.md), [C06](06-characterize-session-lifecycle.md), [C07](07-characterize-workspace-context.md), [C08](08-characterize-action-authorization.md), [C09](09-characterize-settings-and-policy.md), [C10](10-characterize-extension-lifecycle.md), [C11](11-characterize-peer-and-control-protocols.md), [C12](12-characterize-background-task-ownership.md), [C13](13-characterize-host-handoff.md), [C14](14-characterize-hosted-capabilities.md), [C15](15-characterize-distribution-and-support.md). A track being open or partially measured is not clearance for this slice.
