@@ -33,7 +33,7 @@ use composer::{Composer, Effect, Paths, EXIT_WINDOW};
 use keys::{Input, Key};
 use menu::Menu;
 use terminal::{Console, Event};
-use view::{DraftView, Frame};
+use view::{DraftView, Entry, Frame};
 
 /// How the shell ends: its exit status, the lines printed below what it left on screen, and
 /// whether a blank row stays below the cursor after them.
@@ -357,7 +357,7 @@ struct Shell<'a> {
     session: String,
     composer: Composer,
     /// The notices and command results shown above the composer.
-    transcript: Vec<String>,
+    transcript: Vec<Entry>,
     boot: &'a mut Boot,
 }
 
@@ -546,7 +546,11 @@ impl Shell<'_> {
                 // New transcript entries are printed above the frame, a blank row after each.
                 let printed: Vec<String> = self.transcript[drawing.printed..]
                     .iter()
-                    .flat_map(|entry| [entry.clone(), String::new()])
+                    .flat_map(|entry| {
+                        let mut rows = entry.rows(width);
+                        rows.push(String::new());
+                        rows
+                    })
                     .collect();
                 let rows = view::classic_frame(width, height, &frame);
                 rewrite_inline(drawn, &printed, &rows)?;

@@ -219,13 +219,35 @@ impl DraftView {
     }
 }
 
+/// The glyph and space before a notice in the transcript.
+const NOTICE: &str = "∷ ";
+
+/// An entry of the transcript above the composer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Entry {
+    /// A notice, drawn after [`NOTICE`] (fixtures/discovery/unknown-command.json).
+    Notice(String),
+    /// A row drawn as it is.
+    Row(String),
+}
+
+impl Entry {
+    /// The entry's rows on a screen `width` columns wide.
+    pub fn rows(&self, _width: usize) -> Vec<String> {
+        match self {
+            Entry::Notice(text) => vec![format!("{NOTICE}{text}")],
+            Entry::Row(row) => vec![row.clone()],
+        }
+    }
+}
+
 /// What the composer shows: the Workspace, a message under the header, the transcript, the
 /// draft, the open list, the notice on the right and the hint on the left of the footer row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame<'a> {
     pub workspace: &'a str,
     pub message: Option<&'static str>,
-    pub transcript: &'a [String],
+    pub transcript: &'a [Entry],
     pub draft: DraftView,
     pub menu: Option<Menu>,
     pub notice: Option<String>,
@@ -256,13 +278,13 @@ impl Widget for &Frame<'_> {
                 }
             }
         };
-        let header = header(width, self.workspace);
-        let mut above: Vec<&str> = vec![""];
-        above.extend(header.iter().map(String::as_str));
-        above.push("");
-        above.extend(self.message);
+        let mut above = vec![String::new()];
+        above.extend(header(width, self.workspace));
+        above.push(String::new());
+        above.extend(self.message.map(String::from));
         for entry in self.transcript {
-            above.extend(["", entry.as_str()]);
+            above.push(String::new());
+            above.extend(entry.rows(width));
         }
         let height = usize::from(area.height);
         let rows = &self.draft.rows;
@@ -601,8 +623,8 @@ mod tests {
         // (evidence 53c4d5d6, ov80 and ov80x7).
         let area = Rect::new(0, 0, 80, 24);
         let mut buf = Buffer::empty(area);
-        let mut transcript: Vec<String> = (1..=6).map(|n| format!("e{n}")).collect();
-        transcript.push("x".repeat(79));
+        let mut transcript: Vec<Entry> = (1..=6).map(|n| Entry::Row(format!("e{n}"))).collect();
+        transcript.push(Entry::Row("x".repeat(79)));
         let menu = Menu::Commands {
             items: ["/a", "/b", "/c"]
                 .iter()
@@ -650,7 +672,7 @@ mod tests {
         let area = Rect::new(0, 0, 80, 24);
         let shown = |count: usize| {
             let mut buf = Buffer::empty(area);
-            let transcript: Vec<String> = (1..=count).map(|n| format!("e{n}")).collect();
+            let transcript: Vec<Entry> = (1..=count).map(|n| Entry::Row(format!("e{n}"))).collect();
             let frame = Frame {
                 workspace: "w",
                 message: None,

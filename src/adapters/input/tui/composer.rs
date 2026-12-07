@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use super::draft::Draft;
 use super::keys::{Input, Key};
 use super::menu::{Item, Menu};
+use super::view::Entry;
 use crate::domain::command::{self, Catalog, Command, Found};
 use crate::domain::mention::{self, Token};
 use crate::domain::renderer::Renderer;
@@ -54,7 +55,7 @@ pub enum Effect {
     /// Switches to this renderer, run by this command.
     Switch(Renderer, String),
     /// Adds this entry to the transcript.
-    Transcript(String),
+    Transcript(Entry),
 }
 
 /// The open list and what it was made from. Nothing is selected until Down or Up when the list
@@ -426,7 +427,7 @@ impl Composer {
             self.draft.clear();
             return vec![
                 Effect::History(text.into()),
-                Effect::Transcript(COMMAND_FORM.into()),
+                Effect::Transcript(Entry::Row(COMMAND_FORM.into())),
             ];
         }
         let (name, args) = match line.split_once(char::is_whitespace) {
@@ -440,14 +441,16 @@ impl Composer {
             Some(command) => self.run(&command, name, args).unwrap_or_default(),
             None => {
                 let notice = match self.catalog.suggest(name) {
-                    Some(meant) => format!("∷ Unknown command: /{name}. Did you mean /{meant}?"),
-                    None => format!("∷ Unknown command: /{name}"),
+                    Some(meant) => format!("Unknown command: /{name}. Did you mean /{meant}?"),
+                    None => format!("Unknown command: /{name}"),
                 };
-                let mut effects =
-                    vec![Effect::History(text.to_owned()), Effect::Transcript(notice)];
+                let mut effects = vec![
+                    Effect::History(text.to_owned()),
+                    Effect::Transcript(Entry::Notice(notice)),
+                ];
                 if !args.is_empty() {
-                    let notice = format!("∷ Args from unknown skill: {args}");
-                    effects.push(Effect::Transcript(notice));
+                    let notice = format!("Args from unknown skill: {args}");
+                    effects.push(Effect::Transcript(Entry::Notice(notice)));
                 }
                 self.draft.clear();
                 effects
@@ -920,7 +923,9 @@ mod tests {
             press(&mut composer, Key::Enter, start),
             [
                 Effect::History("/helx".into()),
-                Effect::Transcript("∷ Unknown command: /helx. Did you mean /help?".into())
+                Effect::Transcript(Entry::Notice(
+                    "Unknown command: /helx. Did you mean /help?".into()
+                ))
             ]
         );
         assert!(composer.draft().is_empty());
@@ -963,16 +968,18 @@ mod tests {
             press(&mut composer, Key::Enter, start),
             [
                 Effect::History("/nosuch foo bar".into()),
-                Effect::Transcript("∷ Unknown command: /nosuch".into()),
-                Effect::Transcript("∷ Args from unknown skill: foo bar".into())
+                Effect::Transcript(Entry::Notice("Unknown command: /nosuch".into())),
+                Effect::Transcript(Entry::Notice("Args from unknown skill: foo bar".into()))
             ]
         );
         typed(&mut composer, "/hlep foo", start);
         assert_eq!(
             press(&mut composer, Key::Enter, start)[1..],
             [
-                Effect::Transcript("∷ Unknown command: /hlep. Did you mean /help?".into()),
-                Effect::Transcript("∷ Args from unknown skill: foo".into())
+                Effect::Transcript(Entry::Notice(
+                    "Unknown command: /hlep. Did you mean /help?".into()
+                )),
+                Effect::Transcript(Entry::Notice("Args from unknown skill: foo".into()))
             ]
         );
     }
@@ -1028,7 +1035,7 @@ mod tests {
             press(&mut composer, Key::Enter, start),
             [
                 Effect::History("/nosuchcommand".into()),
-                Effect::Transcript("∷ Unknown command: /nosuchcommand".into())
+                Effect::Transcript(Entry::Notice("Unknown command: /nosuchcommand".into()))
             ]
         );
         typed(&mut composer, "/", start);
@@ -1037,7 +1044,7 @@ mod tests {
             press(&mut composer, Key::Enter, start),
             [
                 Effect::History("/".into()),
-                Effect::Transcript(COMMAND_FORM.into())
+                Effect::Transcript(Entry::Row(COMMAND_FORM.into()))
             ]
         );
         // Enter on a command Ryuzi does not run yet leaves its name with the menu closed.
@@ -1057,7 +1064,7 @@ mod tests {
         assert_eq!(selected(&composer).as_deref(), Some("no match for /exit"));
         assert_eq!(
             press(&mut composer, Key::Enter, start)[1],
-            Effect::Transcript("∷ Unknown command: /exit".into())
+            Effect::Transcript(Entry::Notice("Unknown command: /exit".into()))
         );
     }
 
