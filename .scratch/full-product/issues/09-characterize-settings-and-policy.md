@@ -81,7 +81,7 @@ Wave 7 assignments, measured as entries 26 to 33 (comparator only):
 - [x] P05's cases s11, s13 and s14 from `6a809cc2-…`: entry 28.
 - [x] The user file with `CLAUDE_CONFIG_DIR` unset, in `.claude` under the home directory and in the home directory itself: entry 29.
 - [ ] P02's same-moment grants, interactive: entry 30.
-- [ ] Entry 25 with the prompt on stdin, and `--output-format json` for the CR case: entry 31.
+- [x] Entry 25 with the prompt on stdin, and `--output-format json` for the CR case: entry 31.
 - [ ] Custom headers: repeated and case-variant names, U+0080 to U+00FF, the "header i of n" numbering and the comparator's own header names: entry 32.
 - [ ] Ask rules at the interactive permission prompt: entry 33.
 
@@ -412,6 +412,15 @@ All entries share these conditions, unless an entry says otherwise:
    - Negative path: the file in the home directory itself is ignored without a notice.
    - Two runs per case in fresh probe roots agreed on every compared field.
    - Not measured: both variables unset, HOME and USERPROFILE differing, `XDG_CONFIG_HOME`, a trusted workspace, interactive mode, and files at both places.
+30. Reserved for P02's same-moment grants (below, measured separately).
+31. **Entry 25 with the prompt on stdin, and JSON output for CR, print.** [custom-header-control-characters-print](../../../fixtures/settings/custom-header-control-characters-print.json) (`promptOnStdinAndJson`), evidence `dc53f39e-253d-4781-8cb8-a9aa1e451f92`. Queued from P02's clearance `P02-custom-header-control-characters.json`.
+   - Invocation: `-p` with the prompt on stdin, for entry 25's nine source and character cases. `-p --output-format json` with the prompt on stdin for CR from the process and from a trusted project, and `-p "Reply with one line." --output-format json` for CR from the process.
+   - Observed, stdin: every case matches entry 25. CR stops with the one-line message on stdout, exit 1, no request. LF sends `X-C09-Ctl: a`; TAB and DEL are sent unchanged; NUL in the project env drops the header.
+   - Observed, JSON: one compact JSON object and LF on stdout, stderr empty, exit 1, no request. `result` is the same message, with `is_error` true, `subtype` "success", `terminal_reason` "api_error", `stop_reason` "stop_sequence", zero usage and cost, and empty `modelUsage`. The key order is recorded; there are no ttft or frame timing fields.
+   - Files: as in entry 25; the CR runs still write the session transcript.
+   - Negative path: CR in every form.
+   - Two runs per case in fresh profiles agreed, JSON compared without session ID, UUID and timing.
+   - Not measured: stream-json output, the other characters with JSON output, and interactive mode.
 
 ### Blocked
 
