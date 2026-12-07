@@ -36,4 +36,10 @@ Managed settings and signed-in comparator states stay blocked until the orchestr
 - **D25, session ancestry and command records:** [ADR 0027](../docs/adr/0027-record-fork-ancestry-as-the-comparator-does.md). A fork records `requestSessionId` as the comparator does; `/clear` and `/export` records are never sent.
 - **D26, the M1 scope of P01 and P05:** [ADR 0028](../docs/adr/0028-close-m1-with-p01-cycle-6-and-p05-cycle-3.md). P01's cycle 6 and P05's cycle 3 complete M1 with P03 and P04; the stream-json formats move to P08 in M2.
 
-The same report lists three owner edits that are not decisions: ADR 0019's fixture citation and TEMP-before-TMP order, ticket 20's Blocked-by line for a settings-only Model, and the proxy port the fixtures record. An entry that depends on an open decision stays blocked or unverified and names it.
+The same report's three owner edits, which are not decisions, are applied:
+
+- [ADR 0019](../docs/adr/0019-leave-at-most-an-empty-ryuzi-temporary-directory.md) cites the temporary-directory fixture, states TEMP before TMP and records P05's own lookup. The case with neither set stays unmeasured.
+- [Ticket 20](../.scratch/full-product/issues/20-read-and-emit-a-single-print-result.md)'s Blocked-by line gives a settings-only Model ADR 0020's no-model line.
+- The fixtures keep the measured proxy port as a run condition, while plans name the node's assigned port. No fixture text changes.
+
+An entry that depends on an open decision stays blocked or unverified and names it.
