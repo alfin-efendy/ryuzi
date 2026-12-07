@@ -355,7 +355,6 @@ fn stream_json_writes_init_one_assistant_record_per_block_and_the_result() {
 #[test]
 fn stream_json_writes_each_record_once_its_event_arrives() {
     let fixture = common::fixture("print/stream-json-two-deltas.json");
-    let dirs = FreshDirs::new();
     let mock = [
         "--manual-ticks",
         "--target-model",
@@ -363,8 +362,64 @@ fn stream_json_writes_each_record_once_its_event_arrives() {
         "--respond",
         "reply:Hello world.",
     ];
+    let after = ["", "", "", "", "assistant", "", "result/success"];
+    let requests = held(&fixture["argv"].strings(), &mock, &[], &after);
+    assert_eq!(requests.len(), 1);
+    assert_body(
+        &Json::parse(requests[0]["bodyUtf8"].str()),
+        &[("user", "Say hello.")],
+    );
+}
+
+/// The thinking variant's ten events, held: system/thinking_tokens is written as soon as the
+/// thinking delta (event 2) arrives, the thinking block's assistant record at its
+/// `content_block_stop` (event 4), the text block's at event 7 and the result after
+/// `message_stop` (evidence b3333d0e-73a6-4ba7-bec1-2b08caa6d01d, b-thinking-ticks).
+#[test]
+fn stream_json_writes_thinking_tokens_as_each_thinking_delta_arrives() {
+    let mock = [
+        "--manual-ticks",
+        "--reply",
+        "ok",
+        "--target-model",
+        MODEL,
+        "--queue-events",
+        "{dir}/thinking.sse",
+    ];
+    let after = [
+        "",
+        "",
+        "system/thinking_tokens",
+        "",
+        "assistant",
+        "",
+        "",
+        "assistant",
+        "",
+        "result/success",
+    ];
+    let fixture = common::fixture("print/stream-json-thinking-and-tool.json");
+    let argv = variant(&fixture, "thinking")["argv"].strings();
+    let requests = held(&argv, &mock, &[("thinking.sse", THINKING_SSE)], &after);
+    assert_eq!(requests.len(), 1);
+}
+
+/// Runs `argv` with stdin closed against the mock started with `mock`, which holds each event
+/// until a tick releases it (`{dir}` stands for the harness directory, where each of `files` is
+/// written first). system/init must come before the first event; after event N, `after[N]` is the
+/// kind of the one record that follows it, or "" for none. Returns the requests the mock logged.
+fn held(argv: &[String], mock: &[&str], files: &[(&str, &str)], after: &[&str]) -> Vec<Json> {
+    let dirs = FreshDirs::new();
+    for (name, content) in files {
+        fs::write(dirs.harness().join(name), content).unwrap();
+    }
+    let harness = dirs.harness().to_string_lossy().into_owned();
+    let mock: Vec<String> = mock
+        .iter()
+        .map(|arg| arg.replace("{dir}", &harness))
+        .collect();
+    let mock: Vec<&str> = mock.iter().map(String::as_str).collect();
     let provider = MockProvider::start_with(dirs.harness(), &mock);
-    let argv = fixture["argv"].strings();
     let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
     let mut child = command(&dirs, &argv)
         .env("ANTHROPIC_BASE_URL", provider.base_url())
@@ -393,7 +448,6 @@ fn stream_json_writes_each_record_once_its_event_arrives() {
         assert!(Instant::now() < deadline, "no request reached the mock");
         thread::sleep(Duration::from_millis(50));
     }
-    let after = ["", "", "", "", "assistant", "", "result/success"];
     for (event, expected) in after.iter().enumerate() {
         provider.tick(1);
         match *expected {
@@ -410,12 +464,7 @@ fn stream_json_writes_each_record_once_its_event_arrives() {
     let status = child.wait().expect("wait for the packaged binary");
     reader.join().unwrap();
     assert_eq!(status.code(), Some(0));
-    let requests = provider.finish();
-    assert_eq!(requests.len(), 1);
-    assert_body(
-        &Json::parse(requests[0]["bodyUtf8"].str()),
-        &[("user", "Say hello.")],
-    );
+    provider.finish()
 }
 
 /// The thinking variant's ten events (`print/stream-json-thinking-and-tool.json`).
@@ -538,6 +587,217 @@ fn stream_json_reports_a_thinking_block_and_its_token_estimate() {
     }
     assert_eq!(result["usage"]["output_tokens"].integer(), 20);
     assert_eq!(run.requests.len(), 1);
+}
+
+/// Two thinking blocks and a text block in one message: the first block's thinking arrives in two
+/// deltas (15 and 17 characters) and is followed by a 200-character signature, the second's in
+/// one delta of 29 characters with a 20-character signature.
+const THINKING_ESTIMATES_SSE: &str = "event: message_start
+data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_p08_estimates\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"{{model}}\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":12,\"output_tokens\":1}}}
+
+event: content_block_start
+data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}
+
+event: content_block_delta
+data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"The user wants \"}}
+
+event: content_block_delta
+data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"a short greeting.\"}}
+
+event: content_block_delta
+data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"{{signature200}}\"}}
+
+event: content_block_stop
+data: {\"type\":\"content_block_stop\",\"index\":0}
+
+event: content_block_start
+data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}
+
+event: content_block_delta
+data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"The user wants a short greet.\"}}
+
+event: content_block_delta
+data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"c2lnbmF0dXJlLWMwNXcz\"}}
+
+event: content_block_stop
+data: {\"type\":\"content_block_stop\",\"index\":1}
+
+event: content_block_start
+data: {\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}
+
+event: content_block_delta
+data: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello world.\"}}
+
+event: content_block_stop
+data: {\"type\":\"content_block_stop\",\"index\":2}
+
+event: message_delta
+data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":20}}
+
+event: message_stop
+data: {\"type\":\"message_stop\"}
+";
+
+/// system/thinking_tokens follows each thinking delta with the block's running estimate, at the
+/// ceiling of the delta's UTF-16 length over four (15 and 17 characters give 4 and 5, so 4 then
+/// 9; 29 characters give 8, not 7), and a signature longer than the thinking it signs raises the
+/// estimate to the ceiling of three quarters of its length, rounded, over four (200 characters
+/// give 38). Each content block starts the estimate from zero (chunk-nnhbb6n2.js and
+/// chunk-apeq4vjx.js; evidence b3333d0e-73a6-4ba7-bec1-2b08caa6d01d, b-thinking-two-deltas-ticks,
+/// b-thinking-29-chars and b-thinking-long-signature).
+#[test]
+fn stream_json_estimates_thinking_per_delta_and_from_a_longer_signature() {
+    let fixture = common::fixture("print/stream-json-thinking-and-tool.json");
+    let mock = [
+        "--reply",
+        "ok",
+        "--target-model",
+        MODEL,
+        "--queue-events",
+        "{dir}/thinking.sse",
+    ];
+    let script = THINKING_ESTIMATES_SSE.replace("{{signature200}}", &"c2ln".repeat(50));
+    let run = Run::new(
+        &variant(&fixture, "thinking")["argv"].strings(),
+        "",
+        &mock,
+        &[("thinking.sse", script.as_str())],
+    );
+
+    assert_eq!(run.stderr, "");
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    let records = run.records();
+    assert_eq!(
+        kinds(&records),
+        [
+            "system/init",
+            "system/thinking_tokens",
+            "system/thinking_tokens",
+            "system/thinking_tokens",
+            "assistant",
+            "system/thinking_tokens",
+            "assistant",
+            "assistant",
+            "result/success"
+        ]
+    );
+    assert_one_session(&records);
+    let estimates: Vec<(i64, i64)> = records
+        .iter()
+        .filter(|record| record.get("subtype").map(Json::str) == Some("thinking_tokens"))
+        .map(|record| {
+            (
+                record["estimated_tokens"].integer(),
+                record["estimated_tokens_delta"].integer(),
+            )
+        })
+        .collect();
+    assert_eq!(estimates, [(4, 4), (9, 5), (38, 30), (8, 8)]);
+    let thinking: Vec<&str> = [&records[4], &records[6]]
+        .iter()
+        .map(|record| record["message"]["content"].array()[0]["thinking"].str())
+        .collect();
+    assert_eq!(
+        thinking,
+        [
+            "The user wants a short greeting.",
+            "The user wants a short greet."
+        ]
+    );
+    assert_eq!(run.requests.len(), 1);
+}
+
+/// A server that sends no request-id header, as the local Ollama server does: the assistant
+/// records leave request_id out, so the thinking record's duration and display follow its
+/// timestamp (chunk-8r26603b.js adds the key only for a request ID the response gave).
+#[test]
+fn assistant_records_leave_out_a_request_id_the_server_did_not_send() {
+    let fixture = common::fixture("print/stream-json-thinking-and-tool.json");
+    let variant = variant(&fixture, "thinking");
+    let mock = [
+        "--no-request-id",
+        "--reply",
+        "ok",
+        "--target-model",
+        MODEL,
+        "--queue-events",
+        "{dir}/thinking.sse",
+    ];
+    let run = Run::new(
+        &variant["argv"].strings(),
+        "",
+        &mock,
+        &[("thinking.sse", THINKING_SSE)],
+    );
+
+    assert_eq!(run.stderr, "");
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    let records = run.records();
+    assert_eq!(
+        kinds(&records),
+        [
+            "system/init",
+            "system/thinking_tokens",
+            "assistant",
+            "assistant",
+            "result/success"
+        ]
+    );
+    let base = [
+        "type",
+        "message",
+        "parent_tool_use_id",
+        "session_id",
+        "uuid",
+        "timestamp",
+    ];
+    assert_eq!(
+        names(&records[2]),
+        [&base[..], &["thinking_duration_ms", "thinking_display"][..]].concat()
+    );
+    assert_eq!(names(&records[3]), base);
+    assert_eq!(run.requests.len(), 1);
+}
+
+/// The type a line that is not JSON names is the first `"type"` member the comparator's pattern
+/// finds there: whitespace allowed around the colon, then 1 to 40 word characters or '-' in
+/// quotes; otherwise `unknown` (chunk-f1f52pf1.js; evidence
+/// b3333d0e-73a6-4ba7-bec1-2b08caa6d01d, c-malformed-typed-spaced, c-malformed-empty-type,
+/// c-malformed-type-with-space and c-malformed-type-41-chars).
+#[test]
+fn a_malformed_line_names_the_type_the_comparators_pattern_finds() {
+    let fixture = common::fixture("print/stream-json-input.json");
+    let (u40, u41) = ("u".repeat(40), "u".repeat(41));
+    let cases = [
+        (r#"{"type": "user", "message": "#.to_owned(), "user"),
+        (r#"{"type":"","message":"#.to_owned(), "unknown"),
+        (r#"{"type":"a b","message":"#.to_owned(), "unknown"),
+        (format!(r#"{{"type":"{u41}","message":"#), "unknown"),
+        (format!(r#"{{"type":"{u40}","message":"#), u40.as_str()),
+        (
+            "{\"type\":\"\",\"x\":{\"type\"\u{A0}:\t\"control-request\"".to_owned(),
+            "control-request",
+        ),
+    ];
+    for (line, kind) in &cases {
+        let run = Run::new(
+            &fixture["argv"].strings(),
+            &format!("{line}\n"),
+            &["--reply", "ok"],
+            &[],
+        );
+        let length = line.encode_utf16().count();
+        assert_eq!(
+            run.stderr,
+            format!(
+                "Error parsing streaming input line (type={kind}, {length} chars): SyntaxError\n"
+            ),
+            "{line}"
+        );
+        assert_eq!(run.stdout, "", "{line}");
+        assert_eq!(run.code, Some(1), "{line}");
+        assert!(run.requests.is_empty(), "{line}: {:?}", run.requests);
+    }
 }
 
 /// `-p --input-format stream-json --output-format stream-json --verbose` with two user records
@@ -689,14 +949,40 @@ fn stream_json_against_the_local_ollama_server() {
         &["-p", "--output-format", "stream-json", "--verbose"],
         "Reply with one line.\n",
     );
-    let kinds = kinds(&records);
-    assert_eq!(kinds.first().map(String::as_str), Some("system/init"));
-    assert_eq!(kinds.last().map(String::as_str), Some("result/success"));
-    assert!(kinds.iter().any(|kind| kind == "assistant"), "{kinds:?}");
-    let result = records.last().unwrap();
-    assert!(!result["is_error"].bool());
-    assert!(!result["result"].str().trim().is_empty(), "an empty reply");
-    assert_one_session(&records);
+    assert_live_turns(&records, 1);
+}
+
+/// Each of `turns` Turns in `records`: system/init naming the Model as sent, at least one
+/// assistant record holding one text block and no request_id (the server sends no request-id
+/// header), and a successful result with a reply, completed, counting the results before it.
+fn assert_live_turns(records: &[Json], turns: usize) {
+    let mut rest = records;
+    for turn in 0..turns {
+        let end = rest
+            .iter()
+            .position(|record| record["type"].str() == "result")
+            .unwrap_or_else(|| panic!("no result for Turn {turn}: {:?}", kinds(rest)));
+        assert_eq!(kinds(&rest[..1]), ["system/init"], "Turn {turn}");
+        assert_eq!(rest[0]["model"].str(), LIVE_MODEL);
+        let assistants = &rest[1..end];
+        assert!(!assistants.is_empty(), "Turn {turn}: {:?}", kinds(rest));
+        for record in assistants {
+            assert_eq!(record["type"].str(), "assistant", "{record:?}");
+            let content = record["message"]["content"].array();
+            assert_eq!(content.len(), 1, "{record:?}");
+            assert_eq!(content[0]["type"].str(), "text", "{record:?}");
+            assert!(record.get("request_id").is_none(), "{record:?}");
+        }
+        let result = &rest[end];
+        assert_eq!(kinds(&rest[end..=end]), ["result/success"]);
+        assert!(!result["is_error"].bool());
+        assert_eq!(result["terminal_reason"].str(), "completed");
+        assert!(!result["result"].str().trim().is_empty(), "an empty reply");
+        assert_eq!(result["result_index"].integer(), turn as i64);
+        rest = &rest[end + 1..];
+    }
+    assert!(rest.is_empty(), "{:?}", kinds(rest));
+    assert_one_session(records);
 }
 
 /// The live lane with two user records: two Turns, the second result counting one before it.
@@ -716,31 +1002,30 @@ fn stream_json_input_against_the_local_ollama_server() {
         "--verbose",
     ];
     let records = live(&argv, &stdin);
-    let results: Vec<&Json> = records
-        .iter()
-        .filter(|record| record["type"].str() == "result")
-        .collect();
-    assert_eq!(results.len(), 2, "{records:?}");
-    for (index, result) in results.iter().enumerate() {
-        assert!(!result["is_error"].bool());
-        assert_eq!(result["result_index"].integer(), index as i64);
-    }
-    assert_one_session(&records);
+    assert_live_turns(&records, 2);
 }
 
+/// The Model the live lane names.
+const LIVE_MODEL: &str = "qwen3:0.6b";
+/// The live lane's key, which the server accepts whatever it is; distinctive, so that its absence
+/// from the output can be checked.
+const LIVE_KEY: &str = "ryuzi-live-lane-dummy-key-5f0c2a";
+
 /// Runs `argv` with `stdin` against the local Ollama server and returns its records after
-/// checking for an empty stderr and exit 0.
+/// checking for an empty stderr, exit 0 and no key in the output.
 fn live(argv: &[&str], stdin: &str) -> Vec<Json> {
     let dirs = FreshDirs::new();
     let mut command = dirs.command(argv);
     command
         .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
-        .env("ANTHROPIC_API_KEY", "ollama")
+        .env("ANTHROPIC_API_KEY", LIVE_KEY)
         .env("ANTHROPIC_BASE_URL", "http://127.0.0.1:11434")
-        .env("ANTHROPIC_MODEL", "qwen3:0.6b")
+        .env("ANTHROPIC_MODEL", LIVE_MODEL)
         .env("NO_PROXY", "127.0.0.1,localhost");
     let output = feed(&mut command, stdin);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert!(output.stderr.is_empty(), "{output:?}");
-    records(&String::from_utf8(output.stdout).expect("UTF-8 stdout"))
+    let stdout = String::from_utf8(output.stdout).expect("UTF-8 stdout");
+    assert!(!stdout.contains(LIVE_KEY), "the key on stdout");
+    records(&stdout)
 }

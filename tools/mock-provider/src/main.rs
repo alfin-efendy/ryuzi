@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 const USAGE: &str = "usage: mock-provider [--addr 127.0.0.1:0] [--log FILE] [--reply TEXT] \
 [--tick-ms N] [--manual-ticks] [--events FILE] [--queue-events FILE]... \
-[--target-model MODEL] [--respond PLAN]...";
+[--target-model MODEL] [--respond PLAN]... [--no-request-id]";
 
 struct Config {
     addr: SocketAddr,
@@ -29,6 +29,8 @@ struct Config {
     queued: Vec<Vec<String>>,
     target_model: Option<String>,
     plans: Vec<Plan>,
+    /// Whether Messages responses carry a `request-id` header.
+    request_id: bool,
 }
 
 /// How one targeted Messages request is answered. Plans are used in order;
@@ -138,6 +140,7 @@ fn parse_args(args: Vec<String>) -> Result<Config, String> {
         queued: Vec::new(),
         target_model: None,
         plans: Vec::new(),
+        request_id: true,
     };
     let mut args = args.into_iter();
     while let Some(flag) = args.next() {
@@ -170,6 +173,7 @@ fn parse_args(args: Vec<String>) -> Result<Config, String> {
             }
             "--target-model" => config.target_model = Some(value()?),
             "--respond" => config.plans.push(parse_plan(&value()?)?),
+            "--no-request-id" => config.request_id = false,
             "-h" | "--help" => return Err("help requested".to_owned()),
             other => return Err(format!("unknown argument {other}")),
         }
@@ -355,6 +359,7 @@ fn respond(
     shared: &Shared,
 ) -> (u16, usize, bool) {
     let body = String::from_utf8_lossy(&request.body);
+    let id = request_id(shared, seq);
     let result = match (request.method.as_str(), path) {
         ("POST", "/v1/messages") => {
             let model = json_string_field(&body, "model").unwrap_or_else(|| "unknown".to_owned());
@@ -376,7 +381,7 @@ fn respond(
             };
             match plan {
                 Plan::Status(status, headers) => {
-                    write_json(writer, status, seq, &error_body(status), &headers).map(|_| status)
+                    write_json(writer, status, &id, &error_body(status), &headers).map(|_| status)
                 }
                 Plan::Close => {
                     log_dropped(shared, seq, 0);
@@ -409,17 +414,17 @@ fn respond(
                 }
                 Plan::Reply(_) => {
                     let message = message_json(seq, &model, reply);
-                    write_json(writer, 200, seq, &message, &[]).map(|_| 200)
+                    write_json(writer, 200, &id, &message, &[]).map(|_| 200)
                 }
             }
         }
         ("POST", "/v1/messages/count_tokens") => {
-            write_json(writer, 200, seq, "{\"input_tokens\":12}", &[]).map(|_| 200)
+            write_json(writer, 200, &id, "{\"input_tokens\":12}", &[]).map(|_| 200)
         }
         _ => write_json(
             writer,
             404,
-            seq,
+            &id,
             "{\"type\":\"error\",\"error\":{\"type\":\"not_found_error\",\"message\":\"mock-provider: no route\"}}",
             &[],
         )
@@ -456,7 +461,8 @@ fn stream_reply(
     let total = events.len();
     let head = format!(
         "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream; charset=utf-8\r\ncache-control: no-cache\r\n\
-request-id: req_mock_{seq:06}\r\ntransfer-encoding: chunked\r\nconnection: keep-alive\r\n\r\n"
+{}transfer-encoding: chunked\r\nconnection: keep-alive\r\n\r\n",
+        request_id(shared, seq)
     );
     if writer
         .write_all(head.as_bytes())
@@ -730,10 +736,19 @@ fn message_json(seq: u64, model: &str, reply: &str) -> String {
     )
 }
 
+/// The `request-id` header line of the response to request `seq`, or nothing
+/// with `--no-request-id`.
+fn request_id(shared: &Shared, seq: u64) -> String {
+    match shared.config.request_id {
+        true => format!("request-id: req_mock_{seq:06}\r\n"),
+        false => String::new(),
+    }
+}
+
 fn write_json(
     writer: &mut TcpStream,
     status: u16,
-    seq: u64,
+    request_id: &str,
     body: &str,
     extra: &[(String, String)],
 ) -> io::Result<()> {
@@ -742,7 +757,7 @@ fn write_json(
         .map(|(name, value)| format!("{name}: {value}\r\n"))
         .collect();
     let head = format!(
-        "HTTP/1.1 {status} {}\r\ncontent-type: application/json\r\nrequest-id: req_mock_{seq:06}\r\n{extra}content-length: {}\r\nconnection: keep-alive\r\n\r\n",
+        "HTTP/1.1 {status} {}\r\ncontent-type: application/json\r\n{request_id}{extra}content-length: {}\r\nconnection: keep-alive\r\n\r\n",
         reason(status),
         body.len()
     );
@@ -1045,6 +1060,19 @@ mod tests {
         assert!(body.contains(r#""type":"rate_limit_error""#));
         let plain = answer_stream(&shared, 2, "main");
         assert!(plain.starts_with("HTTP/1.1 200 OK\r\n") && !plain.contains("retry-after"));
+    }
+
+    #[test]
+    fn responses_carry_a_request_id_unless_told_not_to() {
+        let shared = shared_with(&["--respond", "status:529"]);
+        assert!(answer_stream(&shared, 1, "main").contains("\r\nrequest-id: req_mock_000001\r\n"));
+        assert!(answer_stream(&shared, 2, "main").contains("\r\nrequest-id: req_mock_000002\r\n"));
+        let shared = shared_with(&["--no-request-id", "--respond", "status:529"]);
+        for (seq, stream) in [(1, true), (2, true), (3, false)] {
+            let response = answer(&shared, seq, "main", stream);
+            let (head, _) = response.split_once("\r\n\r\n").unwrap();
+            assert!(!head.to_ascii_lowercase().contains("request-id"), "{head}");
+        }
     }
 
     #[test]
