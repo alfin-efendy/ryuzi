@@ -25,9 +25,9 @@ pub enum Invocation {
     Interactive,
     /// One prompt, answered on stdout without a session.
     Print(PrintOptions),
-    /// A check of an option hidden from help failed: `message` on stderr, nothing on stdout, and
-    /// `status`. With `set_up`, the comparator checks after start-up has set up its temporary
-    /// directory.
+    /// A start-up check of an option failed, of one hidden from help or of print mode's input
+    /// format: `message` on stderr, nothing on stdout, and `status`. With `set_up`, the comparator
+    /// checks after start-up has set up its temporary directory.
     Refused {
         message: String,
         status: u8,
@@ -53,7 +53,7 @@ pub const REMOTE_CONTROL_UNTRUSTED: &str = hidden::REMOTE_CONTROL_UNTRUSTED;
 /// `--pool` with a self-hosted environment ID and no prompt.
 pub const ENVIRONMENT_NEEDS_PROMPT: &str = hidden::ENVIRONMENT_NEEDS_PROMPT;
 
-/// What `-p` was given besides the prompt on stdin.
+/// What `-p` was given besides stdin.
 pub struct PrintOptions {
     /// The prompt argument, if there is one.
     pub prompt: Option<String>,
@@ -67,6 +67,9 @@ pub enum OutputFormat {
     Text,
     /// One compact JSON result object and LF.
     Json,
+    /// Streamed records, which print mode refuses without `--verbose`. With it, the format is
+    /// not implemented yet.
+    StreamJson,
 }
 
 /// The values `--output-format` accepts.
@@ -181,30 +184,84 @@ fn unknown_option(option: &str) -> UsageError {
     }
 }
 
-/// The cleared print argument lists, in this order only: `-p` alone, `-p` and one prompt
-/// argument, and `-p`, a prompt argument and `--output-format json`; and `-p` followed by a format
-/// option whose value is not one of its choices. Every other argument list with `-p` or `--print`
-/// is not implemented yet: another spelling or order, a repeated option, any valid format after
-/// `-p`, and a format option without its value.
+/// `--input-format stream-json` without `--output-format stream-json`, refused at start-up.
+const STREAM_JSON_INPUT: &str =
+    "Error: --input-format=stream-json requires output-format=stream-json.";
+
+/// A print argument list, read as the comparator's parser reads it: `-p` once or more, or
+/// `--print` once, at most one prompt argument, and `--output-format` and `--input-format` with a
+/// value each, in any order. Each format value is checked against its choices as it is read, so
+/// the first invalid one is reported before the rest of the list is looked at.
+///
+/// The forms the print fixtures leave out are not implemented yet: `--print` repeated, with `-p`
+/// or with an output format other than text; two different output formats; a repeated input
+/// format; stream-json in any list but `-p` and that one format option; any other option, a
+/// format value that looks like an option, more than one prompt argument, and a prompt spelled
+/// like a command name, which the comparator's parser may hand to that command.
 fn print(args: &[&str]) -> Result<Invocation, UsageError> {
-    let print = |prompt: Option<&str>, output| {
-        Ok(Invocation::Print(PrintOptions {
-            prompt: prompt.map(str::to_owned),
-            output,
-        }))
-    };
-    match args {
-        ["-p"] => print(None, OutputFormat::Text),
-        ["-p", prompt] if !prompt.starts_with('-') => print(Some(prompt), OutputFormat::Text),
-        ["-p", prompt, "--output-format", "json"] if !prompt.starts_with('-') => {
-            print(Some(prompt), OutputFormat::Json)
+    let (mut flags, mut prompts, mut outputs, mut inputs) = (vec![], vec![], vec![], vec![]);
+    let mut words = args.iter().copied();
+    while let Some(word) = words.next() {
+        let (values, option, choices) = match word {
+            "-p" | "--print" => {
+                flags.push(word);
+                continue;
+            }
+            "--output-format" => (&mut outputs, help::OUTPUT_FORMAT, OUTPUT_FORMATS),
+            "--input-format" => (&mut inputs, help::INPUT_FORMAT, INPUT_FORMATS),
+            _ if word.starts_with('-') => return Ok(Invocation::Unsupported),
+            prompt => {
+                prompts.push(prompt);
+                continue;
+            }
+        };
+        match words.next() {
+            None => return Err(UsageError::MissingValue(option)),
+            Some(value) if value.starts_with('-') => return Ok(Invocation::Unsupported),
+            Some(value) if choices.contains(&value) => values.push(value),
+            Some(value) => {
+                return Err(UsageError::InvalidChoice {
+                    option,
+                    value: value.to_owned(),
+                    choices,
+                })
+            }
         }
-        ["-p", "--output-format", value] => {
-            invalid_choice(help::OUTPUT_FORMAT, OUTPUT_FORMATS, value)
-        }
-        ["-p", "--input-format", value] => invalid_choice(help::INPUT_FORMAT, INPUT_FORMATS, value),
-        _ => Ok(Invocation::Unsupported),
     }
+    let prompt = match prompts.as_slice() {
+        [] => None,
+        [prompt] if !hidden::may_name_command(prompt) => Some(prompt.to_string()),
+        _ => return Ok(Invocation::Unsupported),
+    };
+    let long = match flags.as_slice() {
+        ["--print"] => true,
+        _ if flags.iter().all(|flag| *flag == "-p") => false,
+        _ => return Ok(Invocation::Unsupported),
+    };
+    let output = match outputs.as_slice() {
+        [] => "text",
+        [first, rest @ ..] if rest.iter().all(|value| value == first) => first,
+        _ => return Ok(Invocation::Unsupported),
+    };
+    let input = match inputs.as_slice() {
+        [] => "text",
+        [one] => one,
+        _ => return Ok(Invocation::Unsupported),
+    };
+    let output = match (args, output, input, long) {
+        (["-p", "--output-format", "stream-json"], ..) => OutputFormat::StreamJson,
+        (["-p", "--input-format", "stream-json"], ..) => {
+            return Ok(Invocation::Refused {
+                message: STREAM_JSON_INPUT.to_owned(),
+                status: 1,
+                set_up: false,
+            })
+        }
+        (_, "text", "text", _) => OutputFormat::Text,
+        (_, "json", "text", false) => OutputFormat::Json,
+        _ => return Ok(Invocation::Unsupported),
+    };
+    Ok(Invocation::Print(PrintOptions { prompt, output }))
 }
 
 /// Rejects an option value outside the option's choices. A valid one, or one that looks like an

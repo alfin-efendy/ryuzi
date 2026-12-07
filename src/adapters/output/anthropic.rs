@@ -42,16 +42,16 @@ pub struct Anthropic {
 }
 
 impl Anthropic {
-    /// The adapter as `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL` and
+    /// The adapter for `model` as `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and
     /// `ANTHROPIC_CUSTOM_HEADERS` configure it, looked up by `var`. `None` when one of the first
-    /// three is missing or empty, or when the base URL is not a plain `http://` URL, which this
+    /// two is missing or empty, or when the base URL is not a plain `http://` URL, which this
     /// build cannot reach yet.
-    pub fn from_vars(var: impl Fn(&str) -> Option<String>) -> Option<Anthropic> {
+    pub fn from_vars(model: String, var: impl Fn(&str) -> Option<String>) -> Option<Anthropic> {
         let var = |name| var(name).filter(|value| !value.is_empty());
         Some(Anthropic {
             endpoint: Endpoint::parse(&var("ANTHROPIC_BASE_URL")?)?,
             api_key: var("ANTHROPIC_API_KEY")?,
-            model: var("ANTHROPIC_MODEL")?,
+            model,
             custom_headers: custom_headers(&var("ANTHROPIC_CUSTOM_HEADERS").unwrap_or_default()),
         })
     }
@@ -258,7 +258,6 @@ impl Stream {
         };
         Ok(Reply {
             model: model.to_owned(),
-            max_output_tokens: MAX_OUTPUT_TOKENS,
             text: self.text,
             stop_reason: self.stop_reason,
             usage: self.usage,
