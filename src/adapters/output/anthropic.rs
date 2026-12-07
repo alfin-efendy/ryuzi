@@ -377,8 +377,13 @@ struct Stream {
     started_usage: Option<String>,
     /// The text or thinking block being streamed.
     block: Option<Streaming>,
+    /// Whether a content block of any type has started and not stopped.
+    in_block: bool,
     stop_reason: Option<String>,
+    /// Whether message_delta gave a stop reason after the last content event.
+    stop_reason_last: bool,
     usage: Usage,
+    /// Whether message_stop arrived.
     complete: bool,
 }
 
@@ -404,7 +409,9 @@ impl Stream {
             request_id,
             started_usage: None,
             block: None,
+            in_block: false,
             stop_reason: None,
+            stop_reason_last: false,
             usage: Usage::default(),
             complete: false,
         }
@@ -423,7 +430,11 @@ impl Stream {
         self.first_event.get_or_insert(now);
         let event: Value = serde_json::from_str(data)
             .map_err(|error| failed(format!("unreadable reply event: {error}")))?;
-        match event["type"].as_str() {
+        let kind = event["type"].as_str();
+        if let Some("content_block_start" | "content_block_delta" | "content_block_stop") = kind {
+            self.stop_reason_last = false;
+        }
+        match kind {
             Some("message_start") => {
                 let message = &event["message"];
                 if let Some(id) = message["id"].as_str() {
@@ -438,6 +449,7 @@ impl Stream {
                 self.count(&message["usage"]);
             }
             Some("content_block_start") => {
+                self.in_block = true;
                 report(Event::BlockStart);
                 let block = &event["content_block"];
                 let thinking = match block["type"].as_str() {
@@ -481,6 +493,7 @@ impl Stream {
                 }
             }
             Some("content_block_stop") => {
+                self.in_block = false;
                 let index = event["index"].as_u64().unwrap_or_default();
                 if let Some(block) = self.block.take_if(|block| block.index == index) {
                     let block = match block.thinking {
@@ -507,6 +520,7 @@ impl Stream {
             Some("message_delta") => {
                 if let Some(reason) = event["delta"]["stop_reason"].as_str() {
                     self.stop_reason = Some(reason.to_owned());
+                    self.stop_reason_last = true;
                 }
                 self.count(&event["usage"]);
             }
@@ -564,10 +578,13 @@ impl Stream {
         }
     }
 
-    /// The complete reply to a request for `model`; a stream that ended before its message
-    /// stopped dropped the Turn, with the usage reported until then.
+    /// The complete reply to a request for `model`. The message is complete once message_stop
+    /// arrived, or, as on the comparator, once message_delta gave a stop reason with no block
+    /// open and no content event after it. A stream that ended before then dropped the Turn,
+    /// with the usage reported until then.
     fn finish(self, model: &str) -> Result<Reply, TurnError> {
-        let (true, Some(first_event)) = (self.complete, self.first_event) else {
+        let complete = self.complete || (self.stop_reason_last && !self.in_block);
+        let (true, Some(first_event)) = (complete, self.first_event) else {
             return Err(TurnError::Dropped(self.usage));
         };
         Ok(Reply {
@@ -683,7 +700,7 @@ mod tests {
     }
 
     /// A reset and an orderly close alike: the body ends, or cannot be read further, before
-    /// message_stop.
+    /// message_stop and before message_delta gave a stop reason.
     #[test]
     fn a_stream_that_ends_before_message_stop_is_a_dropped_connection() {
         let result = events(
