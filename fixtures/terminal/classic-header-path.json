@@ -1,0 +1,62 @@
+{
+  "case": "classic-header-path",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "f13118f7-2ef7-40cc-8f81-1386cb24a47e",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "renderer": "classic: the seeded settings.json is {\"theme\":\"auto\",\"tui\":\"default\"}",
+  "conditions": [
+    "the probe directories, environment and seeded onboarding of fixtures/terminal/lone-esc-hold-120x40.json, with a trusted workspace and the classic renderer selected; the program runs directly in the pseudo console, so the classic frame starts at row 0",
+    "the workspace path is 170 characters long, as in fixtures/terminal/header-path-overflow.json: an absolute path whose last component is 'ws-' followed by 'p' repeated to that length. It is wider than the header's path cell at both sizes",
+    "one launch per run: the composer's first frame, a snapshot 2.5 s later, then Ctrl+C twice. Two runs at 120x40 (classic-header-120/r01 and r02 of evidenceId) and two at 80x24 (classic-header-80/r01 and r02)"
+  ],
+  "sizes": [{ "columns": 120, "rows": 40 }, { "columns": 80, "rows": 24 }],
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "rule": "the classic header cuts the workspace path exactly as the fullscreen header of fixtures/terminal/header-path-overflow.json does: to columns − 15 cells, its first columns − 16 characters followed by '…'. The cut keeps the start of the path, and the header stays three rows (rows 0-2 of the main screen)",
+    "120x40": {
+      "buffer": "main",
+      "rows": {
+        "0": "{logo} {productName} v{version}",
+        "1": "{logo} {activeModelLabel} · {billingLabel}",
+        "2": "{logo} {workspace[0:104]}…",
+        "4": "▎ Auto mode is now {productName}'s default permission mode.",
+        "9": "{ruleFullWidth}",
+        "10": "❯ ",
+        "11": "{ruleFullWidth}",
+        "12": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents{padTo118}◐ medium · /effort"
+      },
+      "pathCells": 105,
+      "rowCells": 116
+    },
+    "80x24": {
+      "buffer": "main",
+      "rows": {
+        "0": "{logo} {productName} v{version}",
+        "1": "{logo} {activeModelLabel} · {billingLabel}",
+        "2": "{logo} {workspace[0:64]}…",
+        "4": "▎ Auto mode is now {productName}'s default permission mode.",
+        "5": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks",
+        "6": "▎ each tool call for risky actions and prompt injection before executing, runs",
+        "7": "▎ the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ {permissionModesDocsUrl}",
+        "10": "{ruleFullWidth}",
+        "11": "❯ ",
+        "12": "{ruleFullWidth}",
+        "13": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents{padTo78}◐ medium · /effort"
+      },
+      "pathCells": 65,
+      "rowCells": 76
+    },
+    "unchanged": "the header rows were the same in the composer's first frame and 2.5 s later; only the footer's left text changed, from '  ⏵⏵ auto mode on' to the text above (the agents suffix's onset, fixtures/terminal/composer-editing-classic-120x40.json timedEffects)",
+    "exit": "Ctrl+C twice exits 0; the frame stays on the main screen, as in fixtures/terminal/exit-paths.json timedEffects.classicRenderer",
+    "negativePath": "a path that fits in columns − 15 cells is shown whole in the classic header (fixtures/terminal/lone-esc-hold-classic-120x40.json, paths of 41 and 42 characters)"
+  },
+  "staticReading": "the header's path shortener elides middle segments only between '/' separators; a Windows path has none, so it falls back to an end cut: a prefix of at most width − 1 cells followed by '…', where the width is max(columns − 15, 20). The same rule applies in both renderers",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/header-path-overflow.json and fixtures/terminal/lone-esc-hold-classic-120x40.json; {padTo78} pads with spaces so that the row is 78 cells wide. Rows 5-7 at 120x40 are the notice rows of lone-esc-hold-classic-120x40.json. Trailing spaces are ignored; byte sequences and timing are not compared."
+  ],
+  "coverage": "Two runs per size in separate fresh profiles agreed on every snapshot (visible rows with the run label normalized, buffer, drawn cursor, process state and exit code). Not covered: Windows Terminal itself, a path one character over the limit, and widths below 80 columns in the classic renderer. What each run left: the profile's .claude.json, settings.json, one backup and an empty sessions/; an empty claude/ in the temporary directory; home and workspace unchanged."
+}
