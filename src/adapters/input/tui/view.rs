@@ -636,13 +636,58 @@ mod tests {
                 .trim_end_matches(' ')
                 .to_string()
         };
-        assert_eq!(row(13), "e5");
-        assert_eq!(row(15), "e6");
+        assert_eq!(row(6), "e1");
+        assert_eq!(row(14), "e5");
+        assert_eq!(row(15), "");
         assert_eq!(row(16), "");
         assert_eq!(row(17), rows[0].trim_end());
         assert_eq!(row(19), rows[2].trim_end());
         assert_eq!(row(20), rule(80));
         assert_eq!(row(21), "❯\u{a0}/");
+    }
+
+    #[test]
+    fn a_transcript_taller_than_the_screen_scrolls_the_header_away() {
+        // The comparator at 80x24 (evidence 53c4d5d6, ov80x7 and ov80x9): a blank row before
+        // each entry, and everything above the notice row scrolls once it is full.
+        let area = Rect::new(0, 0, 80, 24);
+        let shown = |count: usize| {
+            let mut buf = Buffer::empty(area);
+            let transcript: Vec<String> = (1..=count).map(|n| format!("e{n}")).collect();
+            let frame = Frame {
+                workspace: "w",
+                message: None,
+                transcript: &transcript,
+                menu: None,
+                draft: DraftView::new(&draft(""), 80),
+                notice: None,
+                footer: None,
+            };
+            (&frame).render(area, &mut buf);
+            (0..20)
+                .map(|y| {
+                    (0..80)
+                        .map(|x| buf[(x, y)].symbol().to_string())
+                        .collect::<String>()
+                        .trim_end_matches(' ')
+                        .to_string()
+                })
+                .collect::<Vec<String>>()
+        };
+        let seven = shown(7);
+        assert_eq!(seven[1], format!("  █▀▀▄     Ryuzi v{VERSION}"));
+        assert_eq!(seven[6], "e1");
+        assert_eq!(seven[18], "e7");
+        assert_eq!(seven[19], "");
+        let eight = shown(8);
+        assert_eq!(eight[0], "  █▀█");
+        assert_eq!(eight[1], "  ▀  ▀     w");
+        assert_eq!(eight[4], "e1");
+        assert_eq!(eight[18], "e8");
+        let nine = shown(9);
+        assert_eq!(nine[0], "");
+        assert_eq!(nine[2], "e1");
+        assert_eq!(nine[18], "e9");
     }
 
     #[test]
