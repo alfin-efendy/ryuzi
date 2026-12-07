@@ -570,7 +570,7 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
     - Counts: the Parity report tallies 54 of 61 pair cases with 7 pinned, and 31 refusals. Its own `comparison.json` holds 57 pair cases (51 matched, 6 pinned), 6 ADR 0020 pairs and 46 Ryuzi-only cases with 30 refusals, which adds up to the 63 comparator and 109 Ryuzi cases. This record uses the file's counts. No case's outcome differs.
     - Observed timings, not compared (evidence `ebbb1e08`): the comparator took 0.451-1.281 s for answered runs, 0.118-0.141 s for parser errors and 0.237-1.168 s for other errors. Ryuzi release took 0.010-0.061 s, 0.007-0.011 s and 0.007-0.019 s, and Ryuzi debug 0.012-0.126 s, 0.007-0.010 s and 0.007-0.019 s.
     - Redaction: a scan of the capture's 3127 files found nothing, so its REDACTIONS.md records none.
-    - The implementer's differentials `8072996c-b690-481a-8cd6-658132f34b57` (cycle 3 at `821e015`) and `6a809cc2-3c64-43a2-8184-7217739a151a` (at `e70fca9`, which found the empty-setting mismatch that `276dd40` fixes) were not modified.
+    - The implementer's differential `8072996c-b690-481a-8cd6-658132f34b57` (cycle 3 at `821e015`) and the parity run `6a809cc2-3c64-43a2-8184-7217739a151a` (at `e70fca9`, which found the empty-setting mismatch that `276dd40` fixes) were not modified. The first parity run, `740c0f48-686e-42f3-85a8-f0b742b32ef5`, is not named in this list. (Corrected in wave 7: this item called `6a809cc2` an implementer's differential and left out `740c0f48`.)
   - Reviews: Standards and Spec approved in this workflow with no blocking finding.
     - Standards: Model identity is in `src/domain/model.rs` and Model selection in `src/application/model.rs`. File I/O and the git ignore write are in output adapters, and the CLI grammar is in the input adapter. Non-test code has no unwrap or panic on user input or I/O, and no unused import is left. The diff holds no secret, account or host name, raw capture or copied reference code, and every changed JSON file parses.
     - Spec: all six entries are covered by cleared records and tests. Every evidence, read, test and source path in the eight touched clearance files exists. `s11`, `s13` and `s14` are queued in ticket 09. The Integrated line and every gate Status are unchanged, and nothing is implemented outside the cleared scope.
@@ -605,3 +605,98 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - [ADR 0031](../../../docs/adr/0031-without-temp-or-tmp-use-systemroot-temp.md) settles D28 and amends ADR 0019. On Windows, without `RYUZI_TMPDIR`, TEMP or TMP, Ryuzi takes the temporary root from `SystemRoot`, else `windir`, joined with `temp`, instead of `std::env::temp_dir()`. With neither `SystemRoot` nor `windir` set, it creates no `ryuzi/`.
   - Queued for P05's next cycle: that fallback in `src/adapters/output/temporary.rs`, with a test for each step. P02's interactive launch shares the lookup. The contract is ADR 0031 with the static reading in [temporary-directory order](../../../fixtures/print/temporary-directory-order.json) (`66118c2d-87cd-4144-91c5-97712b3e6677`), so under [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md) the entry may be cleared now. The carried unverified item "a temporary root with neither TEMP nor TMP set" stays open until that cycle lands and C01's wave 7 fixture confirms it.
   - Confirmed, as the [delivery map](../../../plans/README.md)'s Wave 6 notes record: Ryuzi's no-model line writes nothing, including no home git ignore rule. In `s11` and `s17` the comparator writes that rule while it answers with its default Model. [ADR 0020](../../../docs/adr/0020-require-a-configured-model-in-print-mode.md) and ADR 0019's Consequences cover this, and it stays a deliberate difference. P05 needs no change for it.
+- 2026-12-07, workflow under owner delegation: P05's wave 7 cycle on `p05/w7-p05-temp-root-and-records` at `f859fc1dca73252f377e560eafc74dda6f175439`. The cycle covers ADR 0031's temporary root, cycle 3's records re-cited to C01's and C09's wave 7 fixtures, the records of the wave 6 report's finding 4, the doc comment on `Unconfigured::Unsupported`, the user file's place, and the test root's drive-root rule. The differential matched in every cleared case, apart from the pinned differences and ADR 0020's and ADR 0031's recorded differences. It also observed one difference outside any fixture, listed below as unverified. This is not integration.
+  - Entries:
+    - [ADR 0031's temporary root without TEMP or TMP](../clearances/P05-temporary-root-fallback.json), against C01's [temporary-root-without-temp-or-tmp](../../../fixtures/print/temporary-root-without-temp-or-tmp.json) (`09c4fbb8-7b62-4387-b3e0-884107ebd033`):
+      - The root is `temp` in `SystemRoot`, else in `windir`, with any missing parent. With neither set, Ryuzi creates no `ryuzi/`. An empty value counts as unset.
+      - The measurement agrees with the static reading, including the comparator's `undefined\temp` relative to the working directory with neither set. ADR 0031 leaves that case to an owner edit, so Ryuzi follows ADR 0031 as written.
+    - Cycle 3's records now cite the wave 7 fixtures instead of the differentials `8072996c` and `6a809cc2`:
+      - [P05-model-option.json](../clearances/P05-model-option.json) cites [print-model-option-forms](../../../fixtures/selection/print-model-option-forms.json) (`b80e05ae-ee27-40dd-96fa-862592ef0a77`).
+      - [P05-no-model-conditions.json](../clearances/P05-no-model-conditions.json) cites [input-checks-before-provider-settings](../../../fixtures/print/input-checks-before-provider-settings.json) (`688e9c9a-9895-4b48-ab76-c287d23bc7b4`).
+      - [P05-model-setting.json](../clearances/P05-model-setting.json) cites [model-precedence-print](../../../fixtures/settings/model-precedence-print.json)'s `trustedPromptOnStdin` (`bfccc80f-d25e-44b4-bb48-b5c0967bd905`) and `emptyModelValues` (`39520bdc-474e-4ee5-9688-ef5003675aea`).
+      - [P05-untrusted-project-model.json](../clearances/P05-untrusted-project-model.json) cites [provider-qualified-model-print](../../../fixtures/settings/provider-qualified-model-print.json) (`c67bd280-72fa-4a5d-8012-a435b029d4d0`).
+      - Where a fixture differs from the earlier differentials:
+        - The model setting adds `ANTHROPIC_MODEL=claude-opus-4-8` over all three files, and the variable or `--model` over an empty local model.
+        - `ebbb1e08`'s `s18` is not in the fixture, and the record says so.
+        - For a project's `anthropic::claude-opus-4-6`, the comparator keys the JSON result's `modelUsage` by the whole string, with `canonicalModel` `claude-opus-4-6`. Ryuzi keys it by the ID it sends (P05-model-option.json's split under ADR 0001). That key is left to the owner.
+    - The wave 6 report's finding 4:
+      - [P05-no-model-line.json](../clearances/P05-no-model-line.json) gets its amendment notes and the sources `src/application/model.rs` and `src/adapters/output/settings.rs`. Its base text now names the integrated wave 4 and wave 5 commits.
+      - P05-model-setting.json states the git ignore write after the input, stream-json, Model and Provider checks, not merely "before the request". It now lists a trusted local file with an input error as unverified.
+      - The verified-delivery comment above called `6a809cc2` an implementer's differential and did not name `740c0f48`. That item is corrected, with a note on the change. `740c0f48-686e-42f3-85a8-f0b742b32ef5` is the first P05 parity run. Its batch time falls between `33858a7` and `c4f31e2`, so it checked `33858a7` (code `821e015`). This is inferred, because its build log names no commit.
+    - The doc comment on `Unconfigured::Unsupported` in `src/adapters/input/print.rs` now names a Model on another Provider, a Model with an empty Provider or model part, and a missing or empty key or base URL.
+    - The user file's place without `RYUZI_CONFIG_DIR` needs no change. It is re-cited to C09's [user-settings-home-print](../../../fixtures/settings/user-settings-home-print.json) (`91d69c17-390a-4820-a04d-07b666dd0081`):
+      - With `CLAUDE_CONFIG_DIR` unset, the comparator reads `{home}\.claude\settings.json` and ignores `{home}\settings.json`. With the variable set, it reads neither.
+      - Ryuzi's `.ryuzi` in the home directory is ADR 0004's name for that place. In the two cases where the comparator sends its default, Ryuzi gives ADR 0020's line.
+      - The test is now driven by the fixture's three cases.
+    - Infrastructure rider, [P05-test-root-drive-root.json](../clearances/P05-test-root-drive-root.json): `tests/common::test_root` refuses a drive root, as Scratch does.
+  - Commits:
+    - `d8bf45e41eac0784a1cad9e6edc8f5bdf945df76` records the clearances.
+    - `4fa466fbe708ba42eaf4b8e52d97e41d698702a6` adds and re-drives the tests (failing).
+    - `f859fc1dca73252f377e560eafc74dda6f175439` makes the change.
+    - The commit that adds this comment amends two records after the differential and corrects the label above.
+    - Base: P04's `p04/w7-p04-slash-menu-and-mentions` (`3c7360c`), with C01's `c01/w7-c01-temp-root-and-queued-points` (`bf1f884`, merged in as `3cf23bf`) and C09's `c09/w7-c09-queued-model-grants-ask-prompt` (`731568f`, merged in as `7ba51e4`). None of the three is integrated. `main` at `b04ea3c` is an ancestor.
+  - Tests:
+    - New: `print_temporary_root_without_temp_or_tmp_is_temp_in_systemroot_then_windir`, which covers the fixture's five cases, and `test_root_refuses_a_drive_root`.
+    - New unit tests in `src/adapters/output/temporary.rs`, one per step: `ryuzi_tmpdir_comes_first`, `temp_comes_before_tmp`, `without_temp_or_tmp_the_root_is_temp_in_systemroot`, `without_systemroot_the_root_is_temp_in_windir`, `with_neither_systemroot_nor_windir_there_is_no_root` and `an_empty_value_counts_as_unset`.
+    - Now driven by the wave 7 fixtures:
+      - `print_model_option_sends_the_selected_id_to_its_provider`;
+      - `print_model_setting_local_over_project_over_user_under_the_variable_and_the_option` (13 answered cases);
+      - `print_an_empty_model_setting_hides_the_lower_files` (`s11`, `s13`);
+      - `print_reads_the_user_model_from_ryuzi_in_home_without_a_profile_override` (3 cases);
+      - `print_applies_an_untrusted_workspaces_same_provider_model`, plus the 4 provider-qualified cases;
+      - `print_reports_a_missing_model_after_the_input_checks_and_before_the_provider_settings`, plus the 4 input-check cases, each with no model and with the control's.
+  - Test first, at `4fa466f`:
+    - The new print test fails for the expected reason. In "SystemRoot and windir set to different directories", `{sysroot}` holds `[]` where `["temp/", "temp/ryuzi/"]` is expected, because `ryuzi/` went where `std::env::temp_dir()` points.
+    - The four ADR 0031 unit tests (`SystemRoot`, `windir`, neither, empty) fail with `Some(<the process's TEMP>)`.
+    - `test_root_refuses_a_drive_root` fails with "test did not panic as expected".
+    - The re-driven tests pass there, because they re-cite measurements of behavior that cycle 3 already has.
+    - All pass at `f859fc1`.
+  - Checks at `f859fc1`, with `RYUZI_TEST_ROOT`, TEMP and TMP under the probe root:
+    - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` pass.
+    - `cargo test --locked` passes in the dev and release profiles: 170 unit tests, `cli_root` 23, `cli_version` 1, `print` 27 (1 ignored) and `terminal_shell` 1 (11 ignored). `terminal_composer` (8), `terminal_discovery` (8), `terminal_exit` (5) and `terminal_help` (11) are ignored-only.
+    - The ignored lanes pass with `cargo test --locked -- --ignored --test-threads=1`, under the serial lock: `terminal_composer` 8/8, `terminal_discovery` 8/8, `terminal_exit` 5/5, `terminal_help` 11/11, `terminal_shell` 11/11 (the regression check for the shared helper), and the live `print` lane 1/1 against the local Ollama server with `qwen3:0.6b` (the container was used as found).
+    - The rider's stated run: with `RYUZI_TEST_ROOT` at the probe drive's root, `cargo test --locked --test cli_version` fails in `test_root` with "... is a drive root: set RYUZI_TEST_ROOT below it". The root's listing is the same before and after.
+    - No tool under `tools/` changed.
+  - Differential, evidence `d4fb661c-0cc5-4c22-a7cc-e4520c67f8ff`, at `f859fc1`:
+    - Binaries: Ryuzi release and debug and `tools/mock-provider` were built with `--locked` into a target under the probe root. The comparator's sha256 was `22c67de3…a9a` before the first probe and after the last.
+    - Conditions:
+      - The environment was built from scratch and was the same on both sides.
+      - Fresh per-run directories under the probe root held HOME, USERPROFILE, `CLAUDE_CONFIG_DIR` and `RYUZI_CONFIG_DIR`, the cwd, TEMP, TMP and app data. The clean ancestor check ran before each batch and each run.
+      - Each run had a dummy key and a fresh loopback mock. The refusing logger on the node's assigned port recorded no connection.
+      - Credential Manager target names were 41 before and 41 after each batch, and none was read.
+      - Each process started suspended in a kill-on-close job: 1 process created and 0 left running in every run.
+    - Totals: 40 comparator cases, each paired with one Ryuzi release run and one Ryuzi debug run (80 pairs, `comparison.json`):
+      - 58 pairs match.
+      - 10 differ only as ADR 0001's split pins: `--model anthropic::claude-sonnet-4-6` and the four provider-qualified project cases. The comparator sends the whole string, and Ryuzi sends the ID.
+      - 6 are ADR 0020 (`s11`, `s13` and the profile-set control of user-settings-home-print). The comparator sent its default `claude-opus-5-5` with exit 0 and, in `s11`, wrote its git ignore rule. Ryuzi wrote the no-model line with exit 1, and sent and wrote nothing.
+      - 2 are ADR 0031's neither case.
+      - 4 are the uncleared observation below.
+      - Release and debug agreed in every case.
+    - Temporary root:
+      - The comparator created `claude/` in `{sysroot}\temp` in the three cases that set `SystemRoot` (creating a missing `temp/`), in `{windir}\temp` with `windir` alone, and in `workspace\undefined\temp` with neither, as the fixture records.
+      - Ryuzi created `ryuzi/` in the same place in the first four cases and nothing in the fifth.
+      - On both sides every other per-run directory stayed empty, and the machine's temp directory held no `claude/` or `ryuzi/` before or after.
+      - Ryuzi's Winsock failed with os error 10106 in all five cases. The comparator wrote its FailedToOpenSocket line after its retries when `SystemRoot` named another directory, and Bun's `SystemRoot` line when it was unset. These lines are not compared.
+    - Matched model cases:
+      - the `--model` forms: the missing-value parser error, `--model` before `-p`, and JSON keyed by `claude-sonnet-4-6`;
+      - the four input checks with and without a model: the same stderr and exit 1, with no request;
+      - every answered trusted precedence case, including `ANTHROPIC_MODEL=claude-opus-4-8` and the variable or option over an empty local model, with the same git ignore text after name mapping;
+      - `s14`.
+    - Ryuzi only: without `RYUZI_CONFIG_DIR`, the user file in the home directory's `.ryuzi` sent `claude-sonnet-4-6`, and the same file in the home directory itself gave ADR 0020's line. This matches C09's fixture apart from ADR 0020. The comparator was not run without `CLAUDE_CONFIG_DIR`, because the probe rules require that variable to be set.
+    - Observation outside any fixture, uncleared: a trusted local file with the no-input error, and a trusted local file with the stream-json requirement error, one run each. In both, the comparator created the home's `.config/git/ignore` holding its rule, and Ryuzi wrote nothing. P05-model-setting.json records this as unverified.
+    - Observed timings, not compared (evidence `d4fb661c`):
+      - The comparator took 440-860 ms for answered runs, 116-122 ms for parser errors and 307-364 ms for other errors. The temporary-root cases took 177722-183395 ms with `SystemRoot` naming another directory and 397-402 ms with it unset.
+      - Ryuzi release took 11-24 ms, 7-153 ms and 7-11 ms, and 9-12 ms for the temporary-root cases.
+      - Ryuzi debug took 12-18 ms, 8-10 ms and 8-22 ms, and 9-393 ms for the temporary-root cases.
+    - Redaction: the scan of the capture's 518 files found the host name in two places. Both are in the comparator's transient `sessions/{pid}.json` text, in the windir-only and neither runs. They were replaced with `<host>` and recorded in REDACTIONS.md. A second scan found nothing.
+  - Records amended after the differential: P05-model-setting.json states the comparator's observed write as unverified, and P05-temporary-root-fallback.json cites the os error 10106 observation and says that the input and stream-json errors create `ryuzi/` through the same helper.
+  - Unverified:
+    - The comparator's git ignore write with a trusted local file and an input error, the stream-json error or a pinned refusal. The first two were observed once, and no fixture records them.
+    - `SystemRoot` naming the real Windows directory with TEMP and TMP unset, `SystemRoot` set with `windir` unset, relative or missing values, an unwritable working directory, and platforms other than Windows.
+    - Carried: the earlier Unverified lists, except "a temporary root with neither TEMP nor TMP set", which this cycle covers.
+  - Notes for the owner:
+    - ADR 0031's neither case: C01's fixture and this differential confirm the comparator's `undefined\temp`. Until the owner edit that ADR 0031 leaves open, Ryuzi creates no `ryuzi/`.
+    - The `modelUsage` key for a provider-qualified Model stays Ryuzi's sent ID.
+    - Whether Ryuzi should write the git ignore rule before an input error, as the comparator was observed to do, needs a fixture and then a decision.
+    - Integration: this branch builds on the P04, C01 and C09 wave 7 branches, which must be integrated first. The main checkout holds an untracked `src/adapters/input/tui/menu.rs`, which P04's branch adds, so the Integrate phase must clear it before merging.
+  - Integrated: pending until the owner integrates the branch.
