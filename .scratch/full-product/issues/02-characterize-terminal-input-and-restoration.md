@@ -45,6 +45,12 @@ Launch, paste a multiline draft, resize a focused selector, cancel, exit; repeat
 - [x] Re-measure entry 20 with a 1 ms sampler and state the exit's step through 0x0007, which an independent verifier found (wave 5 fix-up).
 - [x] Measure the classic header with a path too long for its row, header paths with wide characters and with spaces, and the composer at 70, 60 and 40 columns (entries 21–23).
 - [x] Relaunch with a session record and pending entry whose process id belongs to a live process (entry 24).
+- [ ] Queued by [P03](18-edit-a-draft-and-leave-the-terminal-clean.md) on 2026-12-07. P03's clearances rely on comparator observations that no fixture records yet, and implement keys no fixture measures. Characterize them in both renderers at 120x40:
+  - The paste hint after the draft loses its placeholder: by Ctrl+C (P03 cites evidence `8d6ecffc-73de-4892-8cc7-83bfeff0ff26`, launch l1 of the four editing cases), and by Backspace, Delete or Esc twice, which were not measured.
+  - Esc, then Ctrl+C within the Esc window: 'esc again to clear' stays until the window ends (P03 cites `8d6ecffc`, run 2, step esc-then-ctrl-c). Also whether a later Esc on a new draft in that window starts a new one.
+  - The classic frame that `/tui fullscreen` leaves on the main screen: the echo row with an ordinary space, the blank rows around the spinner row, the emptied composer with its drawn cursor, and the cursor with one blank row below it. P03 cites `325ce115-577a-4221-b1f8-1dc7e26da03f` (exit/e1 and e2, launch 6 final screens) and `2d8c94ed-f4f8-445c-b4d5-cdec42111118`; [exit-paths](../../../fixtures/terminal/exit-paths.json) names only the echo, spinner and footer rows. Also the same switch when the classic frame does not reach the screen's last row.
+  - Backspace, Delete (CSI 3~), Right and meta-f in a draft, and Backspace or Delete at either end of a placeholder.
+  - The boot check when `settings.json` selects the classic renderer: strikes and the disabled entry after a forced kill, with no notice. P03 follows the static reading only.
 - [ ] Repeat the cases in Windows Terminal itself: moved to [P50](64-close-the-release-scope-against-evidence.md) on 2026-12-07. Until then conhost is the comparison terminal, an accepted harness limitation ([ADR 0001](../../../docs/adr/0001-parity-contract.md)), because the console host bundled with Windows Terminal could not be launched from the harness (access denied; see the Limits in the [conpty-capture README](../../../tools/conpty-capture/README.md)).
 
 ### Probe conditions
