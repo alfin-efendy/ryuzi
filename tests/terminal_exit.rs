@@ -1,0 +1,852 @@
+//! Leaving the shell on a Windows pseudo console, driven through `tools/conpty-capture` and
+//! checked against the C02 terminal fixtures after Ryuzi's identity substitutions (seams S2 and
+//! S4): the exit paths under cmd.exe, a forced termination and what the next launches make of it
+//! (Ryuzi's boot record in `.ryuzi.json`, compared under ADR 0015 as P03's clearance settles), and
+//! the console modes around an interactive launch.
+//!
+//! The pseudo-console tests build the harness with Cargo and need the inbox Windows console
+//! host, so they run only when asked for: `cargo test -- --ignored`.
+
+#![cfg(windows)]
+
+mod common;
+
+use std::env;
+use std::fs::{self, OpenOptions};
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use common::json::Json;
+use common::shell::{
+    assert_drawn_cursor, assert_restored, assert_rows, assert_shell_modes, composer_header, keys,
+    keys_apart, row, sleep, substitute, terminate, text, wait_exit, wait_for, Capture, Probe, Step,
+    PRODUCT, VERSION,
+};
+
+const SIZE: (usize, usize) = (120, 40);
+const CTRL_C_HINT: &str = "  Press Ctrl-C again to exit";
+const CTRL_D_HINT: &str = "  Press Ctrl-D again to exit";
+/// The modes the fullscreen renderer writes again before a key read more than 5 s after the
+/// previous one (fixtures/terminal/exit-paths.json timedEffects.modeRewrite).
+const REWRITE: &str =
+    "\x1b[?2004h\x1b[<u\x1b[>5u\x1b[>4;2m\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h";
+const BOOT_KEYS: [&str; 3] = [
+    "fullscreenBootPending",
+    "fullscreenBootStrikes",
+    "fullscreenAutoDisabled",
+];
+
+fn composer() -> Step {
+    wait_for("composer", &format!("{PRODUCT} v{VERSION}"))
+}
+
+fn shell_lines() -> Vec<String> {
+    (1..=45).map(|n| format!("shell-line-{n}")).collect()
+}
+
+fn rule() -> String {
+    "─".repeat(SIZE.0)
+}
+
+fn contains(haystack: &[u8], needle: &str) -> bool {
+    haystack
+        .windows(needle.len())
+        .any(|window| window == needle.as_bytes())
+}
+
+/// The main screen's rows after the 45 shell lines, without trailing spaces.
+fn after_shell(capture: &Capture) -> Vec<String> {
+    let transcript = capture.transcript();
+    assert_eq!(transcript[..45], shell_lines()[..], "the shell lines");
+    transcript[45..]
+        .iter()
+        .map(|line| line.trim_end_matches(' ').to_owned())
+        .collect()
+}
+
+/// A clean exit from the fullscreen renderer under cmd: status 0, the modes restored and the 45
+/// shell lines exactly once, with the cursor in column 0 of the row after them.
+fn assert_clean_fullscreen_exit(capture: &Capture, context: &str) {
+    assert_eq!(capture.exit_code(), 0, "{context}");
+    let after = capture.screen("exit");
+    assert_restored(after, context);
+    assert_eq!(
+        capture.transcript(),
+        shell_lines(),
+        "{context}: main screen"
+    );
+    let last = (0..SIZE.1)
+        .find(|index| row(after, *index) == "shell-line-45")
+        .expect("shell-line-45 on screen");
+    assert_eq!(
+        after["cursor"]["row"].integer() as usize,
+        last + 1,
+        "{context}"
+    );
+    assert_eq!(after["cursor"]["col"].integer(), 0, "{context}");
+}
+
+/// The fullscreen* keys of the global state file.
+fn boot_keys(probe: &Probe) -> Vec<(String, Json)> {
+    let Json::Object(members) = probe.global_state() else {
+        panic!("not an object")
+    };
+    members
+        .into_iter()
+        .filter(|(name, _)| BOOT_KEYS.contains(&name.as_str()))
+        .collect()
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn exit_paths_under_cmd() {
+    let fixture = common::fixture("terminal/exit-paths.json");
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    probe.write_settings("{\n  \"theme\": \"auto\"\n}\n");
+    let shown = workspace.to_string_lossy().into_owned();
+
+    // Ctrl+C once, the hint's window, then Ctrl+D twice after more than 5 s.
+    let steps = [
+        composer(),
+        keys("ctrl-c", &["Ctrl+C"]),
+        sleep("idle", 5300),
+        keys("ctrl-d-1", &["Ctrl+D"]),
+        keys("ctrl-d-2", &["Ctrl+D"]),
+        wait_exit("exit"),
+    ];
+    let capture = probe.launch_under_cmd(&workspace, SIZE, &steps);
+    let context = "Ctrl+C, then Ctrl+D twice";
+    assert_rows(
+        capture.screen("ctrl-c"),
+        &[(37, "❯\u{a0}".into()), (39, CTRL_C_HINT.into())],
+        context,
+    );
+    let ctrl_c = capture.input_times("ctrl-c")[0];
+    let expiry = capture
+        .output_times()
+        .into_iter()
+        .find(|at| *at > ctrl_c + 50)
+        .expect("the hint's expiry");
+    assert!(
+        (700..=900).contains(&(expiry - ctrl_c)),
+        "{context}: the Ctrl-C hint lasted {} ms",
+        expiry - ctrl_c
+    );
+    assert_eq!(row(capture.screen("idle"), 39), "", "{context}");
+    let ctrl_d = capture.input_times("ctrl-d-1")[0];
+    assert!(ctrl_d - ctrl_c > 5000, "the test's own pacing");
+    assert!(
+        contains(capture.raw_of("ctrl-d-1"), REWRITE),
+        "{context}: no mode rewrite before the late Ctrl+D"
+    );
+    assert!(
+        !contains(capture.raw_of("ctrl-c"), "\x1b[?2004h"),
+        "{context}: a mode rewrite before the early Ctrl+C"
+    );
+    assert_eq!(
+        row(capture.screen("ctrl-d-1"), 39),
+        CTRL_D_HINT,
+        "{context}"
+    );
+    assert_clean_fullscreen_exit(&capture, context);
+
+    // Ctrl+D deletes forward in a draft without arming exit; Ctrl+C clears and arms.
+    let steps = [
+        composer(),
+        text("draft", "draft text"),
+        keys("home", &["Home"]),
+        keys("ctrl-d", &["Ctrl+D"]),
+        keys("ctrl-c-1", &["Ctrl+C"]),
+        keys("ctrl-c-2", &["Ctrl+C"]),
+        wait_exit("exit"),
+    ];
+    let capture = probe.launch_under_cmd(&workspace, SIZE, &steps);
+    let context = "Ctrl+D and Ctrl+C with a draft";
+    assert_drawn_cursor(capture.screen("draft"), 37, 12, context);
+    assert_drawn_cursor(capture.screen("home"), 37, 2, context);
+    assert_rows(
+        capture.screen("ctrl-d"),
+        &[(37, "❯\u{a0}raft text".into()), (39, String::new())],
+        context,
+    );
+    assert_rows(
+        capture.screen("ctrl-c-1"),
+        &[(37, "❯\u{a0}".into()), (39, CTRL_C_HINT.into())],
+        context,
+    );
+    assert_clean_fullscreen_exit(&capture, context);
+
+    // /exit.
+    let steps = [
+        composer(),
+        text("command", "/exit"),
+        keys("enter", &["Enter"]),
+        wait_exit("exit"),
+    ];
+    let capture = probe.launch_under_cmd(&workspace, SIZE, &steps);
+    assert_clean_fullscreen_exit(&capture, "/exit");
+    let history = probe.history();
+    assert_eq!(history.len(), 1, "/exit: history");
+    assert_eq!(history[0]["display"].str(), "/exit");
+    assert_eq!(history[0]["pastedContents"], Json::Object(Vec::new()));
+    assert_eq!(history[0]["project"].str(), shown);
+    assert!(history[0]["timestamp"].integer() > 1_700_000_000_000);
+    assert!(!history[0]["sessionId"].str().is_empty());
+
+    // /tui classic from the fullscreen renderer.
+    let steps = [
+        composer(),
+        text("command", "/tui classic"),
+        keys("switch", &["Enter"]),
+        keys("ctrl-c-1", &["Ctrl+C"]),
+        keys("ctrl-c-2", &["Ctrl+C"]),
+        wait_exit("exit"),
+    ];
+    let capture = probe.launch_under_cmd(&workspace, SIZE, &steps);
+    let context = "/tui classic";
+    let switched = capture.screen("switch");
+    assert_eq!(switched["buffer"].str(), "main", "{context}");
+    assert_shell_modes(switched, false, context);
+    let rows = after_shell(&capture);
+    let header: Vec<String> = composer_header(0, SIZE.0, &shown)
+        .into_iter()
+        .map(|(_, text)| text)
+        .collect();
+    assert_eq!(rows[..3], header[..], "{context}: header");
+    let launch = &fixture["launches"].array()[3]["steps"][2]["expect"]["mainScreenFromShellOutput"];
+    assert_eq!(rows[3], "", "{context}");
+    assert_eq!(rows[4], launch[4].str(), "{context}: the switch notice");
+    let prompt = rows
+        .iter()
+        .rposition(|text| text == "❯\u{a0}")
+        .expect("the prompt");
+    assert_eq!(rows[prompt - 1], rule(), "{context}");
+    assert_eq!(rows[prompt + 1], rule(), "{context}");
+    assert_eq!(capture.exit_code(), 0, "{context}");
+    assert_restored(capture.screen("exit"), context);
+    assert_eq!(
+        probe.settings(),
+        Json::parse(r#"{"theme": "auto", "tui": "default"}"#),
+        "{context}: settings.json"
+    );
+
+    // The classic renderer, then /tui fullscreen.
+    let steps = [
+        composer(),
+        text("command", "/tui fullscreen"),
+        keys("switch", &["Enter"]),
+        keys("ctrl-c-1", &["Ctrl+C"]),
+        keys("ctrl-c-2", &["Ctrl+C"]),
+        wait_exit("exit"),
+    ];
+    let capture = probe.launch_under_cmd(&workspace, SIZE, &steps);
+    let context = "/tui fullscreen";
+    let first = capture.screen("composer");
+    assert_eq!(first["buffer"].str(), "main", "{context}");
+    assert_shell_modes(first, false, context);
+    let switched = capture.screen("switch");
+    assert_eq!(switched["buffer"].str(), "alternate", "{context}");
+    assert_shell_modes(switched, true, context);
+    let expect = &fixture["launches"].array()[4]["steps"][1]["expect"]["rows"];
+    let mut expected = composer_header(1, SIZE.0, &shown);
+    expected.push((5, substitute(expect["5"].str(), SIZE.0, &shown)));
+    expected.push((37, "❯\u{a0}".into()));
+    expected.push((39, String::new()));
+    assert_rows(switched, &expected, context);
+    assert_eq!(capture.exit_code(), 0, "{context}");
+    assert_restored(capture.screen("exit"), context);
+    let rows = after_shell(&capture);
+    assert!(
+        rows.iter().any(|text| text == "❯\u{a0}/tui fullscreen"),
+        "{context}: the classic frame stays: {rows:?}"
+    );
+    assert_eq!(
+        probe.settings(),
+        Json::parse(r#"{"theme": "auto", "tui": "fullscreen"}"#),
+        "{context}: settings.json"
+    );
+    let displays: Vec<String> = probe
+        .history()
+        .iter()
+        .map(|record| record["display"].str().to_owned())
+        .collect();
+    assert_eq!(displays, ["/exit", "/tui classic", "/tui fullscreen"]);
+    assert!(
+        boot_keys(&probe).is_empty(),
+        "boot keys left: {:?}",
+        boot_keys(&probe)
+    );
+    probe.assert_no_provider_request();
+}
+
+/// The host name a boot record names: the machine's DNS host name.
+fn host_name() -> String {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetComputerNameExW(format: i32, buffer: *mut u16, size: *mut u32) -> i32;
+    }
+    let mut buffer = [0u16; 256];
+    let mut size = buffer.len() as u32;
+    // SAFETY: the buffer and its size are valid; 1 is ComputerNameDnsHostname.
+    let ok = unsafe { GetComputerNameExW(1, buffer.as_mut_ptr(), &mut size) };
+    assert_ne!(ok, 0, "GetComputerNameExW");
+    String::from_utf16_lossy(&buffer[..size as usize])
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64
+}
+
+/// A notice as the comparator wrote it, one line wrapped by the terminal at 120 columns, rebuilt
+/// from the fixture's two rows and written with Ryuzi's name, wrapped again at 120 columns.
+fn notice_rows(rows: &Json) -> Vec<String> {
+    let rows = rows.strings();
+    let original = format!(
+        "{:<120}{}",
+        rows[0].replace("{productName}", "Claude Code"),
+        rows[1].replace("{productName}", "Claude Code")
+    );
+    let ours: Vec<char> = original.replace("Claude Code", PRODUCT).chars().collect();
+    ours.chunks(120)
+        .map(|chunk| chunk.iter().collect::<String>().trim_end().to_owned())
+        .collect()
+}
+
+/// The classic frame's rows from its header to its prompt row and rule.
+fn classic_top(shown: &str) -> Vec<String> {
+    let mut rows: Vec<String> = composer_header(0, SIZE.0, shown)
+        .into_iter()
+        .map(|(_, text)| text)
+        .collect();
+    rows.extend([
+        String::new(),
+        String::new(),
+        rule(),
+        "❯\u{a0}".into(),
+        rule(),
+    ]);
+    rows
+}
+
+fn pending(probe: &Probe) -> Vec<(String, Json)> {
+    match probe.global_state().get("fullscreenBootPending") {
+        Some(Json::Object(entries)) => entries.clone(),
+        None => Vec::new(),
+        Some(other) => panic!("fullscreenBootPending: {other:?}"),
+    }
+}
+
+fn strikes(probe: &Probe) -> Option<Json> {
+    probe.global_state().get("fullscreenBootStrikes").cloned()
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn forced_termination_strikes_and_fallback() {
+    let fixture = common::fixture("terminal/forced-kill-second-strike.json");
+    let launches = fixture["launches"].array();
+    let notice_1 = notice_rows(&launches[1]["expect"]["notice"]["rows"]);
+    let notice_2 = notice_rows(&launches[3]["expect"]["notice"]["rows"]);
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let shown = workspace.to_string_lossy().into_owned();
+    let host = host_name();
+    let one_strike = Json::parse(&format!(r#"{{"count": 1, "version": "{VERSION}"}}"#));
+    let killed = || [composer(), sleep("running", 1500), terminate("kill")];
+    let ctrl_c_twice = || {
+        [
+            composer(),
+            keys("ctrl-c-1", &["Ctrl+C"]),
+            keys("ctrl-c-2", &["Ctrl+C"]),
+            wait_exit("exit"),
+        ]
+    };
+
+    // A fullscreen launch killed before its boot check is healthy.
+    let capture = probe.launch_under_cmd(&workspace, SIZE, &killed());
+    let context = "the first kill";
+    assert_eq!(capture.exit_code(), 1, "{context}");
+    let kill = capture.screen("kill");
+    assert_eq!(kill["buffer"].str(), "alternate", "{context}");
+    assert_shell_modes(kill, true, context);
+    assert_eq!(
+        capture.transcript(),
+        shell_lines(),
+        "{context}: main screen"
+    );
+    let entries = pending(&probe);
+    assert_eq!(entries.len(), 1, "{context}: pending entries");
+    let (pid, entry) = &entries[0];
+    assert!(pid.parse::<u32>().is_ok(), "{context}: {pid}");
+    assert!(
+        entry["startedAt"].integer() > now_ms() - 60_000,
+        "{context}"
+    );
+    assert_eq!(entry["version"].str(), VERSION, "{context}");
+    assert_eq!(entry["host"].str(), host, "{context}");
+    assert_eq!(entry["platform"].str(), "windows", "{context}");
+    assert_eq!(strikes(&probe), None, "{context}");
+
+    // The relaunch: notice 1, the classic renderer and one strike; killing it adds none.
+    let capture = probe.launch_under_cmd(&workspace, SIZE, &killed());
+    let context = "the first strike";
+    assert_eq!(capture.exit_code(), 1, "{context}");
+    let kill = capture.screen("kill");
+    assert_eq!(kill["buffer"].str(), "main", "{context}");
+    assert_shell_modes(kill, false, context);
+    let mut expected = notice_1.clone();
+    expected.extend(classic_top(&shown));
+    assert_eq!(after_shell(&capture), expected, "{context}");
+    assert!(pending(&probe).is_empty(), "{context}: pending");
+    assert_eq!(strikes(&probe), Some(one_strike.clone()), "{context}");
+
+    // Fullscreen again, killed.
+    let capture = probe.launch_under_cmd(&workspace, SIZE, &killed());
+    let context = "the second kill";
+    assert_eq!(
+        capture.screen("kill")["buffer"].str(),
+        "alternate",
+        "{context}"
+    );
+    assert_eq!(capture.transcript(), shell_lines(), "{context}: no notice");
+    assert_eq!(pending(&probe).len(), 1, "{context}");
+    assert_eq!(strikes(&probe), Some(one_strike.clone()), "{context}");
+
+    // The second strike turns fullscreen off, with notice 2.
+    let capture = probe.launch_under_cmd(&workspace, SIZE, &ctrl_c_twice());
+    let context = "the second strike";
+    assert_eq!(capture.exit_code(), 0, "{context}");
+    let mut expected = notice_2.clone();
+    expected.extend(classic_top(&shown));
+    expected.push(CTRL_C_HINT.into());
+    assert_eq!(after_shell(&capture), expected, "{context}");
+    let after = capture.screen("exit");
+    assert_restored(after, context);
+    let footer = (0..SIZE.1)
+        .rfind(|index| row(after, *index) == CTRL_C_HINT)
+        .expect("the footer");
+    assert_eq!(
+        after["cursor"]["row"].integer() as usize,
+        footer + 1,
+        "{context}"
+    );
+    assert_eq!(after["cursor"]["col"].integer(), 0, "{context}");
+    let state = probe.global_state();
+    assert_eq!(state.get("fullscreenBootPending"), None, "{context}");
+    assert_eq!(state.get("fullscreenBootStrikes"), None, "{context}");
+    let disabled = state["fullscreenAutoDisabled"].clone();
+    assert_eq!(disabled["version"].str(), VERSION, "{context}");
+    assert_eq!(disabled["strikes"].integer(), 2, "{context}");
+    assert!(disabled["at"].integer() > now_ms() - 120_000, "{context}");
+
+    // Fullscreen stays off, silently.
+    let capture = probe.launch_under_cmd(&workspace, SIZE, &ctrl_c_twice());
+    let context = "turned off";
+    let mut expected = classic_top(&shown);
+    expected.push(CTRL_C_HINT.into());
+    assert_eq!(after_shell(&capture), expected, "{context}");
+    assert_eq!(
+        boot_keys(&probe),
+        [("fullscreenAutoDisabled".into(), disabled)]
+    );
+
+    // /tui fullscreen clears the state; a later launch is fullscreen and leaves no boot key.
+    let steps = [
+        composer(),
+        text("command", "/tui fullscreen"),
+        keys("switch", &["Enter"]),
+        keys("ctrl-c-1", &["Ctrl+C"]),
+        keys("ctrl-c-2", &["Ctrl+C"]),
+        wait_exit("exit"),
+    ];
+    let capture = probe.launch_under_cmd(&workspace, SIZE, &steps);
+    assert_eq!(capture.screen("switch")["buffer"].str(), "alternate");
+    assert_eq!(capture.exit_code(), 0);
+    assert!(boot_keys(&probe).is_empty(), "after /tui fullscreen");
+    let capture = probe.launch_under_cmd(&workspace, SIZE, &ctrl_c_twice());
+    assert_eq!(capture.screen("composer")["buffer"].str(), "alternate");
+    assert_clean_fullscreen_exit(&capture, "fullscreen again");
+    assert!(boot_keys(&probe).is_empty(), "after a clean exit");
+    probe.assert_no_provider_request();
+}
+
+/// A process id that no process holds any more: a child that has already exited.
+fn dead_pid() -> u32 {
+    let system_root = env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    let mut child = Command::new(format!(r"{system_root}\System32\cmd.exe"))
+        .args(["/d", "/c", "exit"])
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    child.wait().unwrap();
+    pid
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn seeded_pending_entries_by_age_host_and_process() {
+    let expiry = common::fixture("terminal/fullscreen-pending-expiry.json");
+    let notice = notice_rows(&expiry["cases"][0]["expect"]["notice"]["rows"]);
+    let host = host_name();
+    let live = std::process::id();
+    let dead = dead_pid();
+    let minutes = |n: i64| now_ms() - n * 60_000;
+    let days = |n: i64| now_ms() - n * 86_400_000;
+    let entry = |started: i64, host: &str| {
+        Json::parse(&format!(
+            r#"{{"startedAt": {started}, "version": "{VERSION}", "host": "{host}", "platform": "windows"}}"#
+        ))
+    };
+    struct Case {
+        name: &'static str,
+        seed: Vec<(String, Json)>,
+        classic: bool,
+        notice: bool,
+        /// The pending entries left after the launch's clean exit.
+        left: Vec<String>,
+        strikes: bool,
+    }
+    let pending = |entries: Vec<(u32, Json)>| {
+        vec![(
+            "fullscreenBootPending".to_string(),
+            Json::Object(
+                entries
+                    .into_iter()
+                    .map(|(pid, entry)| (pid.to_string(), entry))
+                    .collect(),
+            ),
+        )]
+    };
+    let cases = [
+        Case {
+            name: "dead, 11 minutes",
+            seed: pending(vec![(dead, entry(minutes(11), &host))]),
+            classic: true,
+            notice: true,
+            left: vec![],
+            strikes: true,
+        },
+        Case {
+            name: "dead, 31 days",
+            seed: pending(vec![(dead, entry(days(31), &host))]),
+            classic: true,
+            notice: true,
+            left: vec![],
+            strikes: true,
+        },
+        Case {
+            name: "live, 11 minutes",
+            seed: pending(vec![(live, entry(minutes(11), &host))]),
+            classic: false,
+            notice: false,
+            left: vec![],
+            strikes: false,
+        },
+        Case {
+            name: "live reused id, 2 minutes",
+            seed: pending(vec![(live, entry(minutes(2), &host))]),
+            classic: false,
+            notice: false,
+            left: vec![live.to_string()],
+            strikes: false,
+        },
+        Case {
+            name: "mixed",
+            seed: pending(vec![
+                (live, entry(minutes(9), &host)),
+                (dead, entry(days(31), "other-host")),
+                (dead + 4, entry(days(29), "other-host")),
+            ]),
+            classic: false,
+            notice: false,
+            left: vec![live.to_string(), (dead + 4).to_string()],
+            strikes: false,
+        },
+        Case {
+            name: "turned off 31 days ago",
+            seed: vec![(
+                "fullscreenAutoDisabled".to_string(),
+                Json::parse(&format!(
+                    r#"{{"version": "{VERSION}", "at": {}, "strikes": 2}}"#,
+                    days(31)
+                )),
+            )],
+            classic: true,
+            notice: false,
+            left: vec![],
+            strikes: false,
+        },
+    ];
+    for case in cases {
+        let context = case.name;
+        let probe = Probe::new();
+        let workspace = probe.dir("ws");
+        probe.seed_profile(&[&workspace]);
+        let shown = workspace.to_string_lossy().into_owned();
+        let seed = case.seed.clone();
+        probe.edit_global_state(|members| members.extend(seed));
+        let steps = [
+            composer(),
+            keys("ctrl-c-1", &["Ctrl+C"]),
+            keys("ctrl-c-2", &["Ctrl+C"]),
+            wait_exit("exit"),
+        ];
+        let capture = probe.launch(&workspace, SIZE, &steps);
+        assert_eq!(capture.exit_code(), 0, "{context}");
+        let first = capture.screen("composer");
+        let buffer = if case.classic { "main" } else { "alternate" };
+        assert_eq!(first["buffer"].str(), buffer, "{context}");
+        if case.classic {
+            let mut expected = match case.notice {
+                true => notice.clone(),
+                false => Vec::new(),
+            };
+            expected.extend(classic_top(&shown));
+            let rows: Vec<String> = (0..expected.len()).map(|index| row(first, index)).collect();
+            assert_eq!(rows, expected, "{context}");
+        }
+        // The order of the entries is not compared (ADR 0015).
+        let mut left: Vec<String> = self::pending(&probe)
+            .into_iter()
+            .map(|(pid, _)| pid)
+            .collect();
+        left.sort();
+        let mut kept = case.left.clone();
+        kept.sort();
+        assert_eq!(left, kept, "{context}: pending entries");
+        let one = Json::parse(&format!(r#"{{"count": 1, "version": "{VERSION}"}}"#));
+        assert_eq!(strikes(&probe), case.strikes.then_some(one), "{context}");
+        if let Some((_, disabled)) = case
+            .seed
+            .iter()
+            .find(|(name, _)| name == "fullscreenAutoDisabled")
+        {
+            assert_eq!(
+                probe.global_state().get("fullscreenAutoDisabled"),
+                Some(disabled),
+                "{context}: unchanged"
+            );
+        }
+    }
+}
+
+/// The console-mode test's wrapper: this test, alone and printing as it runs.
+const WRAPPER_TEST: &str = "interactive_console_mode_wrapper";
+const WRAPPER_FLAGS: [&str; 5] = [
+    "--exact",
+    "--ignored",
+    "--nocapture",
+    "--test-threads=1",
+    "--color=never",
+];
+/// Environment names the wrapper reads: where it writes the modes, the program it runs and the
+/// label of its printed lines.
+const REPORT: &str = "CONSOLE_MODE_REPORT";
+const TARGET: &str = "CONSOLE_MODE_TARGET";
+const LABEL: &str = "CONSOLE_MODE_LABEL";
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn console_modes_around_an_interactive_launch() {
+    let fixture = common::fixture("terminal/console-mode-interactive-80x24.json");
+    let hex = |text: &str| u32::from_str_radix(text.trim_start_matches("0x"), 16).unwrap();
+    let direct = &fixture["wrappers"][0]["observed"];
+    let input_before = hex(direct["inputBefore"].str());
+    let during = hex(direct["inputDuring"].str());
+    let on_exit: Vec<u32> = direct["inputOnExit"]
+        .strings()
+        .iter()
+        .map(|v| hex(v))
+        .collect();
+    let output = hex(direct["outputBefore"].str());
+    for exit in ["ctrlc", "exit"] {
+        let probe = Probe::new();
+        let workspace = probe.dir("ws");
+        probe.seed_profile(&[&workspace]);
+        let report = probe.dir("report").join("modes.txt");
+        let mut steps = vec![composer(), sleep("idle", 2500)];
+        match exit {
+            "ctrlc" => steps.push(keys_apart("ctrl-c", &["Ctrl+C", "Ctrl+C"], 320)),
+            _ => steps.extend([
+                text("command", "/exit"),
+                sleep("pause", 300),
+                keys("enter", &["Enter"]),
+            ]),
+        }
+        steps.push(wait_exit("exit"));
+        let wrapper = env::current_exe().unwrap();
+        let mut args = vec![WRAPPER_TEST];
+        args.extend(WRAPPER_FLAGS);
+        let capture = probe.launch_program(
+            &wrapper.to_string_lossy(),
+            &args,
+            &workspace,
+            (80, 24),
+            &steps,
+            &[
+                (REPORT, report.to_string_lossy().into_owned()),
+                (TARGET, env!("CARGO_BIN_EXE_ryuzi").to_owned()),
+                (LABEL, exit.to_owned()),
+            ],
+        );
+        let context = format!("exit by {exit}");
+        assert_eq!(capture.exit_code(), 0, "{context}: the wrapper");
+        let text = fs::read_to_string(&report).expect("the wrapper's report");
+        let mut samples = Vec::new();
+        let (mut before, mut after, mut code) = (None, None, None);
+        for line in text.lines() {
+            let fields: Vec<&str> = line.split(' ').collect();
+            let modes = || {
+                (
+                    fields[1].parse::<u32>().unwrap(),
+                    fields[2].parse::<u32>().unwrap(),
+                )
+            };
+            match fields[0] {
+                "before" => before = Some(modes()),
+                "sample" => samples.push(modes()),
+                "after" => after = Some(modes()),
+                "exit" => code = Some(fields[1].parse::<i32>().unwrap()),
+                other => panic!("report line {other:?}"),
+            }
+        }
+        assert_eq!(before, Some((input_before, output)), "{context}: before");
+        assert_eq!(after, Some((input_before, output)), "{context}: after");
+        assert_eq!(code, Some(0), "{context}: ryuzi's exit code");
+        assert!(
+            samples.iter().all(|(_, out)| *out == output),
+            "{context}: output mode changed: {samples:?}"
+        );
+        let inputs: Vec<u32> = samples.iter().map(|(input, _)| *input).collect();
+        let mut expected = vec![input_before, during];
+        expected.extend(on_exit[1..].iter().copied());
+        let without_step: Vec<u32> = vec![input_before, during, input_before];
+        assert!(
+            inputs == expected || inputs == without_step,
+            "{context}: input modes {inputs:x?}, expected {expected:x?}"
+        );
+        if inputs == without_step {
+            eprintln!("{context}: the sampler did not see the 0x0007 step");
+        }
+        let transcript = capture.transcript();
+        let before_line = format!(
+            "[conmode {exit}-before] in={} out={}",
+            direct["inputBefore"].str(),
+            direct["outputBefore"].str()
+        );
+        let at = transcript
+            .iter()
+            .position(|line| line.trim_end() == before_line)
+            .unwrap_or_else(|| panic!("{context}: {transcript:?}"));
+        assert_eq!(
+            transcript[at + 1].trim_end(),
+            format!(
+                "[conmode {exit}-after] in={} out={}",
+                direct["inputAfter"].str(),
+                direct["outputAfter"].str()
+            ),
+            "{context}: ryuzi left nothing on the main screen"
+        );
+        assert_eq!(
+            transcript[at + 2].trim_end(),
+            format!("[conmode {exit}] child exit Some(0)"),
+            "{context}"
+        );
+    }
+}
+
+/// The wrapper side of the console-mode test. It does nothing unless that test starts it on the
+/// pseudo console with the report path, the program and a label in the environment. While the
+/// program runs, a sampler reads both modes on its own handles as often as it can and records
+/// each change.
+#[test]
+#[ignore = "started on the pseudo console by the console-mode test"]
+fn interactive_console_mode_wrapper() {
+    let Some(report) = env::var_os(REPORT) else {
+        return;
+    };
+    let target = env::var_os(TARGET).expect("the program to wrap");
+    let label = env::var(LABEL).expect("a label");
+    let read = || (console_mode("CONIN$"), console_mode("CONOUT$"));
+    let (input_before, output_before) = read();
+    println!("[conmode {label}-before] in={input_before:#06X} out={output_before:#06X}");
+    let stop = Arc::new(AtomicBool::new(false));
+    let sampler = {
+        let stop = Arc::clone(&stop);
+        thread::spawn(move || {
+            let input = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open("CONIN$")
+                .unwrap();
+            let output = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open("CONOUT$")
+                .unwrap();
+            let started = Instant::now();
+            let mut changes: Vec<(u128, u32, u32)> = Vec::new();
+            let mut last = None;
+            while !stop.load(Ordering::Relaxed) {
+                let now = (mode_of(&input), mode_of(&output));
+                if last != Some(now) {
+                    changes.push((started.elapsed().as_micros(), now.0, now.1));
+                    last = Some(now);
+                }
+                thread::yield_now();
+            }
+            changes
+        })
+    };
+    let status = Command::new(target)
+        .env_remove(REPORT)
+        .env_remove(TARGET)
+        .env_remove(LABEL)
+        .status()
+        .expect("run the wrapped program on the console");
+    stop.store(true, Ordering::Relaxed);
+    let changes = sampler.join().unwrap();
+    let (input_after, output_after) = read();
+    println!("[conmode {label}-after] in={input_after:#06X} out={output_after:#06X}");
+    println!("[conmode {label}] child exit {:?}", status.code());
+    let mut text = format!("before {input_before} {output_before}\n");
+    for (_, input, output) in &changes {
+        text.push_str(&format!("sample {input} {output}\n"));
+    }
+    text.push_str(&format!("after {input_after} {output_after}\n"));
+    text.push_str(&format!("exit {}\n", status.code().unwrap_or(-1)));
+    fs::write(report, text).unwrap();
+}
+
+fn mode_of(console: &fs::File) -> u32 {
+    use std::ffi::c_void;
+    use std::os::windows::io::AsRawHandle;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetConsoleMode(console: *mut c_void, mode: *mut u32) -> i32;
+    }
+    let mut mode = 0;
+    // SAFETY: the handle is open for the duration of the call, and `mode` is valid for writes.
+    unsafe { GetConsoleMode(console.as_raw_handle(), &mut mode) };
+    mode
+}
+
+/// The mode of the console input or screen buffer `name` (`CONIN$`, `CONOUT$`) opens.
+fn console_mode(name: &str) -> u32 {
+    let console = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(name)
+        .unwrap_or_else(|error| panic!("open {name}: {error}"));
+    mode_of(&console)
+}

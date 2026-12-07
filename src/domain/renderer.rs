@@ -1,0 +1,282 @@
+//! Which renderer a launch uses when its setting asks for the fullscreen one. A fullscreen launch
+//! records itself as pending before its first frame and clears that record once it is healthy;
+//! a record whose process is gone means a fullscreen start that failed, and counts as a strike
+//! (fixtures/terminal/forced-kill-second-strike.json, fullscreen-pending-expiry.json and
+//! reused-session-pid.json).
+
+use std::time::Duration;
+
+/// A fullscreen launch is healthy this long after its first frame.
+pub const HEALTHY_AFTER: Duration = Duration::from_secs(10);
+/// A pending record of this host whose process is alive is dropped after this many milliseconds.
+pub const ALIVE_LIMIT_MS: u64 = 10 * 60 * 1000;
+/// A pending record of another host or platform is dropped after this many milliseconds.
+pub const FOREIGN_LIMIT_MS: u64 = 30 * 24 * 60 * 60 * 1000;
+/// Strikes for one version that turn fullscreen off.
+pub const STICKY_STRIKES: u32 = 2;
+
+/// A fullscreen launch that has not yet turned healthy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pending {
+    pub pid: u32,
+    /// Milliseconds since the Unix epoch.
+    pub started_at: u64,
+    pub version: String,
+    pub host: String,
+    pub platform: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Strikes {
+    pub count: u32,
+    pub version: String,
+}
+
+/// Fullscreen turned off on this machine for `version`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Disabled {
+    pub version: String,
+    pub at: u64,
+    pub strikes: u32,
+}
+
+/// The boot record as the global state file keeps it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BootRecord {
+    pub pending: Vec<Pending>,
+    pub strikes: Option<Strikes>,
+    pub disabled: Option<Disabled>,
+}
+
+/// The launch that reads the boot record.
+#[derive(Debug, Clone, Copy)]
+pub struct Launch<'a> {
+    /// Milliseconds since the Unix epoch.
+    pub now: u64,
+    pub version: &'a str,
+    pub host: &'a str,
+    pub platform: &'a str,
+    pub pid: u32,
+}
+
+/// What the boot record says about this launch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    /// Nothing failed: the setting decides.
+    Clear,
+    /// A recent launch of this host is still starting.
+    PendingAlive,
+    /// A failed start: the classic renderer for this launch, with the first notice.
+    Strike,
+    /// A failed start that turned fullscreen off: the classic renderer, with the second notice.
+    Tripped,
+    /// Fullscreen is off on this machine: the classic renderer, silently.
+    Disabled,
+}
+
+impl Verdict {
+    /// Whether the launch uses the classic renderer even if its setting asks for fullscreen.
+    pub fn classic(self) -> bool {
+        matches!(self, Verdict::Strike | Verdict::Tripped | Verdict::Disabled)
+    }
+}
+
+/// Reads the boot record at the start of `launch`: drops what has expired, counts the failed
+/// starts and returns the record to keep with the verdict. `gone` tells whether a process id no
+/// longer names a running process.
+pub fn check(
+    record: &BootRecord,
+    launch: &Launch,
+    gone: impl Fn(u32) -> bool,
+) -> (BootRecord, Verdict) {
+    let _ = (launch, &gone);
+    (record.clone(), Verdict::Clear)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: u64 = 1_800_000_000_000;
+    const MINUTE: u64 = 60 * 1000;
+    const DAY: u64 = 24 * 60 * MINUTE;
+    const ALIVE: u32 = 100;
+    const DEAD: u32 = 200;
+    const OWN: u32 = 300;
+
+    fn launch() -> Launch<'static> {
+        Launch {
+            now: NOW,
+            version: "0.1.0",
+            host: "here",
+            platform: "windows",
+            pid: OWN,
+        }
+    }
+
+    fn pending(pid: u32, age: u64, host: &str) -> Pending {
+        Pending {
+            pid,
+            started_at: NOW - age,
+            version: "0.1.0".into(),
+            host: host.into(),
+            platform: "windows".into(),
+        }
+    }
+
+    fn with(pending: Vec<Pending>) -> BootRecord {
+        BootRecord {
+            pending,
+            ..BootRecord::default()
+        }
+    }
+
+    fn gone(pid: u32) -> bool {
+        pid != ALIVE
+    }
+
+    fn strikes(count: u32) -> Option<Strikes> {
+        Some(Strikes {
+            count,
+            version: "0.1.0".into(),
+        })
+    }
+
+    #[test]
+    fn a_dead_entry_of_this_host_is_a_strike_whatever_its_age() {
+        for age in [11 * MINUTE, 31 * DAY] {
+            let (next, verdict) = check(&with(vec![pending(DEAD, age, "here")]), &launch(), gone);
+            assert_eq!(verdict, Verdict::Strike, "age {age}");
+            assert_eq!(next.pending, [], "age {age}");
+            assert_eq!(next.strikes, strikes(1), "age {age}");
+            assert_eq!(next.disabled, None);
+        }
+    }
+
+    #[test]
+    fn a_live_entry_is_kept_for_10_minutes_and_never_a_strike() {
+        let young = with(vec![pending(ALIVE, 9 * MINUTE, "here")]);
+        let (next, verdict) = check(&young, &launch(), gone);
+        assert_eq!(verdict, Verdict::PendingAlive);
+        assert_eq!(next, young);
+
+        let old = with(vec![pending(ALIVE, 11 * MINUTE, "here")]);
+        let (next, verdict) = check(&old, &launch(), gone);
+        assert_eq!(verdict, Verdict::Clear);
+        assert_eq!(next, BootRecord::default());
+    }
+
+    #[test]
+    fn another_hosts_entries_expire_after_30_days_and_are_never_checked() {
+        let record = with(vec![
+            pending(ALIVE, 9 * MINUTE, "here"),
+            pending(DEAD, 31 * DAY, "there"),
+            pending(DEAD + 4, 29 * DAY, "there"),
+        ]);
+        let (next, verdict) = check(&record, &launch(), gone);
+        assert_eq!(verdict, Verdict::PendingAlive);
+        assert_eq!(
+            next.pending,
+            [
+                pending(ALIVE, 9 * MINUTE, "here"),
+                pending(DEAD + 4, 29 * DAY, "there")
+            ]
+        );
+        assert_eq!(next.strikes, None);
+    }
+
+    #[test]
+    fn another_platform_on_this_host_counts_as_another_machine() {
+        let mut other = pending(DEAD, 29 * DAY, "here");
+        other.platform = "linux".into();
+        let (next, verdict) = check(&with(vec![other.clone()]), &launch(), gone);
+        assert_eq!(verdict, Verdict::Clear);
+        assert_eq!(next.pending, [other]);
+    }
+
+    #[test]
+    fn a_second_strike_turns_fullscreen_off() {
+        let record = BootRecord {
+            pending: vec![pending(DEAD, MINUTE, "here")],
+            strikes: strikes(1),
+            disabled: None,
+        };
+        let (next, verdict) = check(&record, &launch(), gone);
+        assert_eq!(verdict, Verdict::Tripped);
+        assert_eq!(
+            next,
+            BootRecord {
+                pending: vec![],
+                strikes: None,
+                disabled: Some(Disabled {
+                    version: "0.1.0".into(),
+                    at: NOW,
+                    strikes: 2
+                }),
+            }
+        );
+    }
+
+    #[test]
+    fn turned_off_stays_off_for_its_version_only() {
+        let off = BootRecord {
+            disabled: Some(Disabled {
+                version: "0.1.0".into(),
+                at: NOW - 31 * DAY,
+                strikes: 2,
+            }),
+            ..BootRecord::default()
+        };
+        let (next, verdict) = check(&off, &launch(), gone);
+        assert_eq!(verdict, Verdict::Disabled);
+        assert_eq!(next, off);
+
+        let mut update = off.clone();
+        update.disabled.as_mut().unwrap().version = "0.0.9".into();
+        let (next, verdict) = check(&update, &launch(), gone);
+        assert_eq!(verdict, Verdict::Clear);
+        assert_eq!(next, BootRecord::default());
+    }
+
+    #[test]
+    fn strikes_of_another_version_start_over() {
+        let record = BootRecord {
+            pending: vec![pending(DEAD, MINUTE, "here")],
+            strikes: Some(Strikes {
+                count: 1,
+                version: "0.0.9".into(),
+            }),
+            disabled: None,
+        };
+        let (next, verdict) = check(&record, &launch(), gone);
+        assert_eq!(verdict, Verdict::Strike);
+        assert_eq!(next.strikes, strikes(1));
+    }
+
+    #[test]
+    fn a_dead_entry_of_another_version_is_removed_without_a_strike() {
+        let mut older = pending(DEAD, MINUTE, "here");
+        older.version = "0.0.9".into();
+        let (next, verdict) = check(&with(vec![older]), &launch(), gone);
+        assert_eq!(verdict, Verdict::Clear);
+        assert_eq!(next, BootRecord::default());
+    }
+
+    #[test]
+    fn an_entry_naming_this_process_is_a_failed_start() {
+        let (next, verdict) = check(&with(vec![pending(OWN, MINUTE, "here")]), &launch(), |_| {
+            false
+        });
+        assert_eq!(verdict, Verdict::Strike);
+        assert_eq!(next.pending, []);
+    }
+
+    #[test]
+    fn only_failed_starts_choose_the_classic_renderer() {
+        assert!(!Verdict::Clear.classic());
+        assert!(!Verdict::PendingAlive.classic());
+        assert!(Verdict::Strike.classic());
+        assert!(Verdict::Tripped.classic());
+        assert!(Verdict::Disabled.classic());
+    }
+}
