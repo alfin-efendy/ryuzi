@@ -1,0 +1,18 @@
+{
+  "ticket": "P06",
+  "entry": "Both branches of the history-transfer confirmation: while it is pending and after it is cancelled the previous selection, including none, is unchanged; after it is accepted the target is the Active Model and nothing is sent until the next submitted prompt, whose recipient and Conversation History are checked.",
+  "seam": "S3, with the panel's S2 cells on a Ratatui test backend at 120x40",
+  "conditions": "Domain: Session::choose returns Confirm(Consent { target, from, messages }) when the history is not empty and there is no Active Model or the target is on another Provider (plans/001-product-design.md, routing table rows 5 and 6); the pending Model is not a route, so a prompt still goes to the previous Active Model and nowhere else; cancel discards it; confirm makes it the Active Model and sets the wait for a submitted prompt (P06-dispatch-restriction). Shell: the panel takes the composer's place at the bottom of the screen in the pattern of the comparator's model switch confirmation (fixtures/selection/model-picker-populated-120x40.json rows 30 to 39: an overline of '▔' across the width, the title, a subtitle, a blank row, the explanation, a blank row, '  ❯ 1. Yes, switch to <id>', '    2. No, go back', a blank row, '  Enter to confirm · Esc to cancel'); Up and Down move the focus and wrap; Enter on Yes accepts, Enter on No and Esc cancel. Wording that is Ryuzi's own, since the comparator has no transfer between Providers (ADR 0001): title '  Switch model?' as the comparator's, subtitle '  <Name> receives this conversation with your next prompt', explanation 'Switching to <id> on <Name> sends it the <n> messages of this conversation with your next prompt. Nothing is sent until then.' wrapped at words four cells short of the width and two cells in. Results under the echoed command line: accepted, the /model result of P06.json and the user setting saved; cancelled, 'Kept model as <id>' as the comparator's Esc result (fixtures/selection/env-model-120x40.json, with the ID unchanged), or 'Kept no model selected' (Ryuzi's own) when there is none. No consent input reaches any payload. The comparator's own confirmation concerns its prompt cache and appears for a different trigger; only its pattern is followed, and the panel's rows are not compared with it.",
+  "evidence": {
+    "F04": ["docs/adr/0001-parity-contract.md", "fixtures/selection/model-picker-populated-120x40.json", "fixtures/selection/env-model-120x40.json", "plans/001-product-design.md", ".scratch/multi-provider-chat/spec.md"]
+  },
+  "gates": [],
+  "predecessors": [],
+  "builtOn": "p04/w7-p04-slash-menu-and-mentions at 3c7360c",
+  "testName": "a_selection_from_none_waits_for_consent_and_going_back_leaves_no_model",
+  "read": ["fixtures/selection/model-picker-populated-120x40.json", "fixtures/selection/env-model-120x40.json"],
+  "tests": ["src/domain/session/tests.rs", "src/application/chat/tests.rs", "src/adapters/input/tui/tests.rs"],
+  "source": ["src/domain/session.rs", "src/application/chat.rs", "src/adapters/input/tui/conversation.rs", "src/adapters/input/tui/view.rs", "src/adapters/input/tui.rs"],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-07)"
+}

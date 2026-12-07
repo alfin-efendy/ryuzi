@@ -1,0 +1,18 @@
+{
+  "ticket": "P06",
+  "entry": "The selection states of the routing table: an empty Session with and without a Default Model, an empty-history Provider switch, a same-Provider change, and, with history, a removed credential or Model followed by a login to a second Provider that has a default, which selects nothing and transfers nothing; cancelling a later selection leaves the Model unset.",
+  "seam": "S3",
+  "conditions": "Domain rules (plans/001-product-design.md, 'Routing, access and consent'): a login with a usable Active Model keeps it, even when the new Provider has a Default Model; a login without one in an empty Session adopts the new Provider's Default Model, or leaves the selection unset when it has none; lost access (logout) unsets an Active Model on that Provider and discards any pending selection, keeping the history; a Model confirmed unavailable does the same; a login without a usable Active Model and with history adds access only; an explicit selection in an empty Session or between Models of the Active Model's Provider applies at once with no confirmation; with history, a selection from none or to another Provider waits for consent, and Cancel leaves it as it was. Access: the Chat keeps the catalogs of the Providers logged in to; /logout <provider> and Chat::logout remove the credential from the store and the access. A Model confirmed unavailable is reported through Chat::forget_model, which no live path calls yet (a catalog refresh on resume is M3's); its rule is checked at S3 only. A submitted prompt with no Active Model sends nothing (ADR 0010 part 2).",
+  "evidence": {
+    "F04": ["plans/001-product-design.md", "docs/adr/0001-parity-contract.md", "docs/adr/0010-credentials-rejected-prompts-headless-consent-and-journal.md", ".scratch/multi-provider-chat/spec.md"]
+  },
+  "gates": [],
+  "predecessors": [],
+  "builtOn": "p04/w7-p04-slash-menu-and-mentions at 3c7360c",
+  "testName": "a_removed_credential_unsets_the_model_and_a_second_login_adopts_nothing",
+  "read": ["plans/001-product-design.md"],
+  "tests": ["src/domain/session/tests.rs", "src/application/chat/tests.rs", "src/adapters/input/tui/tests.rs"],
+  "source": ["src/domain/session.rs", "src/application/chat.rs", "src/adapters/output/credentials.rs"],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-07)"
+}

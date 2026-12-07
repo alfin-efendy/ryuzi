@@ -1,0 +1,19 @@
+{
+  "ticket": "P06",
+  "entry": "The history dispatch rule: compaction, suggestion, fallback and delegated intents before the first prompt, and after a confirmed transfer before the next prompt, send zero Session payloads; a same-Provider change cannot release the wait; after the prompt, a helper aimed at the other Provider is still denied.",
+  "seam": "S3, with synthetic intents",
+  "conditions": "Immediately before every request carrying Session content, Session::dispatch(intent, recipient) requires a usable Active Model and a recipient equal to its Provider, or denies with NoModel or OtherProvider (plans/001-product-design.md, 'History dispatch rule'). The wait for a submitted prompt holds at the Session's start (ADR 0007: no model request of any kind before an explicitly submitted prompt) and again after a confirmed transfer; only Intent::Prompt releases it, and any other intent is denied with AwaitingPrompt until then. A same-Provider change leaves the wait as it is. The Chat builds a Turn only after the check, with the history and, for a prompt, the prompt once; a denied intent builds nothing, so no adapter records a request. The intents are synthetic: Ryuzi has no compaction, suggestion, fallback, delegated or title requests yet, so Chat::helper and the helper intents are reached from tests only until the tickets that send them; the comparator's session-title request at the first prompt (fixtures/terminal/stream-two-chunks-120x40.json, step 'Enter') is not sent.",
+  "evidence": {
+    "F04": ["plans/001-product-design.md", "docs/adr/0007-no-model-request-before-a-submitted-prompt.md", "docs/adr/0001-parity-contract.md"],
+    "F05": ["fixtures/terminal/stream-two-chunks-120x40.json"]
+  },
+  "gates": [],
+  "predecessors": [],
+  "builtOn": "p04/w7-p04-slash-menu-and-mentions at 3c7360c",
+  "testName": "helpers_send_nothing_until_a_submitted_prompt_and_never_to_another_provider",
+  "read": ["plans/001-product-design.md"],
+  "tests": ["src/domain/session/tests.rs", "src/application/chat/tests.rs"],
+  "source": ["src/domain/session.rs", "src/application/chat.rs"],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-07)"
+}

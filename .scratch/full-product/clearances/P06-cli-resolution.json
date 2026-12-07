@@ -1,0 +1,18 @@
+{
+  "ticket": "P06",
+  "entry": "Selector resolution with the synthetic org/model in both catalogs: a bare org/model fails with no selection and no request; provider-b::org/model selects one Provider and sends only org/model; a Model ID holding '::' is split once; a headless choice that needs consent fails before dispatch (ADR 0010 part 3).",
+  "seam": "S3 for the two-Provider cases; S1 for the live binary's interactive --model, which has one Provider",
+  "conditions": "Domain: SelectedModel::parse splits at the first '::' only; resolve against the Providers the user has access to: a qualified selector needs its Provider among them (else 'Not logged in to provider: <id>') and keeps the rest verbatim, including '/' and further '::'; a bare ID belongs to the one Provider whose catalog lists it or does not list its Models (the environment's Anthropic adapter lists none, so print mode keeps its behaviour); none is 'No provider offers the model <id>', several is ambiguous, listing the candidate Providers ('More than one provider offers the model <id>: <ids>. Name one as <provider>::<id>'); either leaves the selection unchanged and sends nothing. Resolving is not consent. Callers: the shell's /model, the shell's --model at launch, and print mode all resolve through the Chat (print mode through choose_headless), so interactive and print callers share the rules. Interactive --model: 'ryuzi --model <value>' opens the shell with that selection; a value that names no Model ends the launch before the shell opens with 'error: <message>' on stderr and exit status 1 (Ryuzi's own; the comparator has no Providers and accepts any ID). Headless: Chat::choose_headless refuses a selection that would need consent with Refused::Consent naming the Provider and the Model ('Sending this conversation to <Name> (<provider>::<id>) needs your confirmation, which a non-interactive run cannot give. Nothing was sent.'), leaves the selection unchanged and sends nothing; print mode has no history before sessions (M3), so the refusal is reachable at S3 only until then. Print mode's existing boundaries stay: openai::gpt-5, ::claude-sonnet-4-6 and anthropic:: remain unsupported invocations (tests/print.rs).",
+  "evidence": {
+    "F04": ["plans/001-product-design.md", "docs/adr/0001-parity-contract.md", "docs/adr/0010-credentials-rejected-prompts-headless-consent-and-journal.md", "docs/adr/0020-require-a-configured-model-in-print-mode.md", "fixtures/selection/launch-model-flag-120x40.json"]
+  },
+  "gates": [],
+  "predecessors": [],
+  "builtOn": "p04/w7-p04-slash-menu-and-mentions at 3c7360c",
+  "testName": "a_bare_id_in_both_catalogs_fails_and_a_qualified_one_sends_only_the_id",
+  "read": ["plans/001-product-design.md", "fixtures/selection/launch-model-flag-120x40.json"],
+  "tests": ["src/domain/model.rs", "src/application/chat/tests.rs", "src/adapters/input/tui/tests.rs", "tests/terminal_model.rs", "tests/print.rs"],
+  "source": ["src/domain/model.rs", "src/application/chat.rs", "src/adapters/input/cli.rs", "src/main.rs"],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-07)"
+}

@@ -1,0 +1,18 @@
+{
+  "ticket": "P06",
+  "entry": "A reply released one stream part at a time on a Ratatui test backend: the first part shows before the last arrives, and the completed stream yields one reply.",
+  "seam": "S3 (a gated recording Provider) with S2 cells on a Ratatui test backend at 120x40; S2 on the pseudo console for the differential",
+  "conditions": "The ticket asks for the first chunk to be visible before the final chunk arrives. The characterized contract (fixtures/terminal/stream-two-chunks-120x40.json, evidence dcca5600-aff7-4a79-95a1-01d78ef1c195) has 'firstChunkVisibleBeforeFinal': false: the comparator draws no reply text before its content block stops, and the first delta shows only in the spinner row's token count. Under ADR 0001 the observed behaviour is followed: the first part is visible before the last as the spinner row's '↓ N tokens' (N the received text's length divided by 4 and rounded: 6 characters 2, 12 characters 3), and the reply's text is drawn once at its block's end, before the message ends; the ticket's wording is read that way, and the difference is reported. Rows at 120x40: the prompt echo '❯ <prompt>' (ordinary space) on row 6; while the Turn runs, row 34 (three rows above the composer's top rule, the row above the notice row) shows '<frame> <verb>…', and from the first text part on '<frame> <verb>… (<seconds>s · ↓ <N> tokens)'; at the block's end the reply from row 8, '● ' before its first row and two spaces before the others; at the message's end the spinner row is blank and the completion row '✻ <past verb> for <seconds>s · done <h:mm AM/PM>' follows the reply after a blank row (row 10 for a one-row reply, 11 for two). The frames are · ✢ ✳ ✶ ✻ ✽ at 120 ms each. The comparator's verbs are random words from its bundle; Ryuzi shows its own 'Working' and 'Worked' (ADR 0001: no bundled assets), so the verb cells are not compared. The composer keeps its row 37 with an empty draft while the Turn runs; Enter on a prompt then keeps the draft (queueing is P10's). Narrowed out: the footer's ' · esc to interrupt' and the interrupt itself (P10), the terminal title spinner, thinking blocks and tool use, a reply longer than the screen, the classic renderer and the session-title request. One reply: the transcript holds one Reply entry per text block and the Session records one exchange. The live adapter reports text parts and the text block's end from the Anthropic stream (content_block_delta, content_block_stop) to the shell's poll through a channel from the Turn's thread.",
+  "evidence": {
+    "F05": ["fixtures/terminal/stream-two-chunks-120x40.json", "docs/adr/0001-parity-contract.md", "docs/adr/0009-retry-only-before-response-content.md"]
+  },
+  "gates": [],
+  "predecessors": [],
+  "builtOn": "p04/w7-p04-slash-menu-and-mentions at 3c7360c",
+  "testName": "a_reply_streams_into_the_spinner_and_is_drawn_once_its_block_ends",
+  "read": ["fixtures/terminal/stream-two-chunks-120x40.json"],
+  "tests": ["src/adapters/input/tui/tests.rs", "src/adapters/output/anthropic.rs"],
+  "source": ["src/adapters/input/tui/conversation.rs", "src/adapters/input/tui/view.rs", "src/adapters/input/tui.rs", "src/adapters/output/anthropic.rs", "src/adapters/output/process.rs", "src/application/chat.rs"],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-07)"
+}
