@@ -1,0 +1,17 @@
+{
+  "ticket": "P03",
+  "entry": "Console modes around an interactive launch (fixtures/terminal/console-mode-interactive-80x24.json), under a console-mode wrapper at 80x24, exited by Ctrl+C twice and by /exit: input 0x01F7, then 0x0208 while running, then 0x0007 and 0x01F7 before the process ends; output 0x0007 throughout.",
+  "seam": "S2",
+  "conditions": "The test binary runs on the 80x24 pseudo console as a console-mode wrapper, as P01's help console-mode test does: it reads the CONIN$ and CONOUT$ modes, starts ryuzi on its own console handles with onboarding seeded and the workspace trusted (fullscreen renderer), samples both modes continuously on its own handles until ryuzi exits, records each change, reads the modes again and prints its three lines. Compared, by Ctrl+C twice and by '/exit' and Enter: the input mode before launch is 0x01F7 and the output mode 0x0007; while the composer runs the input mode is 0x0208 (window input and virtual-terminal input; no processed input, line input or echo); at exit the input mode goes to 0x0007 and then back to the value before launch, both before the process ends, and the sampled changes come in that order; the output mode is 0x0007 in every sample and after exit; the exit code is 0; the main screen after exit holds only the wrapper's three lines on rows 0-2. The 0x0007 step is compared when the sampler sees it; the comparator held it 18.5-34.6 ms (evidence 7a6ba2c2-0b23-4393-9335-eeee9a894069) and a sampler can miss a shorter step, so a run whose samples go from 0x0208 straight back to 0x01F7 is reported, not failed. Narrowed out: the composer frames before the exit (not part of the fixture), the /exit menu rows (P04), exits by Ctrl+D or a forced kill and launches under cmd, which the fixture did not measure.",
+  "evidence": {
+    "F02": ["fixtures/terminal/console-mode-interactive-80x24.json", "fixtures/terminal/help-console-mode-80x24.json", "docs/adr/0001-parity-contract.md"]
+  },
+  "gates": [],
+  "predecessors": ["P02"],
+  "testName": "console_modes_around_an_interactive_launch",
+  "read": ["fixtures/terminal/console-mode-interactive-80x24.json"],
+  "tests": ["tests/common/shell.rs", "tests/terminal_exit.rs", "tools/conpty-capture"],
+  "source": ["src/adapters/input/tui.rs", "src/adapters/input/tui/terminal.rs"],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-07)"
+}

@@ -9,3 +9,5 @@ crossterm = "0.28.1"
 ratatui = "0.29.0"
 # preserve_order keeps the keys of a rewritten .ryuzi.json in their place.
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
+# The cells a character takes, for wrapping and placing the drafted text.
+unicode-width = "0.2.0"

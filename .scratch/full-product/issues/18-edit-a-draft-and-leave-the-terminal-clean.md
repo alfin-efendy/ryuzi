@@ -14,19 +14,163 @@ Requires gates: D0
 
 Predecessors: P02
 
-Clearance: pending
+Clearance: recorded
 
 Integrated: pending
 
-Blocked by: [Milestone entry](../../../plans/README.md); [P02: Open a trusted or restricted workspace](17-open-a-trusted-or-restricted-workspace.md); accepted M0 contracts for this entry.
+Blocked by: none for the recorded entries, each under seeded onboarding: [composer editing in the fullscreen renderer](../clearances/P03.json), [composer editing in the classic renderer](../clearances/P03-composer-classic.json), [resize with a draft](../clearances/P03-resize-with-draft.json), [exit paths](../clearances/P03-exit-paths.json), [forced termination and its leftovers](../clearances/P03-forced-termination.json), [the lone-Esc hold and Esc-key pairs](../clearances/P03-lone-esc-and-meta-pairs.json) and [console modes around an interactive launch](../clearances/P03-console-modes-interactive.json). Submit and the rows it produces wait for M2 ([ADR 0007](../../../docs/adr/0007-no-model-request-before-a-submitted-prompt.md)), as does a kill timed on a reply frame; the model-dependent composer rows wait for M2 and M4 ([ADR 0018](../../../docs/adr/0018-show-the-model-origin-with-the-active-model.md)); the resume hint waits for session transcripts (M3); the command menu rows wait for P04; resizing during onboarding waits for the fresh-profile onboarding entry of P02 ([ADR 0021](../../../docs/adr/0021-no-start-up-reachability-check.md)).
 
 ## Delivery
 
-- [ ] At two viewport sizes, paste wide and multiline text, edit it and exit. Check draft/cursor, classic vs fullscreen behavior and restored shell on normal and interrupted exits.
-- [ ] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
+- [x] At two viewport sizes, paste wide and multiline text, edit it and exit. Check draft/cursor, classic vs fullscreen behavior and restored shell on normal and interrupted exits.
+- [x] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
 
 Contract tracks: [C02](02-characterize-terminal-input-and-restoration.md). A track being open or partially measured is not clearance for this slice.
 
 Additional prerequisites: [P02](17-open-a-trusted-or-restricted-workspace.md).
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
+
+## Comments
+
+- 2026-12-07, workflow under owner delegation: the seven recorded entries pass the 13 tests in `tests/terminal_composer.rs` and `tests/terminal_exit.rs` on `p03/w6-p03-composer-exit-esc-modes`. They cover:
+  - composer editing in both renderers at 120x40 and 80x24, the 800/801-character paste limit and the timed hints;
+  - resize with a draft under cmd.exe;
+  - the exit paths, including the mode rewrite after 5 s idle and /tui in both directions;
+  - forced termination with its strikes, fallback, pending-entry expiry and reused live process id, recorded in `.ryuzi.json`;
+  - the lone-Esc hold in the composer, in the Ctrl+C window and in both dialogs, and the Esc-key pairs;
+  - the console modes around an interactive launch.
+
+  The tests run in the pseudo-console lane, which is ignored in the default run. The delivery boxes stay unchecked because some rows still wait, as Blocked by says: submit, the model-dependent rows, the command menu rows and a kill timed on a reply frame. This is not integration.
+  - Commits: `37734e8b1933f466f5f26e3aa0ad0a051f5aa679` (clearance), `36b5a223dcfe313c34c66eefe9006ca9d60a93fd` (failing tests), `f3d5f2cb84bbeb57f2af036540b130db12811c7a` (implementation), `16b9f512d8aa75b4a133c0342d02e3a49e4f1507` (test seed), `6554900681c5f5425203fe4ce588a9227183b108` (failing tests for the two differences the differential found) and `ad6ea0805f26cbe4b138ff7c7fe48e64d8da2d91` (their fix). The branch starts at `main` `8c7c0a500c69e0b3faee5433f4d196570d45ecee`.
+  - Test first: at `36b5a22` the pseudo-console tests failed against P02's composer, which had no editing, no classic renderer, no Esc hold, no Ctrl+D exit, no boot record, and crossterm's raw mode instead of input mode 0x0208. At `6554900` the two new composer unit tests failed against `f3d5f2c`: the paste hint came back once the exit window ended, and Ctrl+C erased 'esc again to clear'. Two test mistakes were corrected in `f3d5f2c`: the hint test read row 35 instead of 34, and the console-mode wrapper's first line followed the test harness's unterminated line.
+  - P02 regression: `the_home_directory_asks_for_trust_each_session` compares `.ryuzi.json` byte for byte with its seed. A clean fullscreen session now records and clears its boot entry, which rewrites the file in serializer form, as the comparator rewrites its own state file. The test seed now writes the empty `projects` object as `{}` (`16b9f51`).
+  - Checks at `ad6ea08`: `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` and `cargo test --locked` pass. That run has 99 unit tests, 22 root tests, 1 version test, 15 print tests and 1 shell test; the pseudo-console tests are ignored. `cargo test --locked -- --ignored --test-threads=1` also passes all 34 ignored tests: the 13 new ones, P02's 10 shell tests, the 10 help tests, and the live print test against the local Ollama server on 127.0.0.1. The test root was under the probe root, outside the home directory. `tools/` is unchanged from `main`.
+  - Differential, evidence `8d6ecffc-73de-4892-8cc7-83bfeff0ff26`. Both sides ran from fresh probe roots with a scrubbed environment, seeded onboarding, `NO_COLOR`, and a refusing loopback logger as proxy and base URL. The cases were:
+    - editing in both renderers at both sizes;
+    - the paste limit;
+    - resize under cmd.exe;
+    - the exit paths under cmd.exe;
+    - two forced kills through the disabled launch;
+    - seeded pending entries, both reused and expired;
+    - the Esc cases in both renderers;
+    - Esc in the trust dialog, in its Ctrl+C window and in the invalid settings dialog;
+    - the console-mode wrapper at 80x24.
+    - Compared, after the ADR 0001 substitutions:
+      - draft rows, the cursor cell and the timed hints at every step;
+      - exit codes and the modes left after exit (alternate screen, bracketed paste, mouse, keyboard stack, cursor);
+      - the main-screen transcript, including the 45 shell lines kept;
+      - the header path after each resize;
+      - history entries, the `tui` setting and the backslash flag;
+      - the boot record's shape: pending count and keys, strikes and the disabled entry;
+      - the strike notices;
+      - the console-mode sequences.
+    - Run 1 (`f3d5f2c`) found two differences, both fixed in `ad6ea08`:
+      - The comparator ends 'paste again to expand' as soon as the draft no longer holds the paste's placeholder. In the run, Ctrl+C cleared the draft.
+      - The comparator's Ctrl+C leaves 'esc again to clear' up until the Esc window runs out. In run 2, with Ctrl+C 300-302 ms after Esc, the comparator erased the notice 856-858 ms after the Esc write, 802-803 ms after drawing it; Ryuzi at `ad6ea08` erased it 852-853 ms after the write (evidence `8d6ecffc`, step esc-then-ctrl-c). This holds in both renderers.
+    - Runs 2 and 3 (`ad6ea08`) matched on every compared observation, apart from two comparator-side events the index records:
+      - In run 2's forced-kill case, the comparator's killed process id was given to the next launch's cmd.exe. That launch therefore saw a live pending entry, which is the reused-pid rule. Runs 1 and 3 matched every launch.
+      - In run 2's reused-pid case, the comparator restored the terminal at the second Ctrl+C, but its process outlived the 15 s wait.
+    - The strike notices are the same single line after the substitution. The console wraps it at a different column because Ryuzi's name is shorter.
+    - Timings, observed (evidence `8d6ecffc`):
+      - First output after a lone Esc, held then drawn: comparator 52-60 ms, except 109 and 128 ms for run 2's classic Esc pair; Ryuzi 50-63 ms. This includes the dialogs and the second Esc of a pair.
+      - 'Press Ctrl-C again to exit' erased after the key: comparator 810-811 ms, Ryuzi 803 ms.
+      - Esc in the Ctrl+C window drew nothing; the hint went 810-814 ms (comparator) and 801-815 ms (Ryuzi) after Ctrl+C.
+      - Esc then b gave meta-b at gaps of 0-1 ms and Esc then b at 101-109 ms on both.
+    - Console modes, on both sides, exiting by Ctrl+C twice and by /exit: input 0x01F7, then 0x0208, then 0x0007, then 0x01F7; output 0x0007 throughout (runs 1 and 2).
+    - The proxy logger saw no connection in runs 2 and 3. In run 1 it stopped at once on a stale stop file, so the port refused connections without logging them. The comparator hash was unchanged before the first and after the last probe, and the Credential Manager target names were unchanged.
+  - Unverified:
+    - Esc pair gaps between 43 and 52 ms, and Esc then b in the classic renderer at gaps other than those above.
+    - The classic renderer's layout after /tui classic: the comparator's auto-mode paragraph is model-dependent and excluded.
+    - `pastedContents` in history for a placeholder, and a second paste expanding a placeholder ('paste again to expand' is shown, not acted on).
+    - Up on the draft's first row and history navigation.
+    - The editor name when `VISUAL` or `EDITOR` is set; all runs showed Notepad.
+    - Re-arming of the Esc window after Ctrl+C by a later Esc on a non-empty draft. This follows the comparator's static reading and was not run.
+    - The comparator's console title 'claude' before a strike notice, which was not compared.
+    - Every color, since all runs used `NO_COLOR`; Windows Terminal and other hosts.
+    - Submit, the model-dependent rows, the command menu rows, a kill timed on a reply frame, and resizing during onboarding, which are out of scope.
+  - Integrated: pending until the owner integrates the branch.
+- 2026-12-07, workflow under owner delegation: fix round after the P03 checks.
+  - Parity, evidence `2d8c94ed-f4f8-445c-b4d5-cdec42111118`: every entry matched except one launch of the exit paths. After '/tui fullscreen' from the classic renderer and Ctrl+C twice, the comparator's main screen keeps the command echoed as '❯ /tui fullscreen' with an ordinary space, a spinner row and an emptied composer with its drawn cursor in column 2. Ryuzi left '❯' and a no-break space followed by '/tui fullscreen' in the composer, and `tests/terminal_exit.rs` asserted that form. The comparator relaunches itself here; Ryuzi switches in its own process, so before it enters the alternate screen it now redraws its classic frame as the relaunch leaves it:
+    - the echo row, a blank row, the spinner row (blank in Ryuzi, not compared) and a blank row;
+    - the emptied composer;
+    - one blank row below the cursor.
+    The rows and the cursor were read from the fixture's own evidence `325ce115-577a-4221-b1f8-1dc7e26da03f` (exit/e1 and e2, launch 6) and from `2d8c94ed`.
+  - Commits: `ee68c9dabf5f76802dc28acc70cfff66d727bc04` (tests) and `ec44cdea3ae6e29ace677b5e1772b3adadc07ab1` (fix). Test first: with the new tests on `5937a36`, `exit_paths_under_cmd` failed with 8 rows after the shell lines instead of 12.
+  - Replay, evidence `1b7fe099-4690-4274-8c4f-7d03c0c96a43`: Ryuzi at `ec44cde` ran the mismatching launch again from a fresh probe root, with the stored scenario and the profile the earlier launches left. Its final main screen matched the comparator capture stored in `2d8c94ed`:
+    - every row, after trimming trailing spaces, except the masked header, spinner and footer rows;
+    - the cursor at row 38, column 0, visible;
+    - the inverse cell at row 35, column 2;
+    - the modes after exit and exit code 0.
+    The comparator was not run again. Its hash was unchanged before and after, the refusing logger on the node's assigned loopback port saw no connection, and the Credential Manager target names were unchanged.
+  - Checks at `ec44cde`:
+    - `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` and `cargo test --locked` pass: 100 unit tests, 22 root tests, 1 version test, 15 print tests and 1 shell test.
+    - `cargo test --locked -- --ignored --test-threads=1` passes all 34 ignored tests, including the live print test against the local Ollama server on 127.0.0.1.
+    - The test root and temp directories were under the probe root. `tools/` is unchanged from `main`.
+  - Tests changed with it:
+    - `exit_paths_under_cmd` and `forced_termination_strikes_and_fallback` assert the kept classic frame after '/tui fullscreen': rows, drawn cursor, cursor and the blank row below it.
+    - The classic launch of `exit_paths_under_cmd` now waits 5.3 s before its command and checks the classic renderer's mode rewrite without mouse modes. Until now only the fullscreen rewrite was tested.
+    - The Esc-hold check requires the other keys within 20 ms, as the clearance states; it allowed 45 ms.
+    - The composer unit test no longer asserts that Backspace into a placeholder leaves '[Pasted text #2 +3 lines', which no fixture measures.
+  - Clearances amended:
+    - [P03](../clearances/P03.json): the paste hint ends when Ctrl+C clears the draft holding its placeholder, citing `8d6ecffc` launch l1 of the four editing cases. Backspace, Delete, Right and meta-f are named as not compared.
+    - [P03-lone-esc-and-meta-pairs](../clearances/P03-lone-esc-and-meta-pairs.json): Esc then Ctrl+C keeps 'esc again to clear' until the Esc window ends, citing `8d6ecffc` run 2 with its observed times.
+    - [P03-exit-paths](../clearances/P03-exit-paths.json): the kept classic frame and the classic mode rewrite.
+    - [P03-forced-termination](../clearances/P03-forced-termination.json): the same kept frame, and the boot check under classic settings as not compared.
+    - Missing source and test files were added to the lists: `Cargo.toml`, `Cargo.lock`, `src/domain.rs`, `src/adapters/output.rs`, `src/adapters/input/tui/view.rs` and `tests/common/json.rs`.
+    - The C02 ticket queues a characterize item for each observation these clearances rely on outside a fixture.
+  - Unverified, in addition to the list above:
+    - Backspace, Delete (CSI 3~), Right and meta-f: Ryuzi implements them as plain editing keys, but no fixture or differential measured them. meta-f follows the comparator's static reading only.
+    - Backspace or Delete at either end of a placeholder, and the paste hint after the placeholder leaves the draft by any way other than Ctrl+C.
+    - The boot check when `settings.json` selects the classic renderer: Ryuzi records strikes and the disabled entry without a notice, following the static reading of the comparator's boot check, which was not run.
+    - The kept classic frame when '/tui fullscreen' is submitted while the classic frame does not reach the screen's last row; both measured launches ran under 45 shell lines.
+    - The Esc window after Esc then Ctrl+C, beyond its notice: whether a new draft's Esc in that window clears it.
+  - Layout note: the input adapter writes history and the profile directly through the output adapters. That is unchanged here; an application-layer port may be needed once sessions land in M3.
+- 2026-12-07, workflow under owner delegation: verified delivery of the seven recorded entries on `p03/w6-p03-composer-exit-esc-modes` at `58363bf17468f56484007a98f6b56cf5cbe53e0d`, whose code is `ec44cdea3ae6e29ace677b5e1772b3adadc07ab1` (`58363bf` changes only records). The Parity, Standards and Spec checks of this workflow passed: Parity matched all seven entries, and Standards and Spec approved with minor findings only. Both Delivery boxes are now checked: the two viewport sizes, typed wide text, multiline and long pastes, editing, both renderers, and the restored shell after clean exits and forced kills were compared at S2, with the profile effects at S4, and matched. The rows Blocked by assigns to later cycles are not part of that claim and stay pending: submit, its rows and a kill timed on a reply frame (M2, ADR 0007), the model-dependent composer rows (M2 and M4, ADR 0018), the resume hint (M3), the command menu rows (P04) and resizing during onboarding (ADR 0021). This replaces the first comment's reason for leaving the boxes unchecked.
+  - Commits:
+    - First round: `37734e8b1933f466f5f26e3aa0ad0a051f5aa679` (clearance), `36b5a223dcfe313c34c66eefe9006ca9d60a93fd` (failing tests), `f3d5f2cb84bbeb57f2af036540b130db12811c7a` (implementation), `16b9f512d8aa75b4a133c0342d02e3a49e4f1507` (test seed), `6554900681c5f5425203fe4ce588a9227183b108` (failing tests) and `ad6ea0805f26cbe4b138ff7c7fe48e64d8da2d91` (fix), recorded at `5937a368e6a2758b9511ee6f36aee1c0bfe95827`.
+    - Fix round after the first parity check: `ee68c9dabf5f76802dc28acc70cfff66d727bc04` (failing tests) and `ec44cdea3ae6e29ace677b5e1772b3adadc07ab1` (fix), recorded at `58363bf17468f56484007a98f6b56cf5cbe53e0d`.
+    - The git note on `f3d5f2c` carries the verified result. The commit that adds this comment records the delivery. The branch starts at `main` `8c7c0a500c69e0b3faee5433f4d196570d45ecee`, which is unchanged.
+  - Test first, reproduced by the Standards review in temporary worktrees:
+    - at `36b5a22`, with a stub of the boot-record logic, `lone_esc_hold_and_meta_pairs`, `console_modes_around_an_interactive_launch`, `exit_paths_under_cmd`, `forced_termination_strikes_and_fallback` and `seeded_pending_entries_by_age_host_and_process` fail;
+    - at `6554900`, `the_paste_hint_ends_when_its_placeholder_leaves_the_draft` and `ctrl_c_leaves_the_esc_window_to_run_out` fail;
+    - at `ee68c9d`, `exit_paths_under_cmd` and `forced_termination_strikes_and_fallback` fail with 8 rows after the shell lines instead of 12.
+    - All pass at `58363bf`.
+  - Checks at `58363bf`, re-run independently by the Parity, Standards and Spec checks with a scrubbed environment, TEMP, TMP and `RYUZI_TEST_ROOT` under the probe root and the refusing proxy at the node's assigned loopback port:
+    - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` pass.
+    - `cargo test --locked` passes 100 unit tests, 22 root tests, 1 version test, 15 print tests (1 ignored) and 1 shell test.
+    - `cargo test --locked -- --ignored --test-threads=1` passes all 34 ignored tests, including the live print test against the local Ollama server (Parity). Standards ran the 13 P03 pseudo-console tests (`terminal_composer` 8 of 8, `terminal_exit` 5 of 5), and Spec re-ran `exit_paths_under_cmd` and `forced_termination_strikes_and_fallback`.
+    - `tools/` is unchanged from `main`. All 7 P03 clearances parse, name only existing paths, and together list every file the branch changes.
+  - Parity, evidence `e402eae5-7faa-49e1-af96-89e3fee54482`, with its own comparison and a driver copied from `2d8c94ed` plus one case, independent of the implementer's differential `8d6ecffc-73de-4892-8cc7-83bfeff0ff26` and replay `1b7fe099-4690-4274-8c4f-7d03c0c96a43`:
+    - Ryuzi was a debug build of `58363bf`, with `conpty-capture` from the branch. Both programs ran the same 20 cases, 19 in scope and one beyond the clearances, with the same keys, sizes and timing.
+    - Probe conditions: an environment built from scratch; fresh profile, home, temporary directory and workspace per program and case; the refusing loopback logger as proxy, which saw no connection.
+    - Compared after the ADR 0001 substitutions and the clearances' ADR 0018 masks: each step's cell grid, drawn cursor, cursor, modes and exit status; the main transcript; and the effects on profile, temporary directory, home and workspace. The comparator-only `backups/` and `sessions/` are not compared (ADR 0015).
+    - Composer editing in the fullscreen renderer: every step matched at 120x40 and 80x24 (edit 40 of 40, hints 62 of 62, and limits 11 of 11 at 120x40, where the fixture has the paste limit). Timed rows, sampled: the editor hint was gone 4946-5054 ms (comparator) and 4942-5052 ms (Ryuzi) after the first Ctrl+J, was not restarted by the second and went at once on Backspace; the paste hint was gone 7920-8027 and 7919-8023 ms after the paste, and when Ctrl+C cleared the draft holding its placeholder it ended and did not return on either side; the Ctrl-C hint was gone 782-893 ms after the key. `.ryuzi.json` held only the seed plus `hasUsedBackslashReturn: true`, no `history.jsonl` was written, the temporary directory held only `ryuzi/` and `settings.json` was unchanged.
+    - Composer editing in the classic renderer: 0 differing steps out of 40, 62 and 11 at 120x40 and out of 40 and 62 at 80x24. Exit by Ctrl+C twice left the last frame with its inverse cell at (6,2), the cursor visible at (9,0), the modes restored with focus reporting still set, and exit 0 on both sides.
+    - Resize with a draft under cmd.exe after 45 shell lines: 15 of 15 steps matched, with the header cut with '…' at 80 columns, the draft rewrapped to 76 cells and back, and each shell line kept exactly once.
+    - Exit paths: the `2d8c94ed-f4f8-445c-b4d5-cdec42111118` mismatch is fixed. After '/tui fullscreen' from the classic renderer and Ctrl+C twice, both main screens held the header, the echo '❯ /tui fullscreen' with an ordinary space on row 30, the emptied composer on row 35 with its inverse cell at (35,2), and the visible cursor at (38,0) with row 39 blank. The Ctrl-C hint's erase arrived 810 ms (comparator) and 803 ms (Ryuzi) after the key. The mode rewrite matched: with mouse modes before a fullscreen Ctrl+D 5742 and 5727 ms after the previous key, none before a second Ctrl+D 367 and 368 ms later, and without mouse modes before the classic command after more than 5 s idle. Ctrl+D in a draft deleted forward without arming exit. `history.jsonl` got the three commands with the same keys, `settings.json` went to `default` and then `fullscreen`, and no boot keys were left after a clean exit.
+    - Forced termination: every launch of the forced-kill, pending-entry and reused-pid cases matched: the modes left set and the 45 shell lines after a kill, the strike notices as logical lines after substitution (the console wraps them at another column because Ryuzi's name is shorter), the strikes, the classic fallback, the pending entries dropped or kept by age, host and process, and the boot record's shape in every launch, with the version and process ids as placeholders. The title differed only by identity.
+    - Lone Esc and Esc-key pairs: 0 differing steps in both renderers and both dialogs. Esc's first effect came 52-59 ms (comparator) and 50-53 ms (Ryuzi) after the write, other keys' 1-9 and 0-2 ms. With Ctrl+C 366-370 ms after Esc, 'esc again to clear' was erased 855-856 ms (comparator) and 852-854 ms (Ryuzi) after the Esc write. One write or gaps of 0-32 ms gave meta-b, and gaps of 61-102 ms gave Escape then b, on both sides in both renderers. Esc in the trust dialog exited 0, also inside its Ctrl+C window, and in the invalid-settings dialog exited 1.
+    - Console modes at 80x24 under a wrapper, exiting by Ctrl+C twice and by /exit: input 0x01F7, then 0x0208, then 0x0007, then 0x01F7, output 0x0007 throughout, and exit 0. The 0x0007 step was held 22.8-26.8 ms by the comparator and 1.4-3.3 ms by Ryuzi; this duration is not compared.
+    - Narrowed-out rows that differed, none deciding the verdict: the /exit menu rows (P04), the tips rows 6-9 under the flicker-free notice, the spinner row of the kept classic frame (comparator '· Polishing…', Ryuzi blank), the comparator's resume hint (M3) after /tui classic and in the forced-kill run, the masked auto-mode paragraph after /tui classic, and the version, process ids and title by identity.
+    - The extra case ran '/tui fullscreen' from a classic frame that does not reach the screen's last row: both sides drew the same frame, and apart from the spinner row and the comparator's resume hint, Ryuzi's cursor sat where the comparator's did before that hint. It is outside the clearances, so the C02 queue item stands.
+    - Hygiene: the comparator hash was unchanged before the first and after the last probe, the Credential Manager target names were unchanged, and no marker file lay between the probe root and the drive root. The evidence's REDACTIONS.md records the host and home path redactions; no real-profile content was found.
+  - Reviews: Standards approved with seven minor findings and Spec with four; none blocks. Each is listed under Unverified or Notes for the owner.
+  - Unverified, in addition to the lists above:
+    - the editor name when `VISUAL` or `EDITOR` holds a quoted path with spaces, such as `"C:\Program Files\Microsoft VS Code\bin\code.cmd" --wait`: Ryuzi takes the first whitespace-separated token and would show 'Program' (Standards);
+    - control characters in a short paste in the classic renderer: the composer turns only CR into LF, and the classic renderer writes tabs and escape sequences to the console as they are, which would move the real cursor and throw off the wrap and later rewrites; the fullscreen renderer drops them (Standards);
+    - a `settings.json` that is not a JSON object when /tui switches the renderer: Ryuzi drops the error and reports the switch, and the comparator's behavior is not characterized (Standards);
+    - the paste threshold on screens under 12 rows, which follows the fixture's static reading and only a unit test covers, and '/tui classic' in the classic renderer or '/tui fullscreen' in the fullscreen one, which Ryuzi treats as no-ops (Spec).
+  - Notes for the owner:
+    - Record corrections, not made here because this step records only the delivery:
+      - `P03-exit-paths.json` and `exit_paths_under_cmd` rely on the classic mode rewrite before a launch's first key (no earlier input, 5.3 s after the composer's first frame). The clearance cites only `timedEffects.classicRenderer.modeRewrite`, measured for a late Ctrl+C after an earlier key. The comparator showed the first-key case in `2d8c94ed` (r1 exit-paths/cc/tui-fullscreen, 1 ms after the command write) and Ryuzi matched there, but neither the clearance nor the C02 queue item cites that observation (Spec).
+      - The C02 queue item omits the editor name with `VISUAL` or `EDITOR` set, the paste threshold on short screens and the /tui no-ops; plans/interaction-contract.md treats key bindings as per-state measurements, so they should be characterized before M1 closes (Spec).
+      - The header reads 'Seams: S2', while five of the seven clearances record S2, S4 for the profile effects they compare (Spec). The header comes from the product design, so its change is left to the owner.
+    - Made here: the fix-round comment named the proxy by a fixed port; it now names the node's assigned port (Spec).
+    - Code (Standards, minor):
+      - Layout: the input adapter calls `domain::renderer::check` and writes `history.jsonl`, `settings.json` and the boot record in `.ryuzi.json` through the output adapters, with no application use case between them. plans/001-product-design.md says `src/adapters/input` must not edit persisted history directly; this is the prompt history, not Conversation History, and the layout note above records it. Track it before M3.
+      - `Shell::run`, `Shell::switch`, `Boot::arm` and `Boot::end` in `src/adapters/input/tui.rs` discard I/O errors with `let _ =`.
+      - `change_boot_record` in `src/adapters/output/profile.rs` wraps its closure in an `Option` and `expect`s the result, which `update_file`'s `FnOnce` makes unnecessary.
+      - `csi()` in `src/adapters/input/tui/keys.rs` formats a String for every CSI sequence to detect a paste start, and `fn cells` and `fn rule` in `view.rs` have no blank line between them.
+      - Outside this diff: `test_root()` in `tests/common/mod.rs` accepts a `RYUZI_TEST_ROOT` at a drive root, which the workflow rules require test helpers to refuse (also the implementer and Spec).
+  - Integrated: pending until the owner integrates the branch.

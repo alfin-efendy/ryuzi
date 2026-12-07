@@ -1,13 +1,71 @@
 //! A Workspace's project settings file, `.ryuzi/settings.json` (ADR 0005), read only as far as
 //! opening the Workspace needs: whether it parses and whether it sets environment variables, and
-//! in print mode its environment values and the number of its allow rules.
+//! in print mode its environment values and the number of its allow rules. Also the user settings
+//! file, `settings.json` in the profile directory, as far as its `tui` setting.
 
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
+use super::profile;
+use crate::domain::renderer::Renderer;
 use crate::domain::workspace::{ProjectSettings, ProjectValues, SettingsError};
+
+/// The renderer the user settings file asks for. `"tui": "default"` is the classic renderer, as
+/// /tui classic writes it; anything else, and a missing or invalid file, is the fullscreen one.
+pub fn user_renderer() -> Renderer {
+    let tui = user_settings_file()
+        .and_then(|file| fs::read(file).ok())
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .and_then(|settings| Some(settings.get("tui")?.as_str()?.to_owned()));
+    renderer(tui.as_deref())
+}
+
+fn renderer(tui: Option<&str>) -> Renderer {
+    match tui {
+        Some("default") => Renderer::Classic,
+        _ => Renderer::Fullscreen,
+    }
+}
+
+/// Sets `tui` in the user settings file and keeps every other key in its place. A file that is
+/// not a JSON object is left as it is.
+pub fn set_user_renderer(renderer: Renderer) -> io::Result<()> {
+    let Some(file) = user_settings_file() else {
+        return Ok(());
+    };
+    let mut settings = match fs::read(&file) {
+        Ok(bytes) => match serde_json::from_slice(&bytes) {
+            Ok(Value::Object(settings)) => settings,
+            _ => {
+                return Err(io::Error::other(format!(
+                    "{}: not a JSON object",
+                    file.display()
+                )))
+            }
+        },
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Map::new(),
+        Err(error) => return Err(error),
+    };
+    set_tui(&mut settings, renderer);
+    let mut text = serde_json::to_string_pretty(&settings)?;
+    text.push('\n');
+    fs::write(file, text)
+}
+
+fn set_tui(settings: &mut Map<String, Value>, renderer: Renderer) {
+    let value = match renderer {
+        Renderer::Classic => "default",
+        Renderer::Fullscreen => "fullscreen",
+    };
+    settings.insert("tui".into(), value.into());
+}
+
+fn user_settings_file() -> Option<PathBuf> {
+    Some(profile::profile_dir()?.join("settings.json"))
+}
 
 /// The project settings file of `workspace`, relative to it.
 pub const PROJECT_FILE: &str = ".ryuzi/settings.json";
@@ -116,6 +174,28 @@ mod tests {
         );
         let empty = serde_json::from_str(r#"{"permissions": {"deny": ["a"]}}"#).unwrap();
         assert_eq!(values(&empty), ProjectValues::default());
+    }
+
+    #[test]
+    fn only_default_chooses_the_classic_renderer() {
+        assert_eq!(renderer(Some("default")), Renderer::Classic);
+        assert_eq!(renderer(Some("fullscreen")), Renderer::Fullscreen);
+        assert_eq!(renderer(Some("classic")), Renderer::Fullscreen);
+        assert_eq!(renderer(None), Renderer::Fullscreen);
+    }
+
+    #[test]
+    fn setting_the_renderer_keeps_the_other_keys_in_place() {
+        let Value::Object(mut settings) =
+            serde_json::from_str(r#"{"tui": "default", "theme": "auto"}"#).unwrap()
+        else {
+            panic!("not an object")
+        };
+        set_tui(&mut settings, Renderer::Fullscreen);
+        assert_eq!(
+            serde_json::to_string_pretty(&settings).unwrap(),
+            "{\n  \"tui\": \"fullscreen\",\n  \"theme\": \"auto\"\n}"
+        );
     }
 
     #[test]
