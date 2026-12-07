@@ -219,3 +219,62 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - Integrated, delivered and verified: the M1 scope (S2 on the conhost pseudo console and S4) and print-mode trust in its narrowed scope (S1 and S3), with the parity check `40add5db-…` (47 pairs per run, no difference in either run outside ADR 0006's deliberate difference) and the implementer's differential `6f7d42a5-…`. With this record P02 is complete for M1 under ADR 0018, and P03 qualifies for clearance.
   - Accepted with the integration and left for P02 follow-ups or a C09 pass (wave 5 report, findings 5, 6, 8 and 9): `P02-print-trust.json`'s header list (seven names, where the code skips nine) and its missing P05 predecessor; the four contract points that rest only on `6f7d42a5-…` and `40add5db-…`; the `Scratch` unit-test helper's fallback to the temporary directory; and the review notes in the preceding comment, among them the `record_trust` interleaving window and control characters in `ANTHROPIC_CUSTOM_HEADERS` values.
   - Still unverified: the items in the preceding Unverified list.
+- 2026-12-07, workflow under owner delegation, wave 6: delivery of five follow-ups on `p02/w6-p02-trust-window-header-ctl`, code at `61138cc277f648490f47ea08467b4666aae1bcd5`. The branch starts from `p03/w6-p03-composer-exit-esc-modes` (`e1febb0`) and merges `c09/w6-c09-schema-git-ask-p02-points` as `696446d`; `p02/w5-p02-merge-main-and-trust-inheritance` and `main` were already ancestors. The five follow-ups:
+  1. the `record_trust` interleaving window;
+  2. the `Scratch` test root;
+  3. control characters in `ANTHROPIC_CUSTOM_HEADERS` values;
+  4. `P02-print-trust.json`'s header list and P05 predecessor;
+  5. the four points that rested only on differentials, now backed by C09's wave 6 fixtures.
+  - Commits:
+    - `caff3662833a111bd315fe3dfb1d037e99beb142` records the three new clearances, amends `P02-print-trust.json` and `P02-trust-two-workspaces.json`, and queues a C09 item.
+    - `39c6996c4bcce5001f5557b7c68487a4d080eed9` adds the failing tests.
+    - `01a4e3a4c85513001c10cca49b31b0b64abf5fa9` adds the global state file's lock and the `Scratch` root check.
+    - `498e271bea13108f6eb1f5935e8f3bd8c6851a45` refuses a custom header value that keeps a CR, and drops project env values that hold a NUL.
+    - `61138cc277f648490f47ea08467b4666aae1bcd5` fails a write at once when the profile folder refuses the lock file.
+    - The commit that adds this comment records the differential in the clearances.
+  - Test first, at `39c6996`, with TEMP, TMP and `RYUZI_TEST_ROOT` under the probe root:
+    - Interleaving, unit tests: B's grant was lost, and the stale lock stayed.
+    - Interleaving, pseudo console: the same-moment pair lost A's grant. The two fixture orders passed.
+    - Control characters: the CR case sent the request and printed the reply.
+    - Fixture-backed points: the env-over-process, text-only notice and parent-folder tests passed, as the wave 5 differential had found.
+    - `Scratch`: with `RYUZI_TEST_ROOT` unset, a stand-in home under the probe root and TEMP inside it spelled in other letter case, the profile tests passed and wrote under that home. After `01a4e3a` they fail with "lies in the home directory" and create nothing, and a drive root fails too.
+  - Checks at `61138cc`:
+    - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` pass.
+    - `cargo test --locked` passes 145 tests, with 35 ignored.
+    - The ignored lanes:
+      - unit tests 103;
+      - `cli_root` 22 and `cli_version` 1;
+      - `print` 19, with the live lane against the local Ollama server at 127.0.0.1:11434;
+      - `terminal_shell` 12/12, `terminal_help` 10/10 and `terminal_exit` 5/5.
+    - `terminal_composer` passed 7 of 8 in three full runs and 8 of 8 in a fourth. P03's `lone_esc_hold_in_the_dialogs` drew a key 33 to 36 ms after its write, where the limit is 20 ms. It passed alone 3 of 3 times, and with `lone_esc_hold_and_meta_pairs` 2 of 2. The tree at `696446d`, built in a scratch copy, passed the full lane twice and the pair twice.
+    - The keys that test times are handled without a profile write; in its classic-renderer context the profile is written only at launch. The failure is recorded as unverified, not as a pass.
+    - `two_launches_granting_trust_at_once_keep_both_records` passed in four runs: three alone at `498e271` and one in the lane at `61138cc`.
+    - `tools/`, `fixtures/`, `docs/` and `plans/` are unchanged by this branch's own commits.
+  - Differential, evidence `22c1ebed-c899-4877-98b8-66fcf9911d63`, run with this cycle's own driver. Ryuzi was a debug build of `61138cc`. Print cases ran against loopback mocks with `ANTHROPIC_MODEL` set on both sides; interactive cases ran on conhost at 120x40. Two runs:
+    - Control characters, 9 pairs per run, with the prompt on stdin and `-p` alone: CR, LF, TAB and DEL from the process environment and from a trusted project, and NUL from the project. Stdout, stderr, exit status, request count and the custom header line's bytes matched. The message was identical, and the TAB and DEL lines came through byte for byte.
+    - CR with JSON output, outside the fixture: the comparator wrote its JSON result with `is_error` true and the message as `result`, and exited 1. Ryuzi reported the message on stderr and exited 1, the boundary its clearance claims no parity for. This case is queued in C09.
+    - Print trust and the allow notice, 8 pairs per run: the trusted parent folder's case, projectEnvOverProcess's three cases and textOnlyNotice's four. Exit status, stdout (for JSON output its type, subtype, is_error, result, num_turns and permission_denials), stderr after identity, request count and the custom headers matched.
+    - Concurrent grants, 3 pairs per run: the fixture's two orders and a same-moment pair.
+      - The dialog rows after identity matched, every launch exited 0 on both sides, both records were kept, and no poll saw a record disappear.
+      - There was no request. Ryuzi's profile gained no file, and the temporary directory gained only `ryuzi/`.
+      - Ryuzi's same-moment Enter writes came 7 and 8 ms apart.
+      - The comparator's came 221 and 252 ms apart from a common start. Comparator-only runs that started B 50 to 250 ms before A brought them to 21 to 218 ms apart, with both records kept each time.
+      - All times are observed, not compared.
+    - Hygiene:
+      - The comparator hash was unchanged before the first and after the last probe, and the 41 Credential Manager target names were unchanged.
+      - The refusing logger at 127.0.0.1:19190 saw no connection in the probes or the tests.
+      - No ancestor marker sat above `D:\ryuzi-probes`, and the probe roots were removed.
+      - The scan found no account name, host name, home path or real-profile content, so nothing was redacted (REDACTIONS.md).
+      - Once, after Ryuzi's B launch, its harness job still held one process when the harness returned (a-exits-first, run 2). Closing the job ended it; the launch had already exited 0.
+  - Unverified:
+    - two grants within 20 ms on the comparator, which the differential reached only at 21 ms;
+    - a lock left by a stopped launch while another waits, two launches removing one stale lock, a profile folder that refuses new files, more than two launches, and filesystems other than NTFS;
+    - control characters:
+      - JSON and stream-json output for a refused value;
+      - line breaks at either end of a value, other C0 controls, characters above U+00FF, and control characters in names;
+      - repeated names, a refused value under the name Authorization (worded differently by the comparator, by static reading), and an untrusted project's env;
+    - whether the comparator drops only the NUL entry or the whole project env;
+    - `lone_esc_hold_in_the_dialogs` under load, as above;
+    - everything the earlier comments list as unverified.
+  - Note for the owner: `tests/common::test_root` still has no drive-root check, which `Scratch` now has. That is a separate cleanup, not made here.
+  - Integrated: pending until the owner integrates the branch.
