@@ -339,8 +339,18 @@
     "Placeholders as in fixtures/discovery/plugin-contributions-120x40.json: {ruleFullWidth} and {overlineFullWidth} (▔ repeated to the full width).",
     "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. inverse lists [row, from, to] cell spans drawn in reverse video inside the range; the composer's span is the drawn cursor.",
     "Step inputs: text is typed in one write into the empty composer. then lists keys pressed after the text.",
-    "Rows 1 to 8 (header and the auto mode notice) are those of fixtures/extensions/plugin-dir-120x40.json in every snapshot and are not repeated.",
+    "Rows 0 to 8 (the header and the auto mode notice) are the headerRows of fixtures/extensions/plugin-dir-120x40.json in every snapshot and are not repeated.",
     "{wtSession} is the fixed WT_SESSION value of the driver."
   ],
-  "coverage": "Two runs in separate fresh profiles agreed on every settled snapshot's rows, cursor visibility and reverse-video spans, the exit status, the proxy log and every directory entry except backups/ and sessions/ (ADR 0015). Not covered: Left and Right keys, Enter on a row, Space to toggle a built-in plugin, the search box, adding a marketplace, git on PATH, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL, a reachable marketplace and 80x24."
+  "remeasure": {
+    "evidenceId": "ed9ad429-e7b5-4c3a-80ab-1296b7811a1e",
+    "cases": [
+      "offline /plugin"
+    ],
+    "conditions": [
+      "the conditions and step script of this fixture, two runs (run-1 and run-2), each in a fresh probe root under its own probe directory; the refusing logger held the runner's assigned port"
+    ],
+    "observed": "the runs agreed with each other and with every step of this fixture, rows 0 to 8 included; the mock got no request, the proxy log held CONNECT requests to downloads.claude.ai, api.anthropic.com, storage.googleapis.com and storage.googleapis.com again, in that order, the profile gained no plugins/ entry and both launches exited with status 0. No non-loopback endpoint, no Credential Manager change and no process left"
+  },
+  "coverage": "Two runs in separate fresh profiles agreed on every settled snapshot's rows, cursor visibility and reverse-video spans, the exit status, the proxy log and every directory entry except backups/ and sessions/ (ADR 0015); a re-measurement (remeasure) ran the launch twice more. Not covered: Left and Right keys, Enter on a row, Space to toggle a built-in plugin, the search box, adding a marketplace, git on PATH, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL, a reachable marketplace and 80x24."
 }

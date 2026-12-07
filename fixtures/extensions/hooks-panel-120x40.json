@@ -279,7 +279,6 @@
         {
           "input": {
             "keys": [
-              "Esc",
               "Esc"
             ]
           },
@@ -301,9 +300,55 @@
               3
             ]
           ],
-          "note": "two more Esc presses on the empty composer change nothing"
+          "note": "a third Esc, a separate press sent after the previous snapshot (escSpacing), on the empty composer changes nothing"
+        },
+        {
+          "input": {
+            "keys": [
+              "Esc"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              9,
+              39
+            ],
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "a fourth Esc, again a separate press sent after the previous snapshot, changes nothing. Two Esc presses close together are a different input (escSpacing.doublePress)"
         }
       ],
+      "escSpacing": {
+        "measured": "every Esc of this launch is its own step, sent after the previous step's snapshot. Between consecutive Esc presses the driver's writes were 2098 to 2144 ms apart in the re-measurement (ed9ad429-e7b5-4c3a-80ab-1296b7811a1e) and 2105 to 2316 ms apart in the main evidence's runs; these are observed values, not bounds",
+        "doublePress": {
+          "input": "after the panel closed, Esc and Esc in one input, written 72 and 73 ms apart (conpty-capture gapMs 60), then one Esc 2.1 s later",
+          "rows": {
+            "rowRange": [
+              9,
+              39
+            ],
+            "34": "{overlineFullWidth}",
+            "35": "  Rewind",
+            "37": "  Nothing to rewind to yet.",
+            "39": "  Esc to cancel"
+          },
+          "cursorVisible": false,
+          "inverse": [],
+          "then": "the next Esc closes it and the empty composer returns (rows 36 to 39 as in the last step); two Ctrl+C presses then exit with status 0",
+          "observed": "the two runs of e6-tty-hooks-dblesc in the re-measurement (ed9ad429-e7b5-4c3a-80ab-1296b7811a1e) agreed; a verifier saw the same panel when it sent this fixture's earlier last step as one input with the default 60 ms gap, and the two Ctrl+C presses it sent next, without the Esc, did not end the session (26ea8902-daa8-4a1e-9f86-53da27a8dbf1, e6-tty-hooks-r1; that sequence was not re-run here). The Rewind panel belongs to the session history surface and is recorded here only to tell the two inputs apart"
+        }
+      },
       "hookRuns": [
         "the SessionStart hook ran once at start (source startup); its output is not shown; no other hook ran"
       ],
@@ -357,8 +402,19 @@
     "Placeholders as in fixtures/discovery/plugin-contributions-120x40.json: {ruleFullWidth} and {overlineFullWidth} (▔ repeated to the full width).",
     "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. inverse lists [row, from, to] cell spans drawn in reverse video inside the range; the composer's span is the drawn cursor.",
     "Step inputs: text is typed in one write into the empty composer. then lists keys pressed after the text.",
-    "Rows 1 to 8 (header and the auto mode notice) are those of fixtures/extensions/plugin-dir-120x40.json in every snapshot and are not repeated.",
+    "Rows 0 to 8 (the header and the auto mode notice) are the headerRows of fixtures/extensions/plugin-dir-120x40.json in every snapshot, escSpacing.doublePress included, and are not repeated.",
     "{wtSession} is the fixed WT_SESSION value of the driver."
   ],
-  "coverage": "Two runs in separate fresh profiles agreed on every settled snapshot's rows, cursor visibility and reverse-video spans, the exit status, the hook log, the proxy log and every directory entry except backups/ and sessions/ (ADR 0015). Not covered: user, local, plugin and managed hooks in the panel, the All events view, a hook with a timeout or other options, disableAllHooks, an untrusted workspace and 80x24."
+  "remeasure": {
+    "evidenceId": "ed9ad429-e7b5-4c3a-80ab-1296b7811a1e",
+    "cases": [
+      "project hooks on four events (e6-tty-hooks)",
+      "escSpacing.doublePress (e6-tty-hooks-dblesc)"
+    ],
+    "conditions": [
+      "the conditions, contributions and step script of this fixture, two runs (run-1 and run-2), each in a fresh probe root under its own probe directory; the refusing logger held the runner's assigned port. e6-tty-hooks-dblesc ran /hooks, Enter and Esc as here, then the double press, one Esc and two Ctrl+C presses"
+    ],
+    "observed": "the runs agreed with each other and with every step of this fixture, rows 0 to 8 included, with each Esc sent as its own step; the SessionStart hook ran once, the mock got no request, the proxy log held downloads.claude.ai only and both launches exited with status 0. The double-press runs agreed with each other on escSpacing.doublePress. No non-loopback endpoint, no Credential Manager change and no process left"
+  },
+  "coverage": "Two runs in separate fresh profiles agreed on every settled snapshot's rows, cursor visibility and reverse-video spans, the exit status, the hook log, the proxy log and every directory entry except backups/ and sessions/ (ADR 0015); a re-measurement (remeasure) ran the launch twice more. Not covered: user, local, plugin and managed hooks in the panel, the All events view, a hook with a timeout or other options, disableAllHooks, an untrusted workspace and 80x24."
 }
