@@ -80,6 +80,7 @@
     "profileAfterRun": [".claude.json", "backups/.claude.json.backup.{epochMs}", "plugins/store/cc-plugin-agents-md_builtin-{hash}.json", "projects/{keyA}/S1.jsonl (24 records)", "projects/{keyA}/S2.jsonl (37 records)", "projects/{keyA}/S3.jsonl (32 records)", "projects/{keyA}/memory/", "sessions/ (empty)"]
   },
   "negativePath": "--session-id with --resume and without --fork-session is refused (print-session-id.json step 4); a fork of an unknown ID was not measured",
+  "decisions": "ADR 0027 (docs/adr/0027-record-fork-ancestry-as-the-comparator-does.md, D25) makes this ancestry format parity in Ryuzi's own session store. A Ryuzi fork copies the parent's records with the comparator's fields and values. Each copied assistant record carries requestSessionId, naming the session whose request produced it, and keeps that value through later forks (step 4). No other field names the parent, and the parent's records are not changed. The records live in Ryuzi's profile (ADR 0004), and ADR 0010's journal rules still apply to every record. No command record is involved, so ADR 0013 does not apply here. Interactive forks and a fork of a session made in another workspace stay unmeasured",
   "normalizations": [
     "S1, S2, S3 and {keyA} are per run. Record field values other than those listed are not compared; transient files as in print-create.json."
   ],
