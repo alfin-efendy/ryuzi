@@ -16,7 +16,7 @@ Predecessors: none
 
 Clearance: characterization only
 
-Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for entries 1–8 below; b25784c69e886e37d4a3b49ce76369fe17f9032c for entries 9–16; 3dbc9eaa57ea36e1749c273746d1bb39b54a0ba9 for entries 17–25. Signed-in mode and later modes: pending.
+Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for entries 1–8 below; b25784c69e886e37d4a3b49ce76369fe17f9032c for entries 9–16; 3dbc9eaa57ea36e1749c273746d1bb39b54a0ba9 for entries 17–25; ca04280312e0e9f245c0473e0000f9f914b0beb1 for entries 26–32. Signed-in mode and later modes: pending.
 
 Blocked by: none for the measured entries; [D0](../../../plans/README.md) is Approved. The remaining unchecked item is blocked by an authorized real account (signed-in mode); its Windows Terminal part moved to [P50](64-close-the-release-scope-against-evidence.md). See that item.
 
@@ -625,6 +625,11 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - The probe root lay outside the account's home directory, with no `.claude`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `.git` between it and the drive root. This round's label folder was removed after staging, and every process it started had exited.
   - The captures were scanned for the account name, the host name, the home path and real-profile markers. Only the host name occurred, in 148 files. It was redacted, and the evidence `REDACTIONS.md` lists the files.
   - Credential Manager held the same 41 target names before and after the runs. The names were compared, and nothing was added or deleted.
+- 2026-12-07, integration under owner delegation: `w6/tip` (`4815842`), which carries `c03/w6-c03-git-mentions-timing` (`07d7b99`) and the [wave 6 report](../waves/w6.md), was merged into `main` with `--no-ff` as `ca04280312e0e9f245c0473e0000f9f914b0beb1`, without conflict; its tree equals `w6/tip`'s. On that commit the root crate passes `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` and `cargo test --locked`, and `cargo test --locked -- --ignored --test-threads=1` passes the pseudo-console lanes and the live S6 print lane; both tools pass fmt, Clippy with `-D warnings` and their tests; and all 196 fixtures and 67 clearances parse. The [wave 6 report](../waves/w6.md#integration-and-gates) records the counts.
+  - Integrated: entries 26–32, with their 7 new fixtures under `fixtures/discovery/`. The [register](../../../plans/compatibility-register.md) carries the wave 6 proposal below, and the M0 exit cell of the [delivery map](../../../plans/README.md) lists the fixtures.
+  - These record the comparator's behavior; they are not a Ryuzi delivery. R1 `ab3ed384-2897-40be-b782-3718f114f33b` at `4f3e296` ran every case once and rejected the `@sec` rows, which the correction round above restated. R2 `a1b55020-4f36-48fe-8c7c-e51a63e4d7d3` at `07d7b99` ran the corrected fixture four times and confirmed it; no commit cited R2 before this one. The other six fixtures rest on R1's single runs and the author's two (wave 6 report, findings 2 and 5).
+  - Accepted with the integration (wave 6 report, findings 4 and 5): entry 26 says `esc again to clear` was "gone about 500 ms later", while the fixture says only that it had gone when the rows were read again after the driver's 500 ms reading delay; and R2's run `sub-1` did not meet launch 1's marketplace precondition under load, while the fixture does not say that launch 2's empty proxy events depend on it.
+  - Still open: signed-in mode and Windows Terminal, and, before P04 clears them, whether the rows of the integrated `agent-mentions-120x40.json` and `agent-and-resource-mentions-120x40.json` depend on the run directory's letters as the `@sec` rows do (R2's note).
 
 ### Register proposal, wave 6
 

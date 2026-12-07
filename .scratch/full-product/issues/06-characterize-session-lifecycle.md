@@ -16,7 +16,7 @@ Predecessors: none
 
 Clearance: characterization only
 
-Integrated: pending
+Integrated: ca04280312e0e9f245c0473e0000f9f914b0beb1 for entries 1 to 8 (wave 5), with wave 6's text-only fixes. Later entries: pending.
 
 Blocked by: none. [D0](../../../plans/README.md) is Approved.
 
@@ -211,3 +211,10 @@ Evidence (wave 5; wording fixed in wave 6 without a new probe): print create `6e
 
 These are comparator observations, not verification of a Ryuzi binary. F06 is partially characterized: the eight entries above. Interrupted turns and recovery of a partly written file, interactive forks, named Sessions and resume by title, `/rewind`, `/copy` and diff have not been characterized yet.
 ```
+
+## Comments
+
+- 2026-12-07, integration under owner delegation: `w6/tip` (`4815842`), which carries `c06/w6-c06-fix-size-export-register` (`2a988d1`, on `c06/w5` at `cc5f0e3`) and the [wave 6 report](../waves/w6.md), was merged into `main` with `--no-ff` as `ca04280312e0e9f245c0473e0000f9f914b0beb1`, without conflict; its tree equals `w6/tip`'s. On that commit the root crate passes `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` and `cargo test --locked`, and `cargo test --locked -- --ignored --test-threads=1` passes the pseudo-console lanes and the live S6 print lane; both tools pass fmt, Clippy with `-D warnings` and their tests; and all 196 fixtures and 67 clearances parse. The [wave 6 report](../waves/w6.md#integration-and-gates) records the counts.
+  - Integrated: entries 1 to 8 of wave 5, with their 8 fixtures under `fixtures/sessions/` (6 print, 2 interactive), and wave 6's text-only fixes. The [register](../../../plans/compatibility-register.md) carries the F06 proposal above, and the M0 exit cell of the [delivery map](../../../plans/README.md) lists the fixtures. This settles the wave 5 report's Integrate step 3 for C06.
+  - These record the comparator's behavior; they are not a Ryuzi delivery. Wave 5's rounds (`bb2b91f6-…`, `e4127bd2-…`, `8e1f5cd3-…`) and wave 6's R4 `e481ef96-8daf-4f52-b032-9a791fdf56b6` are named above. R5 `0bb815fa-c86e-4383-9166-308f841e158d` at `2a988d1`, which no commit cited before this one, re-probed the picker and the `/clear` and `/export` cases once each (four runs), confirmed both interactive fixtures and measured the export wrap boundary at 41 and 42 characters. The six print fixtures rest on wave 5's R3 (wave 6 report, outcome table and finding 2).
+  - Still open: the items under [Still open after wave 5](#still-open-after-wave-5).

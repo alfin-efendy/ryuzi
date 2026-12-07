@@ -16,7 +16,7 @@ Predecessors: none
 
 Clearance: characterization only
 
-Integrated: pending
+Integrated: ca04280312e0e9f245c0473e0000f9f914b0beb1 for entries 1 to 7 (wave 5), with wave 6's corrections. Later entries: pending.
 
 Blocked by: none. [D0](../../../plans/README.md) is Approved.
 
@@ -175,3 +175,10 @@ C07's waves 5 and 6, integrated after wave 6, characterized F07 in print mode [i
 Nothing in this wave is blocked.
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
+
+## Comments
+
+- 2026-12-07, integration under owner delegation: `w6/tip` (`4815842`), which carries `c07/w6-c07-fix-nbsp-rows-register` (`a655dbe`, on `c07/w5` at `2b17195`) and the [wave 6 report](../waves/w6.md), was merged into `main` with `--no-ff` as `ca04280312e0e9f245c0473e0000f9f914b0beb1`, without conflict; its tree equals `w6/tip`'s. On that commit the root crate passes `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` and `cargo test --locked`, and `cargo test --locked -- --ignored --test-threads=1` passes the pseudo-console lanes and the live S6 print lane; both tools pass fmt, Clippy with `-D warnings` and their tests; and all 196 fixtures and 67 clearances parse. The [wave 6 report](../waves/w6.md#integration-and-gates) records the counts.
+  - Integrated: entries 1 to 7 of wave 5, with their 7 fixtures under `fixtures/context/` (5 print, 2 interactive), and wave 6's corrections. The [register](../../../plans/compatibility-register.md) carries the F07 proposal above, and the M0 exit cell of the [delivery map](../../../plans/README.md) carries the sentence proposed above. This settles the wave 5 report's Integrate step 3 for C07.
+  - These record the comparator's behavior; they are not a Ryuzi delivery. The independent check `18ae3748-0e8d-4c08-a0e1-04927f9a223a` at `a655dbe`, which no commit cited before this one, ran all 30 cases of the seven fixtures from scratch, once each, and confirmed all seven. It keeps one `REDACTIONS.md` per capture rather than one at the top (wave 6 report, outcome table, finding 2 and raw-capture hygiene).
+  - Still open: isolation across workspaces, automatic compaction, prompt sources other than the instruction files and `@file` mentions, and interactive runs of the other instruction layouts.
