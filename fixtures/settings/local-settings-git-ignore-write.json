@@ -99,8 +99,8 @@
         "repository": "as in print mode"
       },
       "writeTiming": {
-        "rule": "the excludes file is not written while the composer waits: it was first seen after the prompt was submitted. Polls every 20 ms from launch saw nothing before, through the composer's first 3.8 s",
-        "observed": "first seen 169 and 216 ms after the step that typed the prompt ended, which is when Enter was sent (evidence ce8cb7d1-d8fa-4bd6-84f3-d4d9f65166d3, runs 2 and 1)",
+        "rule": "the excludes file is not written while the composer waits: it was first seen after the prompt was submitted. Polls every 20 ms from launch saw nothing before, while the composer waited 3865 and 3876 ms from the harness's first sight of its footer to Enter",
+        "observed": "first seen 162 and 209 ms after Enter was written, which came 7 ms after the step that typed the prompt ended (evidence ce8cb7d1-d8fa-4bd6-84f3-d4d9f65166d3, runs 2 and 1; key writes from the harness's input log)",
         "compared": "not compared: a timed effect under ADR 0015 (docs/adr/0015-compare-persistent-files-not-transient-ones.md); only the file after exit is compared"
       }
     }
