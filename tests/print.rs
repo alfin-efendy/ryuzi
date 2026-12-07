@@ -547,7 +547,7 @@ fn print_boundaries_stay_non_successful_without_a_request() {
     assert_eq!(run.output.status.code(), Some(1));
     assert_eq!(run.stdout(), "");
     run.assert_no_request();
-    run.assert_settings_untouched(&settings, true, &[]);
+    run.assert_settings_untouched(&settings, true, &[], &[]);
 
     let lists: [(&[&str], &str); 16] = [
         (&["-p", output, "stream-json", "--verbose"], line),
@@ -691,6 +691,9 @@ fn print_model_option_sends_the_selected_id_to_its_provider() {
 /// cases), `ANTHROPIC_MODEL` wins over the settings (`env-model-120x40.json`, ADR 0020), and
 /// `--model` over both. The fixture measured the six cases untrusted with a prompt argument; this
 /// cycle's differential measured these conditions (evidence 8072996c). The files stay unchanged.
+/// With a local file in the trusted workspace, the home directory gains the global git ignore file
+/// with the local file's rule, as `settings-merge-print.json` and `permission-local-rules-print.json`
+/// measured it with git absent and `XDG_CONFIG_HOME` unset, in Ryuzi's names (ADR 0004, ADR 0005).
 #[test]
 fn print_model_setting_local_over_project_over_user_under_the_variable_and_the_option() {
     let shape = common::fixture("print/stdin-text.json");
@@ -710,11 +713,12 @@ fn print_model_setting_local_over_project_over_user_under_the_variable_and_the_o
     let check = |argv: &[&str], model: Option<&str>, present: &[&str], sent: &str| {
         let settings = files(present);
         let argv = strings(argv);
+        let env = [("XDG_CONFIG_HOME", None)];
         let run = Run::launch(
             &argv,
             line,
             model,
-            &[],
+            &env,
             StderrReader::Piped,
             &settings,
             true,
@@ -724,7 +728,16 @@ fn print_model_setting_local_over_project_over_user_under_the_variable_and_the_o
         run.assert_streams(expected);
         assert_eq!(run.stdout(), expected["stdoutUtf8"].str(), "{context}");
         run.assert_request_with(&shape, sent, line);
-        run.assert_settings_untouched(&settings, true, &["ryuzi/"]);
+        let home: &[&str] = match present.contains(&"local") {
+            true => &[".config/", ".config/git/", ".config/git/ignore"],
+            false => &[],
+        };
+        run.assert_settings_untouched(&settings, true, &["ryuzi/"], home);
+        if !home.is_empty() {
+            let ignore = run.dirs.dir("home").join(r".config\git\ignore");
+            let text = std::fs::read_to_string(ignore).unwrap();
+            assert_eq!(text, "**/.ryuzi/settings.local.json\n", "{context}");
+        }
     };
 
     for case in fixture["cases"].array() {
@@ -775,7 +788,7 @@ fn print_applies_an_untrusted_workspaces_same_provider_model() {
         run.assert_streams(expected);
         assert_eq!(run.stdout(), expected["stdoutUtf8"].str(), "{settings:?}");
         run.assert_request_with(&shape, case["requestModel"].str(), &argv[1]);
-        run.assert_settings_untouched(&settings, false, &["ryuzi/"]);
+        run.assert_settings_untouched(&settings, false, &["ryuzi/"], &[]);
     }
 
     let values = common::fixture("settings/untrusted-project-values.json");
@@ -1339,12 +1352,14 @@ impl Run {
     }
 
     /// The placed settings files and trust record are unchanged and alone in the workspace and
-    /// the profile, the temporary directory holds `temp`, and home and app data stay empty.
+    /// the profile, the temporary directory holds `temp`, home holds `home`, and app data stays
+    /// empty.
     fn assert_settings_untouched(
         &self,
         settings: &[(String, String)],
         trusted: bool,
         temp: &[&str],
+        home: &[&str],
     ) {
         let mut placed = vec![];
         for (source, content) in settings {
@@ -1381,7 +1396,8 @@ impl Run {
             assert_eq!(self.dirs.entries(name), expected, "{name}");
         }
         assert_eq!(self.dirs.entries("temp"), temp, "temporary directory");
-        for name in ["home", "local", "roaming"] {
+        assert_eq!(self.dirs.entries("home"), home, "home");
+        for name in ["local", "roaming"] {
             assert!(self.dirs.entries(name).is_empty(), "{name}");
         }
     }
