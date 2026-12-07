@@ -218,7 +218,10 @@ fn session<P: Profile>(
     let paths = WorkspaceFiles(workspace.clone());
     let shown = view::shown_workspace(&workspace, home.as_deref());
     let save: Save = Box::new(move |model: &str| {
-        settings::set_user_model(model).map_err(|error| unsaved(&error, home.as_deref()))
+        settings::set_user_model(model).map_err(|error| {
+            let file = settings::user_settings_file();
+            unsaved(&error, file.as_deref(), home.as_deref())
+        })
     });
     let mut shell = Shell {
         shown,
@@ -256,12 +259,12 @@ fn conversation(mut chat: Chat, models: Models, workspace: &Path, save: Save) ->
     }
 }
 
-/// Why the `model` user setting was not saved: the user settings file as the shell shows it, and
-/// that it is not a JSON object or cannot be written, in the words of the comparator's message
-/// (static reading of its bundle, not compared).
-fn unsaved(error: &io::Error, home: Option<&Path>) -> String {
-    let file = settings::user_settings_file()
-        .map(|file| view::shown_workspace(&file, home))
+/// Why the `model` user setting was not saved to `file`: the file as the shell shows it, and that
+/// it is not a JSON object or cannot be written, in the words of the comparator's message (static
+/// reading of its bundle, not compared).
+fn unsaved(error: &io::Error, file: Option<&Path>, home: Option<&Path>) -> String {
+    let file = file
+        .map(|file| view::shown_workspace(file, home))
         .unwrap_or_else(|| "settings.json".into());
     match error.kind() {
         io::ErrorKind::InvalidData => format!("{file} isn't valid JSON"),

@@ -41,6 +41,8 @@ pub enum Denied {
     /// Only a submitted prompt may be sent until one is: at the Session's start and after a
     /// confirmed transfer.
     AwaitingPrompt,
+    /// A prompt waits for the running Turn to end.
+    TurnRunning,
 }
 
 /// What a login did to the selection.
@@ -69,6 +71,9 @@ pub enum Choice {
     Selected(ModelRef),
     /// The Model waits for consent; the selection is unchanged until then.
     Confirm(Consent),
+    /// The selection would send a running Turn's conversation to a new destination: it can be
+    /// made once the Turn ends, and nothing changed.
+    Wait(ModelRef),
 }
 
 #[derive(Debug, Clone)]

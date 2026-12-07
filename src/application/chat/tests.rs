@@ -53,16 +53,22 @@ fn model(provider: &str, id: &str) -> ModelRef {
     }
 }
 
+/// Sends `outgoing` and returns the reply's text.
+fn run(outgoing: &Outgoing) -> String {
+    let mut text = String::new();
+    outgoing
+        .run(&mut |delta| {
+            if let Delta::Text(piece) = delta {
+                text.push_str(&piece);
+            }
+        })
+        .unwrap();
+    text
+}
+
 /// Runs `prompt` to the end and records the exchange, as the shell does.
 fn exchange(chat: &mut Chat, prompt: &str) -> Result<String, Denied> {
-    let turn = chat.submit(prompt)?;
-    let mut text = String::new();
-    turn.run(&mut |delta| {
-        if let Delta::Text(piece) = delta {
-            text.push_str(&piece);
-        }
-    })
-    .unwrap();
+    let text = run(&chat.submit(prompt)?);
     chat.finish(&text);
     Ok(text)
 }
@@ -184,6 +190,126 @@ fn the_scenario_routes_three_prompts_and_transfers_history_once_confirmed() {
         let text = format!("{request:?}");
         assert!(!text.contains(ANTHROPIC_KEY) && !text.contains(OPENAI_KEY));
     }
+}
+
+#[test]
+fn a_switch_during_the_first_turn_waits_for_its_end_and_then_asks_for_consent() {
+    let mut f = fixture();
+    f.chat.login("anthropic").unwrap();
+    f.chat.login("openai").unwrap();
+    // The first prompt is dispatched and its reply has not arrived.
+    let first = f.chat.submit("First prompt.").unwrap();
+    let target = model("openai", "openai-default");
+    assert_eq!(
+        f.chat.choose("openai::openai-default"),
+        Ok(Choice::Wait(target.clone()))
+    );
+    assert_eq!(
+        f.chat.active(),
+        Some(&model("anthropic", "anthropic-default"))
+    );
+    assert_eq!(f.chat.pending(), None);
+    assert_eq!(f.chat.confirm(), None);
+    assert_eq!(
+        f.chat.choose_headless("openai::openai-default"),
+        Err(Refused::Consent {
+            model: target.clone(),
+            name: "OpenAI".into(),
+        })
+    );
+    // The running Turn keeps its destination; its exchange joins the history.
+    let reply = run(&first);
+    f.chat.finish(&reply);
+    assert_eq!(
+        f.chat.choose("openai::openai-default"),
+        Ok(Choice::Confirm(crate::domain::session::Consent {
+            target: target.clone(),
+            messages: 2,
+        }))
+    );
+    assert_eq!(f.chat.confirm(), Some(target));
+    exchange(&mut f.chat, "Second prompt.").unwrap();
+    assert_eq!(
+        f.anthropic.requests(),
+        [Request {
+            model: "anthropic-default".into(),
+            messages: vec![user("First prompt.")],
+        }]
+    );
+    assert_eq!(
+        f.openai.requests(),
+        [Request {
+            model: "openai-default".into(),
+            messages: vec![
+                user("First prompt."),
+                assistant("Anthropic reply 1."),
+                user("Second prompt."),
+            ],
+        }]
+    );
+}
+
+#[test]
+fn a_login_during_the_first_turn_adopts_no_default_model() {
+    let mut f = fixture();
+    f.chat.login("anthropic").unwrap();
+    let first = f.chat.submit("First prompt.").unwrap();
+    f.chat.logout("anthropic");
+    assert_eq!(f.chat.login("openai").unwrap().login, Login::AccessOnly);
+    assert_eq!(f.chat.active(), None);
+    // The dispatched request still completes with the credential it was sent with.
+    let reply = run(&first);
+    f.chat.finish(&reply);
+    assert_eq!(f.chat.history().len(), 2);
+    assert_eq!(
+        f.chat.submit("Second prompt.").unwrap_err(),
+        Denied::NoModel
+    );
+    assert_eq!(f.openai.requests(), []);
+    assert_eq!(f.anthropic.requests().len(), 1);
+}
+
+#[test]
+fn a_consent_overtaken_by_a_prompt_selects_nothing() {
+    let mut f = fixture();
+    f.chat.login("anthropic").unwrap();
+    f.chat.login("openai").unwrap();
+    exchange(&mut f.chat, "First prompt.").unwrap();
+    assert!(matches!(
+        f.chat.choose("openai::openai-default"),
+        Ok(Choice::Confirm(_))
+    ));
+    exchange(&mut f.chat, "Second prompt.").unwrap();
+    assert_eq!(f.chat.confirm(), None);
+    assert_eq!(
+        f.chat.active(),
+        Some(&model("anthropic", "anthropic-default"))
+    );
+    exchange(&mut f.chat, "Third prompt.").unwrap();
+    assert_eq!(f.openai.requests(), []);
+    assert_eq!(f.anthropic.requests().len(), 3);
+}
+
+#[test]
+fn a_prompt_is_refused_while_a_turn_runs() {
+    let mut f = fixture();
+    f.chat.login("anthropic").unwrap();
+    let first = f.chat.submit("First prompt.").unwrap();
+    assert_eq!(
+        f.chat.submit("Second prompt.").unwrap_err(),
+        Denied::TurnRunning
+    );
+    let reply = run(&first);
+    f.chat.finish(&reply);
+    exchange(&mut f.chat, "Second prompt.").unwrap();
+    assert_eq!(
+        f.anthropic.requests()[1].messages,
+        [
+            user("First prompt."),
+            assistant("Anthropic reply 1."),
+            user("Second prompt."),
+        ]
+    );
 }
 
 #[test]
@@ -330,4 +456,15 @@ fn an_unavailable_model_is_unset_and_no_longer_resolves() {
         Err(Unresolved::Unknown("anthropic-default".into()))
     );
     assert_eq!(f.chat.submit("Again.").unwrap_err(), Denied::NoModel);
+    // A second Provider with a Default Model logs in: it adds access only.
+    assert_eq!(f.chat.login("openai").unwrap().login, Login::AccessOnly);
+    assert_eq!(f.chat.active(), None);
+    assert!(matches!(
+        f.chat.choose("openai::openai-default"),
+        Ok(Choice::Confirm(_))
+    ));
+    f.chat.cancel();
+    assert_eq!(f.chat.active(), None);
+    assert_eq!(f.openai.requests(), []);
+    assert_eq!(f.anthropic.requests().len(), 1);
 }

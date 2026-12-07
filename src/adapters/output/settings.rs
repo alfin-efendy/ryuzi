@@ -304,6 +304,32 @@ mod tests {
     }
 
     #[test]
+    fn setting_the_model_makes_the_file_replaces_the_value_in_place_or_appends_it() {
+        let scratch = profile::tests::Scratch::new("model-setting");
+        let file = scratch.0.join(".ryuzi").join("settings.json");
+        let read = || fs::read_to_string(&file).unwrap();
+        set_model_in(&file, "claude-sonnet-4-6").unwrap();
+        assert_eq!(read(), "{\n  \"model\": \"claude-sonnet-4-6\"\n}\n");
+        fs::write(&file, r#"{"theme": "auto", "model": "a", "cleanupPeriodDays": 30}"#).unwrap();
+        set_model_in(&file, "openai::org/model").unwrap();
+        assert_eq!(
+            read(),
+            "{\n  \"theme\": \"auto\",\n  \"model\": \"openai::org/model\",\n  \
+             \"cleanupPeriodDays\": 30\n}\n"
+        );
+        fs::write(&file, r#"{"theme": "auto"}"#).unwrap();
+        set_model_in(&file, "b").unwrap();
+        assert_eq!(read(), "{\n  \"theme\": \"auto\",\n  \"model\": \"b\"\n}\n");
+        // A file that is not a JSON object is left as it is.
+        for text in ["[\"model\"]", "{\"model\": "] {
+            fs::write(&file, text).unwrap();
+            let error = set_model_in(&file, "c").unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{text}");
+            assert_eq!(read(), text);
+        }
+    }
+
+    #[test]
     fn a_truncated_object_fails_at_line_2_column_1() {
         assert_eq!(
             parse(file(), b"{\"model\": \"claude-opus-4-6\",\n"),

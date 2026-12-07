@@ -391,6 +391,226 @@ fn an_ambiguous_or_unknown_selection_changes_nothing() {
     assert_eq!(anthropic.requests(), []);
 }
 
+#[test]
+fn a_switch_while_the_first_reply_streams_waits_for_its_end_and_then_asks_for_consent() {
+    let (anthropic, release) = anthropic().gated(&["Hi."]);
+    let anthropic = anthropic.shared();
+    let openai = openai().shared();
+    let mut boot = Boot::default();
+    let (conversation, settings) = talk(chat(&[anthropic.clone(), openai.clone()]));
+    let mut shell = shell(&mut boot, conversation);
+    shell.enter("/login anthropic");
+    shell.enter("/login openai");
+    shell.enter("First prompt.");
+    assert!(shell.conversation.busy());
+
+    // The first exchange is part of the conversation from its submission: no switch without
+    // consent, and no consent while its reply is still arriving.
+    shell.enter("/model openai::openai-default");
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result(
+            "/model openai::openai-default",
+            "Kept model as anthropic-default · Run /model again once the reply ends"
+        ))
+    );
+    let screen = shell.screen();
+    assert!(
+        !screen.contains(&"  Switch model?".to_owned()),
+        "{screen:#?}"
+    );
+    assert_eq!(
+        screen[2],
+        model_row("anthropic-default · API Usage Billing")
+    );
+    assert_eq!(saved(&settings), [] as [String; 0]);
+
+    for _ in 0..3 {
+        release.send(()).unwrap();
+    }
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(openai.requests(), []);
+
+    // Once the reply has ended, the same choice asks for consent to the whole exchange.
+    shell.enter("/model openai::openai-default");
+    let screen = shell.screen();
+    assert!(
+        screen.iter().any(|row| row
+            .contains("Switching to openai-default on OpenAI sends it the 2 messages of this")),
+        "{screen:#?}"
+    );
+    shell.key(Key::Enter);
+    assert_eq!(saved(&settings), ["openai::openai-default"]);
+    shell.prompt("Second prompt.");
+    assert_eq!(
+        openai.requests(),
+        [Request {
+            model: "openai-default".into(),
+            messages: vec![
+                user("First prompt."),
+                assistant("Hi."),
+                user("Second prompt."),
+            ],
+        }]
+    );
+    assert_eq!(anthropic.requests().len(), 1);
+}
+
+#[test]
+fn a_login_while_the_first_reply_streams_adopts_no_default_model() {
+    let (anthropic, release) = anthropic().gated(&["Hi."]);
+    let anthropic = anthropic.shared();
+    let openai = openai().shared();
+    let mut boot = Boot::default();
+    let (conversation, _) = talk(chat(&[anthropic.clone(), openai.clone()]));
+    let mut shell = shell(&mut boot, conversation);
+    shell.enter("/login anthropic");
+    shell.enter("First prompt.");
+    shell.enter("/logout anthropic");
+    shell.enter("/login openai");
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result(
+            "/login openai",
+            "Logged in to OpenAI · Run /model to choose a model"
+        ))
+    );
+    assert_eq!(shell.screen()[2], "  █▀█");
+    for _ in 0..3 {
+        release.send(()).unwrap();
+    }
+    shell.wait(|shell| !shell.conversation.busy());
+    shell.enter("Second prompt.");
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result(
+            "Second prompt.",
+            "No model selected · Run /model to choose one"
+        ))
+    );
+    assert_eq!(openai.requests(), []);
+    assert_eq!(anthropic.requests().len(), 1);
+}
+
+#[test]
+fn a_paste_behind_the_consent_panel_or_the_detailed_transcript_leaves_the_draft() {
+    let mut boot = Boot::default();
+    let (conversation, _) = talk(chat(&[anthropic().shared(), openai().shared()]));
+    let mut shell = shell(&mut boot, conversation);
+    shell.enter("/login anthropic");
+    shell.enter("/login openai");
+    shell.prompt("First prompt.");
+    let paste = |shell: &mut Shell| {
+        shell.input(
+            Input::Paste("pasted".into()),
+            Instant::now(),
+            view::text_width(WIDTH),
+            HEIGHT,
+        )
+    };
+    shell.enter("/model openai::openai-default");
+    assert!(paste(&mut shell).is_empty());
+    shell.key(Key::Esc);
+    assert_eq!(shell.screen()[37], "❯\u{a0}");
+    shell.key(Key::CtrlO);
+    assert!(paste(&mut shell).is_empty());
+    shell.key(Key::CtrlO);
+    assert_eq!(shell.screen()[37], "❯\u{a0}");
+}
+
+#[test]
+fn an_empty_text_block_draws_no_reply_row() {
+    let (anthropic, release) = anthropic().gated(&[]);
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[anthropic.shared()])).0);
+    shell.enter("/login anthropic");
+    shell.transcript.clear();
+    shell.enter("Say hello.");
+    for _ in 0..2 {
+        release.send(()).unwrap();
+    }
+    shell.wait(|shell| !shell.conversation.busy());
+    assert!(
+        !shell
+            .transcript
+            .iter()
+            .any(|entry| matches!(entry, Entry::Reply(_))),
+        "{:#?}",
+        shell.transcript
+    );
+    let screen = shell.screen();
+    assert!(screen[8].starts_with("✻ Worked for "), "{screen:#?}");
+}
+
+#[test]
+fn the_spinner_plays_its_frames_forward_then_back() {
+    let (anthropic, release) = anthropic().gated(&["Hi."]);
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[anthropic.shared()])).0);
+    shell.enter("/login anthropic");
+    shell.key(Key::Char('H'));
+    let start = Instant::now();
+    shell.input(Input::Key(Key::Enter), start, view::text_width(WIDTH), HEIGHT);
+    let frames: String = (0..13)
+        .map(|n| {
+            let at = start + Duration::from_millis(120 * n + 60);
+            let row = shell.conversation.spinner(at).unwrap();
+            row.chars().next().unwrap()
+        })
+        .collect();
+    assert_eq!(frames, "·✢*✶✻✽✽✻✶*✢··");
+    for _ in 0..3 {
+        release.send(()).unwrap();
+    }
+    shell.wait(|shell| !shell.conversation.busy());
+}
+
+#[test]
+fn a_model_that_cannot_be_saved_is_set_for_this_session_only() {
+    let mut boot = Boot::default();
+    let why = "~\\.ryuzi\\settings.json isn't valid JSON";
+    let (mut shell, settings) = from_project(&mut boot, Some(why));
+    shell.enter("/model claude-sonnet-4-6");
+    assert_eq!(saved(&settings), ["claude-sonnet-4-6"]);
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&Entry::Submitted {
+            line: "/model claude-sonnet-4-6".into(),
+            result: vec![
+                format!(
+                    "Set model to claude-sonnet-4-6 for this session only · couldn't save it as \
+                     your default: {why}"
+                ),
+                "     .ryuzi\\settings.json pins claude-haiku-4-5 — that applies on restart".into(),
+            ],
+        })
+    );
+    assert_eq!(
+        shell.screen()[2],
+        model_row("claude-sonnet-4-6 · API Usage Billing")
+    );
+}
+
+#[test]
+fn an_unsaved_model_names_the_file_and_why() {
+    let home = PathBuf::from(r"D:\h");
+    let file = home.join(".ryuzi").join("settings.json");
+    let invalid = io::Error::new(io::ErrorKind::InvalidData, "not a JSON object");
+    assert_eq!(
+        unsaved(&invalid, Some(&file), Some(&home)),
+        "~\\.ryuzi\\settings.json isn't valid JSON"
+    );
+    let denied = io::Error::new(io::ErrorKind::PermissionDenied, "access denied");
+    assert_eq!(
+        unsaved(&denied, Some(&file), None),
+        "D:\\h\\.ryuzi\\settings.json can't be written (access denied)"
+    );
+    assert_eq!(
+        unsaved(&invalid, None, None),
+        "settings.json isn't valid JSON"
+    );
+}
+
 /// Waits until the spinner row shows `text`.
 fn spinner_shows(shell: &mut Shell, text: &str) {
     shell.wait(|shell| shell.screen()[34].ends_with(text));

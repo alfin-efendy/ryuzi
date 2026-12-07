@@ -259,17 +259,19 @@ impl Chat {
     /// changes nothing.
     pub fn choose_headless(&mut self, selected: &str) -> Result<ModelRef, Refused> {
         let model = self.resolve(selected).map_err(Refused::Unresolved)?;
-        match self.session.choose(model) {
-            Choice::Selected(model) => Ok(model),
+        let target = match self.session.choose(model) {
+            Choice::Selected(model) => return Ok(model),
             Choice::Confirm(consent) => {
                 self.session.cancel();
-                let name = self.name(&consent.target.provider).unwrap_or_default();
-                Err(Refused::Consent {
-                    name: name.to_owned(),
-                    model: consent.target,
-                })
+                consent.target
             }
-        }
+            Choice::Wait(target) => target,
+        };
+        let name = self.name(&target.provider).unwrap_or_default();
+        Err(Refused::Consent {
+            name: name.to_owned(),
+            model: target,
+        })
     }
 
     pub fn confirm(&mut self) -> Option<ModelRef> {

@@ -212,6 +212,120 @@ fn an_unavailable_model_is_unset() {
     assert_eq!(session.history().len(), 2);
 }
 
+/// An empty Session whose first prompt, to `active`, is still being answered.
+fn answering_first(active: &ModelRef) -> Session {
+    let mut session = Session::default();
+    session.choose(active.clone());
+    session.submit("First prompt.", &active.provider).unwrap();
+    session
+}
+
+#[test]
+fn a_running_first_turn_is_content_so_another_provider_waits_for_its_end() {
+    let first = model("anthropic", "anthropic-default");
+    let mut session = answering_first(&first);
+    let target = model("openai", "openai-default");
+    assert_eq!(session.choose(target.clone()), Choice::Wait(target.clone()));
+    assert_eq!(session.active(), Some(&first));
+    assert_eq!(session.pending(), None);
+    assert_eq!(session.confirm(), None);
+    assert_eq!(session.active(), Some(&first));
+    // A same-Provider change applies at once: the running Turn keeps its destination.
+    let sibling = model("anthropic", "anthropic-other");
+    assert_eq!(
+        session.choose(sibling.clone()),
+        Choice::Selected(sibling.clone())
+    );
+    // Once the reply completes, the switch asks for consent to the whole exchange.
+    session.complete("First reply.");
+    assert_eq!(
+        session.choose(target.clone()),
+        Choice::Confirm(Consent {
+            target,
+            messages: 2,
+        })
+    );
+}
+
+#[test]
+fn a_login_during_the_first_turn_adopts_no_default_model() {
+    let first = model("anthropic", "anthropic-default");
+    let mut session = answering_first(&first);
+    session.lose("anthropic");
+    assert_eq!(
+        session.login("openai", Some("openai-default")),
+        Login::AccessOnly
+    );
+    assert_eq!(session.active(), None);
+    let target = model("openai", "openai-default");
+    assert_eq!(session.choose(target.clone()), Choice::Wait(target));
+    assert_eq!(session.active(), None);
+    session.complete("First reply.");
+    assert_eq!(session.history().len(), 2);
+}
+
+#[test]
+fn a_prompt_waits_for_the_running_turn() {
+    let first = model("anthropic", "anthropic-default");
+    let mut session = answering_first(&first);
+    assert_eq!(
+        session.submit("Second prompt.", "anthropic"),
+        Err(Denied::TurnRunning)
+    );
+    session.complete("First reply.");
+    assert_eq!(session.submit("Second prompt.", "anthropic"), Ok(first));
+    session.complete("Second reply.");
+    assert_eq!(
+        session.history(),
+        [
+            Message::User("First prompt.".into()),
+            Message::Assistant("First reply.".into()),
+            Message::User("Second prompt.".into()),
+            Message::Assistant("Second reply.".into()),
+        ]
+    );
+}
+
+#[test]
+fn a_consent_given_after_the_history_changed_selects_nothing() {
+    let first = model("anthropic", "anthropic-default");
+    let mut session = with_history(&first);
+    let target = model("openai", "openai-default");
+    assert!(matches!(
+        session.choose(target.clone()),
+        Choice::Confirm(_)
+    ));
+    // A prompt to the Active Model changes what the consent was asked for.
+    session.submit("Second prompt.", "anthropic").unwrap();
+    session.complete("Second reply.");
+    assert_eq!(session.confirm(), None);
+    assert_eq!(session.active(), Some(&first));
+    assert_eq!(session.pending(), None);
+    // Asked again, it counts the new exchange.
+    assert_eq!(
+        session.choose(target.clone()),
+        Choice::Confirm(Consent {
+            target: target.clone(),
+            messages: 4,
+        })
+    );
+    assert_eq!(session.confirm(), Some(target));
+}
+
+#[test]
+fn a_failed_first_turn_leaves_the_session_empty() {
+    let first = model("anthropic", "anthropic-default");
+    let mut session = answering_first(&first);
+    session.fail();
+    assert_eq!(session.history(), []);
+    let target = model("openai", "openai-default");
+    assert_eq!(
+        session.choose(target.clone()),
+        Choice::Selected(target.clone())
+    );
+    assert_eq!(session.active(), Some(&target));
+}
+
 #[test]
 fn history_holds_completed_exchanges_in_order() {
     let first = model("anthropic", "anthropic-default");

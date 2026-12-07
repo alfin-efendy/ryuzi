@@ -145,14 +145,19 @@ impl Conversation {
             return;
         };
         self.chat.cancel();
-        let kept = match self.chat.active() {
-            Some(model) => format!("Kept model as {}", model.id),
-            None => "Kept no model selected".to_owned(),
-        };
         transcript.push(Entry::Submitted {
             line: panel.line,
-            result: vec![kept],
+            result: vec![self.kept()],
         });
+    }
+
+    /// The result row of a selection that left the Active Model as it was, as the comparator's
+    /// Esc result names it (fixtures/selection/env-model-120x40.json).
+    fn kept(&self) -> String {
+        match self.chat.active() {
+            Some(model) => format!("Kept model as {}", model.id),
+            None => "Kept no model selected".to_owned(),
+        }
     }
 
     /// `/login <provider>`, typed as `line`.
@@ -215,6 +220,10 @@ impl Conversation {
                 });
                 return;
             }
+            Ok(Choice::Wait(_)) => vec![format!(
+                "{} · Run /model again once the reply ends",
+                self.kept()
+            )],
             Err(unresolved) => vec![selection::unresolved(&unresolved)],
         };
         transcript.push(Entry::Submitted { line, result });
@@ -400,7 +409,7 @@ fn refusal(denied: &Denied) -> String {
     match denied {
         Denied::NoModel => "No model selected · Run /model to choose one".to_owned(),
         Denied::OtherProvider { recipient, .. } => format!("Not sent to {recipient}"),
-        Denied::AwaitingPrompt => "Not sent".to_owned(),
+        Denied::AwaitingPrompt | Denied::TurnRunning => "Not sent".to_owned(),
     }
 }
 
