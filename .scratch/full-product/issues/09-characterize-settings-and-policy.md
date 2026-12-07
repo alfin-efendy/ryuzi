@@ -38,7 +38,7 @@ Wave 3 assignments, measured as entries 9 to 16:
 - [x] Trust in a subfolder of a git repository the run creates, and in the fresh home directory used as the workspace, interactive: entry 15.
 - [x] Fix-prompt word wrap of the Settings Error dialog for paths shorter than 85 characters, longer than 136 and containing spaces, interactive: entry 16.
 - [ ] Managed rules and the managed-settings notice: blocked, see [Blocked](#blocked).
-- [ ] Queued by [P05](20-read-and-emit-a-single-print-result.md) on 2026-12-07. P05's cycle 3 clearances rely on comparator observations from its differential (`8072996c-b690-481a-8cd6-658132f34b57`) that no fixture records yet. Characterize them in print mode, with the conditions of [model precedence](../../../fixtures/settings/model-precedence-print.json):
+- [x] Queued by [P05](20-read-and-emit-a-single-print-result.md) on 2026-12-07 (wave 7: entries 26 and 27). P05's cycle 3 clearances rely on comparator observations from its differential (`8072996c-b690-481a-8cd6-658132f34b57`) that no fixture records yet. Characterize them in print mode, with the conditions of [model precedence](../../../fixtures/settings/model-precedence-print.json):
   - The six source combinations in a trusted workspace, with the prompt on stdin, including the home directory's `.config/git/ignore` when a local file exists (cited by `P05-model-setting.json`).
   - `ANTHROPIC_MODEL` over all three settings files and over the user file alone, and `--model` over `ANTHROPIC_MODEL` and the settings (cited by `P05-model-setting.json`).
   - An untrusted project's provider-qualified model, `anthropic::claude-opus-4-6`, which the comparator sends whole (cited by `P05-untrusted-project-model.json`).
@@ -77,7 +77,7 @@ Wave 6 assignments, measured as entries 18 to 25:
 Wave 7 assignments, measured as entries 26 to 33 (comparator only):
 
 - [x] P05's queued points from `8072996c-…`, trusted with the prompt on stdin: the six source combinations with the home excludes file, `ANTHROPIC_MODEL` over all three files and over the user file alone, and `--model` over both: entry 26.
-- [ ] An untrusted project's provider-qualified model `anthropic::claude-opus-4-6`: entry 27.
+- [x] An untrusted project's provider-qualified model `anthropic::claude-opus-4-6`: entry 27.
 - [ ] P05's cases s11, s13 and s14 from `6a809cc2-…`: entry 28.
 - [ ] The user file with `CLAUDE_CONFIG_DIR` unset, in `.claude` under the home directory and in the home directory itself: entry 29.
 - [ ] P02's same-moment grants, interactive: entry 30.
@@ -380,6 +380,15 @@ All entries share these conditions, unless an entry says otherwise:
    - Negative path: none of these cases fails. With no source, the built-in default is sent (json-result).
    - Two runs per case in fresh profiles agreed on stdout, stderr, exit status, the request's model, tool count, identity headers and last user text, the settings files, the projects entry, the home excludes file and every directory entry added.
    - Not measured: an ID outside the catalog in the variable or the option, an untrusted workspace with the prompt on stdin, `ANTHROPIC_MODEL` set through a settings file's `env`, and `--settings` or `--setting-sources` with the variable.
+27. **A provider-qualified model in an untrusted project, print.** [provider-qualified-model-print](../../../fixtures/settings/provider-qualified-model-print.json), evidence `c67bd280-72fa-4a5d-8012-a435b029d4d0`. Queued by P05 from `8072996c-…`, cited by `P05-untrusted-project-model.json`.
+   - Invocation: `-p "Reply with one line."` with stdin at end of file, once with `--output-format json`, and `-p` with the prompt on stdin. The only settings file is the project file `{"model": "anthropic::claude-opus-4-6"}`; the workspace was never trusted. A trusted control.
+   - Observed: the request's model is `anthropic::claude-opus-4-6`, the whole string, trusted or not. Its other parameters are those of `claude-opus-4-6` (max_tokens 64000, adaptive thinking, effort `high`, the same beta list). Stdout `Mock reply.`, stderr empty, exit 0, no warning.
+   - Observed, JSON output: `modelUsage` is keyed by `anthropic::claude-opus-4-6`, with `canonicalModel` `claude-opus-4-6`, context window 200000 and max output 64000.
+   - Files: as for [json-result](../../../fixtures/print/json-result.json); the untrusted runs create `.claude.json` with no projects entry, and the settings file is unchanged.
+   - Static reading: no model-resolution code splits a model ID at `::`.
+   - Negative path: none here; another provider prefix was not measured.
+   - Two runs per case in fresh profiles agreed on stdout (the JSON result without usage, cost, timing and identifiers), stderr, exit status, the request and every directory entry added.
+   - Not measured: another prefix such as `openai::`, the qualified ID in the user or local file, in `ANTHROPIC_MODEL` or in `--model`, and interactive mode.
 
 ### Blocked
 
