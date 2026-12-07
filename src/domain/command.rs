@@ -713,6 +713,21 @@ mod tests {
     }
 
     #[test]
+    fn a_filtered_entry_shows_the_first_alias_the_query_starts_even_when_its_name_does_too() {
+        // The comparator's classic filters for '/pl' and '/b' (evidence 53c4d5d6, letters).
+        let catalog = Catalog::new(Vec::new(), Vec::new(), true);
+        assert_eq!(
+            names(&catalog, &catalog.search("pl")),
+            ["plan", "plugin (plugins)", "reload-plugins", "usage"]
+        );
+        assert_eq!(
+            names(&catalog, &catalog.search("b"))[..4],
+            ["btw", "bug", "branch", "background (bg)"]
+        );
+        assert_eq!(names(&catalog, &catalog.search("he"))[0], "help");
+    }
+
+    #[test]
     fn compound_words_are_added_without_separators() {
         assert_eq!(
             description_text("Set how full the context gets before auto-summarizing"),
