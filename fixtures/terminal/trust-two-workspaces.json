@@ -74,6 +74,27 @@
     "projects": "exactly one key, A's absolute path with forward slashes. Its entry has hasTrustDialogAccepted true. B has no entry, and nothing records the decline",
     "entryKeysForA": "allowedTools [], mcpContextUris [], mcpServers {}, enabledMcpjsonServers [], disabledMcpjsonServers [], hasTrustDialogAccepted, the instruction-include flags and last-session statistics (lastGracefulShutdown, lastVersionBase, lastCost, lastDuration and similar). They are the comparator's private format, recorded and not prescribed"
   },
+  "concurrentGrants": {
+    "evidenceId": "a0ded716-efc8-484c-a53a-c3359ad4f6dc",
+    "conditions": [
+      "the conditions above, except that HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19140, a loopback port assigned to that runner that nothing bound (no listener before or during any run), and the dummy key has 68 characters",
+      "one fresh profile per run; sibling workspaces A and B, both empty and untrusted at the start. Two conpty-capture sessions run at once, each 120x40: B's harness starts 303 to 308 ms after A's",
+      "A: the trust dialog held 3 s, then Down and Enter; B: its dialog held 6 s, then Down and Enter, so B accepts while A's composer is open",
+      "two orders, each launch ending with Ctrl+C twice: 'A exits first' (A's first press while B runs on) and 'B exits first' (B's first press while A runs on). Press times are observed, not compared: the key writes in each harness's input log, counted from the harness's first sight of that launch's composer footer ('shift+tab to cycle'), in the evidence runs (3 and 4 of 'A exits first', 1 and 2 of 'B exits first'; evidence a0ded716-efc8-484c-a53a-c3359ad4f6dc). The second press came 478 to 493 ms after the first. A exits first: A's first press at 6431 to 6434 ms, B's at 12432 to 12433 ms. B exits first: B's at 2930 to 2936 ms, A's at 13435 to 13447 ms",
+      "the profile's .claude.json was polled every 20 ms on a clock aligned to A's harness start"
+    ],
+    "expect": {
+      "dialogs": "both launches first draw the plain trust dialog of trustDialogRows with their own path; both are on screen at once",
+      "grants": "each Enter writes its own entry at once: the polls saw projects[{workspaceAFwd}] appear 4283 to 4364 ms after A's start (at A's Enter) and projects[{workspaceBFwd}] 7554 to 7613 ms after it (at B's Enter), with A's entry kept. No poll saw a state with B's entry and without A's, or with either entry gone after it appeared",
+      "composers": "A's composer is the first in the profile and shows the auto-mode notice on rows 5 to 8; B's, drawn later in the same profile, has no notice. Both show '{activeModelLabel} · {billingLabel}' and their own home-relative path (~\\A, ~\\B)",
+      "exits": "Ctrl+C twice exits each launch with 0, in either order; the launch that exits first does not disturb the other, which goes on and exits 0 later",
+      "providerRequests": 0,
+      "profileAfterBoth": { "{workspaceAFwd}": { "hasTrustDialogAccepted": true, "lastGracefulShutdown": true }, "{workspaceBFwd}": { "hasTrustDialogAccepted": true, "lastGracefulShutdown": true } },
+      "files": { "profile": ["modified .claude.json", "added backups/, backups/.claude.json.backup.{epochMs} and sessions/"], "temporary directory": ["added claude/"], "workspaces": "unchanged" }
+    },
+    "harnessNote": "in the first two runs of 'A exits first' B's hold was 9 s, and its first Ctrl+C was written 9427 and 9433 ms after the harness first saw its composer footer (times as in conditions). The press drew 'Press Ctrl-C again to exit' on row 39 12 and 13 ms later. Two more changes came before the screen was quiet. Row 35's effort notice was cleared 9842 and 9858 ms after the footer was seen, which is 9962 and 9970 ms after B's composer was first drawn: its timed end, which C03 saw between 9.9 s (last seen) and 10.1 s (gone) after the composer was first seen (slash-menu-120x40.json timedEffects, evidence 09b62de4-c66a-4917-8174-ffe4f648ad99). The hint then gave way to the footer 811 and 812 ms after the press; exit-paths.json saw 820 and 810 ms (evidence 325ce115-577a-4221-b1f8-1dc7e26da03f). The harness's wait for a quiet screen therefore ended later, and the second press came 1222 and 1223 ms after the first instead of 478 to 493 ms. The double-press window had closed, so that press drew the hint again as a first press does ('a later Ctrl+C starts over', exit-paths.json), and B did not exit. The snapshot after the first press was taken after the hint had gone, so it showed none. The harness ended B when its 30 s wait for exit ran out, so its entry kept lastGracefulShutdown false; both trust entries still had hasTrustDialogAccepted true. The output chunk times in B's raw capture show that the first press was received, which the first version of this note left open. Runs 3 and 4 moved B's hold to 12 s and are the evidence for that order",
+    "coverage": "Two runs per order in fresh profiles (runs 1 and 2 for 'B exits first', runs 3 and 4 for 'A exits first') agreed on every step's rows (spinner, clock and logo glyph frame normalized), cursor and buffer, both exit codes, the order of the projects states, the request count, the final projects entries and the net file changes. Not measured: two grants within the same 20 ms, a decline in one launch while the other accepts, a repository subfolder and its root granted at once, and more than two launches"
+  },
   "negativePath": "Declining B leaves no state, so the next launch in B shows the dialog again (as in fixtures/terminal/trust-decline.json).",
   "identity": {
     "undecided": {
@@ -86,5 +107,5 @@
     "The header row 3 shows the workspace relative to the home directory (~\\A) because the probe's home directory is the workspaces' parent.",
     "The hidden cursor position, byte sequences, timing and the statistics values are not compared."
   ],
-  "coverage": "Two runs in separate fresh profiles agreed on every step, row, exit code and file change. Only siblings were measured: trust inherited by a child directory of a trusted folder (the bundle checks ancestors), the home directory and git roots are unmeasured."
+  "coverage": "Two runs in separate fresh profiles agreed on every step, row, exit code and file change. Concurrent launches are in concurrentGrants (wave 6). Only siblings were measured: trust inherited by a child directory of a trusted folder (the bundle checks ancestors), the home directory and git roots are unmeasured."
 }
