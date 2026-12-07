@@ -37,8 +37,7 @@ pub enum Menu {
 impl Menu {
     /// The rows above the fullscreen composer, at most [`FULLSCREEN_ROWS`], to be drawn with the
     /// last directly above its top rule. A description wraps at word boundaries onto a second row
-    /// at most; the window keeps the selected entry's first row on the middle row where it can
-    /// and shows no entry in part.
+    /// at most, and the window over the entries is picked as [`span`] picks it.
     pub fn fullscreen(&self, width: usize) -> Vec<String> {
         match self {
             Menu::NoMatch(draft) => vec![no_match(draft)],
@@ -47,46 +46,69 @@ impl Menu {
                 selected,
                 column,
             } => {
+                let column = column_at(*column, width);
                 let entries: Vec<Vec<String>> = items
                     .iter()
                     .enumerate()
-                    .map(|(index, item)| entry(item, index == *selected, *column, width, 2))
+                    .map(|(index, item)| entry(item, index == *selected, column, width, 2))
                     .collect();
-                window(&entries, Some(*selected))
+                let heights: Vec<usize> = entries.iter().map(Vec::len).collect();
+                let (first, end) = span(&heights, *selected, FULLSCREEN_ROWS);
+                entries[first..end].concat()
             }
             Menu::Mentions { paths, selected } => {
-                let entries: Vec<Vec<String>> = paths
-                    .iter()
-                    .enumerate()
-                    .map(|(index, path)| vec![mention(path, Some(index) == *selected)])
-                    .collect();
-                window(&entries, *selected)
+                let heights = vec![1; paths.len()];
+                let (first, end) = span(&heights, selected.unwrap_or(0), FULLSCREEN_ROWS);
+                (first..end)
+                    .map(|index| mention(&paths[index], Some(index) == *selected))
+                    .collect()
             }
         }
     }
 
-    /// The rows below the classic composer on a screen `rows` high. The command menu takes half
-    /// the screen less one row for its entries and a row that counts the entries above and below
-    /// them. When every entry fits wrapped, all are shown wrapped; otherwise only the selected
-    /// entry's description wraps, onto two rows at most, and the others are cut with '…'. The
-    /// @ list takes half the screen.
+    /// The rows below the classic composer on a screen `rows` high, always [`classic_rows`] of
+    /// them, padded with blank rows. A list longer than that gives its last row to a count of the
+    /// entries above and below the window, and then only the selected entry wraps, onto two rows
+    /// at most, while the others are cut with '…'. A shorter list wraps every entry when all of
+    /// them fit wrapped.
     pub fn classic(&self, width: usize, rows: usize) -> Vec<String> {
-        let room = (rows / 2).max(2);
-        match self {
+        let size = classic_rows(rows);
+        let mut lines = match self {
             Menu::NoMatch(draft) => vec![no_match(draft)],
             Menu::Commands {
                 items,
                 selected,
                 column,
-            } => classic_commands(items, *selected, *column, width, room - 1),
-            Menu::Mentions { paths, selected } => {
-                let shown = room.min(paths.len());
-                let top = classic_top(selected.unwrap_or(0), room, paths.len(), shown);
-                (top..top + shown)
-                    .map(|index| mention(&paths[index], Some(index) == *selected))
-                    .collect()
+            } => {
+                let column = column_at(*column, width);
+                classic_window(items.len(), *selected, size, |index, most| {
+                    entry(&items[index], index == *selected, column, width, most)
+                })
             }
-        }
+            Menu::Mentions { paths, selected } => {
+                classic_window(paths.len(), selected.unwrap_or(0), size, |index, _| {
+                    vec![mention(&paths[index], Some(index) == *selected)]
+                })
+            }
+        };
+        lines.resize(size, String::new());
+        lines
+    }
+}
+
+/// The rows a classic list takes on a screen `rows` high: half of them, at least six, and at
+/// most three fewer than the screen.
+fn classic_rows(rows: usize) -> usize {
+    (rows / 2).max(6).min(rows.saturating_sub(3)).max(1)
+}
+
+/// The description column at `width`. Past two fifths of the width, less the list's two-cell
+/// margin, it is held at those two fifths plus the marker's two cells and the margin.
+fn column_at(column: usize, width: usize) -> usize {
+    let cap = width * 2 / 5;
+    match column.saturating_sub(2) > cap {
+        true => cap + 4,
+        false => column,
     }
 }
 
@@ -107,9 +129,13 @@ fn mention(path: &str, selected: bool) -> String {
 
 /// An entry's rows: the marker, the label padded to `column` and the description's first row,
 /// then up to `most - 1` rows that continue it at `column`, the last cut with '…' when the
-/// description does not fit.
+/// description does not fit. A label too long for the column is cut with '…'.
 fn entry(item: &Item, selected: bool, column: usize, width: usize, most: usize) -> Vec<String> {
-    let label = format!("{}{}", marker(selected), item.label);
+    let label = format!(
+        "{}{}",
+        marker(selected),
+        cut(&item.label, column.saturating_sub(6))
+    );
     let pad = column.saturating_sub(label.chars().count()).max(1);
     let room = width.saturating_sub(2 + column).max(1);
     let mut description = wrap::words(&item.description, room);
@@ -127,78 +153,73 @@ fn entry(item: &Item, selected: bool, column: usize, width: usize, most: usize) 
     rows
 }
 
-/// The fullscreen window over `entries`: from two rows above the selected entry's first row,
-/// moved up to show the last rows when the list ends, and on to the next entry when that falls
-/// inside one; entries that would not fit whole are left out.
-fn window(entries: &[Vec<String>], selected: Option<usize>) -> Vec<String> {
-    let mut starts = Vec::with_capacity(entries.len());
-    let mut total = 0;
-    for entry in entries {
-        starts.push(total);
-        total += entry.len();
+/// The entries a window `limit` rows high shows over entries `heights` rows high, around
+/// `selected`, as the comparator picks them: the entries above it that take at most half the
+/// rows, then the entries below while they fit, then more above while they fit. An entry that
+/// does not fit whole is left out, so the window may hold fewer rows. Returns the first entry and
+/// one past the last.
+fn span(heights: &[usize], selected: usize, limit: usize) -> (usize, usize) {
+    let (mut first, mut end) = (selected, selected + 1);
+    let mut used = heights[selected];
+    let mut above = 0;
+    while first > 0 && used < limit && above + heights[first - 1] <= limit / 2 {
+        first -= 1;
+        above += heights[first];
     }
-    let first = selected.map_or(0, |index| starts[index]);
-    let top = first
-        .saturating_sub(2)
-        .min(total.saturating_sub(FULLSCREEN_ROWS));
-    let from = starts
-        .iter()
-        .position(|start| *start >= top)
-        .unwrap_or(entries.len());
-    let mut rows = Vec::new();
-    for entry in &entries[from..] {
-        if rows.len() + entry.len() > FULLSCREEN_ROWS {
-            break;
-        }
-        rows.extend(entry.iter().cloned());
+    used += above;
+    while end < heights.len() && used + heights[end] <= limit {
+        used += heights[end];
+        end += 1;
     }
-    rows
+    while first > 0 && used + heights[first - 1] <= limit {
+        first -= 1;
+        used += heights[first];
+    }
+    (first, end)
 }
 
-fn classic_commands(
-    items: &[Item],
+/// A classic window over `count` entries in `size` rows. `rows(index, most)` gives an entry's
+/// rows when its description may take `most` rows. A list longer than `size` keeps the last row
+/// for the counts of the entries above and below the window.
+fn classic_window(
+    count: usize,
     selected: usize,
-    column: usize,
-    width: usize,
-    room: usize,
+    size: usize,
+    rows: impl Fn(usize, usize) -> Vec<String>,
 ) -> Vec<String> {
-    let wrapped: Vec<Vec<String>> = items
-        .iter()
-        .enumerate()
-        .map(|(index, item)| entry(item, index == selected, column, width, usize::MAX))
+    let counted = size >= 3 && count > size;
+    let limit = if counted { size - 1 } else { size };
+    let wraps = limit >= 2;
+    let wrapped: Vec<Vec<String>> = (0..count)
+        .map(|index| match wraps && (!counted || index == selected) {
+            true => rows(index, 2),
+            false => rows(index, 1),
+        })
         .collect();
-    if wrapped.iter().map(Vec::len).sum::<usize>() <= room {
-        return wrapped.concat();
-    }
-    let chosen = entry(&items[selected], true, column, width, 2);
-    let shown = (room + 1).saturating_sub(chosen.len()).min(items.len());
-    let top = classic_top(selected, room, items.len(), shown);
-    let mut rows = Vec::new();
-    for (index, item) in items.iter().enumerate().skip(top).take(shown) {
-        match index == selected {
-            true => rows.extend(chosen.iter().cloned()),
-            false => rows.extend(entry(item, false, column, width, 1)),
-        }
-    }
-    let above = top;
-    let below = items.len() - top - shown;
-    let counts: Vec<String> = [(above, '↑'), (below, '↓')]
+    let every = !counted && wrapped.iter().map(Vec::len).sum::<usize>() <= limit;
+    let alone = counted || count < limit;
+    let entries: Vec<Vec<String>> = wrapped
         .into_iter()
-        .filter(|(count, _)| *count > 0)
-        .map(|(count, arrow)| format!("{arrow} {count} more"))
+        .enumerate()
+        .map(
+            |(index, entry)| match every || (alone && index == selected) {
+                true => entry,
+                false => rows(index, 1),
+            },
+        )
         .collect();
-    if !counts.is_empty() {
-        rows.push(format!("    {}", counts.join("  ")));
+    let heights: Vec<usize> = entries.iter().map(Vec::len).collect();
+    let (first, end) = span(&heights, selected, limit);
+    let mut lines = entries[first..end].concat();
+    if counted {
+        let counts: Vec<String> = [(first, '↑'), (count - end, '↓')]
+            .into_iter()
+            .filter(|(count, _)| *count > 0)
+            .map(|(count, arrow)| format!("{arrow} {count} more"))
+            .collect();
+        lines.push(format!("    {}", counts.join("  ")));
     }
-    rows
-}
-
-/// The first of `shown` entries in a classic window of `room` rows that keeps `selected` near
-/// its middle.
-fn classic_top(selected: usize, room: usize, total: usize, shown: usize) -> usize {
-    selected
-        .saturating_sub(room.saturating_sub(1) / 2)
-        .min(total - shown)
+    lines
 }
 
 /// `text` in at most `room` characters, ending in '…' when it had to be cut.
