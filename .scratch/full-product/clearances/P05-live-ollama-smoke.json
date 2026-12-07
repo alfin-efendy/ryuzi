@@ -1,0 +1,15 @@
+{
+  "ticket": "P05",
+  "entry": "Live smoke of the P05.json entry: ryuzi -p with 'Reply with one line.' and LF on piped stdin against the shared local Ollama server's Anthropic-compatible endpoint (ANTHROPIC_BASE_URL=http://127.0.0.1:11434, any key, ANTHROPIC_MODEL=qwen3:0.6b), with NO_PROXY including 127.0.0.1.",
+  "seam": "S6",
+  "conditions": "One streamed POST /v1/messages with thinking disabled reaches the server; stdout is the model's non-empty reply and one LF, stderr is empty and the exit status is 0. This shows that the adapter streams and parses a real server speaking the Messages format, not that a hosted Provider accepts Ryuzi's requests (ADR 0017). Ryuzi sends its own identity and imitates no other client. The reply text is the model's and is not compared with anything; there is no comparator counterpart, since the comparator stays offline. The container ryuzi-ollama (Ollama 0.40.21, model qwen3:0.6b) is used as found and is never stopped, removed or reconfigured. The test is in an ignored lane (cargo test --test print -- --ignored) because it needs that server.",
+  "evidence": { "F01": ["docs/adr/0017-live-proof-against-a-local-ollama-server.md", "docs/adr/0014-providers-and-subscription-login.md", "docs/adr/0008-print-source-uses-the-anthropic-adapter.md"] },
+  "gates": [],
+  "predecessors": ["P01"],
+  "testName": "print_stdin_text_against_the_local_ollama_server",
+  "read": [],
+  "tests": ["tests/common/mod.rs", "tests/common/json.rs", "tests/common/help.rs", "tests/common/mock.rs", "tests/print.rs"],
+  "source": ["Cargo.toml", "Cargo.lock", "build.rs", "src/main.rs", "src/adapters.rs", "src/adapters/input.rs", "src/adapters/input/cli.rs", "src/adapters/input/print.rs", "src/adapters/output.rs", "src/adapters/output/anthropic.rs", "src/adapters/output/http.rs", "src/domain.rs", "src/domain/turn.rs"],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-07)"
+}

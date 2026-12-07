@@ -3,3 +3,9 @@ name = "ryuzi"
 version = "0.1.0"
 edition = "2021"
 publish = false
+
+[dependencies]
+crossterm = "0.28.1"
+ratatui = "0.29.0"
+# preserve_order keeps the keys of a rewritten .ryuzi.json in their place.
+serde_json = { version = "1.0.154", features = ["preserve_order"] }

@@ -12,4 +12,4 @@ Rationale: the [glossary](../../GLOSSARY.md) says signing in and choosing a Mode
 
 - The transcript rows match the comparator after identity substitution, and a resumed Session shows them again.
 - A request after `/model` differs from the comparator's by the absence of those records.
-- The system message that names a newly selected model, and records of other commands such as `/clear`, are decided with their own entries.
+- The system message that names a newly selected model, and records of other commands such as `/clear`, are decided with their own entries. Extended so far by [ADR 0026](0026-read-agents-md-where-the-comparator-reads-claude-md.md) for `/memory`, `/context` and `/compact` and by [ADR 0027](0027-record-fork-ancestry-as-the-comparator-does.md) for `/clear` and `/export`: their records are command records under this decision. The compaction summary is content, not a command record.

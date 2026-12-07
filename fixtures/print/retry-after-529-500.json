@@ -1,0 +1,529 @@
+{
+  "case": "print-retry-after-529-500",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "3152df38-b23c-42bb-bd0e-3a7f0377df45",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor (checked before each run); the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
+    "the environment is built from scratch: SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS, a minimal PATH (system32, Windows, Wbem, WindowsPowerShell), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w4AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19140 and NO_COLOR=1; ProgramFiles is not set",
+    "127.0.0.1:19140 is owned by the probe for the whole session; it logs and refuses every connection, and it logged none during any print run",
+    "the comparator runs in its own hidden console with Ctrl+C processing enabled, inside a job object that ends it if the driver stops; stdin is piped, carries 'Say hello.' and LF and is then closed; stdout and stderr are piped separately",
+    "the loopback mock is tools/mock-provider as changed on this branch (status plans with response headers, the close plan), built outside the repository; it applies its --respond plans, in order, to requests for claude-opus-5-5. No print run requested any other model",
+    "an error status is answered at once, before any streaming, with the headers content-type (application/json), request-id, the plan's named headers, content-length and connection, and the mock's error body for that status: 429 {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"mock-provider: rate limited\"}}, 529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}, 500 {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"Internal server error\"}}. No anthropic-ratelimit-* or x-should-retry header is sent"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}"
+  },
+  "argv": "see variants",
+  "stdinUtf8": "Say hello.\n",
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "{providerPlan}"
+    ]
+  },
+  "expected": {
+    "allRequests": "every attempt goes to the same destination with a byte-identical body and identical headers, X-Stainless-Retry-Count: 0 included (checked in every run)",
+    "delayRule": "a retry-after header replaces the ADR 0009 backoff when it asks for longer: the wait is max(retry-after x 1000 ms x (1 + 0-25 %), min(500 ms x 2^(n-1), 32000 ms) x (1 + 0-25 %)). With retry-after: 2 on 529 and on 500, both waits were 2.0-2.5 s instead of 0.5-0.625 and 1.0-1.25 s, as for 429 (print/rate-limit-429.json). Without the header the ADR 0009 rule holds (print/retry-before-stream.json). Static reading (qF in chunk-0efmjznq.js) gives the max; the case where the backoff is the longer of the two was not measured",
+    "tooLong": "retry-after: 61 on a 500 ends the Turn after the first response with no retry, as for 429. Static reading: a retry-after delay above 60000 ms is never waited for, whatever the status",
+    "errorCategory": "api_retry records carry error 'overloaded' for 529 and 'server_error' for 500"
+  },
+  "variants": [
+    {
+      "variant": "529-retry-after-2-text",
+      "argv": [
+        "-p"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:529;retry-after=2",
+        "--respond",
+        "status:529;retry-after=2",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p529-ra2-text-1",
+        "p529-ra2-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "Hello world.\n",
+        "retryNotice": "none: with stderr piped no retry line is written",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 3,
+        "responses": [
+          529,
+          529,
+          200
+        ],
+        "waitRule": "retry-after: 2 makes each wait max(2000 ms x (1 + 0-25 %), the computed backoff) = 2000-2500 ms at retries 1 and 2, where the backoff alone would be 500-625 and 1000-1250 ms",
+        "observedGapsMs": {
+          "afterAttempt1": [
+            2107,
+            2104
+          ],
+          "afterAttempt2": [
+            2337,
+            2145
+          ]
+        },
+        "observedExitMs": [
+          5055,
+          4870
+        ]
+      }
+    },
+    {
+      "variant": "529-retry-after-2-sj",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:529;retry-after=2",
+        "--respond",
+        "status:529;retry-after=2",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p529-ra2-sj-1",
+        "p529-ra2-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 1,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 529,
+              "error": "overloaded",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 2,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 529,
+              "error": "overloaded",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "assistant",
+            "template": "the assistant record of print/retry-before-stream.json (variant 529-sj): msg_mock_000003, 'Hello world.', request_id req_mock_000003"
+          },
+          {
+            "record": "result/success",
+            "template": "the result/success record of print/retry-before-stream.json (variant 529-sj)"
+          }
+        ],
+        "apiRetryTiming": "each api_retry record is written a few milliseconds after the error response, before the wait; retry_delay_ms announces the wait",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 3,
+        "responses": [
+          529,
+          529,
+          200
+        ],
+        "waitRule": "retry-after: 2 makes each wait max(2000 ms x (1 + 0-25 %), the computed backoff) = 2000-2500 ms at retries 1 and 2, where the backoff alone would be 500-625 and 1000-1250 ms",
+        "observedGapsMs": {
+          "afterAttempt1": [
+            2387,
+            2174
+          ],
+          "afterAttempt2": [
+            2391,
+            2139
+          ]
+        },
+        "observedAnnouncedDelayMs": {
+          "attempt1": [
+            2380,
+            2166
+          ],
+          "attempt2": [
+            2386,
+            2135
+          ]
+        },
+        "observedExitMs": [
+          5432,
+          5009
+        ]
+      }
+    },
+    {
+      "variant": "500-retry-after-2-text",
+      "argv": [
+        "-p"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:500;retry-after=2",
+        "--respond",
+        "status:500;retry-after=2",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p500-ra2-text-1",
+        "p500-ra2-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "Hello world.\n",
+        "retryNotice": "none: with stderr piped no retry line is written",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 3,
+        "responses": [
+          500,
+          500,
+          200
+        ],
+        "waitRule": "retry-after: 2 makes each wait max(2000 ms x (1 + 0-25 %), the computed backoff) = 2000-2500 ms at retries 1 and 2, where the backoff alone would be 500-625 and 1000-1250 ms",
+        "observedGapsMs": {
+          "afterAttempt1": [
+            2113,
+            2365
+          ],
+          "afterAttempt2": [
+            2434,
+            2485
+          ]
+        },
+        "observedExitMs": [
+          5215,
+          5534
+        ]
+      }
+    },
+    {
+      "variant": "500-retry-after-2-sj",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:500;retry-after=2",
+        "--respond",
+        "status:500;retry-after=2",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p500-ra2-sj-1",
+        "p500-ra2-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 1,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 500,
+              "error": "server_error",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 2,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 500,
+              "error": "server_error",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "assistant",
+            "template": "the assistant record of print/retry-before-stream.json (variant 529-sj): msg_mock_000003, 'Hello world.', request_id req_mock_000003"
+          },
+          {
+            "record": "result/success",
+            "template": "the result/success record of print/retry-before-stream.json (variant 529-sj)"
+          }
+        ],
+        "apiRetryTiming": "each api_retry record is written a few milliseconds after the error response, before the wait; retry_delay_ms announces the wait",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 3,
+        "responses": [
+          500,
+          500,
+          200
+        ],
+        "waitRule": "retry-after: 2 makes each wait max(2000 ms x (1 + 0-25 %), the computed backoff) = 2000-2500 ms at retries 1 and 2, where the backoff alone would be 500-625 and 1000-1250 ms",
+        "observedGapsMs": {
+          "afterAttempt1": [
+            2011,
+            2375
+          ],
+          "afterAttempt2": [
+            2420,
+            2302
+          ]
+        },
+        "observedAnnouncedDelayMs": {
+          "attempt1": [
+            2003,
+            2369
+          ],
+          "attempt2": [
+            2415,
+            2297
+          ]
+        },
+        "observedExitMs": [
+          5078,
+          5292
+        ]
+      }
+    },
+    {
+      "variant": "500-retry-after-61-text",
+      "argv": [
+        "-p"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:500;retry-after=61",
+        "--respond",
+        "status:500;retry-after=61",
+        "--respond",
+        "status:500;retry-after=61",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p500-ra61-text-1",
+        "p500-ra61-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "API Error: 500 Internal server error. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:{mockPort}).\n",
+        "stdoutNote": "{mockPort} is the port of ANTHROPIC_BASE_URL; the message names the base URL's host and port",
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 1,
+        "responses": [
+          500
+        ],
+        "observedExitMs": [
+          614,
+          584
+        ]
+      }
+    },
+    {
+      "variant": "500-retry-after-61-sj",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:500;retry-after=61",
+        "--respond",
+        "status:500;retry-after=61",
+        "--respond",
+        "status:500;retry-after=61",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p500-ra61-sj-1",
+        "p500-ra61-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "assistant (synthetic)",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "diagnostics": null,
+                "id": "{uuid}",
+                "container": null,
+                "model": "<synthetic>",
+                "role": "assistant",
+                "stop_details": null,
+                "stop_reason": "stop_sequence",
+                "stop_sequence": "",
+                "type": "message",
+                "usage": {
+                  "output_tokens_details": null,
+                  "input_tokens": 0,
+                  "output_tokens": 0,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": null,
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": null,
+                  "iterations": null,
+                  "speed": null,
+                  "fallback_credit": null
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "API Error: 500 Internal server error. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:{mockPort})."
+                  }
+                ],
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "error": "server_error",
+              "request_id": "req_mock_{seq}",
+              "is_api_error_message": true,
+              "api_error_status": 500,
+              "api_error_type": "api_error"
+            }
+          },
+          {
+            "record": "result/success with is_error true",
+            "template": {
+              "duration_api_ms": 0,
+              "stop_reason": "stop_sequence",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0,
+              "usage": {
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "input_tokens": 0,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 0,
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {},
+              "permission_denials": [],
+              "terminal_reason": "api_error",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": "as in the result/success record of print/retry-before-stream.json",
+              "safety_stops": 0,
+              "is_error": true,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": 500,
+              "api_error_type": "api_error",
+              "result": "API Error: 500 Internal server error. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:{mockPort}).",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {},
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 1,
+        "responses": [
+          500
+        ],
+        "observedExitMs": [
+          584,
+          848
+        ]
+      }
+    }
+  ],
+  "files": "entries left after exit are those of print/retry-before-stream.json (profile: .claude.json, backups/, plugins/store/cc-plugin-agents-md_builtin-{hash}.json, projects/{projectKey}/ with the session file and memory/, sessions/; temporary directory: claude/), with two timing-dependent additions that are never compared: the profile's .last-cleanup in runs that lived longer than about 5 s (see that fixture), and claude/fswatch-probe-{hex12}/probe in the temporary directory in runs that exited within about 1 s. Workspace, home outside the probe directories and both app data directories stay empty; no Credential Manager target was added or removed",
+  "identity": {
+    "undecided": {
+      "errorText": "the 500 message is the comparator's wording and names the base URL's host and port as an 'inference gateway'",
+      "apiRetry": "error names ('overloaded', 'server_error') are the comparator's own categories"
+    }
+  },
+  "decisionInput": "ADR 0009 (D7) states the backoff rule and left retry-after unmeasured. This fixture shows that the comparator lets retry-after lengthen the wait and that a retry-after above 60 s ends the Turn; it does not amend the ADR",
+  "normalizations": [
+    "{sessionId}, {uuid}, {isoTime}, \"{ms}\", {projectKey}, {epochMs}, {hash} and {packageVersion} are as in print/retry-before-stream.json. {mockPort} is the mock's loopback port, chosen per run. {hex12} is 12 lowercase hex digits.",
+    "msg_mock_{seq} and req_mock_{seq} are the mock's own ids; {seq} counts the mock's requests from 1, zero-padded to six digits.",
+    "retry_delay_ms and the request gaps are jittered; compare them against the delay rule, not as exact values. A gap is measured on the mock's clock from the end of one response to the next request, so it adds the client's scheduling time to the wait."
+  ],
+  "coverage": "Each variant ran twice in separate fresh profiles and the two runs agreed on stdout or record order and content, stderr, exit status, request count, responses and request identity. Not covered: retry-after on 529 above 60 s, retry-after at attempts where the backoff is longer, three or more 529s with retry-after (the repeated-529 limit of print/retry-notice-terminal-stderr.json), x-should-retry and a stderr on a terminal."
+}

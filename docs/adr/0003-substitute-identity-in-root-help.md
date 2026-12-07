@@ -14,12 +14,13 @@ Ryuzi keeps every comparator option and command row, with the same parsing, orde
 | `--chrome`, `--no-chrome`, `--desktop` | "Claude in Chrome", "Claude Desktop app" | Neutral wording such as "browser integration" and "desktop app handoff" |
 | `--cloud`, `--environment` | "claude.ai/code URL", "(ccpool_...)" | Neutral wording such as "hosted session" and "hosted environment ID" |
 | `--model` | "Use an alias for the latest model (e.g. 'fable', 'opus', or 'sonnet') or a model's full name." | Describes "a provider catalog model ID or provider::model-id" |
-| `setup-token` | "Claude subscription" | "account plan" |
+| `setup-token` | "Claude subscription" | "an account plan" |
 
 ## Consequences
 
 - Substituted spans change row widths, so rows re-wrap under the recorded layout rule. The line count can differ from the comparator's 315 lines piped and 183 at 120 columns.
-- Invoking `--chrome`, `--no-chrome`, `--desktop`, `--cloud` or `--environment` reports the capability unavailable until a Ryuzi counterpart exists. This is an accepted difference under F13 (browser, desktop) or F14 (hosted session, environment); the message, stream and status are fixed with those entries.
+- Invoking `--chrome`, `--no-chrome`, `--desktop`, `--cloud` or `--environment` reports the capability unavailable until a Ryuzi counterpart exists. This is an accepted difference under F13 (browser, desktop) or F14 (hosted session, environment); the message, stream and status are fixed with those entries. [ADR 0022](0022-substitute-hosted-service-spans-in-hidden-option-messages.md) fixes them for `--cloud` and `--environment`, and extends this substitution to the messages of options hidden from help.
 - The `--environment` row describes a self-hosted environment registered with the comparator's hosted cloud-session service. The span is that service's ID prefix, so the neutral wording names the ID without it.
 - Model aliases exist only through a Provider catalog or user configuration (ADR 0001). Ryuzi has no built-in alias.
 - Implementation is a later P01 cycle. Until then root help and `-h` print the comparator's wording in these 10 rows, and those rows are not done ([P01](../../.scratch/full-product/issues/16-query-the-native-cli.md)).
+- On 2026-12-07, as an owner edit, the `setup-token` wording became "an account plan", so the row reads "(requires an account plan)".

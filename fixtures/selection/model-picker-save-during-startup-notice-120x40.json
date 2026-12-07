@@ -1,0 +1,113 @@
+{
+  "case": "model-picker-save-during-startup-notice-120x40",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "a0d7cb95-16b1-4243-ac95-f162c9e8a72b",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "directories, environment, seeded profile, proxy guard at 127.0.0.1:19150 and endpoint sampling as in model-picker-effort-nondefault-120x40.json",
+    "times are seconds after the composer's first frame: the arrival of the first output chunk that draws the composer (a full-width rule, then '❯'), which already carries the start-up notice '◐ medium · /effort' on row 35. It is the frame the boot-write rule of fixtures/discovery/slash-menu-120x40.json counts from. In every capture of this task it was the chunk at raw offset 181, 0.40 to 0.89 s after the comparator started",
+    "the driver does not wait for the screen to settle: it types '/model' 0.3 s after the first frame, Enter 0.25 s later, waits for 'Select model', then Right after 0.3 s and the final key after another 0.3 s; then it takes a snapshot every 260 to 269 ms (a 250 ms sleep plus the snapshot) with no input for about 19 s, then exits",
+    "case 'save': the final key is Enter (High on Default); case 'close' (control): the final key is Esc"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "A /model save made about 1.4 s after the first frame, while the start-up effort notice is still within its 10 s, posts a new notice '● high · /effort' that shows for about 10 s after the save Enter, outlasting the start-up notice's window. Closing the picker with Esc instead leaves row 35 blank at once: the start-up notice does not come back. The footer suffix ' · ← for agents' and the boot write keep their own timing, about 10 s after the first frame, in both cases.",
+  "cases": [
+    {
+      "name": "save",
+      "timeline": [
+        { "atS": [0.0, 0.0], "event": "first frame: row 2 '{logo} Opus 5.5 · {billingLabel}', row 35 '{padTo118}◐ medium · /effort', row 39 with the suffix ' · ← for agents'" },
+        { "atS": [0.32, 0.33], "event": "'/model' typed: the slash menu covers row 35" },
+        { "atS": [0.66, 0.67], "event": "'Select model' shown; the picker covers rows 26-39" },
+        { "atS": [0.97, 0.98], "event": "Right: '  ● High effort ←/→ to adjust'" },
+        { "atS": [1.36, 1.37], "event": "Enter (the save)" },
+        { "atS": [1.70, 1.71], "event": "first snapshot after the save: the picker is closed, row 11 '  ⎿  Set model to Opus 5.5 (default) and saved as your default for new sessions with high effort', row 2 '{logo} Opus 5.5 with high effort · {billingLabel}', row 35 '{padTo118}● high · /effort', row 39 with the suffix" },
+        { "atS": [9.84, 9.85], "event": "last snapshot with the footer suffix" },
+        { "atS": [10.10, 10.11], "event": "first snapshot without the suffix: row 39 '  ⏵⏵ auto mode on (shift+tab to cycle)'" },
+        { "atS": [11.41, 11.43], "event": "last snapshot with '● high · /effort', 10.05 to 10.06 s after the save Enter" },
+        { "atS": [11.68, 11.69], "event": "row 35 blank from here (10.31 to 10.32 s after the save Enter) to the last snapshot at 20.35 to 20.39 s" }
+      ],
+      "settled": {
+        "rows": {
+          "1": "{logo} {productName} v{version}",
+          "2": "{logo} Opus 5.5 with high effort · {billingLabel}",
+          "3": "{logo} ~\\workspace",
+          "5": "▎ Auto mode is now Claude Code's default permission mode.",
+          "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+          "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+          "8": "▎ {permissionModesDocsUrl}",
+          "10": "❯ /model",
+          "11": "  ⎿  Set model to Opus 5.5 (default) and saved as your default for new sessions with high effort",
+          "35": "",
+          "36": "{ruleFullWidth}",
+          "37": "❯ ",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+        },
+        "note": "the screen after 11.7 s; the header keeps 'with high effort'"
+      },
+      "files": {
+        "save": { "profile": ["modified settings.json"] },
+        "nextSnapshot": { "profile": ["added projects/", "added projects/{projectKey}/", "added projects/{projectKey}/{sessionId}.jsonl", "modified .claude.json", "modified sessions/{pid}.json"] },
+        "bootWrite": "a modified .claude.json (fullscreenBootPending removed) in the snapshot window [9.84, 10.11] s, 8.5 s after the save"
+      },
+      "settingsBytes": "{\n  \"modelSettings\": {\n    \"claude-opus-5-5\": {\n      \"effortLevel\": \"high\"\n    }\n  },\n  \"theme\": \"auto\"\n}\n",
+      "requests": []
+    },
+    {
+      "name": "close",
+      "timeline": [
+        { "atS": [0.0, 0.0], "event": "first frame as in case 'save'" },
+        { "atS": [0.33, 0.33], "event": "'/model' typed" },
+        { "atS": [0.66, 0.67], "event": "'Select model' shown" },
+        { "atS": [0.97, 0.98], "event": "Right: '  ● High effort ←/→ to adjust'" },
+        { "atS": [1.35, 1.37], "event": "Esc" },
+        { "atS": [1.69, 1.71], "event": "first snapshot after Esc: row 11 '  ⎿  Kept model as Opus 5.5 (default)', row 2 '{logo} Opus 5.5 · {billingLabel}', row 35 blank, row 39 with the suffix. Row 35 stays blank in every snapshot to the end (20.41 to 20.44 s), although the start-up notice was posted with a 10000 ms timeout" },
+        { "atS": [9.86, 9.89], "event": "last snapshot with the footer suffix" },
+        { "atS": [10.12, 10.15], "event": "first snapshot without the suffix" }
+      ],
+      "files": {
+        "close": {},
+        "nextSnapshot": { "profile": ["added projects/", "added projects/{projectKey}/", "added projects/{projectKey}/{sessionId}.jsonl", "modified .claude.json", "modified sessions/{pid}.json"] },
+        "bootWrite": "in the snapshot window [9.86, 10.15] s"
+      },
+      "settingsBytes": "unchanged: the seeded {\"theme\": \"auto\"} with CRLF",
+      "requests": []
+    }
+  ],
+  "timedEffects": {
+    "saveDuringStartupNotice": "a save that changes the displayed effort while the start-up notice is in its window replaces it: the new notice shows from the first frame after the save until about 10 s after the save Enter (last seen 10.05 to 10.06 s after it, gone by 10.31 to 10.32 s), the same window as a save made after the start-up notice had ended (timedEffects.effortNotice of model-picker-effort-120x40.json). The start-up notice's own window plays no part",
+    "closingRemovesNotice": "when the /model picker or the /effort panel closes without changing the displayed effort (Esc), row 35 is blank and the notice that was in its window does not return. Measured 1.35 to 1.37 s (this case's start-up notice, posted at the first frame), 5.1 s (relaunch-after-model-effort-save-120x40.json), 5.6 s (model-picker-session-only-effort-120x40.json), 6.1 s (model-picker-effort-nondefault-120x40.json), 6.7 to 6.8 s and 9.1 s (effort-command-120x40.json) into a notice's window. A slash menu that covers row 35 while a command is typed does not end it: after '/effort low' and '/effort bogus' row 35 showed the notice again while it was in its window",
+    "unaffected": "the footer suffix ' · ← for agents' and the boot write keep the timing of fixtures/discovery/slash-menu-120x40.json in both cases (suffix last seen 9.84 to 9.89 s, gone by 10.10 to 10.15 s; boot write between 9.84 and 10.15 s after the first frame); neither the save nor Esc moves them"
+  },
+  "expected": {
+    "providerRequests": 0,
+    "savedValue": "case 'save': modelSettings[\"claude-opus-5-5\"].effortLevel = \"high\", no model key; case 'close': nothing written",
+    "proxyRequests": 0,
+    "nonLoopbackConnections": 0,
+    "credentialStore": "no Windows Credential Manager target added or removed",
+    "workspace": "unchanged (empty)"
+  },
+  "negativePath": "Case 'close' is the control: Esc keeps the model, writes nothing, and leaves row 35 blank for the rest of the start-up notice's window.",
+  "staticOnly": "When the displayed effort text changes, the bundle removes the effort notice and posts it again with a 10000 ms timeout; it re-posts on other changes only while the notice is still current or queued. Why the notice is gone after the picker or panel closes was not identified; the observations are consistent with the composer's effect removing it when the composer returns, with no change of text to post it again (static reading, partial).",
+  "multiProvider": "The effort notice and its timing are the comparator's display of its Provider's request parameter; ADR 0001 and the ADRs do not fix a Ryuzi counterpart.",
+  "identity": {
+    "undecided": {
+      "notice": "'/effort' in the notice names the comparator's command",
+      "settingsKeys": "modelSettings and effortLevel as in model-picker-effort-120x40.json"
+    }
+  },
+  "keyForm": {
+    "dummyKey": "sk-ant-api03-{hex80}-{tag}: 'api' at characters 7-9",
+    "haikuOccurrences": "none in this fixture; only the '5. Haiku' picker row, a catalog entry"
+  },
+  "normalizations": [
+    "Placeholders as in model-picker-effort-nondefault-120x40.json and relaunch-after-model-effort-save-120x40.json. atS gives the value in each of the two runs.",
+    "Snapshots are compared with row 35 as 'notice or blank' and the footer suffix removed, then the notice's presence and the suffix are read from the timeline. Rows 1-3 (the logo) were still animating in the snapshots up to 1.1 s and differ between runs there; they are not compared before 1.4 s.",
+    "Temporary files are not compared: claude/fswatch-probe-{hex12}/ in the temporary directory (timed, print-model-full-id.json) and a settings.json.lock that run 2 of case 'save' showed in the save step and removed in the next."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on every snapshot after the timed normalizations, on cursor visibility, exit status, file changes, settings bytes and listings; there were no provider requests. No run sent a request to the proxy, connected beyond loopback, or added or removed a credential target. The 5.1 to 9.1 s values in timedEffects.closingRemovesNotice come from the fixtures named there, measured in the same batch, where every compared run agreed on row 35."
+}

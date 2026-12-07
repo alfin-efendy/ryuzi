@@ -1,0 +1,15 @@
+{
+  "ticket": "P01",
+  "entry": "Records for wave 4 finding 5 and the review notes: the line and row counts in P01-root-help.json, P01-help-terminal-80x24.json and P01-help-terminal-120x40.json; -h on a terminal in P01-short-aliases.json; build.rs in every CLI clearance's source list; the testName fields of P01-help-terminal-identity.json and P01-version-verbose.json; and the open --desktop wording note.",
+  "seam": "S1; S2 for the terminal counts",
+  "conditions": "Records only; no behavior changes. Counts: Ryuzi's piped root help is 312 lines (the comparator's fixture 315) and its transcript is 313 rows at 80x24 (316) and 182 rows at 120x40 (183), because the ADR 0003 rows re-wrap shorter; the three clearances now say so and keep the comparator's counts as the fixture's. -h on a terminal: P01-short-aliases.json now names -h at 120x40 (P01-help-terminal-identity.json) and at 80x24 (P01-help-terminal-narrow.json) instead of calling it unmeasured. build.rs, which embeds the build commit every CLI path compiles, is added to the source list of every P01 clearance whose path compiles the CLI adapter. testName: P01-help-terminal-identity.json lists its three test names and P01-version-verbose.json adds version_verbose_without_git_metadata; no tool reads the field, and a list is used where an entry has several tests. --desktop: ADR 0003 offers \"desktop app handoff\" as an example of neutral wording (\"such as\"); in the --desktop row the span is the object of \"Open in the ... instead of the terminal\", where \"desktop app\" keeps the sentence grammatical and \"desktop app handoff\" would not. P01 keeps \"desktop app\" and records the note as answered within the ADR's latitude; a different wording is the owner's decision. Checked by the existing count assertions (root_help_in_a_fresh_pipe compares every line; the pseudo-console tests compare every row) and by reading the clearance files.",
+  "evidence": { "F01": ["fixtures/cli/root-help.json", "fixtures/terminal/help-80x24.json", "fixtures/terminal/help-120x40.json", "docs/adr/0003-substitute-identity-in-root-help.md", ".scratch/full-product/waves/w4.md"] },
+  "gates": [],
+  "predecessors": [],
+  "testName": ["root_help_in_a_fresh_pipe", "help_on_an_80x24_pseudo_console", "help_on_a_120x40_pseudo_console", "short_help_on_an_80x24_pseudo_console"],
+  "read": [".scratch/full-product/waves/w4.md", "fixtures/cli/root-help.json"],
+  "tests": ["tests/cli_root.rs", "tests/terminal_help.rs"],
+  "source": ["build.rs", "src/adapters/input/cli/help.rs"],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-07)"
+}

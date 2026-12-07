@@ -1,0 +1,1229 @@
+{
+  "case": "print-retry-after-529-long-and-short",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "566e7210-2249-4f0c-aaa4-47ced321e4db",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor (checked before each run); the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
+    "the environment is built from scratch: SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS, a minimal PATH (system32, Windows, Wbem, WindowsPowerShell), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w5AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19120 and NO_COLOR=1; ProgramFiles is not set",
+    "127.0.0.1:19120 is owned by the probe for the whole session; it logs and refuses every connection, and it logged none during any print run",
+    "the comparator runs in its own hidden console with Ctrl+C processing enabled, inside a job object that ends it if the driver stops; stdin is piped, carries 'Say hello.' and LF and is then closed; stdout and stderr are piped separately",
+    "the loopback mock is tools/mock-provider as changed on this branch (the reset plan added to main's status plans with response headers and close plan), built outside the repository; it applies its --respond plans, in order, to requests for claude-opus-5-5. No print run requested any other model",
+    "an error status is answered at once, before any streaming, with the headers content-type (application/json), request-id, the plan's named headers, content-length and connection, and the mock's error body for that status: 500 {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"Internal server error\"}}, 529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}. The plan's only named header is retry-after; no anthropic-ratelimit-* or x-should-retry header is sent"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}"
+  },
+  "argv": "see variants",
+  "stdinUtf8": "Say hello.\n",
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "{providerPlan}"
+    ]
+  },
+  "expected": {
+    "tooLong": "retry-after: 61 or 120 on a 529 ends the Turn after the first response, with no wait and no retry, as for 429 and 500 (print/rate-limit-429.json, print/retry-after-529-500.json). The message is the plain 529 message, which does not mention the header",
+    "shortHeader": "a retry-after shorter than the backoff is ignored: the wait is max(retry-after x (1 + 0-25 %), backoff), so from retry 3 on a 1 s header leaves the backoff in force, on 500 and on 529",
+    "observedGapRangesMs": {
+      "note": "minimum-maximum of the request gaps over the four runs of each plan (text and stream-json); not compared",
+      "500x4": {
+        "retry1": [
+          1022,
+          1217
+        ],
+        "retry2": [
+          1128,
+          1249
+        ],
+        "retry3": [
+          2041,
+          2432
+        ],
+        "retry4": [
+          4233,
+          4478
+        ]
+      },
+      "529late": {
+        "retry1": [
+          1027,
+          1183
+        ],
+        "retry2": [
+          1073,
+          1223
+        ],
+        "retry3": [
+          2025,
+          2422
+        ],
+        "retry4": [
+          4163,
+          4888
+        ]
+      }
+    },
+    "staticRule": "qF in chunk-0efmjznq.js gives the max; chunk-apeq4vjx.js throws retry_after_too_long when the header asks for more than max(60000 ms, CLAUDE_CODE_OVERLOADED_RETRY_MAX_DELAY_MS x 1.25)"
+  },
+  "variants": [
+    {
+      "variant": "529-retry-after-61-text",
+      "argv": [
+        "-p"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:529;retry-after=61",
+        "--respond",
+        "status:529;retry-after=61",
+        "--respond",
+        "status:529;retry-after=61",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p529-ra61-text-1",
+        "p529-ra61-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:{mockPort}).\n",
+        "stdoutNote": "{mockPort} is the port of ANTHROPIC_BASE_URL; the message names the base URL's host and port",
+        "retryNotice": "none: with stderr piped no retry line is written",
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 1,
+        "responses": [
+          529
+        ],
+        "observedExitMs": [
+          676,
+          663
+        ],
+        "waits": "none: no retry is scheduled"
+      }
+    },
+    {
+      "variant": "529-retry-after-61-sj",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:529;retry-after=61",
+        "--respond",
+        "status:529;retry-after=61",
+        "--respond",
+        "status:529;retry-after=61",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p529-ra61-sj-1",
+        "p529-ra61-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "assistant (synthetic)",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "diagnostics": null,
+                "id": "{uuid}",
+                "container": null,
+                "model": "<synthetic>",
+                "role": "assistant",
+                "stop_details": null,
+                "stop_reason": "stop_sequence",
+                "stop_sequence": "",
+                "type": "message",
+                "usage": {
+                  "output_tokens_details": null,
+                  "input_tokens": 0,
+                  "output_tokens": 0,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": null,
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": null,
+                  "iterations": null,
+                  "speed": null,
+                  "fallback_credit": null
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:{mockPort})."
+                  }
+                ],
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "error": "server_error",
+              "request_id": "req_mock_000001",
+              "is_api_error_message": true,
+              "api_error_status": 529,
+              "api_error_type": "overloaded_error"
+            }
+          },
+          {
+            "record": "result/success with is_error true",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "stop_sequence",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0,
+              "usage": {
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "input_tokens": 0,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 0,
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {},
+              "permission_denials": [],
+              "terminal_reason": "api_error",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": true,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": 529,
+              "api_error_type": "overloaded_error",
+              "result": "API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:{mockPort}).",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {},
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 1,
+        "responses": [
+          529
+        ],
+        "observedExitMs": [
+          571,
+          673
+        ],
+        "waits": "none: no retry is scheduled"
+      }
+    },
+    {
+      "variant": "529-retry-after-120-text",
+      "argv": [
+        "-p"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:529;retry-after=120",
+        "--respond",
+        "status:529;retry-after=120",
+        "--respond",
+        "status:529;retry-after=120",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p529-ra120-text-1",
+        "p529-ra120-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:{mockPort}).\n",
+        "stdoutNote": "{mockPort} is the port of ANTHROPIC_BASE_URL; the message names the base URL's host and port",
+        "retryNotice": "none: with stderr piped no retry line is written",
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 1,
+        "responses": [
+          529
+        ],
+        "observedExitMs": [
+          645,
+          547
+        ],
+        "waits": "none: no retry is scheduled"
+      }
+    },
+    {
+      "variant": "529-retry-after-120-sj",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:529;retry-after=120",
+        "--respond",
+        "status:529;retry-after=120",
+        "--respond",
+        "status:529;retry-after=120",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p529-ra120-sj-1",
+        "p529-ra120-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "assistant (synthetic)",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "diagnostics": null,
+                "id": "{uuid}",
+                "container": null,
+                "model": "<synthetic>",
+                "role": "assistant",
+                "stop_details": null,
+                "stop_reason": "stop_sequence",
+                "stop_sequence": "",
+                "type": "message",
+                "usage": {
+                  "output_tokens_details": null,
+                  "input_tokens": 0,
+                  "output_tokens": 0,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": null,
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": null,
+                  "iterations": null,
+                  "speed": null,
+                  "fallback_credit": null
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:{mockPort})."
+                  }
+                ],
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "error": "server_error",
+              "request_id": "req_mock_000001",
+              "is_api_error_message": true,
+              "api_error_status": 529,
+              "api_error_type": "overloaded_error"
+            }
+          },
+          {
+            "record": "result/success with is_error true",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "stop_sequence",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0,
+              "usage": {
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "input_tokens": 0,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 0,
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {},
+              "permission_denials": [],
+              "terminal_reason": "api_error",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": true,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": 529,
+              "api_error_type": "overloaded_error",
+              "result": "API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:{mockPort}).",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {},
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 1,
+        "responses": [
+          529
+        ],
+        "observedExitMs": [
+          629,
+          647
+        ],
+        "waits": "none: no retry is scheduled"
+      }
+    },
+    {
+      "variant": "500-retry-after-1-four-times-text",
+      "argv": [
+        "-p"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:500;retry-after=1",
+        "--respond",
+        "status:500;retry-after=1",
+        "--respond",
+        "status:500;retry-after=1",
+        "--respond",
+        "status:500;retry-after=1",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p500-ra1x4-text-1",
+        "p500-ra1x4-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "Hello world.\n",
+        "retryNotice": "none: with stderr piped no retry line is written",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 5,
+        "responses": [
+          500,
+          500,
+          500,
+          500,
+          200
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            1022,
+            1186
+          ],
+          "afterAttempt2": [
+            1178,
+            1128
+          ],
+          "afterAttempt3": [
+            2432,
+            2351
+          ],
+          "afterAttempt4": [
+            4276,
+            4233
+          ]
+        },
+        "observedExitMs": [
+          9472,
+          9458
+        ],
+        "waitRule": "each wait is max(1000 ms x (1 + 0-25 %), the backoff): retry 1 1000-1250 ms (the header is longer than 500-625), retry 2 1000-1250 ms (both ranges are 1000-1250), retry 3 2000-2500 ms and retry 4 4000-5000 ms (the backoff is longer, so the header is ignored)"
+      }
+    },
+    {
+      "variant": "500-retry-after-1-four-times-sj",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:500;retry-after=1",
+        "--respond",
+        "status:500;retry-after=1",
+        "--respond",
+        "status:500;retry-after=1",
+        "--respond",
+        "status:500;retry-after=1",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p500-ra1x4-sj-1",
+        "p500-ra1x4-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 1,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 500,
+              "error": "server_error",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 2,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 500,
+              "error": "server_error",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 3,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 500,
+              "error": "server_error",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 4,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 500,
+              "error": "server_error",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_mock_000005",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000005"
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "end_turn",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0.00014800000000000002,
+              "usage": {
+                "input_tokens": 12,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 5,
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 5,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00014800000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "Hello world.",
+              "ttft_ms": "{ms}",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid}",
+              "ttft_stream_ms": "{ms}",
+              "time_to_request_ms": "{ms}",
+              "first_content_frame_ms": "{ms}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 5,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00014800000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 5,
+        "responses": [
+          500,
+          500,
+          500,
+          500,
+          200
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            1110,
+            1217
+          ],
+          "afterAttempt2": [
+            1249,
+            1234
+          ],
+          "afterAttempt3": [
+            2042,
+            2041
+          ],
+          "afterAttempt4": [
+            4478,
+            4346
+          ]
+        },
+        "observedAnnouncedDelayMs": {
+          "attempt1": [
+            1102,
+            1194
+          ],
+          "attempt2": [
+            1243,
+            1230
+          ],
+          "attempt3": [
+            2036,
+            2038
+          ],
+          "attempt4": [
+            4473,
+            4341
+          ]
+        },
+        "observedExitMs": [
+          10293,
+          9462
+        ],
+        "waitRule": "each wait is max(1000 ms x (1 + 0-25 %), the backoff): retry 1 1000-1250 ms (the header is longer than 500-625), retry 2 1000-1250 ms (both ranges are 1000-1250), retry 3 2000-2500 ms and retry 4 4000-5000 ms (the backoff is longer, so the header is ignored)"
+      }
+    },
+    {
+      "variant": "529-retry-after-1-late-text",
+      "argv": [
+        "-p"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:500;retry-after=1",
+        "--respond",
+        "status:500;retry-after=1",
+        "--respond",
+        "status:529;retry-after=1",
+        "--respond",
+        "status:529;retry-after=1",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p529-ra1-late-text-1",
+        "p529-ra1-late-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "Hello world.\n",
+        "retryNotice": "none: with stderr piped no retry line is written",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 5,
+        "responses": [
+          500,
+          500,
+          529,
+          529,
+          200
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            1183,
+            1147
+          ],
+          "afterAttempt2": [
+            1187,
+            1073
+          ],
+          "afterAttempt3": [
+            2025,
+            2422
+          ],
+          "afterAttempt4": [
+            4643,
+            4888
+          ]
+        },
+        "observedExitMs": [
+          10000,
+          10070
+        ],
+        "waitRule": "as for the four 500s: retries 1-2 1000-1250 ms, then after the two 529s 2000-2500 ms and 4000-5000 ms, the backoff, not the 1 s header",
+        "planNote": "two 500s come first because three 529s in a row end the Turn (the repeated-529 limit of print/retry-notice-terminal-stderr.json), so a 529 alone never reaches a retry whose backoff exceeds 1250 ms"
+      }
+    },
+    {
+      "variant": "529-retry-after-1-late-sj",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:500;retry-after=1",
+        "--respond",
+        "status:500;retry-after=1",
+        "--respond",
+        "status:529;retry-after=1",
+        "--respond",
+        "status:529;retry-after=1",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "p529-ra1-late-sj-1",
+        "p529-ra1-late-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 1,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 500,
+              "error": "server_error",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 2,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 500,
+              "error": "server_error",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 3,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 529,
+              "error": "overloaded",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 4,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 529,
+              "error": "overloaded",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_mock_000005",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000005"
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "end_turn",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0.00014800000000000002,
+              "usage": {
+                "input_tokens": 12,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 5,
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 5,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00014800000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "Hello world.",
+              "ttft_ms": "{ms}",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid}",
+              "ttft_stream_ms": "{ms}",
+              "time_to_request_ms": "{ms}",
+              "first_content_frame_ms": "{ms}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 5,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00014800000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 5,
+        "responses": [
+          500,
+          500,
+          529,
+          529,
+          200
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            1027,
+            1168
+          ],
+          "afterAttempt2": [
+            1204,
+            1223
+          ],
+          "afterAttempt3": [
+            2130,
+            2101
+          ],
+          "afterAttempt4": [
+            4392,
+            4163
+          ]
+        },
+        "observedAnnouncedDelayMs": {
+          "attempt1": [
+            1013,
+            1161
+          ],
+          "attempt2": [
+            1200,
+            1213
+          ],
+          "attempt3": [
+            2126,
+            2096
+          ],
+          "attempt4": [
+            4388,
+            4159
+          ]
+        },
+        "observedExitMs": [
+          9309,
+          9200
+        ],
+        "waitRule": "as for the four 500s: retries 1-2 1000-1250 ms, then after the two 529s 2000-2500 ms and 4000-5000 ms, the backoff, not the 1 s header",
+        "planNote": "two 500s come first because three 529s in a row end the Turn (the repeated-529 limit of print/retry-notice-terminal-stderr.json), so a 529 alone never reaches a retry whose backoff exceeds 1250 ms"
+      }
+    }
+  ],
+  "files": {
+    "profile": [
+      ".claude.json",
+      "backups/",
+      "backups/.claude.json.backup.{epochMs}",
+      "plugins/",
+      "plugins/store/",
+      "plugins/store/cc-plugin-agents-md_builtin-{hash}.json",
+      "projects/",
+      "projects/{projectKey}/",
+      "projects/{projectKey}/memory/",
+      "projects/{projectKey}/{sessionId}.jsonl",
+      "sessions/"
+    ],
+    "profile, only in some runs (timing-dependent, not compared)": [
+      ".last-cleanup"
+    ],
+    "temporary directory": [
+      "claude/"
+    ],
+    "temporary directory, only in some runs (timing-dependent, not compared)": [
+      "claude/fswatch-probe-{hex12}/",
+      "claude/fswatch-probe-{hex12}/probe"
+    ],
+    "workspace": "no entries",
+    "app data (Roaming and Local)": "no entries",
+    "home": "no entries outside the probe directories",
+    "credentialManager": "no target added or removed"
+  },
+  "identity": {
+    "undecided": {
+      "errorText": "the 529 message is the comparator's wording and names the base URL's host and port as an 'inference gateway'"
+    }
+  },
+  "decisionInput": "ADR 0009 (D7) states the backoff rule. With print/retry-after-529-500.json this completes the retry-after picture: a longer header lengthens the wait up to 60 s, a shorter one is ignored, and one above 60 s ends the Turn on 429, 500 and 529; it does not amend the ADR",
+  "normalizations": [
+    "{sessionId}, {uuid}, {isoTime}, \"{ms}\", {projectKey}, {epochMs}, {hash} and {packageVersion} are as in print/retry-before-stream.json. {mockPort} is the mock's loopback port, chosen per run. {hex12} is 12 lowercase hex digits.",
+    "msg_mock_{seq} and req_mock_{seq} are the mock's own ids; {seq} counts the mock's requests from 1, zero-padded to six digits.",
+    "retry_delay_ms and the request gaps are jittered; compare them against the delay rule, not as exact values. A gap is measured on the mock's clock from the end of one response to the next request, so it adds the client's scheduling time to the wait.",
+    "Every observed* value is per run, in the order of the variant's runs; observed values are not compared."
+  ],
+  "coverage": "Each variant ran twice in separate fresh profiles and the runs agreed on stdout or record order and content, stderr, exit status, request count, responses and request identity. Not covered: CLAUDE_CODE_OVERLOADED_RETRY_MAX_DELAY_MS, an HTTP-date retry-after, retry-after between 60 and 61 s, and interactive mode."
+}

@@ -1,0 +1,424 @@
+{
+ "case": "agent-and-resource-mentions-120x40",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "35737716-8106-4184-acbb-9d6d86c96eaf",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "the environment of fixtures/discovery/slash-menu-120x40.json: fresh profile, home, app data, temporary and workspace directories for each run, all under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH without git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; a dummy API key; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok'); a loopback responder on the mandated proxy address that answers only the two startup reachability checks and refuses everything else",
+  "every measured launch is a relaunch in a profile and workspace prepared by a first launch that completed onboarding (theme Auto, key approved) and trusted the workspace; launch 1 also chose 'Use this MCP server' in the MCP server dialog (Up twice, Enter)",
+  "API key profile without a claude.ai account; default model and effort; default fullscreen renderer",
+  "keys are win32-input-mode records; typed text is sent in one write",
+  "key form, read from this evidence's driver and the mock log: ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL were unset",
+  "the workspace is not a git repository and holds README.md, the agent .claude/agents/probe-agent.md and the .mcp.json of 'contributions'. The .mcp.json names one stdio server 'probe': node running the probe script mcp/server.js of 'contributions' from the run directory, with the path of its log file as the second argument",
+  "the server (serverInfo probe 0.0.1) declares the resources capability only and offers two text/plain resources: probe://notes/archive (name archive, title 'Archived notes', description 'Archived probe notes', text 'Archive line one.\\nArchive line two.\\n') and probe://notes/today (name today, title \"Today's notes\", description 'Probe notes for today', text 'Today line one.\\n'); no resource templates, prompts or tools. It answers server/discover and any other unknown method with -32601",
+  "each mention is submitted in its own relaunch (launches 2 and 3), so each has a fresh session; the mock answers every request with a streamed 'ok'"
+ ],
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [],
+ "stdinUtf8": null,
+ "summary": "what a submitted agent mention and a submitted MCP resource mention send, with a workspace agent and a local stdio MCP server",
+ "contributions": {
+  "workspace": {
+   ".claude/agents/probe-agent.md": "---\nname: probe-agent\ndescription: Probe agent for mention tests\n---\nYou are the probe agent. Reply briefly.\n",
+   ".mcp.json": "{\n  \"mcpServers\": {\n    \"probe\": {\n      \"command\": \"{nodeExeJson}\",\n      \"args\": [\"{runDirJson}\\\\mcp\\\\server.js\", \"{runDirJson}\\\\mcp\\\\server.log\"]\n    }\n  }\n}\n"
+  },
+  "runDir": {
+   "mcp/server.js": "// Stdio MCP server stub for c03-w4 (C03 wave 4 probes). Newline-delimited\n// JSON-RPC. It offers two resources and nothing else (no prompts, no tools,\n// no resource templates). It logs every message it receives and every reply\n// it sends to the file named by its first argument.\n\"use strict\";\nconst fs = require(\"fs\");\nconst readline = require(\"readline\");\n\nconst logPath = process.argv[2];\nfunction log(dir, msg) {\n  fs.appendFileSync(logPath, JSON.stringify({ t: Date.now(), dir, msg }) + \"\\n\");\n}\nfunction send(msg) {\n  log(\"out\", msg);\n  process.stdout.write(JSON.stringify(msg) + \"\\n\");\n}\n\nconst RESOURCES = [\n  {\n    uri: \"probe://notes/archive\",\n    name: \"archive\",\n    title: \"Archived notes\",\n    description: \"Archived probe notes\",\n    mimeType: \"text/plain\",\n  },\n  {\n    uri: \"probe://notes/today\",\n    name: \"today\",\n    title: \"Today's notes\",\n    description: \"Probe notes for today\",\n    mimeType: \"text/plain\",\n  },\n];\nconst TEXT = {\n  \"probe://notes/archive\": \"Archive line one.\\nArchive line two.\\n\",\n  \"probe://notes/today\": \"Today line one.\\n\",\n};\n\nconst rl = readline.createInterface({ input: process.stdin });\nrl.on(\"line\", (line) => {\n  let msg;\n  try {\n    msg = JSON.parse(line);\n  } catch {\n    log(\"in-unparsed\", line);\n    return;\n  }\n  log(\"in\", msg);\n  if (msg.id === undefined) return; // notification\n  const reply = (result) => send({ jsonrpc: \"2.0\", id: msg.id, result });\n  switch (msg.method) {\n    case \"initialize\":\n      reply({\n        protocolVersion: (msg.params && msg.params.protocolVersion) || \"2025-06-18\",\n        capabilities: { resources: {} },\n        serverInfo: { name: \"probe\", version: \"0.0.1\" },\n      });\n      break;\n    case \"resources/list\":\n      reply({ resources: RESOURCES });\n      break;\n    case \"resources/templates/list\":\n      reply({ resourceTemplates: [] });\n      break;\n    case \"resources/read\": {\n      const uri = msg.params && msg.params.uri;\n      if (TEXT[uri] === undefined) {\n        send({ jsonrpc: \"2.0\", id: msg.id, error: { code: -32002, message: \"Resource not found\" } });\n      } else {\n        reply({ contents: [{ uri, mimeType: \"text/plain\", text: TEXT[uri] }] });\n      }\n      break;\n    }\n    case \"ping\":\n      reply({});\n      break;\n    default:\n      send({ jsonrpc: \"2.0\", id: msg.id, error: { code: -32601, message: \"Method not found\" } });\n  }\n});\n"
+  }
+ },
+ "mcpDialog": {
+  "rows": {
+   "rowRange": [
+    0,
+    11
+   ],
+   "1": "{ruleFullWidth}",
+   "2": "  New MCP server found in this project: probe",
+   "4": "  MCP servers may execute code or access system resources. All tool calls require approval. Learn more in the MCP",
+   "5": "  documentation.",
+   "7": "    Use this MCP server",
+   "8": "    Use this and all future MCP servers in this project",
+   "9": "  ❯ Continue without using this MCP server",
+   "11": "  Enter to confirm · Esc to reject"
+  },
+  "note": "launch 1, after the trust dialog: the dialog of fixtures/discovery/mcp-prompts-and-resources-120x40.json; Up twice selects 'Use this MCP server'"
+ },
+ "mention": {
+  "agent": "a submitted @\"probe-agent (agent)\" adds no file read and no message of its own. The trailing system-role message, which otherwise holds only the environment block, starts with a sentence that asks the model to invoke the agent by its name ('probe-agent'), then a blank line and the environment block. The prompt is sent as typed. The turn still goes to the main model with the usual 15 tools; no request names the agent's file or body",
+  "resource": "a submitted @probe:probe://notes/archive makes the comparator call resources/read with {\"uri\": \"probe://notes/archive\"} after Enter and before the turn. The trailing system-role message starts with the resource's full text, introduced as the full contents of the resource and followed by an instruction not to read it again unless it may have changed, then a blank line and the environment block. The text, which ends with a newline here, is followed by one more newline before the instruction; whether a text without a final newline gets two was not measured. The prompt is sent as typed. The transcript shows 'Read MCP resource <name> from <server>'"
+ },
+ "helperModel": "the first request of each submission is the session-naming helper request (no tools); it goes to claude-haiku-5-5 under the key form in conditions, as stated in helperModel of fixtures/discovery/mention-submit-120x40.json. The turn uses the default main model, claude-opus-5-5",
+ "launches": [
+  {
+   "name": "agent mention: launch 2",
+   "steps": [
+    {
+     "input": {
+      "text": "@probe-ag"
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "31": "    + .claude\\agents\\probe-agent.md",
+      "32": "    * probe-agent (agent)           Probe agent for mention tests",
+      "33": "    + {workspace}\\.claude\\agents\\probe-agent.md",
+      "34": "    ◇ probe:probe://notes/today     Probe notes for today",
+      "35": "    ◇ probe:probe://notes/archive   Archived probe notes",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @probe-ag",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 11
+     },
+     "note": "the query matches the agent file by its relative path and by the absolute path of the loaded agent file (as in fixtures/discovery/agent-mentions-120x40.json), the agent, and both resources. The description column is 36 = 6 + the longest label with a description ('probe:probe://notes/archive', 27 cells) + 3: the longer file paths, which have no description, do not move it"
+    },
+    {
+     "input": {
+      "text": "@\"probe-agent (agent)\" say hello",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ @\"probe-agent (agent)\" say hello",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 34
+     },
+     "note": "the label that Enter on the agent row inserts (fixtures/discovery/agent-mentions-120x40.json), typed in one write"
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 3000
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "6": "❯ @\"probe-agent (agent)\" say hello",
+      "8": "● ok",
+      "10": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "the transcript shows the prompt and the reply, with no attachment row"
+    },
+    {
+     "input": {
+      "keys": [
+       "Ctrl+C",
+       "Ctrl+C"
+      ]
+     },
+     "exitCode": 0,
+     "mainScreenAfterExit": {
+      "1": "Resume this session with:",
+      "2": "{command} --resume {sessionId}"
+     }
+    }
+   ],
+   "files": {
+    "home": [
+     "added AppData/Local/claude-cli-nodejs/Cache/{projectKey}/mcp-logs-probe/{logTimestamp}.jsonl",
+     "modified AppData/Local/claude-cli-nodejs/Cache/{projectKey}/mcp-logs-probe/{logTimestamp}.jsonl"
+    ],
+    "profile": [
+     "added history.jsonl",
+     "added projects",
+     "added projects/{projectKey}",
+     "added projects/{projectKey}/memory",
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ],
+    "temp": [
+     "added claude/{tempKey}/{sessionId}",
+     "added claude/{tempKey}/{sessionId}/started"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
+   ],
+   "mockRequests": [
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tools": 0,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "<session>\n@\"probe-agent (agent)\" say hello\n</session>{titleInstruction}"
+       ]
+      }
+     ]
+    },
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-opus-5-5",
+     "stream": true,
+     "tools": 15,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "{attributionReminder}",
+        "@\"probe-agent (agent)\" say hello"
+       ]
+      },
+      {
+       "role": "system",
+       "content": [
+        "{agentMentionReminder: 'probe-agent'}\n\n{environmentBlock: 'Is a git repository: false'}"
+       ]
+      }
+     ]
+    }
+   ],
+   "proxyEvents": [],
+   "serverMethods": [
+    "server/discover",
+    "initialize",
+    "notifications/initialized",
+    "resources/list",
+    "resources/templates/list"
+   ]
+  },
+  {
+   "name": "MCP resource mention: launch 3",
+   "steps": [
+    {
+     "input": {
+      "text": "@archive"
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "35": "    ◇ probe:probe://notes/archive   Archived probe notes",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @archive",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 10
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "35": "  ❯ ◇ probe:probe://notes/archive   Archived probe notes",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @archive",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ @probe:probe://notes/archive",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 31
+     },
+     "note": "Enter inserts '@probe:probe://notes/archive' and one space"
+    },
+    {
+     "input": {
+      "text": "summarize it"
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ @probe:probe://notes/archive summarize it",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 3000
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "6": "❯ @probe:probe://notes/archive summarize it",
+      "7": "  ⎿  Read MCP resource archive from probe",
+      "9": "● ok",
+      "11": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "the transcript shows '⎿  Read MCP resource archive from probe' (the resource's name and the server's name), then the reply"
+    },
+    {
+     "input": {
+      "keys": [
+       "Ctrl+C",
+       "Ctrl+C"
+      ]
+     },
+     "exitCode": 0,
+     "mainScreenAfterExit": {
+      "1": "Resume this session with:",
+      "2": "{command} --resume {sessionId}"
+     }
+    }
+   ],
+   "files": {
+    "home": [
+     "added AppData/Local/claude-cli-nodejs/Cache/{projectKey}/mcp-logs-probe/{logTimestamp}.jsonl",
+     "modified AppData/Local/claude-cli-nodejs/Cache/{projectKey}/mcp-logs-probe/{logTimestamp}.jsonl"
+    ],
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ],
+    "temp": [
+     "added claude/{tempKey}/{sessionId}",
+     "added claude/{tempKey}/{sessionId}/started"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
+   ],
+   "mockRequests": [
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tools": 0,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "<session>\n@probe:probe://notes/archive summarize it\n</session>{titleInstruction}"
+       ]
+      }
+     ]
+    },
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-opus-5-5",
+     "stream": true,
+     "tools": 15,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "{attributionReminder}",
+        "@probe:probe://notes/archive summarize it"
+       ]
+      },
+      {
+       "role": "system",
+       "content": [
+        "{resourceContentsReminder: \"Archive line one.\\nArchive line two.\\n\"}\n\n{environmentBlock: 'Is a git repository: false'}"
+       ]
+      }
+     ]
+    }
+   ],
+   "proxyEvents": [],
+   "serverMethods": [
+    "server/discover",
+    "initialize",
+    "notifications/initialized",
+    "resources/list",
+    "resources/templates/list",
+    "resources/read {\"uri\": \"probe://notes/archive\"}"
+   ]
+  }
+ ],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/mention-submit-120x40.json and fixtures/discovery/mcp-prompts-and-resources-120x40.json: {ruleFullWidth}, {workspace}, {runDir}, {runDirJson}, {nodeExeJson} (the node executable's path with doubled backslashes), {sessionId}, {projectKey}, and {verb}, {seconds} and {clock} in the completion line, which vary and are not compared.",
+  "In mockRequests, {titleInstruction}, {attributionReminder} and {environmentBlock} stand for comparator text that is not copied, as in fixtures/discovery/mention-submit-120x40.json. {agentMentionReminder: 'name'} stands for the comparator's sentence asking the model to invoke the named agent, and {resourceContentsReminder: \"text\"} for its framing of a resource's full text, given inside the braces as the server returned it; neither is copied. Within one content string, '\\n\\n' separates the parts as sent. System prompts, tool definitions and metadata are not recorded.",
+  "In home file paths, {logTimestamp} is the MCP log's UTC start time written as YYYY-MM-DDTHH-MM-SS-mmmZ. In temp, {tempKey} is 16 hexadecimal digits, the same in every launch of a run, and {sessionId} the launch's session ID.",
+  "serverMethods lists the JSON-RPC methods the probe server received in the launch, in order, from its log; resources/read is given with its params. The probe server answered server/discover with 'method not found' (-32601). File lists leave out the run directory's mcp/ folder, where the probe server writes its log.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a space as in fixtures/terminal/first-run-120x40.json. drawnCursor is the inverse cell.",
+  "Step inputs: text is typed in one write at the cursor. afterDraft \"\" means the driver first deleted the draft that the previous step left, with Backspace presses, and typed the text into the empty composer; a text step without afterDraft is typed into the draft that the previous step left. keys are sent in order. waitMs n: the screen is read about n ms after the output that followed the input settled.",
+  "Row 35, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json. Row 35 is listed only when a list row holds it; footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch or step added, modified or removed. They are timed effects, observed but not compared (ADR 0015), and stay out of files. sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid} and {hash} and gives their timeline: in the fullscreen renderer the key file is written before the first screen (the composer in a relaunch, the theme picker in a first launch), sessions/{pid}.json is created without a status before the composer's first frame, in first launches too, and rewritten with status idle shortly after that frame and again when the status, the name or the session ID changes, and both are removed at exit. The times sessionFiles gives are the smallest and largest values observed, not bounds. timedTemp lists the file-watch probe in the temporary directory: claude/fswatch-probe-{hex12}/ and its file probe, where {hex12} is 12 hexadecimal digits. Every watched process of evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc added it shortly after the composer's first frame, changed the file once or twice and removed both within the first second, before the first input, so no step lists it (sessionFiles.fswatchProbe in fixtures/discovery/slash-menu-120x40.json gives the times observed). It is observed but not compared (ADR 0015).",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1)."
+ ],
+ "coverage": "Two runs in fresh directories under a probe root outside the account's home directory (run-agentres-1 of this evidence, first input 1.4 s after the composer was first seen, and run-agentres-2, first input 12.4 s after, once the timed effects had expired) agreed on every captured screen row, inverse cell, buffer, exit status, file change, mock request, proxy event and server method of the measured launches, after the normalizations. The only differences were the MCP log's file name and the step at which it first appeared, which depend on time. Unverified: a user-scope or plugin agent, a built-in agent, an agent picked with Enter in the list rather than typed, the model actually invoking the agent (the mock replies 'ok'), a binary or very large resource, resource templates, a server that fails resources/read, an HTTP or SSE server, and two resource mentions in one prompt."
+}
