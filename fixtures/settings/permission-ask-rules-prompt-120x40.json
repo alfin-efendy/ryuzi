@@ -59,7 +59,7 @@
       "flow": "decide",
       "expect": {
         "prompt": "none",
-        "transcriptRows": { "13": "{blink} Did not run 1 call", "14": "  ⎿  $ mkdir c09-marker", "15": "  ⎿  Not run · permission denied · rule from user settings", "16": "  │ Reason: Permission to use Bash with command mkdir c09-marker has been denied.", "18": "● Done." },
+        "transcriptRows": { "13": "{blink} Did not run 1 call", "14": "  ⎿  $ mkdir c09-marker", "15": "  ⎿  Not run · permission denied · rule from user settings", "16": "     │ Reason: Permission to use Bash with command mkdir c09-marker has been denied.", "18": "● Done." },
         "toolResult": { "is_error": true, "content": "Permission to use Bash with command mkdir c09-marker has been denied." }
       }
     },
@@ -82,6 +82,7 @@
         "secondCall": "the same prompt is shown again for the second matching call: Yes is not remembered",
         "markerCreated": true,
         "toolResults": ["(Bash completed with no output)", { "is_error": true, "content": "Exit code 1\nmkdir: cannot create directory 'c09-marker': File exists" }],
+        "providerRequests": "six, in this order: title (claude-haiku-5-5), main (claude-opus-5-5), main with the first tool result, title, main ending with the user text 'Again.', main with both tool results. Both title requests carry the first prompt, 'Create the marker directory.', in their session block; neither carries 'Again.'",
         "transcriptRows": { "19": "❯ Again.", "21": "{blink} Ran 1 shell command · 1 failed", "23": "● Done again." }
       }
     }
@@ -95,7 +96,7 @@
     "exitCode": 0,
     "settingsFiles": "every placed settings file and the profile's settings.json unchanged byte for byte in every case and choice; no local file is created",
     "projects": "the seeded entry, with lastGracefulShutdown true after the exit",
-    "providerRequests": "a session-title request to claude-haiku-5-5 without tools, then one claude-opus-5-5 request per turn with 15 tools, plus one per tool result; no request after Esc or No",
+    "providerRequests": "each submitted prompt makes its own session-title request to claude-haiku-5-5 without tools (the mock answers it 'ok') and one claude-opus-5-5 request with 15 tools; each tool result adds one more claude-opus-5-5 request; no request after Esc or No",
     "files": {
       "every case": "profile: .claude.json modified; backups/, backups/.claude.json.backup.{epochMs}, history.jsonl, projects/, projects/{projectKey}/, projects/{projectKey}/memory/, projects/{projectKey}/{sessionId}.jsonl, sessions/, shell-snapshots/ and shell-snapshots/login-path-{hex32}.sh added; temporary directory: claude/",
       "when the call runs": "also profile session-env/ and session-env/{sessionId}/, temporary claude/{hex16}/{sessionId}/ with started/ and tasks/, and the workspace's c09-marker/",
@@ -118,5 +119,5 @@
     "Rows not listed are blank or as in the composer. Trailing spaces are ignored. The composer prompt is ❯ followed by U+00A0, and after a call ends the space after ⎿ is U+00A0.",
     "Frames are compared after the screen settled; byte sequences, repaint order and timing are not compared."
   ],
-  "coverage": "Two runs per case (15 cases), each in a fresh profile under a new probe directory, agreed on every snapshot's rows (normalized as above), the exit code, the provider requests and their tool results, the marker, the settings files, the home excludes file, the projects entry and every directory entry added. Not measured: Tab to amend, rules for other tools and rule forms (prefix or wildcard), --allowed-tools and --disallowed-tools, acceptEdits, plan and bypass modes, an untrusted workspace, ask rules in managed settings, and several calls in one response."
+  "coverage": "Two runs per case (15 cases), each in a fresh profile under a new probe directory, agreed on every snapshot's rows (normalized as above), the exit code, the provider requests and their tool results, the marker, the settings files, the home excludes file, the projects entry and every directory entry added. An independent verifier (evidence 291c5701-19b3-42c1-9ece-845dad6b003e) found two statements wrong: the indent of row 16 in the deny cases, and the claim of a single title request per session. A fix round (evidence e22960de-ecbb-4cef-a0df-e3fddf01b930) re-ran 'user deny, local ask', 'local deny, user ask' and 'user ask, Yes twice in one session' twice each, under these conditions in fresh probe roots. In all four deny runs, both snapshots taken after the turn show row 16 with 5 spaces before │. Both yes-twice runs logged the title, main, main, title, main, main order. The fix runs agreed with each other, with the verifier's run of each case and with the evidenceId runs on the normalized rows of each snapshot taken at the same moment, on the requests (title session blocks and tool results included) and on the exit code. The two fix runs also agreed with each other on the marker, the settings files, the home excludes file, the projects entry and every directory entry added. Not measured: Tab to amend, rules for other tools and rule forms (prefix or wildcard), --allowed-tools and --disallowed-tools, acceptEdits, plan and bypass modes, an untrusted workspace, ask rules in managed settings, and several calls in one response."
 }

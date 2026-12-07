@@ -81,7 +81,7 @@
     "requestModel": "claude-opus-5-5, the built-in default, when a request is made",
     "headerOrder": "the request's header names come in code-point order (upper-case names before lower-case ones), as in fixtures/print/json-result.json, then Connection, Host, Accept-Encoding and Content-Length; a custom name takes its place in that order",
     "files": {
-      "profile": "the entries of fixtures/print/json-result.json, the refused cases included (they write the session transcript though no request is sent). The Latin-1 runs, which last about three minutes, also add .last-cleanup, and the file-watch probe is gone by their exit (both timed effects, ADR 0015)",
+      "profile": "the entries of fixtures/print/json-result.json, the refused cases included (they write the session transcript though no request is sent). The Latin-1 runs, which ended 177.27 to 189.62 s after the start (observed, not compared; 1a28aa11-6819-498f-8f73-0a506a1f02e7), also add .last-cleanup, and the file-watch probe is gone by their exit (both timed effects, ADR 0015)",
       "workspace": "unchanged",
       "home": "unchanged",
       "settingsFile": "unchanged byte for byte"
