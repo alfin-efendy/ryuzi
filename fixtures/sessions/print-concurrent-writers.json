@@ -1,0 +1,78 @@
+{
+  "case": "print-concurrent-writers",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "b45d879a-9339-44bd-82d9-b6be0d546177",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "the conditions of print-create.json",
+    "step 1 creates S1 with 'First prompt.' ('Reply one.'), 24 records",
+    "step 2 starts two comparator processes, A ('Prompt A.') and B ('Prompt B.'), one after the other without waiting; B was spawned 7.89 to 12.94 ms after A (4 runs). One mock serves both, with replies of distinct message IDs given in the order the requests arrive ('Concurrent reply first.', then 'Concurrent reply second.'), streamed with 40 ms between events, so both turns overlap",
+    "case conc-resume: both processes get `--resume {S1} -p`; case conc-continue: both get `-c -p`. Each case ran twice",
+    "while step 2 runs, the driver lists the profile and temporary directory every 20 ms",
+    "step 3 is `-c -p \"After both.\"` after both processes have exited"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["--resume", "{S1}", "-p", "Prompt A.", "--output-format", "json"],
+  "stdinUtf8": "",
+  "steps": [
+    {
+      "n": 1,
+      "workingDirectory": "ws-a",
+      "argv": ["-p", "First prompt.", "--output-format", "json"],
+      "expected": "print-create.json: session S1, 24 records"
+    },
+    {
+      "n": 2,
+      "workingDirectory": "ws-a",
+      "processes": {
+        "A": ["--resume", "{S1}", "-p", "Prompt A.", "--output-format", "json"],
+        "B": ["--resume", "{S1}", "-p", "Prompt B.", "--output-format", "json"]
+      },
+      "processesContinue": {
+        "A": ["-c", "-p", "Prompt A.", "--output-format", "json"],
+        "B": ["-c", "-p", "Prompt B.", "--output-format", "json"]
+      },
+      "expected": {
+        "eachProcess": "exit 0, empty stderr, one JSON result with session_id S1, num_turns 1 and total_cost_usd 0.00029600000000000004 (the first turn and its own)",
+        "errors": "none: no warning, refusal or lock error in either process",
+        "requests": "two claude-opus-5-5 requests with header S1, each [user: reminder, 'First prompt.'], [system], [assistant: 'Reply one.'], [user: its own prompt]; neither request holds the other process's prompt",
+        "sessionFile": {
+          "appended": "19 records in 3 runs, 20 in one (conc-continue run 1, which has two mode records)",
+          "kinds": "4 queue-operation, 4 api-request-route, 2 user, 2 api-request, 2 assistant, 2 last-prompt, 1 or 2 mode, 2 cost-state; no prompt_snapshot attachment after either assistant",
+          "chains": "both new user records have the same parent, step 1's last leaf (its prompt_snapshot attachment), so the file now holds two branches; each assistant's parent is its own process's user record",
+          "order": "the two processes' records interleave in the file in the order they were written; the order differs between runs. Each process writes its own last-prompt record naming its own assistant as leafUuid, and the one written last decides step 3",
+          "example": "conc-resume run 1: queue-operation ×2, api-request-route, user A, api-request, queue-operation ×2, api-request-route, user B, api-request, assistant A, last-prompt (leaf assistant A), mode, assistant B, api-request-route, cost-state, last-prompt (leaf assistant B), api-request-route, cost-state"
+        },
+        "lock": "no lock or side file of the session file appears. In 2 of the 4 runs (one of each case) the listing caught the global configuration's lock, {profile}/.claude.json.lock/ (a directory), and {profile}/.claude.json.tmp.{pid}.{hex}; both were gone after exit",
+        "transient": "{profile}/sessions/{pid}.json and {pid}.{hash}.key for each process, and two {temp}/claude/fswatch-probe-{hex}/ directories; all removed by exit"
+      }
+    },
+    {
+      "n": 3,
+      "workingDirectory": "ws-a",
+      "argv": ["-c", "-p", "After both.", "--output-format", "json"],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "sessionId": "S1",
+        "continuedBranch": "the branch whose last-prompt record is the last in the file. In conc-continue run 1 that record named assistant A although assistant B was written after assistant A, so the choice follows the last last-prompt record, not the last assistant",
+        "requestMessages": "[user: reminder, 'First prompt.'], [system], [assistant: 'Reply one.'], [user: 'Prompt {W}.'], [assistant: '{W reply}'], [user: 'After both.'], where W is that branch; the other branch is not sent and no notice is given",
+        "result": "total_cost_usd 0.00044400000000000006: the other branch's cost is not counted",
+        "sessionFile": "9 or 10 records appended; the new user's parent is the chosen branch's assistant; the other branch stays in the file"
+      }
+    }
+  ],
+  "normalizations": [
+    "Substitute {S1}, {profile}, {temp}, {pid}, {hash}, {hex}, {mockPort} and the dummy key.",
+    "Which process's request arrives first, and so which reply each gets, and the order in which the two processes' records interleave, are races: compare the invariants above (both parents at the old leaf, one assistant per user, two last-prompt records, step 3 continuing the branch of the last last-prompt record), not the order. W is the branch named by the last last-prompt record: B in three runs, A in conc-continue run 1.",
+    "The spawn gap is not compared: 7.89 to 12.94 ms over 4 runs (evidence b45d879a-9339-44bd-82d9-b6be0d546177)."
+  ],
+  "coverage": "Both cases ran twice and agreed on every invariant listed. Two writers to one session are neither detected nor refused: both turns are kept as sibling branches, and the next -c silently drops the branch that finished its last-prompt record first. More than two writers, an interactive session open while a print run resumes it, and --fork-session in parallel are not covered."
+}

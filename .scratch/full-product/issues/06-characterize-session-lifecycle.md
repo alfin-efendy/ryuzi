@@ -28,6 +28,14 @@ Create, continue, fork, export and reopen a disposable Session; repeat with pers
 - [x] For each entry, record invocation, mode, preconditions, observable result, negative path and an opaque evidence ID or a specific blocker. Keep raw captures and pins external. A measured reference is not an implementation.
 - [x] Wave 6, text only: the picker's `{size}` form, the `/export` result's wrap, the timings that read "about", the ADR 0027 and ADR 0013 citations, the F06 register proposal, and the title-request wording a fourth check found wrong ([Wave 6](#wave-6)).
 - [ ] The items under [Still open after wave 5](#still-open-after-wave-5).
+- [x] Wave 8 entry 1: print, a Bash Action killed before its result, then `-c -p` and `--resume <id> -p` ([Wave 8](#wave-8)).
+- [x] Wave 8 entry 2: interactive, the same kill, then `--continue`.
+- [x] Wave 8 entry 3: print, a torn last record (cut, and cut with a garbage tail), then `-c -p` and `--resume <id> -p`.
+- [x] Wave 8 entry 4: print, two concurrent `--resume <id> -p` runs and two concurrent `-c -p` runs on one session.
+- [ ] Wave 8 entry 5: interactive, Esc during a held stream and during a tool call, then `--continue` and `--resume`.
+- [ ] Wave 8 entry 6: print `--resume <title>` (one and several matches) and `--resume` without a value (done); a session-title request answered with valid JSON.
+- [ ] Wave 8 entry 7: interactive `--fork-session`, `--session-id` and `--no-session-persistence`.
+- [ ] Wave 8 entry 8: interactive `/export` without an argument, absolute and `..` paths, and workspace paths of 40 to 45 characters.
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
 
@@ -211,6 +219,52 @@ Evidence (wave 5; wording fixed in wave 6 without a new probe): print create `6e
 
 These are comparator observations, not verification of a Ryuzi binary. F06 is partially characterized: the eight entries above. Interrupted turns and recovery of a partly written file, interactive forks, named Sessions and resume by title, `/rewind`, `/copy` and diff have not been characterized yet.
 ```
+
+## Wave 8
+
+### Probe conditions
+
+Wave 5's [probe conditions](#probe-conditions) apply, with these differences and additions:
+
+- Label `c06-w8`. The proxy variables point at the node's assigned loopback port, where a refusing logger listened during each batch and logged no connection. The comparator's pin was checked at the start and end of every batch and never changed. No Credential Manager target was added or removed.
+- Git for Windows is installed, so the comparator's Bash tool runs in Git Bash although git is not on the minimal `PATH`. `GIT_ALLOW_PROTOCOL=file`, `GIT_TERMINAL_PROMPT=0`, and `GIT_SSH_COMMAND` points at a logging stub that exits 255; the stub logged nothing in any run.
+- Cases with a Bash Action allow it in the profile's `settings.json`. Print mode uses a bare `Bash` rule. Interactive sessions start in auto mode, which sets a bare `Bash` rule aside and then waits on its safety check, which the loopback mock cannot answer. So interactive cases allow the exact commands instead.
+- The mock replays queued event streams for tool calls and held streams. These have their own message IDs. Where two processes share one mock, every reply has a distinct message ID: a first concurrent batch with one repeated ID made the comparator merge the two assistants on reading, and it was deleted before use.
+- Every case ran twice in separate fresh probe roots, and the two runs agreed on every compared value after each fixture's normalizations. Where an order is a race (entry 4), the fixture compares the invariants instead.
+- Raw captures, `_driver/` and a `REDACTIONS.md` are under each evidence ID, outside the repository. A killed comparator leaves `sessions/{pid}.json` and `.key` files that name the host, and its shell snapshot names its own executable path under the account's home directory. These were redacted to `<host>` and `<user>`, and each file is listed in that directory's `REDACTIONS.md`. No capture held real-profile content.
+
+### Entries
+
+1. **Print: an Action killed before its result, then `-c` and `--resume`.** [print-killed-action](../../../fixtures/sessions/print-killed-action.json), evidence `ecb5d2b3-6730-4b17-8251-e077c08372ab`.
+   - Invocation: `claude -p "Count and wait." --output-format json`, where the mock's first answer is a Bash tool_use running `echo started >> counter.txt && ping -n 30 127.0.0.1`. claude.exe alone is ended with TerminateProcess 1.5 s after `counter.txt` appears. Then `-c -p` and `--resume <id> -p` in both orders. Mode: print, piped. Preconditions: a fresh profile with `{"permissions":{"allow":["Bash"]}}`.
+   - Static: an unresolved tool_use gets a synthetic error result when the session is read (`chunk-apeq4vjx.js`). The marker `[Tool call interrupted: the session ended before this call's result was recorded, so its outcome is unknown. Check whether it took effect before relying on it or running it again.]` is in `chunk-w02vvyx8.js`. `CLAUDE_CODE_RESUME_INTERRUPTED_TURN` and `CLAUDE_CODE_RESUME_SHOWS_CUT_OFF_CALLS` choose another marker; neither was set.
+   - Observed at the kill: the file holds 23 records ending with the tool_use assistant, `last-prompt` (leaf: that assistant), `atis-latch` and a request-route, with no tool result. Killing claude.exe leaves Git Bash and `PING.EXE` running; the Action is not stopped by the comparator's death. The killed process leaves `sessions/{pid}.json` and `.key` (removed by the next run), shell snapshots and a task output file.
+   - Observed on reopening: the first run after the kill, whether `-c` or `--resume`, appends a synthetic user tool_result (`is_error` true, the marker as content and `toolUseResult`, `toolDenialKind` `interrupted`, parent and `sourceToolAssistantUUID` the tool_use assistant). It then appends a synthetic assistant `No response requested.` (model `<synthetic>`, `stop_sequence`), then the new prompt: 14 records. These are sent with the history. The Action does not run again: `counter.txt` keeps one line through both later steps. The killed turn adds no cost (0.000148, then 0.000296). The next step sends the same history and adds no synthetic record.
+   - Negative path: none fails; exit 0 and empty stderr on both reopenings.
+2. **Interactive: an Action killed, then `--continue`.** [killed-action-continue-120x40](../../../fixtures/sessions/killed-action-continue-120x40.json), evidence `21dad7ad-deb0-4916-8cc2-50aa9cf8677e`.
+   - Invocation: `claude`, `Count and wait.` and Enter. The harness ends the whole process tree 2.5 s after the Bash row shows. Then `claude --continue` and `Next prompt.`. Mode: interactive, conhost 120x40. Preconditions: seeded profile, exact Bash allow rules.
+   - Observed at the kill: 23 records ending with the tool_use assistant and `last-prompt`, as in print mode, with no tool result, `turn_duration` or `cost-state`. `counter.txt` has one line.
+   - Observed after `--continue`: the transcript shows `❯ Count and wait.`, `No result recorded for 1 call`, `⎿  $ echo started >> counter.txt && ping -n 30 127.0.0.1` and `⎿  Interrupted · What should Claude do instead?`, as resume shows an Esc-interrupted call. The next prompt makes one `claude-opus-5-5` request and no title request. It sends the tool_use, the synthetic error result with the marker, the synthetic `No response requested.` and the prompt. The file gains the same synthetic pair as entry 1, with the result written before the prompt and the assistant written with it. `counter.txt` still has one line.
+   - Negative path: none fails; exit 0 with the resume hint.
+3. **Print: a torn last record.** [print-torn-record](../../../fixtures/sessions/print-torn-record.json), evidence `04628e72-ed01-46a5-9d56-8f71badef87d`.
+   - Invocation: `claude -p "First prompt."`; then, with no comparator running, line 18 (the `Reply one.` assistant, 1205 bytes) is cut after 602 bytes with no LF, and the five lines after it are dropped. Variant G appends 32 NUL bytes and `#garbage tail, not JSON#`. Then `-c -p` and `--resume <id> -p` in both orders. Mode: print, piped.
+   - Observed: both reopenings exit 0 with empty stderr and the same session ID. Nothing on stderr mentions the tear. The request sends `First prompt.`, a synthetic `No response requested.` in place of the torn reply, and the new prompt. The synthetic assistant's parent is the last record with a `uuid` before the tear. The first turn's cost is not counted (0.000148).
+   - Observed: the file is not repaired or truncated. The torn bytes and the garbage stay. The comparator writes an LF first, then appends its 15 records after it. The torn line stays one unparsable line of 602 or 658 bytes through the next step, which sends the full history and adds no synthetic record.
+   - Static: the synthetic reply `No response requested.` is `RO` (`chunk-nts0thhf.js`). It is inserted when the chain ends on the user side (`chunk-apeq4vjx.js`). That unparsable lines are skipped is observed, not read.
+   - Negative path: none fails. A tear inside a user, attachment or tool-result record, CRLF and a BOM are not covered.
+4. **Print: two writers on one session.** [print-concurrent-writers](../../../fixtures/sessions/print-concurrent-writers.json), evidence `b45d879a-9339-44bd-82d9-b6be0d546177`.
+   - Invocation: two `claude --resume <id> -p` runs, and in another case two `claude -c -p` runs, on one session. They were spawned 7.89 to 12.94 ms apart (4 runs), with overlapping streamed replies. Then `-c -p "After both."`. Mode: print, piped.
+   - Observed: both exit 0 with empty stderr and the same session ID. Neither notices the other: there is no lock on the session file and no error. Each request holds only its own prompt. Both new user records take the old leaf as parent, so the file gains two sibling branches. The two processes' 19 or 20 records interleave: two `last-prompt` records, two `cost-state` records, and one `mode` record, or two in one run. In 2 of 4 runs the directory listing caught the global configuration's lock, `.claude.json.lock/`, and a `.claude.json.tmp.{pid}.{hex}` file. Both were gone after exit.
+   - Observed: the next `-c` continues the branch named by the last `last-prompt` record in the file. In one run, that was not the branch whose assistant was written last. It sends that branch only, with no notice, and does not count the other branch's cost (0.000444).
+   - Negative path: none; the stale writer's turn is silently left out of later history.
+5. **Interactive: Esc during a held stream and during a tool call, then `--continue` and `--resume`.** Pending in this wave's second batch.
+6. **Print: `--resume <title>`, and `--resume` without a value.** [print-resume-by-title](../../../fixtures/sessions/print-resume-by-title.json), evidence `aaba3111-b519-44a3-ad03-3ff3d01d572e`. The session-title request answered with valid JSON is pending in this wave's second batch.
+   - Invocation: three sessions named with `--name` (`Alpha title`; `Shared title` twice), then `claude --resume "<value>" -p` with `Alpha title`, `ALPHA title`, `  Alpha title  `, `Alpha`, `Shared title` (text and JSON) and `Alpha title` from `ws-b`. Then `-p x --resume` and `--resume -p x`. Mode: print, piped.
+   - Static: a value that is not a UUID is matched against each session's custom title, or failing that its AI title. The match is exact, trimmed and ignores case, and covers the current project only (`chunk-jweyq8hm.js`).
+   - Observed: `--name` writes `custom-title` and `agent-name` records with the name, at the start and again after the turn. One match resumes that session as an ID would, also with other case or surrounding spaces.
+   - Negative path: `Alpha` (a part) and `Alpha title` from `ws-b` print the not-found error with `Provided value "<value>" is not a UUID and does not match any session title.` Two matches print `Error: --resume "Shared title" matches 2 sessions. Pass one of these session IDs to disambiguate:`, then one line per session, newest first: two spaces, the ID, two spaces and `(modified <ISO time>)`. This happens also with `--output-format json`. A missing value prints `Error: --resume requires a valid session ID or session title when used with --print. Usage: claude -p --resume <session-id|title>` with no further sentence. All exit 1 with empty stdout, no request and no session file change.
+7. **Interactive: forks, `--session-id` and `--no-session-persistence`.** Pending in this wave's second batch.
+8. **Interactive: `/export` without an argument, absolute and `..` paths, and 40- to 45-character workspace paths.** Pending in this wave's second batch.
 
 ## Comments
 
