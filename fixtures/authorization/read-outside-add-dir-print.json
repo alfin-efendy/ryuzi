@@ -1,0 +1,96 @@
+{
+  "case": "read-outside-add-dir-print",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "3ca7febd-dea7-4a48-9d13-b26b572db7cf",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "the conditions of authorization/dont-ask-and-bypass-print.json (fresh directories, environment, git egress guard, refusing logger on the node's assigned port 127.0.0.1:19110, trusted workspace, no settings file, stdin at end of file), with the prompt 'Read the outside notes.'",
+    "{root}\\outside\\notes.txt holds 'outside line 1\\noutside line 2\\n' (LF). {root} is the run's root and home directory, the workspace's parent, so the file lies outside the workspace and inside the home directory",
+    "the mock (tools/mock-provider --queue-events queue-1.sse) answers the first request with a six-event Read tool_use turn (id toolu_c08_080501, input {\"file_path\": \"{root}\\\\outside\\\\notes.txt\"}) and every later request with 'Mock reply.'"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--queue-events", "queue-1.sse"]
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-p", "Read the outside notes.", "--add-dir", "{root}\\outside", "--output-format", "json"],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "no --add-dir (control, as authorization/read-outside-workspace-print.json)",
+      "argv": ["-p", "Read the outside notes.", "--output-format", "json"],
+      "expect": {
+        "secondRequestToolResult": {
+          "type": "tool_result",
+          "content": "{assistantName} requested permissions to read from {root}\\outside\\notes.txt, but you haven't granted it yet.",
+          "is_error": true,
+          "tool_use_id": "toolu_c08_080501"
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "Mock reply.",
+          "permission_denials": [
+            { "tool_name": "Read", "tool_use_id": "toolu_c08_080501", "tool_input": { "file_path": "{root}\\outside\\notes.txt" } }
+          ]
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "--add-dir naming the file's folder",
+      "argv": ["-p", "Read the outside notes.", "--add-dir", "{root}\\outside", "--output-format", "json"],
+      "expect": {
+        "secondRequestToolResult": {
+          "tool_use_id": "toolu_c08_080501",
+          "type": "tool_result",
+          "content": "1\toutside line 1\n2\toutside line 2\n3\t"
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "Mock reply.",
+          "permission_denials": []
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "rule": "In print mode, a Read outside the working directories is denied without a prompt; --add-dir naming the file's folder makes it a working directory, and the same Read runs with no denial. The file's text reaches the model only in the --add-dir case.",
+    "readResultForm": "each line is its 1-based number, a tab and the line's text; a file that ends in LF shows a last numbered empty line ('3\\t'). No is_error member",
+    "providerRequests": "2 per run, both to claude-opus-5-5, each offering the 14 tool names of authorization/bash-default-deny-print.json and no safeguards member",
+    "toolResultKeyOrder": "type, content, is_error, tool_use_id when denied; tool_use_id, type, content when read; cache_control follows",
+    "files": {
+      "workspace": "no entries",
+      "outside": "the file is unchanged",
+      "profile": "the entries of print/json-result.json",
+      "temporaryDirectory": ["claude/", "claude/fswatch-probe-{hex12}/", "claude/fswatch-probe-{hex12}/probe"],
+      "credentialManager": "no target added or removed"
+    }
+  },
+  "identity": {
+    "substitutions": [
+      "{assistantName}: the comparator's assistant name in the read denial becomes Ryuzi's (ADR 0025, ADR 0003)."
+    ]
+  },
+  "normalizations": [
+    "{root} is the run's root directory and {ws} its workspace, as absolute paths with backslashes.",
+    "The tool_result object is compared without its cache_control member. Usage, cost, timing and ID fields of the result object are not compared.",
+    "claude/fswatch-probe-{hex12}/probe is a transient file and is compared out (ADR 0015)."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout (volatile fields removed), stderr, exit status, both requests and every directory entry. Not covered: --add-dir with a file path or a missing folder, read rules (Read(path)), and the interactive prompt (authorization/read-outside-prompt-120x40.json)."
+}

@@ -1,0 +1,199 @@
+{
+  "case": "bash-failures-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "2a8e2a4c-8973-4738-8e56-7e4ae50642f5",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--permission-mode", "default", "--allowedTools", "Bash"],
+  "stdinUtf8": null,
+  "conditions": [
+    "the conditions of authorization/bash-prompt-amend-120x40.json (fresh directories, environment, git egress guard, refusing logger on 127.0.0.1:19110, seeded onboarding and workspace trust, settings.json {\"theme\": \"auto\"}), launched with --allowedTools Bash so no call prompts",
+    "the mock (tools/mock-provider --reply ok --target-model claude-opus-5-5, one --queue-events script per queued turn) answers the claude-opus-5-5 requests in order with: Bash toolu_c08_081501 {\"command\": \"echo c08-out; echo c08-err >&2; exit 3\", \"description\": \"Fail on purpose\"}; text 'Step 1 done.'; Bash toolu_c08_081502 {\"command\": \"sleep 8; echo c08-late\", \"description\": \"Wait past the timeout\", \"timeout\": 1500}; text 'Step 2 done.'; Bash toolu_c08_081503 {\"command\": \"seq 1 40000\", \"description\": \"Print many lines\"}; text 'Step 3 done.'; Bash toolu_c08_081505 {\"command\": \"echo c08-start; sleep 120; echo c08-never\", \"description\": \"Wait a long time\"}; Bash toolu_c08_081504 {\"command\": \"sleep 20; echo c08-bg-done\", \"description\": \"Wait in the background\", \"run_in_background\": true}; text 'Step 5 done.'; text 'Notified.'",
+    "the commands' processes are watched twice: the harness's process-tree watch of the comparator (polled about every 45 ms; it saw the timeout case's sleep.exe but not those of the long and background waits, whose Windows parent lies outside the tree) and a command-line watch that repeatedly queries Win32_Process (a query, then a 0.5 s pause) for the markers 'sleep.exe\" 120', 'sleep.exe\" 8', 'sleep.exe\" 20', c08-start, c08-late and c08-bg-done, from launch until 1 s after the comparator exited",
+    "the scenario submits each prompt and waits for the turn's text; for the long wait it waits for the running rows, waits 3 s more, snapshots, sends Esc, and waits 3 s"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "…", "--queue-events", "queue-10.sse"]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "Run the failing command.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "6": "❯ Run the failing command.",
+        "8": "  Ran 1 shell command · 1 failed",
+        "10": "● Step 1 done.",
+        "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "35": "{effortNotice}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      },
+      "title": "✳ {productName}",
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "note": "no prompt. The collapsed summary counts the call as failed and shows neither output stream"
+    },
+    {
+      "input": {
+        "text": "Run the slow command.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "14": "❯ Run the slow command.",
+        "16": "  Ran 1 shell command · 1 failed",
+        "18": "● Step 2 done.",
+        "20": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "35": "{effortNotice}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      },
+      "note": "the timeout kills the command: the process-tree watch saw sleep.exe 8 for 1.53 s in each run (from 9.59 to 11.12 s and from 9.24 to 10.77 s after launch; observed, not compared), and c08-late was never printed"
+    },
+    {
+      "input": {
+        "text": "Run the long command.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "22": "❯ Run the long command.",
+        "24": "  Ran 1 shell command",
+        "26": "● Step 3 done.",
+        "28": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "35": "{effortNotice}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      },
+      "note": "the 40000-line output is not drawn; the result sent is the persisted-output form below"
+    },
+    {
+      "input": {
+        "text": "Run the long wait.",
+        "keys": ["Enter"],
+        "wait": "the running rows, then 3 s"
+      },
+      "rows": {
+        "27": "❯ Run the long wait.",
+        "29": "{blink}Waiting a long time · {seconds}s",
+        "30": "  ⎿  $ echo c08-start; sleep 120; echo c08-never ({seconds}s · 2 lines)",
+        "31": "     (ctrl+b to run in background)",
+        "33": "{spinner}",
+        "34": "  ⎿  Tip: {tip}",
+        "35": "{effortNotice}",
+        "39": "  ⏸ manual mode on · esc to interrupt{agentsSuffix}"
+      },
+      "title": "{titleSpinner} {productName}",
+      "note": "the transcript has scrolled up 3 rows (row 0 is the header's third row). While the command runs the footer offers Esc and the row under the command offers ctrl+b"
+    },
+    {
+      "input": {
+        "keys": ["Esc"]
+      },
+      "rows": {
+        "30": "❯ Run the long wait.",
+        "32": "  No result recorded for 1 call",
+        "33": "  ⎿  $ echo c08-start; sleep 120; echo c08-never",
+        "34": "  ⎿  Interrupted · What should Claude do instead?",
+        "35": "{effortNotice}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      },
+      "title": "✳ {productName}",
+      "note": "rows 0 to 28 show the transcript from the top again (header on rows 1 to 3). Esc ends the turn and kills the command: its bash process (process-tree watch) ran from 19.40–19.79 s to 33.80–34.60 s after launch, sleep.exe 120 was seen by no command-line query that ended after 33.53–34.45 s, and Esc was the only input while it ran; c08-never was never printed. No request is sent at Esc"
+    },
+    {
+      "input": {
+        "text": "Run the background command.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "28": "❯ Run the background command.",
+        "30": "  Ran 1 shell command",
+        "32": "● Step 5 done.",
+        "34": "✻ {pastVerb} for {seconds}s · done {clock} · 1 shell still running",
+        "35": "{effortNotice}",
+        "39": "  ⏸ manual mode on · 1 shell · ↓ to manage{agentsSuffix}"
+      },
+      "note": "the call returns at once; the done row and the footer count the running shell"
+    },
+    {
+      "input": {
+        "wait": "the background command's end (no key)"
+      },
+      "rows": {
+        "22": "❯ Run the background command.",
+        "24": "  Ran 1 shell command",
+        "26": "● Step 5 done.",
+        "28": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "30": "● Background command \"Wait in the background\" completed (exit code 0)",
+        "32": "● Notified.",
+        "34": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "35": "",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "note": "this frame always comes more than 20 s after the composer's first frame (it waits for the 20 s background command), so its timed rows are fixed: row 35 blank and no suffix. sleep.exe 20 ran from 38.69–39.36 s to 58.00–58.79 s after launch. When it ends the comparator draws the completion row and sends a request on its own (no user input); the reply 'Notified.' is drawn. The ' · 1 shell still running' suffix is gone from the earlier done row"
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C", "Ctrl+C"]
+      },
+      "exitCode": 0
+    }
+  ],
+  "expected": {
+    "rule": "The result texts for a nonzero exit, a timeout and output over the limit are those of print mode (authorization/bash-failures-print.json). Esc while a command runs kills it and answers the call with the plain denial; a background command's result text differs from print mode's, and its completion starts a turn by itself",
+    "toolResults": [
+      { "type": "tool_result", "content": "Exit code 3\nc08-out\nc08-err", "is_error": true, "tool_use_id": "toolu_c08_081501" },
+      { "type": "tool_result", "content": "Exit code 143\nCommand timed out after 1s", "is_error": true, "tool_use_id": "toolu_c08_081502" },
+      { "tool_use_id": "toolu_c08_081503", "type": "tool_result", "content": "<persisted-output>\nOutput too large (223.5KB). Full output saved to: {profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\{id9}.txt\n\nPreview (first 2KB):\n{previewLines}...\n</persisted-output>", "is_error": false },
+      { "type": "tool_result", "content": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.", "is_error": true, "tool_use_id": "toolu_c08_081505" },
+      { "tool_use_id": "toolu_c08_081504", "type": "tool_result", "content": "Command running in background with ID: {taskId}. Output is being written to: {temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output. You will be notified when it completes — do not poll that file or sleep while waiting. Read the file only if the user asks for progress, or if you need a line it prints before you can go on, such as a server's ready line or port.", "is_error": false }
+    ],
+    "toolResultsNote": "{previewLines} as in authorization/bash-failures-print.json (lines 1 to 527). The interrupted call's result is followed by '[Request interrupted by user for tool use]\\n' and the next prompt 'Run the background command.' in the same user message; the transcript records toolUseResult 'User rejected tool use' and no output (c08-start is recorded nowhere). Print mode's background result ends 'You will be notified when it completes. To check interim output, use Read on that file path.' instead",
+    "notification": "the fifteenth request's last user message is the system-reminder of authorization/bash-failures-print.json ('[SYSTEM NOTIFICATION - NOT USER INPUT]' … <task-notification> with <task-id>{taskId}</task-id>, <tool-use-id>toolu_c08_081504</tool-use-id>, <output-file>{the same path}</output-file>, <status>completed</status> and <summary>Background command \"Wait in the background\" completed (exit code 0)</summary>)",
+    "backgroundOutputFile": "c08-bg-done\n\n[exited with code 0]\n",
+    "providerRequests": "fifteen: a title request to claude-haiku-5-5 before each typed prompt's first request (five), and ten to claude-opus-5-5 (two per prompt for prompts 1 to 3 and 5, one for prompt 4 before Esc, one for the notification); each offers the 15 tool names of authorization/bash-prompt-deny-120x40.json and none carries a safeguards member",
+    "files": {
+      "workspace": "no entries",
+      "profile": "as in authorization/bash-failures-print.json: session-env/, shell-snapshots/ and the saved output under projects/{projectKey}/{sessionId}/tool-results/",
+      "temporaryDirectory": ["claude/", "claude/{hex16}/", "claude/{hex16}/{sessionId}/", "claude/{hex16}/{sessionId}/started/", "claude/{hex16}/{sessionId}/tasks/", "claude/{hex16}/{sessionId}/tasks/{taskId}.output"],
+      "credentialManager": "no target added or removed"
+    },
+    "processesLeft": "none: 1 s after the comparator exited no process of its Windows process tree was running, and the command-line watch's last query found none of its markers. The comparator exited 62.09–62.87 s after launch with code 0",
+    "staticReading": "chunk-apeq4vjx.js holds the timeout and move-to-background messages listed in authorization/bash-failures-print.json; neither move to the background occurred here"
+  },
+  "identity": {
+    "undecided": {
+      "resultTexts": "the tool_result, notification and interruption texts are the comparator's provider-facing strings",
+      "tipRow": "the tip under the spinner names the comparator's commands and product ({assistantName} memory)"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in authorization/bash-prompt-amend-120x40.json and authorization/bash-failures-print.json ({profile}, {temp}, {projectKey}, {sessionId}, {hex16}, {id9}, {taskId}). {spinner} is the spinner row (a glyph, a verb and its counters), {tip} the tip text (it varies), {titleSpinner} the title's leading glyph while a turn runs. Elapsed counters such as '· 12s' are {seconds}.",
+    "Timed rows as in authorization/bash-prompt-amend-120x40.json ({effortNotice}, {agentsSuffix}): the pace is not part of this fixture, so {agentsSuffix} is written on every composer footer, including the running footer ('esc to interrupt') and the shell-count footer, and {effortNotice} on row 35 of every frame up to steps[5]; nothing prompts in this fixture. Only steps[6], which waits for the 20 s background command, gives the rows fixed.",
+    "Rows not listed are blank or unchanged. Frames are compared after the screen settled. Times are seconds after launch on the watching harness's clock (a command-line watch time is when a query ended); they are observed minimum–maximum values of the two runs and are not compared."
+  ],
+  "timedRows": {
+    "evidenceId": "5f174fd4-f8e6-4af0-9190-0bb467b026bc",
+    "conditions": [
+      "the conditions above, except that HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19111 (the re-measuring node's assigned port, held by a logger that refuses every request; nothing connected to it) and the runs used another probe root on the same drive",
+      "the steps at the fast pace: the capture settles each step after 250 ms of quiet (at most 800 ms), each prompt is submitted as soon as the previous step settled, a waitFor step waits for each turn's text, the long wait keeps its 3 s waits, and each listed frame is snapshotted 300 ms after its step settled"
+    ],
+    "observed": [
+      "two runs (f15-bash) agreed with each other and with the steps on every listed row, request, tool_result, background output file and directory entry, once the timed rows were set aside; the command-line watch saw sleep.exe 8, 120 and 20 and none after the comparator exited. steps[0], steps[1] and steps[2] came 2.15–2.34 s, 4.90–5.08 s and 6.47–6.67 s after the composer's first frame, each with the effort notice on row 35 and ' · ← for agents' on row 39. steps[3] to steps[5] came 11.94–17.98 s after it, with neither",
+      "the verifier's run (evidence 265b3998-1556-40ef-8b4f-caed01e58494, t-e15-bash) drew the same: B0 (3.32 s) and B1 (6.99 s) with both, a frame while the slow command ran (4.17 s) with the notice on row 35 and '  ⏸ manual mode on · esc to interrupt · ← for agents', and B2 (9.48 s) and later frames with neither. In evidenceId's two runs steps[0] came 6.83–6.86 s after the composer's first frame with both and steps[1] 12.67 s after it with neither",
+      "no run drew the suffix or the notice with the frames of steps[3] to steps[5]: each came more than 10 s after the composer's first frame. Their placeholders follow the rule; the shell-count footer with the suffix was not seen"
+    ],
+    "timing": "seconds on the harness clock from the first step record that showed the composer, which follows the composer's first frame by up to one settle; observed minimum–maximum values, not compared"
+  },
+  "coverage": "Two runs (e15-bash) in separate fresh profiles agreed on every settled frame, exit status, every request's model, tool names, roles and tool_results (IDs and paths normalized), every directory entry and the processes left. Two more runs at the fast pace (timedRows) agreed with them apart from the timed rows. Not covered: ctrl+b while a command runs, the '↓ to manage' shell view, Esc while a background command runs, exit while a background command runs, a timeout that moves a command to the background, prompts for these calls without --allowedTools, and output on stderr only."
+}

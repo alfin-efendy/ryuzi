@@ -1,0 +1,222 @@
+{
+  "case": "write-over-and-edit-failures-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "e51a419e-51ba-492a-a088-847a16c20416",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--permission-mode", "default"],
+  "stdinUtf8": null,
+  "conditions": [
+    "the conditions of authorization/bash-prompt-amend-120x40.json (fresh directories, environment, git egress guard, refusing logger on 127.0.0.1:19110, seeded onboarding and workspace trust, settings.json {\"theme\": \"auto\"}, no permission rule)",
+    "before the run the workspace holds existing.txt 'old line\\n' and multi.txt 'x = 1\\nx = 1\\n' (LF)",
+    "the mock (tools/mock-provider --reply ok --target-model claude-opus-5-5, one --queue-events script per queued turn) answers the claude-opus-5-5 requests in order with: Read existing.txt (toolu_c08_081401); Write existing.txt 'new line\\n' (toolu_c08_081402); text 'Write done.'; Read multi.txt (toolu_c08_081403); Edit multi.txt old_string 'absent text' new_string 'y = 2' (toolu_c08_081404); Edit multi.txt 'x = 1' → 'x = 2' (toolu_c08_081405); the same with replace_all true (toolu_c08_081406); text 'Edits done.'. File paths are absolute ({ws}\\…)",
+    "the scenario answers each prompt with Enter on the focused '1. Yes'"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "…", "--queue-events", "queue-8.sse"]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "Replace the old line.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "6": "❯ Replace the old line.",
+        "8": "  Read 1 file",
+        "10": "{blink}Write(existing.txt)",
+        "25": "{ruleFullWidth}",
+        "26": " Overwrite file",
+        "27": " existing.txt",
+        "29": "{dashedRuleFullWidth}",
+        "30": "  1 -old line",
+        "31": "  1 +new line",
+        "32": "{dashedRuleFullWidth}",
+        "34": " Do you want to overwrite existing.txt?",
+        "35": " ❯ 1. Yes",
+        "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+        "37": "   3. No",
+        "39": " Esc to cancel · Tab to amend"
+      },
+      "title": "✳ {productName}",
+      "drawnCursor": null,
+      "note": "the Read in the workspace runs without a prompt. A Write over an existing file is titled 'Overwrite file' and previews a line diff against the file on disk; the question names the file"
+    },
+    {
+      "input": {
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "10": "● Write(existing.txt)",
+        "11": "  ⎿  Added 1 line, removed 1 line",
+        "12": "      1 -old line",
+        "13": "      1 +new line",
+        "15": "● Write done.",
+        "17": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "25": "",
+        "26": "",
+        "27": "",
+        "29": "",
+        "30": "",
+        "31": "",
+        "32": "",
+        "34": "",
+        "35": "",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "note": "the summary of an overwrite counts lines like an Edit's; existing.txt now holds 'new line\\n'. Row 35 stays blank: the prompt ended the effort notice"
+    },
+    {
+      "input": {
+        "text": "Fix the x lines.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "1": "",
+        "2": "● Write(existing.txt)",
+        "3": "  ⎿  Added 1 line, removed 1 line",
+        "4": "      1 -old line",
+        "5": "      1 +new line",
+        "6": "",
+        "7": "● Write done.",
+        "8": "",
+        "9": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "10": "",
+        "11": "❯ Fix the x lines.",
+        "12": "",
+        "13": "  Read 1 file",
+        "15": "● Update(multi.txt)",
+        "16": "  ⎿  Couldn't edit file",
+        "17": "",
+        "18": "● Update(multi.txt)",
+        "19": "  ⎿  Couldn't edit file",
+        "21": "{blink}Update(multi.txt)",
+        "23": "{ruleFullWidth}",
+        "24": " Edit file",
+        "25": " multi.txt",
+        "27": "{dashedRuleFullWidth}",
+        "28": " 1 -x = 1",
+        "29": " 2 -x = 1",
+        "30": " 1 +x = 2",
+        "31": " 2 +x = 2",
+        "32": "{dashedRuleFullWidth}",
+        "34": " Do you want to make this edit to multi.txt?",
+        "35": " ❯ 1. Yes",
+        "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+        "37": "   3. No",
+        "38": "",
+        "39": " Esc to cancel · Tab to amend"
+      },
+      "title": "✳ {productName}",
+      "drawnCursor": null,
+      "note": "the missing and the non-unique old_string fail before any prompt: each draws '  ⎿  Couldn't edit file' and its error goes to the provider at once. Only the replace_all call prompts; its preview shows both removed lines, then both added lines"
+    },
+    {
+      "input": {
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "2": "❯ Replace the old line.",
+        "3": "",
+        "4": "  Read 1 file",
+        "5": "",
+        "6": "● Write(existing.txt)",
+        "7": "  ⎿  Added 1 line, removed 1 line",
+        "8": "      1 -old line",
+        "9": "      1 +new line",
+        "11": "● Write done.",
+        "13": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "15": "❯ Fix the x lines.",
+        "16": "",
+        "17": "  Read 1 file",
+        "18": "",
+        "19": "● Update(multi.txt)",
+        "20": "  ⎿  Couldn't edit file",
+        "21": "",
+        "22": "● Update(multi.txt)",
+        "23": "  ⎿  Couldn't edit file",
+        "24": "",
+        "25": "● Update(multi.txt)",
+        "26": "  ⎿  Added 2 lines, removed 2 lines",
+        "27": "      1 -x = 1",
+        "28": "      2 -x = 1",
+        "29": "      1 +x = 2",
+        "30": "      2 +x = 2",
+        "31": "",
+        "32": "● Edits done.",
+        "34": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "35": "",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "note": "rows 0 and 1 hold the end of the header"
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C", "Ctrl+C"]
+      },
+      "exitCode": 0
+    }
+  ],
+  "expected": {
+    "rule": "Interactively, a Write over an existing file prompts with an 'Overwrite file' line diff and the Edit-prompt choices; the result is the Edit-style summary. Edit's input checks (old_string missing, old_string not unique without replace_all) run before the permission check and fail without a prompt, as in print mode; a replace_all Edit prompts with every replaced line in the preview",
+    "toolResults": [
+      { "tool_use_id": "toolu_c08_081402", "type": "tool_result", "content": "The file {ws}\\existing.txt has been updated successfully. (file state is current in your context — no need to Read it back)" },
+      { "type": "tool_result", "content": "<tool_use_error>String to replace not found in file.\nString: absent text</tool_use_error>", "is_error": true, "tool_use_id": "toolu_c08_081404" },
+      { "type": "tool_result", "content": "<tool_use_error>Found 2 matches of the string to replace, but replace_all is false. To replace all occurrences, set replace_all to true. To replace only one occurrence, please provide more context to uniquely identify the instance.\nString: x = 1</tool_use_error>", "is_error": true, "tool_use_id": "toolu_c08_081405" },
+      { "tool_use_id": "toolu_c08_081406", "type": "tool_result", "content": "The file {ws}\\multi.txt has been updated. All occurrences were successfully replaced. (file state is current in your context — no need to Read it back)" }
+    ],
+    "toolResultsNote": "the texts of authorization/write-over-and-edit-failures-print.json (acceptEdits case); the Read results are '1\\told line\\n2\\t' and '1\\tx = 1\\n2\\tx = 1\\n3\\t'. As there, each echoed Edit input carries replace_all first",
+    "providerRequests": "ten: title, Read, Write, 'Write done.', title, Read, three Edits, 'Edits done.'; the claude-opus-5-5 requests offer the 15 tool names of authorization/bash-prompt-deny-120x40.json and none carries a safeguards member",
+    "files": {
+      "workspace": { "existing.txt": "new line\n", "multi.txt": "x = 2\nx = 2\n" },
+      "fileHistory": "after exit the profile holds file-history/{sessionId}/ with three backups: existing.txt's {pathHash16}@v1 'old line\\n' and @v2 'new line\\n', and multi.txt's {pathHash16}@v1 'x = 1\\nx = 1\\n' (the bytes before the replace_all Edit). Print mode keeps none (authorization/write-over-and-edit-failures-print.json)",
+      "credentialManager": "no target added or removed"
+    },
+    "processesLeft": "none: 1 s after the comparator exited, no process of its Windows process tree was running (entries whose process ID had been reused by an unrelated process are excluded)"
+  },
+  "identity": {
+    "undecided": {
+      "fileHistory": "the backup location file-history/{sessionId}/ lies in the comparator's profile; Ryuzi's profile is ~/.ryuzi/ (ADR 0004)",
+      "resultTexts": "the tool_result texts are the comparator's provider-facing strings"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in authorization/bash-prompt-amend-120x40.json. {sessionId} is the session's UUID and {pathHash16} 16 hex digits per file path (both differ between runs).",
+    "Timed rows as in authorization/bash-prompt-amend-120x40.json ({effortNotice}, {agentsSuffix}): the pace is not part of this fixture, so {agentsSuffix} is written on every composer footer. Both composer frames listed here follow a prompt, so their row 35 is ''.",
+    "Rows not listed are blank or unchanged. Frames are compared after the screen settled."
+  ],
+  "timedRows": {
+    "evidenceId": "5f174fd4-f8e6-4af0-9190-0bb467b026bc",
+    "conditions": [
+      "the conditions above, except that HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19111 (the re-measuring node's assigned port, held by a logger that refuses every request; nothing connected to it) and the runs used another probe root on the same drive",
+      "the steps at the fast pace: the capture settles each step after 250 ms of quiet (at most 800 ms), each key is sent as soon as its step settled, a waitFor step waits for each question row and reply, and each listed frame is snapshotted 300 ms after its step settled (1 s after the Enter that closes a prompt)"
+    ],
+    "observed": [
+      "two runs (f14-files) agreed with each other and with the steps on every listed row, drawn cursor, request, tool_result, directory entry and backup, once the timed rows were set aside. steps[1] came 4.02–4.08 s and steps[3] 7.02–7.25 s after the composer's first frame, both with ' · ← for agents' and a blank row 35; the suffix was last seen 8.57–8.80 s and gone by 9.43–9.57 s",
+      "the verifier's run (evidence 265b3998-1556-40ef-8b4f-caed01e58494, t-e14-files) drew steps[1] (W1) at 5.16 s with the suffix and steps[3] (W3) at 9.68 s without it. In evidenceId's two runs steps[1] came 10.27–10.30 s and steps[3] 18.61 s after the composer's first frame, without the suffix"
+    ],
+    "timing": "seconds on the harness clock from the first step record that showed the composer, which follows the composer's first frame by up to one settle; observed minimum–maximum values, not compared"
+  },
+  "coverage": "Two runs (e14-files) in separate fresh profiles agreed on every settled frame, exit status, every request's model, tool names, roles and tool_results, every directory entry and the backups' bytes. Two more runs at the fast pace (timedRows) agreed with them apart from the timed rows. Not covered: No or Esc on the Overwrite prompt, a Write over a file that was not read first, a Write over a file outside the workspace, Tab on these prompts, a long preview that does not fit the screen, and the Edit failures in acceptEdits interactively."
+}
