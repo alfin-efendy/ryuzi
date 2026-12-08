@@ -186,7 +186,24 @@
           "38": "{ruleFullWidth}",
           "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
         },
-        "the prompt": "the prompt of the steps, every row from 5 on one row lower (the notice on row 5 stays)",
+        "the prompt": {
+          "5": "ℹ Started without --add-dir {outside} · use /add-dir to add a directory",
+          "6": "",
+          "7": "❯ Read the outside notes.",
+          "8": "",
+          "9": "{blink}Reading ~\\outside\\notes.txt",
+          "10": "  ⎿  ~\\outside\\notes.txt",
+          "27": "{ruleFullWidth}",
+          "28": " Read file",
+          "30": "{dashedRuleFullWidth}",
+          "31": " Read({outside}\\notes.txt)",
+          "32": "{dashedRuleFullWidth}",
+          "34": " Do you want to proceed?",
+          "35": " ❯ 1. Yes",
+          "36": "   2. Yes, allow reading from {rootPosix}/outside during this session",
+          "37": "   3. No",
+          "39": " Esc to cancel · Tab to amend"
+        },
         "after Esc": {
           "5": "ℹ Started without --add-dir {outside} · use /add-dir to add a directory",
           "7": "❯ Read the outside notes.",
@@ -196,7 +213,7 @@
           "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
         }
       },
-      "expect": "the session starts without the folder: the Read prompts as with no --add-dir, and Esc denies it with no request. Two requests: title, tool_use"
+      "expect": "the session starts without the folder: the Read prompts as with no --add-dir, and Esc denies it with no request. Below the notice, the transcript rows of the steps' first frame (6, 8 and 9) sit one row lower; the prompt box keeps rows 27 to 39. Two requests: title, tool_use"
     }
   ],
   "expected": {
@@ -233,10 +250,22 @@
     ],
     "observed": [
       "e13-deny, two runs (f13-deny): the rows after Esc and after the second prompt, the four requests (the last with the STOP denial for toolu_c08_081301) and the empty workspace agreed with the case. The frame after Esc came 3.85–4.07 s after the composer's first frame and the second answer 5.30–5.51 s after it, both with ' · ← for agents' and a blank row 35; the suffix was last seen 8.61–9.17 s and gone by 9.44–9.95 s",
-      "e13-adddir-no, two runs (f13-adddir-no): the dialog, the 'Started without --add-dir' notice, the prompt one row lower, the two requests and the profile's projects (only the workspace) agreed with the case. The composer came with the effort notice and the suffix; the frame after Esc came 4.38–4.43 s after the composer's first frame with the suffix and a blank row 35; the suffix was last seen 9.01–9.07 s and gone by 9.79–9.85 s",
+      "e13-adddir-no, two runs (f13-adddir-no): the dialog, the 'Started without --add-dir' notice, the prompt (its transcript rows one row lower, the prompt box on rows 27 to 39), the two requests and the profile's projects (only the workspace) agreed with the case. The composer came with the effort notice and the suffix; the frame after Esc came 4.38–4.43 s after the composer's first frame with the suffix and a blank row 35; the suffix was last seen 9.01–9.07 s and gone by 9.79–9.85 s",
       "the verifier's runs (evidence 265b3998-1556-40ef-8b4f-caed01e58494) drew the same: t-e13-deny RD1 at 5.25 s and t-e13-adddir-no AN3 at 6.51 s after the composer, with the suffix; t-e13-adddir AD2 (3.78 s) with the suffix and the effort notice. evidenceId's own e13-adddir runs drew both at 7.76–7.78 s in the frame after the Read; their other composer frames listed here came 9.25 s or more after the composer's first frame, without the suffix"
     ],
     "timing": "seconds on the harness clock from the first step record that showed the composer, which follows the composer's first frame by up to one settle; observed minimum–maximum values, not compared"
   },
-  "coverage": "Two runs each of e13-prompt (the steps), e13-deny, e13-adddir and e13-adddir-no, in separate fresh profiles, agreed on every settled frame, exit status, every request's model, tool names, roles and tool_results, and every directory entry. Two more runs each of e13-deny and e13-adddir-no at the fast pace (timedRows) agreed with them apart from the timed rows. Not covered: choice 2 (the session grant for the folder) and a second Read after it, choice 3, Tab on the Read prompt, Esc on the add-dir dialog ('Esc to exit'), /add-dir, --add-dir with a folder that is already trusted, and Read rules."
+  "promptCheck": {
+    "evidenceId": "8d3bb215-94a9-422e-ba01-040e6640fc11",
+    "conditions": [
+      "the conditions of timedRows",
+      "e13-adddir-no at the pace of evidenceId's runs and at the fast pace of timedRows, two runs each"
+    ],
+    "observed": [
+      "all four runs drew the same 'the prompt' frame of cases[2]: the notice on row 5; '❯ Read the outside notes.' on row 7; '  Reading ~\\outside\\notes.txt' on row 9 (the blink cell off); '  ⎿  ~\\outside\\notes.txt' on row 10. The prompt box was on the steps' rows 27 to 39, with no drawn cursor and the title '✳ {productName}'. The frame after Esc, the two requests, the unchanged notes.txt and the profile's projects (only the workspace) agreed with the case",
+      "the fast runs drew the frame after Esc 4.42 s after the composer's first frame, with ' · ← for agents' and a blank row 35. The original-pace runs drew it 10.41–10.51 s after the composer's first frame, without the suffix",
+      "evidenceId's runs (61050dba, run-1 and run-2), timedRows' runs (fb9dd0eb, f13-adddir-no) drew the same rows, and the verifier who checked commit 2af76e6 reported them too"
+    ]
+  },
+  "coverage": "Two runs each of e13-prompt (the steps), e13-deny, e13-adddir and e13-adddir-no, in separate fresh profiles, agreed on every settled frame, exit status, every request's model, tool names, roles and tool_results, and every directory entry. Two more runs each of e13-deny and e13-adddir-no at the fast pace (timedRows) agreed with them apart from the timed rows. Four more runs of e13-adddir-no (promptCheck) agreed with them on the prompt frame. Not covered: choice 2 (the session grant for the folder) and a second Read after it, choice 3, Tab on the Read prompt, Esc on the add-dir dialog ('Esc to exit'), /add-dir, --add-dir with a folder that is already trusted, and Read rules."
 }
