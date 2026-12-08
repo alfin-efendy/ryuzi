@@ -209,10 +209,10 @@ impl Anthropic {
         if status != 200 {
             let mut text = String::new();
             let _ = body.read_to_string(&mut text);
-            return Err(failed(format!(
-                "the Provider answered {status}: {}",
-                error_message(&text).unwrap_or(text)
-            )));
+            return Err(TurnError::Answered {
+                status,
+                message: error_message(&text).unwrap_or(text),
+            });
         }
         let mut stream = Stream::new(sent, model, request_id);
         read_events(body, |data| stream.apply(data, delta, event))?;
@@ -490,6 +490,7 @@ impl Stream {
                     // Tool use and other blocks are not reported yet.
                     _ => return Ok(false),
                 };
+                delta(Delta::BlockStart { thinking });
                 self.block = Some(Streaming {
                     index: event["index"].as_u64().unwrap_or_default(),
                     thinking,
@@ -509,6 +510,7 @@ impl Stream {
                     Some("thinking_delta") => {
                         let text = change["thinking"].as_str();
                         self.push_thinking(text);
+                        delta(Delta::Thinking(text.unwrap_or_default().to_owned()));
                         report(Event::Thinking {
                             text: text.unwrap_or_default().to_owned(),
                             estimated_tokens: change["estimated_tokens"].as_f64(),
@@ -529,16 +531,14 @@ impl Stream {
                 self.in_block = false;
                 let index = event["index"].as_u64().unwrap_or_default();
                 if let Some(block) = self.block.take_if(|block| block.index == index) {
+                    delta(Delta::BlockEnd);
                     let block = match block.thinking {
                         true => Block::Thinking {
                             thinking: block.text,
                             signature: block.signature,
                             duration: now.saturating_duration_since(block.started),
                         },
-                        false => {
-                            delta(Delta::BlockEnd);
-                            Block::Text(block.text)
-                        }
+                        false => Block::Text(block.text),
                     };
                     report(Event::Block(Part {
                         message_id: self.message_id.clone(),
@@ -755,6 +755,7 @@ mod tests {
         assert_eq!(
             parts,
             [
+                Delta::BlockStart { thinking: false },
                 Delta::Text("Hello ".into()),
                 Delta::Text("world.".into()),
                 Delta::BlockEnd
@@ -921,7 +922,9 @@ mod tests {
     }
 
     /// Each block's start, each thinking and signature delta, with the estimate a thinking delta
-    /// carries, and each completed block are reported as their events arrive.
+    /// carries as any JSON number, and each completed block are reported as their events arrive;
+    /// the block keeps its last signature delta. The shell gets the thinking block's start, text
+    /// and end.
     #[test]
     fn stream_events_are_reported_as_they_arrive() {
         let wire = concat!(
@@ -929,16 +932,19 @@ mod tests {
             "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n\n",
             "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"Hm.\"}}\n\n",
             "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\",\"estimated_tokens\":7}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"bG9uZ2VyLXNpZw==\"}}\n\n",
             "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"c2ln\"}}\n\n",
             "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
             "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"t\",\"name\":\"n\",\"input\":{}}}\n\n",
             "data: {\"type\":\"content_block_stop\",\"index\":1}\n\n",
             "data: {\"type\":\"message_stop\"}\n\n",
         );
-        let mut events = Vec::new();
+        let (mut events, mut parts) = (Vec::new(), Vec::new());
         let mut stream = Stream::new(Instant::now(), "m", None);
         read_events(Box::new(wire.as_bytes()), |data| {
-            stream.apply(data, &mut |_| {}, &mut |event| events.push(event))
+            stream.apply(data, &mut |part| parts.push(part), &mut |event| {
+                events.push(event)
+            })
         })
         .unwrap();
         let thinking = |text: &str, estimated_tokens| Event::Thinking {
@@ -946,21 +952,31 @@ mod tests {
             estimated_tokens,
         };
         assert_eq!(
-            events[..4],
+            events[..5],
             [
                 Event::BlockStart,
                 thinking("Hm.", None),
                 thinking("", Some(7.0)),
+                Event::Signature("bG9uZ2VyLXNpZw==".to_owned()),
                 Event::Signature("c2ln".to_owned()),
             ]
         );
+        assert_eq!(
+            parts,
+            [
+                Delta::BlockStart { thinking: true },
+                Delta::Thinking("Hm.".into()),
+                Delta::Thinking(String::new()),
+                Delta::BlockEnd
+            ]
+        );
         assert!(matches!(
-            &events[4],
+            &events[5],
             Event::Block(Part { block: Block::Thinking { thinking, signature, .. }, .. })
                 if thinking == "Hm." && signature == "c2ln"
         ));
         // A tool use block starts, but is not reported when it stops.
-        assert_eq!(events[5..], [Event::BlockStart]);
+        assert_eq!(events[6..], [Event::BlockStart]);
     }
 
     /// A thinking block, then a text block: each is reported as it stops, with the message's ID

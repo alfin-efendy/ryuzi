@@ -1,5 +1,7 @@
 //! How the input adapters name a Turn that got no reply.
 
+use std::borrow::Cow;
+
 use crate::domain::turn::TurnError;
 
 /// The comparator's message for a connection that ended after the response started
@@ -8,9 +10,12 @@ use crate::domain::turn::TurnError;
 pub const CONNECTION_DROPPED: &str = "API Error: Connection dropped (ECONNRESET). Check the gateway set in ANTHROPIC_BASE_URL, then try again.";
 
 /// Why the Turn got no reply, as the user reads it.
-pub fn reason(error: &TurnError) -> &str {
+pub fn reason(error: &TurnError) -> Cow<'_, str> {
     match error {
-        TurnError::Failed(reason) | TurnError::Invalid(reason) => reason,
-        TurnError::Dropped(_) => CONNECTION_DROPPED,
+        TurnError::Failed(reason) | TurnError::Invalid(reason) => Cow::Borrowed(reason),
+        TurnError::Answered { status, message } => {
+            Cow::Owned(format!("the Provider answered {status}: {message}"))
+        }
+        TurnError::Dropped(_) => Cow::Borrowed(CONNECTION_DROPPED),
     }
 }

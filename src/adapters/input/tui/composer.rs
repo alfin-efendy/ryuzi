@@ -273,7 +273,13 @@ impl Composer {
             Key::MetaBackspace => draft.delete_word_before(),
             Key::MetaEnter => draft.insert("\n"),
             // meta-p opens the model picker, which waits for the Active Model (ADR 0018).
-            Key::Tab | Key::CtrlHome | Key::CtrlEnd | Key::CtrlO | Key::Meta(_) => {}
+            Key::Tab
+            | Key::CtrlHome
+            | Key::CtrlEnd
+            | Key::PageUp
+            | Key::PageDown
+            | Key::CtrlO
+            | Key::Meta(_) => {}
         }
         Vec::new()
     }

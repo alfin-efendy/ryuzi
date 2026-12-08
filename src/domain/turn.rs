@@ -118,6 +118,9 @@ pub fn is_whitespace(c: char) -> bool {
 pub enum TurnError {
     /// The request was sent but did not end in a complete reply; holds the reason.
     Failed(String),
+    /// The Provider answered the request with an error status; holds it and the error's message,
+    /// or the response's body when it names none.
+    Answered { status: u16, message: String },
     /// The connection ended after the response started and before the message was complete; holds
     /// the usage the Provider reported. The Turn is not re-sent (ADR 0009).
     Dropped(Usage),

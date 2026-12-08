@@ -85,6 +85,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         composer: Composer::new(Catalog::new(Vec::new(), Vec::new(), false), None),
         conversation,
         transcript: Vec::new(),
+        scroll: 0,
         boot,
     }
 }

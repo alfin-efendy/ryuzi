@@ -32,6 +32,12 @@ const SPIN: Duration = Duration::from_millis(120);
 const TIMER: Duration = Duration::from_millis(16_000);
 /// How often the shell looks for a running Turn's events.
 const POLL: Duration = Duration::from_millis(40);
+/// How long the spinner says how long the thinking took once the next block starts, and how
+/// often a running group's first cells blink: Ryuzi's own periods, as the fixture does not
+/// compare them (fixtures/terminal/thinking-and-tool-blocks-120x40.json; evidence
+/// 133a55e3-7f2b-4e4f-b50d-34051c932a2f).
+const THOUGHT_NOTE: Duration = Duration::from_millis(2_000);
+const BLINK: Duration = Duration::from_millis(500);
 
 /// The settings file whose `model` setting decides the default for new sessions, when it is the
 /// local or the project file, and that setting: /model names it when it pins another Model.
@@ -66,16 +72,45 @@ struct Running {
     /// The text of the block being received, and of the reply's visible blocks.
     block: String,
     reply: String,
+    /// The reply's thinking, until the text block after it stops.
+    thinking: Option<Thinking>,
+}
+
+/// A thinking block of the running Turn: its text, when it started and stopped, and when the
+/// block after it started.
+struct Thinking {
+    text: String,
+    started: Instant,
+    stopped: Option<Instant>,
+    next: Option<Instant>,
+}
+
+impl Thinking {
+    /// How long the thinking took, or has taken by `now`.
+    fn took(&self, now: Instant) -> Duration {
+        self.stopped
+            .unwrap_or(now)
+            .saturating_duration_since(self.started)
+    }
 }
 
 impl Running {
     /// The block being received ended: it joins the reply and is drawn, unless it holds only
     /// whitespace.
     fn end_block(&mut self, transcript: &mut Vec<Entry>) {
+        self.collapse(transcript);
         let block = std::mem::take(&mut self.block);
         if !is_blank(&block) {
             self.reply.push_str(&block);
             transcript.push(Entry::Reply(block));
+        }
+    }
+
+    /// A thinking group that stopped collapses to one row without its text.
+    fn collapse(&mut self, transcript: &mut Vec<Entry>) {
+        if let Some(thinking) = self.thinking.take_if(|thinking| thinking.stopped.is_some()) {
+            let took = thinking.took(Instant::now());
+            transcript.push(Entry::Row(format!("  Thought for {}", duration(took))));
         }
     }
 }
@@ -424,11 +459,33 @@ impl Conversation {
         };
         let ended = loop {
             match running.events.try_recv() {
+                Ok(Event::Delta(Delta::BlockStart { thinking: true })) => {
+                    running.thinking = Some(Thinking {
+                        text: String::new(),
+                        started: now,
+                        stopped: None,
+                        next: None,
+                    });
+                }
+                Ok(Event::Delta(Delta::BlockStart { thinking: false })) => {
+                    if let Some(thinking) = &mut running.thinking {
+                        thinking.next.get_or_insert(now);
+                    }
+                }
+                Ok(Event::Delta(Delta::Thinking(text))) => {
+                    running.received += text.chars().count();
+                    if let Some(thinking) = &mut running.thinking {
+                        thinking.text.push_str(&text);
+                    }
+                }
                 Ok(Event::Delta(Delta::Text(text))) => {
                     running.received += text.chars().count();
                     running.block.push_str(&text);
                 }
-                Ok(Event::Delta(Delta::BlockEnd)) => running.end_block(transcript),
+                Ok(Event::Delta(Delta::BlockEnd)) => match &mut running.thinking {
+                    Some(thinking) if thinking.stopped.is_none() => thinking.stopped = Some(now),
+                    _ => running.end_block(transcript),
+                },
                 Ok(Event::End(result)) => break result,
                 Err(TryRecvError::Empty) => return,
                 Err(TryRecvError::Disconnected) => {
@@ -450,6 +507,12 @@ impl Conversation {
                     duration(elapsed),
                     process::clock()
                 )));
+            }
+            // An error status is shown as the comparator's API error notice
+            // (fixtures/terminal/error-400-120x40.json).
+            Err(TurnError::Answered { status, message }) => {
+                self.chat.fail();
+                transcript.push(Entry::Notice(format!("API Error: {status} {message}")));
             }
             Err(error) => {
                 self.chat.fail();
@@ -500,13 +563,56 @@ impl Conversation {
         let elapsed = now.saturating_duration_since(running.started);
         let frame = (elapsed.as_millis() / SPIN.as_millis()) as usize % SPINNER.len();
         let mut row = format!("{} Working…", SPINNER[frame]);
+        // From a thinking block's start until the next block starts, the spinner says it is
+        // thinking; then, for a moment, how long the thinking took.
+        let thinking = running.thinking.as_ref();
+        let note = match thinking {
+            Some(thinking) if thinking.next.is_none() => " · thinking".to_owned(),
+            Some(Thinking {
+                next: Some(next), ..
+            }) if now < *next + THOUGHT_NOTE => {
+                format!(" · thought for {}", duration(thinking.unwrap().took(now)))
+            }
+            _ => String::new(),
+        };
         if running.received > 0 {
             let tokens = (running.received + 2) / 4;
-            row.push_str(&format!(" ({} · ↓ {tokens} tokens)", duration(elapsed)));
-        } else if elapsed > TIMER {
-            row.push_str(&format!(" ({})", duration(elapsed)));
+            row.push_str(&format!(
+                " ({} · ↓ {tokens} tokens{note})",
+                duration(elapsed)
+            ));
+        } else if !note.is_empty() || elapsed > TIMER {
+            row.push_str(&format!(" ({}{note})", duration(elapsed)));
         }
         Some(row)
+    }
+
+    /// The running Turn's thinking group on a screen `width` columns wide at `now`, once its
+    /// block has stopped and until the text block after it stops: its first two cells blinking,
+    /// how long it has been thinking, and the thinking text under it
+    /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json).
+    pub fn group(&self, now: Instant, width: usize) -> Option<Vec<String>> {
+        let thinking = self.running.as_ref()?.thinking.as_ref()?;
+        let stopped = thinking.stopped?;
+        let elapsed = now.saturating_duration_since(stopped);
+        let blink = match (elapsed.as_millis() / BLINK.as_millis()) % 2 {
+            0 => "● ",
+            _ => "  ",
+        };
+        let mut rows = vec![format!(
+            "{blink}Thinking for {}…",
+            duration(now.saturating_duration_since(thinking.started))
+        )];
+        let text = wrap::words(&thinking.text, width.saturating_sub(5).max(1));
+        rows.extend(
+            text.into_iter()
+                .enumerate()
+                .map(|(index, row)| match index {
+                    0 => format!("  ⎿  {row}"),
+                    _ => format!("     {row}"),
+                }),
+        );
+        Some(rows)
     }
 
     /// The open panel's rows on a screen `width` columns wide, from the overline down.
@@ -647,6 +753,7 @@ fn start(outgoing: Outgoing, now: Instant) -> Running {
         received: 0,
         block: String::new(),
         reply: String::new(),
+        thinking: None,
     }
 }
 
