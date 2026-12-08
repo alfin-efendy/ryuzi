@@ -3,6 +3,76 @@
   "family": "F05",
   "status": "characterized",
   "evidenceId": "d44326a3-55be-4d56-859c-25eb02c79b97",
+  "remeasurement": {
+    "evidenceId": "bf92ba65-e557-4248-bdfe-83acbb59df0b",
+    "why": "the independent verifier of f5a65f6 (evidence a14e06a8-dc28-4a5f-b0ab-9174a98643ac, b2/) found only claude/ in the temporary directory of its runs of all six variants of the files group 'three-records-at-once, five-records-at-once, five-records-with-blank-lines, crlf-and-whitespace-line, unknown-slash-command-record, artifact-comment-record', which exited 1105-1295 ms after start. The earlier version of this fixture listed claude/fswatch-probe-{hex12}/ and its probe file as always present for that group",
+    "conditions": "the conditions above, with the author's driver and fixture writers changed only in the proxy port (127.0.0.1:19101, the re-measuring node's assigned port, refusing every connection), the probe root and the run names (fix-<case>-<n>), and the mock built again, outside the repository, from this branch's tools/mock-provider; each variant ran once alone (pass A, run 1) and twice more with up to eight runs at a time (pass B, runs 2 and 3), each run in fresh directories",
+    "runs": {
+      "three-records-at-once": [
+        "fix-q3-1",
+        "fix-q3-2",
+        "fix-q3-3"
+      ],
+      "five-records-at-once": [
+        "fix-q5-1",
+        "fix-q5-2",
+        "fix-q5-3"
+      ],
+      "five-records-with-blank-lines": [
+        "fix-q5blank-1",
+        "fix-q5blank-2",
+        "fix-q5blank-3"
+      ],
+      "crlf-and-whitespace-line": [
+        "fix-qcrlf-1",
+        "fix-qcrlf-2",
+        "fix-qcrlf-3"
+      ],
+      "unknown-slash-command-record": [
+        "fix-qslash-unknown-1",
+        "fix-qslash-unknown-2",
+        "fix-qslash-unknown-3"
+      ],
+      "artifact-comment-record": [
+        "fix-qart-1",
+        "fix-qart-2",
+        "fix-qart-3"
+      ]
+    },
+    "observedExitMs": {
+      "three-records-at-once": [
+        614,
+        640,
+        703
+      ],
+      "five-records-at-once": [
+        581,
+        711,
+        700
+      ],
+      "five-records-with-blank-lines": [
+        576,
+        724,
+        705
+      ],
+      "crlf-and-whitespace-line": [
+        568,
+        664,
+        645
+      ],
+      "unknown-slash-command-record": [
+        605,
+        709,
+        751
+      ],
+      "artifact-comment-record": [
+        624,
+        733,
+        710
+      ]
+    },
+    "result": "every run matched every compared value of its variant (stdout records, stderr, exit status, stdin writes and schedule marks, every request's history, the responses and the session file) when this fixture was regenerated with its own writer from the re-measured runs (0 differences; the variants that were not re-measured came from evidenceId and also gave 0), and the compared profile and temporary-directory entries. All 18 runs left claude/fswatch-probe-{hex12}/ and its probe file in the temporary directory (exits 568-751 ms)"
+  },
   "platform": "Windows",
   "host": "none: all three standard streams piped",
   "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
@@ -6538,7 +6608,9 @@
           "sessions/"
         ],
         "temporary directory": [
-          "claude/",
+          "claude/"
+        ],
+        "temporary directory, only in some runs (timing-dependent, not compared)": [
           "claude/fswatch-probe-{hex12}/",
           "claude/fswatch-probe-{hex12}/probe"
         ],
@@ -6592,7 +6664,8 @@
         ],
         "workspace": "no entries"
       }
-    }
+    },
+    "note": "claude/fswatch-probe-{hex12}/ is the settings watcher's file-watch probe, which ADR 0015 leaves out of the comparison. Static reading (chunk-yx01g0pp.js, started from chunk-dje6kbv4.js when the settings watcher starts): the probe makes that directory and its probe file, rewrites the file every 100 ms until the watcher reports a change or 1500 ms pass, waits 200 ms, closes the watcher and removes the directory; a process that exits before the removal leaves it behind. Observed: present in every run of evidenceId (exits 632-1189 ms) and of the re-measurement (exits 568-751 ms); absent in the verifier's runs of all six variants of the group (evidence a14e06a8-dc28-4a5f-b0ab-9174a98643ac, exits 1105-1295 ms). The exit time alone does not decide it: across the five fixtures rejected with it, the re-measurement kept it in run fix-u-usage-2, which exited 1432 ms after start, while the verifier's run v-q3 (a14e06a8-dc28-4a5f-b0ab-9174a98643ac, b2/) lost it at 1105 ms."
   },
   "normalizations": [
     "{sessionId} is the run's session id. {uuid1}, {uuid2}, ... stand for the UUIDs of a run, numbered by first appearance across stdout and then the session file, so equal labels are equal values within a run.",
@@ -6606,5 +6679,5 @@
     "In a variant's records, each result after the first gives only the keys whose values differ from the variant's first result (templateAsTheFirstResultExcept) and lists the first result's keys it does not have (withoutKeys); its other keys and their order are the first result's.",
     "observedStdinWriteMs and observedMarks are the driver's clock (ms from process start) for each stdin write and schedule mark, per run; they are not compared."
   ],
-  "coverage": "Each variant ran twice in separate fresh profiles; both runs agreed on stdout records, stderr, exit status, every request's history, the responses and the session file. Not covered: records with content block arrays, control_request records, --replay-user-messages, a slash command that takes a Turn (a prompt command) and the plural '[Artifact comments sent to Claude]' header."
+  "coverage": "Each variant ran twice in separate fresh profiles; both runs agreed on stdout records, stderr, exit status, every request's history, the responses and the session file. Not covered: records with content block arrays, control_request records, --replay-user-messages, a slash command that takes a Turn (a prompt command) and the plural '[Artifact comments sent to Claude]' header. The re-measurement (remeasurement.evidenceId) ran every variant of the files group 'three-records-at-once, five-records-at-once, five-records-with-blank-lines, crlf-and-whitespace-line, unknown-slash-command-record, artifact-comment-record' three more times and matched every compared value; the file-watch probe's directory is timing-dependent and not compared (files.note)."
 }

@@ -3,6 +3,66 @@
   "family": "F05",
   "status": "characterized",
   "evidenceId": "51c71dfe-daf7-47d6-bb02-83575a9cad7d",
+  "remeasurement": {
+    "evidenceId": "bf92ba65-e557-4248-bdfe-83acbb59df0b",
+    "why": "the independent verifier of f5a65f6 (evidence a14e06a8-dc28-4a5f-b0ab-9174a98643ac) found only claude/ in the temporary directory of all 10 of its extra concurrent runs (b1x/), which exited 1111-1508 ms after start; its first run of each variant (b1/, exits 649-826 ms) kept claude/fswatch-probe-{hex12}/ and its probe file. The earlier version of this fixture listed both entries as always present",
+    "conditions": "the conditions above, with the author's driver and fixture writers changed only in the proxy port (127.0.0.1:19101, the re-measuring node's assigned port, refusing every connection), the probe root and the run names (fix-<case>-<n>), and the mock built again, outside the repository, from this branch's tools/mock-provider; each variant ran once alone (pass A, run 1) and twice more with up to eight runs at a time (pass B, runs 2 and 3), each run in fresh directories",
+    "runs": {
+      "message-start-usage-with-extra-fields": [
+        "fix-u-usage-1",
+        "fix-u-usage-2",
+        "fix-u-usage-3"
+      ],
+      "no-request-id-header": [
+        "fix-r-none-1",
+        "fix-r-none-2",
+        "fix-r-none-3"
+      ],
+      "empty-request-id-header": [
+        "fix-r-empty-1",
+        "fix-r-empty-2",
+        "fix-r-empty-3"
+      ],
+      "only-x-amzn-requestid": [
+        "fix-r-amzn-1",
+        "fix-r-amzn-2",
+        "fix-r-amzn-3"
+      ],
+      "request-id-and-x-amzn-requestid": [
+        "fix-r-both-1",
+        "fix-r-both-2",
+        "fix-r-both-3"
+      ]
+    },
+    "observedExitMs": {
+      "message-start-usage-with-extra-fields": [
+        550,
+        1432,
+        629
+      ],
+      "no-request-id-header": [
+        535,
+        1169,
+        600
+      ],
+      "empty-request-id-header": [
+        602,
+        610,
+        612
+      ],
+      "only-x-amzn-requestid": [
+        522,
+        607,
+        583
+      ],
+      "request-id-and-x-amzn-requestid": [
+        565,
+        593,
+        608
+      ]
+    },
+    "result": "every run matched every compared value of its variant (every record, the request and the session file) when this fixture was regenerated with its own writer from the re-measured runs (0 differences; the variants that were not re-measured came from evidenceId and also gave 0), and the compared profile and temporary-directory entries. All 15 runs left claude/fswatch-probe-{hex12}/ and its probe file in the temporary directory (exits 522-1432 ms)"
+  },
   "platform": "Windows",
   "host": "none: all three standard streams piped",
   "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
@@ -1543,11 +1603,14 @@
       "sessions/"
     ],
     "temporary directory": [
-      "claude/",
+      "claude/"
+    ],
+    "temporary directory, only in some runs (timing-dependent, not compared)": [
       "claude/fswatch-probe-{hex12}/",
       "claude/fswatch-probe-{hex12}/probe"
     ],
-    "workspace": "no entries"
+    "workspace": "no entries",
+    "note": "claude/fswatch-probe-{hex12}/ is the settings watcher's file-watch probe, which ADR 0015 leaves out of the comparison. Static reading (chunk-yx01g0pp.js, started from chunk-dje6kbv4.js when the settings watcher starts): the probe makes that directory and its probe file, rewrites the file every 100 ms until the watcher reports a change or 1500 ms pass, waits 200 ms, closes the watcher and removes the directory; a process that exits before the removal leaves it behind. Observed: present in every run of evidenceId (exits 569-699 ms) and of the re-measurement (exits 522-1432 ms); absent in the verifier's 10 extra concurrent runs (evidence a14e06a8-dc28-4a5f-b0ab-9174a98643ac, b1x/, exits 1111-1508 ms), present in its first run of each variant (b1/, exits 649-826 ms). The exit time alone does not decide it: across the five fixtures rejected with it, the re-measurement kept it in run fix-u-usage-2, which exited 1432 ms after start, while the verifier's run v-q3 (a14e06a8-dc28-4a5f-b0ab-9174a98643ac, b2/) lost it at 1105 ms."
   },
   "normalizations": [
     "{sessionId} is the run's session id. {uuid1}, {uuid2}, ... stand for the UUIDs of a run, numbered by first appearance across stdout and then the session file, so equal labels are equal values within a run.",
@@ -1559,5 +1622,5 @@
     "Session-file conversation records are given without their envelope fields (userType, entrypoint, cwd, sessionId, version, gitBranch, timestamp, isSidechain, permissionMode, promptSource, sentAtMs, rowSource, turnOrigin, turnPosition, slug), which are as in any print run of the same session. sessionFile.recordTypes leaves out the bookkeeping records listed in sessionFile.metadataTypes (last-prompt, atis-latch, api-request-route, cost-state), whose number and position vary with timing.",
     "Every observed* value is per run, in the order of the variant's runs; observed values are not compared."
   ],
-  "coverage": "Each variant ran twice in separate fresh profiles; both runs agreed on every record, the request and the session file. Not covered: a request-id on an error response, other id headers (x-request-id, cf-ray), usage in message_start that is not an object, and usage when the stream is cut."
+  "coverage": "Each variant ran twice in separate fresh profiles; both runs agreed on every record, the request and the session file. Not covered: a request-id on an error response, other id headers (x-request-id, cf-ray), usage in message_start that is not an object, and usage when the stream is cut. The re-measurement (remeasurement.evidenceId) ran every variant three more times and matched every compared value; the file-watch probe's directory is timing-dependent and not compared (files.note)."
 }

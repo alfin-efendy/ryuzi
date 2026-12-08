@@ -3,6 +3,106 @@
   "family": "F05",
   "status": "characterized",
   "evidenceId": "d44326a3-55be-4d56-859c-25eb02c79b97",
+  "remeasurement": {
+    "evidenceId": "bf92ba65-e557-4248-bdfe-83acbb59df0b",
+    "why": "the independent verifier of f5a65f6 (evidence a14e06a8-dc28-4a5f-b0ab-9174a98643ac, b2/) found only claude/ in the temporary directory of its runs of every-scalar-value-text, -json and -stream-json, which exited 1190-1315 ms after start; its runs of the six other variants, which exited 1019-1293 ms after start, kept claude/fswatch-probe-{hex12}/ and its probe file. The earlier version of this fixture listed both entries as always present",
+    "conditions": "the conditions above, with the author's driver and fixture writers changed only in the proxy port (127.0.0.1:19101, the re-measuring node's assigned port, refusing every connection), the probe root and the run names (fix-<case>-<n>), and the mock built again, outside the repository, from this branch's tools/mock-provider; each variant ran once alone (pass A, run 1) and twice more with up to eight runs at a time (pass B, runs 2 and 3), each run in fresh directories",
+    "runs": {
+      "sample-text": [
+        "fix-xs-text-1",
+        "fix-xs-text-2",
+        "fix-xs-text-3"
+      ],
+      "sample-json": [
+        "fix-xs-json-1",
+        "fix-xs-json-2",
+        "fix-xs-json-3"
+      ],
+      "sample-stream-json": [
+        "fix-xs-sj-1",
+        "fix-xs-sj-2",
+        "fix-xs-sj-3"
+      ],
+      "every-scalar-value-text": [
+        "fix-xall-text-1",
+        "fix-xall-text-2",
+        "fix-xall-text-3"
+      ],
+      "every-scalar-value-json": [
+        "fix-xall-json-1",
+        "fix-xall-json-2",
+        "fix-xall-json-3"
+      ],
+      "every-scalar-value-stream-json": [
+        "fix-xall-sj-1",
+        "fix-xall-sj-2",
+        "fix-xall-sj-3"
+      ],
+      "lone-surrogates-text": [
+        "fix-xlone-text-1",
+        "fix-xlone-text-2",
+        "fix-xlone-text-3"
+      ],
+      "lone-surrogates-json": [
+        "fix-xlone-json-1",
+        "fix-xlone-json-2",
+        "fix-xlone-json-3"
+      ],
+      "lone-surrogates-stream-json": [
+        "fix-xlone-sj-1",
+        "fix-xlone-sj-2",
+        "fix-xlone-sj-3"
+      ]
+    },
+    "observedExitMs": {
+      "sample-text": [
+        566,
+        665,
+        671
+      ],
+      "sample-json": [
+        589,
+        579,
+        589
+      ],
+      "sample-stream-json": [
+        569,
+        585,
+        580
+      ],
+      "every-scalar-value-text": [
+        585,
+        761,
+        770
+      ],
+      "every-scalar-value-json": [
+        620,
+        754,
+        691
+      ],
+      "every-scalar-value-stream-json": [
+        669,
+        763,
+        773
+      ],
+      "lone-surrogates-text": [
+        511,
+        652,
+        590
+      ],
+      "lone-surrogates-json": [
+        543,
+        585,
+        617
+      ],
+      "lone-surrogates-stream-json": [
+        593,
+        637,
+        639
+      ]
+    },
+    "result": "every run matched every compared value of its variant (the escaping of every code point in every place (escapedForms and escaping), the record order, stderr, exit status and the text output's bytes and sha256) when this fixture was regenerated with its own writer from the re-measured runs (0 differences; the variants that were not re-measured came from evidenceId and also gave 0), and the compared profile and temporary-directory entries. All 27 runs left claude/fswatch-probe-{hex12}/ and its probe file in the temporary directory (exits 511-773 ms)"
+  },
   "platform": "Windows",
   "host": "none: all three standard streams piped",
   "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
@@ -1611,11 +1711,14 @@
       "sessions/"
     ],
     "temporary directory": [
-      "claude/",
+      "claude/"
+    ],
+    "temporary directory, only in some runs (timing-dependent, not compared)": [
       "claude/fswatch-probe-{hex12}/",
       "claude/fswatch-probe-{hex12}/probe"
     ],
-    "workspace": "no entries"
+    "workspace": "no entries",
+    "note": "claude/fswatch-probe-{hex12}/ is the settings watcher's file-watch probe, which ADR 0015 leaves out of the comparison. Static reading (chunk-yx01g0pp.js, started from chunk-dje6kbv4.js when the settings watcher starts): the probe makes that directory and its probe file, rewrites the file every 100 ms until the watcher reports a change or 1500 ms pass, waits 200 ms, closes the watcher and removes the directory; a process that exits before the removal leaves it behind. Observed: present in every run of evidenceId (exits 615-888 ms) and of the re-measurement (exits 511-773 ms); absent in the verifier's runs of the three every-scalar-value variants (evidence a14e06a8-dc28-4a5f-b0ab-9174a98643ac, exits 1190-1315 ms), present in its runs of the six other variants (exits 1019-1293 ms). The exit time alone does not decide it: across the five fixtures rejected with it, the re-measurement kept it in run fix-u-usage-2, which exited 1432 ms after start, while the verifier's run v-q3 (a14e06a8-dc28-4a5f-b0ab-9174a98643ac, b2/) lost it at 1105 ms."
   },
   "normalizations": [
     "{sessionId} is the run's session id. {uuid1}, {uuid2}, ... stand for the UUIDs of a run, numbered by first appearance across stdout and then the session file, so equal labels are equal values within a run.",
@@ -1627,5 +1730,5 @@
     "Session-file conversation records are given without their envelope fields (userType, entrypoint, cwd, sessionId, version, gitBranch, timestamp, isSidechain, permissionMode, promptSource, sentAtMs, rowSource, turnOrigin, turnPosition, slug), which are as in any print run of the same session. sessionFile.recordTypes leaves out the bookkeeping records listed in sessionFile.metadataTypes (last-prompt, atis-latch, api-request-route, cost-state), whose number and position vary with timing.",
     "Every observed* value is per run, in the order of the variant's runs; observed values are not compared."
   ],
-  "coverage": "Each variant ran twice in separate fresh profiles; both runs agreed on the escaping of every code point in every place, the record order, stderr and exit status, and the text output's bytes. The every-scalar variants check all 1,112,064 scalar values in one reply. Not covered: tool input and tool result text, system/init fields, error messages, --include-partial-messages stream_event deltas and the gate's off state."
+  "coverage": "Each variant ran twice in separate fresh profiles; both runs agreed on the escaping of every code point in every place, the record order, stderr and exit status, and the text output's bytes. The every-scalar variants check all 1,112,064 scalar values in one reply. Not covered: tool input and tool result text, system/init fields, error messages, --include-partial-messages stream_event deltas and the gate's off state. The re-measurement (remeasurement.evidenceId) ran every variant three more times and matched every compared value; the file-watch probe's directory is timing-dependent and not compared (files.note)."
 }
