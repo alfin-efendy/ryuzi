@@ -120,6 +120,12 @@ impl Console {
         }
     }
 
+    /// Whether keys read together with the last one are still waiting, as when text is typed in
+    /// one write.
+    pub fn queued(&self) -> bool {
+        !self.inputs.is_empty()
+    }
+
     /// Writes the shell's modes again, after the terminal may have lost them.
     fn resume(&self) -> io::Result<()> {
         let mouse = if self.alternate { MOUSE } else { "" };
@@ -316,6 +322,9 @@ mod reader {
         }
     }
 
+    const INFINITE: u32 = 0xFFFF_FFFF;
+    const WAIT_OBJECT_0: u32 = 0;
+
     #[link(name = "kernel32")]
     extern "system" {
         fn ReadConsoleInputW(
@@ -324,6 +333,8 @@ mod reader {
             length: u32,
             read: *mut u32,
         ) -> i32;
+        fn GetNumberOfConsoleInputEvents(console: *mut c_void, count: *mut u32) -> i32;
+        fn WaitForSingleObject(handle: *mut c_void, milliseconds: u32) -> u32;
     }
 
     /// Reads key and resize records until the console input closes. With virtual-terminal
@@ -336,38 +347,55 @@ mod reader {
         receiver
     }
 
+    /// Waits until the console input holds records, then reads all it holds. A read that waits
+    /// inside `ReadConsoleInputW` is answered as soon as the first key of a write arrives; one
+    /// made after the wait finds every key of the write, so text typed in one write is read, and
+    /// drawn, at once, as on the comparator (fixtures/terminal/exit-paths.json: no command menu
+    /// for '/tui fullscreen' typed in one write).
     fn read(console: *mut c_void, sender: &Sender<Received>) {
         let mut records = [InputRecord::default(); 128];
         // A high surrogate whose low half has not arrived yet.
         let mut units: Vec<u16> = Vec::new();
         loop {
-            let mut read = 0;
-            // SAFETY: the buffer holds `records.len()` records and `read` is valid for writes.
-            let ok = unsafe {
-                ReadConsoleInputW(
-                    console,
-                    records.as_mut_ptr(),
-                    records.len() as u32,
-                    &mut read,
-                )
-            };
-            if ok == 0 {
+            // SAFETY: `console` is the process's console input handle.
+            if unsafe { WaitForSingleObject(console, INFINITE) } != WAIT_OBJECT_0 {
                 return;
             }
-            for record in &records[..read as usize] {
-                match record.kind {
-                    KEY_EVENT if record.unit != 0 && (record.key_down != 0 || record.alt_up()) => {
-                        let repeat = usize::from(record.repeat.max(1));
-                        units.extend(std::iter::repeat_n(record.unit, repeat));
-                    }
-                    WINDOW_BUFFER_SIZE_EVENT => {
-                        let sent =
-                            send_text(&mut units, sender) && sender.send(Received::Resize).is_ok();
-                        if !sent {
-                            return;
+            loop {
+                let mut available = 0;
+                // SAFETY: `available` is valid for writes.
+                if unsafe { GetNumberOfConsoleInputEvents(console, &mut available) } == 0 {
+                    return;
+                }
+                if available == 0 {
+                    break;
+                }
+                let mut read = 0;
+                let length = available.min(records.len() as u32);
+                // SAFETY: the buffer holds at least `length` records and `read` is valid for
+                // writes.
+                let ok =
+                    unsafe { ReadConsoleInputW(console, records.as_mut_ptr(), length, &mut read) };
+                if ok == 0 {
+                    return;
+                }
+                for record in &records[..read as usize] {
+                    match record.kind {
+                        KEY_EVENT
+                            if record.unit != 0 && (record.key_down != 0 || record.alt_up()) =>
+                        {
+                            let repeat = usize::from(record.repeat.max(1));
+                            units.extend(std::iter::repeat_n(record.unit, repeat));
                         }
+                        WINDOW_BUFFER_SIZE_EVENT => {
+                            let sent = send_text(&mut units, sender)
+                                && sender.send(Received::Resize).is_ok();
+                            if !sent {
+                                return;
+                            }
+                        }
+                        _ => {}
                     }
-                    _ => {}
                 }
             }
             if !send_text(&mut units, sender) {

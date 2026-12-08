@@ -11,6 +11,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::widgets::Widget;
 
 use super::draft::{self, Draft};
+use super::menu::Menu;
 use super::wrap;
 use crate::domain::workspace::{SettingsError, TrustRoot};
 
@@ -206,15 +207,62 @@ impl DraftView {
             cursor: (row, column + 2),
         }
     }
+
+    /// The view with a command's argument `hint` one cell after the drawn cursor, at the end of
+    /// a one-row draft (fixtures/discovery/filter-and-help.json).
+    pub fn with_hint(mut self, hint: Option<String>) -> DraftView {
+        if let (Some(hint), [row]) = (hint, self.rows.as_mut_slice()) {
+            row.push(' ');
+            row.push_str(&hint);
+        }
+        self
+    }
 }
 
-/// What the composer shows: the Workspace, a message under the header, the draft, the notice on
-/// the right and the hint on the left of the footer row.
+/// The glyph and space before a notice in the transcript.
+const NOTICE: &str = "∷ ";
+
+/// An entry of the transcript above the composer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Entry {
+    /// A notice, drawn after [`NOTICE`] (fixtures/discovery/unknown-command.json).
+    Notice(String),
+    /// A row drawn as it is.
+    Row(String),
+}
+
+impl Entry {
+    /// The entry's rows on a screen `width` columns wide. A notice's text wraps as the
+    /// comparator wraps it, in a column [`NOTICE_MARGIN`] cells narrower than the screen that
+    /// starts after the glyph's two cells.
+    pub fn rows(&self, width: usize) -> Vec<String> {
+        match self {
+            Entry::Notice(text) => wrap::hard(text, width.saturating_sub(NOTICE_MARGIN))
+                .into_iter()
+                .enumerate()
+                .map(|(index, row)| match index {
+                    0 => format!("{NOTICE}{row}"),
+                    _ => format!("  {row}"),
+                })
+                .collect(),
+            Entry::Row(row) => vec![row.clone()],
+        }
+    }
+}
+
+/// How much narrower than the screen a notice's text column is (evidence 72a1d676, long80 and
+/// long120).
+const NOTICE_MARGIN: usize = 10;
+
+/// What the composer shows: the Workspace, a message under the header, the transcript, the
+/// draft, the open list, the notice on the right and the hint on the left of the footer row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame<'a> {
     pub workspace: &'a str,
     pub message: Option<&'static str>,
+    pub transcript: &'a [Entry],
     pub draft: DraftView,
+    pub menu: Option<Menu>,
     pub notice: Option<String>,
     pub footer: Option<&'static str>,
 }
@@ -225,9 +273,14 @@ pub const FULLSCREEN_ON: &str =
 /// The message under the header after /tui classic.
 pub const CLASSIC_ON: &str = "  Switched back to the classic renderer";
 
-/// The fullscreen renderer's frame: the header from row 1 and the message in row 5; at the
-/// bottom the footer row, a rule, the draft growing upward, a rule, and the notice row above it,
-/// whose text ends two cells before the right edge.
+/// The fullscreen renderer's frame: the header from row 1, the message in row 5 and the
+/// transcript from row 6 (fixtures/discovery/unknown-command.json), a blank row and an entry
+/// each, below the message when there is one;
+/// at the bottom the footer row, a rule, the draft growing upward, a rule, and above it the open
+/// list, ending on the notice row, or else the notice, whose text ends two cells before the
+/// right edge. Once everything above the notice row does not fit, it shows the end of it, the
+/// header scrolled away first; an open list does not move it, and hides the rows it covers and
+/// the row above it.
 impl Widget for &Frame<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let width = usize::from(area.width);
@@ -238,26 +291,58 @@ impl Widget for &Frame<'_> {
                 }
             }
         };
-        for (row, text) in (1..).zip(header(width, self.workspace)) {
-            put(row, &text);
-        }
-        if let Some(message) = self.message {
-            put(5, message);
+        let mut above = vec![String::new()];
+        above.extend(header(width, self.workspace));
+        above.push(String::new());
+        above.extend(self.message.map(String::from));
+        for entry in self.transcript {
+            above.push(String::new());
+            above.extend(entry.rows(width));
         }
         let height = usize::from(area.height);
         let rows = &self.draft.rows;
         let Some(top) = height.checked_sub(2 + rows.len()) else {
+            for (row, text) in above.iter().enumerate() {
+                put(row, text);
+            }
             return;
         };
         for (index, text) in rows.iter().enumerate() {
             put(top + index, text);
         }
         put(height - 2, &rule(width));
-        if let Some(above) = top.checked_sub(1) {
-            put(above, &rule(width));
+        if let Some(rule_row) = top.checked_sub(1) {
+            put(rule_row, &rule(width));
         }
-        if let (Some(notice), Some(row)) = (&self.notice, top.checked_sub(2)) {
-            put(row, &ending_at(notice, width.saturating_sub(2)));
+        // The open list, ending on the notice row, and its first row.
+        let list = match (&self.menu, top.checked_sub(2)) {
+            (Some(menu), Some(bottom)) => {
+                let rows = menu.fullscreen(width);
+                let from = (bottom + 1).saturating_sub(rows.len());
+                Some((from, rows))
+            }
+            _ => None,
+        };
+        let room = top.saturating_sub(2);
+        let skipped = above.len().saturating_sub(room);
+        let end = list
+            .as_ref()
+            .map_or(room, |(from, _)| from.saturating_sub(1).min(room));
+        for (row, text) in (0..end).zip(&above[skipped..]) {
+            put(row, text);
+        }
+        match (list, top.checked_sub(2)) {
+            (Some((from, rows)), _) => {
+                for (row, text) in (from..).zip(&rows) {
+                    put(row, text);
+                }
+            }
+            (None, Some(row)) => {
+                if let Some(notice) = &self.notice {
+                    put(row, &ending_at(notice, width.saturating_sub(2)));
+                }
+            }
+            _ => {}
         }
         if let Some(footer) = self.footer {
             put(height - 1, footer);
@@ -298,10 +383,11 @@ pub fn echo(command: &str) -> [String; 4] {
     ]
 }
 
-/// The classic renderer's frame, drawn inline below its header: a rule, the draft growing
-/// downward with its cursor cell in inverse video, a rule, and the footer row, whose notice ends
-/// two cells before the right edge.
-pub fn classic_frame(width: usize, frame: &Frame) -> Vec<String> {
+/// The classic renderer's frame on a screen `width` columns wide and `height` rows high, drawn
+/// inline below its header: a rule, the draft growing downward with its cursor cell in inverse
+/// video, a rule, and the open list, or else the footer row, whose notice ends two cells before
+/// the right edge.
+pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> {
     let mut rows = vec![rule(width)];
     let (cursor_row, cursor_column) = frame.draft.cursor;
     for (index, text) in frame.draft.rows.iter().enumerate() {
@@ -311,6 +397,10 @@ pub fn classic_frame(width: usize, frame: &Frame) -> Vec<String> {
         });
     }
     rows.push(rule(width));
+    if let Some(menu) = &frame.menu {
+        rows.extend(menu.classic(width, height));
+        return rows;
+    }
     let left = frame.footer.unwrap_or_default();
     let footer = match &frame.notice {
         Some(notice) => {
@@ -363,6 +453,7 @@ fn cut(text: &str, room: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::menu::Item;
     use super::*;
     use std::path::PathBuf;
 
@@ -509,6 +600,8 @@ mod tests {
         let frame = Frame {
             workspace: &workspace,
             message: None,
+            transcript: &[],
+            menu: None,
             draft: DraftView::new(&draft("one\ntwo"), 80),
             notice: Some("ctrl+g to edit in Notepad".into()),
             footer: Some("  Press Ctrl-C again to exit"),
@@ -538,10 +631,188 @@ mod tests {
     }
 
     #[test]
+    fn an_open_list_hides_the_transcript_rows_it_covers_and_the_row_above() {
+        // The comparator at 80x24 keeps the transcript where the closed composer has it
+        // (evidence 53c4d5d6, ov80 and ov80x7).
+        let area = Rect::new(0, 0, 80, 24);
+        let mut buf = Buffer::empty(area);
+        let mut transcript: Vec<Entry> = (1..=6).map(|n| Entry::Row(format!("e{n}"))).collect();
+        transcript.push(Entry::Row("x".repeat(79)));
+        let menu = Menu::Commands {
+            items: ["/a", "/b", "/c"]
+                .iter()
+                .map(|label| Item {
+                    label: (*label).into(),
+                    description: "d".into(),
+                })
+                .collect(),
+            selected: Some(0),
+            column: 10,
+        };
+        let rows = menu.fullscreen(80);
+        assert_eq!(rows.len(), 3);
+        let frame = Frame {
+            workspace: "w",
+            message: None,
+            transcript: &transcript,
+            menu: Some(menu),
+            draft: DraftView::new(&draft("/"), 80),
+            notice: None,
+            footer: None,
+        };
+        (&frame).render(area, &mut buf);
+        let row = |y: u16| -> String {
+            (0..80)
+                .map(|x| buf[(x, y)].symbol().to_string())
+                .collect::<String>()
+                .trim_end_matches(' ')
+                .to_string()
+        };
+        assert_eq!(row(6), "e1");
+        assert_eq!(row(14), "e5");
+        assert_eq!(row(15), "");
+        assert_eq!(row(16), "");
+        assert_eq!(row(17), rows[0].trim_end());
+        assert_eq!(row(19), rows[2].trim_end());
+        assert_eq!(row(20), rule(80));
+        assert_eq!(row(21), "❯\u{a0}/");
+    }
+
+    #[test]
+    fn a_transcript_taller_than_the_screen_scrolls_the_header_away() {
+        // The comparator at 80x24 (evidence 53c4d5d6, ov80x7 and ov80x9): a blank row before
+        // each entry, and everything above the notice row scrolls once it is full.
+        let area = Rect::new(0, 0, 80, 24);
+        let shown = |count: usize| {
+            let mut buf = Buffer::empty(area);
+            let transcript: Vec<Entry> = (1..=count).map(|n| Entry::Row(format!("e{n}"))).collect();
+            let frame = Frame {
+                workspace: "w",
+                message: None,
+                transcript: &transcript,
+                menu: None,
+                draft: DraftView::new(&draft(""), 80),
+                notice: None,
+                footer: None,
+            };
+            (&frame).render(area, &mut buf);
+            (0..20)
+                .map(|y| {
+                    (0..80)
+                        .map(|x| buf[(x, y)].symbol().to_string())
+                        .collect::<String>()
+                        .trim_end_matches(' ')
+                        .to_string()
+                })
+                .collect::<Vec<String>>()
+        };
+        let seven = shown(7);
+        assert_eq!(seven[1], format!("  █▀▀▄     Ryuzi v{VERSION}"));
+        assert_eq!(seven[6], "e1");
+        assert_eq!(seven[18], "e7");
+        assert_eq!(seven[19], "");
+        let eight = shown(8);
+        assert_eq!(eight[0], "  █▀█");
+        assert_eq!(eight[1], "  ▀  ▀     w");
+        assert_eq!(eight[4], "e1");
+        assert_eq!(eight[18], "e8");
+        let nine = shown(9);
+        assert_eq!(nine[0], "");
+        assert_eq!(nine[2], "e1");
+        assert_eq!(nine[18], "e9");
+    }
+
+    #[test]
+    fn a_notice_wraps_ten_cells_short_of_the_width_two_cells_in() {
+        // The comparator's notices at 80 and 120 columns (evidence 72a1d676, long80 and
+        // long120).
+        let args = Entry::Notice(
+            "Args from unknown skill: this is a fairly long argument list that keeps going well \
+             past the right edge of the screen"
+                .into(),
+        );
+        assert_eq!(
+            args.rows(80),
+            [
+                "∷ Args from unknown skill: this is a fairly long argument list that ",
+                "  keeps going well past the right edge of the screen"
+            ]
+        );
+        assert_eq!(args.rows(120)[1], "  screen");
+        let name = Entry::Notice(format!("Unknown command: /{}-tail", "x".repeat(70)));
+        assert_eq!(
+            name.rows(80),
+            [
+                format!("∷ Unknown command: /{}", "x".repeat(52)),
+                format!("  {}-tail", "x".repeat(18))
+            ]
+        );
+        assert_eq!(name.rows(120).len(), 1);
+        let row = Entry::Row("❯ Commands are in the form /command [args]".into());
+        assert_eq!(row.rows(20).len(), 1);
+    }
+
+    #[test]
+    fn wrapped_notices_take_their_rows_in_the_transcript() {
+        // long80 after its last notice: rows 6, 8-9, 11-12, 14 and 16-17.
+        let area = Rect::new(0, 0, 80, 24);
+        let mut buf = Buffer::empty(area);
+        let transcript = [
+            "Unknown command: /nosuch".to_string(),
+            "Args from unknown skill: this is a fairly long argument list that keeps going well \
+             past the right edge of the screen"
+                .into(),
+            format!("Unknown command: /{}-tail", "x".repeat(70)),
+            "Unknown command: /hlep. Did you mean /help?".into(),
+            "Args from unknown skill: with some words after a near miss so that the suggestion \
+             and the arguments both run long"
+                .into(),
+        ]
+        .map(Entry::Notice);
+        let frame = Frame {
+            workspace: "w",
+            message: None,
+            transcript: &transcript,
+            menu: None,
+            draft: DraftView::new(&draft(""), 80),
+            notice: None,
+            footer: None,
+        };
+        (&frame).render(area, &mut buf);
+        let row = |y: u16| -> String {
+            (0..80)
+                .map(|x| buf[(x, y)].symbol().to_string())
+                .collect::<String>()
+                .trim_end_matches(' ')
+                .to_string()
+        };
+        assert_eq!(row(6), "∷ Unknown command: /nosuch");
+        assert_eq!(
+            row(8),
+            "∷ Args from unknown skill: this is a fairly long argument list that"
+        );
+        assert_eq!(
+            row(9),
+            "  keeps going well past the right edge of the screen"
+        );
+        assert_eq!(row(10), "");
+        assert_eq!(row(12), format!("  {}-tail", "x".repeat(18)));
+        assert_eq!(row(14), "∷ Unknown command: /hlep. Did you mean /help?");
+        assert_eq!(
+            row(16),
+            "∷ Args from unknown skill: with some words after a near miss so that the"
+        );
+        assert_eq!(row(17), "  suggestion and the arguments both run long");
+        assert_eq!(row(18), "");
+    }
+
+    #[test]
     fn the_classic_frame() {
         let frame = Frame {
             workspace: r"D:\ws",
             message: None,
+            transcript: &[],
+            menu: None,
             draft: DraftView::new(&draft("漢字 one"), 40),
             notice: Some("esc again to clear".into()),
             footer: None,
@@ -550,7 +821,7 @@ mod tests {
             classic_header(40, frame.workspace, Some(CLASSIC_ON))[3..],
             ["", CLASSIC_ON, "", ""]
         );
-        let rows = classic_frame(40, &frame);
+        let rows = classic_frame(40, 24, &frame);
         assert_eq!(rows.len(), 4);
         assert_eq!(rows[0], rule(40));
         assert_eq!(rows[1], "❯\u{a0}漢字 one\x1b[7m \x1b[27m");
@@ -563,7 +834,7 @@ mod tests {
             footer: Some("  Press Ctrl-C again to exit"),
             ..frame
         };
-        let rows = classic_frame(40, &frame);
+        let rows = classic_frame(40, 24, &frame);
         assert_eq!(rows[1], "❯\u{a0}\x1b[7m漢\x1b[27m字 one");
         assert_eq!(rows[3], "  Press Ctrl-C again to exit");
     }

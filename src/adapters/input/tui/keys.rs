@@ -17,6 +17,7 @@ pub enum Key {
     Enter,
     /// A newline: Ctrl+J, or Shift+Enter in the kitty encoding (CSI 13;2u).
     Newline,
+    Tab,
     Esc,
     CtrlC,
     CtrlD,
@@ -142,6 +143,7 @@ fn next(text: &str) -> Parsed {
         '\x03' => key(one, Key::CtrlC),
         '\x04' => key(one, Key::CtrlD),
         '\x7f' | '\x08' => key(one, Key::Backspace),
+        '\t' => key(one, Key::Tab),
         c if c.is_control() => ignored(one),
         c => key(one, Key::Char(c)),
     }
@@ -245,13 +247,14 @@ mod tests {
     #[test]
     fn text_and_control_keys() {
         assert_eq!(
-            keys("a漢👍\r\n\x03\x04\x7f"),
+            keys("a漢👍\r\n\t\x03\x04\x7f"),
             [
                 Input::Key(Key::Char('a')),
                 Input::Key(Key::Char('漢')),
                 Input::Key(Key::Char('👍')),
                 Input::Key(Key::Enter),
                 Input::Key(Key::Newline),
+                Input::Key(Key::Tab),
                 Input::Key(Key::CtrlC),
                 Input::Key(Key::CtrlD),
                 Input::Key(Key::Backspace),

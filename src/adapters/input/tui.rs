@@ -7,6 +7,7 @@
 mod composer;
 mod draft;
 mod keys;
+mod menu;
 mod terminal;
 mod view;
 mod wrap;
@@ -22,14 +23,17 @@ use ratatui::widgets::Paragraph;
 use ratatui::{Terminal, TerminalOptions, Viewport};
 
 use super::cli;
-use crate::adapters::output::{history, process, profile, settings, temporary};
+use crate::adapters::output::{commands, files, history, process, profile, settings, temporary};
 use crate::application::workspace::{Opening, Profile};
+use crate::domain::command::Catalog;
+use crate::domain::mention;
 use crate::domain::renderer::{self, Launch, Pending, Renderer, Verdict, HEALTHY_AFTER};
 use crate::domain::workspace::{Decision, SettingsError, TrustRoot};
-use composer::{Composer, Effect, EXIT_WINDOW};
+use composer::{Composer, Effect, Paths, EXIT_WINDOW};
 use keys::{Input, Key};
+use menu::Menu;
 use terminal::{Console, Event};
-use view::{DraftView, Frame};
+use view::{DraftView, Entry, Frame};
 
 /// How the shell ends: its exit status, the lines printed below what it left on screen, and
 /// whether a blank row stays below the cursor after them.
@@ -39,13 +43,14 @@ struct Ending {
     spare_row: bool,
 }
 
-/// Runs the shell in the console that stdin and stdout are attached to.
-pub fn run<P: Profile>(opening: Opening<P>) -> ExitCode {
+/// Runs the shell in the console that stdin and stdout are attached to, offering its commands
+/// unless `slash_commands` is false.
+pub fn run<P: Profile>(opening: Opening<P>, slash_commands: bool) -> ExitCode {
     temporary::create_directory();
     let renderer = start_renderer();
     let mut boot = Boot::default();
     let ended = Console::open().and_then(|mut console| {
-        let ending = session(&mut console, opening, renderer, &mut boot)?;
+        let ending = session(&mut console, opening, renderer, slash_commands, &mut boot)?;
         console.close(&ending.message, ending.spare_row)?;
         // The last write to the global state file comes after the console input is back in
         // cooked mode and before the mode the shell started with returns.
@@ -147,6 +152,7 @@ fn session<P: Profile>(
     console: &mut Console,
     mut opening: Opening<P>,
     renderer: Renderer,
+    slash_commands: bool,
     boot: &mut Boot,
 ) -> io::Result<Ending> {
     let workspace = opening.workspace().to_path_buf();
@@ -169,14 +175,40 @@ fn session<P: Profile>(
         }
     }
     let home = profile::home_dir();
+    // The user's and the project's commands are read once the Workspace is open (ADR 0004,
+    // ADR 0005).
+    let catalog = match slash_commands {
+        true => Catalog::new(
+            commands::user(),
+            commands::project(&workspace),
+            renderer == Renderer::Classic,
+        ),
+        false => Catalog::default(),
+    };
+    let paths = WorkspaceFiles(workspace.clone());
     let mut shell = Shell {
         shown: view::shown_workspace(&workspace, home.as_deref()),
+        composer: Composer::new(catalog, Some(Box::new(paths))),
         workspace,
         session: history::new_session_id(),
-        composer: Composer::default(),
+        transcript: Vec::new(),
         boot,
     };
     shell.run(console, renderer)
+}
+
+/// The Workspace's files, as the @ list offers them.
+#[derive(Debug)]
+struct WorkspaceFiles(PathBuf);
+
+impl Paths for WorkspaceFiles {
+    fn top_level(&self) -> Vec<String> {
+        files::top_level(&self.0)
+    }
+
+    fn index(&self) -> mention::Index {
+        files::index(&self.0)
+    }
 }
 
 /// A decision on screen.
@@ -324,6 +356,8 @@ struct Shell<'a> {
     shown: String,
     session: String,
     composer: Composer,
+    /// The notices and command results shown above the composer.
+    transcript: Vec<Entry>,
     boot: &'a mut Boot,
 }
 
@@ -335,18 +369,22 @@ enum Screen {
     Classic(usize),
 }
 
-/// A drawn screen: what the composer showed, and the message under the header.
+/// A drawn screen: what the composer showed, the message under the header, and how many
+/// transcript entries the classic renderer printed above its frame.
 struct Drawing {
     screen: Screen,
     message: Option<&'static str>,
     shown: Option<Shown>,
+    printed: usize,
 }
 
 /// What a frame showed, to leave the screen alone when nothing changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Shown {
     size: (usize, usize),
+    transcript: usize,
     draft: DraftView,
+    menu: Option<Menu>,
     notice: Option<String>,
     footer: Option<&'static str>,
 }
@@ -356,7 +394,11 @@ impl Shell<'_> {
     fn run(&mut self, console: &mut Console, renderer: Renderer) -> io::Result<Ending> {
         let mut drawing = self.open(console, renderer, None)?;
         loop {
-            self.draw(&mut drawing)?;
+            // Keys read in one batch, such as text typed in one write, are drawn once, after the
+            // last: the menu a '/' would open is not drawn for a whole command line.
+            if !console.queued() {
+                self.draw(&mut drawing)?;
+            }
             let deadline = match (self.composer.deadline(), self.boot.deadline()) {
                 (Some(one), Some(other)) => Some(one.min(other)),
                 (one, other) => one.or(other),
@@ -380,8 +422,10 @@ impl Shell<'_> {
                             }
                             Effect::Exit => return Ok(quit(0)),
                             Effect::Switch(target, command) => {
+                                self.composer.set_renderer(target);
                                 drawing = self.switch(console, drawing, target, &command)?;
                             }
+                            Effect::Transcript(entry) => self.transcript.push(entry),
                         }
                     }
                 }
@@ -419,6 +463,7 @@ impl Shell<'_> {
             screen,
             message,
             shown: None,
+            printed: self.transcript.len(),
         })
     }
 
@@ -448,7 +493,7 @@ impl Shell<'_> {
                 // cursor, as its exit and the new process's start leave it.
                 let (width, height) = size()?;
                 let (_, frame) = self.frame(drawing.message, width, height);
-                let rows = view::classic_frame(width, &frame);
+                let rows = view::classic_frame(width, height, &frame);
                 rewrite_inline(&mut drawn, &view::echo(command), &rows)?;
                 terminal::write(terminal::SPARE_ROW)?;
                 self.open(console, Renderer::Fullscreen, Some(view::FULLSCREEN_ON))
@@ -467,14 +512,18 @@ impl Shell<'_> {
     ) -> (Shown, Frame<'_>) {
         let shown = Shown {
             size: (width, height),
-            draft: DraftView::new(self.composer.draft(), width),
+            transcript: self.transcript.len(),
+            draft: DraftView::new(self.composer.draft(), width).with_hint(self.composer.hint()),
+            menu: self.composer.menu(),
             notice: self.composer.notice(),
             footer: self.composer.footer(),
         };
         let frame = Frame {
             workspace: &self.shown,
             message,
+            transcript: &self.transcript,
             draft: shown.draft.clone(),
+            menu: shown.menu.clone(),
             notice: shown.notice.clone(),
             footer: shown.footer,
         };
@@ -494,7 +543,18 @@ impl Shell<'_> {
                 self.boot.drawn(Instant::now());
             }
             Screen::Classic(drawn) => {
-                rewrite_inline(drawn, &[], &view::classic_frame(width, &frame))?;
+                // New transcript entries are printed above the frame, a blank row after each.
+                let printed: Vec<String> = self.transcript[drawing.printed..]
+                    .iter()
+                    .flat_map(|entry| {
+                        let mut rows = entry.rows(width);
+                        rows.push(String::new());
+                        rows
+                    })
+                    .collect();
+                let rows = view::classic_frame(width, height, &frame);
+                rewrite_inline(drawn, &printed, &rows)?;
+                drawing.printed = self.transcript.len();
             }
         }
         drawing.shown = Some(shown);
