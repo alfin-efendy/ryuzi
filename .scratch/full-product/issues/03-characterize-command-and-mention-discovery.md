@@ -16,7 +16,7 @@ Predecessors: none
 
 Clearance: characterization only
 
-Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for entries 1–8 below; b25784c69e886e37d4a3b49ce76369fe17f9032c for entries 9–16; 3dbc9eaa57ea36e1749c273746d1bb39b54a0ba9 for entries 17–25; ca04280312e0e9f245c0473e0000f9f914b0beb1 for entries 26–32. Signed-in mode and later modes: pending.
+Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for entries 1–8 below; b25784c69e886e37d4a3b49ce76369fe17f9032c for entries 9–16; 3dbc9eaa57ea36e1749c273746d1bb39b54a0ba9 for entries 17–25; ca04280312e0e9f245c0473e0000f9f914b0beb1 for entries 26–32; 219958a52c8e7c2fbb5ae152d305de3462b49396 for entries 33–39. Signed-in mode and later modes: pending.
 
 Blocked by: none for the measured entries; [D0](../../../plans/README.md) is Approved. The remaining unchecked item is blocked by an authorized real account (signed-in mode); its Windows Terminal part moved to [P50](64-close-the-release-scope-against-evidence.md). See that item.
 
@@ -40,6 +40,11 @@ Discover a command, an alias and a workspace mention; dismiss one and invoke ano
 - [ ] Reconcile the menu in the remaining modes: signed in to an account, and in Windows Terminal itself. Blocked:
   - Signed in to an account: no authorized account is available. The probe discipline allows no real credentials and no network beyond loopback. In the pinned build, the account profile comes from the OAuth service (`/api/oauth/profile` on `https://api.anthropic.com`, or one of three listed non-loopback hosts that `CLAUDE_CODE_CUSTOM_OAUTH_URL` accepts), not from `ANTHROPIC_BASE_URL` (static reading). The loopback mock therefore cannot supply it. Answering for that service at the loopback proxy would measure invented account replies, not the signed-in mode.
   - Windows Terminal itself: moved to [P50](64-close-the-release-scope-against-evidence.md) on 2026-12-07; until then conhost is the comparison terminal, an accepted harness limitation ([ADR 0001](../../../docs/adr/0001-parity-contract.md)). [conpty-capture](../../../tools/conpty-capture/README.md) can launch only the inbox conhost. Its README records that the conhost bundled with Windows Terminal could not be launched because access was denied. No harness drives a Windows Terminal window.
+- [ ] Queued by [P04](19-discover-and-dismiss-a-command-or-mention.md) in wave 7 and carried over at its integration on 2026-12-08. P04's records rely on these comparator observations, which no fixture records; ticket 19's comments list them with their cases:
+  - the window filling from above, the column held at two fifths of the width plus 4, the label cut from its start, and the classic list's size on small screens (`86d3c667-25d8-4a77-8be6-a7c8105f2cb4`);
+  - Esc on the no-match row in both renderers; the selection rule for filters that do not lead their first match, with Up, Down, Tab and Enter from no selection; no menu after a second '/'; the near-miss suggestion and the 'Args from unknown skill' entry; history.jsonl skipping a repeat within a session; the fullscreen transcript under an open list and when it overflows;
+  - the argument hints and aliases of the built-in commands (`53c4d5d6-7b7c-4025-890e-19ceada82ab2`, hints120), and the registry tie order, including /diff under '/to';
+  - Tab writing the alias an entry shows, a name in other capitals submitted with the menu closed, notices and the no-match row wider than the screen in both renderers, the fixed argument rows after a completed name, and the hidden built-ins' rows if D35 keeps them (`72a1d676-6f4f-438c-959e-441df441dbe5`, `d857c358-632c-476b-b7df-53086169d931`).
 
 ### Probe conditions
 
@@ -908,6 +913,12 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - The captures were scanned for the account name, the host name, the home path and real-profile markers. Only the host name occurred, and it was redacted in 114 files (`REDACTIONS.md`); a second scan found nothing. The evidence holds 400 files.
   - Credential Manager held the same 41 target names before and after the runs. Only the names were compared; nothing was added or deleted.
   - No Rust code changed. All 208 fixtures under `fixtures/` parse as JSON, and the two changed ones round-trip through `json.dump(indent=1)`. The register was not edited; the wave 7 proposal below names the new evidence.
+- 2026-12-08, integration under owner delegation: `w7/tip` (`be34837`), which carries `c03/w7-c03-agent-rows-and-menu-keys` (`1e3b301`) and the [wave 7 report](../waves/w7.md), was merged into `main` with `--no-ff` as `219958a52c8e7c2fbb5ae152d305de3462b49396`, without conflict; its tree equals `w7/tip`'s. On that commit the root crate passes `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` and `cargo test --locked`, and `cargo test --locked --no-fail-fast -- --ignored --test-threads=1` passes all 63 ignored tests, the pseudo-console lanes and the live S6 print lane; the three tools pass fmt, Clippy with `-D warnings` and their tests; and all 277 fixtures and 99 clearances parse. The [wave 7 report](../waves/w7.md#integration-and-gates) records the counts.
+  - Integrated: entries 33–39 above, with their 12 new fixtures under `fixtures/discovery/` and the 9 earlier discovery fixtures this wave amended. The [register](../../../plans/compatibility-register.md) carries the wave 7 register proposal below, and the M0 exit cell of the [delivery map](../../../plans/README.md) lists the fixtures.
+  - These record the comparator's behavior; they are not a Ryuzi delivery. `19920cd3-86f3-469e-bf16-31519860ba15` at `8ad1c74` rejected six fixtures and `eb2327ce-f2be-4349-8404-4464032e13d3` at `2032e8c` rejected two (comments above). The final round, `verify-c03-r3` (`b16bcc1e-6487-442f-9b2a-f9d80a1d0ac1`), checked `1e3b301`: it reproduced mention-keys-80x24 and contributed-commands-80x24 from scratch with its own driver, compared menu-keys-80x24's launch with its fixture too, and passed; its negative control flagged the round-2 versions. No commit cited it before this one (wave 7 report, outcome table and finding 2).
+  - P04 was built without these fixtures and never compared with them ([ticket 19](19-discover-and-dismiss-a-command-or-mention.md)). Whether M1 needs them is D29 (Open decisions in the delivery map).
+  - Carried over from ticket 19, as its Spec review asked: P04's queue for C03 is now the last Measurement item above (wave 7 report, frontier item 5).
+  - Still open: the unchecked Measurement items above (signed-in mode, Windows Terminal, P04's queue).
 
 ### Register proposal, wave 6
 

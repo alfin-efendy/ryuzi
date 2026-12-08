@@ -16,7 +16,7 @@ Predecessors: none
 
 Clearance: characterization only
 
-Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for entries 1 to 8. 35000e18ac5581b471620f08c4dde26c99316098 for entries 9 to 17 and the wave 4 changes to entries 4 and 6. ca04280312e0e9f245c0473e0000f9f914b0beb1 for entries 18 to 25. Later entries: pending.
+Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for entries 1 to 8. 35000e18ac5581b471620f08c4dde26c99316098 for entries 9 to 17 and the wave 4 changes to entries 4 and 6. ca04280312e0e9f245c0473e0000f9f914b0beb1 for entries 18 to 25. 219958a52c8e7c2fbb5ae152d305de3462b49396 for entries 26 to 33. Later entries: pending.
 
 Blocked by: none. [D0](../../../plans/README.md) is Approved.
 
@@ -84,6 +84,7 @@ Wave 7 assignments, measured as entries 26 to 33 (comparator only):
 - [x] Entry 25 with the prompt on stdin, and `--output-format json` for the CR case: entry 31.
 - [x] Custom headers: repeated and case-variant names, U+0080 to U+00FF, the "header i of n" numbering and the comparator's own header names: entry 32.
 - [x] Ask rules at the interactive permission prompt: entry 33.
+- [ ] Queued by [P05](20-read-and-emit-a-single-print-result.md) in wave 7 and carried over at its integration on 2026-12-08 (wave 7 report, finding 8). With a trusted local settings file, the comparator writes `**/.claude/settings.local.json` and LF to the home's `.config/git/ignore` before it fails with the no-input error or a stream-json requirement error. P05's implementer's differential `d4fb661c-0cc5-4c22-a7cc-e4520c67f8ff` and parity check `a4dd3062-908e-4752-aa4f-54f938542bc1` observed it (cases I1 and I2); Ryuzi writes nothing. Record it with the cases where the write is absent, so that a decision can follow.
 
 ### Probe conditions
 
@@ -605,3 +606,8 @@ These are comparator observations, not verification of a Ryuzi binary. Ryuzi's p
   - Conditions: the comparator's SHA-256 matched the pin before the first run and after the last one. The proxy variables pointed at the runner's assigned port, which had no listener in any of 265 polls. Credential Manager held the same 41 target names before and after, with none created or removed. No instruction file or `.git` sat between the probe directory and the drive root. The serial lock was not taken, because no millisecond bound is compared. The capture was scanned with a temporary term list, deleted after the scan, and had 0 hits. The probe directory was removed, and no process this runner started is left.
   - Register proposal: the wave 7 rows above are unchanged. In its "Evidence (wave 7)" line, the last item becomes: ask rules at the interactive prompt `9ccdd6bd-d09c-42fb-90a7-dff48d3745e9`, and their fix round `e22960de-ecbb-4cef-a0df-e3fddf01b930`.
   - Still open: as in the wave 7 comment above.
+- 2026-12-08, integration under owner delegation: `w7/tip` (`be34837`), which carries `c09/w7-c09-queued-model-grants-ask-prompt` (`731568f`) and the [wave 7 report](../waves/w7.md), was merged into `main` with `--no-ff` as `219958a52c8e7c2fbb5ae152d305de3462b49396`, without conflict; its tree equals `w7/tip`'s. On that commit the root crate passes `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` and `cargo test --locked`, and `cargo test --locked --no-fail-fast -- --ignored --test-threads=1` passes all 63 ignored tests, the pseudo-console lanes and the live S6 print lane; the three tools pass fmt, Clippy with `-D warnings` and their tests; and all 277 fixtures and 99 clearances parse. The [wave 7 report](../waves/w7.md#integration-and-gates) records the counts.
+  - Integrated: entries 26 to 33, with their 4 new fixtures under `fixtures/settings/` and the new cases in model-precedence-print, custom-header-control-characters-print and trust-two-workspaces. The [register](../../../plans/compatibility-register.md) carries the wave 7 proposal with the fix round's evidence line, and the M0 exit cell of the [delivery map](../../../plans/README.md) lists the fixtures. P05, integrated in the same merge, re-cites its cycle 3 records to them.
+  - These record the comparator's behavior; they are not a Ryuzi delivery. Round 1, `291c5701-19b3-42c1-9ece-845dad6b003e` at `92f1e78`, rejected one fixture, which `e22960de-ecbb-4cef-a0df-e3fddf01b930` measured again (comment above). The final round, `verify-c09-r2` (`1c94f125-4c31-4307-9c12-ab1fc1132aaa`), checked `731568f`: it reproduced permission-ask-rules-prompt-120x40 in 15 cases with its own driver and passed. No commit cited it before this one (wave 7 report, outcome table and finding 2).
+  - Queued by P05 (wave 7 report, finding 8): the comparator's home git ignore write before an input error is now the last Measurement item above.
+  - Still open: managed settings (blocked until the orchestrator's end-of-parity pass) and the open items of the wave 7 comment above.
