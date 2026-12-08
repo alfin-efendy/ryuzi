@@ -442,3 +442,78 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - [ADR 0032](../../../docs/adr/0032-close-p04s-m1-scope-in-the-default-renderer.md) settles D29. P04's M1 scope is its eight entries and C03's wave 7 default-renderer fixtures: menu keys, @ list keys and contributed commands at 120x40 and 80x24, the menu and @ list at 70x24, 60x20 and 40x20, the @ list in git at 80x24, and the run-directory dependence of agent rows. The classic panels move to a later P04 cycle tracked under [P50](64-close-the-release-scope-against-evidence.md). M1 stays In progress until a P04 cycle clears this scope and is integrated.
   - [ADR 0038](../../../docs/adr/0038-keep-hidden-commands-hidden-and-report-hosted-ones-unavailable.md) settles D35. The hidden built-ins stay hidden exactly as in the comparator. Hosted-service commands, `/upgrade` among them, give `/<name> is not available in Ryuzi.` (ADR 0022), and descriptions follow ADR 0003 and ADR 0022. `/color` lists the nine recorded choices: `P04-filter-and-aliases.json`'s narrowing of that list is reverted for P04's next cycle.
   - Confirmation (finding 10): `src/domain/fuzzy.rs` now carries a provenance note, and the new [THIRD_PARTY_NOTICES.md](../../../THIRD_PARTY_NOTICES.md) lists Fuse.js (Apache-2.0) under "Behavior matched". No Fuse.js code was used or adapted: the comparator's bundled matcher, which P04 read statically, holds no Fuse.js source or notice, only a Fuse-like interface (a `fuse` property, a `threshold` and weighted `keys`), and its search differs from Fuse.js's published one in the window narrowing and the bit order. `fuzzy.rs` does follow that bundled matcher step for step (the window narrowing, the bit order of the error rows and the scoring loop). Whether to keep it or rewrite it from the measured ranking is an owner question in the [delivery map](../../../plans/README.md).
+- 2026-12-08, workflow under owner delegation, wave 8: the four entries on `p04/w8-p04-m1-scope-layering` at `28c0aae6b9974dd3311207d9b45b88888fc9894e`. This is not integration.
+  - Entries:
+    - ADR 0032 (D29): C03's wave 7 default-renderer fixtures (menu keys, @ list keys and contributed commands at 120x40 and 80x24; the menu and @ list at 70x24, 60x20 and 40x20; the @ list in git at 80x24 behind the git egress guard; the run-directory forms of `agent-mentions-120x40.json` and `agent-and-resource-mentions-120x40.json`). The @ list now merges files with the user's and the project's agents by score, from an index that also holds the command and agent files Ryuzi reads and the folders above them; agent rows share a label column, and Tab or Enter inserts `@"name (agent)" `.
+    - ADR 0038 (D35): the hidden built-ins are listed only for their exact name, /upgrade never; /feedback, /mobile, /radio and /upgrade print '/<name> is not available in Ryuzi.' (ADR 0022); /login and /logout name the Provider account; /color lists its nine choices and refuses others, reverting `P04-filter-and-aliases.json`'s narrowing.
+    - Wave 7 finding 10: the description column and the origin suffix moved to `tui/menu.rs` and `tui/composer.rs`, and the @ token, completion text and rows to the new `tui/mentions.rs`; `src/domain/mention.rs` keeps the index, its ranking and the merge. The first '@' starts reading the index on a worker thread, and the composer makes its list again when it arrives (a 10 ms poll while the worker runs).
+    - Wave 7 finding 5: one parity run on the integrated tree for P03's and P04's default-renderer entries and P06's model label in the header.
+  - Commits:
+    - `89c9c363ec197d63145c68332b45497d908d506a` (clearances: `P04-default-renderer-fixtures.json`, `P04-hidden-and-hosted-commands.json`, `P04-presentation-layering.json`, `P04-integrated-tree-parity.json`, and `P04-filter-and-aliases.json`'s /color narrowing withdrawn);
+    - `edff21832f71dd169bfbb9fef3bc02214ff5e251` (failing tests);
+    - `28c0aae6b9974dd3311207d9b45b88888fc9894e` (implementation).
+
+    The branch starts at `4b83143`, which merges `main` `36a5cc9` into the wave 7 branch.
+  - Test first, at `edff218` against the code before `28c0aae`, in `tests/terminal_discovery.rs` under the serial lock:
+    - five of the seven new pseudo-console tests failed: `the_menu_and_mention_keys_in_the_default_renderer` ('mention keys 120x40 n: row 31'), `contributed_commands_in_the_default_renderer`, `agent_rows_in_the_mention_list` ('bare @: row 31'), `an_agent_mention_label_in_the_draft` ('@probe-ag') and `hidden_hosted_and_color_commands`;
+    - `the_menu_and_mention_list_at_narrow_sizes` and `the_mention_list_in_git_at_80x24` passed: those frames were already right;
+    - the composer unit test `the_first_query_does_not_wait_for_the_index` failed.
+
+    `28c0aae` also corrected the new tests: two draft clears deleted one character too few (`c8` in the mention keys, `color cleared`), and form B built its paths with '/'. (Its commit message says three draft clears; the diff changes these two.) It also changed the expected descriptions of /feedback, /login, /logout, /mobile and /radio in the tests' `BUILT_INS` table to ADR 0038's wording. Those five expectations were therefore not written before the code; the commit message names only the draft clears and the separators.
+  - Checks at `28c0aae`:
+    - `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` and `cargo test --locked` pass. That run has 270 unit tests, 4 auth tests, 23 root tests, 1 version test, 27 print tests and 1 shell test; the pseudo-console tests are ignored.
+    - Under the serial lock, `cargo test --locked --test <suite> -- --ignored --test-threads=1` passes all 70 ignored tests: terminal_discovery 15, terminal_default_renderer 6, terminal_model 5, terminal_composer 8, terminal_exit 6, terminal_help 11, terminal_shell 11, terminal_access 7, and the live print test against the local Ollama server on 127.0.0.1 (evidence `d2fc18b4-b306-4b01-b194-82a794632bf3`, `ignored/`).
+    - The test root and temporary folder were under this run's probe root, outside the account's home directory.
+    - `tools/` is unchanged from `4b83143`.
+  - Differential, evidence `d2fc18b4-b306-4b01-b194-82a794632bf3`, at `28c0aae` (debug build, as `cargo test` builds it):
+    - Setup: comparator and Ryuzi pairs with the same argv, keys and size; fresh run directories under the probe root, outside the account's home directory, with `HOME`, `USERPROFILE`, `TEMP`, `TMP` and the profile folder inside; a scrubbed environment; seeded onboarding and trust; `NO_COLOR`; this node's refusing logger on 127.0.0.1:19270 as proxy and base URL; the git egress guard (`GIT_ALLOW_PROTOCOL=file`, `GIT_TERMINAL_PROMPT=0`, `GIT_SSH_COMMAND` at a logging stub that exits 255) in every run with git on `PATH`. Timed cases held the serial lock.
+    - Compared, after the ADR 0001 and ADR 0005 substitutions: every row below the header, the drawn cursor, the walk orders, and the windows by selected entry. Masks are reported and never counted as matches: bundled-skill rows and the offsets they cause, built-in agent rows (M6), model-dependent rows (ADR 0018, including the comparator's first-launch auto-mode notice), descriptions that wrap differently after 'Claude Code' becomes 'Ryuzi', the resume line (M3), and the cases below.
+    - ADR 0032's fixtures (w8 cases):
+      - keys120 and keys80: the @ list keys (launch 3) match in 128 steps, with 1 masked agent step. The menu keys (launch 2) differ only at t7-t9 and s3-s4. Those are Enter on /theme, which opens the comparator's picker, and the mid-draft '/sim', which completes the bundled /simplify skill. Both are narrowed in `P04-default-renderer-fixtures.json`.
+      - contrib120 and contrib80 differ only at c9: /probe-dup's row shows the skill's description (narrowed). The menu walk without the bundled skills has the same order: 87 comparator entries and 71 Ryuzi entries.
+      - narrow70x24, narrow60x20 and narrow40x20 differ only at n9, where Tab inserts the entry the walk selected and the skill rows had shifted the walk. Without the skills, the walk orders are the same: 80 comparator entries and 63 Ryuzi entries.
+      - Window rule: in every walk, each window both programs drew is the one Ryuzi's window rule gives for that program's own entry heights. That holds for 91 of 91 steps per contributed walk and 79 of 79 per narrow walk.
+      - At 40 columns the comparator's two label rows move its path row to row 4. Ryuzi has no label row (ADR 0018) and draws the same path on row 3, which is compared there.
+      - gitc80 (the git egress guard): no differing step. The stub's log was never created.
+      - agentsA (form A) and agentsB (form B), launches 2 and 3: no differing step. In the @agent whole list (w2b), the order without agent rows differs. Scoring each program's drawn paths with Ryuzi's ranking, both orders never rise. The cause is the folder name: '.claude\agents\shared-agent.md' scores 109 for 'agent', because 'claude' holds an 'a', while '.ryuzi\agents\shared-agent.md' scores 129. With the six built-in agents among the comparator's 15 entries, the first drops out of the list and the second stays.
+      - agentres: no differing step (17 and 31 steps). MCP resource rows are narrowed, and no MCP server ran.
+    - ADR 0038 (hidden120): 59 steps match and 61 are masked; none differ.
+      - The hidden names are listed only when typed exactly: '/agents', '/AGENTS', '/heapdump', '/pro-trial-expired', '/workflow-launch-exec', '/__remote-workflow' and '/sandbox' each list their command first, and '/agent' does not list /agents.
+      - '/', '/log', '/feedback', '/mobile' and '/radio' show ADR 0038's descriptions.
+      - '/upgrade' and '/extra-usage' match nothing in the menu. After Enter, the comparator's '/upgrade needs a Claude subscription…' stands where Ryuzi prints '/upgrade is not available in Ryuzi.'; this is deliberate (ADR 0038) and masked in 42 steps. '/extra-usage' is an unknown command in both programs.
+      - Tab on '/col' lists the nine choices with nothing selected. Down walks them and wraps, Up steps back, and Tab inserts '/color default'. '/color mauve' gives the same refusal in both programs.
+    - Wave 7 finding 10, frames unchanged: the P04 regression cases of earlier waves were rerun.
+      - menu120, menu80, dismiss120, unavail120, filemention120, gitcommits120, case120, near120 and dup120 have no differing step. mention80 also has none; its three window differences are the tied files of `src\app\`, the same three as in evidence `d857c358`.
+      - long80 has no differing step with the release build of `28c0aae` against both comparator runs. With the debug build, step b (75 characters typed after '/') was captured before Ryuzi drew it (timings below).
+      - gitsub120 run 1: with git on `PATH` and only the subfolder trusted, the comparator opened its composer while Ryuzi showed the repository trust dialog. This is P02's rule, which `trust-git-subfolder-and-home.json` characterized with git off `PATH`. It is reported for P02 below and not classified here. Later runs trust the repository root too.
+      - gitsub120 with run directories of the same form (kq3 and kq4) differs only at '@sec'. The comparator's `.claude\` folders hold the query's 'c', while Ryuzi's `.ryuzi\` folders do not, so they are not offered. The remaining rows keep their order under Ryuzi's ranking. This is the '@sec' identity narrowing already recorded in evidence `4ebadf88`.
+    - Wave 7 finding 5, the integrated tree:
+      - P03: escpairs (runs 1 and 2, 81 steps each), escpick, keysedit, firstrow, edit120, edit80, limits120, exitctrld, exitdraft, exitslash, overflow120, overflow80, cjkshort, cjklong, emoshort, spacelong, n70x24, n60x20, n40x20 and n30x20 have no differing step.
+        - Two masks are new with the integrated tree. First, since P06, Enter 100 ms after Esc submits the draft, and with no Active Model Ryuzi answers 'No model selected · Run /model to choose one' (M2).
+        - Second, a settle race in three Ctrl+C steps (timings below).
+        - The comparator's description column at '/' comes from its bundled skills.
+      - P06's model label: modelflag, modelproject and modeluser compare every row, including header rows 1-3 from column 11. Each has 4 matching steps and 6 masked ones (the mode footer, and the detailed view's further keys), with none differing. Header row 2 reads 'claude-haiku-4-5 · API Usage Billing' where the comparator reads 'Haiku 4.5 · API Usage Billing' (P06's mapping).
+      - P04: the cases above.
+    - Effects:
+      - Only the comparator connected to the logger: 53 refused `CONNECT downloads.claude.ai:443` and 15 refused `POST /v1/messages` with the dummy key, the latter from escpairs' submits. No Ryuzi process and no git process connected.
+      - The comparator's SHA-256 was `22c67de30d21ccd540329b9c81d045f023338be79ebfbce700be8656bae44a9a` before the first probe and after the last of every batch.
+      - The 41 Credential Manager target names did not change.
+  - Timing, observed and not compared (ADR 0015), evidence `d2fc18b4`:
+    - long80 step b, from writing the text to the first draw of the no-match row:
+      - comparator: 11-12 ms (n=2);
+      - Ryuzi 28c0aae debug: 454-503 ms (n=7); 4b83143 debug: 386-400 ms (n=3);
+      - 28c0aae release: 24-29 ms (n=3), plus 28 ms in one more run; 4b83143 release: 20-22 ms (n=6).
+      - In a traced release run, 28c0aae handled the 76 inputs within 47 ms and drew once.
+
+      So the debug build crosses the harness's 400 ms settle, where 4b83143's debug build sat at its edge. Evidence `4ebadf88` saw the same in long2x80 (475-780 ms in debug).
+    - Settle race: after the Ctrl+C step's key, Ryuzi removes 'esc again to clear' 400-414 ms later and the Ctrl-C hint 803-815 ms later; the comparator removes its hint 810-813 ms later. These come from this run's escpairs runs 1 and 2 and P03's evidence `4e4f3d0e`. Ryuzi's snapshot comes after its last removal (1207-1220 ms), and the comparator's before its own (482-806 ms).
+  - Unverified:
+    - Enter on the six hidden commands; they are queued for C03, as `P04-hidden-and-hosted-commands.json` says;
+    - Tab or Enter with no /color choice selected, and typing after '/color ';
+    - bundled-skill, built-in agent and MCP resource rows;
+    - the comparator's first @ query in a large workspace, and its index refresh after files change; Ryuzi keeps the index for the session;
+    - profile folders named with '/' separators: every run here used '\' paths;
+    - platforms other than Windows.
+  - For C03: the mention-keys fixtures' notes say a folder suggestion is inserted with no space after it, but their own drawn cursor shows one space (column 11 for '@alpine\', column 8 for '@src\'). Enter on the six hidden commands has not been measured.
+  - For P02: with git on `PATH` the comparator accepts a repository subfolder's own trust record (gitsub120 run 1, evidence `d2fc18b4`, `runs/reg/gitsub120/comparator-1`). Its profile afterwards held `projects` entries for the subfolder (trusted) and the repository root (not trusted). `trust-git-subfolder-and-home.json` measured repositories with git off `PATH` only, and Ryuzi follows it.
+  - Hygiene: during the timing work, an instrumentation edit meant for an exported copy of the tree was written by a relative path into the main checkout's `src/adapters/input/tui.rs`, between 12:32 and 12:36. Nothing there was built, run or committed from it. It was reverted exactly, and the main checkout's `git status` was clean afterwards.
