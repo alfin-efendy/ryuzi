@@ -9,6 +9,7 @@ mod conversation;
 mod draft;
 mod joined;
 mod keys;
+mod mentions;
 mod menu;
 mod terminal;
 mod view;
@@ -26,11 +27,12 @@ use ratatui::{Terminal, TerminalOptions, Viewport};
 
 use super::cli;
 use crate::adapters::output::{
-    commands, credentials, files, history, process, profile, settings, temporary,
+    agents, commands, credentials, files, history, process, profile, settings, temporary,
 };
 use crate::application::chat::{Chat, Credential};
 use crate::application::model::{ModelSources, Origin};
 use crate::application::workspace::{Opening, Profile};
+use crate::domain::agent;
 use crate::domain::command::Catalog;
 use crate::domain::mention;
 use crate::domain::renderer::{self, Launch, Pending, Renderer, Verdict, HEALTHY_AFTER};
@@ -245,6 +247,8 @@ fn session<P: Profile>(
         ),
         false => Catalog::default(),
     };
+    // The user's and the project's agents are read once too, for the @ list.
+    let agents = agent::merged(agents::user(), agents::project(&workspace));
     let paths = WorkspaceFiles(workspace.clone());
     let shown = view::shown_workspace(&workspace, home.as_deref());
     let save: Save = Box::new(move |model: &str| {
@@ -255,7 +259,7 @@ fn session<P: Profile>(
     });
     let mut shell = Shell {
         shown,
-        composer: Composer::new(catalog, Some(Box::new(paths))),
+        composer: Composer::new(catalog, Some(Box::new(paths))).with_agents(agents),
         conversation: conversation(chat, launch.models, &workspace, save),
         workspace,
         session: history::new_session_id(),
@@ -329,7 +333,8 @@ fn project_file(name: &str) -> String {
     format!(".ryuzi{MAIN_SEPARATOR}{name}")
 }
 
-/// The Workspace's files, as the @ list offers them.
+/// The Workspace's files, as the @ list offers them, with the files Ryuzi reads its commands
+/// and agents from.
 #[derive(Debug)]
 struct WorkspaceFiles(PathBuf);
 
@@ -339,7 +344,9 @@ impl Paths for WorkspaceFiles {
     }
 
     fn index(&self) -> mention::Index {
-        files::index(&self.0)
+        let mut config = commands::files(&self.0);
+        config.extend(agents::files(&self.0));
+        files::index(&self.0, &config)
     }
 }
 
@@ -672,6 +679,7 @@ impl Shell<'_> {
                 Some(Event::Input(input)) => {
                     let (width, height) = size()?;
                     let width = view::text_width(width);
+                    self.composer.set_typing(console.typing());
                     for effect in self.input(input, now, width, height) {
                         match effect {
                             Effect::History(text) => {

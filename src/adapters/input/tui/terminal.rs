@@ -9,7 +9,7 @@ use std::io::{self, Write};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-use super::keys::{Input, Parser, ESCAPE_HOLD};
+use super::keys::{Input, Key, Parser, ESCAPE_HOLD};
 use super::view::{COMMAND, PRODUCT};
 
 /// Bracketed paste, 2031, focus reporting, kitty keyboard flags 5 and modifyOtherKeys 2.
@@ -124,6 +124,11 @@ impl Console {
     /// one write.
     pub fn queued(&self) -> bool {
         !self.inputs.is_empty()
+    }
+
+    /// Whether the next key waiting is a character, typed in the same write as the last key.
+    pub fn typing(&self) -> bool {
+        matches!(self.inputs.front(), Some(Input::Key(Key::Char(_))))
     }
 
     /// Writes the shell's modes again, after the terminal may have lost them.
