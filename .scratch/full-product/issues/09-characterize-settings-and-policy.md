@@ -84,7 +84,18 @@ Wave 7 assignments, measured as entries 26 to 33 (comparator only):
 - [x] Entry 25 with the prompt on stdin, and `--output-format json` for the CR case: entry 31.
 - [x] Custom headers: repeated and case-variant names, U+0080 to U+00FF, the "header i of n" numbering and the comparator's own header names: entry 32.
 - [x] Ask rules at the interactive permission prompt: entry 33.
-- [ ] Queued by [P05](20-read-and-emit-a-single-print-result.md) in wave 7 and carried over at its integration on 2026-12-08 (wave 7 report, finding 8). With a trusted local settings file, the comparator writes `**/.claude/settings.local.json` and LF to the home's `.config/git/ignore` before it fails with the no-input error or a stream-json requirement error. P05's implementer's differential `d4fb661c-0cc5-4c22-a7cc-e4520c67f8ff` and parity check `a4dd3062-908e-4752-aa4f-54f938542bc1` observed it (cases I1 and I2); Ryuzi writes nothing. Record it with the cases where the write is absent, so that a decision can follow.
+- [x] Queued by [P05](20-read-and-emit-a-single-print-result.md) in wave 7 and carried over at its integration on 2026-12-08 (wave 7 report, finding 8); measured in wave 8 as entry 34. With a trusted local settings file, the comparator writes `**/.claude/settings.local.json` and LF to the home's `.config/git/ignore` before it fails with the no-input error or a stream-json requirement error. P05's implementer's differential `d4fb661c-0cc5-4c22-a7cc-e4520c67f8ff` and parity check `a4dd3062-908e-4752-aa4f-54f938542bc1` observed it (cases I1 and I2); Ryuzi writes nothing. Record it with the cases where the write is absent, so that a decision can follow.
+
+Wave 8 assignments, measured as entries 34 to 41 (comparator only):
+
+- [x] P05's queued item above, with and without a trusted local file: entry 34.
+- [ ] `/permissions` at 120x40: the allow, ask and deny tabs with rules from user, project and local settings and the command line, adding and removing a rule, and the file each change writes (P27): entry 35.
+- [ ] Rule forms beyond wave 6, print: command-line wildcards (`Bash(git *)`), `Read(…)` and `Edit(…)` with globs, `//` absolute and `~` paths, and a compound command against a rule for one part (P24, P27): entry 36.
+- [ ] `permissions.defaultMode` in user, project and local settings, against `--permission-mode`, and untrusted, print (P27): entry 37.
+- [ ] `permissions.additionalDirectories` with `--add-dir`, trusted and untrusted, print (P21, P27): entry 38.
+- [ ] `WebFetch(domain:…)` allow, ask and deny rules in each settings file, print (P25): entry 39.
+- [ ] The permission prompt for a WebFetch and for a Read at 120x40, and "don't ask again" for each, with the rule written and its file (P25, P27): entry 40.
+- [ ] `disableBypassPermissionsMode` against `--dangerously-skip-permissions` and `--permission-mode bypassPermissions`, print (P27): entry 41.
 
 ### Probe conditions
 
@@ -455,6 +466,17 @@ All entries share these conditions, unless an entry says otherwise:
    - Two runs per case (15 cases) in fresh profiles agreed on every snapshot, normalized for the blinking bullet, clock, duration and spinner verb, and on requests, tool results, the marker, settings and directory entries. The footer's ` · ← for agents` suffix is timed and not compared.
    - Corrected after the verifier round `291c5701-19b3-42c1-9ece-845dad6b003e`, re-measured in evidence `e22960de-ecbb-4cef-a0df-e3fddf01b930`. In the deny cases the reason row is indented 5 spaces (`     │ Reason: …`), not 2. Each submitted prompt makes its own session-title request to `claude-haiku-5-5`, so Yes twice sends title, main, main, title, main, main. Both title requests carry the first prompt, `Create the marker directory.`, and neither carries `Again.`.
    - Not measured: Tab to amend, other tools and rule forms, `--allowed-tools` and `--disallowed-tools`, acceptEdits, plan and bypass modes, untrusted workspaces, managed ask rules, and several calls in one response.
+34. **The home excludes-file write before an input error, print.** [git-ignore-write-before-input-errors-print](../../../fixtures/settings/git-ignore-write-before-input-errors-print.json), evidence `8c15e0cd-2980-4dd9-959f-9f8e2ba8a423`. P05's queued item (wave 7 report, finding 8; its cases I1 and I2 in `d4fb661c-0cc5-4c22-a7cc-e4520c67f8ff` and `a4dd3062-908e-4752-aa4f-54f938542bc1`).
+   - Invocation: `-p` with stdin at end of file, `-p ""`, `-p` with ` ` and LF on stdin, `-p --output-format stream-json` and `-p --input-format stream-json` with `Reply with one line.` on stdin, `-p --output-format` (missing value), and `-p` with the prompt on stdin as a control. Print, piped; git not on `PATH`; the workspace is not a repository.
+   - Preconditions, 13 cases: a valid local file (`{"model": "claude-haiku-4-5"}`) in a trusted workspace with each invocation; no local file, an untrusted workspace with the valid file, and a local file with a syntax error, each with the no-input and the stream-json `--verbose` errors.
+   - Observed, write: with the valid local file in a trusted workspace, the no-input, empty-argument, whitespace-only and stream-json `--verbose` errors all leave `{home}\.config\git\ignore` holding `**/.claude/settings.local.json` and LF, as the reply control does. Stdout is empty, stderr holds only the error, the exit status is 1, and the mock receives nothing.
+   - Observed, no write: the `--input-format=stream-json requires output-format=stream-json.` check, which runs during start-up before the session is set up (the profile gains only `backups/`), and the parser error, which adds nothing. No local file, an untrusted workspace and an invalid local file write nothing for either error.
+   - Observed, invalid file with text output: stderr holds the settings notice of entry 11 (`These settings did not load, …`, the path, `Fix each problem listed, …`) and then the no-input error. With `--output-format stream-json` only the error is printed.
+   - Files: the local file is unchanged in every case. The profile and temporary directory gain the entries of [no-input](../../../fixtures/print/no-input.json) for the errors after the input checks.
+   - Negative path: the five no-write cases.
+   - Two runs per case in fresh probe roots agreed on stdout, stderr, exit status, request count, the excludes file and every directory entry added.
+   - Ryuzi writes nothing on these runs (P05's I1 and I2). Whether it should write first is a decision for the owner; this entry records the comparator.
+   - Not measured: git on `PATH` with an input error, interactive start-up errors, other print errors after start-up, and an existing excludes file.
 
 ### Blocked
 
