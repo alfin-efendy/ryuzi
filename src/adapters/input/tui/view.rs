@@ -1014,6 +1014,160 @@ mod tests {
         }
     }
 
+    /// `frame` drawn on a screen `width` by `height`: its rows without trailing spaces, the
+    /// covered cell of a wide character left out, and the inverse cells.
+    fn drawn(frame: &Frame, width: u16, height: u16) -> (Vec<String>, Vec<(usize, usize)>) {
+        use unicode_width::UnicodeWidthStr;
+        let area = Rect::new(0, 0, width, height);
+        let mut buf = Buffer::empty(area);
+        frame.render(area, &mut buf);
+        let mut inverse = Vec::new();
+        let rows = (0..height)
+            .map(|y| {
+                let mut text = String::new();
+                let mut x = 0;
+                while x < width {
+                    let cell = &buf[(x, y)];
+                    if cell.modifier.contains(Modifier::REVERSED) {
+                        inverse.push((usize::from(y), usize::from(x)));
+                    }
+                    text.push_str(cell.symbol());
+                    x += u16::try_from(cell.symbol().width().max(1)).unwrap();
+                }
+                text.trim_end_matches(' ').to_owned()
+            })
+            .collect();
+        (rows, inverse)
+    }
+
+    /// The lines 'line 01' to 'line {count}', with the cursor at the end of line `at` (1-based).
+    fn tall(count: usize, at: usize) -> Draft {
+        let lines: Vec<String> = (1..=count).map(|n| format!("line {n:02}")).collect();
+        let mut draft = Draft::default();
+        draft.insert(&lines[..at].join("\n"));
+        let rest: String = lines[at..].iter().map(|line| format!("\n{line}")).collect();
+        draft.insert(&rest);
+        for _ in 0..rest.chars().count() {
+            draft.left();
+        }
+        draft
+    }
+
+    #[test]
+    fn a_tall_draft_scrolls_inside_its_area_and_keeps_the_footer_row() {
+        // fixtures/terminal/tall-draft-footer.json, and the comparator between the area's ends
+        // (evidence 4b61f604-8c52-4460-972d-5a369d63eb93, tall-mid-80x24).
+        let line = |n: usize, first: bool| match first {
+            true => format!("❯\u{a0}line {n:02}"),
+            false => format!("  line {n:02}"),
+        };
+        let labelled =
+            |label: &str| format!("─── {label} {}", rule(80 - 4 - label.chars().count() - 1));
+        let cases: [(usize, usize, usize, Option<&str>, Option<&str>, usize); 6] = [
+            (7, 7, 1, None, None, 21),
+            (8, 8, 2, Some("↑ 1 more"), None, 21),
+            (12, 12, 6, Some("↑ 5 more"), None, 21),
+            (12, 1, 1, None, Some("↓ 5 more"), 15),
+            (12, 8, 5, Some("↑ 4 more"), Some("↓ 1 more"), 18),
+            (12, 4, 1, None, Some("↓ 5 more"), 18),
+        ];
+        for (count, at, first, upper, lower, cursor_row) in cases {
+            let frame = Frame {
+                workspace: "w",
+                draft: DraftView::new(&tall(count, at), 80),
+                footer: Some("  Press Ctrl-C again to exit"),
+                ..Default::default()
+            };
+            let (rows, inverse) = drawn(&frame, 80, 24);
+            let context = format!("{count} lines, cursor on {at}");
+            assert_eq!(
+                rows[14],
+                upper.map_or_else(|| rule(80), labelled),
+                "{context}"
+            );
+            for (row, n) in (15..22).zip(first..) {
+                assert_eq!(rows[row], line(n, n == 1), "{context}: row {row}");
+            }
+            assert_eq!(
+                rows[22],
+                lower.map_or_else(|| rule(80), labelled),
+                "{context}"
+            );
+            assert_eq!(rows[23], "  Press Ctrl-C again to exit", "{context}");
+            assert_eq!(inverse, [(cursor_row, 9)], "{context}");
+        }
+        // At 40 rows the area holds 15 rows.
+        let frame = Frame {
+            workspace: "w",
+            draft: DraftView::new(&tall(20, 20), 120),
+            ..Default::default()
+        };
+        let (rows, inverse) = drawn(&frame, 120, 40);
+        assert_eq!(rows[22], format!("─── ↑ 5 more {}", rule(107)));
+        assert_eq!(rows[23], "  line 06");
+        assert_eq!(rows[37], "  line 20");
+        assert_eq!(rows[38], rule(120));
+        assert_eq!(inverse, [(37, 9)]);
+    }
+
+    #[test]
+    fn the_ctrl_c_hint_wraps_at_narrow_widths_and_moves_the_frame_up() {
+        // fixtures/terminal/ctrl-c-hint-narrow-widths.json.
+        let cases: [(u16, &[&str]); 7] = [
+            (20, &["  Press Ctrl-C", "  again to exit"]),
+            (21, &["  Press Ctrl-C", "  again to exit"]),
+            (22, &["  Press Ctrl-C again", "  to exit"]),
+            (24, &["  Press Ctrl-C again", "  to exit"]),
+            (25, &["  Press Ctrl-C again to", "  exit"]),
+            (29, &["  Press Ctrl-C again to", "  exit"]),
+            (30, &["  Press Ctrl-C again to exit"]),
+        ];
+        for (width, hint) in cases {
+            let frame = Frame {
+                workspace: "w",
+                draft: DraftView::new(&Draft::default(), usize::from(width)),
+                footer: Some("  Press Ctrl-C again to exit"),
+                ..Default::default()
+            };
+            let (rows, _) = drawn(&frame, width, 24);
+            let lower = 23 - hint.len();
+            let context = format!("{width} columns");
+            assert_eq!(rows[lower], rule(usize::from(width)), "{context}");
+            assert_eq!(rows[lower - 1], "❯\u{a0}", "{context}");
+            assert_eq!(rows[lower - 2], rule(usize::from(width)), "{context}");
+            assert_eq!(&rows[lower + 1..], hint, "{context}");
+        }
+    }
+
+    #[test]
+    fn the_echo_and_the_reply_wrap_by_the_cells_the_comparator_counts() {
+        // fixtures/terminal/emoji-sequences-draft-transcript-header-120x40.json, transcript: the
+        // echo breaks after 117 cells and the reply after 118, the woman technologist counting 2.
+        let woman = "\u{1f469}\u{200d}\u{1f4bb}";
+        let echo = Entry::Submitted {
+            line: format!("g x\n{woman}{}", "y".repeat(130)),
+            result: Vec::new(),
+        };
+        assert_eq!(
+            trimmed(&echo, 120),
+            [
+                "❯ g x".to_owned(),
+                format!("  {woman}{}", "y".repeat(115)),
+                format!("  {}", "y".repeat(15)),
+            ]
+        );
+        let reply = Entry::Reply(format!("a {woman} b\n\n{woman}{}", "z".repeat(130)));
+        assert_eq!(
+            trimmed(&reply, 120),
+            [
+                format!("● a {woman} b"),
+                String::new(),
+                format!("  {woman}{}", "z".repeat(116)),
+                format!("  {}", "z".repeat(14)),
+            ]
+        );
+    }
+
     #[test]
     fn an_open_list_hides_the_transcript_rows_it_covers_and_the_row_above() {
         // The comparator at 80x24 keeps the transcript where the closed composer has it

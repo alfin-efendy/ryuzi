@@ -320,19 +320,23 @@ mod tests {
     }
 
     #[test]
-    fn only_a_letter_digit_return_or_delete_joins_a_held_escape() {
-        // fixtures/terminal/esc-key-pairs-120x40.json: a full stop, Esc or Left after Esc ends
-        // the hold at once, and the Esc is the Escape key before it.
-        let pairs = [
-            ("\x1bB", vec![Key::Meta('B')]),
-            ("\x1b5", vec![Key::Meta('5')]),
-            ("\x1b.", vec![Key::Esc, Key::Char('.')]),
-            ("\x1bé", vec![Key::Esc, Key::Char('é')]),
-            ("\x1b\x1b[D", vec![Key::Esc, Key::Left]),
-        ];
+    fn only_measured_keys_join_a_held_escape() {
+        // Joining: b, f, d, p, CR and DEL (fixtures/terminal/esc-key-pairs-120x40.json); the
+        // other lowercase letters but v, the capitals A B D F P T Y Z, the digits and Tab
+        // (esc-key-pairs-more-keys-120x40.json). A full stop, Esc or Left ends the hold at once,
+        // and the Esc is the Escape key before it (esc-key-pairs-120x40.json).
+        let mut pairs: Vec<(String, Vec<Key>)> = "abcdefghijklmnopqrstuwxyzABDFPTYZ0123456789"
+            .chars()
+            .map(|c| (format!("\x1b{c}"), vec![Key::Meta(c)]))
+            .collect();
+        pairs.extend([
+            ("\x1b\t".to_owned(), vec![Key::Meta('\t')]),
+            ("\x1b.".to_owned(), vec![Key::Esc, Key::Char('.')]),
+            ("\x1b\x1b[D".to_owned(), vec![Key::Esc, Key::Left]),
+        ]);
         for (text, expected) in pairs {
             let expected: Vec<Input> = expected.into_iter().map(Input::Key).collect();
-            assert_eq!(keys(text), expected, "{text:?}");
+            assert_eq!(keys(&text), expected, "{text:?}");
         }
         assert_eq!(keys("\x1b\r"), [Input::Key(Key::MetaEnter)]);
         assert_eq!(keys("\x1b\x7f"), [Input::Key(Key::MetaBackspace)]);

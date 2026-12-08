@@ -453,6 +453,50 @@ mod tests {
         assert_eq!(draft.position(&rows), (0, 17));
     }
 
+    const WT: &str = "\u{1f469}\u{200d}\u{1f4bb}";
+    const JP: &str = "\u{1f1ef}\u{1f1f5}";
+    const TH: &str = "\u{1f44d}\u{1f3fd}";
+
+    #[test]
+    fn emoji_sequences_take_the_two_cells_the_comparator_counts() {
+        // fixtures/terminal/emoji-sequences-draft-transcript-header-120x40.json, draftWrap.
+        for (start, first, second) in [
+            (String::new(), 116, 14),
+            (WT.to_owned(), 114, 16),
+            (JP.to_owned(), 114, 16),
+            (TH.to_owned(), 114, 16),
+            (format!("{WT}{WT}"), 112, 18),
+        ] {
+            let draft = typed(&format!("{start}{}", "x".repeat(130)));
+            assert_eq!(
+                shown(&draft, 116),
+                [format!("{start}{}", "x".repeat(first)), "x".repeat(second)],
+                "{start}"
+            );
+            assert_eq!(draft.position(&draft.rows(116)), (1, second), "{start}");
+        }
+        let draft = typed(&format!("{WT}{WT} b"));
+        assert_eq!(draft.position(&draft.rows(116)), (0, 6));
+    }
+
+    #[test]
+    fn left_and_right_move_by_whole_graphemes() {
+        // draftRows.leftSteps: x, h, the space, the thumb and the flag, one Left each.
+        let mut draft = typed(&format!("g {JP}{TH} hx"));
+        let rows = draft.rows(116);
+        let mut columns = vec![draft.position(&rows).1];
+        for _ in 0..5 {
+            draft.left();
+            columns.push(draft.position(&rows).1);
+        }
+        assert_eq!(columns, [9, 8, 7, 6, 4, 2]);
+        draft.right();
+        assert_eq!(draft.position(&rows).1, 4);
+        assert_eq!(draft.cursor(), 4);
+        draft.end(116);
+        assert_eq!(draft.position(&rows).1, 9);
+    }
+
     #[test]
     fn a_space_stays_on_its_row_and_a_word_that_crosses_the_edge_moves_down() {
         let draft = typed(&format!("second line {}", "wrap-me ".repeat(14)));

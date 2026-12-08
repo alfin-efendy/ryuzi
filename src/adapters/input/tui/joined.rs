@@ -239,11 +239,12 @@ mod tests {
 
     #[test]
     fn blanks_follow_a_joined_emoji_before_the_cells_drawn_there() {
-        // emo-short: the woman, a space, e with its mark and the flag.
+        // emo-short: the woman, a space, e with its mark and the thumb (the flag between them
+        // would have the row written whole).
         let mut backend = joined(20);
         let written = draw(
             &mut backend,
-            &[(3, WOMAN), (6, "e\u{301}"), (8, "\u{1f1ef}\u{1f1f5}")],
+            &[(3, WOMAN), (6, "e\u{301}"), (8, "\u{1f44d}\u{1f3fd}")],
         );
         assert_eq!(
             written,
@@ -253,7 +254,7 @@ mod tests {
                 (6, " "),
                 (7, " "),
                 (6, "e\u{301}"),
-                (8, "\u{1f1ef}\u{1f1f5}"),
+                (8, "\u{1f44d}\u{1f3fd}"),
             ])
         );
     }
@@ -276,6 +277,38 @@ mod tests {
                 (6, "\u{6f22}"),
             ])
         );
+    }
+
+    const FLAG: &str = "\u{1f1ef}\u{1f1f5}";
+
+    #[test]
+    fn a_row_that_holds_or_held_a_flag_is_written_whole() {
+        // fixtures/terminal/emoji-sequences-draft-transcript-header-120x40.json: conpty sends a
+        // row as one run from its first cell when all of it was written, as the comparator
+        // writes its rows; the capture then shows the text after a flag right after its cell.
+        let mut backend = joined(8);
+        draw(&mut backend, &[(0, "c"), (2, FLAG), (5, "d")]);
+        // Only the cursor's cell changed; the whole row is written, the flag's second cell
+        // left to it.
+        let written = draw(&mut backend, &[(6, "x")]);
+        assert_eq!(
+            written,
+            cells_of(&[
+                (0, "c"),
+                (1, " "),
+                (2, FLAG),
+                (4, " "),
+                (5, "d"),
+                (6, "x"),
+                (7, " "),
+            ])
+        );
+        // The row no longer holds the flag: it is written whole once more, then by its changes.
+        let written = draw(&mut backend, &[(2, " "), (3, " ")]);
+        assert_eq!(written.len(), 8);
+        assert_eq!(written[2], (2, " ".to_owned()));
+        let written = draw(&mut backend, &[(6, "y")]);
+        assert_eq!(written, cells_of(&[(6, "y")]));
     }
 
     #[test]
