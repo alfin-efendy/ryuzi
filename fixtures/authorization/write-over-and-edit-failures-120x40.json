@@ -72,13 +72,13 @@
         "36": "{ruleFullWidth}",
         "37": "❯ ",
         "38": "{ruleFullWidth}",
-        "39": "  ⏸ manual mode on · ? for shortcuts"
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
       },
       "drawnCursor": {
         "row": 37,
         "column": 2
       },
-      "note": "the summary of an overwrite counts lines like an Edit's; existing.txt now holds 'new line\\n'"
+      "note": "the summary of an overwrite counts lines like an Edit's; existing.txt now holds 'new line\\n'. Row 35 stays blank: the prompt ended the effort notice"
     },
     {
       "input": {
@@ -163,7 +163,7 @@
         "36": "{ruleFullWidth}",
         "37": "❯ ",
         "38": "{ruleFullWidth}",
-        "39": "  ⏸ manual mode on · ? for shortcuts"
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
       },
       "drawnCursor": {
         "row": 37,
@@ -203,7 +203,20 @@
   },
   "normalizations": [
     "Placeholders as in authorization/bash-prompt-amend-120x40.json. {sessionId} is the session's UUID and {pathHash16} 16 hex digits per file path (both differ between runs).",
+    "Timed rows as in authorization/bash-prompt-amend-120x40.json ({effortNotice}, {agentsSuffix}): the pace is not part of this fixture, so {agentsSuffix} is written on every composer footer. Both composer frames listed here follow a prompt, so their row 35 is ''.",
     "Rows not listed are blank or unchanged. Frames are compared after the screen settled."
   ],
-  "coverage": "Two runs (e14-files) in separate fresh profiles agreed on every settled frame, exit status, every request's model, tool names, roles and tool_results, every directory entry and the backups' bytes. Not covered: No or Esc on the Overwrite prompt, a Write over a file that was not read first, a Write over a file outside the workspace, Tab on these prompts, a long preview that does not fit the screen, and the Edit failures in acceptEdits interactively."
+  "timedRows": {
+    "evidenceId": "5f174fd4-f8e6-4af0-9190-0bb467b026bc",
+    "conditions": [
+      "the conditions above, except that HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19111 (the re-measuring node's assigned port, held by a logger that refuses every request; nothing connected to it) and the runs used another probe root on the same drive",
+      "the steps at the fast pace: the capture settles each step after 250 ms of quiet (at most 800 ms), each key is sent as soon as its step settled, a waitFor step waits for each question row and reply, and each listed frame is snapshotted 300 ms after its step settled (1 s after the Enter that closes a prompt)"
+    ],
+    "observed": [
+      "two runs (f14-files) agreed with each other and with the steps on every listed row, drawn cursor, request, tool_result, directory entry and backup, once the timed rows were set aside. steps[1] came 4.02–4.08 s and steps[3] 7.02–7.25 s after the composer's first frame, both with ' · ← for agents' and a blank row 35; the suffix was last seen 8.57–8.80 s and gone by 9.43–9.57 s",
+      "the verifier's run (evidence 265b3998-1556-40ef-8b4f-caed01e58494, t-e14-files) drew steps[1] (W1) at 5.16 s with the suffix and steps[3] (W3) at 9.68 s without it. In evidenceId's two runs steps[1] came 10.27–10.30 s and steps[3] 18.61 s after the composer's first frame, without the suffix"
+    ],
+    "timing": "seconds on the harness clock from the first step record that showed the composer, which follows the composer's first frame by up to one settle; observed minimum–maximum values, not compared"
+  },
+  "coverage": "Two runs (e14-files) in separate fresh profiles agreed on every settled frame, exit status, every request's model, tool names, roles and tool_results, every directory entry and the backups' bytes. Two more runs at the fast pace (timedRows) agreed with them apart from the timed rows. Not covered: No or Esc on the Overwrite prompt, a Write over a file that was not read first, a Write over a file outside the workspace, Tab on these prompts, a long preview that does not fit the screen, and the Edit failures in acceptEdits interactively."
 }
