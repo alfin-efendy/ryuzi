@@ -90,15 +90,32 @@
         "stderrUtf8": "",
         "sessionId": "S1",
         "result": "'Print reply.', num_turns 1, total_cost_usd 0.0002997000000000001 (S1's running total, the title request's cost included)",
-        "requestMessages": "[user: reminder, 'Alpha topic.'], [system], [assistant: 'Alpha reply.'], [user: 'Print after title.']",
+        "requestMessages": "[user: reminder, 'Alpha topic.'], [system], [assistant: 'Alpha reply.'], [user: 'Print after title.'], [system: removalNotice, one text block]",
+        "removalNotice": "the fifth message, after the prompt: 'The following deferred tools are no longer available in this session. Do not search for them — ToolSearch will return no match:', the lines 'EnterPlanMode' and 'ExitPlanMode', a one-sentence note that this is ambient context, then 'The following agent types are no longer available:', the line '- claude-code-guide' and the same note. Launch 1's [system] message, resent here as the second message, names both tools and that agent type; the print run removes them and says so after the prompt. The notice is prose sent to the Provider, which Ryuzi words itself (ADR 0025)",
+        "requestTools": "the same 15 tools as launch 1's claude-opus-5-5 request, AskUserQuestion included (ADR 0025 records 14 tools, without AskUserQuestion, for print requests)",
+        "sessionFile": "S1.jsonl gains 12 records, 44 in all: two queue-operation, api-request-route, user 'Print after title.' (parent: launch 1's turn_duration record), attachment deferred_tools_delta, attachment agent_listing_delta, api-request-blob (the removal notice), api-request, assistant 'Print reply.', last-prompt 'Print after title.', api-request-route, cost-state. No ai-title or custom-title record is added",
+        "files": {
+          "added": ["{profile}/plugins/store/cc-plugin-agents-md_builtin-{hash}.json"],
+          "modified": ["{profile}/projects/{projectKey}/{S1}.jsonl"],
+          "transient": "{temp}/claude/fswatch-probe-{hex}/probe is left after exit (observed, not compared; ADR 0015)"
+        },
         "note": "print resume matches the AI title as print-resume-by-title.json matches a custom title"
       }
     }
   ],
-  "static": "The title request asks for JSON with a title field (chunk-7sw1rd8g.js). The ai-title record type is stored as aiTitle, the last one winning (chunk-37jzrm2a.js, chunk-apeq4vjx.js). Print resume by title matches the custom title or, failing that, the AI title (chunk-jweyq8hm.js).",
+  "static": "The title request asks for JSON with a title field (chunk-7sw1rd8g.js). The ai-title record type is stored as aiTitle, the last one winning (chunk-37jzrm2a.js, chunk-apeq4vjx.js). Print resume by title matches the custom title or, failing that, the AI title (chunk-jweyq8hm.js). The deferred_tools_delta and agent_listing_delta attachments are rendered as the 'no longer available' notices of launch 3 (chunk-apeq4vjx.js).",
   "normalizations": [
-    "Substitute {S1}, {profile}, {mockPort}, the dummy key, {productName}, {clock}, {verb}, {age} and {size}.",
+    "Substitute {S1}, {profile}, {projectKey}, {temp}, {hash}, {hex}, {mockPort}, the dummy key, {productName}, {clock}, {verb}, {age} and {size}.",
     "Rows are 0-based. As in clear-and-export-120x40.json, the composer prompt is ❯ followed by a no-break space (U+00A0), the '⎿' result rows put a space and a no-break space after '⎿', and transcript rows use an ordinary space after ❯, ● and ✻. The composer's timed rows follow timedEffects of clear-and-export-120x40.json."
   ],
-  "coverage": "Two runs agreed on every compared value. A title reply that is JSON without a title field, a title in another language, a /rename after an AI title (which of custom and AI title wins on screen) and the title of a second prompt are not covered."
+  "remeasure": {
+    "evidenceId": "cefc49ec-0cde-446c-ab67-84f10ef5b61c",
+    "reason": "an independent check of aaec9bda4906d8e073e5f5ae42d81caa7f0b455e (evidence 86615ead-9db2-410a-9777-53315f6180dd) found launch 3's requestMessages one message short: the request ends with a role-system message saying that the deferred tools EnterPlanMode and ExitPlanMode are no longer available. The runs of evidenceId hold it too; the first comparison left system messages out",
+    "conditions": [
+      "this fixture's scenario run twice more (aititle/run-1 and run-2 of this evidence) with the same steps and conditions, each run in a fresh profile, home, app data and temporary directory under another probe root, with the same checks of the probe root's ancestors, the comparator's pin before and after, the proxy variables at the node's assigned loopback port (a refusing logger listened and logged no connection), the git egress guard (the GIT_SSH_COMMAND stub logged nothing) and Credential Manager target names (none added or removed); the timed pseudo-console runs held the machine-wide serial lock"
+    ],
+    "result": "the two runs agreed with each other and with aititle/run-1 and run-2 of evidenceId on every compared value, with every request message compared, role system included: rows, terminal titles, exit codes, the 32 records of launch 1 in order, the picker row, the exit hint, the print result and cost, launch 3's five request messages, removal notice and 15 tool names, the 12 records it appends, and the file changes",
+    "timing": "observed, not compared: launch 1 exited 6576 and 6642 ms after launch, launch 2 2407 and 2438 ms, and the print step took 441 and 518 ms"
+  },
+  "coverage": "Two runs agreed on every compared value. Two more runs (remeasure) agreed with them, request system messages included; they back the five request messages, the removal notice, the tool names, the session records and the file changes of launch 3. A title reply that is JSON without a title field, a title in another language, a /rename after an AI title (which of custom and AI title wins on screen) and the title of a second prompt are not covered."
 }
