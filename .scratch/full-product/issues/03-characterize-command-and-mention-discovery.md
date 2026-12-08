@@ -206,6 +206,20 @@ The independent verification `eb2327ce-f2be-4349-8404-4464032e13d3` of `2032e8c`
 - The run directories lay in another new label folder of the same probe root. The driver's cases are unchanged.
 - The fixture writers now read each exit step's list from the runs: every change the file lists keep, from the Ctrl+C on. They checked it and every other value against both new runs and stopped at any difference. Run on the 80x24 runs of `58b2db97-…` and of `3278d8a6-…`, they give the same lists.
 
+### Probe conditions for entries 40-47
+
+These entries measure P04's queue (the last Measurement item). Evidence:
+
+- entries 40 and 47: `a0920dbf-753d-4c1a-88e9-9ffa6f41bf00`.
+
+The conditions are those of entries 33-39, with these differences:
+
+- The run directories lay in a new label folder of the same probe root, checked before each batch for `.claude`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` and `.git` up to the drive root (the driver checks again before every launch).
+- The refusing logger listened on the node's assigned proxy port, 127.0.0.1:19150. No other port in 19000-19999 was bound; the mock and the watcher took ports the system chose.
+- git was never on `PATH`. Every launch still set the git egress guard: `GIT_ALLOW_PROTOCOL=file`, `GIT_TERMINAL_PROMPT=0` and `GIT_SSH_COMMAND` naming a stub that logs its arguments in the run directory and exits 255. No run directory held a stub log.
+- The driver is wave 7's with new cases. Each draft clear is Backspace presses after a draft whose cursor is at its end, and `driver/check_empty.py` confirmed the composer empty after every clear in both runs.
+- Fixture rows use the placeholders of entries 33-39, and `{productName[0:k]}…` and `{workspace[0:n]}…` for the product name and the launch folder cut with `…` (as in `fixtures/terminal/classic-header-path.json`). Every occurrence of the assistant's name in a description is `{assistantName}`, and `Anthropic` is kept as shown.
+
 ### Timed effects
 
 Evidence `09b62de4-c66a-4917-8174-ffe4f648ad99`, recorded as `timedEffects` in [slash-menu-120x40](../../../fixtures/discovery/slash-menu-120x40.json). Two runs agreed. Times are counted from the first frame that showed the composer.
@@ -730,6 +744,27 @@ Session files, evidence `3790c10e-7fdf-4a25-aa05-f410118b389d`, recorded as `ses
     - Observed, keys: Tab completes `/help ` with the hint `[command]`. Down ×5 on `@alp` wraps and selects `alpha.txt`, and Tab inserts `@alpha.txt `. Esc closes the menu or the list and keeps the draft, without a hint.
     - Not described: the header. At 40 columns it shows the product, model and billing on separate rows, and a cut workspace path, which depends on the run directory.
     - Negative path: no request and no proxy event. No file change is listed; the only changes are the session files and the temporary directory's file-watch probe, both timed effects.
+40. **Menu window, description column and long labels.** [menu-window-and-long-names-120x40](../../../fixtures/discovery/menu-window-and-long-names-120x40.json) and [-80x24](../../../fixtures/discovery/menu-window-and-long-names-80x24.json), evidence `a0920dbf-753d-4c1a-88e9-9ffa6f41bf00` (`win120-1`, `win120-2`, `win80-1`, `win80-2`).
+    - Mode: interactive, default (fullscreen) renderer, seeded onboarding, mock provider, no git; 120x40 or 80x24 from launch 1 on.
+    - Preconditions: the workspace of entry 36. The profile's `commands/` holds `probe-command-with-a-long-name.md` (a 30-character name) from launch 1 on; `probe-command-whose-name-runs-past-the-held-column.md` (50 characters) is added before launch 3.
+    - Invocation: in launches 2 and 3, `/`, then Up, Down, and Down once per entry plus once (81 and 82 presses), then Esc; then `/probe` and `/he`, and in launch 3 `/whose` between them.
+    - Observed, window: five rows above the composer's top rule. When an entry is selected, up to two rows of the entries above it are kept (an entry that does not fit whole is left out), the window is filled downward with whole entries, and then filled from above while rows remain. At 120x40 the window holds three or more rows above the selection at 7 positions in launch 2 (among them `/bug`, `/subtask` and the last entry after Up), and at 10 in launch 3; at 80x24, at 14 in each launch. The fixture's `windowModel` reproduces the selection and the window at every position of both walks in all four runs (84 readings per walk in launch 2, 85 in launch 3).
+    - Observed, column: descriptions start at 4 + the longest name (with its `/`) + 3, held at two fifths of the width plus 4 when that is smaller. At 120x40 that is 38 with the 30-character name and 52 (held) with the 50-character one; at 80x24 it is 36 (held) in both launches.
+    - Observed, labels: a label longer than the column less 6 is cut from its start, `…` followed by the end of the name: at 120x40 the 50-character name shows as `…-command-whose-name-runs-past-the-held-column` (46 cells), and at 80x24 both names are cut to 30 cells (`…robe-command-with-a-long-name`, `…ame-runs-past-the-held-column`).
+    - Observed, list: the user commands sit after the built-in commands, sorted by name (the 50-character name first); an entry's rows are the same wherever it is drawn (`entries`). A narrower column wraps more descriptions: 4 and 8 entries take two rows at 120x40 in launches 2 and 3, 42 and 43 at 80x24. `/whose` offers the 50-character command, then `/doctor`; `/he` lists it second, after `/help`.
+    - Static reading: the suggestion list gives the overlay list five rows and passes every entry's height to the window loop of `windowModel`. The name column is the widest label + 5 when that is at most floor(0.4 × columns), otherwise floor(0.4 × columns) + 2, and the list's padding puts the description 2 cells after it. A label wider than the column less 4 is cut from its start when it holds `/` or `\`.
+    - Negative path: no request, no proxy event and no file change apart from the timed session files and file-watch probe.
+47. **The classic renderer's list on small screens, and its padding.** [classic-list-size-70x24](../../../fixtures/discovery/classic-list-size-70x24.json), [-60x20](../../../fixtures/discovery/classic-list-size-60x20.json) and [-40x20](../../../fixtures/discovery/classic-list-size-40x20.json); [classic-list-padding-70x24](../../../fixtures/discovery/classic-list-padding-70x24.json), [-60x20](../../../fixtures/discovery/classic-list-padding-60x20.json) and [-40x20](../../../fixtures/discovery/classic-list-padding-40x20.json). Evidence `a0920dbf-…` (`cls70-1` to `cls40-2`, `clsb70-1` to `clsb40-2`, two runs per size).
+    - Mode: interactive, classic renderer (`settings.json` `tui` `"default"`), seeded onboarding, mock provider, no git; each size from launch 1 on.
+    - Preconditions: the workspace of entry 36; no contributions.
+    - Invocation, size case: `/`, then Up, Down, Down ×79 and Esc; `/he`, then Down ×10 and Esc; `/zzq` and Esc; `@`, then Down ×12 and Esc.
+    - Invocation, padding case: `/nosuch1` to `/nosuch8`, each submitted with Enter; then `/`, `/hel`, `/he`, `/zzq` and `@`, each opened, closed with Esc and cleared.
+    - Observed, size: the list takes half the screen's rows, at least 6 and at most 3 fewer than the screen: 12 rows at 70x24 and 10 at 60x20 and 40x20. A longer list draws one entry row fewer and an indicator row (`↓ b more`, `↑ a more`, or both two spaces apart): 11 entries at 70x24 and 9 at the other sizes. The menu lists the 78 classic entries, and the 79th Down returns to the first. The window keeps up to half its entry rows above the selection (5 or 4). Other descriptions are cut with `…`, and the selected one wraps onto a second row when the list is longer than its size or shorter than it. `/he`'s ten matches fill the 20-row sizes' list exactly, without an indicator, and there the selected entry is cut too; at 70x24 they fit with the selection wrapped. When every entry fits whole, all descriptions wrap (`/hel` at 70x24 in the padding case). The fixtures' `windowModel` matched every position of the menu and `/he` walks in all six runs. The bare `@` list's 11 rows fit at 70x24; at 20 rows it shows 9 and `↓ 2 more`.
+    - Observed, labels at 40 columns: names are cut from the start to 14 cells (`…low-authoring`), as in the fullscreen menu of entry 39. The header shows the product, model and billing on separate rows and the launch folder cut with `…`.
+    - Observed, padding: the no-match row and a list shorter than the list's size are followed by blank rows up to that size, and the row after the frame stays blank. Where the frame meets the screen's bottom, opening even the one-row no-match row scrolls the screen: the composer moves up to row 9 at 70x24 (24 − 3 − 12) and row 7 at the 20-row sizes, and never sits lower while a list is open (`listViews`). Esc closes the list; the composer does not move down, and the rows the list held stay blank.
+    - Observed, after an Enter: while the header, the transcript and the frame fit on the screen, the screen shows them again from its top row; once they do not fit, the new notice and frame follow the earlier ones. Each unknown command adds `∷ Unknown command: /nosuchN` and a blank row.
+    - Static reading: a non-overlay list's size is max(1, min(max(6, floor(rows / 2)), rows − 3)); a longer list shows an indicator row in its last row; the empty-list message is followed by size − 1 blank rows.
+    - Negative path: no request and no proxy event. The size case changes no file apart from the timed effects; the padding case writes `history.jsonl` (the eight unknown commands, in order) and its session transcript.
 
 Unverified:
 
