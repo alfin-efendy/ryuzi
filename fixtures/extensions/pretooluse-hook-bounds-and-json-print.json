@@ -269,7 +269,7 @@
         "toolRuns": "yes: marker/ created and PostToolUse ran",
         "providerRequests": 1,
         "result": "subtype success, is_error false, result '', num_turns 2, permission_denials [], stop_reason tool_use, terminal_reason hook_stopped",
-        "stopReasonShown": "nowhere in stdout or stderr; the transcript holds an attachment {type hook_stopped_continuation, message 'c10 JSON stop reason', hookName 'PreToolUse:Bash', toolUseID, hookEvent PreToolUse} rendered as a system-role reminder 'PreToolUse:Bash hook stopped continuation: c10 JSON stop reason'"
+        "stopReasonShown": "only as the hook's raw stdout: the PreToolUse hook_response record's output and stdout are both '{\"continue\": false, \"stopReason\": \"c10 JSON stop reason\"}\\n'. No other stdout record, no stderr byte and no request carries it. The transcript holds it in two attachments: {type hook_success, hookName 'PreToolUse:Bash', toolUseID, hookEvent PreToolUse, stdout the same raw line, exitCode 0, command} and {type hook_stopped_continuation, message 'c10 JSON stop reason', hookName 'PreToolUse:Bash', toolUseID, hookEvent PreToolUse}. Static reading: the second is sent to the model as a meta message 'PreToolUse:Bash hook stopped continuation: c10 JSON stop reason' when the conversation is next sent; these runs make no later request"
       }
     },
     {
@@ -330,5 +330,15 @@
     "The .claude.json backup and the transient claude/fswatch-probe-{hex12}/ tree follow ADR 0015 and are not compared.",
     "Every millisecond value is the smallest and largest of two runs, observed only; no millisecond bound is compared. scriptStartToHookResponse runs from the script's own first clock read to the hook_response record's written_at; launchToExit is the driver's wall time."
   ],
+  "remeasure": {
+    "evidenceId": "b57e51b4-bf3e-4ffd-a6f2-92bb71d7d370",
+    "cases": [
+      "JSON continue false with stopReason"
+    ],
+    "conditions": [
+      "the conditions, contributions and argv of this fixture, two runs (run-1 and run-2), each in a fresh probe root under its own probe directory; the proxy variables pointed at the runner's assigned port (127.0.0.1:19171), where a logger refused every request with 403 at once"
+    ],
+    "observed": "the runs agreed with each other and with both runs of the main evidence on every stdout record after normalization (paths, IDs, usage and the result record's timing fields removed). In all four runs the stop reason was in stdout only in the PreToolUse hook_response record's output and stdout, as the hook's raw stdout, and in the transcript's hook_success and hook_stopped_continuation attachments; the one request did not carry it, and stderr was empty. Result success, result '', num_turns 2, stop_reason tool_use, terminal_reason hook_stopped; marker/ created; PostToolUse ran; exit 0. No proxy connection, no non-loopback endpoint, no Credential Manager change and no process left in the job"
+  },
   "coverage": "Two runs per case in separate fresh profiles agreed on stdout records (volatile fields removed), stderr, exit status, every request's model, tools, roles and tool results, hook stdin and environment, the job's processes at exit, and every directory entry. Not covered: interactive mode (where the timeout notice and progress may be shown differently), \"shell\": \"powershell\" hooks, other hook events' size limits, JSON with exit 2, and permissionDecision defer."
 }
