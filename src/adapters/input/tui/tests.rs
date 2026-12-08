@@ -1523,6 +1523,61 @@ fn a_reply_taller_than_the_screen_wraps_and_pages_at_120x40() {
     assert_eq!(shell.screen(), bottom);
 }
 
+/// fixtures/terminal/reply-rendering-80x24.json, long-reply: at 80 columns the long paragraphs
+/// wrap at words two cells in; PageUp moves nine rows and the hint, drawn over the last row's text,
+/// leaves a blank cell on each side of it (also evidence 84d6d299-1239-40a5-8921-59d29076ec92,
+/// long80).
+#[test]
+fn a_long_reply_pages_at_80x24_and_its_hint_clears_a_cell_on_each_side() {
+    let (width, height) = (80, 24);
+    let mut boot = Boot::default();
+    let reply = long_reply();
+    let mut shell = answering(&mut boot, &[&reply]);
+    shell.prompt("Show the release notes.");
+    let long = |n: u32| {
+        [
+            format!("  Paragraph {n}. This long paragraph keeps going so that it wraps at both"),
+            "  terminal widths, This long paragraph keeps going so that it wraps at both".into(),
+            "  terminal widths, This long paragraph keeps going so that it wraps at both".into(),
+            "  terminal widths, end.".into(),
+        ]
+    };
+    let short = |n: u32| format!("  Paragraph {n}. Short paragraph.");
+    let bottom = content(&shell, width, height);
+    assert_eq!(bottom[..4], long(35));
+    assert_eq!(bottom[5], short(36));
+    assert_eq!(bottom[11], short(39));
+    assert_eq!(bottom[13..17], long(40));
+    assert!(bottom[18].starts_with("✻ Worked for "), "{:?}", bottom[18]);
+
+    shell.key_at(Key::PageUp, width, height);
+    let once = content(&shell, width, height);
+    assert_eq!(once[0], "❯ Show the release notes.");
+    assert_eq!(once[1], short(31));
+    assert_eq!(once[9..13], long(35));
+    assert_eq!(once[16], short(37));
+    assert_eq!(
+        once[18],
+        "  Paragraph 38. Short para Jump to bottom (ctrl+End) ↓"
+    );
+
+    shell.key_at(Key::PageUp, width, height);
+    let twice = content(&shell, width, height);
+    assert_eq!(twice[0], "❯ Show the release notes.");
+    assert_eq!(twice[1], short(28));
+    assert_eq!(twice[5..9], long(30));
+    assert_eq!(twice[16], short(34));
+    assert_eq!(
+        twice[18],
+        "  Paragraph 35. This long  Jump to bottom (ctrl+End) ↓  it wraps at both"
+    );
+
+    shell.key_at(Key::PageDown, width, height);
+    assert_eq!(content(&shell, width, height), once);
+    shell.key_at(Key::CtrlEnd, width, height);
+    assert_eq!(content(&shell, width, height), bottom);
+}
+
 /// The replies of fixtures/terminal/three-prompts-120x40.json (sse/reply_one.sse and the
 /// others): eight short paragraphs each.
 fn paragraphs(name: &str) -> String {
