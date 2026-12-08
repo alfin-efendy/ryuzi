@@ -1,0 +1,80 @@
+{
+  "case": "print-torn-record",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "04628e72-ed01-46a5-9d56-8f71badef87d",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "the conditions of print-create.json; each step starts its own mock answering 'Reply one.', 'Reply two.' and 'Reply three.'",
+    "step 1 creates S1 with 24 records, as print-create.json",
+    "between steps 1 and 2 the driver tears S1.jsonl while no comparator runs: it keeps lines 0 to 17, cuts line 18 (the assistant record 'Reply one.', 1205 bytes) after 602 bytes with no LF, and drops the 5 lines after it (prompt_snapshot, last-prompt, atis-latch, api-request-route, cost-state)",
+    "variant T: the file ends in the cut. Variant G: 32 NUL bytes and `#garbage tail, not JSON#` (56 bytes) follow the cut, still with no LF",
+    "orders: -c (step 2 `-c -p`, step 3 `--resume {S1} -p`) and -r (step 2 `--resume {S1} -p`, step 3 `-c -p`). Cases tornT-c, tornG-c, tornT-r and tornG-r ran twice each"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-c", "-p", "Second prompt.", "--output-format", "json"],
+  "stdinUtf8": "",
+  "steps": [
+    {
+      "n": 1,
+      "workingDirectory": "ws-a",
+      "argv": ["-p", "First prompt.", "--output-format", "json"],
+      "expected": "print-create.json: session S1, 24 records; then the tear"
+    },
+    {
+      "n": 2,
+      "workingDirectory": "ws-a",
+      "argv": ["-c", "-p", "Second prompt.", "--output-format", "json"],
+      "argvOrderR": ["--resume", "{S1}", "-p", "Second prompt.", "--output-format", "json"],
+      "expected": {
+        "exitCode": 0,
+        "stdout": "one JSON result line",
+        "stderrUtf8": "",
+        "sessionId": "S1: -c finds the torn file, and --resume finds it by ID",
+        "result": "'Reply two.', num_turns 1, total_cost_usd 0.00014800000000000002: the first turn's cost, whose cost-state line was dropped, is not counted",
+        "requestMessages": "[user: reminder, 'First prompt.'], [system], [assistant: 'No response requested.'], [user: 'Second prompt.']: the torn 'Reply one.' is not sent, and a synthetic assistant closes the unanswered turn",
+        "sessionFile": {
+          "repaired": false,
+          "torn": "the torn bytes (and in variant G the garbage tail) are kept as they were; the comparator first writes an LF, which ends the torn line, and appends after it. The torn line stays one unparsable line of 602 bytes (T) or 658 bytes (G)",
+          "appended": 15,
+          "order": [
+            "atis-latch", "api-request-route", "queue-operation enqueue 'Second prompt.'", "queue-operation dequeue", "api-request-route",
+            "assistant (synthetic): parent the prompt_snapshot attachment of line 13, the last record with a uuid before the tear; model '<synthetic>', message id a fresh UUID, stop_reason stop_sequence, content [text 'No response requested.'], isApiErrorMessage false",
+            "user 'Second prompt.': parent the synthetic assistant",
+            "api-request", "assistant 'Reply two.'", "attachment prompt_snapshot",
+            "last-prompt 'Second prompt.', leafUuid the prompt_snapshot attachment",
+            "mode", "atis-latch", "api-request-route", "cost-state"
+          ]
+        },
+        "otherFiles": "no backup, lock or side file of the session file is made"
+      }
+    },
+    {
+      "n": 3,
+      "workingDirectory": "ws-a",
+      "argv": ["--resume", "{S1}", "-p", "Third prompt.", "--output-format", "json"],
+      "argvOrderR": ["-c", "-p", "Third prompt.", "--output-format", "json"],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "sessionId": "S1",
+        "result": "'Reply three.', total_cost_usd 0.00029600000000000004",
+        "requestMessages": "[user: reminder, 'First prompt.'], [system], [assistant: 'No response requested.'], [user: 'Second prompt.'], [assistant: 'Reply two.'], [user: 'Third prompt.']",
+        "sessionFile": "9 records appended (two queue operations, api-request-route, the user with parent step 2's prompt_snapshot attachment, api-request, the assistant, last-prompt, api-request-route, cost-state); no new synthetic record; the torn line is still there, unchanged"
+      }
+    }
+  ],
+  "static": "When a session is deserialized and its chain ends on a user record (or, in some modes, an attachment), the comparator inserts a synthetic assistant with the text RO = 'No response requested.' (chunk-apeq4vjx.js; RO and the model name ss = '<synthetic>' are defined in chunk-nts0thhf.js). That a line that does not parse is skipped, and that the file is not repaired, is observed here, not read.",
+  "normalizations": [
+    "Substitute {S1}, {profile}, {mockPort} and the dummy key.",
+    "Compare the session file by record type, order, parent chain and the content of user and assistant records, and the torn line by its bytes; uuids, timestamps and request IDs are run-specific.",
+    "The tear's byte counts are this probe's choice, not the comparator's."
+  ],
+  "coverage": "Four variants ran twice each and agreed on every compared value. The tear cuts an assistant record after the request; a tear inside a user, attachment or tool-result record, a tear in the first line, a file with a BOM, CRLF line ends and a torn file in interactive mode are not covered. A real torn write was not produced: the tear was made by the driver while no comparator ran."
+}
