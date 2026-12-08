@@ -94,7 +94,7 @@ Wave 8 assignments, measured as entries 34 to 41 (comparator only):
 - [x] `permissions.defaultMode` in user, project and local settings, against `--permission-mode`, and untrusted, print (P27): entry 37.
 - [x] `permissions.additionalDirectories` with `--add-dir`, trusted and untrusted, print (P21, P27): entry 38.
 - [x] `WebFetch(domain:…)` allow, ask and deny rules in each settings file, print (P25): entry 39.
-- [ ] The permission prompt for a WebFetch and for a Read at 120x40, and "don't ask again" for each, with the rule written and its file (P25, P27): entry 40.
+- [x] The permission prompt for a WebFetch and for a Read at 120x40, and "don't ask again" for each, with the rule written and its file (P25, P27): entry 40.
 - [x] `disableBypassPermissionsMode` against `--dangerously-skip-permissions` and `--permission-mode bypassPermissions`, print (P27): entry 41.
 
 ### Probe conditions
@@ -547,6 +547,33 @@ All entries share these conditions, unless an entry says otherwise:
    - Negative path: the not-granted and denied cases.
    - Two runs per case in fresh profiles agreed on stdout (volatile fields removed), stderr, exit status, every request, the tool result, the page requests, the settings files and every directory entry added.
    - Not measured: the domain preflight (kept off to avoid a vendor request), the http upgrade, redirects, dotless host names, wildcard domains and managed rules.
+40. **The WebFetch and Read permission prompts and "don't ask again", 120x40.** [webfetch-read-ask-prompt-120x40](../../../fixtures/settings/webfetch-read-ask-prompt-120x40.json), evidence `b4f08359-cd63-4db4-9011-3fb8215ae385`. Interactive counterpart of entry 39.
+   - Invocation: interactive, `--permission-mode default`, trusted and onboarded profile. The user file sets `skipWebFetchPreflight: true`. The page is entry 39's loopback HTTPS server.
+   - The mock queues the case's tool call, `Done.`, the same call again and `Done again.`. The second prompt (`Fetch it again.` or `Read it again.`) is typed after `Done.`. Down moves through the choices, and Enter picks one.
+   - Preconditions, 10 cases:
+     - WebFetch of `https://127.0.0.1:{pagePort}/c09.txt` with no rule, with a user ask rule, and with a local ask rule `WebFetch(domain:127.0.0.1)`.
+     - Read of `{home}\outside\notes.txt`, outside the workspace, with no rule.
+     - Read of `{workspace}\src\a.txt` with a user ask rule `Read(src/**)`.
+   - Observed, WebFetch prompt: ` Fetch`, ` Claude wants to fetch content from 127.0.0.1`, the url and prompt between dashed rules, then ` Do you want to allow Claude to fetch this content?` and three choices: `❯ 1. Yes`, `2. Yes, and don't ask again for 127.0.0.1` and `3. No, and tell Claude what to do differently (esc)`. There is no footer, and Down stops at 3.
+   - With an ask rule, two lines come before the question: ` Rule WebFetch(domain:127.0.0.1) from {user settings|project local settings} says to ask.` and ` /permissions to update rules`.
+   - Observed, WebFetch choices:
+     - Yes fetches the page, `⎿  Received 45 bytes (200 OK)`, and the next fetch asks again.
+     - "Don't ask again" appends `WebFetch(domain:127.0.0.1)` to `allow` in `{workspace}\.claude\settings.local.json`. It creates the file (`{"permissions": {"allow": [rule]}}`, indented by two spaces, trailing LF), or adds `allow` after an existing `ask`. It also writes the home excludes file.
+     - Without an ask rule, the second fetch then runs with no prompt. It sends no page request (one GET in the session), but the page text goes to the helper again.
+     - With a user or local ask rule, the second fetch asks again even though the allow rule is now in the local file. The user file is never changed.
+   - Observed, Read outside the workspace: ` Read file`, `Read({home}\outside\notes.txt)` and ` Do you want to proceed?`, with three choices:
+     - `1. Yes`
+     - `2. Yes, allow reading from {home as /d/…}/outside during this session`
+     - `3. No`
+     - The footer reads ` Esc to cancel · Tab to amend`, without `Tab to amend` when choice 2 is focused.
+     - Choice 2 lets the second Read run with no prompt and writes no file. Yes asks again the next time.
+   - Observed, Read with an ask rule: the same prompt, but choice 2 is `Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session`. No line names the rule. Choice 2 reads the file and changes the footer to `⏵⏵ accept edits on`. The second Read still asks, now with only `1. Yes` and `2. No`. No file is written.
+   - Observed, No and Esc: the turn ends with `⎿  Interrupted · What should Claude do instead?`. No page request and no further provider request are sent.
+   - Requests: every main request (claude-opus-5-5) carries 15 tools. Each prompt adds a session-title request to claude-haiku-5-5, and each fetch adds the helper request. The WebFetch tool result is the helper's reply (`ok`). The Read results are `1\toutside line 1\n2\t` and `1\talpha\n2\t`. Every launch exits 0 after Ctrl+C twice.
+   - Negative path: No, Esc, and the ask rule that keeps prompting after "don't ask again".
+   - Two runs per case in fresh profiles agreed on every snapshot's rows, inverse spans and cursor, the exit status, the step outcomes, every request's model, tool count and tool results, the page requests, the settings files before and after, every settings content seen, and the directory entries. The pending tool line's blinking `●` is normalized.
+   - Static reading: `chunk-7efwbsvy.js` builds "Yes, and don't ask again for {host}" from a suggested `WebFetch(domain:{hostname})` rule. When the suggestion's destination is the user file, it adds ` in any project (user settings)`; that destination did not occur here.
+   - Not measured: Tab to amend, the text sent after No or Esc (held until the next prompt), a project ask rule, Edit and Write prompts, other modes and an untrusted workspace.
 41. **`disableBypassPermissionsMode` against the bypass options, print.** [disable-bypass-permissions-mode-print](../../../fixtures/settings/disable-bypass-permissions-mode-print.json), evidence `41385b6d-b78f-4d1a-8ef2-a78effed3b5e`.
    - Invocation: `-p "Create the marker directory." --output-format json` (and twice with text output), stdin at end of file, with `--dangerously-skip-permissions`, `--permission-mode bypassPermissions`, both of them with `--permission-mode acceptEdits`, `--settings` or no option. The mock queues the Bash call `mkdir c09-marker`.
    - Preconditions, 17 cases: `{"permissions": {"disableBypassPermissionsMode": "disable"}}` in the user, project or local file (trusted, and project and local untrusted) or inline; a user file that also sets `defaultMode` `bypassPermissions`; the value `true` instead of `"disable"`; and controls without the setting.

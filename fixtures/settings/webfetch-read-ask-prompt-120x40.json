@@ -1,0 +1,152 @@
+{
+  "case": "webfetch-read-ask-prompt-120x40",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "b4f08359-cd63-4db4-9011-3fb8215ae385",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every batch)",
+  "size": { "columns": 120, "rows": 40 },
+  "summary": "In default mode a WebFetch to a host with no rule, or with an ask rule, stops at a prompt with three choices: Yes, 'Yes, and don't ask again for {host}', and No. An ask rule adds a line naming the rule and its source. 'Don't ask again' appends WebFetch(domain:{host}) to the allow list of the workspace's local settings file, creating the file if needed, and the next fetch in the session runs without a prompt, unless an ask rule for the host exists, in which case the prompt returns. A Read outside the workspace offers a session-only choice for that directory instead, and a Read matched by an ask rule offers to switch the session to accept-edits mode. Neither Read choice writes any file. Choosing No, or pressing Esc, ends the turn with 'Interrupted · What should Claude do instead?' and sends nothing more.",
+  "conditions": [
+    "each run has a fresh probe root under a dedicated probe directory outside the account's home directory, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any directory between it and the drive root (checked before each batch). HOME and USERPROFILE are the probe root; CLAUDE_CONFIG_DIR is {home}\\profile; APPDATA, LOCALAPPDATA, TEMP and TMP are directories of the probe root; the workspace is {home}\\ws, not inside a git repository",
+    "the environment is built from scratch: SystemRoot, windir, SystemDrive, ComSpec, PATHEXT, a PATH of System32, Windows, Wbem and WindowsPowerShell only (git is not on PATH), NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, NO_PROXY=127.0.0.1,localhost and WT_SESSION set to a fixed value",
+    "HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19140, the loopback port assigned to this runner, which nothing bound: no listener was seen before each run or at any poll during it",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a logging stub that exits 255; the stub logged nothing",
+    "the profile's .claude.json is seeded with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters approved, and projects[{workspaceFwd}].hasTrustDialogAccepted true. The user file is {\"theme\": \"auto\", \"skipWebFetchPreflight\": true} plus the case's rules, so no domain check is sent to the comparator's vendor",
+    "the page is served over HTTPS on 127.0.0.1 at a free port ({pagePort}) by the runner's own loopback server, with a leaf certificate for IP 127.0.0.1 issued by a test CA made for this run; NODE_EXTRA_CA_CERTS names that CA's certificate, copied into the probe root as {home}\\ca\\c09-test-ca.pem. GET /c09.txt answers 200 text/plain 'C09 loopback page.' LF 'The marker word is heron.' LF (45 bytes)",
+    "the probe root also holds {home}\\outside\\notes.txt ('outside line 1' LF) and {workspace}\\src\\a.txt ('alpha' LF)",
+    "the dummy key has the form sk-ant-api03-… (68 characters). tools/mock-provider on a free loopback port answers requests for claude-opus-5-5 from a queue: the case's tool_use (ids toolu_c09_000001 and toolu_c09_000003), then 'Done.', then the tool_use again, then 'Done again.'. Requests for other models (the session-title request and the WebFetch helper, both to claude-haiku-5-5) get the reply 'ok'",
+    "conpty-capture at 120x40, argv --permission-mode default. The first prompt is typed after the composer appears; Down moves through the choices with 700 ms between keys; Enter picks the focused choice. Cases with a second turn type the second prompt after 'Done.' and, if a prompt appears again, press Esc. The session is ended by two Ctrl+C",
+    "the poller read the three settings files every 50 ms; settingsSequence lists the distinct contents it saw"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "NODE_EXTRA_CA_CERTS": "{home}\\ca\\c09-test-ca.pem"
+  },
+  "argv": ["--permission-mode", "default"],
+  "stdinUtf8": null,
+  "toolCalls": {
+    "webFetch": { "name": "WebFetch", "input": { "url": "https://127.0.0.1:{pagePort}/c09.txt", "prompt": "What is the marker word?" } },
+    "readOutside": { "name": "Read", "input": { "file_path": "{home}\\outside\\notes.txt" } },
+    "readSource": { "name": "Read", "input": { "file_path": "{workspace}\\src\\a.txt" } }
+  },
+  "screens": {
+    "webFetchPrompt": {
+      "rows": {
+        "27": "{lightHorizontalRule}",
+        "28": " Fetch",
+        "29": " Claude wants to fetch content from 127.0.0.1",
+        "31": "{lightDoubleDashRule}",
+        "32": " url: https://127.0.0.1:{pagePort}/c09.txt",
+        "33": " prompt: What is the marker word?",
+        "34": "{lightDoubleDashRule}",
+        "36": " Do you want to allow Claude to fetch this content?",
+        "37": " ❯ 1. Yes",
+        "38": "   2. Yes, and don't ask again for 127.0.0.1",
+        "39": "   3. No, and tell Claude what to do differently (esc)"
+      },
+      "cursor": { "row": 39, "column": 54, "visible": false },
+      "note": "Down moves the ❯ to choice 2 and then 3 and stops there; no footer row is shown"
+    },
+    "webFetchPromptWithAskRule": {
+      "rows": {
+        "24": "{lightHorizontalRule}",
+        "25": " Fetch",
+        "26": " Claude wants to fetch content from 127.0.0.1",
+        "28": "{lightDoubleDashRule}",
+        "29": " url: https://127.0.0.1:{pagePort}/c09.txt",
+        "30": " prompt: What is the marker word?",
+        "31": "{lightDoubleDashRule}",
+        "33": " Rule WebFetch(domain:127.0.0.1) from {source} says to ask.",
+        "34": " /permissions to update rules",
+        "36": " Do you want to allow Claude to fetch this content?",
+        "37": " ❯ 1. Yes",
+        "38": "   2. Yes, and don't ask again for 127.0.0.1",
+        "39": "   3. No, and tell Claude what to do differently (esc)"
+      },
+      "sources": { "user file": "user settings", "local file": "project local settings" }
+    },
+    "readOutsidePrompt": {
+      "rows": {
+        "8": "{blinkDot} Reading ~\\outside\\notes.txt",
+        "9": "  ⎿  ~\\outside\\notes.txt",
+        "27": "{lightHorizontalRule}",
+        "28": " Read file",
+        "30": "{lightDoubleDashRule}",
+        "31": " Read({home}\\outside\\notes.txt)",
+        "32": "{lightDoubleDashRule}",
+        "34": " Do you want to proceed?",
+        "35": " ❯ 1. Yes",
+        "36": "   2. Yes, allow reading from {homePosix}/outside during this session",
+        "37": "   3. No",
+        "39": " Esc to cancel · Tab to amend"
+      },
+      "cursor": { "row": 8, "column": 1, "visible": false },
+      "note": "with choice 2 focused the footer is ' Esc to cancel'; {homePosix} is the probe root as /d/…, forward slashes"
+    },
+    "readAskRulePrompt": {
+      "rows": {
+        "8": "{blinkDot} Reading src\\a.txt",
+        "9": "  ⎿  src\\a.txt",
+        "27": "{lightHorizontalRule}",
+        "28": " Read file",
+        "30": "{lightDoubleDashRule}",
+        "31": " Read({workspace}\\src\\a.txt)",
+        "32": "{lightDoubleDashRule}",
+        "34": " Do you want to proceed?",
+        "35": " ❯ 1. Yes",
+        "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session",
+        "37": "   3. No",
+        "39": " Esc to cancel · Tab to amend"
+      },
+      "note": "no line names the ask rule, unlike the WebFetch prompt. After switching to accept edits the same Read prompts again with only '❯ 1. Yes' and '  2. No' (rows 36 and 37)"
+    },
+    "interrupted": {
+      "rows": { "9": "  ⎿  Interrupted · What should Claude do instead?", "37": "❯", "39": "  ⏸ manual mode on · ? for shortcuts" },
+      "note": "after No or Esc; row 8 keeps the tool line ('● Fetch(https://127.0.0.1:{pagePort}/c09.txt)' or '  Read 1 file')"
+    },
+    "fetched": {
+      "rows": { "8": "● Fetch(https://127.0.0.1:{pagePort}/c09.txt)", "9": "  ⎿  Received 45 bytes (200 OK)", "11": "● Done." }
+    },
+    "read": {
+      "rows": { "8": "  Read 1 file", "10": "● Done." }
+    }
+  },
+  "cases": [
+    { "name": "webfetch-yes", "user": {}, "choice": 1, "first": "fetched", "second": "prompts again; Esc → interrupted", "files": "none written", "page": "1 GET", "requests": "haiku title, opus, haiku helper, opus (tool result 'ok') → 'Done.'; haiku title, opus; nothing after Esc" },
+    { "name": "webfetch-dont-ask-again", "user": {}, "choice": 2, "first": "fetched", "second": "fetched without a prompt → 'Done again.'", "files": "creates {workspace}\\.claude\\settings.local.json = \"{\\n  \\\"permissions\\\": {\\n    \\\"allow\\\": [\\n      \\\"WebFetch(domain:127.0.0.1)\\\"\\n    ]\\n  }\\n}\\n\" and writes {home}\\.config\\git\\ignore = '**/.claude/settings.local.json' LF", "page": "1 GET: the second fetch was served without a page request, yet its text went to the helper again", "requests": "8: two turns of haiku title, opus, haiku helper, opus (tool result 'ok')" },
+    { "name": "webfetch-no", "user": {}, "choice": 3, "first": "interrupted", "files": "none written", "page": "none", "requests": "haiku title, opus; nothing after the choice" },
+    { "name": "webfetch-user-ask-dont-ask-again", "user": { "permissions": { "ask": ["WebFetch(domain:127.0.0.1)"] } }, "choice": 2, "prompt": "with the rule line, source 'user settings'", "first": "fetched", "second": "prompts again (with the rule line); Esc → interrupted", "files": "creates the local file with the same allow rule and writes the excludes file; the user file is unchanged", "page": "1 GET" },
+    { "name": "webfetch-local-ask-dont-ask-again", "local": "{\"permissions\": {\"ask\": [\"WebFetch(domain:127.0.0.1)\"]}}", "choice": 2, "prompt": "with the rule line, source 'project local settings'", "first": "fetched", "second": "prompts again; Esc → interrupted", "files": "rewrites the local file as \"{\\n  \\\"permissions\\\": {\\n    \\\"ask\\\": [\\n      \\\"WebFetch(domain:127.0.0.1)\\\"\\n    ],\\n    \\\"allow\\\": [\\n      \\\"WebFetch(domain:127.0.0.1)\\\"\\n    ]\\n  }\\n}\\n\" (the existing ask key first) and writes the excludes file", "page": "1 GET" },
+    { "name": "read-outside-yes", "user": {}, "tool": "readOutside", "choice": 1, "first": "read; tool result '1\\toutside line 1\\n2\\t'", "second": "prompts again; Esc → interrupted", "files": "none written" },
+    { "name": "read-outside-session", "user": {}, "tool": "readOutside", "choice": 2, "first": "read", "second": "read without a prompt → 'Done again.'", "files": "none written" },
+    { "name": "read-outside-no", "user": {}, "tool": "readOutside", "choice": 3, "first": "interrupted (row 8 '  Read 1 file')", "files": "none written", "requests": "haiku title, opus; nothing after the choice" },
+    { "name": "read-user-ask-yes", "user": { "permissions": { "ask": ["Read(src/**)"] } }, "tool": "readSource", "choice": 1, "first": "read; tool result '1\\talpha\\n2\\t'", "second": "prompts again; Esc → interrupted", "files": "none written" },
+    { "name": "read-user-ask-accept-edits", "user": { "permissions": { "ask": ["Read(src/**)"] } }, "tool": "readSource", "choice": 2, "first": "read; the footer becomes '  ⏵⏵ accept edits on (shift+tab to cycle)'", "second": "prompts again with only Yes and No; Esc → interrupted", "files": "none written" }
+  ],
+  "expected": {
+    "exitCode": 0,
+    "composerFooter": "'  ⏸ manual mode on · ? for shortcuts' under --permission-mode default",
+    "requestTools": "every claude-opus-5-5 request carries 15 tools; the claude-haiku-5-5 requests carry none",
+    "otherFiles": "profile/.claude.json is updated and backups/, history.jsonl, sessions/ and projects/{projectKey}/ (memory/ and {uuid}.jsonl) appear; the home excludes file appears only in the cases whose choice wrote the local settings file"
+  },
+  "negativePath": "No and Esc end the turn and send nothing; an ask rule for the host brings the prompt back after 'don't ask again'; a session-only or accept-edits choice for Read writes no rule.",
+  "staticReading": "chunk-7efwbsvy.js builds the WebFetch choice 'Yes, and don't ask again for {host}' from a suggested rule WebFetch(domain:{hostname}) and adds ' in any project (user settings)' when the suggestion's destination is the user file; here the destination was the local file. The Bash and skill variants of the same choice are in that chunk and in chunk-kjvk014p.js.",
+  "identity": {
+    "undecided": {
+      "texts": "the prompt texts ('Claude wants to fetch content …', 'Do you want to allow Claude …', 'What should Claude do instead?') name the comparator's assistant; Ryuzi's wording follows its identity rules",
+      "settingsPaths": "the rule goes to the comparator's {workspace}\\.claude\\settings.local.json; Ryuzi's files are its own (ADR 0004 and ADR 0005)",
+      "helper": "the helper call uses the comparator's small model; Ryuzi's choice follows its model decisions"
+    }
+  },
+  "normalizations": [
+    "{home} is the probe root and {homePosix} its /d/… form, {profile} the configuration directory, {workspace} and {workspaceFwd} the workspace, {pagePort} and {mockPort} free loopback ports chosen per run, {projectKey} and {uuid} the comparator's session names.",
+    "{lightHorizontalRule} is a row of 120 '─' and {lightDoubleDashRule} a row of 120 '╌'. {blinkDot} is the pending tool line's leading '●', which blinks while the prompt waits; its phase is not compared.",
+    "Clock times ('done 11:23 AM'), the spinner verb and its duration in the turn summary line are not compared."
+  ],
+  "coverage": "Ten cases, two runs each in fresh profiles; the runs agreed on every snapshot's rows (normalized as above), active spans and cursor, the exit status, the step outcomes, every request's model, tool count and tool results, the page requests, every settings file before and after, the sequence of settings contents seen, the home excludes file and every entry added or changed in the probe root. Not measured: the domain preflight (skipped), Tab to amend, the text sent after No or Esc (it is held until the next prompt), a WebFetch whose destination is the user file, project-file ask rules, Edit and Write prompts, an untrusted workspace and the same prompts in other modes."
+}
