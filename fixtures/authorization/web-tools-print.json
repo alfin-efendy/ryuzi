@@ -128,5 +128,5 @@
     "Proxy and page-server records are compared without connection numbers, process IDs and times; the TLS ClientHello bytes are not compared.",
     "{productVersionToken} is claude-code/2.1.337 and {supportUrl} the vendor's support page, as recorded in identity.undecided.userAgent."
   ],
-  "coverage": "Two runs per case in separate fresh profiles agreed on stdout (volatile fields removed), stderr, exit status, every request's model, tool names, roles and tool_results, the proxy and page-server records, and every directory entry. Not covered: the domain check against a server that answers it (hosted, F14), WebFetch(domain:…) rules that do not match, a redirect to another host, binary or large pages, WebSearch's allowed_domains and blocked_domains, and the interactive prompts (a later fixture)."
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout (volatile fields removed), stderr, exit status, every request's model, tool names, roles and tool_results, the proxy and page-server records, and every directory entry. Not covered: the domain check against a server that answers it (hosted, F14), WebFetch(domain:…) rules that do not match, a redirect to another host, binary or large pages, WebSearch's allowed_domains and blocked_domains, and the interactive prompts (authorization/web-tools-120x40.json)."
 }

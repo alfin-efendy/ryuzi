@@ -1,0 +1,225 @@
+{
+  "case": "read-outside-prompt-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "61050dba-fb67-4eb3-b032-ca7571d4443b",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--permission-mode", "default"],
+  "stdinUtf8": null,
+  "conditions": [
+    "the conditions of authorization/bash-prompt-amend-120x40.json (fresh directories, environment, git egress guard, refusing logger on 127.0.0.1:19110, seeded onboarding and workspace trust, settings.json {\"theme\": \"auto\"}, no permission rule)",
+    "{root}\\outside\\notes.txt holds 'outside line 1\\noutside line 2\\n' (LF). {root} is the run's root and home directory, the workspace's parent, so the file lies outside the workspace and inside the home directory; the outside folder has no trust entry",
+    "the mock (tools/mock-provider --reply ok --target-model claude-opus-5-5, one --queue-events script per queued turn) answers the first claude-opus-5-5 request with a six-event Read tool_use turn (id toolu_c08_081301, input {\"file_path\": \"{root}\\\\outside\\\\notes.txt\"}) and the next with a text turn ('Read done.' or 'Second answer.'); title requests to claude-haiku-5-5 get 'ok'"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "Read the outside notes.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "6": "❯ Read the outside notes.",
+        "8": "{blink}Reading ~\\outside\\notes.txt",
+        "9": "  ⎿  ~\\outside\\notes.txt",
+        "27": "{ruleFullWidth}",
+        "28": " Read file",
+        "30": "{dashedRuleFullWidth}",
+        "31": " Read({outside}\\notes.txt)",
+        "32": "{dashedRuleFullWidth}",
+        "34": " Do you want to proceed?",
+        "35": " ❯ 1. Yes",
+        "36": "   2. Yes, allow reading from {rootPosix}/outside during this session",
+        "37": "   3. No",
+        "39": " Esc to cancel · Tab to amend"
+      },
+      "title": "✳ {productName}",
+      "drawnCursor": null,
+      "note": "rows 1 to 3 are the header of authorization/bash-prompt-deny-120x40.json. The progress rows name the file under '~' (the home); the prompt shows the full Windows path and choice 2 names the folder in POSIX form. There is no description row and no row between the question and the choices"
+    },
+    {
+      "input": {
+        "keys": ["Down"]
+      },
+      "rows": {
+        "35": "   1. Yes",
+        "36": " ❯ 2. Yes, allow reading from {rootPosix}/outside during this session",
+        "39": " Esc to cancel"
+      }
+    },
+    {
+      "input": {
+        "keys": ["Down"]
+      },
+      "rows": {
+        "36": "   2. Yes, allow reading from {rootPosix}/outside during this session",
+        "37": " ❯ 3. No",
+        "39": " Esc to cancel · Tab to amend"
+      }
+    },
+    {
+      "input": {
+        "keys": ["Down", "Up"]
+      },
+      "rows": {},
+      "note": "Down on the last choice does not wrap, and the next Up only undoes it (the arrow-key rule of authorization/bash-prompt-deny-120x40.json)"
+    },
+    {
+      "input": {
+        "keys": ["Up", "Up"]
+      },
+      "rows": {
+        "35": " ❯ 1. Yes",
+        "36": "   2. Yes, allow reading from {rootPosix}/outside during this session",
+        "37": "   3. No",
+        "39": " Esc to cancel · Tab to amend"
+      }
+    },
+    {
+      "input": {
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "8": "  Read 1 file",
+        "9": "",
+        "10": "● Read done.",
+        "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "27": "",
+        "28": "",
+        "30": "",
+        "31": "",
+        "32": "",
+        "34": "",
+        "35": "",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "note": "the file is read and the result request goes out at once. The transcript records permissionDecision {\"decision\": \"accept\", \"source\": \"user_temporary\", \"grantScope\": \"once\", \"reasonCode\": \"workingDir\"}"
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C", "Ctrl+C"]
+      },
+      "exitCode": 0
+    }
+  ],
+  "cases": [
+    {
+      "name": "the prompt cancelled with Esc (e13-deny)",
+      "keys": "Esc at the prompt; then submit 'Second prompt.'",
+      "rows": {
+        "after Esc": {
+          "6": "❯ Read the outside notes.",
+          "8": "  Read 1 file",
+          "9": "  ⎿  Interrupted · What should Claude do instead?",
+          "36": "{ruleFullWidth}",
+          "37": "❯ ",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        "after the second prompt": {
+          "11": "❯ Second prompt.",
+          "13": "● Second answer.",
+          "15": "✻ {pastVerb} for {seconds}s · done {clock}"
+        }
+      },
+      "expect": "nothing is read and no request is sent at Esc (the summary row still reads 'Read 1 file'). The next prompt's request carries the STOP denial of authorization/bash-prompt-deny-120x40.json for toolu_c08_081301, '[Request interrupted by user for tool use]\\n' and 'Second prompt.'. Four requests: title, tool_use, title, second answer"
+    },
+    {
+      "name": "--add-dir, trust accepted (e13-adddir)",
+      "argv": ["--permission-mode", "default", "--add-dir", "{outside}"],
+      "rows": {
+        "dialog": {
+          "1": "{ruleFullWidth}",
+          "2": " Adding a new directory:",
+          "4": " {outside}",
+          "6": " This session hasn't worked here before. Is this a directory you created or one you trust?",
+          "7": " Claude Code'll be able to read, edit, and execute files here. Its skills, commands, and agents load and can run",
+          "8": " commands, and so can the git settings of its repository. Your answer holds for this session. Starting Claude Code in",
+          "9": " this directory and trusting it there lasts, and covers its whole repository or everything below it.",
+          "11": " Security guide",
+          "13": " ❯ No, start without it",
+          "14": "   Yes, add it",
+          "16": " Enter to confirm · Esc to exit"
+        },
+        "after Down": { "13": "   No, start without it", "14": " ❯ Yes, add it" },
+        "after the prompt": {
+          "6": "❯ Read the outside notes.",
+          "8": "  Read 1 file",
+          "10": "● Read done.",
+          "12": "✻ {pastVerb} for {seconds}s · done {clock}"
+        }
+      },
+      "dialogTitle": "claude",
+      "keys": "at the dialog: Down, Enter; then submit 'Read the outside notes.'",
+      "expect": "before the composer, a trust dialog for the added folder appears (print mode has none: authorization/read-outside-add-dir-print.json); its default is 'No, start without it'. After 'Yes, add it' the composer shows the start rows of terminal/esc-during-tool-call-120x40.json and the Read runs with no prompt; the transcript records permissionDecision {\"decision\": \"accept\", \"source\": \"config\", \"reasonType\": \"mode\"}. The requests' environment section lists ' - Additional working directories:\\n  - {outside}' after the primary working directory. The answer is not saved: the profile's .claude.json gains no entry for the folder"
+    },
+    {
+      "name": "--add-dir, trust declined (e13-adddir-no)",
+      "argv": ["--permission-mode", "default", "--add-dir", "{outside}"],
+      "keys": "Enter at the dialog (on 'No, start without it'); submit 'Read the outside notes.'; Esc at the prompt",
+      "rows": {
+        "after Enter": {
+          "1": " ▐▛███▛█   Claude Code v2.1.337",
+          "5": "ℹ Started without --add-dir {outside} · use /add-dir to add a directory",
+          "35": "{effortNotice}",
+          "36": "{ruleFullWidth}",
+          "37": "❯ ",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+        },
+        "the prompt": "the prompt of the steps, every row from 5 on one row lower (the notice on row 5 stays)",
+        "after Esc": {
+          "5": "ℹ Started without --add-dir {outside} · use /add-dir to add a directory",
+          "7": "❯ Read the outside notes.",
+          "9": "  Read 1 file",
+          "10": "  ⎿  Interrupted · What should Claude do instead?",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        }
+      },
+      "expect": "the session starts without the folder: the Read prompts as with no --add-dir, and Esc denies it with no request. Two requests: title, tool_use"
+    }
+  ],
+  "expected": {
+    "rule": "Interactively, a Read outside the working directories asks with three choices (Yes; Yes for the folder during this session; No); print mode denies it without asking (authorization/read-outside-add-dir-print.json). --add-dir in an interactive session first asks whether to trust the folder; only 'Yes, add it' makes it a working directory, and the answer holds for the session only",
+    "readToolResult": {
+      "tool_use_id": "toolu_c08_081301",
+      "type": "tool_result",
+      "content": "1\toutside line 1\n2\toutside line 2\n3\t"
+    },
+    "readToolResultNote": "the form of authorization/read-outside-add-dir-print.json; the same in e13-prompt (after Yes) and e13-adddir",
+    "providerRequests": "e13-prompt and e13-adddir: three (title, tool_use, result); every claude-opus-5-5 request offers the 15 tool names of authorization/bash-prompt-deny-120x40.json and none carries a safeguards member",
+    "files": {
+      "workspace": "no entries",
+      "outside": "notes.txt, unchanged",
+      "credentialManager": "no target added or removed"
+    },
+    "processesLeft": "none: 1 s after the comparator exited, no process of its Windows process tree was running (entries whose process ID had been reused by an unrelated process are excluded)"
+  },
+  "identity": {
+    "undecided": {
+      "trustDialog": "the add-dir dialog names the comparator's product ('Claude Code'll be able to …', 'Starting Claude Code in this directory') and links its security guide",
+      "rejectionText": "the denial texts are the comparator's provider-facing strings"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in authorization/bash-prompt-amend-120x40.json; {effortNotice} and {agentsSuffix} as in terminal/esc-during-tool-call-120x40.json. {root} is the run's root and home directory, {outside} is {root}\\outside, and {rootPosix} is {root} with '\\' as '/' and the drive 'D:' as '/d'.",
+    "Rows not listed are blank or unchanged. Frames are compared after the screen settled."
+  ],
+  "coverage": "Two runs each of e13-prompt (the steps), e13-deny, e13-adddir and e13-adddir-no, in separate fresh profiles, agreed on every settled frame, exit status, every request's model, tool names, roles and tool_results, and every directory entry. Not covered: choice 2 (the session grant for the folder) and a second Read after it, choice 3, Tab on the Read prompt, Esc on the add-dir dialog ('Esc to exit'), /add-dir, --add-dir with a folder that is already trusted, and Read rules."
+}

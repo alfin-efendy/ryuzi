@@ -1,0 +1,232 @@
+{
+  "case": "bash-prompt-amend-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "4a59283d-3655-42b3-a497-d6a9af3ca79b",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--permission-mode", "default"],
+  "stdinUtf8": null,
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
+    "the environment is built from scratch: a minimal PATH (system32, Windows, Wbem, WindowsPowerShell; no git), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c08w8probeA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19110 (the node's assigned port), NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1 and WT_SESSION=0c08c08c-0000-4000-8000-c08c08c00008",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, and GIT_SSH_COMMAND naming a stub (Git for Windows' sh running a one-line script) that appends its arguments to a log and exits 255. Git is not on the launch PATH; the Bash tool runs Git for Windows' bash from its default location. The stub logged no line in any run",
+    "127.0.0.1:19110 is held by a logger that refuses every request with 403; no comparator process connected to it in any run of this fixture",
+    "onboarding is seeded: the profile's .claude.json has hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the key's last 20 characters approved in customApiKeyResponses and the workspace's projects entry {\"hasTrustDialogAccepted\": true}; the profile's settings.json is {\"theme\": \"auto\"}. There is no permission rule",
+    "the mock (tools/mock-provider --reply ok --target-model claude-opus-5-5 with one --queue-events script per queued turn) answers requests for other models (the session-title requests to claude-haiku-5-5) at once with a streamed 'ok', and the claude-opus-5-5 requests with the queued six-event turns in order: a tool_use turn (the shape of authorization/bash-default-deny-print.json) or a text turn",
+    "the scenario waits for the composer, submits the prompt, waits for the question row, waits 1.2 s more and snapshots; each key is followed by 0.8 s (1.2 s after Tab and after typed text, 2.5 s after Esc or Enter that closes a prompt) before the snapshot",
+    "keys are win32-input-mode records; typed text is sent as key records too; terminal queries are left unanswered"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse", "--queue-events", "queue-3.sse"],
+    "scripts": "queue-1: Bash tool_use toolu_c08_080901 {\"command\": \"mkdir marker\", \"description\": \"Create a marker directory\"}; queue-2: Bash tool_use toolu_c08_080902 {\"command\": \"mkdir marker2\", \"description\": \"Create the second marker directory\"}; queue-3: the text 'Second answer.'"
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "Create the marker directory.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "6": "❯ Create the marker directory.",
+        "8": "{blink}Creating a marker directory",
+        "9": "  ⎿  $ mkdir marker",
+        "25": "{ruleFullWidth}",
+        "26": " Bash command",
+        "27": " Create a marker directory",
+        "29": "{dashedRuleFullWidth}",
+        "30": " mkdir marker",
+        "31": "{dashedRuleFullWidth}",
+        "33": " Do you want to proceed?",
+        "34": " ❯ 1. Yes",
+        "35": "   2. Yes, and always allow access to {ws} from this project",
+        "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+        "37": "   4. No",
+        "39": " Esc to cancel · Tab to amend"
+      },
+      "title": "✳ {productName}",
+      "drawnCursor": null,
+      "note": "the prompt of authorization/bash-prompt-deny-120x40.json"
+    },
+    {
+      "input": {
+        "keys": ["Down", "Down", "Down"]
+      },
+      "rows": {
+        "34": "   1. Yes",
+        "37": " ❯ 4. No",
+        "39": " Esc to cancel · Tab to amend"
+      },
+      "note": "focus on 2 and 3 shows ' Esc to cancel' alone, as in authorization/bash-prompt-deny-120x40.json"
+    },
+    {
+      "input": {
+        "keys": ["Tab"]
+      },
+      "rows": {
+        "37": " ❯ 4. No, and tell Claude what to do differently",
+        "39": " Esc to cancel"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 10
+      },
+      "note": "Tab turns the focused No row into a one-line input: the label becomes 'No, ' and the rest of the row is a placeholder until text is typed. The command shown in the prompt is not editable; ' · Tab to amend' is gone from the hint row"
+    },
+    {
+      "input": {
+        "text": "Use marker2 instead."
+      },
+      "rows": {
+        "37": " ❯ 4. No, Use marker2 instead."
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 30
+      }
+    },
+    {
+      "input": {
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "8": "{blink}Creating the second marker directory",
+        "9": "  ⎿  1 action not run · rejected",
+        "10": "  ⎿  $ mkdir marker2",
+        "27": " Create the second marker directory",
+        "30": " mkdir marker2",
+        "34": " ❯ 1. Yes",
+        "37": "   4. No",
+        "39": " Esc to cancel · Tab to amend"
+      },
+      "drawnCursor": null,
+      "note": "the first call is not run. The denial and the typed text go to the provider at once in a new request (no title request first, no '[Request interrupted …]' block), and the reply's tool_use for marker2 opens a second prompt of its own, with the same four choices and focus back on 1. The amended action is the model's new call; the prompt never changes the pending command"
+    },
+    {
+      "input": {
+        "keys": ["Esc"]
+      },
+      "rows": {
+        "8": "  Did not run 2 calls",
+        "9": "  ⎿  $ mkdir marker",
+        "10": "  ⎿  Interrupted · What should Claude do instead?",
+        "11": "  ⎿  1 action not run · rejected",
+        "25": "",
+        "26": "",
+        "27": "",
+        "29": "",
+        "30": "",
+        "31": "",
+        "33": "",
+        "34": "",
+        "35": "",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "title": "✳ {productName}",
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "note": "the second call is not run and no request is sent; the composer returns. The workspace stays empty"
+    },
+    {
+      "input": {
+        "text": "Second prompt.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "13": "❯ Second prompt.",
+        "15": "● Second answer.",
+        "17": "✻ {pastVerb} for {seconds}s · done {clock}"
+      }
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C", "Ctrl+C"]
+      },
+      "exitCode": 0
+    }
+  ],
+  "cases": [
+    {
+      "name": "the second prompt denied with No",
+      "keys": "as the steps, but on the second prompt Down, Down, Down and Enter instead of Esc",
+      "expect": "the rows, drawn cursor, requests, tool_results and directory entries of the steps. Focus on '4. No' shows ' Esc to cancel · Tab to amend'"
+    },
+    {
+      "name": "Tab on Yes, then Enter with text",
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+        "scripts": "queue-1: the Bash tool_use toolu_c08_080901 of the steps; queue-2: the text 'Amend done.'"
+      },
+      "keys": "after the prompt: Tab, the text 'Then report the path.', Enter",
+      "rows": {
+        "after Tab": { "34": " ❯ 1. Yes, and tell Claude what to do next", "39": " Esc to cancel" },
+        "after the text": { "34": " ❯ 1. Yes, Then report the path." },
+        "after Enter": { "8": "  Ran 1 shell command", "10": "❯ Then report the path.", "12": "● Amend done.", "14": "✻ {pastVerb} for {seconds}s · done {clock}", "36": "{ruleFullWidth}", "37": "❯ ", "38": "{ruleFullWidth}", "39": "  ⏸ manual mode on · ? for shortcuts" }
+      },
+      "drawnCursor": { "after Tab": { "row": 34, "column": 11 }, "after the text": { "row": 34, "column": 32 }, "after Enter": { "row": 37, "column": 2 } },
+      "expect": "the command runs (marker/ is created) and one request is sent at once: its last user message holds the tool_result {\"tool_use_id\": \"toolu_c08_080901\", \"type\": \"tool_result\", \"content\": \"(Bash completed with no output)\", \"is_error\": false} followed by a text block 'Then report the path.'. The typed text is drawn as a user prompt row. Three requests in all: title, tool_use, result"
+    },
+    {
+      "name": "Tab toggles, and No with an empty input",
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+        "scripts": "queue-1: the Bash tool_use toolu_c08_080901; queue-2: the text 'Second answer.' (not reached)"
+      },
+      "keys": "after the prompt: Tab, Tab, Down, Down, Down, Tab, Enter, Esc",
+      "rows": {
+        "after the first Tab": { "34": " ❯ 1. Yes, and tell Claude what to do next", "39": " Esc to cancel" },
+        "after the second Tab": { "34": " ❯ 1. Yes", "39": " Esc to cancel · Tab to amend" },
+        "after Tab on No": { "37": " ❯ 4. No, and tell Claude what to do differently", "39": " Esc to cancel" },
+        "after Enter": { "8": "  Did not run 1 call", "9": "  ⎿  $ mkdir marker", "10": "  ⎿  Interrupted · What should Claude do instead?", "37": "❯ ", "39": "  ⏸ manual mode on · ? for shortcuts" }
+      },
+      "expect": "a second Tab closes the input and restores the plain row and hint. Enter on an empty No input is a plain No: nothing runs, no request is sent, and the session transcript records the tool_result with the 'STOP what you are doing and wait for the user to tell you how to proceed.' text of authorization/bash-prompt-deny-120x40.json, toolUseResult 'User rejected tool use', and a user text '[Request interrupted by user for tool use]'. The final Esc on the composer changes nothing. Two requests: title, tool_use"
+    }
+  ],
+  "expected": {
+    "rule": "Tab to amend adds text to the answer; it does not edit the pending call. On a Yes choice the call runs and the text is sent with its result as the user's next message; on No the call is denied and the text is sent as the denial's reason; both send the request at once. An amended target arrives only as a new call from the model, which is prompted like any other",
+    "providerRequests": "steps: five (title, tool_use, the denial with feedback, title, second answer). The third request's last user message is one tool_result block; the fifth adds the plain denial of the second call",
+    "thirdRequest": {
+      "toolResult": { "type": "tool_result", "content": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To tell you how to proceed, the user said:\nUse marker2 instead.", "is_error": true, "tool_use_id": "toolu_c08_080901" }
+    },
+    "fifthRequest": {
+      "lastUserMessage": [
+        { "type": "tool_result", "content": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.", "is_error": true, "tool_use_id": "toolu_c08_080902" },
+        { "type": "text", "text": "[Request interrupted by user for tool use]\n" },
+        { "type": "text", "text": "Second prompt." }
+      ]
+    },
+    "toolsOffered": "15 names, as authorization/bash-prompt-deny-120x40.json; no request carries a safeguards member",
+    "files": {
+      "workspace": "no entries in the denial cases; marker/ in the Yes case",
+      "credentialManager": "no target added or removed"
+    },
+    "processesLeft": "none: 1 s after the comparator exited, no process of its Windows process tree was running (entries whose process ID had been reused by an unrelated process are excluded)",
+    "staticReading": "chunk-kjvk014p.js: Tab toggles the feedback input ('amend') only while a Yes or No choice with a feedback form has focus; the input placeholders are 'and tell Claude what to do next' (Yes) and 'and tell Claude what to do differently' (No)"
+  },
+  "identity": {
+    "undecided": {
+      "feedbackPlaceholders": "'tell Claude what to do next' and 'tell Claude what to do differently' name the comparator's assistant ({assistantName})",
+      "rejectionText": "the tool_result texts, including 'To tell you how to proceed, the user said:', are the comparator's provider-facing strings",
+      "autoMode": "choice 3 depends on the comparator's server-side safety check; whether Ryuzi offers it is not decided (ADR 0025 says no auto mode)"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in authorization/bash-prompt-deny-120x40.json: {blink}, {pastVerb}, {seconds}, {clock}, {productName}, {assistantName}, {ruleFullWidth}, {dashedRuleFullWidth}, {ws}; header rows 1 to 3 as there.",
+    "Rows not listed are blank or unchanged from the previous step. Trailing spaces are ignored. A drawn cursor is an inverse one-cell span. The terminal cursor stays hidden in the alternate buffer.",
+    "Frames are compared after the screen settled; byte sequences, repaint order and timing within a step are not compared."
+  ],
+  "coverage": "Two runs each of the steps (e9-amend-no-esc), the No variant (e9-amend-no-no), the Yes case (e9-amend-yes) and the toggle case (e9-tab-toggle), in separate fresh profiles, agreed on every settled frame, exit status, every request's model, tool names, roles and tool_results, and every directory entry. Not covered: Tab on choices 2 and 3 (where the hint is hidden), multi-line feedback, Esc inside an open input, editing the typed text, and feedback on Edit or Write prompts."
+}

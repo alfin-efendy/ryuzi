@@ -92,5 +92,5 @@
     "The tool_result object is compared without its cache_control member. Usage, cost, timing and ID fields of the result object are not compared.",
     "claude/fswatch-probe-{hex12}/probe is a transient file and is compared out (ADR 0015)."
   ],
-  "coverage": "Two runs per case in separate fresh profiles agreed on stdout (volatile fields removed), stderr, exit status, both requests and every directory entry. Not covered: --add-dir with a file path or a missing folder, read rules (Read(path)), and the interactive prompt (a later fixture)."
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout (volatile fields removed), stderr, exit status, both requests and every directory entry. Not covered: --add-dir with a file path or a missing folder, read rules (Read(path)), and the interactive prompt (authorization/read-outside-prompt-120x40.json)."
 }
