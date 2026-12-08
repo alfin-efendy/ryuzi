@@ -29,6 +29,14 @@ Discover a command, an alias and a workspace mention; dismiss one and invoke ano
 - [x] Reconcile the menu and the @ list with user, project and plugin commands, skills, agents and an MCP server, and in the classic renderer. Record what a submitted @ file mention sends, in a git repository and outside one. See entries 9-16.
 - [x] Restate the session files in every launch file list as timed effects, with their timing from the composer's first frame ([ADR 0015](../../../docs/adr/0015-compare-persistent-files-not-transient-ones.md)). Define `{pid}`, `{hash}` and `{timestamp}`, and name `proxyEvents` consistently. State the key form behind the small-model requests. Measure the menu and the @ list at 80x24, and what a submitted directory, line range, path with spaces, outside file, agent or MCP resource mention sends. See entries 17-23, and entries 24 and 25 for the corrections that followed the wave 4 verification.
 - [x] Measure the @ list and a submitted mention in git repositories with commits, from a repository subfolder and in a linked worktree; the classic renderer at 80x24; ignored, binary, large and empty files and a directory in a mention; and, observed only under ADR 0015, the session-file status of other submissions, of panels and of `/clear`. See entries 26-32.
+- [x] Before P04 clears them, find whether the agent and resource rows depend on the run directory. Also:
+  - state the warm-up's marketplace precondition, with and without concurrent load;
+  - measure the @ list in git and the classic renderer's panels and submissions at 80x24;
+  - measure menu and @-list keys without a fixture;
+  - measure contributed command clashes, invalid front matter, profile subfolders and a description column past 32;
+  - measure the menu and the @ list at 70x24, 60x20 and 40x20.
+
+  See entries 33-39.
 - [ ] Reconcile the menu in the remaining modes: signed in to an account, and in Windows Terminal itself. Blocked:
   - Signed in to an account: no authorized account is available. The probe discipline allows no real credentials and no network beyond loopback. In the pinned build, the account profile comes from the OAuth service (`/api/oauth/profile` on `https://api.anthropic.com`, or one of three listed non-loopback hosts that `CLAUDE_CODE_CUSTOM_OAUTH_URL` accepts), not from `ANTHROPIC_BASE_URL` (static reading). The loopback mock therefore cannot supply it. Answering for that service at the loopback proxy would measure invented account replies, not the signed-in mode.
   - Windows Terminal itself: moved to [P50](64-close-the-release-scope-against-evidence.md) on 2026-12-07; until then conhost is the comparison terminal, an accepted harness limitation ([ADR 0001](../../../docs/adr/0001-parity-contract.md)). [conpty-capture](../../../tools/conpty-capture/README.md) can launch only the inbox conhost. Its README records that the conhost bundled with Windows Terminal could not be launched because access was denied. No harness drives a Windows Terminal window.
@@ -149,6 +157,49 @@ Entries 26-32 rest on evidence `c3ff8ec3-55f6-42c6-908e-29faab9a00b8`. Their con
   - Workspace: unchanged; the repositories keep the `.git` the probe's git commands made.
 - Two runs of every case agreed step by step on every listed row, selection, drawn cursor, window position, file change, mock request and proxy event, after the normalizations in each fixture. The fixture generator checked each value against both runs and stopped at any difference. In entries 31 and 32 it also checked the order and fields of every session-file change; the times are given as the observed minimum and maximum.
   - The only differences were the completion line's verb and clock, session IDs, process IDs, the derived session name's two hexadecimal digits, and the times. Both runs drew the tied @ matches of entries 29 and 30 in the same order.
+
+### Probe conditions for entries 33-39
+
+Evidence for these entries:
+
+- entry 33: `17180a8e-1c4a-4563-89ec-f5dec817ec99`;
+- entries 34 and 35: `43c5b924-c44d-453c-b6a5-bc19eee4b0ef`;
+- entries 36-38: `3278d8a6-d4ff-4ca5-8a4d-d602692c543d`;
+- entry 39: `886615d9-242a-4738-98b3-9cc071c25ed0`.
+
+The conditions are those of entries 26-32, with these differences:
+
+- The refusing logger listened on the node's assigned proxy port, 127.0.0.1:19110.
+- The measured launches' empty `proxyEvents` hold only because launch 1 recorded the marketplace attempt before its Ctrl+C (entry 34). Every fixture that uses the warm-up now says so in its warm-up condition.
+- Where git was on `PATH` (entry 34 and the git case of entry 35), `GIT_SSH_COMMAND` named a stub that logged its arguments in the run directory and exited 255. Git's SSH transport therefore opened no connection.
+- A load monitor ran in every launch. It sampled CPU use every 0.5 s and counted the pseudo-console harness processes every second. Other probe nodes ran on the machine at the same time: 2-8 such processes.
+- The first input came 1.8-1.9 s after the composer's first frame in every measured launch (watcher clock).
+- The terminal size was set from launch 1 on: 120x40, 80x24, 70x24, 60x20 or 40x20, as each entry says.
+- What the runs left behind is listed in each evidence's `leftovers/`. Beyond entries 26-32's list:
+  - an empty `plugins/marketplaces/` where git was on `PATH`;
+  - the contributed profile files of entries 33 and 38.
+- Two runs of every case agreed on every listed row, selection, drawn cursor, hint, file change, mock request and proxy event, after each fixture's normalizations. Entry 33's forms B and C are the exception: rows recorded per form are not compared across forms. The fixture writers checked every value against both runs and stopped at any difference.
+  - Classic launch 3 of entry 35 differed only in the order in which the mock received each submission's naming request and turn. The fixture compares those requests in a canonical order and lists each run's order.
+
+### Probe conditions for the wave 7 correction round
+
+The independent verification `19920cd3-86f3-469e-bf16-31519860ba15` of `8ad1c74` rejected six fixtures. The cases it rejected were measured again under the conditions of entries 33-39, with these differences:
+
+- Evidence:
+  - entries 36 and 37 at both sizes, and entry 38 at 80x24: `58b2db97-a7b8-4563-a674-0e0b96ce9fe3` (`k120-1`, `k120-2`, `k80-1`, `k80-2`, `c80-1`, `c80-2`);
+  - entry 34's short case: `6f5815a0-889b-4893-b896-d60a936e710e` (`mk-<repository>-late-<n>` and `mk-<repository>-early-<n>`).
+- The run directories lay in a new label folder of the same probe root. The driver is wave 7's, with two changes:
+  - every draft clear of the keys runs is End, then Backspace;
+  - the `late` and `early` launch 1 variants of entry 34.
+- The fixture writers of wave 7, changed only in the wording and in listing the exit write at 80x24, checked every value against both new runs and stopped at any difference. Run on the wave 7 runs of `3278d8a6-…`, the same writers gave the same fixtures, apart from the evidence fields and the coverage.
+
+### Probe conditions for the wave 7 second correction round
+
+The independent verification `eb2327ce-f2be-4349-8404-4464032e13d3` of `2032e8c` rejected two fixtures. Their exit steps listed `.claude.json`'s exit write but not the session transcript's write after the Ctrl+C. The two cases were measured again under the conditions of the first correction round, with these differences:
+
+- Evidence: entries 37 and 38 at 80x24, `48cf3cee-9df3-475a-a62b-b6adf3b0b202` (`k80-1`, `k80-2`, `c80-1`, `c80-2`).
+- The run directories lay in another new label folder of the same probe root. The driver's cases are unchanged.
+- The fixture writers now read each exit step's list from the runs: every change the file lists keep, from the Ctrl+C on. They checked it and every other value against both new runs and stopped at any difference. Run on the 80x24 runs of `58b2db97-…` and of `3278d8a6-…`, they give the same lists.
 
 ### Timed effects
 
@@ -531,16 +582,161 @@ Session files, evidence `3790c10e-7fdf-4a25-aa05-f410118b389d`, recorded as `ses
     - Observed: the first transcript file appeared when `/model` closed, not with `/help`. Each `/clear` modified the old transcript and added the new session's file in the same step.
     - Finding: the verification of `54a402e` reported `busy` 30.7 ms after `/clear`'s Enter (see Timed effects). In both runs here, no `busy` was written for `/clear`; `statusUpdatedAt` did not change. The case that verification timed is not in this evidence.
     - Negative path: Esc on a panel or picker changes nothing but the status.
+33. **Agent and resource rows and the run directory.** [agent-mentions-120x40](../../../fixtures/discovery/agent-mentions-120x40.json) and [agent-and-resource-mentions-120x40](../../../fixtures/discovery/agent-and-resource-mentions-120x40.json), restated; evidence `17180a8e-1c4a-4563-89ec-f5dec817ec99`.
+    - Mode: interactive, fullscreen, 120x40, seeded onboarding, mock provider, no git.
+    - Preconditions: the contributions of both committed fixtures, unchanged. Three run-directory forms, two runs each, in one label folder: A, whose path holds no query's letters in order (`km1`, `km2`; `kq1`, `kq2`); B, whose run directory's own name holds every query (`probe-ag-archive-<n>`; `shared-agent-no-desc-<n>`); C, B's name one character longer.
+    - Invocation: the @ steps of agent-mentions-120x40 (`@`, Down ×16, Esc; `@shared`; `@agent`, Down ×3, Enter; `@no-desc`) and a launch that reads the `@shared`, `@agent` and `@no-desc` lists whole. The submissions of agent-and-resource-mentions-120x40 (`@"probe-agent (agent)" say hello`, Enter; `@archive`, Down, Enter, `summarize it`, Enter), with `@probe-ag` before them, and a launch that reads the `@probe-ag` and `@archive` lists whole.
+    - Observed: yes, every row with an absolute path depends on the run directory. Form A reproduces the committed agent-mentions rows. `@shared` gives the run directory itself on row 33 in forms B and C, and `@no-desc` adds the run directory and the folders that lead to the loaded agent files. `@agent` shows the same five rows in every form, because the agents rank above the paths, but the last entry of its 15-entry list differs.
+    - Observed: `@probe-ag` lists the agent file's absolute path at row 35, after both resources, in form A. The committed fixture had it at row 33, above them, in run directories named `run-agentres-<n>`. Forms B and C put the run directory at row 33 and the absolute path sixth.
+    - Observed: `@archive` offers only the resource in form A. In forms B and C, it offers the run directory first, then the resource and four folders or files below the run directory. Down then selects `{runDir}\`, Enter inserts it, and the submission becomes a folder mention: `⎿  Listed directory ..\`, a Bash `ls` call and no `resources/read`.
+    - Observed: rows without an absolute path, the agent and resource rows, the description columns (52 and 36), the typed agent mention and its request agreed in all six runs. Forms B and C agreed with each other after the normalizations.
+    - Observed: the merged list shows at most 15 rows. `@agent` holds 15 while more files match, such as `.claude\agents\shared-agent.md`.
+    - Correction (verification `19920cd3-86f3-469e-bf16-31519860ba15` of `8ad1c74`, run `km1`): form A's condition covers every folder down to the folders that hold the loaded agent files, not only the folders down to the workspace. Under that verification's label folder, which holds `probe` and a later `-`, `{workspace}\.claude\agents\` matched `@probe-ag` with the `a` of `.claude` and the `g` of `agents`, and was listed. `runDirForms.A` of both fixtures now states the condition that way.
+    - Fixture: both fixtures now carry `evidenceId` `17180a8e-…`, `runDirForms`, `pathDependence` and `staticReading`. Rows that differ between forms are `pathDependentRows`, given per form and not compared across forms; so are `drawnCursorByForm`, `selectedByForm`, `mockRequestsByForm` and `serverMethodsByForm`. `{labelDir}` is defined. Each case gains a launch with the whole lists and an exit step.
+    - Negative path: no measured launch opened a proxy connection; the agent and resource lists were dismissed with Esc without a change.
+34. **The warm-up launch and the marketplace record.** [warmup-marketplace-record-120x40](../../../fixtures/discovery/warmup-marketplace-record-120x40.json), evidence `43c5b924-c44d-453c-b6a5-bc19eee4b0ef` (`mk-<repository>-<variant>-<n>`), and for the `late` and `early` variants of the correction round `6f5815a0-889b-4893-b896-d60a936e710e` (same run names). The precondition is now part of the warm-up condition in the nine fixtures that use launch 1 as a warm-up (entries 13, 23 and 26-32).
+    - Mode: interactive, fullscreen, 120x40, seeded onboarding, mock provider; git on `PATH`. `GIT_SSH_COMMAND` names a stub (Git for Windows' `sh` running a one-line script) that logs its arguments in the run directory and exits 255.
+    - Preconditions: the repositories of [mention-list-git-commits-120x40](../../../fixtures/discovery/mention-list-git-commits-120x40.json) (`gitc`) and [git-subfolder-and-worktree-120x40](../../../fixtures/discovery/git-subfolder-and-worktree-120x40.json) (`sub`), two runs of each variant:
+      - quiet: launch 1 is the composer, 8 s idle, Ctrl+C twice;
+      - load: as quiet, with 16 busy-loop processes, one per logical processor, keeping CPU use at 100% through launch 1;
+      - short (`43c5b924-…`) and late (`6f5815a0-…`): the composer, 0.3 s idle, a file snapshot, then Ctrl+C twice; the snapshot delays the Ctrl+C;
+      - early (`6f5815a0-…`): the composer, then Ctrl+C twice 0.3 s after its first frame, with no snapshot in between;
+      - none: no launch 1.
+
+      A load monitor sampled CPU use and counted pseudo-console harness processes. Other probe nodes ran at the same time (2-8 such processes in `43c5b924-…`, 1-3 in `6f5815a0-…`).
+    - Invocation: launch 1 as the variant says, then launch 2 with the committed fixture's steps.
+    - Observed: every launch 1 of the quiet, load, short and late variants made the whole attempt:
+      1. `CONNECT downloads.claude.ai:443`, refused;
+      2. `CONNECT github.com:443`, refused;
+      3. two SSH commands to the stub: `-G -o SendEnv=GIT_PROTOCOL git@github.com`, then `git@github.com git-upload-pack 'anthropics/claude-plugins-official.git'`.
+
+      `.claude.json` then recorded fail reason `unknown`, retry count 1 and a next retry 7,200,000 ms after the attempt.
+    - Observed, timing (watcher clock, from the composer's first frame):
+      - quiet: the record came 0.63-0.79 s (632-793 ms) after the first frame, against Ctrl+C at 8446-8467 ms;
+      - load: 5.3-8.6 s, against Ctrl+C at 8.5-9.0 s. Every load run recorded before Ctrl+C, with 0.44, 0.91, 1.62 and 3.22 s to spare;
+      - short: 591-733 ms, against Ctrl+C at 1304-1531 ms;
+      - late: 617-724 ms, against Ctrl+C at 949-1441 ms (`6f5815a0-…`).
+    - Observed: in the 16 runs whose launch 1 recorded the attempt (quiet, load and short of `43c5b924-…`, late of `6f5815a0-…`), launch 2 opened no proxy connection and ran no SSH command. In all 24 runs launch 2's rows, selections and drawn cursors matched the committed fixture (`check2.py`: 0 differences in every run).
+    - Observed, none: launch 2 made the attempt itself: the same two CONNECTs and two SSH commands, with the record at 0.62-2.24 s. It also added `plugins/marketplaces/` to the profile and a `claude` folder to temp. Its rows, selections and drawn cursors still matched. So the fixtures' empty `proxyEvents` depend on launch 1's record; their screens do not.
+    - Timed rule: launch 1 records the attempt only if its Ctrl+C comes after the record.
+      - The wave 7 fixture gave the short case's record and launch 2's empty `proxyEvents` as fixed values. The verification `19920cd3-86f3-469e-bf16-31519860ba15` of `8ad1c74` sent launch 1's Ctrl+C 316-318 ms after the first frame: launch 1 made both CONNECTs (in `gitc` also both SSH commands) and exited without a record, and launch 2 made the attempt itself.
+      - Measured again in `6f5815a0-…`, two runs per repository and variant. `late` repeats the short steps; its compared values equal the short case's. In `early` the Ctrl+C came at 342-384 ms, and launch 1 exited with no `officialMarketplace*` key in `.claude.json`. It made both CONNECTs before it exited in all four runs; `mk-sub-early-1` also ran the stub's `-G` query, and the other three ran no SSH command. Launch 2 made the attempt itself: both CONNECTs, both SSH commands, and the record at 629-691 ms, as in `none`.
+      - The fixture replaces the short case with `late` and `early` cases, each with its own `evidenceId`, and states the rule as `timedRule`. Launch 1's proxy events and SSH commands in `early` depend on the timing; they are given per run and not compared.
+    - Static reading: the auto-install is skipped when the record says installed, `policy_blocked` or 10 or more attempts, or when the next retry time is still in the future. `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL` records `policy_blocked`. Each failure n sets the next retry 3,600,000 ms × 2^n later, at most 7 days.
+    - Finding, probe discipline: with git on `PATH`, the clone falls back to SSH after the refused HTTPS clone, and SSH does not use `HTTPS_PROXY`. Earlier git runs had no SSH stub: entry 16's git case, entries 26-28 and 30, and R2. In those runs git's own ssh ran toward `github.com`, and whether it connected is unverified. Their captures were not touched.
+    - Negative path: launch 1 under load in a workspace without git, where the attempt is a single refused CONNECT that records `git_unavailable`, was not measured. Neither was a Ctrl+C between launch 1's last SSH command and the record.
+35. **80x24 in a repository with commits, and the classic renderer's panels and submissions.** [mention-list-git-commits-80x24](../../../fixtures/discovery/mention-list-git-commits-80x24.json) (`g80-1`, `g80-2`) and [classic-renderer-panels-80x24](../../../fixtures/discovery/classic-renderer-panels-80x24.json) (`c80p-1`, `c80p-2`), evidence `43c5b924-…`.
+    - Mode: interactive, 80x24 from launch 1 on, seeded onboarding, mock provider. The git case uses the fullscreen renderer, with git on `PATH` and the SSH stub. The classic case uses the classic renderer (`tui: "default"`) without git.
+    - Preconditions: the git case uses entry 26's repository with two commits. The classic case uses entry 16's workspace outside git.
+    - Invocation, git: launch 2 repeats entry 26's steps: `@`, Down ×14, Esc; `@sec`; `@app`, Down ×3, Tab; `@src`, Down, Tab, Esc.
+    - Invocation, classic launch 2: `/help`, Enter, Right, Right, Esc; then `/model`, Enter, Esc.
+    - Invocation, classic launch 3: `look at @README.md please`, Enter; then `thanks`, Enter.
+    - Observed, git: the list window is rows 15-19, above the rule on row 20, the composer on row 21 and the footer on row 23. Its entries, their order, the selection and what Tab inserts equal entry 26 row for row, shifted from rows 31-39:
+      - the bare `@` shows `.git\`, `.gitignore`, `docs\`, `notes.txt` and `README.md`, and Down visits the 13 entries;
+      - `@sec` offers nothing;
+      - Tab on `@app` gives `@src/app` and keeps the list open;
+      - Tab on the selected `src\` gives `@src\` and closes the list.
+
+      No request and no proxy event.
+    - Observed, classic `/help`: the help panel opens below the command line on the main screen. The screen scrolls so that the panel ends on row 22, and the header's first rows leave it. The General tab wraps the shortcut table into three columns. The tab name is shown inverse, not as a drawn cursor.
+    - Observed, help tabs:
+      - Right shows Commands: a `⌕ type to search` row, then the commands with descriptions at column 32, cut to end at cell 77 with `…`, and `↓ 66 more`. The hint reads `↓ to navigate · ←/→ to switch · Esc to close`.
+      - Right again shows Custom commands: `No custom commands yet` and `Add a command as a SKILL.md file in .claude/skills/<name>/`. The panel is shorter, so the header returns to the top.
+      - Esc prints `⎿  Help dialog dismissed`.
+    - Observed, classic `/model`: the menu lists eight matches on rows 11-21, with the descriptions of `/update-config`, `/loop` and `/status` wrapped onto a second row at column 32. Enter opens `Select model` with the line `Your pick is the default for new sessions. For other models, use --model.`, five models on rows 8-18 (not copied), `◐ Medium effort (default) ←/→ to adjust`, and the hint `↑/↓ to navigate · s to use this session only · Enter to save · Esc to cancel`. Esc prints `⎿  Kept model as {activeModelLabel} (default)`.
+    - Observed, classic submissions: the transcript grows on the main screen above the composer. The first submission shows the prompt, `⎿  Read README.md (3 lines)`, `● ok` and the completion line; the second shows `thanks` and `● ok`. Each submission sent a naming request and its turn within milliseconds, and they reached the mock in either order (`mockRequestOrder`). Both naming requests carry the first prompt as the session text. After exit, the main screen keeps the transcript and the resume line.
+    - Negative path: Esc on the help panel and on the picker changes nothing but the transcript line. No proxy event in either measured launch.
+36. **Menu keys.** [menu-keys-120x40](../../../fixtures/discovery/menu-keys-120x40.json) and [menu-keys-80x24](../../../fixtures/discovery/menu-keys-80x24.json), evidence `58b2db97-a7b8-4563-a674-0e0b96ce9fe3` (`k120-1`, `k120-2`, `k80-1`, `k80-2`, launch 2), the correction round's re-measurement. The first measurement, `3278d8a6-d4ff-4ca5-8a4d-d602692c543d` (same run names), agrees on every listed value and is the fixtures' `earlierEvidence`.
+    - Mode: interactive, fullscreen, seeded onboarding, mock provider, no git; 120x40 and 80x24 from launch 1 on.
+    - Preconditions: a workspace with `README.md`, `notes.txt`, `alpha.txt`, `alpine/one.txt` and `docs/guide.md`; no contributions.
+    - Invocation:
+      - `/he`, then Down and Tab; again `/he`, Down and Enter, then Esc;
+      - `/he`, then Up, Down, Up, Up;
+      - `/`, then PageDown, PageDown, PageUp, Down, PageUp, Esc and Esc; `he` 3.9 s later;
+      - `/he`, then Backspace ×3; `hello`, Home, `/`, Backspace;
+      - `hello /`, then `sim` and Tab.
+
+      A query marked `afterDraft` starts from an empty composer: the driver pressed End, then Backspace two more times than the draft's length. In `3278d8a6-…` it pressed End only before the `b7` and `s4` clears here and the `x6` and `m6` clears of entry 37. Backspace alone leaves the text right of the cursor where the cursor is inside the draft, as after Home (verification `19920cd3-…`).
+    - Observed: Tab on the highlighted `/theme` inserts `/theme ` and closes the menu; nothing runs. Enter on it runs `/theme`, opening the theme picker. Esc closes the picker, adds nothing to the transcript and leaves the draft empty.
+    - Observed: Up on the first match wraps to the last (`/team-onboarding`), and Down on the last wraps to the first.
+    - Observed: PageDown and PageUp move neither the selection nor the window.
+    - Observed: Esc in the unfiltered menu closes it and keeps `/`, with no hint. A second Esc 1.4 s later draws `esc again to clear` and erases it before the reading: row 35, cells 100-117, at 120x40; row 19, cells 60-77, at 80x24. The draft stays, and `he` typed 3.9 s later reopens the menu for `/he`.
+    - Observed: Backspace on `/he` filters for `/h`, then shows the unfiltered menu for `/`, then deletes the `/` and closes the menu.
+    - Observed: `/` typed at the start of `hello` gives `/hello` and the row `No commands match "/hello"`, and Backspace removes both.
+    - Observed: a `/` after text opens nothing. `hello /sim` offers only the bundled `/simplify`, unselected; Tab makes `hello /simplify `.
+    - Observed: the 80x24 rows equal the 120x40 ones, shifted to the window at rows 15-19, with the 80-column wrapping of entry 20.
+    - Static reading: the Autocomplete keybinding context binds Tab, Esc, Up and Down. Enter belongs to the prompt. PageUp and PageDown are bound only in the Scroll context.
+    - Negative path: no request. The launch writes only `history.jsonl`, for `/theme`, and `.claude.json`'s exit write after the Ctrl+C; the 80x24 fixture lists the exit write, and the 120x40 fixture leaves `.claude.json` out by its normalization.
+37. **@ list keys.** [mention-keys-120x40](../../../fixtures/discovery/mention-keys-120x40.json) and [mention-keys-80x24](../../../fixtures/discovery/mention-keys-80x24.json), evidence `58b2db97-…` at 120x40 and `48cf3cee-9df3-475a-a62b-b6adf3b0b202` at 80x24 (launch 3 of the same run names). At 80x24, `58b2db97-…` and the first measurement `3278d8a6-…` agree and are the fixture's `earlierEvidence`; at 120x40, `3278d8a6-…` agrees.
+    - Mode and preconditions: as entry 36, and so are the draft clears (End, then Backspace; the `x6` and `m6` clears follow a cursor inside the draft).
+    - Invocation:
+      - `@alp` five times, ended by: Down then Tab; Down ×2 then Tab; Down then Enter; Down ×2 then Enter; Tab alone;
+      - `@alp`, then Up, Up, Down, Down;
+      - `look at @READ`, then Left, Left, Esc and `X`;
+      - `look at @no`, then Backspace ×3;
+      - `look at  please`, then Left ×7 and `@READ`, Down, Enter;
+      - `@READ`, then Enter.
+    - Observed: `@alp` offers `alpine\`, `alpha.txt` and `alpine\one.txt`, with nothing selected.
+    - Observed: on the folder, Tab and Enter both insert `@alpine\` with no trailing space and close the list. On the file, both insert `@alpha.txt ` with a space. With nothing selected, Tab inserts the first suggestion. Enter on a suggestion never submits.
+    - Observed: with nothing selected, Up selects the last suggestion; Down on the last wraps to the first.
+    - Observed: the list stays while Left moves inside the query. Esc closes it, keeps the draft and the cursor, and draws no hint. `X` goes in at the cursor (`@REXAD`, no suggestion).
+    - Observed: Backspace on `@no` gives `@n`, which offers `notes.txt` and the built-in agents. The next gives `@`, the workspace's top level. The third deletes the `@` and closes the list.
+    - Observed: an `@` typed mid-draft lists for the word at the cursor. Enter inserts `README.md ` there and keeps the rest, leaving two spaces before `please`.
+    - Observed: Enter on `@READ` with nothing selected submits `@READ` as typed. One request, holding the attribution reminder and `@READ` with nothing attached, and no naming request.
+    - Observed: the 80x24 rows equal the 120x40 ones in the window at rows 15-19.
+    - Negative path: no proxy event. After the Ctrl+C the launch writes `.claude.json` (the exit write) and its session transcript once more; the 80x24 fixture lists both in the exit step and in the launch's files.
+38. **Contributed command clashes, invalid front matter and subfolders.** [contributed-commands-120x40](../../../fixtures/discovery/contributed-commands-120x40.json) and [contributed-commands-80x24](../../../fixtures/discovery/contributed-commands-80x24.json): evidence `3278d8a6-…` (`c120-1`, `c120-2`) at 120x40, and `48cf3cee-…` (`c80-1`, `c80-2`) at 80x24, whose earlier measurements (`c80-1` and `c80-2` of `58b2db97-…` and of `3278d8a6-…`) agree.
+    - Mode: as entry 36, with a workspace holding only `README.md`.
+    - Preconditions: the profile holds:
+      - user commands `help.md`, `simplify.md` and `probe-dup.md`, and the user skill `skills/probe-dup/SKILL.md`;
+      - `bad-front.md` (`description: [unclosed`) and `bad-quote.md` (`description: "unterminated quote`);
+      - `team/deploy-x.md` and `team/nested/leaf.md`;
+      - `probe-command-with-a-long-name.md` (30 characters), and `long-desc.md` with a long description.
+    - Invocation:
+      - launch 2: `/` with Down ×91, then Esc; `/hel`; `/simp`; `/probe-d` with Tab; `/bad` with Tab; `/team` with Down and Tab; `/leaf`; `/long`;
+      - launches 3-5: `/help`, `/simplify` and `/probe-dup`, each typed and run with Enter.
+    - Observed: the menu has 87 entries with 86 names, since `/help` is listed twice (the built-in command and the user's); the 87th Down returns to `/add-dir` (`selectedNames`). The built-in commands come first, then the user's commands and skills sorted by name, each description followed by `(user)`, then the bundled skills.
+    - Observed, clashes:
+      - the bundled `/simplify` is gone, replaced by the user's;
+      - the built-in `/help` stays beside the user's. `/hel` lists both, the user's first and selected, and running `/help` runs the user's prompt command (no help panel opens);
+      - the user command and the user skill `probe-dup` make one entry, with the skill's description, and running it runs the skill (`Base directory for this skill: …`).
+    - Observed, front matter: `[unclosed` is read as the text `[unclosed`. The unterminated quote does not parse, so `/bad-quote`'s description is the body's first line. Tab on `/bad-front` shows the hint `<x>` after `/bad-front `.
+    - Observed, subfolders: `commands/team/deploy-x.md` is `/team:deploy-x` and `commands/team/nested/leaf.md` is `/team:nested:leaf`. `/leaf` finds the latter.
+    - Observed, description column:
+      - at 120x40, the 30-character name moves the whole menu's description column from 32 to 38;
+      - at 80x24 the column is 36, and that name is cut from the left to `…robe-command-with-a-long-name` (30 cells). Descriptions wrap at a word boundary onto a second row at the same column, or are cut with `…`.
+    - Static reading: a command's name is its path below `commands/`, with `:` between folders. When the YAML parse fails, values holding a YAML indicator are quoted and the parse is retried. Otherwise the file loads with empty front matter.
+    - Negative path: each run sends the naming request and the turn. No proxy event. At 80x24 every measured launch (2-5) ends with `.claude.json`'s exit write, and launches 3-5, which have a session transcript, write it once more after the Ctrl+C. The fixture lists these writes in each launch's exit step and files. At 120x40 the normalization leaves `.claude.json` out.
+39. **Menu and @ list at 70x24, 60x20 and 40x20.** [menu-and-mention-list-70x24](../../../fixtures/discovery/menu-and-mention-list-70x24.json), [-60x20](../../../fixtures/discovery/menu-and-mention-list-60x20.json) and [-40x20](../../../fixtures/discovery/menu-and-mention-list-40x20.json), evidence `886615d9-242a-4738-98b3-9cc071c25ed0` (`n70-1`, `n70-2`, `n60-1`, `n60-2`, `n40-1`, `n40-2`).
+    - Mode: interactive, fullscreen, seeded onboarding, no git; each size from launch 1 on.
+    - Preconditions: the workspace of entry 36.
+    - Invocation:
+      - `/`, then Up, Down, Down ×79 and Esc;
+      - `/he`, then Down ×10 and Tab;
+      - `@`, then Down ×12 and Esc;
+      - `@alp`, then Down ×5 and Tab.
+    - Observed, every size: the window has five rows directly above the composer's top rule. That is rows 15-19 at 70x24 and rows 11-15 at 60x20 and 40x20, with the composer on row 21 or 17 and the footer on the last row. The menu holds the 79 entries of 120x40, and the 79th Down returns to the first.
+    - Observed, menu layout: a description that does not fit wraps at a word boundary onto a second row at its column, and one needing more than two rows is cut to end at cell width−3 with `…`.
+      - 70x24: descriptions start at column 32, as at 80x24; no name is cut.
+      - 60x20: column 28. `/fewer-permission-prompts` is cut from the left to `…er-permission-prompts` (22 cells).
+      - 40x20: column 20. Nine names are cut from the left to 14 cells, among them `…to-mode-setup` and `…low-authoring`. The dynamic workflow `/deep-research` is cut to 12 cells (`…ep-research`), and its `[dynamic workflow]` description starts at column 18, with only `…` on its second row.
+      - At every width, `/deep-research`'s second row starts after the `[dynamic workflow] ` tag, not at the description column.
+    - Observed, @ list: the file rows keep the 120x40 form. A built-in agent's description starts at column 34 at 70x24, 33 at 60x20 and 25 at 40x20, or three cells after ` (agent)` when the name reaches past that. It is cut to end at cell width−3; all 60 agent rows of each size's two runs follow this rule.
+    - Observed, keys: Tab completes `/help ` with the hint `[command]`. Down ×5 on `@alp` wraps and selects `alpha.txt`, and Tab inserts `@alpha.txt `. Esc closes the menu or the list and keeps the draft, without a hint.
+    - Not described: the header. At 40 columns it shows the product, model and billing on separate rows, and a cut workspace path, which depends on the run directory.
+    - Negative path: no request and no proxy event. No file change is listed; the only changes are the session files and the temporary directory's file-watch probe, both timed effects.
 
 Unverified:
 
 - colors;
-- Windows Terminal itself, and sizes other than 120x40 and 80x24;
-- at 80x24: a git workspace, contributed commands that push the description column past 32, Enter on an @ suggestion, and panels and submissions in the classic renderer;
-- in the classic renderer: help and other panels, `/tui fullscreen`, and scrollback after many turns;
+- Windows Terminal itself; sizes other than 120x40, 80x24, 70x24, 60x20 and 40x20; contributed commands below 80 columns; and the header at 40 columns;
+- at 80x24: a submitted mention in a git repository;
+- in the menu and the @ list: Home, End, Ctrl+P, Ctrl+N and Shift+Tab, quoted paths with spaces, and Tab when the suggestions share a prefix longer than the query outside git;
+- in the classic renderer: panels other than `/help` and `/model`, `/tui fullscreen`, scrollback after many turns, and a git workspace;
+- launch 1's marketplace record under load in a workspace without git, and whether git's own ssh connected in the git runs before entry 34;
 - profiles signed in to an account;
-- clashes of a contributed name with a built-in command or a bundled skill, between a command and a skill, and between an agent and a built-in agent;
-- invalid front matter, and commands in subdirectories of the profile's `commands/`;
+- clashes of a project command with a built-in command, of a plugin command with a user command, and of an agent with a built-in agent;
+- YAML errors other than an unclosed `[` and an unterminated `"`;
 - running a skill, a plugin command or an MCP prompt (`prompts/get`), and what is sent for them;
 - plugin hooks and MCP servers, remote marketplaces, other install scopes, and disabling or uninstalling a plugin;
 - MCP tools, "Use this and all future MCP servers", user-scope and remote servers, a server that fails to start, and list-changed notifications;
@@ -630,6 +826,88 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - These record the comparator's behavior; they are not a Ryuzi delivery. R1 `ab3ed384-2897-40be-b782-3718f114f33b` at `4f3e296` ran every case once and rejected the `@sec` rows, which the correction round above restated. R2 `a1b55020-4f36-48fe-8c7c-e51a63e4d7d3` at `07d7b99` ran the corrected fixture four times and confirmed it; no commit cited R2 before this one. The other six fixtures rest on R1's single runs and the author's two (wave 6 report, findings 2 and 5).
   - Accepted with the integration (wave 6 report, findings 4 and 5): entry 26 says `esc again to clear` was "gone about 500 ms later", while the fixture says only that it had gone when the rows were read again after the driver's 500 ms reading delay; and R2's run `sub-1` did not meet launch 1's marketplace precondition under load, while the fixture does not say that launch 2's empty proxy events depend on it.
   - Still open: signed-in mode and Windows Terminal, and, before P04 clears them, whether the rows of the integrated `agent-mentions-120x40.json` and `agent-and-resource-mentions-120x40.json` depend on the run directory's letters as the `@sec` rows do (R2's note).
+- 2026-12-07, wave 7 (`c03/w7-c03-agent-rows-and-menu-keys`, from `main` at `b04ea3c`): entries 33-39, in commits `e7fc60e` (entry 33), `00c0ba0` (entries 34 and 35), `99957ec` (entries 36-38), `de0caff` (entry 39) and the commit that adds this comment. Not yet integrated.
+  - New fixtures under `fixtures/discovery/` (12):
+    - `warmup-marketplace-record-120x40`;
+    - `mention-list-git-commits-80x24` and `classic-renderer-panels-80x24`;
+    - `menu-keys-120x40`, `menu-keys-80x24`, `mention-keys-120x40` and `mention-keys-80x24`;
+    - `contributed-commands-120x40` and `contributed-commands-80x24`;
+    - `menu-and-mention-list-70x24`, `menu-and-mention-list-60x20` and `menu-and-mention-list-40x20`.
+  - Changed fixtures:
+    - `agent-mentions-120x40` and `agent-and-resource-mentions-120x40` are restated on `17180a8e-1c4a-4563-89ec-f5dec817ec99` (entry 33).
+    - The warm-up condition now states the marketplace precondition (entry 34) in nine fixtures: those two, `classic-renderer-80x24`, `git-subfolder-and-worktree-120x40`, `mention-file-kinds-120x40`, `mention-list-git-commits-120x40`, `mention-submit-git-changes-120x40`, `panel-and-clear-status-timing-120x40` and `submission-status-timing-120x40`.
+  - Findings:
+    - The agent and resource rows depend on the run directory, as the `@sec` rows do (entry 33). This answers the question left open above.
+      - Every row that shows an absolute path changes with the run directory's name.
+      - When the run directory's name holds `archive`, `@archive` then Down selects the run directory, and the resource submission becomes a folder mention.
+    - The measured launches' empty `proxyEvents` depend on launch 1's marketplace record; their screens do not (entry 34). The nine fixtures now state this precondition, which the wave 6 report's finding 5 found missing. In the four runs with every logical processor busy, the record still came before the Ctrl+C, with 0.44-3.22 s to spare. R2's run `sub-1` shows that a loaded machine can miss it.
+    - With git on `PATH`, the marketplace clone falls back to SSH, which does not use `HTTPS_PROXY` (entry 34). Earlier git runs had no SSH stub: entry 16's git case, entries 26-28 and 30, and R2. Whether their ssh connected is unverified, and their captures were not touched.
+    - Command clashes (entry 38):
+      - a user command named like a bundled skill replaces it;
+      - one named like a built-in command is listed beside it, first, and runs instead of it;
+      - a user command and a user skill of one name make one entry, and the skill runs.
+    - At 40x20 the menu cuts nine names from the left to 14 cells, and the dynamic workflow's name to 12 (entry 39).
+  - Harness:
+    - `tools/conpty-capture` and `tools/mock-provider` of this tree, unchanged, built into the probe root;
+    - scratch scripts, kept read-only in each evidence's `driver/` folder: the refusing logger on 127.0.0.1:19110, the session-file watcher, the load monitor, the busy loop, the SSH stub and the fixture writers.
+
+    Each fixture writer checked every compared value against both runs of each form and stopped at any difference.
+  - The comparator's hash matched before the first probe, before and after each batch (`batch1.log` to `batch4.log` in the evidence), and after the last probe.
+  - Probe root:
+    - It lay outside the account's home directory, with no `.claude`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `.git` between it and the drive root. This was checked before each batch.
+    - Every run used a scrubbed environment and its own profile, home, temporary and workspace directories.
+    - Its run directories were removed after staging, and every process the probes started had exited.
+  - The captures were scanned for the account name, the host name, the home path and real-profile markers. Only the host name occurred, and it was redacted. Each evidence's `REDACTIONS.md` lists the files:
+    - `17180a8e-…`: 264 files;
+    - `43c5b924-…`: 229 files;
+    - `3278d8a6-…`: 228 files;
+    - `886615d9-…`: 72 files.
+  - Credential Manager held the same 41 target names before and after the runs. Only the names were compared; nothing was added or deleted.
+  - No Rust code changed, and no test reads `fixtures/discovery/`. All 208 fixtures under `fixtures/` parse as JSON.
+  - The [register](../../../plans/compatibility-register.md) was not edited. The proposed F03 text is below, under "Register proposal, wave 7".
+  - Still open:
+    - the unchecked Measurement item above (signed-in mode, Windows Terminal);
+    - the Unverified items above.
+- 2026-12-07, wave 7 correction round (on `c03/w7-c03-agent-rows-and-menu-keys`, after `8ad1c74`). The independent verification `19920cd3-86f3-469e-bf16-31519860ba15` of `8ad1c74` rejected six fixtures and raised five wording points. The fixes are in `c30157d` (entries 33 and 36-38, and the wording points) and in the commit that adds this comment (entry 34).
+  - Measured again ([probe conditions](#probe-conditions-for-the-wave-7-correction-round)):
+    - menu-keys and mention-keys at 120x40 and 80x24, in `58b2db97-a7b8-4563-a674-0e0b96ce9fe3` (`k120-1`, `k120-2`, `k80-1`, `k80-2`), with End before every draft clear. Both runs of each size agree with each other, with `3278d8a6-…` and with the verifier's run `k120`, which pressed End before its clears. The step-input normalization now says End, then Backspace (entries 36 and 37).
+    - The exit write at 80x24: every 80x24 run of `58b2db97-…` and of `3278d8a6-…` shows `.claude.json` modified after the Ctrl+C of each measured launch, as the verifier saw in launches 2-5 of the contributed-commands case. menu-keys-80x24, mention-keys-80x24 and contributed-commands-80x24 now list `modified .claude.json (the exit write)` in each measured launch's exit step and files, as their normalization says. contributed-commands-80x24 now rests on `58b2db97-…` (`c80-1`, `c80-2`); its rows, selections and requests are unchanged (entry 38).
+    - warmup-marketplace-record-120x40, in `6f5815a0-889b-4893-b896-d60a936e710e` (`late` and `early`, two runs per repository). The runs agree with each other and with the verifier's observation. The short case is replaced by the `late` and `early` cases, and the fixture states the timed rule (entry 34).
+  - Wording points:
+    1. Entry 38 counts 87 entries with 86 names: `/help` is listed twice, and the 87th Down returns to `/add-dir`.
+    2. In the register proposal, `@probe-ag` lists the run directory third (row 33) and the agent file's absolute path sixth.
+    3. Entry 34 and the register proposal give the quiet record as 0.63-0.79 s; 0.591 s was a short run's.
+    4. mention-list-git-commits-80x24 names row 19 as the timed row (the terminal height minus 5, as in slash-menu-80x24), listed only when a list row holds it.
+    5. `runDirForms.A` of agent-and-resource-mentions-120x40 covers every folder down to `{workspace}\.claude\agents\` (verifier run `km1`). Entry 33 and the register proposal's Limit cell say so.
+  - Also fixed:
+    - `runDirForms.A` of agent-mentions-120x40 states the same condition for its two `agents\` folders.
+    - The summaries of both agent fixtures repeated a clause, added on this branch; the repeat is removed.
+    - The warm-up condition of mention-list-git-commits-80x24 said the record came "about 0.7 s" after the first frame. It now gives the observed 595 and 832 ms of `g80-1` and `g80-2` (`43c5b924-…`), before their Ctrl+C at 8450 and 8459 ms.
+  - Not changed: the README of `43c5b924-…` still gives the quiet record as 0.59-0.79 s. This round did not create that directory, so it was left as it is.
+  - Harness: wave 7's driver in a new label folder of the same probe root, with End before every draft clear of the keys case and the `late` and `early` first launches; `tools/conpty-capture` and `tools/mock-provider` of this tree, unchanged, built into the probe root. The fixture writers changed only in wording and in listing the exit write at 80x24. Run on the `3278d8a6-…` captures, they give the same four key fixtures (0 differences), and contributed-commands-80x24 differs only in the observed first-input time in its coverage.
+  - The comparator's hash matched before the first probe, before and after each batch (`batch1.log` and `batch2.log` in the evidence), and after the last probe.
+  - Probe root: outside the account's home directory, with no `.claude`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `.git` between it and the drive root, checked before each batch. Every run used a scrubbed environment and its own profile, home, temporary and workspace directories. The run directories were removed after staging, and every process the probes started had exited.
+  - The captures were scanned for the account name, the host name, the home path and real-profile markers. Only the host name occurred, and it was redacted; each evidence's `REDACTIONS.md` lists the files: `58b2db97-…` 156, `6f5815a0-…` 100.
+  - Credential Manager held the same 41 target names before and after the runs. Only the names were compared; nothing was added or deleted.
+  - No Rust code changed. All 208 fixtures under `fixtures/` parse as JSON. The register was not edited; the wave 7 proposal below carries the corrections.
+- 2026-12-07, wave 7 second correction round (on `c03/w7-c03-agent-rows-and-menu-keys`, after `2032e8c`). The independent verification `eb2327ce-f2be-4349-8404-4464032e13d3` of `2032e8c` rejected mention-keys-80x24 and contributed-commands-80x24 and found no hygiene issue. Their exit steps listed `.claude.json`'s exit write but not the session transcript's write after the Ctrl+C. The fix is in the commit that adds this comment.
+  - Measured again ([probe conditions](#probe-conditions-for-the-wave-7-second-correction-round)) in `48cf3cee-9df3-475a-a62b-b6adf3b0b202` (`k80-1`, `k80-2`, `c80-1`, `c80-2`):
+    - In every run, the Ctrl+C step of launch 3 of the keys case and of launches 3-5 of the contributed-commands case modified `.claude.json` and the session transcript. Its other changes were the session files' removal, which the normalizations leave out.
+    - Launch 2 of either case modified `.claude.json` alone, apart from the session files and a `.claude.json` backup, which the normalizations also leave out.
+    - This agrees with the verifier's runs and with every 80x24 run of `58b2db97-…` and `3278d8a6-…`.
+    - The transcript write appends two `cost-state` records and keeps the earlier lines. This held in the 8 matching launches of `48cf3cee-…` and the 16 of the two earlier evidences (record types only, read from the copies conpty-capture keeps).
+  - Fixtures:
+    - mention-keys-80x24: step 33 lists `modified .claude.json (the exit write)` and `modified projects/{projectKey}/{sessionId}.jsonl` (entry 37).
+    - contributed-commands-80x24: the exit steps of launches 3-5 (`launches[1]` step 5, `launches[2]` step 2, `launches[3]` step 2) list the same two changes. Launch 2's exit step keeps the exit write alone (entry 38).
+    - Both now rest on `48cf3cee-…`, with `58b2db97-…` and `3278d8a6-…` as `earlierEvidence`. Apart from the evidence fields and the coverage's sentence on them, nothing else changed: every row, selection, drawn cursor, hint, exit status, request and proxy event agrees.
+    - menu-keys-80x24 was not rejected and is unchanged. Its exit step holds the exit write alone in all three evidences, and the new runs give the same fixture apart from the evidence fields and the coverage's sentence on them.
+  - Writers: the wave 7 writers now read each exit step's list from the runs: every change the file lists keep, from the Ctrl+C on. They stop if the runs differ, if the exit write is missing, or if an exit-step change is missing from the launch's files. On the 80x24 runs of `58b2db97-…` they give the same three fixtures as on the new runs (0 differences). On those of `3278d8a6-…` only the observed first-input time in contributed-commands-80x24's coverage differs. On the staged, redacted captures they give the same fixtures again.
+  - Harness: the first correction round's driver in a new label folder of the same probe root, its cases unchanged. `tools/conpty-capture` and `tools/mock-provider` of this tree, unchanged, were built into the probe root with `--locked`. The refusing logger listened on 127.0.0.1:19110 and the mock answered `ok`.
+  - The comparator's hash matched before the first probe, before and after the batch (`batch1.log` in the evidence), and after the last probe.
+  - Probe root: outside the account's home directory, with no `.claude`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `.git` between it and the drive root, checked before the batch. Every run used a scrubbed environment and its own profile, home, temporary and workspace directories. The label folder was removed after staging, and every process the probes started had exited.
+  - The captures were scanned for the account name, the host name, the home path and real-profile markers. Only the host name occurred, and it was redacted in 114 files (`REDACTIONS.md`); a second scan found nothing. The evidence holds 400 files.
+  - Credential Manager held the same 41 target names before and after the runs. Only the names were compared; nothing was added or deleted.
+  - No Rust code changed. All 208 fixtures under `fixtures/` parse as JSON, and the two changed ones round-trip through `json.dump(indent=1)`. The register was not edited; the wave 7 proposal below names the new evidence.
 
 ### Register proposal, wave 6
 
@@ -663,4 +941,71 @@ Replacement rows (same Invocation and Observation cells; only the Limit cell cha
 | [Command menu, 80x24](../fixtures/discovery/slash-menu-80x24.json) | The menu uses rows 15-19, above the composer's top rule on row 20; the composer is on row 21 and the footer on row 23. It holds the 79 entries of 120x40 in the same order, with descriptions at column 32 in cells 32-77. A longer description wraps at a word boundary onto a second row; one longer than two rows is cut with `…`, and 33 entries take two rows. The five-row window rule holds; a two-row entry that does not fit is left out, and the window is drawn bottom-aligned. `/he` gives the ten matches of 120x40. `esc again to clear` sits on row 19, ending at cell 77. Exit 0 with the main screen empty; no request. | Built-in commands and bundled skills only. Contributed commands that push the column past 32 and a git workspace at 80x24 are unmeasured. The classic renderer at 80x24 is in the wave 6 rows. |
 
 | [Submitted @ mention breadth](../fixtures/discovery/mention-breadth-120x40.json) | A directory: Enter inserts `@src\` and a space; the transcript shows `⎿  Listed directory src\`, and the turn carries a Bash `ls` call with the directory's own entries, sorted, without recursion. `@notes.txt#L2-4` is read with offset 2 and limit 3, and the result keeps the lines' own numbers. A path with spaces is inserted as `@"my notes.txt"` and read by its unquoted absolute path. `@..\outside.txt` is read with no prompt. Each submission sends the session-naming request to `claude-haiku-5-5` (key-form row), then the turn to `claude-opus-5-5` with 15 tools and a trailing `system`-role environment block. | Outside git only. Ignored, binary, large and empty files are in the wave 6 rows. A directory with many entries, a range past the end of a file, the `#L5` form and a path that permissions deny are unmeasured. |
+````
+
+### Register proposal, wave 7
+
+The text below is proposed for `plans/compatibility-register.md`, for the consolidation to apply. Its links are written relative to `plans/`. Every claim in it comes from entries 33-39 and their fixtures, or from the register rows it names.
+
+````markdown
+Proposed F03 text for `plans/compatibility-register.md` (C03 wave 7, evidence `17180a8e-…`, `43c5b924-…`, `3278d8a6-…`, `886615d9-…`, `58b2db97-…`, `6f5815a0-…` and `48cf3cee-…`; full IDs in the evidence paragraph). Insert the block below after the wave 6 evidence paragraph, and replace the seven existing rows named after it.
+
+New block, after "Evidence (wave 6): …":
+
+**F03 entries characterized in wave 7:**
+
+- the run-directory dependence of the agent and resource rows;
+- the warm-up launch's plugin-marketplace record;
+- at 80x24, the @ list in a repository with commits, and the classic renderer's panels and submissions;
+- the menu and @ list keys;
+- contributed command clashes, invalid front matter and subfolders of the profile's `commands/`;
+- the menu and the @ list at 70x24, 60x20 and 40x20.
+
+Every case ran at least twice in conpty-capture on conhost, at the size its row names from the first launch on.
+
+- The probe root lay outside the account's home directory, with no `.claude`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `.git` in any ancestor.
+- Onboarding and folder trust were seeded. The first launch of each run was wave 6's idle warm-up. The marketplace row varies it, and in the resource-mention case it also approved the workspace MCP server.
+- Every run supplied a dummy `sk-ant-api03-` key, with `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_SMALL_FAST_MODEL` and `ANTHROPIC_DEFAULT_HAIKU_MODEL` unset. Submissions went to the loopback mock, which answers `ok`.
+- The refusing proxy logger answered every proxy connection with 403.
+- Git for Windows was on `PATH` only where a row says git. There, `GIT_SSH_COMMAND` named a stub that logs its arguments and exits 255.
+- The session-file watcher and a load monitor ran in every launch. Other probes ran on the machine at the same time.
+
+| Invocation | Observation | Limit |
+| --- | --- | --- |
+| Run-directory dependence ([agents](../fixtures/discovery/agent-mentions-120x40.json), [agent and resource mentions](../fixtures/discovery/agent-and-resource-mentions-120x40.json)) | Each case ran in three run-directory forms: A, whose path holds no query's letters in order; B, whose run directory's name holds every query; and C, B's name one character longer. Every @ row that shows an absolute path depends on the form. Form A reproduces the committed agent rows. In forms B and C, `@shared` lists the run directory itself, `@no-desc` adds it and the folders that lead to the loaded agent files, and `@probe-ag` lists the run directory third (row 33, after the relative agent file and the agent row) and the agent file's absolute path sixth. Form A lists that path after both resources, where the earlier evidence's run directories (`run-agentres-<n>`) had put it above them. `@archive` offers only the resource in form A. In forms B and C it offers the run directory first, and Down then Enter inserts it, so the submission becomes a folder mention (`⎿  Listed directory ..\`, a Bash `ls` call, no `resources/read`). The agent and resource rows, the description columns (52 and 36), the typed agent mention and its request agreed in all six runs. The merged list shows at most 15 rows. | The fixtures give the path-dependent rows per form (`pathDependentRows`) and do not compare them across forms. Form A needs every folder down to the agent files' folders to lack the query's letters in order: under a label folder that holds `probe` and a later `-`, `{workspace}\.claude\agents\` also matches `@probe-ag` (verification `19920cd3-…`, run `km1`). |
+| [Warm-up marketplace record](../fixtures/discovery/warmup-marketplace-record-120x40.json) | With seeded onboarding, every first launch tried to install the official plugin marketplace: `CONNECT downloads.claude.ai:443`, then with git on `PATH` `CONNECT github.com:443` and two SSH commands for `git@github.com` (`-G …`, then `git-upload-pack 'anthropics/claude-plugins-official.git'`). With all of them refused, `.claude.json` recorded fail reason `unknown`, retry count 1 and a next retry 7,200,000 ms after the attempt; without git the record says `git_unavailable`. The first launch records only if its Ctrl+C comes after the record. In the 16 runs where it did, the second launch opened no proxy connection and ran no SSH command. With the Ctrl+C 342-384 ms after the composer's first frame, the first launch exited without a record, and the second launch made the attempt itself. Without a first launch, the measured launch made the attempt itself and also added `plugins/marketplaces/` and a temporary `claude` folder, while its rows, selections and drawn cursors were unchanged. So the fixtures' empty `proxyEvents` depend on the first launch's record, and their screens do not. Observed from the composer's first frame: the record came 0.63-0.79 s after it when quiet (`43c5b924-…`, Ctrl+C at 8.45-8.47 s), 0.62-0.72 s with the Ctrl+C at 0.95-1.44 s (`6f5815a0-…`), and 5.3-8.6 s with every logical processor busy (`43c5b924-…`, Ctrl+C at 8.5-9.0 s), in each run before its Ctrl+C. Static reading: the attempt is skipped once installed, after `policy_blocked` or 10 attempts, or before the next retry time; failure n sets the next retry 3,600,000 ms × 2^n later, at most 7 days. | Observed, not compared; the times are not bounds. The first launch under load without git, and a Ctrl+C between its last SSH command and the record, are unmeasured. SSH does not use `HTTPS_PROXY`: git runs before wave 7 had no SSH stub, and whether their ssh connected is unverified. |
+| [@ list in a repository with commits, 80x24](../fixtures/discovery/mention-list-git-commits-80x24.json) | The steps of the 120x40 row give the same entries, order, selections and insertions in the window at rows 15-19, above the rule on row 20, with the composer on row 21 and the footer on row 23. The bare `@` shows `.git\`, `.gitignore`, `docs\`, `notes.txt` and `README.md`, and Down visits 13 entries. `@sec` offers nothing. Tab on `@app` gives `@src/app` and keeps the list open; Tab on the selected `src\` gives `@src\` and closes it. No request and no proxy event. | A submitted mention in git at 80x24 is unmeasured. |
+| [Classic renderer panels and submissions, 80x24](../fixtures/discovery/classic-renderer-panels-80x24.json) | `/help` opens its panel below the command line on the main screen, which scrolls so that the panel ends on row 22. The General tab wraps the shortcuts into three columns, and the tab name is shown inverse. Right shows Commands: `⌕ type to search`, descriptions at column 32 cut to end at cell 77 with `…`, and `↓ 66 more`. Right again shows Custom commands with `No custom commands yet`, and Esc prints `⎿  Help dialog dismissed`. Typing `/model` lists eight matches on rows 11-21, three of them wrapped at column 32. Enter opens `Select model` with five models and the effort line, and Esc prints `⎿  Kept model as {activeModelLabel} (default)`. Submissions grow the transcript on the main screen above the composer: the prompt, `⎿  Read README.md (3 lines)`, `● ok` and the completion line. Each submission sent a naming request and its turn within milliseconds, in either order, and both naming requests carry the first prompt. After exit the main screen keeps the transcript and the resume line. | Other panels, `/tui fullscreen`, scrollback after many turns and a git workspace in the classic renderer are unmeasured. |
+| Menu keys ([120x40](../fixtures/discovery/menu-keys-120x40.json), [80x24](../fixtures/discovery/menu-keys-80x24.json)) | Tab on the highlighted `/theme` inserts `/theme ` and runs nothing. Enter runs it: the theme picker opens, and Esc closes it and leaves the draft empty. Up on the first match wraps to the last, and Down on the last to the first. PageUp and PageDown move neither the selection nor the window. Esc closes the menu and keeps the draft, with no hint. A second Esc 1.4 s later draws `esc again to clear`, ending at cell 117 at 120x40 and cell 77 at 80x24, and erases it before the next reading. Backspace widens the filter, then deletes the `/` and closes the menu. A `/` typed before `hello` gives `No commands match "/hello"`. A `/` after text opens nothing, but `hello /sim` offers only the bundled `/simplify`. The 80x24 rows equal the 120x40 ones in the window at rows 15-19. Static reading: the autocomplete keybinding context binds Tab, Esc, Up and Down; Enter belongs to the prompt; PageUp and PageDown are bound only for scrolling. | Home, End, Ctrl+P, Ctrl+N and Shift+Tab are unmeasured. |
+| @ list keys ([120x40](../fixtures/discovery/mention-keys-120x40.json), [80x24](../fixtures/discovery/mention-keys-80x24.json)) | `@alp` offers `alpine\`, `alpha.txt` and `alpine\one.txt`, with nothing selected. Tab and Enter both insert a folder as `@alpine\` with no space, and a file as `@alpha.txt ` with a space, and close the list. With nothing selected, Tab inserts the first suggestion and Up selects the last. Enter on a suggestion never submits. Enter with nothing selected submits the query as typed: one request with nothing attached and no naming request. Esc closes the list and keeps the draft and the cursor, with no hint. Backspace widens the query, then deletes the `@` and closes the list. An `@` typed mid-draft completes the word at the cursor and keeps the rest of the draft. | Home, End, Ctrl+P, Ctrl+N and Shift+Tab, quoted paths, and Tab when the suggestions share a prefix longer than the query outside git are unmeasured. |
+| Contributed commands ([120x40](../fixtures/discovery/contributed-commands-120x40.json), [80x24](../fixtures/discovery/contributed-commands-80x24.json)) | The menu lists the built-in commands, then the user's commands and skills sorted by name with ` (user)` after the description, then the bundled skills. Clashes: a user `/simplify` replaces the bundled skill. A user `/help` is listed beside the built-in one, first and selected for `/hel`, and Enter runs the user's prompt command, not the help panel. A user command and a user skill named `probe-dup` make one entry with the skill's description, and the skill runs. Front matter: `description: [unclosed` is read as the text `[unclosed`; an unterminated `"` fails the parse, and the description is the body's first line. `commands/team/nested/leaf.md` is `/team:nested:leaf`, which `/leaf` finds. A 30-character name moves the description column from 32 to 38 at 120x40. At 80x24 the column is 36, and that name is cut from the left to `…robe-command-with-a-long-name`. Static reading: when the YAML parse fails, values holding a YAML indicator are quoted and the parse is retried; otherwise the file loads with empty front matter. | Clashes of a project command with a built-in command, of a plugin command with a user command and of an agent with a built-in agent, other YAML errors, and contributed commands below 80 columns are unmeasured. |
+| Menu and @ list at narrow sizes ([70x24](../fixtures/discovery/menu-and-mention-list-70x24.json), [60x20](../fixtures/discovery/menu-and-mention-list-60x20.json), [40x20](../fixtures/discovery/menu-and-mention-list-40x20.json)) | The window keeps five rows directly above the composer's top rule: rows 15-19 at 70x24, and rows 11-15 at 60x20 and 40x20. It holds the 79 entries of 120x40 in the same order, and the 79th Down returns to the first. Descriptions start at column 32 at 70x24, 28 at 60x20 and 20 at 40x20. They wrap at a word boundary onto a second row, and one that needs more is cut to end at cell width−3 with `…`. Names too long for the name column are cut from the left: `…er-permission-prompts` (22 cells) at 60x20, and nine names to 14 cells at 40x20. There the dynamic workflow `/deep-research` is cut to 12 cells, and its `[dynamic workflow]` description starts at column 18. At every width a wrapped `[dynamic workflow]` description continues after the tag, not at the column. In the @ list the file rows keep their form. A built-in agent's description starts at column 34, 33 or 25, or three cells after ` (agent)` for a longer name, and is cut to end at cell width−3. Tab on `/he` completes `/help ` with `[command]`. Down wraps in the @ list, and Esc closes the menu or the list and keeps the draft. No request. | The header is not described; at 40 columns it shows a cut workspace path. Contributed commands below 80 columns, other widths and other heights are unmeasured. |
+
+Evidence (wave 7):
+
+- run-directory dependence: `17180a8e-1c4a-4563-89ec-f5dec817ec99`;
+- marketplace record, the @ list in git at 80x24, and the classic renderer's panels and submissions: `43c5b924-c44d-453c-b6a5-bc19eee4b0ef`;
+- the marketplace record's late and early first launches: `6f5815a0-889b-4893-b896-d60a936e710e`;
+- contributed commands at 120x40: `3278d8a6-d4ff-4ca5-8a4d-d602692c543d`;
+- menu keys at both sizes and @ list keys at 120x40: `58b2db97-a7b8-4563-a674-0e0b96ce9fe3`, which measured them again with End before every draft clear and agrees with their first measurement in `3278d8a6-…`;
+- @ list keys and contributed commands at 80x24: `48cf3cee-9df3-475a-a62b-b6adf3b0b202`, which measured them a third time and agrees with `58b2db97-…` and `3278d8a6-…`. The 80x24 fixtures list each measured launch's writes after the Ctrl+C: `.claude.json`'s exit write, and the session transcript's last write where the launch has one;
+- narrow sizes: `886615d9-242a-4738-98b3-9cc071c25ed0`.
+
+Open: a profile signed in to an account (blocked: no authorized account). Windows Terminal itself belongs to [P50](../.scratch/full-product/issues/64-close-the-release-scope-against-evidence.md). These are comparator observations, not verification of a Ryuzi binary.
+
+Replacement rows (same Invocation and Observation cells; only the Limit cell changes):
+
+| [User commands](../fixtures/discovery/user-commands-120x40.json) | `<name>.md` in the profile's `commands/` is offered as `/<name>` with its `description` front-matter value, or else its first body line, followed by ` (user)`. The user group sits between the 58 built-in commands and the 21 prompt commands, sorted by name; Up on the first entry still wraps to the last. Tab completes with the argument hint one cell after the cursor. The description column is 4, plus the longest name among all commands, plus 3 (38 with a 31-cell name). Help's Custom commands tab lists them with the suffix; its Commands tab does not. No request. | Subdirectories of the profile's `commands/` and invalid front matter are in the wave 7 contributed-commands row. YAML errors other than an unclosed `[` and an unterminated `"` are unmeasured. |
+
+| [Project commands and a name clash](../fixtures/discovery/project-commands-120x40.json) | The workspace's `.claude/commands/` entries follow the user group with ` (project)`; subdirectories join with `:` (`/frontend:forms:field`). When a project command has a user command's name, only the user copy is listed, completed, shown in help and run. Submitting `/review-pr 42` sends a session-naming request, then a turn whose user message holds `<command-message>`, `<command-name>`, `<command-args>` and the user copy's body with `$ARGUMENTS` replaced, followed by a system-role environment block. | Session-naming requests follow [ADR 0007](../docs/adr/0007-no-model-request-before-a-submitted-prompt.md). A user command's clashes with a built-in command, a bundled skill and a user skill are in the wave 7 contributed-commands row. A project command's clashes with them are unmeasured. |
+
+| [Agents in @ mentions](../fixtures/discovery/agent-mentions-120x40.json) | Files come first, then the user, project and built-in agents together in case-insensitive order. The agent column is 6, plus the longest label, plus 3, and descriptions are cut to 60 cells with `…`. For a name in both places the project agent wins, the opposite of commands. Enter inserts `@"<name> (agent)"` and a space. A query also lists the absolute paths of the agent files the comparator loaded. A file without both `name` and `description` is offered only as a file. | Rows that show an absolute path depend on the run directory's path (wave 7 run-directory row). What is sent for an agent mention is in the wave 4 rows. |
+
+| [Agent and MCP resource mentions on submit](../fixtures/discovery/agent-and-resource-mentions-120x40.json) | An agent mention adds no attachment row, file read or request of its own; the trailing `system`-role message starts by asking the model to invoke the agent, and the prompt is sent as typed. A resource mention inserts `@probe:probe://notes/archive` and a space; on submit the server receives one `resources/read` before the turn, the transcript shows `⎿  Read MCP resource archive from probe`, and the trailing `system`-role message starts with the resource's text. The server never receives `tools/list` or `prompts/list`. | In a run directory whose path holds `archive`, `@archive` offers the run directory first, and Down then Enter makes a folder mention (wave 7 run-directory row). User-scope, plugin or built-in agents, a binary resource, a resource template, a failing `resources/read` and two resource mentions in one prompt are unmeasured. |
+
+| [Command menu, 80x24](../fixtures/discovery/slash-menu-80x24.json) | The menu uses rows 15-19, above the composer's top rule on row 20; the composer is on row 21 and the footer on row 23. It holds the 79 entries of 120x40 in the same order, with descriptions at column 32 in cells 32-77. A longer description wraps at a word boundary onto a second row; one longer than two rows is cut with `…`, and 33 entries take two rows. The five-row window rule holds; a two-row entry that does not fit is left out, and the window is drawn bottom-aligned. `/he` gives the ten matches of 120x40. `esc again to clear` sits on row 19, ending at cell 77. Exit 0 with the main screen empty; no request. | Built-in commands and bundled skills only. The wave 7 rows cover contributed commands at 80x24 (the column moves to 36), the menu keys and narrower sizes. The menu in a git workspace at 80x24 is unmeasured. The classic renderer at 80x24 is in the wave 6 and wave 7 rows. |
+
+| [@ mention list, 80x24](../fixtures/discovery/mention-list-80x24.json) | Outside git, `@` lists six top-level entries, then the six built-in agents, on rows 15-19 with nothing selected; the window keeps the selection on row 17 where it can. Agent descriptions start at column 34 and are cut to end at cell 77 with `…`. `look at @sec` offers the ignored `secret.log`, since outside git the ignored file is offered. Tab replaces the query with the common prefix and keeps the list open. Nothing is written but `.claude.json`'s exit write, and no request is made. | Enter on an @ suggestion and a repository with commits at 80x24 are in the wave 7 rows. A submitted mention in git at 80x24 is unmeasured. The two tied matches follow the tied-order row. |
+
+| [Classic renderer, 80x24](../fixtures/discovery/classic-renderer-80x24.json) | The menu replaces the footer below the composer: 11 entry rows, then an indicator row (`↑ a more`, `↓ b more`). It lists 78 entries, those of the fullscreen menu without `/scroll-speed`, with descriptions at column 32. Unselected descriptions are cut to end at cell 77 with `…`; the selected one wraps onto a second row (33 entries do). The window's top is the selected index minus 5, clamped (minus 9 at 120x40); this held at all 83 positions of each run. `/he` gives the ten matches with no indicator row, and Tab completes `/help ` with `[command]`. The @ list uses rows 8-19 with agents at column 34; Tab on `@src` completes `@src\` and keeps the list open. No request. | `/help`, `/model` and two submissions in the classic renderer at 80x24 are in the wave 7 rows. Other panels, `/tui` switching, scrollback after many turns and a git workspace are unmeasured. |
 ````
