@@ -122,7 +122,7 @@ const BUILT_INS: [(&str, &str); 62] = [
     ("/exit", "Exit the CLI"),
     ("/export", "Export this session to a file or clipboard"),
     ("/fast", "Toggle fast mode"),
-    ("/feedback", "Send feedback to Anthropic or report a bug"),
+    ("/feedback", "Send feedback to the hosted service or report a bug"),
     (
         "/focus",
         "Toggle focus view: just your prompt, summary, and response",
@@ -140,18 +140,18 @@ const BUILT_INS: [(&str, &str); 62] = [
         "/list-agents",
         "List subagents, teammates, and other Ryuzi sessions you can message",
     ),
-    ("/login", "Switch Anthropic accounts"),
-    ("/logout", "Sign out from your Anthropic account"),
+    ("/login", "Switch Provider accounts"),
+    ("/logout", "Sign out from your Provider account"),
     ("/mcp", "Manage MCP servers"),
     ("/memory", "Edit AGENTS.md files and memory settings"),
-    ("/mobile", "Show QR code to download the Claude mobile app"),
+    ("/mobile", "Show QR code to download the hosted mobile app"),
     ("/model", "Switch model"),
     ("/output-style", "List output styles or switch to one"),
     ("/permissions", "Manage allow and deny tool permission rules"),
     ("/plan", "Turn on plan mode or view the plan"),
     ("/plugin", "Manage Ryuzi plugins"),
     ("/powerup", "Learn Ryuzi features in short lessons"),
-    ("/radio", "Listen to Claude FM lo-fi radio"),
+    ("/radio", "Listen to the hosted lo-fi radio"),
     ("/recap", "Generate a one-line session recap now"),
     ("/release-notes", "View release notes"),
     (
@@ -1878,7 +1878,7 @@ fn mention_keys(size: (usize, usize)) {
         keys("n", &["Backspace"]),
         keys("at", &["Backspace"]),
         keys("look at", &["Backspace"]),
-        cleared("c8", 7),
+        cleared("c8", 8),
         text("please", "look at  please"),
         keys_apart("lefts", &["Left"; 7], 30),
         text("mid read", "@READ"),
@@ -2523,8 +2523,8 @@ fn agent_rows_in_the_mention_list() {
     // below it that holds a loaded agent file match too.
     let probe = Probe::new();
     let run = probe.dir("shared-agent-no-desc-1");
-    let workspace = probe.dir("shared-agent-no-desc-1/ws");
-    let profile = probe.dir("shared-agent-no-desc-1/profile");
+    let workspace = probe.dir(r"shared-agent-no-desc-1\ws");
+    let profile = probe.dir(r"shared-agent-no-desc-1\profile");
     probe.seed_profile(&[&workspace]);
     fs::copy(probe.global_state_path(), profile.join(".ryuzi.json")).unwrap();
     agent_files(&profile, &workspace);
@@ -2535,7 +2535,7 @@ fn agent_rows_in_the_mention_list() {
     let capture = probe.launch_with(&[], &workspace, (120, 40), &steps, &profile_env);
     let agents = profile.join("agents");
     let project_agents = workspace.join(".ryuzi").join("agents");
-    let mut expected = vec![
+    let mut expected = [
         far(false, &agents.join("no-description-agent.md"), false, 120),
         far(false, &run, true, 120),
         far(false, &workspace, true, 120),
@@ -2674,7 +2674,7 @@ fn hidden_hosted_and_color_commands() {
     steps.extend([
         keys("color up", &["Up"]),
         keys("color chosen", &["Tab"]),
-        cleared("color cleared", 13),
+        cleared("color cleared", 14),
         text("mauve", "/color mauve"),
         keys("mauve enter", &["Enter"]),
         keys("exit", &["Ctrl+C", "Ctrl+C"]),

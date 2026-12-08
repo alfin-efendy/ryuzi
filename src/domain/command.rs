@@ -33,23 +33,87 @@ pub struct Command {
     pub fullscreen_only: bool,
 }
 
+/// How the menu lists a command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Listing {
+    /// In the unfiltered menu and in any filter that matches it.
+    Listed,
+    /// Only for a query that is exactly its name, in any case.
+    Exact,
+    /// Never: known only when typed in full.
+    Never,
+}
+
 impl Command {
-    /// The description as the menu shows it, with the origin of a user or project command.
-    pub fn shown_description(&self) -> String {
+    /// How the menu lists the command: the built-in hidden ones of [`HIDDEN`] and [`UNLISTED`]
+    /// as the comparator lists them (ADR 0038), every other as listed.
+    pub fn listing(&self) -> Listing {
+        let named = |table: &[(&str, &str)]| table.iter().any(|(name, _)| *name == self.name);
         match self.origin {
-            Origin::User => format!("{} (user)", self.description),
-            Origin::Project => format!("{} (project)", self.description),
-            Origin::Local | Origin::Prompt => self.description.clone(),
+            Origin::Local if named(HIDDEN) => Listing::Exact,
+            Origin::Local if named(UNLISTED) => Listing::Never,
+            _ => Listing::Listed,
         }
+    }
+
+    /// Whether the built-in command only serves the comparator's vendor-hosted service, so that
+    /// Ryuzi reports it not available when it runs (ADR 0038, ADR 0022).
+    pub fn hosted(&self) -> bool {
+        self.origin == Origin::Local && HOSTED.contains(&self.name.as_str())
+    }
+
+    /// The values the command's argument takes, which the menu lists after the command's name
+    /// and a space (fixtures/discovery/argument-commands.json).
+    pub fn choices(&self) -> &'static [&'static str] {
+        match (self.origin, self.name.as_str()) {
+            (Origin::Local, "color") => &COLOR_CHOICES,
+            _ => &[],
+        }
+    }
+
+    /// Why the command refuses `args`: a value outside its choices, in the words of /color's
+    /// refusal, the only command with choices (argument-commands.json).
+    pub fn refusal(&self, args: &str) -> Option<String> {
+        let choices = self.choices();
+        if choices.is_empty() || args.is_empty() || choices.contains(&args) {
+            return None;
+        }
+        Some(format!(
+            "\"{args}\" isn't an available color. Options: {}",
+            choices.join(", ")
+        ))
     }
 }
 
+const COLOR_CHOICES: [&str; 9] = [
+    "red", "blue", "green", "yellow", "purple", "orange", "pink", "cyan", "default",
+];
 const COLORS: &str = "[red|blue|green|yellow|purple|orange|pink|cyan|default]";
+
+/// The built-in commands the comparator lists only for their exact name (evidence 72a1d676,
+/// case hidden120), with its descriptions in Ryuzi's identity: the assistant's name and its
+/// agents folder (ADR 0005), and the hosted plan named neutrally (ADR 0022).
+const HIDDEN: &[(&str, &str)] = &[
+    ("agents", "(removed) Ask Ryuzi to create/manage subagents, or edit .ryuzi/agents/"),
+    ("heapdump", "Dump the JS heap to the Desktop; on Linux with no Desktop folder, the home directory"),
+    ("pro-trial-expired", "Options shown when the hosted plan trial has ended"),
+    ("workflow-launch-exec", "Execute a server-launched workflow handoff (workflow_launch event sessions only)"),
+    ("__remote-workflow", "Run the workflow script delivered in this session environment (server-launched sessions only)"),
+    ("sandbox", "◯ sandbox disabled (⏎ to configure)"),
+];
+
+/// The built-in commands the comparator never lists but runs when typed in full
+/// (fixtures/discovery/unavailable-commands.json).
+const UNLISTED: &[(&str, &str)] = &[("upgrade", "")];
+
+/// The built-in commands that only serve the comparator's vendor-hosted service.
+const HOSTED: [&str; 4] = ["feedback", "mobile", "radio", "upgrade"];
 
 /// The built-in commands in the comparator's registry order, which breaks ties in a filter:
 /// name, description, aliases, argument hint, origin. Descriptions that name the active model
 /// leave it out until M2 (ADR 0018), and /effort has no hint until then, since the comparator's
-/// lists the model's effort levels; names of hosted services stay as recorded.
+/// lists the model's effort levels; spans that name the vendor's hosted service or accounts are
+/// neutral or Ryuzi's (ADR 0038).
 const BUILT_INS: &[(&str, &str, &[&str], &str, Origin)] = &[
     ("add-dir", "Add a working directory", &[], "<path>", Origin::Local),
     ("auto-mode-setup", "Teach auto mode about your environment", &[], "", Origin::Local),
@@ -78,7 +142,7 @@ const BUILT_INS: &[(&str, &str, &[&str], &str, Origin)] = &[
     ("keybindings", "Open your keyboard shortcuts file", &[], "", Origin::Local),
     ("mcp", "Manage MCP servers", &[], "[reconnect|enable|disable (<server>|all)]", Origin::Local),
     ("memory", "Edit AGENTS.md files and memory settings", &[], "", Origin::Local),
-    ("mobile", "Show QR code to download the Claude mobile app", &["ios", "android"], "", Origin::Local),
+    ("mobile", "Show QR code to download the hosted mobile app", &["ios", "android"], "", Origin::Local),
     ("model", "Switch model", &[], "[model]", Origin::Local),
     ("plugin", "Manage Ryuzi plugins", &["plugins", "marketplace"], "", Origin::Local),
     ("release-notes", "View release notes", &[], "", Origin::Local),
@@ -92,7 +156,7 @@ const BUILT_INS: &[(&str, &str, &[&str], &str, Origin)] = &[
     ("stickers", "Check Ryuzi sticker availability", &[], "", Origin::Local),
     ("theme", "Change the theme", &[], "", Origin::Local),
     ("tui", "Set the terminal UI renderer (classic | fullscreen)", &[], "[classic|fullscreen]", Origin::Local),
-    ("feedback", "Send feedback to Anthropic or report a bug", &[], "[report]", Origin::Local),
+    ("feedback", "Send feedback to the hosted service or report a bug", &[], "[report]", Origin::Local),
     ("bug", "Report a bug or share your session", &["share"], "[report]", Origin::Local),
     ("rewind", "Restore earlier code, conversation, or both", &["checkpoint", "undo"], "", Origin::Local),
     ("terminal-setup", "Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)", &[], "", Origin::Local),
@@ -106,26 +170,32 @@ const BUILT_INS: &[(&str, &str, &[&str], &str, Origin)] = &[
     ("goal", "Set a goal Ryuzi checks before stopping", &[], "[<condition> | clear]", Origin::Local),
     ("hooks", "View hook configurations for tool events", &[], "", Origin::Local),
     ("export", "Export this session to a file or clipboard", &[], "[filename]", Origin::Local),
-    ("login", "Switch Anthropic accounts", &[], "", Origin::Local),
-    ("logout", "Sign out from your Anthropic account", &[], "", Origin::Local),
+    ("login", "Switch Provider accounts", &[], "", Origin::Local),
+    ("logout", "Sign out from your Provider account", &[], "", Origin::Local),
     ("list-agents", "List subagents, teammates, and other Ryuzi sessions you can message", &["peers"], "", Origin::Local),
     ("tasks", "View and manage this session's background work", &["bashes"], "", Origin::Local),
     ("workflows", "Browse running and completed workflows", &[], "", Origin::Local),
     ("team-onboarding", "Help teammates ramp on Ryuzi with a guide from your usage", &[], "", Origin::Prompt),
-    ("radio", "Listen to Claude FM lo-fi radio", &[], "", Origin::Local),
+    ("radio", "Listen to the hosted lo-fi radio", &[], "", Origin::Local),
 ];
 
-/// The built-in commands, in registry order.
+/// The built-in commands, in registry order, then the hidden ones.
 pub fn built_ins() -> Vec<Command> {
+    let hidden = HIDDEN
+        .iter()
+        .chain(UNLISTED)
+        .map(|(name, description)| (*name, *description, &[][..], "", Origin::Local));
     BUILT_INS
         .iter()
+        .copied()
+        .chain(hidden)
         .map(|(name, description, aliases, hint, origin)| Command {
-            name: (*name).into(),
-            description: (*description).into(),
+            name: name.into(),
+            description: description.into(),
             aliases: aliases.iter().map(|alias| (*alias).into()).collect(),
-            hint: (!hint.is_empty()).then(|| (*hint).into()),
-            origin: *origin,
-            fullscreen_only: *name == "scroll-speed",
+            hint: (!hint.is_empty()).then(|| hint.into()),
+            origin,
+            fullscreen_only: name == "scroll-speed",
         })
         .collect()
 }
@@ -181,24 +251,16 @@ impl Catalog {
         &self.commands[index]
     }
 
-    /// The column where descriptions start: four cells, the longest '/name', three cells.
-    pub fn column(&self) -> usize {
-        let longest = self
-            .commands
-            .iter()
-            .map(|command| 1 + command.name.chars().count())
-            .max()
-            .unwrap_or(0);
-        4 + longest + 3
-    }
-
     /// Every command in menu order: the built-in local ones, the user's, the project's, then the
     /// built-in prompt ones, each group in ASCII order of the names.
     pub fn listed(&self) -> Vec<Found> {
         let mut listed = Vec::new();
         for origin in [Origin::Local, Origin::User, Origin::Project, Origin::Prompt] {
             let mut group: Vec<usize> = (0..self.commands.len())
-                .filter(|index| self.commands[*index].origin == origin)
+                .filter(|index| {
+                    let command = &self.commands[*index];
+                    command.origin == origin && command.listing() == Listing::Listed
+                })
                 .collect();
             group.sort_by(|a, b| self.commands[*a].name.cmp(&self.commands[*b].name));
             listed.extend(group.into_iter().map(|index| Found { index, alias: None }));
@@ -264,6 +326,14 @@ impl Catalog {
                 -(row.hits as i64),
             )
         };
+        rows.retain(|row| {
+            let command = &self.commands[row.index];
+            match command.listing() {
+                Listing::Listed => true,
+                Listing::Exact => command.name.to_lowercase() == query,
+                Listing::Never => false,
+            }
+        });
         rows.sort_by_key(|row| rank(row));
         rows.into_iter()
             .map(|row| Found {
@@ -285,9 +355,14 @@ impl Catalog {
     pub fn suggest(&self, name: &str) -> Option<String> {
         let name: Vec<char> = name.chars().collect();
         let mut best: Option<(usize, &str)> = None;
-        let words = self.commands.iter().flat_map(|command| {
-            std::iter::once(command.name.as_str()).chain(command.aliases.iter().map(String::as_str))
-        });
+        let words = self
+            .commands
+            .iter()
+            .filter(|command| command.listing() == Listing::Listed)
+            .flat_map(|command| {
+                std::iter::once(command.name.as_str())
+                    .chain(command.aliases.iter().map(String::as_str))
+            });
         for word in words {
             let word_chars: Vec<char> = word.chars().collect();
             let Some(edits) = distance(&name, &word_chars, SUGGESTION_EDITS) else {
@@ -530,7 +605,6 @@ mod tests {
             listed[60..],
             ["init", "insights", "statusline", "team-onboarding"]
         );
-        assert_eq!(catalog.column(), 23);
         let classic = Catalog::new(Vec::new(), Vec::new(), true);
         assert_eq!(classic.listed().len(), 61);
     }
@@ -598,7 +672,6 @@ mod tests {
             search("frontend:f"),
             ["frontend:forms:field", "frontend:component"]
         );
-        assert_eq!(catalog.column(), 28);
         let listed = names(&catalog, &catalog.listed());
         assert_eq!(
             listed[56..65],
@@ -735,5 +808,54 @@ mod tests {
             "set how full the context gets before auto-summarizing autosummarizing"
         );
         assert_eq!(word_hits("copy this here and here, help", &['h', 'e']), 2);
+    }
+
+    #[test]
+    fn hidden_commands_are_listed_only_for_their_exact_name() {
+        // ADR 0038, evidence 72a1d676 (hidden120) and unavailable-commands.json.
+        let catalog = Catalog::new(Vec::new(), Vec::new(), false);
+        let search = |query: &str| names(&catalog, &catalog.search(query));
+        assert_eq!(search("agents")[0], "agents");
+        assert_eq!(search("AGENTS")[0], "agents");
+        assert!(!search("agent").contains(&"agents".to_string()));
+        assert_eq!(search("heapdump"), ["heapdump"]);
+        assert!(search("upgrade").is_empty());
+        let listed = names(&catalog, &catalog.listed());
+        for hidden in [
+            "agents",
+            "heapdump",
+            "sandbox",
+            "__remote-workflow",
+            "upgrade",
+        ] {
+            assert!(!listed.contains(&hidden.to_string()), "{hidden} is listed");
+        }
+        assert_eq!(catalog.suggest("heapdum"), None);
+        assert_eq!(catalog.suggest("upgrad"), None);
+        let upgrade = catalog.find("upgrade").unwrap();
+        assert_eq!(
+            (upgrade.listing(), upgrade.hosted()),
+            (Listing::Never, true)
+        );
+        assert!(catalog.find("feedback").unwrap().hosted());
+        assert!(!catalog.find("login").unwrap().hosted());
+        assert_eq!(catalog.find("extra-usage"), None);
+    }
+
+    #[test]
+    fn color_lists_its_choices_and_refuses_others() {
+        let catalog = Catalog::new(Vec::new(), Vec::new(), false);
+        let color = catalog.find("color").unwrap();
+        assert_eq!(
+            color.hint.as_deref(),
+            Some(format!("[{}]", color.choices().join("|")).as_str())
+        );
+        assert_eq!(color.refusal("red"), None);
+        assert_eq!(color.refusal(""), None);
+        assert_eq!(
+            color.refusal("mauve").as_deref(),
+            Some("\"mauve\" isn't an available color. Options: red, blue, green, yellow, purple, orange, pink, cyan, default")
+        );
+        assert!(catalog.find("theme").unwrap().choices().is_empty());
     }
 }

@@ -1,23 +1,29 @@
 //! The composer between keys: the draft, the windows in which a second Ctrl+C, Ctrl+D or Esc
-//! acts, the timed hints, the command menu and the @ list it offers, and the commands it runs
-//! before a Turn exists. Timings follow fixtures/terminal/exit-paths.json,
+//! acts, the timed hints, the command menu, a command's choices and the @ list it offers, and
+//! the commands it runs before a Turn exists. Timings follow fixtures/terminal/exit-paths.json,
 //! composer-editing-120x40.json and lone-esc-hold-120x40.json; the lists follow
 //! fixtures/discovery (slash-menu-120x40.json, filter-and-help.json, aliases.json,
-//! esc-in-filtered-menu.json, unknown-command.json, mention-list-80x24.json and
-//! mention-list-git-commits-120x40.json). Submitting a draft that is not a command, and the
-//! commands Ryuzi does not run yet, wait for M2 (ADR 0007).
+//! esc-in-filtered-menu.json, unknown-command.json, argument-commands.json,
+//! mention-list-80x24.json, mention-list-git-commits-120x40.json, menu-keys-120x40.json,
+//! mention-keys-120x40.json and agent-mentions-120x40.json). Submitting a draft that is not a
+//! command, and the commands Ryuzi does not run yet, wait for M2 (ADR 0007).
 
 use std::env;
 use std::fmt::Debug;
 use std::path::Path;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::Arc;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use super::draft::{self, Draft};
 use super::keys::{Input, Key};
-use super::menu::{Item, Menu};
+use super::mentions::{self, Token};
+use super::menu::{self, Item, Menu};
 use super::view::Entry;
-use crate::domain::command::{self, Catalog, Command, Found};
-use crate::domain::mention::{self, Token};
+use crate::domain::agent::Agent;
+use crate::domain::command::{self, Catalog, Command, Found, Origin};
+use crate::domain::mention::{self, Suggestion};
 use crate::domain::renderer::Renderer;
 
 /// What a lone '/' submitted with the menu closed adds to the transcript.
@@ -37,6 +43,8 @@ const PASTE_LIMIT: usize = 800;
 /// the screen's rows less this many.
 const PASTE_BREAKS: usize = 2;
 const PASTE_ROWS_KEPT: usize = 10;
+/// While the index is read, the composer looks for it this often.
+const INDEX_POLL: Duration = Duration::from_millis(10);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ExitKey {
@@ -87,25 +95,74 @@ enum List {
     NoMatch,
     Mentions {
         token: Token,
-        paths: Vec<String>,
+        suggestions: Vec<Suggestion>,
+        selected: Option<usize>,
+    },
+    /// The values the argument of the command in the draft takes.
+    Choices {
+        choices: &'static [&'static str],
         selected: Option<usize>,
     },
 }
 
 /// Where the @ list finds paths. The shell gives the composer the Workspace's files.
-pub trait Paths: Debug {
+pub trait Paths: Debug + Send + Sync {
     /// The entries a bare '@' lists.
     fn top_level(&self) -> Vec<String>;
-    /// The index a query searches.
+    /// The index a query searches; it may take a while in a large Workspace.
     fn index(&self) -> mention::Index;
 }
 
-/// The source of the @ list's paths, and the index a query searches, read the first time a
-/// query needs it.
+/// The index of the @ list: not read yet, being read on a worker thread, or read.
+#[derive(Debug)]
+enum Reading {
+    Idle,
+    Pending(Receiver<mention::Index>),
+    Done(mention::Index),
+}
+
+/// The source of the @ list's paths, and the index a query searches, read on a worker thread
+/// that the first '@' starts, so that no key waits for it. A query before the index is read
+/// finds only agents; the composer makes its list again when the index arrives.
 #[derive(Debug)]
 struct Files {
-    source: Box<dyn Paths>,
-    index: Option<mention::Index>,
+    source: Arc<dyn Paths>,
+    index: Reading,
+}
+
+impl Files {
+    /// Starts reading the index, the first time.
+    fn start(&mut self) {
+        if !matches!(self.index, Reading::Idle) {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        let source = Arc::clone(&self.source);
+        let worker = thread::Builder::new()
+            .name("mention-index".into())
+            .spawn(move || sender.send(source.index()));
+        self.index = match worker {
+            Ok(_) => Reading::Pending(receiver),
+            Err(_) => Reading::Done(self.source.index()),
+        };
+    }
+
+    /// Takes the index if the worker has read it; whether it arrived now.
+    fn poll(&mut self) -> bool {
+        let Reading::Pending(receiver) = &self.index else {
+            return false;
+        };
+        self.index = match receiver.try_recv() {
+            Ok(index) => Reading::Done(index),
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => Reading::Done(mention::Index::default()),
+        };
+        true
+    }
+
+    fn pending(&self) -> bool {
+        matches!(self.index, Reading::Pending(_))
+    }
 }
 
 #[derive(Debug, Default)]
@@ -119,6 +176,8 @@ pub struct Composer {
     pastes: usize,
     catalog: Catalog,
     files: Option<Files>,
+    /// The agents the @ list offers.
+    agents: Vec<Agent>,
     list: Option<List>,
     /// Esc closed the list; it stays closed until the draft's text changes.
     dismissed: bool,
@@ -147,11 +206,16 @@ impl Composer {
         Composer {
             catalog,
             files: paths.map(|source| Files {
-                source,
-                index: None,
+                source: Arc::from(source),
+                index: Reading::Idle,
             }),
             ..Composer::default()
         }
+    }
+
+    /// The composer, offering `agents` in the @ list too.
+    pub fn with_agents(self, agents: Vec<Agent>) -> Composer {
+        Composer { agents, ..self }
     }
 
     pub fn draft(&self) -> &Draft {
@@ -353,11 +417,23 @@ impl Composer {
             (
                 Key::Up | Key::Down,
                 List::Mentions {
-                    paths, selected, ..
+                    suggestions,
+                    selected,
+                    ..
                 },
             ) => {
-                *selected = Some(step(*selected, paths.len(), down));
+                *selected = Some(step(*selected, suggestions.len(), down));
                 Some((Vec::new(), false))
+            }
+            (Key::Up | Key::Down, List::Choices { choices, selected }) => {
+                *selected = Some(step(*selected, choices.len(), down));
+                Some((Vec::new(), false))
+            }
+            // Tab inserts the selected choice, or the first, with no space after it.
+            (Key::Tab, List::Choices { choices, selected }) => {
+                let choice = choices[selected.unwrap_or(0)];
+                self.draft.insert(choice);
+                Some((Vec::new(), true))
             }
             // Tab with nothing selected completes the first entry.
             (Key::Tab, List::Commands { found, selected }) => {
@@ -413,45 +489,46 @@ impl Composer {
     }
 
     /// Tab or Enter in the @ list. Tab replaces the query with the suggestions' longest common
-    /// prefix when that is longer, and keeps the list; otherwise the selected path, or the first,
-    /// replaces the query, followed by a space.
+    /// prefix when that is longer, and keeps the list; otherwise the selected suggestion, or the
+    /// first, replaces the query, followed by a space: a path, or an agent's label in quotes.
     fn complete_mention(&mut self, tab: bool) -> (Vec<Effect>, bool) {
         let Some(List::Mentions {
             token,
-            paths,
+            suggestions,
             selected,
         }) = self.list.take()
         else {
             return (Vec::new(), false);
         };
-        let prefix = mention::common_prefix(&paths);
+        let prefix = mentions::common_prefix(&suggestions);
         if tab && prefix.chars().count() > token.query.chars().count() {
             let text = match token.quoted {
                 true => prefix,
-                false => mention::replacement(&prefix, false),
+                false => mentions::replacement(&prefix, false),
             };
             self.draft.replace_before_cursor(token.start, &text);
-            self.list = mention::token(self.draft.chars(), self.draft.cursor()).map(|token| {
+            self.list = mentions::token(self.draft.chars(), self.draft.cursor()).map(|token| {
                 List::Mentions {
                     token,
-                    paths,
+                    suggestions,
                     selected,
                 }
             });
             return (Vec::new(), false);
         }
-        let path = &paths[selected.unwrap_or(0)];
+        let chosen = suggestions[selected.unwrap_or(0)].text();
         let text = match token.quoted {
-            true => format!("{path}\" "),
-            false => mention::replacement(path, true),
+            true => format!("{chosen}\" "),
+            false => mentions::replacement(&chosen, true),
         };
         self.draft.replace_before_cursor(token.start, &text);
         (Vec::new(), true)
     }
 
     /// Makes the list again from the draft: the command menu while the draft is '/' and a word,
-    /// the @ list while the cursor ends an @ token. A selection is kept when the list is the
-    /// same, unless the text was `edited`.
+    /// a command's choices while it is the command's name and a space, the @ list while the
+    /// cursor ends an @ token. A selection is kept when the list is the same, unless the text
+    /// was `edited`.
     fn refresh(&mut self, edited: bool) {
         let old = self.list.take();
         if self.dismissed {
@@ -460,9 +537,12 @@ impl Composer {
         let text = self.draft.text();
         let list = match command_query(&text) {
             Some(query) => self.commands(query),
-            None => match mention::token(self.draft.chars(), self.draft.cursor()) {
-                Some(token) => self.mentions(token),
-                None => None,
+            None => match self.choices(&text) {
+                Some(choices) => Some(choices),
+                None => match mentions::token(self.draft.chars(), self.draft.cursor()) {
+                    Some(token) => self.mentions(token),
+                    None => None,
+                },
             },
         };
         self.list = match (list, old) {
@@ -474,20 +554,30 @@ impl Composer {
                 }),
             ) if !edited && found == was => Some(List::Commands { found, selected }),
             (
-                Some(List::Mentions { token, paths, .. }),
                 Some(List::Mentions {
-                    paths: was,
+                    token, suggestions, ..
+                }),
+                Some(List::Mentions {
+                    suggestions: was,
                     selected,
                     ..
                 }),
             ) if !edited => {
-                let selected = selected.and_then(|at| paths.iter().position(|p| *p == was[at]));
+                let selected =
+                    selected.and_then(|at| suggestions.iter().position(|s| *s == was[at]));
                 Some(List::Mentions {
                     token,
-                    paths,
+                    suggestions,
                     selected,
                 })
             }
+            (
+                Some(List::Choices { choices, .. }),
+                Some(List::Choices {
+                    choices: was,
+                    selected,
+                }),
+            ) if !edited && choices == was => Some(List::Choices { choices, selected }),
             (list, _) => list,
         };
     }
@@ -514,18 +604,38 @@ impl Composer {
         }
     }
 
+    /// The choices of the command the draft names, with the cursor after its name and a space.
+    fn choices(&self, text: &str) -> Option<List> {
+        let name = text.strip_prefix('/')?.strip_suffix(' ')?;
+        if name.is_empty() || self.draft.cursor() != text.chars().count() {
+            return None;
+        }
+        let choices = self.catalog.find(name)?.choices();
+        (!choices.is_empty()).then_some(List::Choices {
+            choices,
+            selected: None,
+        })
+    }
+
+    /// The @ list for `token`: a bare '@' lists the launch folder's entries and the agents, a
+    /// query the paths of the index and the agents that match it. The first '@' starts reading
+    /// the index.
     fn mentions(&mut self, token: Token) -> Option<List> {
         let files = self.files.as_mut()?;
-        let paths = match token.query.is_empty() {
-            true => files.source.top_level(),
-            false => files
-                .index
-                .get_or_insert_with(|| files.source.index())
-                .search(&token.query),
+        files.start();
+        files.poll();
+        let suggestions = match (token.query.is_empty(), &files.index) {
+            (true, _) => mention::listing(files.source.top_level(), &self.agents),
+            (false, Reading::Done(index)) => {
+                mention::suggestions(index, &self.agents, &token.query)
+            }
+            (false, _) => {
+                mention::suggestions(&mention::Index::default(), &self.agents, &token.query)
+            }
         };
-        (!paths.is_empty()).then_some(List::Mentions {
+        (!suggestions.is_empty()).then_some(List::Mentions {
             token,
-            paths,
+            suggestions,
             selected: None,
         })
     }
@@ -587,12 +697,34 @@ impl Composer {
     }
 
     /// Runs `command`, typed as `typed` with `args`, and keeps the line in the history; `None`
-    /// for a command Ryuzi does not run yet.
+    /// for a command Ryuzi does not run yet. A command that only serves the comparator's
+    /// vendor-hosted service adds a notice that it is not available (ADR 0038, ADR 0022), and a
+    /// value outside a command's choices is refused under the line.
     fn run(&mut self, command: &Command, typed: &str, args: &str) -> Option<Vec<Effect>> {
         let line = match args.is_empty() {
             true => format!("/{typed}"),
             false => format!("/{typed} {args}"),
         };
+        if command.hosted() {
+            let notice = format!("/{} is not available in Ryuzi.", command.name);
+            self.draft.clear();
+            self.list = None;
+            return Some(vec![
+                Effect::History(line),
+                Effect::Transcript(Entry::Notice(notice)),
+            ]);
+        }
+        if let Some(refusal) = command.refusal(args) {
+            self.draft.clear();
+            self.list = None;
+            return Some(vec![
+                Effect::History(line.clone()),
+                Effect::Transcript(Entry::Submitted {
+                    line,
+                    result: vec![refusal],
+                }),
+            ]);
+        }
         let effect = match (command.name.as_str(), args) {
             ("exit", _) => Effect::Exit,
             ("tui", "classic") => Effect::Switch(Renderer::Classic, line.clone()),
@@ -619,7 +751,8 @@ impl Composer {
         Some(vec![Effect::History(line), effect])
     }
 
-    /// The open list as the view draws it.
+    /// The open list as the view draws it. A user's or project's command shows where it comes
+    /// from after its description, and the description column follows the listed names.
     pub fn menu(&self) -> Option<Menu> {
         match self.list.as_ref()? {
             List::Commands { found, selected } => Some(Menu::Commands {
@@ -631,23 +764,42 @@ impl Composer {
                             Some(alias) => format!("/{} ({alias})", command.name),
                             None => format!("/{}", command.name),
                         };
-                        Item {
-                            label,
-                            description: command.shown_description(),
-                        }
+                        let description = match command.origin {
+                            Origin::User => format!("{} (user)", command.description),
+                            Origin::Project => format!("{} (project)", command.description),
+                            Origin::Local | Origin::Prompt => command.description.clone(),
+                        };
+                        Item { label, description }
                     })
                     .collect(),
                 selected: *selected,
-                column: self.catalog.column(),
+                column: self.column(),
             }),
             List::NoMatch => Some(Menu::NoMatch(self.draft.text())),
             List::Mentions {
-                paths, selected, ..
+                suggestions,
+                selected,
+                ..
             } => Some(Menu::Mentions {
-                paths: paths.clone(),
+                suggestions: suggestions.clone(),
+                selected: *selected,
+            }),
+            List::Choices { choices, selected } => Some(Menu::Choices {
+                choices: choices.iter().map(|choice| (*choice).to_owned()).collect(),
                 selected: *selected,
             }),
         }
+    }
+
+    /// The description column of the command menu, from the names the unfiltered menu lists.
+    fn column(&self) -> usize {
+        let labels: Vec<String> = self
+            .catalog
+            .listed()
+            .iter()
+            .map(|found| format!("/{}", self.catalog.get(found.index).name))
+            .collect();
+        menu::column(labels.iter().map(String::as_str))
     }
 
     /// The argument hint shown after the draft while it is a command's name and one space, as
@@ -676,8 +828,12 @@ impl Composer {
         self.paste_hint = Some((placeholder, now));
     }
 
-    /// Ends the windows and hints whose time is over.
+    /// Ends the windows and hints whose time is over, and makes the list again when the index
+    /// it waited for has arrived.
     pub fn expire(&mut self, now: Instant) {
+        if self.files.as_mut().is_some_and(Files::poll) {
+            self.refresh(false);
+        }
         let over = |since: Option<Instant>, period| since.filter(|since| now < *since + period);
         self.exit = self.exit.filter(|(_, since)| now < *since + EXIT_WINDOW);
         self.esc = over(self.esc, ESC_WINDOW);
@@ -697,6 +853,10 @@ impl Composer {
             self.paste_hint
                 .as_ref()
                 .map(|(_, since)| *since + PASTE_HINT),
+            self.files
+                .as_ref()
+                .filter(|files| files.pending())
+                .map(|_| Instant::now() + INDEX_POLL),
         ]
         .into_iter()
         .flatten()
@@ -1025,7 +1185,11 @@ mod tests {
             Menu::Commands {
                 items, selected, ..
             } => selected.map(|at| items[at].label.clone()),
-            Menu::Mentions { paths, selected } => selected.map(|at| paths[at].clone()),
+            Menu::Mentions {
+                suggestions,
+                selected,
+            } => selected.map(|at| suggestions[at].text()),
+            Menu::Choices { choices, selected } => selected.map(|at| choices[at].clone()),
             Menu::NoMatch(draft) => Some(format!("no match for {draft}")),
         }
     }
@@ -1412,10 +1576,11 @@ mod tests {
         assert_eq!(
             composer.menu(),
             Some(Menu::Mentions {
-                paths: vec!["src\\".into()],
+                suggestions: vec![Suggestion::Path("src\\".into())],
                 selected: None
             })
         );
+        indexed(&mut composer);
         press(&mut composer, Key::Backspace, start);
         typed(&mut composer, "look @app", start);
         assert_eq!(selected(&composer), None);
@@ -1479,10 +1644,20 @@ mod tests {
         assert_eq!(
             composer.menu(),
             Some(Menu::Mentions {
-                paths: vec!["README.md".into()],
+                suggestions: vec![Suggestion::Path("README.md".into())],
                 selected: None
             })
         );
+    }
+
+    /// Waits for the index the first '@' started reading.
+    fn indexed(composer: &mut Composer) {
+        let until = Instant::now() + Duration::from_secs(5);
+        while composer.files.as_ref().is_some_and(Files::pending) && Instant::now() < until {
+            thread::sleep(Duration::from_millis(1));
+            composer.expire(Instant::now());
+        }
+        assert!(!composer.files.as_ref().is_some_and(Files::pending));
     }
 
     /// Feeds `text` through the key parser, as the console sends it.

@@ -47,21 +47,54 @@ pub fn repository_root(folder: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-/// The index a query searches.
-pub fn index(workspace: &Path) -> mention::Index {
-    if let Some(index) = git_index(workspace) {
-        return index;
+/// The `.ryuzi/<name>` folders of `workspace` and of each folder above it up to the repository
+/// root, nearest first (ADR 0005); only the Workspace's own outside a repository.
+pub fn project_folders(workspace: &Path, name: &str) -> Vec<PathBuf> {
+    let root = repository_root(workspace);
+    let mut folders = Vec::new();
+    for folder in workspace.ancestors() {
+        folders.push(folder.join(".ryuzi").join(name));
+        if root.as_deref().is_none_or(|root| root == folder) {
+            break;
+        }
     }
-    let files = walk(workspace);
-    let mut paths = mention::folders(&files, MAIN_SEPARATOR);
-    paths.extend(files);
+    folders
+}
+
+/// The index a query searches: the Workspace's paths, and the absolute paths of the `config`
+/// files Ryuzi reads its commands and agents from, with the folders above each up to the drive
+/// root (static reading of the comparator's file index, fixtures/discovery/
+/// agent-mentions-120x40.json).
+pub fn index(workspace: &Path, config: &[PathBuf]) -> mention::Index {
+    let config: Vec<String> = config
+        .iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect();
+    let paths = match git_paths(workspace) {
+        Some((tracked, untracked)) if untracked.is_empty() => {
+            let held = [tracked.as_slice(), &config].concat();
+            [mention::folders(&held, MAIN_SEPARATOR), tracked, config].concat()
+        }
+        Some((tracked, untracked)) => {
+            let held = [tracked.as_slice(), &config].concat();
+            let untracked_folders = mention::folders(&untracked, MAIN_SEPARATOR);
+            let folders = mention::folders(&held, MAIN_SEPARATOR);
+            [tracked, config, folders, untracked, untracked_folders].concat()
+        }
+        None => {
+            let files = walk(workspace);
+            let held = [files.as_slice(), &config].concat();
+            [mention::folders(&held, MAIN_SEPARATOR), files, config].concat()
+        }
+    };
     mention::Index::new(paths)
 }
 
-/// Git's paths, relative to `workspace` with the platform's separators unless it is the
-/// repository root, where they keep git's '/'. With untracked files, tracked files and their
-/// folders come first, then the untracked ones and theirs; otherwise the folders lead.
-fn git_index(workspace: &Path) -> Option<mention::Index> {
+/// Git's tracked paths and its untracked ones that are not ignored, relative to `workspace` with
+/// the platform's separators unless it is the repository root, where they keep git's '/'. In
+/// the index, with untracked files, tracked files and their folders come first, then the
+/// untracked ones and theirs; otherwise the folders lead.
+fn git_paths(workspace: &Path) -> Option<(Vec<String>, Vec<String>)> {
     let root = repository_root(workspace)?;
     let git = find_on_path("git.exe")?;
     let list = |args: &[&str]| -> Option<Vec<String>> {
@@ -86,15 +119,7 @@ fn git_index(workspace: &Path) -> Option<mention::Index> {
     };
     let tracked = list(&["--recurse-submodules"])?;
     let untracked = list(&["--others", "--exclude-standard"]).unwrap_or_default();
-    let tracked_folders = mention::folders(&tracked, MAIN_SEPARATOR);
-    let paths = match untracked.is_empty() {
-        true => [tracked_folders, tracked].concat(),
-        false => {
-            let untracked_folders = mention::folders(&untracked, MAIN_SEPARATOR);
-            [tracked, tracked_folders, untracked, untracked_folders].concat()
-        }
-    };
-    Some(mention::Index::new(paths))
+    Some((tracked, untracked))
 }
 
 /// A path git printed relative to `root`, as the launch folder `workspace` sees it.
