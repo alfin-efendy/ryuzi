@@ -17,7 +17,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use common::json::Json;
 use common::shell::{
@@ -735,6 +735,140 @@ const WRAPPER_FLAGS: [&str; 5] = [
 const REPORT: &str = "CONSOLE_MODE_REPORT";
 const TARGET: &str = "CONSOLE_MODE_TARGET";
 const LABEL: &str = "CONSOLE_MODE_LABEL";
+/// The milliseconds after which the wrapper kills the program, when set.
+const KILL: &str = "CONSOLE_MODE_KILL_MS";
+
+/// The wrapper's report: the modes before and after, each sampled change and the exit code.
+struct Report {
+    before: (u32, u32),
+    samples: Vec<(u32, u32)>,
+    after: (u32, u32),
+    code: i32,
+}
+
+fn read_report(path: &std::path::Path) -> Report {
+    let text = fs::read_to_string(path).expect("the wrapper's report");
+    let mut report = Report {
+        before: (0, 0),
+        samples: Vec::new(),
+        after: (0, 0),
+        code: -1,
+    };
+    for line in text.lines() {
+        let fields: Vec<&str> = line.split(' ').collect();
+        let modes = || {
+            (
+                fields[1].parse::<u32>().unwrap(),
+                fields[2].parse::<u32>().unwrap(),
+            )
+        };
+        match fields[0] {
+            "before" => report.before = modes(),
+            "sample" => report.samples.push(modes()),
+            "after" => report.after = modes(),
+            "exit" => report.code = fields[1].parse().unwrap(),
+            other => panic!("report line {other:?}"),
+        }
+    }
+    report
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn console_modes_after_ctrl_d_twice_and_a_forced_kill() {
+    let fixture = common::fixture("terminal/console-mode-ctrld-and-kill-80x24.json");
+    let hex = |text: &str| u32::from_str_radix(text.trim_start_matches("0x"), 16).unwrap();
+    let wrappers = fixture["wrappers"].array();
+    for (index, label) in [(0, "ctrld"), (2, "kill")] {
+        let observed = &wrappers[index]["observed"];
+        let input_before = hex(observed["inputBefore"].str());
+        let during = hex(observed["inputDuring"].str());
+        let input_after = hex(observed["inputAfter"].str());
+        let output = hex(observed["outputBefore"].str());
+        let code = observed["exitCode"].integer() as i32;
+        let probe = Probe::new();
+        let workspace = probe.dir("ws");
+        probe.seed_profile(&[&workspace]);
+        probe.write_settings("{\"theme\":\"auto\"}");
+        let report = probe.dir("report").join("modes.txt");
+        let mut steps = vec![composer()];
+        let mut extra = vec![
+            (REPORT, report.to_string_lossy().into_owned()),
+            (TARGET, env!("CARGO_BIN_EXE_ryuzi").to_owned()),
+            (LABEL, label.to_owned()),
+        ];
+        match label {
+            "ctrld" => steps.extend([
+                sleep("idle", 2500),
+                keys_apart("ctrl-d", &["Ctrl+D", "Ctrl+D"], 320),
+            ]),
+            _ => {
+                extra.push((KILL, "3500".to_owned()));
+                steps.push(wait_for("killed", &format!("[conmode {label}] child exit")));
+            }
+        }
+        steps.push(wait_exit("exit"));
+        let wrapper = env::current_exe().unwrap();
+        let mut args = vec![WRAPPER_TEST];
+        args.extend(WRAPPER_FLAGS);
+        let capture = probe.launch_program(
+            &wrapper.to_string_lossy(),
+            &args,
+            &workspace,
+            (80, 24),
+            &steps,
+            &extra,
+        );
+        let context = format!("console modes, {label}");
+        assert_eq!(capture.exit_code(), 0, "{context}: the wrapper");
+        let report = read_report(&report);
+        assert_eq!(report.before, (input_before, output), "{context}: before");
+        assert_eq!(report.after, (input_after, output), "{context}: after");
+        assert_eq!(report.code, code, "{context}: ryuzi's exit code");
+        assert!(
+            report.samples.iter().all(|(_, out)| *out == output),
+            "{context}: output mode changed: {:?}",
+            report.samples
+        );
+        let inputs: Vec<u32> = report.samples.iter().map(|(input, _)| *input).collect();
+        let on_exit: Vec<u32> = observed["inputOnExit"]
+            .strings()
+            .iter()
+            .map(|v| hex(v))
+            .collect();
+        let mut expected = vec![input_before];
+        expected.extend(on_exit.iter().copied());
+        let without_step = vec![input_before, during, input_before];
+        assert!(
+            inputs == expected || (label == "ctrld" && inputs == without_step),
+            "{context}: input modes {inputs:x?}, expected {expected:x?}"
+        );
+        let transcript = capture.transcript();
+        let before_line =
+            format!("[conmode {label}-before] in={input_before:#06X} out={output:#06X}");
+        match label {
+            "ctrld" => {
+                // The composer drew only on the alternate screen.
+                let at = transcript
+                    .iter()
+                    .position(|line| line.trim_end() == before_line)
+                    .unwrap_or_else(|| panic!("{context}: {transcript:?}"));
+                assert_eq!(
+                    transcript[at + 1].trim_end(),
+                    format!("[conmode {label}-after] in={input_after:#06X} out={output:#06X}"),
+                    "{context}"
+                );
+                assert_restored(capture.screen("exit"), &context);
+            }
+            _ => {
+                // The kill leaves every mode the fullscreen renderer set.
+                let screen = capture.screen("killed");
+                assert_eq!(screen["buffer"].str(), "alternate", "{context}");
+                assert_shell_modes(screen, true, &context);
+            }
+        }
+    }
+}
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
@@ -891,12 +1025,20 @@ fn interactive_console_mode_wrapper() {
             changes
         })
     };
-    let status = Command::new(target)
+    let mut child = Command::new(target)
         .env_remove(REPORT)
         .env_remove(TARGET)
         .env_remove(LABEL)
-        .status()
+        .env_remove(KILL)
+        .spawn()
         .expect("run the wrapped program on the console");
+    // A forced kill: TerminateProcess with exit code 1, as console-mode-ctrld-and-kill-80x24.json
+    // ended the comparator's job.
+    if let Some(after) = env::var(KILL).ok().and_then(|ms| ms.parse().ok()) {
+        thread::sleep(Duration::from_millis(after));
+        child.kill().expect("end the wrapped program");
+    }
+    let status = child.wait().expect("wait for the wrapped program");
     stop.store(true, Ordering::Relaxed);
     let changes = sampler.join().unwrap();
     let (input_after, output_after) = read();

@@ -1,0 +1,739 @@
+//! The commands the composer offers after '/': the built-in ones, with the comparator's names,
+//! aliases and argument hints and its descriptions in Ryuzi's identity (ADR 0001), and the
+//! user's and the project's own; their order in the menu, the description column, and the
+//! ranking of a filter (fixtures/discovery/slash-menu-120x40.json, filter-and-help.json,
+//! aliases.json, user-commands-120x40.json, project-commands-120x40.json).
+
+use std::collections::HashSet;
+
+use super::fuzzy::{self, Pattern, Text};
+
+/// Where a command comes from, which decides its group in the menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    /// A built-in command that runs in the shell.
+    Local,
+    /// A built-in command that sends a prompt; listed after the user's and the project's.
+    Prompt,
+    /// A Markdown file in the profile's commands folder.
+    User,
+    /// A Markdown file in a project commands folder.
+    Project,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Command {
+    pub name: String,
+    pub description: String,
+    pub aliases: Vec<String>,
+    /// What Tab shows after the completed name.
+    pub hint: Option<String>,
+    pub origin: Origin,
+    /// Listed only in the fullscreen renderer.
+    pub fullscreen_only: bool,
+}
+
+impl Command {
+    /// The description as the menu shows it, with the origin of a user or project command.
+    pub fn shown_description(&self) -> String {
+        match self.origin {
+            Origin::User => format!("{} (user)", self.description),
+            Origin::Project => format!("{} (project)", self.description),
+            Origin::Local | Origin::Prompt => self.description.clone(),
+        }
+    }
+}
+
+const COLORS: &str = "[red|blue|green|yellow|purple|orange|pink|cyan|default]";
+
+/// The built-in commands in the comparator's registry order, which breaks ties in a filter:
+/// name, description, aliases, argument hint, origin. Descriptions that name the active model
+/// leave it out until M2 (ADR 0018), and /effort has no hint until then, since the comparator's
+/// lists the model's effort levels; names of hosted services stay as recorded.
+const BUILT_INS: &[(&str, &str, &[&str], &str, Origin)] = &[
+    ("add-dir", "Add a working directory", &[], "<path>", Origin::Local),
+    ("auto-mode-setup", "Teach auto mode about your environment", &[], "", Origin::Local),
+    ("autocompact", "Set how full the context gets before auto-summarizing", &[], "[auto|<tokens>]", Origin::Local),
+    ("fork", "Copy this conversation into a new background session and keep working here", &[], "[prompt]", Origin::Local),
+    ("subtask", "Send a subagent off with your full context; its result comes back here", &[], "<task>", Origin::Local),
+    ("branch", "Create a branch of the current conversation at this point", &[], "[name]", Origin::Local),
+    ("btw", "Ask a side question without interrupting Ryuzi", &[], "[question]", Origin::Local),
+    ("cd", "Move this session to a new working directory", &[], "<path>", Origin::Local),
+    ("clear", "Start a new session with empty context; loops carry over, and the old one stays in /resume", &["reset", "new"], "[name]", Origin::Local),
+    ("color", "Set the prompt bar color for this session", &[], COLORS, Origin::Local),
+    ("compact", "Free up context by summarizing the conversation so far", &[], "<optional custom summarization instructions>", Origin::Local),
+    ("config", "Open settings", &["settings"], "[key=value]", Origin::Local),
+    ("output-style", "List output styles or switch to one", &[], "[style]", Origin::Local),
+    ("copy", "Copy the last response to clipboard (/copy 2 for the one before)", &[], "", Origin::Local),
+    ("context", "Show what fills the context", &[], "[all]", Origin::Local),
+    ("diff", "Toggle the diff panel showing uncommitted changes", &[], "", Origin::Local),
+    ("background", "Send this session to the background and free the terminal", &["bg"], "[prompt]", Origin::Local),
+    ("effort", "Set the model's effort level", &[], "", Origin::Local),
+    ("exit", "Exit the CLI", &["quit"], "", Origin::Local),
+    ("fast", "Toggle fast mode", &[], "[on|off]", Origin::Local),
+    ("focus", "Toggle focus view: just your prompt, summary, and response", &[], "", Origin::Local),
+    ("help", "Show help and available commands", &[], "[command]", Origin::Local),
+    ("ide", "Manage IDE integrations and show status", &[], "[open]", Origin::Local),
+    ("init", "Initialize a new AGENTS.md file with codebase documentation", &[], "", Origin::Prompt),
+    ("keybindings", "Open your keyboard shortcuts file", &[], "", Origin::Local),
+    ("mcp", "Manage MCP servers", &[], "[reconnect|enable|disable (<server>|all)]", Origin::Local),
+    ("memory", "Edit AGENTS.md files and memory settings", &[], "", Origin::Local),
+    ("mobile", "Show QR code to download the Claude mobile app", &["ios", "android"], "", Origin::Local),
+    ("model", "Switch model", &[], "[model]", Origin::Local),
+    ("plugin", "Manage Ryuzi plugins", &["plugins", "marketplace"], "", Origin::Local),
+    ("release-notes", "View release notes", &[], "", Origin::Local),
+    ("reload-plugins", "Activate pending plugin changes in the current session", &[], "[--force]", Origin::Local),
+    ("reload-skills", "Pick up skills added or changed on disk during this session", &[], "", Origin::Local),
+    ("rename", "Rename the current conversation", &["name"], "[name]", Origin::Local),
+    ("resume", "Resume a previous session", &["continue"], "[session ID or search term]", Origin::Local),
+    ("skills", "List available skills", &[], "", Origin::Local),
+    ("status", "Show version, account, model, MCP servers, and setup warnings", &[], "", Origin::Local),
+    ("statusline", "Set up the status line", &[], "", Origin::Prompt),
+    ("stickers", "Check Ryuzi sticker availability", &[], "", Origin::Local),
+    ("theme", "Change the theme", &[], "", Origin::Local),
+    ("tui", "Set the terminal UI renderer (classic | fullscreen)", &[], "[classic|fullscreen]", Origin::Local),
+    ("feedback", "Send feedback to Anthropic or report a bug", &[], "[report]", Origin::Local),
+    ("bug", "Report a bug or share your session", &["share"], "[report]", Origin::Local),
+    ("rewind", "Restore earlier code, conversation, or both", &["checkpoint", "undo"], "", Origin::Local),
+    ("terminal-setup", "Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)", &[], "", Origin::Local),
+    ("scroll-speed", "Adjust mouse wheel scroll speed", &[], "", Origin::Local),
+    ("usage", "Show session cost, plan usage, and activity stats", &["cost", "stats"], "", Origin::Local),
+    ("insights", "Generate a report analyzing your Ryuzi sessions", &[], "", Origin::Prompt),
+    ("recap", "Generate a one-line session recap now", &[], "", Origin::Local),
+    ("permissions", "Manage allow and deny tool permission rules", &["allowed-tools"], "", Origin::Local),
+    ("plan", "Turn on plan mode or view the plan", &[], "[open|<description>]", Origin::Local),
+    ("powerup", "Learn Ryuzi features in short lessons", &[], "", Origin::Local),
+    ("goal", "Set a goal Ryuzi checks before stopping", &[], "[<condition> | clear]", Origin::Local),
+    ("hooks", "View hook configurations for tool events", &[], "", Origin::Local),
+    ("export", "Export this session to a file or clipboard", &[], "[filename]", Origin::Local),
+    ("login", "Switch Anthropic accounts", &[], "", Origin::Local),
+    ("logout", "Sign out from your Anthropic account", &[], "", Origin::Local),
+    ("list-agents", "List subagents, teammates, and other Ryuzi sessions you can message", &["peers"], "", Origin::Local),
+    ("tasks", "View and manage this session's background work", &["bashes"], "", Origin::Local),
+    ("workflows", "Browse running and completed workflows", &[], "", Origin::Local),
+    ("team-onboarding", "Help teammates ramp on Ryuzi with a guide from your usage", &[], "", Origin::Prompt),
+    ("radio", "Listen to Claude FM lo-fi radio", &[], "", Origin::Local),
+];
+
+/// The built-in commands, in registry order.
+pub fn built_ins() -> Vec<Command> {
+    BUILT_INS
+        .iter()
+        .map(|(name, description, aliases, hint, origin)| Command {
+            name: (*name).into(),
+            description: (*description).into(),
+            aliases: aliases.iter().map(|alias| (*alias).into()).collect(),
+            hint: (!hint.is_empty()).then(|| (*hint).into()),
+            origin: *origin,
+            fullscreen_only: *name == "scroll-speed",
+        })
+        .collect()
+}
+
+/// A command in a filtered list, with its first alias that the query starts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    pub index: usize,
+    pub alias: Option<String>,
+}
+
+/// The commands a launch offers, in registry order: the user's, the project's, then the
+/// built-in ones.
+#[derive(Debug, Clone, Default)]
+pub struct Catalog {
+    all: Vec<Command>,
+    /// The commands the current renderer offers.
+    commands: Vec<Command>,
+}
+
+impl Catalog {
+    /// The catalog of `user` and `project` commands and the built-in ones. A project command
+    /// whose name a user command has is not offered, and neither is a fullscreen-only command in
+    /// the classic renderer.
+    pub fn new(user: Vec<Command>, project: Vec<Command>, classic: bool) -> Catalog {
+        let names: HashSet<String> = user.iter().map(|command| command.name.clone()).collect();
+        let mut all = user;
+        all.extend(
+            project
+                .into_iter()
+                .filter(|command| !names.contains(&command.name)),
+        );
+        all.extend(built_ins());
+        let mut catalog = Catalog {
+            all,
+            commands: Vec::new(),
+        };
+        catalog.set_classic(classic);
+        catalog
+    }
+
+    /// Offers the commands of the classic renderer, or of the fullscreen one.
+    pub fn set_classic(&mut self, classic: bool) {
+        self.commands = self
+            .all
+            .iter()
+            .filter(|command| !(classic && command.fullscreen_only))
+            .cloned()
+            .collect();
+    }
+
+    pub fn get(&self, index: usize) -> &Command {
+        &self.commands[index]
+    }
+
+    /// The column where descriptions start: four cells, the longest '/name', three cells.
+    pub fn column(&self) -> usize {
+        let longest = self
+            .commands
+            .iter()
+            .map(|command| 1 + command.name.chars().count())
+            .max()
+            .unwrap_or(0);
+        4 + longest + 3
+    }
+
+    /// Every command in menu order: the built-in local ones, the user's, the project's, then the
+    /// built-in prompt ones, each group in ASCII order of the names.
+    pub fn listed(&self) -> Vec<Found> {
+        let mut listed = Vec::new();
+        for origin in [Origin::Local, Origin::User, Origin::Project, Origin::Prompt] {
+            let mut group: Vec<usize> = (0..self.commands.len())
+                .filter(|index| self.commands[*index].origin == origin)
+                .collect();
+            group.sort_by(|a, b| self.commands[*a].name.cmp(&self.commands[*b].name));
+            listed.extend(group.into_iter().map(|index| Found { index, alias: None }));
+        }
+        listed
+    }
+
+    /// The command named `name`, or one of whose aliases it is, in the same case: a filter ignores
+    /// case, but a name typed with the menu closed does not (evidence 72a1d676, case120).
+    pub fn find(&self, name: &str) -> Option<&Command> {
+        self.commands
+            .iter()
+            .find(|command| command.name == name || command.aliases.iter().any(|a| a == name))
+    }
+
+    /// The commands that match `query`, best first.
+    pub fn search(&self, query: &str) -> Vec<Found> {
+        let query = query.trim().to_lowercase();
+        let items: Vec<Vec<Text>> = self.commands.iter().map(keys).collect();
+        let pattern = Pattern::new(&query, 0.3);
+        let mut rows: Vec<Row> = fuzzy::search(&items, &pattern)
+            .into_iter()
+            .map(|(index, score)| Row {
+                index,
+                bucket: (score * 10.0).floor() as i64,
+                hits: 0,
+            })
+            .collect();
+        let bare: Vec<char> = query.chars().filter(|c| alphanumeric(*c)).collect();
+        if !bare.is_empty() {
+            let matched: HashSet<usize> = rows.iter().map(|row| row.index).collect();
+            for (index, command) in self.commands.iter().enumerate() {
+                if matched.contains(&index) {
+                    continue;
+                }
+                let hits = word_hits(&description_text(&command.description), &bare);
+                if hits > 0 {
+                    rows.push(Row {
+                        index,
+                        bucket: 10,
+                        hits,
+                    });
+                }
+            }
+        }
+        let rank = |row: &Row| {
+            let command = &self.commands[row.index];
+            let name = command.name.to_lowercase();
+            let aliases: Vec<String> = command.aliases.iter().map(|a| a.to_lowercase()).collect();
+            let prefix = |text: &str| match text.starts_with(&query) {
+                true => text.chars().count(),
+                false => usize::MAX,
+            };
+            (
+                u8::from(name != query),
+                u8::from(!aliases.contains(&query)),
+                prefix(&name),
+                aliases
+                    .iter()
+                    .find(|alias| alias.starts_with(&query))
+                    .map_or(usize::MAX, |alias| alias.chars().count()),
+                row.bucket,
+                -(row.hits as i64),
+            )
+        };
+        rows.sort_by_key(|row| rank(row));
+        rows.into_iter()
+            .map(|row| Found {
+                index: row.index,
+                alias: self.commands[row.index]
+                    .aliases
+                    .iter()
+                    .find(|alias| alias.to_lowercase().starts_with(&query))
+                    .cloned(),
+            })
+            .collect()
+    }
+}
+
+impl Catalog {
+    /// The name or alias an unknown `name` most likely meant: the nearest within
+    /// [`SUGGESTION_EDITS`] edits, the first in registry order between equals, a command's name
+    /// before its aliases.
+    pub fn suggest(&self, name: &str) -> Option<String> {
+        let name: Vec<char> = name.chars().collect();
+        let mut best: Option<(usize, &str)> = None;
+        let words = self.commands.iter().flat_map(|command| {
+            std::iter::once(command.name.as_str()).chain(command.aliases.iter().map(String::as_str))
+        });
+        for word in words {
+            let word_chars: Vec<char> = word.chars().collect();
+            let Some(edits) = distance(&name, &word_chars, SUGGESTION_EDITS) else {
+                continue;
+            };
+            if best.is_none_or(|(least, _)| edits < least) {
+                best = Some((edits, word));
+            }
+        }
+        best.map(|(_, word)| word.to_owned())
+    }
+}
+
+/// The most edits between an unknown name and the one it suggests.
+const SUGGESTION_EDITS: usize = 2;
+
+/// The characters other than letters and digits a command's name can hold.
+const NAME_MARKS: &str = ".:-_";
+
+/// The characters that split a name into parts.
+const SEPARATORS: [char; 3] = [':', '_', '-'];
+
+/// Whether `text`, the word after '/', can name a command: ASCII letters, digits and
+/// [`NAME_MARKS`] only.
+pub fn is_name(text: &str) -> bool {
+    text.chars()
+        .all(|c| c.is_ascii_alphanumeric() || NAME_MARKS.contains(c))
+}
+
+/// Whether `query` leads `command`, so that a filter selects it at once: an empty query, or one
+/// that, without [`SEPARATORS`], starts the command's name or an alias, or the rest of either
+/// from one of its parts, ignoring case.
+pub fn leads(command: &Command, query: &str) -> bool {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return true;
+    }
+    let wanted: String = query.split(SEPARATORS).collect();
+    if wanted.is_empty() {
+        return false;
+    }
+    std::iter::once(&command.name)
+        .chain(&command.aliases)
+        .any(|word| {
+            let word = word.to_lowercase();
+            let parts: Vec<&str> = word
+                .split(SEPARATORS)
+                .filter(|part| !part.is_empty())
+                .collect();
+            (0..parts.len()).any(|at| parts[at..].concat().starts_with(&wanted))
+        })
+}
+
+/// The edits, counting a swap of two neighbours as one, that turn `a` into `b`; `None` when
+/// that is more than `most`.
+fn distance(a: &[char], b: &[char], most: usize) -> Option<usize> {
+    if a.len().abs_diff(b.len()) > most {
+        return None;
+    }
+    let mut table = vec![vec![0; b.len() + 1]; a.len() + 1];
+    for (i, row) in table.iter_mut().enumerate() {
+        row[0] = i;
+    }
+    for (j, cell) in table[0].iter_mut().enumerate() {
+        *cell = j;
+    }
+    for i in 1..=a.len() {
+        for j in 1..=b.len() {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            let mut edits = (table[i - 1][j] + 1)
+                .min(table[i][j - 1] + 1)
+                .min(table[i - 1][j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                edits = edits.min(table[i - 2][j - 2] + 1);
+            }
+            table[i][j] = edits;
+        }
+    }
+    let edits = table[a.len()][b.len()];
+    (edits <= most).then_some(edits)
+}
+
+struct Row {
+    index: usize,
+    bucket: i64,
+    hits: usize,
+}
+
+/// The weighted texts of a command: its name (3), its display name (2), the parts of its name
+/// split at ':', '_' and '-' when there are several (2), and its aliases (2). Lists are added
+/// last first, as the comparator's index adds them.
+fn keys(command: &Command) -> Vec<Text> {
+    let text = |text: &str, weight: f64| Text {
+        text: text.into(),
+        weight,
+    };
+    let mut texts = vec![text(&command.name, 3.0), text(&command.name, 2.0)];
+    let parts: Vec<&str> = command
+        .name
+        .split([':', '_', '-'])
+        .filter(|part| !part.is_empty())
+        .collect();
+    if parts.len() > 1 {
+        texts.extend(parts.iter().rev().map(|part| text(part, 2.0)));
+    }
+    texts.extend(command.aliases.iter().rev().map(|alias| text(alias, 2.0)));
+    texts
+}
+
+fn alphanumeric(c: char) -> bool {
+    c.is_ascii_lowercase() || c.is_ascii_digit()
+}
+
+/// The lower-cased description, followed by each compound word in it (such as
+/// 'auto-summarizing') with its separators removed.
+fn description_text(description: &str) -> String {
+    let lower: Vec<char> = description.to_lowercase().chars().collect();
+    let mut text: String = lower.iter().collect();
+    let mut at = 0;
+    while at <= lower.len() {
+        match compound_at(&lower, at) {
+            Some(end) => {
+                let word: String = lower[at..end]
+                    .iter()
+                    .filter(|c| alphanumeric(**c))
+                    .collect();
+                text.push(' ');
+                text.push_str(&word);
+                at = end.max(at + 1);
+            }
+            None => at += 1,
+        }
+    }
+    text
+}
+
+/// The end of a compound word that starts at `at`, where a word starts at the beginning of the
+/// text or after a character that is not a lower-case letter or digit (which the match keeps).
+fn compound_at(text: &[char], at: usize) -> Option<usize> {
+    if at == 0 {
+        if let Some(end) = compound_body(text, 0) {
+            return Some(end);
+        }
+    }
+    match text.get(at) {
+        Some(c) if !alphanumeric(*c) => compound_body(text, at + 1),
+        _ => None,
+    }
+}
+
+/// Letters or digits, then one or more runs of separators (neither alphanumeric nor space)
+/// each followed by letters or digits.
+fn compound_body(text: &[char], start: usize) -> Option<usize> {
+    let run = |from: usize, keep: &dyn Fn(char) -> bool| {
+        text[from..].iter().take_while(|c| keep(**c)).count()
+    };
+    let first = run(start, &|c| alphanumeric(c));
+    if first == 0 {
+        return None;
+    }
+    let mut end = start + first;
+    let mut groups = 0;
+    loop {
+        let separators = run(end, &|c| !alphanumeric(c) && !c.is_whitespace());
+        if separators == 0 {
+            break;
+        }
+        let word = run(end + separators, &|c| alphanumeric(c));
+        if word == 0 {
+            break;
+        }
+        end += separators + word;
+        groups += 1;
+    }
+    (groups > 0).then_some(end)
+}
+
+/// The distinct words of `text` that start with `query` at a word boundary.
+fn word_hits(text: &str, query: &[char]) -> usize {
+    let text: Vec<char> = text.chars().collect();
+    let mut words = HashSet::new();
+    let mut at = 0;
+    while at + query.len() <= text.len() {
+        if text[at..at + query.len()] != *query {
+            at += 1;
+            continue;
+        }
+        let mut end = at + query.len();
+        while end < text.len() && alphanumeric(text[end]) {
+            end += 1;
+        }
+        if at == 0 || !alphanumeric(text[at - 1]) {
+            words.insert(text[at..end].iter().collect::<String>());
+        }
+        at = end;
+    }
+    words.len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names(catalog: &Catalog, found: &[Found]) -> Vec<String> {
+        found
+            .iter()
+            .map(|found| {
+                let name = &catalog.get(found.index).name;
+                match &found.alias {
+                    Some(alias) => format!("{name} ({alias})"),
+                    None => name.clone(),
+                }
+            })
+            .collect()
+    }
+
+    fn user(name: &str, description: &str) -> Command {
+        Command {
+            name: name.into(),
+            description: description.into(),
+            aliases: Vec::new(),
+            hint: None,
+            origin: Origin::User,
+            fullscreen_only: false,
+        }
+    }
+
+    #[test]
+    fn the_menu_lists_local_then_user_then_project_then_prompt_commands() {
+        let project = Command {
+            origin: Origin::Project,
+            ..user("build", "Build the probe workspace.")
+        };
+        let catalog = Catalog::new(vec![user("deploy", "Deploy")], vec![project], false);
+        let listed = names(&catalog, &catalog.listed());
+        assert_eq!(listed.len(), 64);
+        assert_eq!(listed[..3], ["add-dir", "auto-mode-setup", "autocompact"]);
+        assert_eq!(listed[57..60], ["workflows", "deploy", "build"]);
+        assert_eq!(
+            listed[60..],
+            ["init", "insights", "statusline", "team-onboarding"]
+        );
+        assert_eq!(catalog.column(), 23);
+        let classic = Catalog::new(Vec::new(), Vec::new(), true);
+        assert_eq!(classic.listed().len(), 61);
+    }
+
+    #[test]
+    fn a_filter_ranks_names_aliases_and_description_words() {
+        let catalog = Catalog::new(Vec::new(), Vec::new(), false);
+        let search = |query: &str| names(&catalog, &catalog.search(query));
+        assert_eq!(
+            search("he"),
+            [
+                "help",
+                "theme",
+                "rewind",
+                "tasks",
+                "fork",
+                "subtask",
+                "team-onboarding"
+            ]
+        );
+        assert_eq!(search("new"), ["clear (new)", "fork", "cd", "init"]);
+        assert_eq!(search("qui"), ["exit (quit)"]);
+        assert_eq!(search("exit"), ["exit", "context"]);
+        assert_eq!(
+            search("mo")[..4],
+            ["model", "mobile", "auto-mode-setup", "memory"]
+        );
+        assert_eq!(search("rese")[0], "clear (reset)");
+        assert_eq!(search("ren"), ["rename", "tui"]);
+        assert_eq!(search("quit"), ["exit (quit)"]);
+        assert!(search("nosuchcommand").is_empty());
+        assert!(search("hxe").is_empty());
+    }
+
+    #[test]
+    fn user_and_project_commands_are_filtered_with_the_built_in_ones() {
+        let project = |name: &str| Command {
+            origin: Origin::Project,
+            ..user(name, "Project")
+        };
+        let catalog = Catalog::new(
+            vec![
+                user("aaa-probe", "Probe command whose name sorts first"),
+                user("deploy", "Deploy the probe build to a target"),
+                user("review-pr", "Review a pull request (user copy)"),
+                user("zz-plain", "Summarize the probe notes in one paragraph."),
+            ],
+            vec![
+                project("build"),
+                project("frontend:component"),
+                project("frontend:forms:field"),
+                project("review-pr"),
+            ],
+            false,
+        );
+        let search = |query: &str| names(&catalog, &catalog.search(query));
+        assert_eq!(search("dep"), ["deploy"]);
+        assert_eq!(search("zz"), ["zz-plain"]);
+        assert_eq!(search("rev"), ["review-pr"]);
+        assert_eq!(
+            search("front"),
+            ["frontend:component", "frontend:forms:field"]
+        );
+        assert_eq!(
+            search("frontend:f"),
+            ["frontend:forms:field", "frontend:component"]
+        );
+        assert_eq!(catalog.column(), 28);
+        let listed = names(&catalog, &catalog.listed());
+        assert_eq!(
+            listed[56..65],
+            [
+                "usage",
+                "workflows",
+                "aaa-probe",
+                "deploy",
+                "review-pr",
+                "zz-plain",
+                "build",
+                "frontend:component",
+                "frontend:forms:field"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_user_command_hides_the_project_command_of_its_name() {
+        let project = Command {
+            origin: Origin::Project,
+            ..user("review-pr", "Project copy")
+        };
+        let catalog = Catalog::new(vec![user("review-pr", "User copy")], vec![project], false);
+        let found = catalog.search("rev");
+        assert_eq!(found.len(), 1);
+        assert_eq!(catalog.get(found[0].index).description, "User copy");
+        assert_eq!(catalog.find("quit").map(|c| c.name.as_str()), Some("exit"));
+    }
+
+    #[test]
+    fn a_typed_name_names_a_command_only_in_its_own_case() {
+        // '/EXIT' with the menu closed is an unknown command in the comparator (evidence
+        // 72a1d676, case120).
+        let catalog = Catalog::new(Vec::new(), Vec::new(), false);
+        let named = |name: &str| catalog.find(name).map(|command| command.name.as_str());
+        assert_eq!(named("exit"), Some("exit"));
+        assert_eq!(named("quit"), Some("exit"));
+        assert_eq!(named("EXIT"), None);
+        assert_eq!(named("Quit"), None);
+    }
+
+    #[test]
+    fn only_a_word_of_name_characters_after_the_slash_opens_the_menu() {
+        // A second '/' opens no menu (evidence of the P04 wave 7 parity check, slash120).
+        assert!(is_name(""));
+        assert!(is_name("frontend:forms_f.1-x"));
+        assert!(!is_name("/dep"));
+        assert!(!is_name("d/dep"));
+        assert!(!is_name("é"));
+    }
+
+    #[test]
+    fn a_query_leads_when_a_name_or_alias_or_their_end_from_a_part_starts_with_it() {
+        let catalog = Catalog::new(
+            vec![user("probe-command-with-a-long-name", "Long")],
+            Vec::new(),
+            false,
+        );
+        let leads_with = |name: &str, query: &str| leads(catalog.find(name).unwrap(), query);
+        assert!(leads_with("help", "he"));
+        assert!(leads_with("help", " HEL "));
+        assert!(leads_with("clear", "rese"));
+        assert!(leads_with("probe-command-with-a-long-name", "probe-c"));
+        assert!(leads_with("probe-command-with-a-long-name", "command-w"));
+        assert!(leads_with("probe-command-with-a-long-name", "longname"));
+        assert!(!leads_with("help", "helx"));
+        assert!(!leads_with("rename", "rene"));
+        assert!(!leads_with("probe-command-with-a-long-name", "probe-ce"));
+        assert!(!leads_with("help", "-"));
+    }
+
+    #[test]
+    fn an_unknown_name_suggests_the_nearest_name_or_alias() {
+        // Measured in the comparator (evidence 53c4d5d6, md120): within two edits, the
+        // nearest; between equals, the first in registry order, a command's name before its
+        // aliases.
+        let catalog = Catalog::new(vec![user("zz-plain", "Plain")], Vec::new(), false);
+        let suggest = |name: &str| catalog.suggest(name);
+        assert_eq!(suggest("helx").as_deref(), Some("help"));
+        assert_eq!(suggest("hlep").as_deref(), Some("help"));
+        assert_eq!(suggest("qiut").as_deref(), Some("quit"));
+        assert_eq!(suggest("claer").as_deref(), Some("clear"));
+        assert_eq!(suggest("exot").as_deref(), Some("exit"));
+        assert_eq!(suggest("stat").as_deref(), Some("stats"));
+        assert_eq!(suggest("ab").as_deref(), Some("cd"));
+        assert_eq!(suggest("zzz-plain").as_deref(), Some("zz-plain"));
+        assert_eq!(suggest("nosuch"), None);
+        assert_eq!(suggest("xyzzyq"), None);
+        assert_eq!(Catalog::default().suggest("help"), None);
+    }
+
+    #[test]
+    fn hints_and_aliases_are_the_comparators() {
+        // Every built-in name and alias typed with a space, and every alias as a filter, in the
+        // comparator (evidence 53c4d5d6, hints120).
+        let catalog = Catalog::new(Vec::new(), Vec::new(), false);
+        let hint = |name: &str| catalog.find(name).and_then(|command| command.hint.clone());
+        assert_eq!(
+            hint("resume").as_deref(),
+            Some("[session ID or search term]")
+        );
+        assert_eq!(
+            hint("continue").as_deref(),
+            Some("[session ID or search term]")
+        );
+        assert_eq!(hint("auto-mode-setup"), None);
+        assert_eq!(hint("focus"), None);
+        assert_eq!(hint("share").as_deref(), Some("[report]"));
+        let named = |alias: &str| catalog.find(alias).map(|command| command.name.as_str());
+        assert_eq!(named("share"), Some("bug"));
+        assert_eq!(names(&catalog, &catalog.search("share"))[0], "bug (share)");
+    }
+
+    #[test]
+    fn a_filtered_entry_shows_the_first_alias_the_query_starts_even_when_its_name_does_too() {
+        // The comparator's classic filters for '/pl' and '/b' (evidence 53c4d5d6, letters).
+        let catalog = Catalog::new(Vec::new(), Vec::new(), true);
+        assert_eq!(
+            names(&catalog, &catalog.search("pl")),
+            ["plan", "plugin (plugins)", "reload-plugins", "usage"]
+        );
+        assert_eq!(
+            names(&catalog, &catalog.search("b"))[..4],
+            ["btw", "bug", "branch", "background (bg)"]
+        );
+        assert_eq!(names(&catalog, &catalog.search("he"))[0], "help");
+    }
+
+    #[test]
+    fn compound_words_are_added_without_separators() {
+        assert_eq!(
+            description_text("Set how full the context gets before auto-summarizing"),
+            "set how full the context gets before auto-summarizing autosummarizing"
+        );
+        assert_eq!(word_hits("copy this here and here, help", &['h', 'e']), 2);
+    }
+}

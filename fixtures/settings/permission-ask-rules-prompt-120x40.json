@@ -1,0 +1,123 @@
+{
+  "case": "permission-ask-rules-prompt-120x40",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "9ccdd6bd-d09c-42fb-90a7-dff48d3745e9",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "size": { "columns": 120, "rows": 40 },
+  "summary": "Interactively, a matching permissions.ask rule from user, project or local settings stops a Bash call at a two-choice prompt (Yes, No) that names the rule and its source, in auto mode (the interactive default) as in default mode. Ask beats a matching allow from any source, in both directions; a matching deny beats ask, with no prompt. Yes runs the call once and the next matching call asks again; No and Esc cancel the turn without a tool result. No choice writes a settings file.",
+  "conditions": [
+    "each run has a fresh probe root under a dedicated probe directory outside the account's home directory, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any directory between it and the drive root. HOME and USERPROFILE are the probe root, which also holds the profile ({home}\\profile, CLAUDE_CONFIG_DIR), app data and temporary directories; the workspace is {home}\\ws, not inside a git repository",
+    "the environment is built from scratch: PATH of System32, Windows, Wbem and WindowsPowerShell (git is not on PATH), a dummy key of the form sk-ant-api03-… (68 characters) in ANTHROPIC_API_KEY with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1 and WT_SESSION",
+    "HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19130, a loopback port assigned to this runner that nothing bound: before each launch the runner waited until nothing had listened there for 1 s, then polled it every 0.3 s until the launch ended, and no poll saw a listener",
+    "onboarding is seeded as in fixtures/authorization/bash-prompt-deny-120x40.json: hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the key's last 20 characters approved, and the workspace's projects entry {\"hasTrustDialogAccepted\": true}. The profile's settings.json is {\"theme\": \"auto\"}, plus the case's user rule",
+    "each rule is the one string Bash(mkdir c09-marker) in permissions.ask, permissions.allow or permissions.deny of the file the case names: {profile}\\settings.json (user), {workspace}\\.claude\\settings.json (project) or {workspace}\\.claude\\settings.local.json (local); each project or local file holds only its permissions object",
+    "the mock (tools/mock-provider --reply ok --target-model claude-opus-5-5 --queue-events …) answers requests for claude-opus-5-5 from its queue: first a Bash tool_use with command 'mkdir c09-marker' and description 'Create a marker directory', then the text 'Done.'; yes-twice adds a second identical tool_use and 'Done again.'. Every other request gets 'ok'",
+    "steps: wait for the composer, 1.2 s, type 'Create the marker directory.' and Enter; then each case's flow. Every launch ends with Ctrl+C twice and exits 0"
+  ],
+  "provider": { "tool": "tools/mock-provider", "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"] },
+  "argv": [],
+  "stdinUtf8": "",
+  "promptRows": {
+    "autoMode": {
+      "25": "{ruleFullWidth}",
+      "26": " Bash command",
+      "27": " Create a marker directory",
+      "29": "{dashedRuleFullWidth}",
+      "30": " mkdir c09-marker",
+      "31": "{dashedRuleFullWidth}",
+      "33": " Rule Bash(mkdir c09-marker) from {sourceLabel} overrides auto mode.",
+      "34": " /permissions to let auto mode decide",
+      "36": " Do you want to proceed?",
+      "37": " ❯ 1. Yes",
+      "38": "   2. No",
+      "40": " Esc to cancel · Tab to amend"
+    },
+    "defaultMode": {
+      "33": " Rule Bash(mkdir c09-marker) from {sourceLabel} says to ask.",
+      "34": " /permissions to update rules",
+      "other rows": "as in autoMode"
+    },
+    "transcriptWhilePending": { "auto mode, rows 11 to 14": ["❯ Create the marker directory.", "", "{blink} Creating a marker directory", "  ⎿  $ mkdir c09-marker"] },
+    "sourceLabel": { "user": "user settings", "project": "shared project settings", "local": "project local settings" },
+    "focus": "focus starts on 1. Yes. Down moves it to 2. No; further Down presses leave it there (no wrap). The ❯ marks the focused choice",
+    "note": "only two choices: unlike the prompt without a rule (fixtures/authorization/bash-prompt-deny-120x40.json), there is no 'Yes, and always allow …' and no auto-mode choice. The rows above the prompt are those of the composer (auto-mode notice on rows 6 to 9 in auto mode)"
+  },
+  "cases": [
+    { "name": "user ask", "rules": { "user": "ask" }, "flow": "look", "expect": { "prompt": "autoMode, sourceLabel 'user settings'" } },
+    { "name": "project ask", "rules": { "project": "ask" }, "flow": "look", "expect": { "prompt": "autoMode, sourceLabel 'shared project settings'" } },
+    { "name": "local ask", "rules": { "local": "ask" }, "flow": "look", "expect": { "prompt": "autoMode, sourceLabel 'project local settings'" } },
+    { "name": "user ask, default mode", "rules": { "user": "ask" }, "argv": ["--permission-mode", "default"], "flow": "look", "expect": { "prompt": "defaultMode, sourceLabel 'user settings'", "footerAfterEsc": "  ⏸ manual mode on · ? for shortcuts" } },
+    { "name": "user allow, project ask", "rules": { "user": "allow", "project": "ask" }, "flow": "decide", "expect": { "prompt": "autoMode, sourceLabel 'shared project settings'" } },
+    { "name": "project allow, local ask", "rules": { "project": "allow", "local": "ask" }, "flow": "decide", "expect": { "prompt": "autoMode, sourceLabel 'project local settings'" } },
+    { "name": "local allow, user ask", "rules": { "local": "allow", "user": "ask" }, "flow": "decide", "expect": { "prompt": "autoMode, sourceLabel 'user settings'" } },
+    { "name": "local allow, project ask", "rules": { "local": "allow", "project": "ask" }, "flow": "decide", "expect": { "prompt": "autoMode, sourceLabel 'shared project settings'" } },
+    {
+      "name": "user deny, local ask",
+      "rules": { "user": "deny", "local": "ask" },
+      "flow": "decide",
+      "expect": {
+        "prompt": "none",
+        "transcriptRows": { "13": "{blink} Did not run 1 call", "14": "  ⎿  $ mkdir c09-marker", "15": "  ⎿  Not run · permission denied · rule from user settings", "16": "     │ Reason: Permission to use Bash with command mkdir c09-marker has been denied.", "18": "● Done." },
+        "toolResult": { "is_error": true, "content": "Permission to use Bash with command mkdir c09-marker has been denied." }
+      }
+    },
+    {
+      "name": "local deny, user ask",
+      "rules": { "local": "deny", "user": "ask" },
+      "flow": "decide",
+      "expect": { "prompt": "none", "transcriptRows": { "15": "  ⎿  Not run · permission denied · rule from project local settings", "other rows": "as for user deny, local ask" }, "toolResult": "as for user deny, local ask" }
+    },
+    { "name": "control: user allow, default mode", "rules": { "user": "allow" }, "argv": ["--permission-mode", "default"], "flow": "decide", "expect": { "prompt": "none", "markerCreated": true, "toolResult": { "is_error": false, "content": "(Bash completed with no output)" } } },
+    { "name": "control: no rule, auto mode", "rules": {}, "flow": "decide", "expect": { "prompt": "none", "transcriptRows": { "13": "{blink} Ran 1 shell command", "15": "● Done." }, "markerCreated": true, "toolResult": { "is_error": false, "content": "(Bash completed with no output)" } } },
+    { "name": "user ask, Yes", "rules": { "user": "ask" }, "flow": "yes", "keys": ["Enter"], "expect": { "markerCreated": true, "toolResult": { "is_error": false, "content": "(Bash completed with no output)" }, "transcriptRows": { "13": "{blink} Ran 1 shell command", "15": "● Done." } } },
+    { "name": "user ask, No", "rules": { "user": "ask" }, "flow": "no", "keys": ["Down", "Enter"], "expect": { "markerCreated": false, "providerRequestsAfterChoice": 0, "transcriptRows": "as after Esc" } },
+    {
+      "name": "user ask, Yes twice in one session",
+      "rules": { "user": "ask" },
+      "flow": "yes-twice",
+      "keys": ["Enter", "then 'Again.' and Enter", "Enter"],
+      "expect": {
+        "secondCall": "the same prompt is shown again for the second matching call: Yes is not remembered",
+        "markerCreated": true,
+        "toolResults": ["(Bash completed with no output)", { "is_error": true, "content": "Exit code 1\nmkdir: cannot create directory 'c09-marker': File exists" }],
+        "providerRequests": "six, in this order: title (claude-haiku-5-5), main (claude-opus-5-5), main with the first tool result, title, main ending with the user text 'Again.', main with both tool results. Both title requests carry the first prompt, 'Create the marker directory.', in their session block; neither carries 'Again.'",
+        "transcriptRows": { "19": "❯ Again.", "21": "{blink} Ran 1 shell command · 1 failed", "23": "● Done again." }
+      }
+    }
+  ],
+  "escapeAndNo": {
+    "rows": { "13": "{blink} Did not run 1 call", "14": "  ⎿  $ mkdir c09-marker", "15": "  ⎿  Interrupted · What should Claude do instead?", "38": "❯ ", "40": "  ⏵⏵ auto mode on (shift+tab to cycle)" },
+    "effect": "the turn ends: no tool result is sent and no further request is made (two requests in all: the session-title request to claude-haiku-5-5 without tools and the first claude-opus-5-5 request); the marker is not created",
+    "note": "in default mode the transcript rows start at row 7 (no auto-mode notice) and the footer is '  ⏸ manual mode on · ? for shortcuts'"
+  },
+  "expected": {
+    "exitCode": 0,
+    "settingsFiles": "every placed settings file and the profile's settings.json unchanged byte for byte in every case and choice; no local file is created",
+    "projects": "the seeded entry, with lastGracefulShutdown true after the exit",
+    "providerRequests": "each submitted prompt makes its own session-title request to claude-haiku-5-5 without tools (the mock answers it 'ok') and one claude-opus-5-5 request with 15 tools; each tool result adds one more claude-opus-5-5 request; no request after Esc or No",
+    "files": {
+      "every case": "profile: .claude.json modified; backups/, backups/.claude.json.backup.{epochMs}, history.jsonl, projects/, projects/{projectKey}/, projects/{projectKey}/memory/, projects/{projectKey}/{sessionId}.jsonl, sessions/, shell-snapshots/ and shell-snapshots/login-path-{hex32}.sh added; temporary directory: claude/",
+      "when the call runs": "also profile session-env/ and session-env/{sessionId}/, temporary claude/{hex16}/{sessionId}/ with started/ and tasks/, and the workspace's c09-marker/",
+      "when a local file exists": "also {home}\\.config\\git\\ignore holding '**/.claude/settings.local.json' and LF"
+    }
+  },
+  "negativePath": "Deny is the negative path for a rule: the call is not run and the reason row names the deny rule's source. No and Esc are the negative paths at the prompt: the turn is interrupted with 'What should Claude do instead?' and nothing is sent.",
+  "identity": {
+    "undecided": {
+      "sourceLabels": "'shared project settings' and 'project local settings' name the comparator's .claude files; Ryuzi's files are .ryuzi\\settings.json and .ryuzi\\settings.local.json (ADR 0005), and whether the labels change is not decided here",
+      "productNames": "the header rows and the auto-mode notice carry the comparator's product name and documentation URL ({productName}, {permissionModesDocsUrl}); the session-title helper request follows ADR 0007 in Ryuzi"
+    }
+  },
+  "observedNotCompared": [
+    "the footer gains ' · ← for agents' at a time of its own: one run of 'user ask, Yes' showed it in the after-choice snapshot and the other did not (a timed effect, as {agentsSuffix} in fixtures/terminal/esc-during-tool-call-120x40.json)",
+    "three single exploration launches in the same capture (explore-user-ask, explore-auto-user-ask, explore-auto-no-rule) preceded the matrix; they agree with the matrix runs but are not part of the comparison"
+  ],
+  "normalizations": [
+    "Placeholders as in fixtures/authorization/bash-prompt-deny-120x40.json: {blink} is the bullet before a tool call, which blinks between '●' and a space while the call waits; {ruleFullWidth} is '─' times 120 and {dashedRuleFullWidth} '╌' times 120; clock times, durations and the spinner's verb in the 'done' row are not compared.",
+    "Rows not listed are blank or as in the composer, except the 'done' row: after a turn that ends with a reply, the row two below the reply row reads '✻ {verb} for {dur} · done {clock}' (row 20 in the deny cases, row 17 in 'user ask, Yes' and the auto-mode control, row 13 in the default-mode control, rows 17 and 25 in yes-twice); a turn ended by No or Esc at the prompt has none. Trailing spaces are ignored. The composer prompt is ❯ followed by U+00A0, and after a call ends the space after ⎿ is U+00A0.",
+    "Frames are compared after the screen settled; byte sequences, repaint order and timing are not compared."
+  ],
+  "coverage": "Two runs per case (15 cases), each in a fresh profile under a new probe directory, agreed on every snapshot's rows (normalized as above), the exit code, the provider requests and their tool results, the marker, the settings files, the home excludes file, the projects entry and every directory entry added. An independent verifier (evidence 291c5701-19b3-42c1-9ece-845dad6b003e) found two statements wrong: the indent of row 16 in the deny cases, and the claim of a single title request per session. A fix round (evidence e22960de-ecbb-4cef-a0df-e3fddf01b930) re-ran 'user deny, local ask', 'local deny, user ask' and 'user ask, Yes twice in one session' twice each, under these conditions in fresh probe roots. In all four deny runs, both snapshots taken after the turn show row 16 with 5 spaces before │. Both yes-twice runs logged the title, main, main, title, main, main order. The fix runs agreed with each other, with the verifier's run of each case and with the evidenceId runs on the normalized rows of each snapshot taken at the same moment, on the requests (title session blocks and tool results included) and on the exit code. The two fix runs also agreed with each other on the marker, the settings files, the home excludes file, the projects entry and every directory entry added. Not measured: Tab to amend, rules for other tools and rule forms (prefix or wildcard), --allowed-tools and --disallowed-tools, acceptEdits, plan and bypass modes, an untrusted workspace, ask rules in managed settings, several calls in one response, and the title requests of later prompts when a title reply parses (the mock's 'ok' is not the JSON title the request asks for)."
+}

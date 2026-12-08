@@ -1,0 +1,34 @@
+{
+  "case": "editor-name-hint-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "08447610-07ac-4665-9cc8-438d24119783",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the probe directories, environment and seeded onboarding of fixtures/terminal/lone-esc-hold-120x40.json: trusted workspace, default fullscreen renderer, no arguments, no connection opened (the loopback logger used as proxy and base URL logged none). The scrubbed environment has neither VISUAL nor EDITOR unless a case below sets it",
+    "each case sets only the variables named, two runs each in fresh profiles (ed-visual-code, ed-editor-vim, ed-both, ed-quoted, ed-path and ed-empty-visual, r01 and r02 of evidenceId). None of the named programs is started: the hint only names the editor",
+    "steps: the composer idles 2.5 s after its first frame; 'a' typed, Ctrl+J, 0.4 s, snapshot ('hint'); Ctrl+C, 1.2 s, snapshot; Ctrl+C twice to exit"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "cases": [
+    { "name": "ed-visual-code", "env": { "VISUAL": "code" }, "hint": "ctrl+g to edit in VS Code" },
+    { "name": "ed-editor-vim", "env": { "EDITOR": "vim" }, "hint": "ctrl+g to edit in Vim" },
+    { "name": "ed-both", "env": { "VISUAL": "nano", "EDITOR": "vim" }, "hint": "ctrl+g to edit in nano", "note": "VISUAL wins over EDITOR" },
+    { "name": "ed-quoted", "env": { "VISUAL": "\"C:\\Program Files\\Microsoft VS Code\\bin\\code.cmd\" --wait" }, "hint": "ctrl+g to edit in Program", "note": "the value is cut at its first space, so a quoted path with spaces yields the base name of '\"C:\\Program', capitalized; the quotes are not parsed" },
+    { "name": "ed-path", "env": { "EDITOR": "C:\\Tools\\Helix\\hx.exe" }, "hint": "ctrl+g to edit in Hx.exe", "note": "a path's base name, extension kept, first letter capitalized" },
+    { "name": "ed-empty-visual", "env": { "VISUAL": "", "EDITOR": "emacs" }, "hint": "ctrl+g to edit in Emacs", "note": "an empty VISUAL is ignored" }
+  ],
+  "expected": {
+    "hintRow": "after Ctrl+J the draft is '❯ a' on row 36 and an empty row 37 with the drawn cursor at column 2; row 34 shows the hint, its text ending at cell 118 as in fixtures/terminal/composer-editing-120x40.json. Only the editor name differs from the default 'ctrl+g to edit in Notepad'",
+    "rule": "the editor command is VISUAL if it is non-empty, else EDITOR if non-empty, else 'start /wait notepad'. Its display name is looked up in a fixed table by the whole command, lowercased and trimmed; otherwise the text before the first space is taken, its base name lowercased and looked up again; otherwise that base name is shown with its first letter capitalized. The table: code VS Code, cursor Cursor, windsurf Devin Desktop, antigravity Antigravity, vi and vim Vim, nano nano, notepad and 'start /wait notepad' Notepad, emacs Emacs, subl Sublime Text, atom Atom",
+    "negativePath": "with neither variable set the hint names Notepad (fixtures/terminal/composer-editing-120x40.json); Ctrl+C clears the draft and the effort notice or nothing returns to the indicator row"
+  },
+  "staticReading": "the hint's name comes from a display-name function over the editor command: an IDE table first, then the name table above by the whole command (lowercased, trimmed), then the first space-separated token's base name, lowercased, in the same table, then that base name capitalized. The command is resolved from VISUAL, then EDITOR, then 'start /wait notepad'. The IDE table was not exercised",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/composer-editing-120x40.json; trailing spaces are ignored. Only the hint row's text is compared per case."
+  ],
+  "coverage": "Two runs per case agreed on the hint row and the draft rows. Not covered: Ctrl+G itself (no editor was started), editor names from the IDE table, a value with leading spaces or tabs, the classic renderer (fixtures/terminal/composer-editing-classic-120x40.json shows the Notepad hint there)."
+}

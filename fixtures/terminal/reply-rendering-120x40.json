@@ -1,0 +1,1252 @@
+{
+  "case": "reply-rendering-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "ee1ce2ba-7464-47d5-aa8a-35a88bf3bb91",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor (checked before each run); the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
+    "the environment is built from scratch: SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS, a minimal PATH (system32, Windows, Wbem, WindowsPowerShell), the home, profile, app data and temp variables above (HOME, USERPROFILE, HOMEDRIVE, HOMEPATH, APPDATA, LOCALAPPDATA, TEMP, TMP, CLAUDE_CONFIG_DIR), a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w7AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19150, WT_SESSION and NODE_EXTRA_CA_CERTS at a copy of the probe CA in the run's directories and NO_COLOR=1; ProgramFiles is not set",
+    "127.0.0.1:19150 is owned by the probe for the whole session: during a first launch it answers the two reachability checks under a probe CA (NODE_EXTRA_CA_CERTS) and refuses every other CONNECT; during every measured relaunch it refuses every connection, and it logged none",
+    "conpty-capture at 120x40 with 2000 lines of scrollback; a first launch completes onboarding (theme, custom key, security notes, trust) and exits by two Ctrl+C; the relaunch in the same directories is measured. The first prompt is typed 12.5 s after the composer's first frame, after the effort notice and the footer suffix have expired, and Enter follows the typed text",
+    "times are ms from the composer's first frame of the relaunch on the capture clock; mock times are aligned by a sync tick",
+    "the loopback mock is tools/mock-provider as changed on this branch (main's plans plus reset:N), built outside the repository; its --respond plans apply in order to requests for claude-opus-5-5, and requests for other models (the session-title request to claude-haiku-5-5) get the default reply",
+    "the mock answers the main request with a queued script released without delay: markdown.sse (a '# Release notes' heading, a line with **bold**, *italic* and `inline code`, a '## Lists' heading, two '-' bullets with a nested one, a three-item numbered list, a ```python fenced block, a two-row table, and '[the docs](https://example.com/docs)'), or long.sse (40 paragraphs separated by blank lines, every fifth one 240 characters long), one text_delta per line",
+    "the markdown-with-color variant runs without NO_COLOR; its conditions are otherwise the same"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "{providerPlan}"
+    ]
+  },
+  "variants": [
+    {
+      "variant": "markdown",
+      "runs": [
+        "tty-md-120-1",
+        "tty-md-120-2"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "sse/markdown.sse"
+      ],
+      "steps": [
+        {
+          "after": "the relaunch's composer, 12.5 s after its first frame (before typing)",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\workspace",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-md-120-1": [
+              13021,
+              13438
+            ],
+            "tty-md-120-2": [
+              13069,
+              13488
+            ]
+          }
+        },
+        {
+          "input": {
+            "text": "Show the release notes.",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "0": " ▐▛███▛█   Claude Code v2.1.337",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\workspace",
+            "3": "",
+            "4": "",
+            "5": "❯ Show the release notes.",
+            "6": "",
+            "7": "● Release notes",
+            "8": "",
+            "9": "  Here is bold text, italic text and inline code in one line.",
+            "10": "",
+            "11": "  Lists",
+            "12": "",
+            "13": "  - First bullet",
+            "14": "  - Second bullet with bold",
+            "15": "    - Nested bullet",
+            "16": "",
+            "17": "  1. First step",
+            "18": "  2. Second step",
+            "19": "  3. Third step",
+            "20": "",
+            "21": "  def greet(name):",
+            "22": "      return f\"Hello, {name}!\"",
+            "23": "",
+            "24": "  ┌───────┬───────┐",
+            "25": "  │ Name  │ Value │",
+            "26": "  ├───────┼───────┤",
+            "27": "  │ alpha │ 1     │",
+            "28": "  ├───────┼───────┤",
+            "29": "  │ beta  │ 22    │",
+            "30": "  └───────┴───────┘",
+            "31": "",
+            "32": "  See the docs for more.",
+            "33": "",
+            "34": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "35": "",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-md-120-1": [
+              15518,
+              15525
+            ],
+            "tty-md-120-2": [
+              15608,
+              15615
+            ]
+          },
+          "note": "every row once the reply's last block has stopped and the completion row is drawn"
+        },
+        {
+          "input": {
+            "keys": [
+              "PageUp"
+            ]
+          },
+          "rows": {
+            "0": "",
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\workspace",
+            "5": "",
+            "6": "❯ Show the release notes.",
+            "7": "",
+            "8": "● Release notes",
+            "9": "",
+            "10": "  Here is bold text, italic text and inline code in one line.",
+            "11": "",
+            "12": "  Lists",
+            "13": "",
+            "14": "  - First bullet",
+            "15": "  - Second bullet with bold",
+            "16": "    - Nested bullet",
+            "17": "",
+            "18": "  1. First step",
+            "19": "  2. Second step",
+            "20": "  3. Third step",
+            "21": "",
+            "22": "  def greet(name):",
+            "23": "      return f\"Hello, {name}!\"",
+            "24": "",
+            "25": "  ┌───────┬───────┐",
+            "26": "  │ Name  │ Value │",
+            "27": "  ├───────┼───────┤",
+            "28": "  │ alpha │ 1     │",
+            "29": "  ├───────┼───────┤",
+            "30": "  │ beta  │ 22    │",
+            "31": "  └───────┴───────┘",
+            "32": "",
+            "33": "  See the docs for more.",
+            "34": "                                               Jump to bottom (ctrl+End) ↓"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-md-120-1": [
+              15995,
+              16480
+            ],
+            "tty-md-120-2": [
+              16087,
+              16570
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "PageUp"
+            ]
+          },
+          "rows": "unchanged",
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-md-120-1": [
+              15995,
+              16480
+            ],
+            "tty-md-120-2": [
+              16087,
+              16570
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "PageDown"
+            ]
+          },
+          "rows": {
+            "0": " ▐▛███▛█   Claude Code v2.1.337",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\workspace",
+            "3": "",
+            "5": "❯ Show the release notes.",
+            "6": "",
+            "7": "● Release notes",
+            "8": "",
+            "9": "  Here is bold text, italic text and inline code in one line.",
+            "10": "",
+            "11": "  Lists",
+            "12": "",
+            "13": "  - First bullet",
+            "14": "  - Second bullet with bold",
+            "15": "    - Nested bullet",
+            "16": "",
+            "17": "  1. First step",
+            "18": "  2. Second step",
+            "19": "  3. Third step",
+            "20": "",
+            "21": "  def greet(name):",
+            "22": "      return f\"Hello, {name}!\"",
+            "23": "",
+            "24": "  ┌───────┬───────┐",
+            "25": "  │ Name  │ Value │",
+            "26": "  ├───────┼───────┤",
+            "27": "  │ alpha │ 1     │",
+            "28": "  ├───────┼───────┤",
+            "29": "  │ beta  │ 22    │",
+            "30": "  └───────┴───────┘",
+            "31": "",
+            "32": "  See the docs for more.",
+            "33": "",
+            "34": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-md-120-1": [
+              16958,
+              17442
+            ],
+            "tty-md-120-2": [
+              17046,
+              17529
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+End"
+            ]
+          },
+          "rows": "unchanged",
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-md-120-1": [
+              16958,
+              17442
+            ],
+            "tty-md-120-2": [
+              17046,
+              17529
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-md-120-1": [
+              17913,
+              17913
+            ],
+            "tty-md-120-2": [
+              18003,
+              18003
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "rows": {
+            "1": "Resume this session with:",
+            "2": "claude --resume {sessionId}"
+          },
+          "title": "",
+          "buffer": "main",
+          "observedMs": {
+            "tty-md-120-1": [
+              18391,
+              19323
+            ],
+            "tty-md-120-2": [
+              18486,
+              19423
+            ]
+          },
+          "note": "the process exits with status 0 and leaves the alternate screen; this step lists the main screen's non-blank rows, the others are blank"
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "model": "claude-haiku-5-5",
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 6
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "Show the release notes."
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "sameBodyAsFirstMain": true,
+            "stream": true,
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 30
+              }
+            ]
+          }
+        ],
+        "exitCode": 0,
+        "mainTranscriptAfterExit": [
+          "",
+          "Resume this session with:",
+          "claude --resume {sessionId}"
+        ]
+      }
+    },
+    {
+      "variant": "markdown-with-color",
+      "runs": [
+        "tty-md-color-120-1",
+        "tty-md-color-120-2"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "sse/markdown.sse"
+      ],
+      "steps": [
+        {
+          "after": "the relaunch's composer, 12.5 s after its first frame (before typing)",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\workspace",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-md-color-120-1": [
+              13097,
+              13517
+            ],
+            "tty-md-color-120-2": [
+              13082,
+              13487
+            ]
+          }
+        },
+        {
+          "input": {
+            "text": "Show the release notes.",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "0": " ▐▛███▛█   Claude Code v2.1.337",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\workspace",
+            "3": "",
+            "4": "",
+            "5": "❯ Show the release notes.",
+            "6": "",
+            "7": "● Release notes",
+            "8": "",
+            "9": "  Here is bold text, italic text and inline code in one line.",
+            "10": "",
+            "11": "  Lists",
+            "12": "",
+            "13": "  - First bullet",
+            "14": "  - Second bullet with bold",
+            "15": "    - Nested bullet",
+            "16": "",
+            "17": "  1. First step",
+            "18": "  2. Second step",
+            "19": "  3. Third step",
+            "20": "",
+            "21": "  def greet(name):",
+            "22": "      return f\"Hello, {name}!\"",
+            "23": "",
+            "24": "  ┌───────┬───────┐",
+            "25": "  │ Name  │ Value │",
+            "26": "  ├───────┼───────┤",
+            "27": "  │ alpha │ 1     │",
+            "28": "  ├───────┼───────┤",
+            "29": "  │ beta  │ 22    │",
+            "30": "  └───────┴───────┘",
+            "31": "",
+            "32": "  See the docs for more.",
+            "33": "",
+            "34": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "35": "",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "styles": [
+            [
+              0,
+              0,
+              2,
+              "fg=#d77757"
+            ],
+            [
+              0,
+              2,
+              8,
+              "fg=#d77757,bg=#000000"
+            ],
+            [
+              0,
+              11,
+              22,
+              "bold"
+            ],
+            [
+              0,
+              23,
+              31,
+              "fg=#999999"
+            ],
+            [
+              1,
+              0,
+              2,
+              "fg=#d77757"
+            ],
+            [
+              1,
+              2,
+              7,
+              "fg=#d77757,bg=#000000"
+            ],
+            [
+              1,
+              7,
+              9,
+              "fg=#d77757"
+            ],
+            [
+              1,
+              11,
+              39,
+              "fg=#999999"
+            ],
+            [
+              2,
+              0,
+              11,
+              "fg=#d77757"
+            ],
+            [
+              2,
+              11,
+              22,
+              "fg=#999999"
+            ],
+            [
+              5,
+              0,
+              2,
+              "fg=#999999,bg=#373737"
+            ],
+            [
+              5,
+              2,
+              120,
+              "fg=#ffffff,bg=#373737"
+            ],
+            [
+              7,
+              0,
+              1,
+              "fg=#ffffff"
+            ],
+            [
+              7,
+              2,
+              15,
+              "bold,italic,underline"
+            ],
+            [
+              9,
+              10,
+              19,
+              "bold"
+            ],
+            [
+              9,
+              21,
+              32,
+              "italic"
+            ],
+            [
+              9,
+              37,
+              48,
+              "fg=#b1b9f9"
+            ],
+            [
+              11,
+              2,
+              7,
+              "bold"
+            ],
+            [
+              14,
+              23,
+              27,
+              "bold"
+            ],
+            [
+              21,
+              2,
+              5,
+              "fg=12"
+            ],
+            [
+              21,
+              6,
+              11,
+              "fg=3"
+            ],
+            [
+              22,
+              6,
+              12,
+              "fg=12"
+            ],
+            [
+              22,
+              13,
+              22,
+              "fg=1"
+            ],
+            [
+              32,
+              6,
+              14,
+              "fg=12"
+            ],
+            [
+              36,
+              0,
+              120,
+              "fg=#888888"
+            ],
+            [
+              37,
+              2,
+              3,
+              "inverse"
+            ],
+            [
+              38,
+              0,
+              120,
+              "fg=#888888"
+            ],
+            [
+              39,
+              2,
+              17,
+              "fg=#ffc107"
+            ],
+            [
+              39,
+              17,
+              38,
+              "fg=#999999"
+            ]
+          ],
+          "observedMs": {
+            "tty-md-color-120-1": [
+              15634,
+              15642
+            ],
+            "tty-md-color-120-2": [
+              14072,
+              15614
+            ]
+          },
+          "note": "every row and every style span once the reply is drawn; the completion row's span (fg=#999999) varies with the verb's length and is left out"
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-md-color-120-1": [
+              18028,
+              18028
+            ],
+            "tty-md-color-120-2": [
+              18013,
+              18013
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "rows": {
+            "1": "Resume this session with:",
+            "2": "claude --resume {sessionId}"
+          },
+          "title": "",
+          "buffer": "main",
+          "observedMs": {
+            "tty-md-color-120-1": [
+              18509,
+              19450
+            ],
+            "tty-md-color-120-2": [
+              18495,
+              19436
+            ]
+          },
+          "note": "the process exits with status 0 and leaves the alternate screen; this step lists the main screen's non-blank rows, the others are blank"
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "model": "claude-haiku-5-5",
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 6
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "Show the release notes."
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "sameBodyAsFirstMain": true,
+            "stream": true,
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 30
+              }
+            ]
+          }
+        ],
+        "exitCode": 0,
+        "mainTranscriptAfterExit": [
+          "",
+          "Resume this session with:",
+          "claude --resume {sessionId}"
+        ]
+      }
+    },
+    {
+      "variant": "long-reply",
+      "runs": [
+        "tty-long-120-1",
+        "tty-long-120-2"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "sse/long.sse"
+      ],
+      "steps": [
+        {
+          "after": "the relaunch's composer, 12.5 s after its first frame (before typing)",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\workspace",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-long-120-1": [
+              13042,
+              13461
+            ],
+            "tty-long-120-2": [
+              13110,
+              13525
+            ]
+          }
+        },
+        {
+          "input": {
+            "text": "Show the release notes.",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "0": "  Paragraph 27. Short paragraph.",
+            "1": "",
+            "2": "  Paragraph 28. Short paragraph.",
+            "3": "",
+            "4": "  Paragraph 29. Short paragraph.",
+            "5": "",
+            "6": "  Paragraph 30. This long paragraph keeps going so that it wraps at both terminal widths, This long paragraph keeps",
+            "7": "  going so that it wraps at both terminal widths, This long paragraph keeps going so that it wraps at both terminal",
+            "8": "  widths, end.",
+            "9": "",
+            "10": "  Paragraph 31. Short paragraph.",
+            "11": "",
+            "12": "  Paragraph 32. Short paragraph.",
+            "13": "",
+            "14": "  Paragraph 33. Short paragraph.",
+            "15": "",
+            "16": "  Paragraph 34. Short paragraph.",
+            "17": "",
+            "18": "  Paragraph 35. This long paragraph keeps going so that it wraps at both terminal widths, This long paragraph keeps",
+            "19": "  going so that it wraps at both terminal widths, This long paragraph keeps going so that it wraps at both terminal",
+            "20": "  widths, end.",
+            "21": "",
+            "22": "  Paragraph 36. Short paragraph.",
+            "23": "",
+            "24": "  Paragraph 37. Short paragraph.",
+            "25": "",
+            "26": "  Paragraph 38. Short paragraph.",
+            "27": "",
+            "28": "  Paragraph 39. Short paragraph.",
+            "29": "",
+            "30": "  Paragraph 40. This long paragraph keeps going so that it wraps at both terminal widths, This long paragraph keeps",
+            "31": "  going so that it wraps at both terminal widths, This long paragraph keeps going so that it wraps at both terminal",
+            "32": "  widths, end.",
+            "33": "",
+            "34": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "35": "",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-long-120-1": [
+              14048,
+              15579
+            ],
+            "tty-long-120-2": [
+              15646,
+              15651
+            ]
+          },
+          "note": "every row once the reply's last block has stopped and the completion row is drawn"
+        },
+        {
+          "input": {
+            "keys": [
+              "PageUp"
+            ]
+          },
+          "rows": {
+            "0": "❯ Show the release notes.",
+            "1": "  widths, end.",
+            "2": "",
+            "3": "  Paragraph 21. Short paragraph.",
+            "4": "",
+            "5": "  Paragraph 22. Short paragraph.",
+            "6": "",
+            "7": "  Paragraph 23. Short paragraph.",
+            "8": "",
+            "9": "  Paragraph 24. Short paragraph.",
+            "10": "",
+            "11": "  Paragraph 25. This long paragraph keeps going so that it wraps at both terminal widths, This long paragraph keeps",
+            "12": "  going so that it wraps at both terminal widths, This long paragraph keeps going so that it wraps at both terminal",
+            "13": "  widths, end.",
+            "14": "",
+            "15": "  Paragraph 26. Short paragraph.",
+            "16": "",
+            "17": "  Paragraph 27. Short paragraph.",
+            "18": "",
+            "19": "  Paragraph 28. Short paragraph.",
+            "20": "",
+            "21": "  Paragraph 29. Short paragraph.",
+            "22": "",
+            "23": "  Paragraph 30. This long paragraph keeps going so that it wraps at both terminal widths, This long paragraph keeps",
+            "24": "  going so that it wraps at both terminal widths, This long paragraph keeps going so that it wraps at both terminal",
+            "25": "  widths, end.",
+            "26": "",
+            "27": "  Paragraph 31. Short paragraph.",
+            "28": "",
+            "29": "  Paragraph 32. Short paragraph.",
+            "30": "",
+            "31": "  Paragraph 33. Short paragraph.",
+            "32": "",
+            "33": "  Paragraph 34. Short paragraph.",
+            "34": "                                               Jump to bottom (ctrl+End) ↓"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-long-120-1": [
+              16057,
+              16060
+            ],
+            "tty-long-120-2": [
+              16125,
+              16129
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "PageUp"
+            ]
+          },
+          "rows": {
+            "1": "",
+            "2": "  Paragraph 14. Short paragraph.",
+            "3": "",
+            "4": "  Paragraph 15. This long paragraph keeps going so that it wraps at both terminal widths, This long paragraph keeps",
+            "5": "  going so that it wraps at both terminal widths, This long paragraph keeps going so that it wraps at both terminal",
+            "6": "  widths, end.",
+            "7": "",
+            "8": "  Paragraph 16. Short paragraph.",
+            "9": "",
+            "10": "  Paragraph 17. Short paragraph.",
+            "11": "",
+            "12": "  Paragraph 18. Short paragraph.",
+            "13": "",
+            "14": "  Paragraph 19. Short paragraph.",
+            "15": "",
+            "16": "  Paragraph 20. This long paragraph keeps going so that it wraps at both terminal widths, This long paragraph keeps",
+            "17": "  going so that it wraps at both terminal widths, This long paragraph keeps going so that it wraps at both terminal",
+            "18": "  widths, end.",
+            "19": "",
+            "20": "  Paragraph 21. Short paragraph.",
+            "21": "",
+            "22": "  Paragraph 22. Short paragraph.",
+            "23": "",
+            "24": "  Paragraph 23. Short paragraph.",
+            "25": "",
+            "26": "  Paragraph 24. Short paragraph.",
+            "27": "",
+            "28": "  Paragraph 25. This long paragraph keeps going so that it wraps at both terminal widths, This long paragraph keeps",
+            "29": "  going so that it wraps at both terminal widths, This long paragraph keeps going so that it wraps at both terminal",
+            "30": "  widths, end.",
+            "31": "",
+            "32": "  Paragraph 26. Short paragraph.",
+            "33": "",
+            "34": "  Paragraph 27. Short paragraph.               Jump to bottom (ctrl+End) ↓"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-long-120-1": [
+              16534,
+              16537
+            ],
+            "tty-long-120-2": [
+              16619,
+              16622
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "PageDown"
+            ]
+          },
+          "rows": {
+            "1": "  widths, end.",
+            "2": "",
+            "3": "  Paragraph 21. Short paragraph.",
+            "4": "",
+            "5": "  Paragraph 22. Short paragraph.",
+            "6": "",
+            "7": "  Paragraph 23. Short paragraph.",
+            "8": "",
+            "9": "  Paragraph 24. Short paragraph.",
+            "10": "",
+            "11": "  Paragraph 25. This long paragraph keeps going so that it wraps at both terminal widths, This long paragraph keeps",
+            "12": "  going so that it wraps at both terminal widths, This long paragraph keeps going so that it wraps at both terminal",
+            "13": "  widths, end.",
+            "14": "",
+            "15": "  Paragraph 26. Short paragraph.",
+            "16": "",
+            "17": "  Paragraph 27. Short paragraph.",
+            "18": "",
+            "19": "  Paragraph 28. Short paragraph.",
+            "20": "",
+            "21": "  Paragraph 29. Short paragraph.",
+            "22": "",
+            "23": "  Paragraph 30. This long paragraph keeps going so that it wraps at both terminal widths, This long paragraph keeps",
+            "24": "  going so that it wraps at both terminal widths, This long paragraph keeps going so that it wraps at both terminal",
+            "25": "  widths, end.",
+            "26": "",
+            "27": "  Paragraph 31. Short paragraph.",
+            "28": "",
+            "29": "  Paragraph 32. Short paragraph.",
+            "30": "",
+            "31": "  Paragraph 33. Short paragraph.",
+            "32": "",
+            "33": "  Paragraph 34. Short paragraph.",
+            "34": "                                               Jump to bottom (ctrl+End) ↓"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-long-120-1": [
+              17014,
+              17018
+            ],
+            "tty-long-120-2": [
+              17111,
+              17114
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+End"
+            ]
+          },
+          "rows": {
+            "0": "  Paragraph 27. Short paragraph.",
+            "1": "",
+            "2": "  Paragraph 28. Short paragraph.",
+            "3": "",
+            "4": "  Paragraph 29. Short paragraph.",
+            "5": "",
+            "6": "  Paragraph 30. This long paragraph keeps going so that it wraps at both terminal widths, This long paragraph keeps",
+            "7": "  going so that it wraps at both terminal widths, This long paragraph keeps going so that it wraps at both terminal",
+            "8": "  widths, end.",
+            "9": "",
+            "10": "  Paragraph 31. Short paragraph.",
+            "11": "",
+            "12": "  Paragraph 32. Short paragraph.",
+            "13": "",
+            "14": "  Paragraph 33. Short paragraph.",
+            "15": "",
+            "16": "  Paragraph 34. Short paragraph.",
+            "17": "",
+            "18": "  Paragraph 35. This long paragraph keeps going so that it wraps at both terminal widths, This long paragraph keeps",
+            "19": "  going so that it wraps at both terminal widths, This long paragraph keeps going so that it wraps at both terminal",
+            "20": "  widths, end.",
+            "21": "",
+            "22": "  Paragraph 36. Short paragraph.",
+            "23": "",
+            "24": "  Paragraph 37. Short paragraph.",
+            "25": "",
+            "26": "  Paragraph 38. Short paragraph.",
+            "27": "",
+            "28": "  Paragraph 39. Short paragraph.",
+            "29": "",
+            "30": "  Paragraph 40. This long paragraph keeps going so that it wraps at both terminal widths, This long paragraph keeps",
+            "31": "  going so that it wraps at both terminal widths, This long paragraph keeps going so that it wraps at both terminal",
+            "32": "  widths, end.",
+            "33": "",
+            "34": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-long-120-1": [
+              17496,
+              17501
+            ],
+            "tty-long-120-2": [
+              17588,
+              17592
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-long-120-1": [
+              17980,
+              17980
+            ],
+            "tty-long-120-2": [
+              18066,
+              18066
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "rows": {
+            "1": "Resume this session with:",
+            "2": "claude --resume {sessionId}"
+          },
+          "title": "",
+          "buffer": "main",
+          "observedMs": {
+            "tty-long-120-1": [
+              18462,
+              19443
+            ],
+            "tty-long-120-2": [
+              18547,
+              19478
+            ]
+          },
+          "note": "the process exits with status 0 and leaves the alternate screen; this step lists the main screen's non-blank rows, the others are blank"
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "model": "claude-haiku-5-5",
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 6
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "Show the release notes."
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "sameBodyAsFirstMain": true,
+            "stream": true,
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 84
+              }
+            ]
+          }
+        ],
+        "exitCode": 0,
+        "mainTranscriptAfterExit": [
+          "",
+          "Resume this session with:",
+          "claude --resume {sessionId}"
+        ]
+      }
+    }
+  ],
+  "expected": {
+    "markdown": "the reply is drawn with its markdown rendered and its markers removed: the first heading after '● ' (bold, italic and underlined when colors are on), the second-level heading as plain text (bold with colors), '-' bullets with the nested bullet two columns further in, the numbered list as written, inline bold, italic and code as plain text (bold, italic and fg=#b1b9f9 with colors), the fenced block without its fence or language name at the reply's indent (keywords colored with colors), the table drawn with box-drawing characters, padded columns and a rule between every two rows, and the link as its text only, wrapped in an OSC 8 hyperlink to the URL in raw.vt (fg=12 with colors); with NO_COLOR=1 the only attribute on the screen is the drawn cursor's inverse cell",
+    "longReply": "a reply taller than the transcript area is shown scrolled so that its end is just above the completion row; long paragraphs wrap at word boundaries within the window's width, every wrapped row at the reply's two-column indent",
+    "scrolling": "PageUp scrolls the transcript up by 17 of the area's 35 rows and pins the prompt row ('❯ Show the release notes.') on row 0 while the prompt is above the view; a 'Jump to bottom (ctrl+End) ↓' hint is drawn centered on the transcript's last row, over its text; PageDown scrolls back down by the same amount and Ctrl+End returns to the bottom. The composer, its rules and the footer do not move",
+    "afterExit": "the session ran on the alternate screen: after exit the main screen holds only the resume hint, and nothing of the transcript reaches the scrollback (mainTranscriptAfterExit is the scrollback followed by the main screen, trailing blank rows dropped)",
+    "files": {
+      "profile": [
+        ".claude.json",
+        "backups/",
+        "backups/.claude.json.backup.{epochMs}",
+        "history.jsonl",
+        "projects/",
+        "projects/{projectKey}/",
+        "projects/{projectKey}/memory/",
+        "projects/{projectKey}/{sessionId}.jsonl",
+        "sessions/",
+        "settings.json"
+      ],
+      "temporary directory": [
+        "claude/"
+      ],
+      "workspace": "no entries",
+      "app data (Roaming and Local)": "no entries",
+      "home": "no entries outside the probe directories",
+      "credentialManager": "no target added or removed",
+      "note": "backups/.claude.json.backup.{epochMs} entries follow the 60 s rule of terminal/rate-limit-429-120x40.json and are not compared"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in terminal/stream-two-chunks-120x40.json: {spinner} is one animation frame of · ✢ ✳ ✶ ✻ ✽ *; {titleSpinner} is ◐ or ◑; {verb} is a random present-participle verb and {pastVerb} a random past-tense verb; {seconds} and {minutes} are elapsed time; {tokens} is the spinner's token count; {elapsed} is the spinner's elapsed time when it shows no token count (Ns or Nm Ns); {clock} is local time as h:mm AM/PM; {sessionId} is the session UUID; {productName} is the comparator's name in the title; {n} is a countdown value; {tip} is a spinner tip; {mockPort} is the mock's loopback port; {ruleFullWidth} is a row of ─ across the whole width.",
+    "A step's rows are the rows that changed since the previous step's state; the first step lists its non-blank rows, and a step marked full lists every row. Trailing spaces are ignored. The composer prompt is ❯ followed by U+00A0, and in rows that start with '  ⎿' the space after ⎿ is U+00A0; both are compared as spaces.",
+    "observedMs gives, per run, the first and last capture times at which the step's state was seen; observed values are not compared.",
+    "requests lists every request of the relaunch in order: the model, for claude-opus-5-5 the history (role and text blocks, with {systemReminder} for the leading <system-reminder> block and {environment} for the environment block), whether the body equals the first main request's, and how the mock ended it.",
+    "A session-title request and the main request sent for the same prompt are started together and reach the mock on separate connections, so their arrival order is a race. Over the 84 such pairs in the evidence of the eight wave-7 terminal fixtures, the re-measurement 4af0bf53-88bd-4a36-a756-01b0affcca39 and the verifier's f6f9d984-21a5-494c-b3b4-3fce051cd045, the main request arrived from 2 ms before to 37 ms after the title request on the mock's clock, and first once (f6f9d984, run tra1-429-retry-after-60.5-1). requests lists each such pair title first and their relative order is not compared; the order of the main requests among themselves and each pair's place among the other requests are compared. Static reading (chunk-7efwbsvy.js): at the start of a Turn the client calls requestSessionTitle and goes on without awaiting it.",
+    "styles are spans [row, startColumn, endColumn, attributes] as conpty-capture reports them; fg=N is an indexed color and fg=#rrggbb a 24-bit color."
+  ],
+  "coverage": "Each variant ran twice in separate fresh profiles; the runs agreed on every listed row, title, drawn cursor, style span, request sequence, main transcript after exit and exit status. The SSE scripts are in each run's sse/ directory of the evidence. Not covered: Windows Terminal itself, a mouse wheel, other markdown (block quotes, images, HTML, task lists), a reply that streams over several seconds, and the classic renderer."
+}

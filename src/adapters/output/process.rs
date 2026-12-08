@@ -1,5 +1,6 @@
 //! What the boot record needs to know about this machine: whether a process id still names a
-//! running process, the host name, the platform name and the time.
+//! running process, the host name, the platform name and the time; and the local time of day a
+//! finished Turn shows.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -16,7 +17,7 @@ pub fn platform() -> &'static str {
 }
 
 #[cfg(windows)]
-pub use windows::{gone, host_name};
+pub use windows::{gone, host_name, local_time};
 
 #[cfg(windows)]
 mod windows {
@@ -34,6 +35,7 @@ mod windows {
         fn CloseHandle(handle: *mut c_void) -> i32;
         fn GetLastError() -> u32;
         fn GetComputerNameExW(format: i32, buffer: *mut u16, size: *mut u32) -> i32;
+        fn GetLocalTime(time: *mut [u16; 8]);
     }
 
     /// Whether `pid` no longer names a running process. A process this one may not open, such
@@ -66,6 +68,14 @@ mod windows {
             _ => String::from_utf16_lossy(&buffer[..size as usize]),
         }
     }
+
+    /// The local hour and minute.
+    pub fn local_time() -> (u16, u16) {
+        let mut time = [0u16; 8];
+        // SAFETY: SYSTEMTIME is eight WORDs, and the array is valid for writes.
+        unsafe { GetLocalTime(&mut time) };
+        (time[4], time[5])
+    }
 }
 
 #[cfg(not(windows))]
@@ -76,6 +86,24 @@ pub fn gone(pid: u32) -> bool {
 #[cfg(not(windows))]
 pub fn host_name() -> String {
     std::env::var("HOSTNAME").unwrap_or_default()
+}
+
+/// The hour and minute in UTC, where the local time zone is not read.
+#[cfg(not(windows))]
+pub fn local_time() -> (u16, u16) {
+    let minutes = now_ms() / 60_000;
+    (((minutes / 60) % 24) as u16, (minutes % 60) as u16)
+}
+
+/// The local time as h:mm AM/PM.
+pub fn clock() -> String {
+    let (hour, minute) = local_time();
+    let half = if hour < 12 { "AM" } else { "PM" };
+    let hour = match hour % 12 {
+        0 => 12,
+        hour => hour,
+    };
+    format!("{hour}:{minute:02} {half}")
 }
 
 #[cfg(test)]
