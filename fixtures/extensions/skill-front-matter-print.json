@@ -1,0 +1,145 @@
+{
+  "case": "skill-front-matter-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "fedb55db-788e-410f-a822-dbdb89cd59ac",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own inside a kill-on-close job object",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before every case and after the last run of the wave)",
+  "conditions": [
+    "directories, environment, proxy logger at 127.0.0.1:19170, git egress guard (no stub line logged), no git on PATH, trusted workspace, no user settings file and stdin as in fixtures/extensions/pretooluse-hook-bounds-and-json-print.json",
+    "the mock answers with 'Mock reply.' except where a case queues the Bash tool_use {\"command\": \"mkdir marker\", \"description\": \"Create a marker directory\"} for the first request"
+  ],
+  "comparatorEnvironment": "as in fixtures/extensions/pretooluse-hook-bounds-and-json-print.json",
+  "contributions": {
+    ".claude/skills/c10-tools/SKILL.md": "---\nname: c10-tools\ndescription: C10 skill with allowed tools\nallowed-tools: Bash(mkdir marker)\n---\nCreate the marker directory. Arguments: $ARGUMENTS\n",
+    ".claude/skills/c10-hidden/SKILL.md": "---\nname: c10-hidden\ndescription: C10 skill hidden from the model\ndisable-model-invocation: true\n---\nThe hidden skill body. Arguments: $ARGUMENTS\n",
+    ".claude/skills/c10-hint/SKILL.md": "---\nname: c10-hint\ndescription: C10 skill with an argument hint\nargument-hint: \"[first] [second]\"\n---\nZero: $0. One: $1. Indexed: $ARGUMENTS[1]. All: $ARGUMENTS.\n",
+    ".claude/skills/c10-noargs/SKILL.md": "---\nname: c10-noargs\ndescription: C10 skill without an arguments placeholder\n---\nThe no-arguments skill body.\n"
+  },
+  "argv": [
+    "-p",
+    "Reply with one line.",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "listing",
+      "expect": {
+        "init": "slash_commands and skills both start c10-hidden, c10-hint, c10-noargs, c10-tools, then deep-research and the rest as without project skills",
+        "request": "the skill listing of the system-role message has '- c10-hint: C10 skill with an argument hint', '- c10-noargs: C10 skill without an arguments placeholder' and '- c10-tools: C10 skill with allowed tools'; c10-hidden is not listed; no argument hint appears",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "allowed-tools grants the tool while the skill runs",
+      "argv": [
+        "-p",
+        "/c10-tools alpha",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-hook-events"
+      ],
+      "queuedToolUse": "Bash mkdir marker",
+      "expect": {
+        "firstRequestUserTexts": [
+          "the attribution reminder",
+          "<command-message>c10-tools</command-message>\n<command-name>/c10-tools</command-name>\n<command-args>alpha</command-args>\n",
+          "Base directory for this skill: {ws}\\.claude\\skills\\c10-tools\n\nCreate the marker directory. Arguments: alpha\n"
+        ],
+        "toolResult": "is_error false '(Bash completed with no output)'; tool_result_meta permission_decision {decision accept, source config, reason_type rule}",
+        "workspaceGains": "marker/",
+        "result": "success, num_turns 2, permission_denials []",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "contrast: the same tool_use after a plain prompt",
+      "argv": [
+        "-p",
+        "Create the marker directory.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-hook-events"
+      ],
+      "queuedToolUse": "Bash mkdir marker",
+      "expect": {
+        "records": "a system/permission_denied record before the tool result",
+        "toolResult": "is_error true, the 'needs approval' text of fixtures/extensions/pretooluse-hook-bounds-and-json-print.json (baseline case); tool_result_meta non_execution_kind user-rejected, permission_decision {decision reject, source config}",
+        "workspaceGains": "nothing",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "disable-model-invocation: the user can still run it",
+      "argv": [
+        "-p",
+        "/c10-hidden alpha beta",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "expect": {
+        "firstRequestUserTexts": [
+          "the attribution reminder",
+          "<command-message>c10-hidden</command-message>\n<command-name>/c10-hidden</command-name>\n<command-args>alpha beta</command-args>\n",
+          "Base directory for this skill: {ws}\\.claude\\skills\\c10-hidden\n\nThe hidden skill body. Arguments: alpha beta\n"
+        ],
+        "result": "success, num_turns 1, result 'Mock reply.'",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "positional arguments",
+      "argv": [
+        "-p",
+        "/c10-hint alpha beta gamma",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "expect": {
+        "skillText": "Base directory for this skill: {ws}\\.claude\\skills\\c10-hint\n\nZero: alpha. One: beta. Indexed: beta. All: alpha beta gamma.\n",
+        "note": "$0 is the first argument, $1 the second, $ARGUMENTS[1] the second, $ARGUMENTS all of them",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "no placeholder",
+      "argv": [
+        "-p",
+        "/c10-noargs alpha beta",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "expect": {
+        "skillText": "Base directory for this skill: {ws}\\.claude\\skills\\c10-noargs\n\nThe no-arguments skill body.\n\n\nARGUMENTS: alpha beta",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "summary": "In print mode a project skill with allowed-tools lets its listed tool run without a rule while the skill runs; disable-model-invocation removes the skill from the model's listing but not from init or from '/name' prompts; argument-hint has no visible effect; $0, $1 and $ARGUMENTS[i] are zero-based positional arguments; a body without a placeholder gets '\\n\\nARGUMENTS: {args}' appended",
+    "entriesAfterExit": "the skill files unchanged, marker/ where the tool ran; profile and temporary directory as in fixtures/extensions/slash-skill-and-command-print.json, plus session-env/ and shell-snapshots/ where Bash ran",
+    "network": "no connection to the proxy and none outside loopback",
+    "credentialManager": "no target added or removed"
+  },
+  "identity": {
+    "substitutions": {
+      "projectSkillsPath": ".claude/skills/ becomes .ryuzi/skills/ (ADR 0005)"
+    },
+    "undecided": {
+      "commandEnvelope": "the <command-message>/<command-name>/<command-args> texts and the 'Base directory for this skill' line are the comparator's"
+    }
+  },
+  "normalizations": [
+    "{ws} as in fixtures/extensions/plugin-dir-print.json; usage, cost, timing and ID fields of result and stream-json records are not compared."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout records (volatile fields removed), stderr, exit status, every request's model, tools, roles and texts, and every directory entry. Not covered: the hint and the hidden skill in the interactive menu, allowed-tools for a skill the model invokes through the Skill tool, whether the grant outlasts the skill's turn, model and context front matter, and commands (as opposed to skills) with the same keys."
+}
