@@ -7,6 +7,7 @@
 mod composer;
 mod conversation;
 mod draft;
+mod joined;
 mod keys;
 mod menu;
 mod terminal;
@@ -24,8 +25,10 @@ use ratatui::widgets::Paragraph;
 use ratatui::{Terminal, TerminalOptions, Viewport};
 
 use super::cli;
-use crate::adapters::output::{commands, files, history, process, profile, settings, temporary};
-use crate::application::chat::Chat;
+use crate::adapters::output::{
+    commands, credentials, files, history, process, profile, settings, temporary,
+};
+use crate::application::chat::{Chat, Credential};
 use crate::application::model::{ModelSources, Origin};
 use crate::application::workspace::{Opening, Profile};
 use crate::domain::command::Catalog;
@@ -34,6 +37,7 @@ use crate::domain::renderer::{self, Launch, Pending, Renderer, Verdict, HEALTHY_
 use crate::domain::workspace::{Decision, SettingsError, TrustRoot};
 use composer::{Composer, Effect, Paths, EXIT_WINDOW};
 use conversation::{Conversation, Pin, Save};
+use joined::Joined;
 use keys::{Input, Key};
 use menu::Menu;
 use terminal::{Console, Event};
@@ -55,14 +59,23 @@ pub struct Models {
     pub environment: Option<String>,
 }
 
+/// A key the environment gives a Provider. An interactive launch uses it only once the user
+/// approved it (ADR 0010), ahead of a saved one, and never saves it.
+pub struct EnvironmentKey {
+    pub provider: &'static str,
+    pub variable: &'static str,
+    pub credential: Credential,
+}
+
 /// Runs the shell in the console that stdin and stdout are attached to, offering its commands
 /// unless `slash_commands` is false, with `chat`'s Providers and the Model `models` or the
-/// settings files name, if any.
+/// settings files name, if any, and the environment's `key`, if the user approves it.
 pub fn run<P: Profile>(
     opening: Opening<P>,
     slash_commands: bool,
     chat: Chat,
     models: Models,
+    key: Option<EnvironmentKey>,
 ) -> ExitCode {
     temporary::create_directory();
     let renderer = start_renderer();
@@ -71,6 +84,7 @@ pub fn run<P: Profile>(
         slash_commands,
         chat,
         models,
+        key,
     };
     let ended = Console::open().and_then(|mut console| {
         let ending = session(&mut console, opening, renderer, launch, &mut boot)?;
@@ -176,6 +190,7 @@ struct Launched {
     slash_commands: bool,
     chat: Chat,
     models: Models,
+    key: Option<EnvironmentKey>,
 }
 
 fn session<P: Profile>(
@@ -186,7 +201,20 @@ fn session<P: Profile>(
     boot: &mut Boot,
 ) -> io::Result<Ending> {
     let workspace = opening.workspace().to_path_buf();
-    while let Some(decision) = opening.next_decision() {
+    let mut chat = launch.chat;
+    let mut key = launch.key;
+    loop {
+        let decision = opening.next_decision();
+        // The environment's key is asked about once the Workspace is trusted and before the
+        // settings dialog, as the comparator asks (evidence e589b20d-e9ad-4c97-970f-7129ef15f93b).
+        if !matches!(decision, Some(Decision::Trust { .. })) {
+            if let Some(ending) = use_key(console, &mut chat, key.take())? {
+                return Ok(ending);
+            }
+        }
+        let Some(decision) = decision else {
+            break;
+        };
         let dialog = match &decision {
             Decision::Trust {
                 sets_environment,
@@ -200,10 +228,12 @@ fn session<P: Profile>(
         };
         match ask(console, &dialog)? {
             Answer::Proceed if matches!(decision, Decision::Trust { .. }) => opening.trust()?,
-            Answer::Proceed => {}
+            Answer::Proceed | Answer::Approve(_) => {}
             Answer::End(ending) | Answer::Erase(ending) => return Ok(ending),
         }
     }
+    // A launch logs in to every Provider with a credential, sending no request (ADR 0021).
+    let failures = chat.login_all();
     let home = profile::home_dir();
     // The user's and the project's commands are read once the Workspace is open (ADR 0004,
     // ADR 0005).
@@ -226,10 +256,13 @@ fn session<P: Profile>(
     let mut shell = Shell {
         shown,
         composer: Composer::new(catalog, Some(Box::new(paths))),
-        conversation: conversation(launch.chat, launch.models, &workspace, save),
+        conversation: conversation(chat, launch.models, &workspace, save),
         workspace,
         session: history::new_session_id(),
-        transcript: Vec::new(),
+        transcript: failures
+            .into_iter()
+            .map(|failure| Entry::Notice(conversation::login_failed(failure)))
+            .collect(),
         boot,
     };
     shell.run(console, renderer)
@@ -310,8 +343,59 @@ impl Paths for WorkspaceFiles {
     }
 }
 
+/// Uses the environment's `key`, if any, in `chat` when the user approves it. `Some` ends the
+/// shell.
+fn use_key(
+    console: &mut Console,
+    chat: &mut Chat,
+    key: Option<EnvironmentKey>,
+) -> io::Result<Option<Ending>> {
+    let Some(key) = key else {
+        return Ok(None);
+    };
+    match approved(console, &key)? {
+        Ok(true) => chat.use_environment(key.provider, key.variable, key.credential),
+        Ok(false) => {}
+        Err(ending) => return Ok(Some(ending)),
+    }
+    Ok(None)
+}
+
+/// Whether the environment's `key` is used: the answer given before for the same key, or else the
+/// user's answer to the dialog that asks, kept by the key's fingerprint and never the key
+/// (fixtures/access/api-key-approval-relaunch-120x40.json, ADR 0010). Where no fingerprint can
+/// be made, the dialog asks at every launch. `Err` ends the shell.
+fn approved(console: &mut Console, key: &EnvironmentKey) -> io::Result<Result<bool, Ending>> {
+    let print = credentials::fingerprint(key.credential.secret());
+    if let Some(answer) = print.as_deref().and_then(profile::key_response) {
+        return Ok(Ok(answer));
+    }
+    let trimmed = key.credential.secret().trim();
+    let skip = trimmed.chars().count().saturating_sub(20);
+    let tail: String = trimmed.chars().skip(skip).collect();
+    let dialog = Dialog::ApiKey {
+        variable: key.variable,
+        tail: &tail,
+    };
+    let approved = match ask(console, &dialog)? {
+        Answer::Approve(approved) => approved,
+        Answer::Proceed => false,
+        Answer::End(ending) | Answer::Erase(ending) => return Ok(Err(ending)),
+    };
+    if let Some(print) = print {
+        // An answer that cannot be kept is asked again at the next launch.
+        let _ = profile::record_key_response(&print, approved);
+    }
+    Ok(Ok(approved))
+}
+
 /// A decision on screen.
 enum Dialog<'a> {
+    /// The environment's key for `variable`, shown by its last characters, `tail`.
+    ApiKey {
+        variable: &'a str,
+        tail: &'a str,
+    },
     Trust {
         workspace: &'a Path,
         root: &'a TrustRoot,
@@ -322,6 +406,8 @@ enum Dialog<'a> {
 
 enum Answer {
     Proceed,
+    /// The environment's key is used, or not.
+    Approve(bool),
     /// Ends the shell and leaves the dialog as drawn.
     End(Ending),
     /// Ends the shell after erasing the dialog.
@@ -331,6 +417,9 @@ enum Answer {
 impl Dialog<'_> {
     fn rows(&self, width: usize, focus: usize, armed: bool) -> Vec<String> {
         match self {
+            Dialog::ApiKey { variable, tail } => {
+                view::api_key_dialog(width, variable, tail, focus, armed)
+            }
             Dialog::Trust {
                 workspace,
                 root,
@@ -342,14 +431,24 @@ impl Dialog<'_> {
 
     fn choices(&self) -> usize {
         match self {
+            Dialog::ApiKey { .. } => 2,
             Dialog::Trust { .. } => 2,
             Dialog::Settings(_) => 3,
+        }
+    }
+
+    /// The choice focused when the dialog opens: No, on the key dialog.
+    fn first_focus(&self) -> usize {
+        match self {
+            Dialog::ApiKey { .. } => 1,
+            _ => 0,
         }
     }
 
     /// What Enter on the focused choice does; `None` when it does nothing yet.
     fn choose(&self, focus: usize) -> Option<Answer> {
         match (self, focus) {
+            (Dialog::ApiKey { .. }, focus) => Some(Answer::Approve(focus == 0)),
             (Dialog::Trust { .. }, 0) => Some(declined(1)),
             (Dialog::Trust { .. }, _) => Some(Answer::Proceed),
             // Fixing with the assistant submits a Turn, which needs a Provider (ADR 0007).
@@ -359,17 +458,22 @@ impl Dialog<'_> {
         }
     }
 
+    /// Esc. On the key dialog it answers No, as the comparator's does (evidence
+    /// 18f1a5d8-e815-4c7f-ae7a-705591405da2).
     fn escape(&self) -> Answer {
         match self {
+            Dialog::ApiKey { .. } => Answer::Approve(false),
             Dialog::Trust { .. } => declined(0),
             Dialog::Settings(_) => Answer::End(quit(1)),
         }
     }
 
     /// Ctrl+C twice. The comparator leaves the trust dialog on screen but erases the settings
-    /// dialog.
+    /// dialog and the key dialog, which then records no answer (evidence
+    /// e589b20d-e9ad-4c97-970f-7129ef15f93b).
     fn interrupt(&self) -> Answer {
         match self {
+            Dialog::ApiKey { .. } => Answer::Erase(quit(1)),
             Dialog::Trust { .. } => declined(1),
             Dialog::Settings(_) => Answer::Erase(quit(1)),
         }
@@ -403,7 +507,7 @@ fn ask(console: &mut Console, dialog: &Dialog) -> io::Result<Answer> {
     let viewport = Viewport::Inline(u16::try_from(height).unwrap_or(u16::MAX));
     let mut terminal = Terminal::with_options(backend(), TerminalOptions { viewport })?;
     let choices = dialog.choices();
-    let mut focus = 0;
+    let mut focus = dialog.first_focus();
     let mut armed: Option<Instant> = None;
     let mut drawn = None;
     let answer = loop {
@@ -440,7 +544,7 @@ fn ask(console: &mut Console, dialog: &Dialog) -> io::Result<Answer> {
         }
     };
     match answer {
-        Answer::Proceed | Answer::Erase(_) => terminal.clear()?,
+        Answer::Proceed | Answer::Approve(_) | Answer::Erase(_) => terminal.clear()?,
         Answer::End(_) => {
             let area = terminal.get_frame().area();
             terminal.set_cursor_position((0, area.bottom().saturating_sub(1)))?;
@@ -463,7 +567,7 @@ struct Shell<'a> {
 
 /// Where the composer is drawn.
 enum Screen {
-    Fullscreen(Box<Terminal<CrosstermBackend<Stdout>>>),
+    Fullscreen(Box<Terminal<Joined<CrosstermBackend<Stdout>>>>),
     /// Inline on the main screen; the number of rows the frame took when last drawn, with the
     /// cursor on the row below it.
     Classic(usize),
@@ -496,15 +600,18 @@ struct Shown {
 
 impl Shell<'_> {
     /// Acts on `input` at `now` on a screen `width` columns wide and `height` rows high, and
-    /// returns the effects that read or write outside the shell. The consent panel and the
-    /// detailed transcript take keys before the composer, and a paste does not reach the draft
-    /// they hide.
+    /// returns the effects that read or write outside the shell. A panel and the detailed
+    /// transcript take keys before the composer, and a paste does not reach the draft they hide:
+    /// the key panel takes it.
     fn input(&mut self, input: Input, now: Instant, width: usize, height: usize) -> Vec<Effect> {
         match input {
             Input::Key(key) if self.conversation.key(key, &mut self.transcript) => {
                 return Vec::new()
             }
-            Input::Paste(_) if self.conversation.modal() => return Vec::new(),
+            Input::Paste(text) if self.conversation.modal() => {
+                self.conversation.paste(&text);
+                return Vec::new();
+            }
             _ => {}
         }
         self.composer.set_busy(self.conversation.busy());
@@ -665,7 +772,16 @@ impl Shell<'_> {
                 terminal::write(terminal::SPARE_ROW)?;
                 self.open(console, Renderer::Fullscreen, Some(view::FULLSCREEN_ON))
             }
-            (screen, _) => Ok(Drawing { screen, ..drawing }),
+            // /tui naming the renderer that is running stays in it and says so
+            // (fixtures/terminal/tui-noops-120x40.json).
+            (screen, _) => {
+                let name = match target {
+                    Renderer::Fullscreen => "fullscreen",
+                    Renderer::Classic => "classic",
+                };
+                self.transcript.push(view::already_using(command, name));
+                Ok(Drawing { screen, ..drawing })
+            }
         }
     }
 
@@ -680,7 +796,9 @@ impl Shell<'_> {
         let shown = Shown {
             size: (width, height),
             transcript: self.transcript.len(),
-            draft: DraftView::new(self.composer.draft(), width).with_hint(self.composer.hint()),
+            draft: DraftView::new(self.composer.draft(), width)
+                .with_hint(self.composer.hint())
+                .with_history(self.composer.history_label()),
             menu: self.composer.menu(),
             notice: self.composer.notice(),
             footer: self.composer.footer(),
@@ -766,8 +884,9 @@ fn size() -> io::Result<(usize, usize)> {
     Ok((usize::from(width), usize::from(height)))
 }
 
-fn backend() -> CrosstermBackend<Stdout> {
-    CrosstermBackend::new(io::stdout())
+/// The console's backend, which clears what the console draws of a joined emoji past its cells.
+fn backend() -> Joined<CrosstermBackend<Stdout>> {
+    Joined::new(CrosstermBackend::new(io::stdout()))
 }
 
 #[cfg(test)]

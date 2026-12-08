@@ -2,6 +2,14 @@
 //! (fixtures/discovery/filter-and-help.json, aliases.json): each item has weighted texts, each
 //! text is graded by a bitap search that allows errors, and an item's score is the product of
 //! its texts' grades raised to their weights. Lower scores are better.
+//!
+//! Provenance: written to reproduce the comparator's ranking, from the fixtures and a static
+//! reading of the comparator's own matcher (.scratch/full-product/clearances/
+//! P04-filter-and-aliases.json), whose search steps this module follows. That matcher is not
+//! Fuse.js, but it scores as Fuse.js (Apache-2.0) does: errors / length plus distance / 100, a
+//! 0.001 floor, an exact grade counted as f64::EPSILON, and a norm of 1 / sqrt(words) rounded to
+//! three decimals. Only that scoring behavior is shared with Fuse.js; no Fuse.js code was used
+//! or adapted, and THIRD_PARTY_NOTICES.md lists Fuse.js under "Behavior matched".
 
 /// The longest pattern one bitap word holds.
 const WORD: usize = 32;

@@ -42,7 +42,13 @@ pub fn set_user_renderer(renderer: Renderer) -> io::Result<()> {
 
 /// As `set_user_renderer`, in the settings file `file`. A missing directory for it is made.
 fn set_renderer_in(file: &Path, renderer: Renderer) -> io::Result<()> {
-    change(file, |settings| set_tui(settings, renderer))
+    change(file, |settings| {
+        // A file whose tui already names the renderer is not written
+        // (fixtures/terminal/tui-noops-120x40.json).
+        let before = settings.get("tui").cloned();
+        set_tui(settings, renderer);
+        settings.get("tui") != before.as_ref()
+    })
 }
 
 /// Sets `model` in the user settings file, as /model saves the default for new sessions, and
@@ -58,13 +64,14 @@ pub fn set_user_model(model: &str) -> io::Result<()> {
 fn set_model_in(file: &Path, model: &str) -> io::Result<()> {
     change(file, |settings| {
         settings.insert("model".into(), model.into());
+        true
     })
 }
 
 /// Applies `edit` to the JSON object in the settings file `file`, or to an empty one when there
-/// is no file. A file that is not a JSON object is left as it is, and the error is of the kind
-/// `InvalidData`. A missing directory is made.
-fn change(file: &Path, edit: impl FnOnce(&mut Map<String, Value>)) -> io::Result<()> {
+/// is no file, and writes the result when `edit` returns true. A file that is not a JSON object
+/// is left as it is, and the error is of the kind `InvalidData`. A missing directory is made.
+fn change(file: &Path, edit: impl FnOnce(&mut Map<String, Value>) -> bool) -> io::Result<()> {
     let mut settings = match fs::read(file) {
         Ok(bytes) => match serde_json::from_slice(&bytes) {
             Ok(Value::Object(settings)) => settings,
@@ -78,7 +85,9 @@ fn change(file: &Path, edit: impl FnOnce(&mut Map<String, Value>)) -> io::Result
         Err(error) if error.kind() == io::ErrorKind::NotFound => Map::new(),
         Err(error) => return Err(error),
     };
-    edit(&mut settings);
+    if !edit(&mut settings) {
+        return Ok(());
+    }
     let mut text = serde_json::to_string_pretty(&settings)?;
     text.push('\n');
     if let Some(directory) = file.parent() {

@@ -1,8 +1,9 @@
 //! Keys from the console's virtual-terminal input: the text the console host sends while the
 //! shell reads in raw VT mode (input mode 0x0208), parsed into the keys and pastes the shell acts
-//! on. A lone ESC is held as an incomplete sequence for [`ESCAPE_HOLD`]; a character that arrives
-//! within the hold joins it as a meta key, as the comparator's reader does
-//! (fixtures/terminal/lone-esc-hold-120x40.json, esc-meta-pair-gaps-120x40.json).
+//! on. A lone ESC is held as an incomplete sequence for [`ESCAPE_HOLD`]; a letter or digit, CR or
+//! DEL that arrives within the hold joins it as a meta key, as the comparator's reader does, and
+//! any other character ends the hold at once (fixtures/terminal/lone-esc-hold-120x40.json,
+//! esc-meta-pair-gaps-120x40.json, esc-key-pairs-120x40.json).
 
 use std::time::Duration;
 
@@ -33,8 +34,12 @@ pub enum Key {
     End,
     CtrlHome,
     CtrlEnd,
-    /// ESC followed by a character within the hold: Alt (meta) and that character.
+    /// ESC followed by a letter or digit within the hold: Alt (meta) and that character.
     Meta(char),
+    /// ESC CR within the hold.
+    MetaEnter,
+    /// ESC DEL within the hold.
+    MetaBackspace,
 }
 
 /// What the parser read.
@@ -170,10 +175,10 @@ fn escape(text: &str) -> Parsed {
                 }
             }
         },
-        // ESC ESC: the first is the Escape key.
-        '\x1b' => key(1, Key::Esc),
-        c if !c.is_control() => key(1 + c.len_utf8(), Key::Meta(c)),
-        // ESC followed by another control character: Escape, then that character.
+        '\r' => key(2, Key::MetaEnter),
+        '\x7f' => key(2, Key::MetaBackspace),
+        c if c.is_ascii_alphanumeric() => key(2, Key::Meta(c)),
+        // Any other character, ESC included, ends the hold at once: Escape, then that character.
         _ => key(1, Key::Esc),
     }
 }
@@ -312,6 +317,25 @@ mod tests {
         assert_eq!(parser.flush(), [Input::Key(Key::Esc)]);
         assert_eq!(parser.push("b"), [Input::Key(Key::Char('b'))]);
         assert!(parser.flush().is_empty());
+    }
+
+    #[test]
+    fn only_a_letter_digit_return_or_delete_joins_a_held_escape() {
+        // fixtures/terminal/esc-key-pairs-120x40.json: a full stop, Esc or Left after Esc ends
+        // the hold at once, and the Esc is the Escape key before it.
+        let pairs = [
+            ("\x1bB", vec![Key::Meta('B')]),
+            ("\x1b5", vec![Key::Meta('5')]),
+            ("\x1b.", vec![Key::Esc, Key::Char('.')]),
+            ("\x1bé", vec![Key::Esc, Key::Char('é')]),
+            ("\x1b\x1b[D", vec![Key::Esc, Key::Left]),
+        ];
+        for (text, expected) in pairs {
+            let expected: Vec<Input> = expected.into_iter().map(Input::Key).collect();
+            assert_eq!(keys(text), expected, "{text:?}");
+        }
+        assert_eq!(keys("\x1b\r"), [Input::Key(Key::MetaEnter)]);
+        assert_eq!(keys("\x1b\x7f"), [Input::Key(Key::MetaBackspace)]);
     }
 
     #[test]

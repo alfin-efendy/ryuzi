@@ -1,0 +1,62 @@
+{
+  "ticket": "P07",
+  "entry": "/login <provider> with an API key saves it per Provider in a CredentialStore protected by current-user DPAPI (ADR 0002), in a disposable profile; a restart reloads it; auth status (JSON and --text) reports access per Provider.",
+  "seam": "S3 (chat use cases with recording Providers over the protected store and a reversible stand-in protector), S1 (auth status and auth logout piped in fresh directories), S2 (the key entry, relaunch and auth status through tools/conpty-capture with the real DPAPI and the loopback mock)",
+  "conditions": "Eligibility: D0 is Approved (plans/README.md, no open decisions); the M1 entry gate is satisfied by ADR 0029; predecessor P06 passed its checks on p06/w7-p06-offline-routing-and-consent at bda50d0 (code e413f0f), which this branch builds on, and P06's integration is still pending with the owner; C04's wave 7 characterization (branch c04/w7-c04-relaunch-effort-helper-approval, not integrated) is merged into this branch for its fixtures. The source-precedence prerequisite is settled by ADR 0010 part 1. Store: CredentialStore loads, saves and removes one credential per Provider and reports failures as errors (plans/001-product-design.md, the CredentialStore port). Protected keeps credentials.json in the global data directory (ADR 0004: RYUZI_CONFIG_DIR, otherwise ~/.ryuzi), one entry per Provider with its method and a hex DPAPI blob (CryptProtectData for the current user, UI forbidden, optional entropy naming the Provider), written atomically under the file's lock; a missing file is an empty store. A restart reads the file afresh and logs in to every Provider with a credential at launch, sending no request (ADR 0021). /login <provider> without a credential opens Ryuzi's key panel in the pattern of the comparator's login menu (fixtures/access/login-menu-cancel-120x40.json, replaced composer and footer): the input is masked with one bullet per character, a paste reaches it, the key never reaches the screen, the transcript or the prompt history, Enter saves the trimmed key and then logs in, Esc gives 'Login interrupted'. With a credential, /login <provider> logs in with it as P06 does, and so does choosing the Provider in the /login menu. Replacing a saved key at /login is narrowed out: a login sends no request (ADR 0021), so a mistyped key is saved, reported as logged in and found only at the first Turn, and replacing a saved key takes /logout <provider> and then /login <provider>; whether /login offers to replace a saved key waits on the per-Provider login methods of the subscription logins (ADR 0014). auth status: the multi-provider difference of fixtures/access/auth-status-no-key.json and auth-status-env-key.json (ADR 0001, ADR 0014): two-space JSON and LF on stdout with loggedIn (any Provider), analyticsDisabled true, configDirectory (the data directory) and providers [{id, name, loggedIn, authMethod none|api_key, loginExpiresAt null, apiKeySource ANTHROPIC_API_KEY|'/login managed key'}]; exit 1 when no Provider has access, 0 otherwise; the key is never printed. The comparator's apiProvider, projectsDirectory and consoleProfileSignInOffered are account-type fields Ryuzi does not have, and its .claude.json write is not made: Ryuzi's auth status writes nothing. --text after fixtures/access/auth-status-text.json: one line '<Name> API key: <source>' per Provider with access, or 'Not logged in. Run /login in ryuzi to authenticate.' with exit 1; the comparator's Proxy line is left out, since Ryuzi's HTTP client uses no proxy. Narrowed out: print mode keeps using only the environment key (a saved key in print mode is unverified), auth login and other auth subcommands stay unsupported, and subscription logins (ADR 0014) are other entries'.",
+  "evidence": {
+    "F04": [
+      "docs/adr/0001-parity-contract.md",
+      "docs/adr/0002-user-bound-credentials.md",
+      "docs/adr/0004-own-profile-and-environment-namespace.md",
+      "docs/adr/0010-credentials-rejected-prompts-headless-consent-and-journal.md",
+      "docs/adr/0014-providers-and-subscription-login.md",
+      "docs/adr/0021-no-start-up-reachability-check.md",
+      "docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md",
+      "fixtures/access/auth-status-no-key.json",
+      "fixtures/access/auth-status-env-key.json",
+      "fixtures/access/auth-status-text.json",
+      "fixtures/access/login-menu-cancel-120x40.json",
+      "plans/001-product-design.md",
+      "evidence 5768873e-dbbf-43a3-aaae-a30213185fe5",
+      "evidence 0e2d3a4f-74eb-4f71-8929-722b702a1f20",
+      "evidence fe3849e1-2c18-4d6c-8f56-cbca48d7e7d1"
+    ]
+  },
+  "gates": [
+    "D0",
+    "M1"
+  ],
+  "predecessors": [
+    "P06"
+  ],
+  "builtOn": "p06/w7-p06-offline-routing-and-consent at bda50d0 (integration pending with the owner)",
+  "testName": "a_key_entered_at_login_is_saved_and_a_restart_logs_in_with_it; a_saved_key_is_protected_and_a_new_store_reloads_it; a_key_entered_at_login_is_masked_saved_and_used; auth_status_without_a_credential_reports_each_provider_logged_out; auth_status_with_an_environment_key_names_its_source_and_never_the_key; auth_status_as_text; a_key_saved_at_login_and_the_saved_model_are_used_after_a_relaunch",
+  "read": [
+    "fixtures/access/auth-status-no-key.json",
+    "fixtures/access/auth-status-env-key.json",
+    "fixtures/access/auth-status-text.json",
+    "fixtures/access/login-menu-cancel-120x40.json",
+    "docs/adr/0002-user-bound-credentials.md"
+  ],
+  "tests": [
+    "src/application/chat/tests.rs",
+    "src/adapters/output/credentials.rs",
+    "src/adapters/input/tui/tests.rs",
+    "tests/cli_auth.rs",
+    "tests/terminal_access.rs",
+    "tests/common/shell.rs",
+    "src/adapters/output/recording.rs"
+  ],
+  "source": [
+    "src/application/chat.rs",
+    "src/adapters/output/credentials.rs",
+    "src/adapters/output/profile.rs",
+    "src/adapters/input/cli.rs",
+    "src/adapters/input/tui.rs",
+    "src/adapters/input/tui/conversation.rs",
+    "src/adapters/input/tui/composer.rs",
+    "src/main.rs"
+  ],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-07)"
+}

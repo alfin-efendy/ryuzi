@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 const USAGE: &str = "usage: mock-provider [--addr 127.0.0.1:0] [--log FILE] [--reply TEXT] \
 [--tick-ms N] [--manual-ticks] [--events FILE] [--queue-events FILE]... \
-[--target-model MODEL] [--respond PLAN]... [--no-request-id]";
+[--target-model MODEL] [--respond PLAN]... [--no-request-id] [--header NAME=VALUE]...";
 
 struct Config {
     addr: SocketAddr,
@@ -31,6 +31,8 @@ struct Config {
     plans: Vec<Plan>,
     /// Whether Messages responses carry a `request-id` header.
     request_id: bool,
+    /// Headers that every Messages response carries after `request-id`.
+    headers: Vec<(String, String)>,
 }
 
 /// How one targeted Messages request is answered. Plans are used in order;
@@ -141,6 +143,7 @@ fn parse_args(args: Vec<String>) -> Result<Config, String> {
         target_model: None,
         plans: Vec::new(),
         request_id: true,
+        headers: Vec::new(),
     };
     let mut args = args.into_iter();
     while let Some(flag) = args.next() {
@@ -174,6 +177,12 @@ fn parse_args(args: Vec<String>) -> Result<Config, String> {
             "--target-model" => config.target_model = Some(value()?),
             "--respond" => config.plans.push(parse_plan(&value()?)?),
             "--no-request-id" => config.request_id = false,
+            "--header" => {
+                let pair = value()?;
+                let header = parse_header(&pair)
+                    .ok_or_else(|| format!("--header {pair}: expected NAME=VALUE"))?;
+                config.headers.push(header);
+            }
             "-h" | "--help" => return Err("help requested".to_owned()),
             other => return Err(format!("unknown argument {other}")),
         }
@@ -737,12 +746,19 @@ fn message_json(seq: u64, model: &str, reply: &str) -> String {
 }
 
 /// The `request-id` header line of the response to request `seq`, or nothing
-/// with `--no-request-id`.
+/// with `--no-request-id`, followed by the `--header` lines.
 fn request_id(shared: &Shared, seq: u64) -> String {
-    match shared.config.request_id {
+    let id = match shared.config.request_id {
         true => format!("request-id: req_mock_{seq:06}\r\n"),
         false => String::new(),
-    }
+    };
+    let extra: String = shared
+        .config
+        .headers
+        .iter()
+        .map(|(name, value)| format!("{name}: {value}\r\n"))
+        .collect();
+    id + &extra
 }
 
 fn write_json(
@@ -1073,6 +1089,33 @@ mod tests {
             let (head, _) = response.split_once("\r\n\r\n").unwrap();
             assert!(!head.to_ascii_lowercase().contains("request-id"), "{head}");
         }
+    }
+
+    #[test]
+    fn header_options_add_lines_after_the_request_id() {
+        let shared = shared_with(&[
+            "--no-request-id",
+            "--header",
+            "request-id=",
+            "--header",
+            "x-amzn-requestid=amzn-1",
+            "--respond",
+            "status:529;retry-after=1",
+        ]);
+        for (seq, stream) in [(1, true), (2, true), (3, false)] {
+            let response = answer(&shared, seq, "main", stream);
+            let (head, _) = response.split_once("\r\n\r\n").unwrap();
+            assert!(
+                head.contains("\r\nrequest-id: \r\nx-amzn-requestid: amzn-1\r\n"),
+                "{head}"
+            );
+            assert_eq!(head.matches("request-id").count(), 1, "{head}");
+        }
+        let shared = shared_with(&["--header", "x-amzn-requestid=amzn-2"]);
+        let head = answer_stream(&shared, 7, "main");
+        assert!(head.contains("\r\nrequest-id: req_mock_000007\r\nx-amzn-requestid: amzn-2\r\n"));
+        assert!(parse_args(vec!["--header".into(), "bad name=1".into()]).is_err());
+        assert!(parse_args(vec!["--header".into(), "novalue".into()]).is_err());
     }
 
     #[test]

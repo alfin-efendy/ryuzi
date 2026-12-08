@@ -11,3 +11,5 @@ ratatui = "0.29.0"
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 # The cells a character takes, for wrapping and placing the drafted text.
 unicode-width = "0.2.0"
+# Graphemes, for cutting the header's path by whole clusters; already built for ratatui.
+unicode-segmentation = "1.13.3"

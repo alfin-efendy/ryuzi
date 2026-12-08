@@ -9,6 +9,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::widgets::Widget;
+use unicode_segmentation::UnicodeSegmentation;
 
 use super::draft::{self, Draft};
 use super::menu::Menu;
@@ -116,6 +117,34 @@ pub fn declined() -> [String; 2] {
     ]
 }
 
+/// The environment key dialog's rows, from the blank row above its rule to its footer, as the
+/// comparator draws it at a relaunch (fixtures/access/api-key-approval-relaunch-120x40.json):
+/// the key by its variable, the comparator's 'sk-ant-...' and its last characters `tail`. `focus`
+/// is 0 for Yes and 1 for No.
+pub fn api_key_dialog(
+    width: usize,
+    variable: &str,
+    tail: &str,
+    focus: usize,
+    armed: bool,
+) -> Vec<String> {
+    let marker = |index| if index == focus { "❯ " } else { "  " };
+    vec![
+        String::new(),
+        rule(width),
+        "  Detected a custom API key in your environment".into(),
+        String::new(),
+        format!("  {variable}: sk-ant-...{tail}"),
+        String::new(),
+        "  Do you want to use this API key?".into(),
+        String::new(),
+        format!("  {}Yes", marker(0)),
+        format!("  {}No (recommended)", marker(1)),
+        String::new(),
+        format!("  {}", if armed { CTRL_C_HINT } else { FOOTER }),
+    ]
+}
+
 /// The invalid settings dialog's rows, from the blank row above its rule to its footer. `focus`
 /// indexes 'Fix with Ryuzi', 'Exit and fix manually' and 'Continue without these settings'.
 pub fn settings_dialog(
@@ -166,19 +195,62 @@ pub fn shown_workspace(workspace: &Path, home: Option<&Path>) -> String {
     }
 }
 
-/// The composer's header rows: the logo with the product and version, the logo with the Active
-/// Model's label, if any, and the logo with the Workspace, cut to leave four columns free, with a
-/// final '…' when cut.
-fn header(width: usize, workspace: &str, model: Option<&str>) -> [String; 3] {
-    let room = width.saturating_sub(4 + LOGO[2].chars().count() + 1);
-    [
-        format!("{} {PRODUCT} v{VERSION}", LOGO[0]),
-        match model {
-            Some(model) => format!("{} {}", LOGO[1], cut(model, room)),
-            None => LOGO[1].trim_end().to_string(),
-        },
-        format!("{} {}", LOGO[2], cut(workspace, room)),
-    ]
+/// The composer's header rows: beside the logo and its gap (11 cells), a text column of the
+/// remaining cells holds the product and version wrapped at spaces, the label row with the Active
+/// Model's label, if any, cut to width - 15 cells (blank without one, ADR 0018), and the
+/// Workspace cut to max(width - 15, 20) cells, broken by cells to the column when narrower. The
+/// logo's three rows stand beside the middle text rows, the first at row (n - 2) / 2 of n
+/// (fixtures/terminal/header-path-overflow.json, composer-narrow-widths.json,
+/// widths-below-40.json); at 40 columns and wider that is three rows.
+fn header(width: usize, workspace: &str, model: Option<&str>) -> Vec<String> {
+    let gap = LOGO[0].chars().count() + 1;
+    let column = width.saturating_sub(gap).max(1);
+    let mut rows = wrap::words(&format!("{PRODUCT} v{VERSION}"), column);
+    rows.push(model.map_or_else(String::new, |model| cut(model, width.saturating_sub(15))));
+    rows.extend(break_cells(
+        &cut(workspace, width.saturating_sub(15).max(20)),
+        column,
+    ));
+    let first_logo = (rows.len() - 2) / 2;
+    rows.iter()
+        .enumerate()
+        .map(|(index, text)| {
+            let logo = match index.checked_sub(first_logo) {
+                Some(logo) if logo < LOGO.len() => LOGO[logo].to_owned(),
+                _ => " ".repeat(gap - 1),
+            };
+            format!("{logo} {text}").trim_end().to_owned()
+        })
+        .collect()
+}
+
+/// The cells a grapheme takes in the header: two for an emoji sequence with a zero-width joiner
+/// or a skin-tone modifier, else the sum of its characters' cells
+/// (fixtures/terminal/header-emoji-and-combining-paths-120x40.json).
+fn grapheme_cells(grapheme: &str) -> usize {
+    let joined = grapheme
+        .chars()
+        .any(|c| c == '\u{200d}' || ('\u{1f3fb}'..='\u{1f3ff}').contains(&c));
+    match joined {
+        true => 2,
+        false => cells(grapheme),
+    }
+}
+
+/// `text` broken into rows of at most `width` cells, by whole graphemes.
+fn break_cells(text: &str, width: usize) -> Vec<String> {
+    let mut rows = vec![String::new()];
+    let mut used = 0;
+    for grapheme in text.graphemes(true) {
+        let length = grapheme_cells(grapheme);
+        if used > 0 && used + length > width {
+            rows.push(String::new());
+            used = 0;
+        }
+        rows.last_mut().expect("a row").push_str(grapheme);
+        used += length;
+    }
+    rows
 }
 
 /// Header row 2's label: the Active Model's ID unchanged (ADR 0001) and the billing label of its
@@ -201,12 +273,22 @@ pub fn text_width(width: usize) -> usize {
     width.saturating_sub(4).max(1)
 }
 
+/// Whether the fullscreen frame keeps its footer row: while the frame with it, that is the
+/// notice row, two rules, the draft's rows and the footer row, takes at most half the screen
+/// (fixtures/terminal/paste-threshold-short-screens.json: no footer row at 9 and 8 rows, nor when
+/// three draft rows fill 12 rows or two fill 11).
+fn has_footer_row(draft_rows: usize, height: usize) -> bool {
+    2 * (draft_rows + 4) <= height
+}
+
 /// The draft as drawn: its rows, the first after '❯' and a no-break space and the others
 /// indented by two spaces, and the drawn cursor's row and cell column.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DraftView {
     pub rows: Vec<String>,
     pub cursor: (usize, usize),
+    /// The label of the rule above the draft while it shows a history entry.
+    pub history: Option<String>,
 }
 
 impl DraftView {
@@ -224,7 +306,15 @@ impl DraftView {
         DraftView {
             rows,
             cursor: (row, column + 2),
+            history: None,
         }
+    }
+
+    /// The view with `label` in the rule above it, as '─── History 1/1 ' and the rest of the
+    /// rule (fixtures/terminal/composer-keys-queued-120x40.json).
+    pub fn with_history(mut self, label: Option<String>) -> DraftView {
+        self.history = label;
+        self
     }
 
     /// The view with a command's argument `hint` one cell after the drawn cursor, at the end of
@@ -248,9 +338,13 @@ pub enum Entry {
     Notice(String),
     /// A row drawn as it is.
     Row(String),
+    /// Rows drawn as they are, with no blank row between them.
+    Rows(Vec<String>),
     /// A submitted prompt or command line, after '❯' and an ordinary space, and the rows of its
     /// result under it, the first after '⎿', a space and a no-break space
-    /// (fixtures/selection/env-model-120x40.json), the others five cells in.
+    /// (fixtures/selection/env-model-120x40.json), the others five cells in. Each result row
+    /// wraps as a notice does, in a column that starts [`RESULT_INDENT`] cells in and ends at the
+    /// right edge (fixtures/selection/effort-command-120x40.json rows 14-15 and 27-28).
     Submitted { line: String, result: Vec<String> },
     /// A reply's text: '● ' before its first row and two spaces before the others
     /// (fixtures/terminal/stream-two-chunks-120x40.json).
@@ -260,7 +354,8 @@ pub enum Entry {
 impl Entry {
     /// The entry's rows on a screen `width` columns wide. A notice's text wraps as the
     /// comparator wraps it, in a column [`NOTICE_MARGIN`] cells narrower than the screen that
-    /// starts after the glyph's two cells. A reply wraps at words two cells in.
+    /// starts after the glyph's two cells; a result row wraps the same way five cells in, up to
+    /// the right edge. A reply wraps at words two cells in.
     pub fn rows(&self, width: usize) -> Vec<String> {
         match self {
             Entry::Notice(text) => wrap::hard(text, width.saturating_sub(NOTICE_MARGIN))
@@ -272,6 +367,7 @@ impl Entry {
                 })
                 .collect(),
             Entry::Row(row) => vec![row.clone()],
+            Entry::Rows(rows) => rows.clone(),
             Entry::Submitted { line, result } => {
                 let echo = line
                     .split('\n')
@@ -280,10 +376,14 @@ impl Entry {
                         0 => format!("❯ {row}"),
                         _ => format!("  {row}"),
                     });
-                let result = result.iter().enumerate().map(|(index, row)| match index {
-                    0 => format!("  ⎿ \u{a0}{row}"),
-                    _ => format!("     {row}"),
-                });
+                let result = result
+                    .iter()
+                    .flat_map(|row| wrap::hard(row, width.saturating_sub(RESULT_INDENT)))
+                    .enumerate()
+                    .map(|(index, row)| match index {
+                        0 => format!("  ⎿ \u{a0}{row}"),
+                        _ => format!("     {row}"),
+                    });
                 echo.chain(result).collect()
             }
             Entry::Reply(text) => text
@@ -302,9 +402,33 @@ impl Entry {
     }
 }
 
+/// The command echoed after '❯' and an ordinary space, and the result of /tui naming the
+/// renderer that is running, after '⎿', a space and a no-break space
+/// (fixtures/terminal/tui-noops-120x40.json).
+pub fn already_using(command: &str, renderer: &str) -> Entry {
+    Entry::Rows(vec![
+        format!("❯ {command}"),
+        format!("  ⎿ \u{a0}Already using the {renderer} renderer."),
+    ])
+}
+
+/// The rule above the draft, with the history label when it has one.
+fn upper_rule(width: usize, label: Option<&str>) -> String {
+    match label {
+        Some(label) => {
+            let head = format!("{RULE}{RULE}{RULE} {label} ");
+            format!("{head}{}", rule(width.saturating_sub(cells(&head))))
+        }
+        None => rule(width),
+    }
+}
+
 /// How much narrower than the screen a notice's text column is (evidence 72a1d676, long80 and
 /// long120).
 const NOTICE_MARGIN: usize = 10;
+
+/// The cells before a result's text: '  ⎿ ' and a no-break space, or five spaces.
+const RESULT_INDENT: usize = 5;
 
 /// What the composer shows: the Workspace, a message under the header, the transcript, the
 /// draft, the open list, the notice on the right and the hint on the left of the footer row; and
@@ -343,9 +467,9 @@ pub const CLASSIC_ON: &str = "  Switched back to the classic renderer";
 /// The fullscreen renderer's frame: the header from row 1, the message in row 5 and the
 /// transcript from row 6 (fixtures/discovery/unknown-command.json), a blank row and an entry
 /// each, below the message when there is one;
-/// at the bottom the footer row, a rule, the draft growing upward, a rule, and above it the open
-/// list, ending on the notice row, or else the notice, whose text ends two cells before the
-/// right edge. Once everything above the notice row does not fit, it shows the end of it, the
+/// at the bottom the footer row, when [`has_footer_row`], a rule, the draft growing upward, a
+/// rule, and above it the open list, ending on the notice row, or else the notice, whose text
+/// ends two cells before the right edge. Once everything above the notice row does not fit, it shows the end of it, the
 /// header scrolled away first; an open list does not move it, and hides the rows it covers and
 /// the row above it.
 impl Widget for &Frame<'_> {
@@ -379,7 +503,9 @@ impl Widget for &Frame<'_> {
             return;
         }
         let rows = &self.draft.rows;
-        let Some(top) = height.checked_sub(2 + rows.len()) else {
+        let footer_row = has_footer_row(rows.len(), height);
+        let lower = height.saturating_sub(usize::from(footer_row) + 1);
+        let Some(top) = lower.checked_sub(rows.len()) else {
             for (row, text) in above.iter().enumerate() {
                 put(row, text);
             }
@@ -388,9 +514,9 @@ impl Widget for &Frame<'_> {
         for (index, text) in rows.iter().enumerate() {
             put(top + index, text);
         }
-        put(height - 2, &rule(width));
+        put(lower, &rule(width));
         if let Some(rule_row) = top.checked_sub(1) {
-            put(rule_row, &rule(width));
+            put(rule_row, &upper_rule(width, self.draft.history.as_deref()));
         }
         // The open list, ending on the notice row, and its first row.
         let list = match (&self.menu, top.checked_sub(2)) {
@@ -426,7 +552,7 @@ impl Widget for &Frame<'_> {
             }
             _ => {}
         }
-        if let Some(footer) = self.footer {
+        if let (true, Some(footer)) = (footer_row, self.footer) {
             put(height - 1, footer);
         }
         let (row, column) = self.draft.cursor;
@@ -476,7 +602,7 @@ pub fn classic_header(
     model: Option<&str>,
     startup: Option<&str>,
 ) -> Vec<String> {
-    let mut rows: Vec<String> = header(width, workspace, model).into();
+    let mut rows = header(width, workspace, model);
     rows.push(String::new());
     if let Some(message) = message {
         rows.push(message.into());
@@ -518,7 +644,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
         rows.push(spinner.clone());
         rows.push(String::new());
     }
-    rows.push(rule(width));
+    rows.push(upper_rule(width, frame.draft.history.as_deref()));
     let (cursor_row, cursor_column) = frame.draft.cursor;
     for (index, text) in frame.draft.rows.iter().enumerate() {
         rows.push(match index == cursor_row {
@@ -571,12 +697,23 @@ fn rule(width: usize) -> String {
     std::iter::repeat_n(RULE, width).collect()
 }
 
-/// `text` in at most `room` characters, ending in '…' when it had to be cut.
+/// `text` in at most `room` cells: whole when it fits, else the whole graphemes that fit in
+/// `room - 1` cells and '…'. Spaces are kept as they are
+/// (fixtures/terminal/header-wide-and-space-paths-120x40.json).
 fn cut(text: &str, room: usize) -> String {
-    if text.chars().count() <= room {
+    let graphemes: Vec<&str> = text.graphemes(true).collect();
+    if graphemes.iter().map(|g| grapheme_cells(g)).sum::<usize>() <= room {
         return text.into();
     }
-    let mut kept: String = text.chars().take(room.saturating_sub(1)).collect();
+    let mut kept = String::new();
+    let mut used = 0;
+    for grapheme in graphemes {
+        used += grapheme_cells(grapheme);
+        if used > room.saturating_sub(1) {
+            break;
+        }
+        kept.push_str(grapheme);
+    }
     kept.push('…');
     kept
 }
@@ -708,6 +845,74 @@ mod tests {
     }
 
     #[test]
+    fn the_no_op_result_follows_its_marker_with_a_space_and_a_no_break_space() {
+        // fixtures/terminal/tui-noops-120x40.json
+        let rows = already_using("/tui fullscreen", "fullscreen").rows(120);
+        assert_eq!(rows[0], "❯ /tui fullscreen");
+        assert_eq!(rows[1], "  ⎿ \u{a0}Already using the fullscreen renderer.");
+    }
+
+    #[test]
+    fn the_header_cuts_a_path_by_grapheme_and_cell() {
+        // fixtures/terminal/header-wide-and-space-paths-120x40.json and
+        // header-emoji-and-combining-paths-120x40.json: at most 105 cells, else whole graphemes
+        // in 104 cells and '…'; a wide character crossing the limit is dropped whole.
+        let narrow = "D".repeat(39);
+        let rows = header(120, &format!("{narrow}{}", "漢".repeat(40)), None);
+        assert_eq!(rows[2], format!("{} {narrow}{}…", LOGO[2], "漢".repeat(32)));
+        let woman = "\u{1f469}\u{200d}\u{1f4bb}";
+        let rows = header(
+            120,
+            &format!("{}{}", "D".repeat(41), woman.repeat(35)),
+            None,
+        );
+        assert_eq!(
+            rows[2],
+            format!("{} {}{}…", LOGO[2], "D".repeat(41), woman.repeat(31))
+        );
+        let acute = "e\u{301}";
+        let rows = header(
+            120,
+            &format!("{}{}", "D".repeat(43), acute.repeat(70)),
+            None,
+        );
+        assert_eq!(
+            rows[2],
+            format!("{} {}{}…", LOGO[2], "D".repeat(43), acute.repeat(61))
+        );
+        let short = format!("D:\\ws-{woman} {acute} \u{1f1ef}\u{1f1f5} \u{1f44d}\u{1f3fd}");
+        assert_eq!(header(120, &short, None)[2], format!("{} {short}", LOGO[2]));
+    }
+
+    #[test]
+    fn below_40_columns_the_header_wraps_its_text_beside_the_logo() {
+        // fixtures/terminal/widths-below-40.json: a text column of columns - 11 cells, the path
+        // cut to 20 cells and broken to the column, the logo beside the middle rows.
+        let path = format!("D:\\{}", "p".repeat(40));
+        let pad = " ".repeat(11);
+        assert_eq!(
+            header(20, &path, None),
+            [
+                format!("{pad}{PRODUCT}"),
+                format!("{pad}v{VERSION}"),
+                LOGO[0].trim_end().to_owned(),
+                format!("{} D:\\pppppp", LOGO[1]),
+                format!("{} ppppppppp", LOGO[2]),
+                format!("{pad}p…"),
+            ]
+        );
+        assert_eq!(
+            header(30, &path, None),
+            [
+                format!("{pad}{PRODUCT} v{VERSION}"),
+                LOGO[0].trim_end().to_owned(),
+                format!("{} D:\\pppppppppppppppp", LOGO[1]),
+                format!("{} …", LOGO[2]),
+            ]
+        );
+    }
+
+    #[test]
     fn the_header_shows_a_workspace_in_home_relative_to_it() {
         let home = Path::new(r"D:\p\home");
         assert_eq!(shown_workspace(&home.join("A"), Some(home)), r"~\A");
@@ -759,6 +964,54 @@ mod tests {
         assert_eq!(row(22), rule(80));
         assert_eq!(row(23), "  Press Ctrl-C again to exit");
         assert!(buf[(5, 21)].modifier.contains(Modifier::REVERSED));
+    }
+
+    #[test]
+    fn a_frame_on_a_short_screen_leaves_out_its_footer_row() {
+        // fixtures/terminal/paste-threshold-short-screens.json: no footer row at 9 and 8 rows,
+        // nor when three draft lines fill 12 rows or two fill 11; the lower rule is then the
+        // last row.
+        let cases = [
+            (12, "a", true),
+            (12, "a\nb", true),
+            (12, "a\nb\nc", false),
+            (11, "a", true),
+            (11, "a\nb", false),
+            (10, "a", true),
+            (9, "a", false),
+            (8, "a", false),
+        ];
+        for (rows, text, footer) in cases {
+            let area = Rect::new(0, 0, 120, rows);
+            let mut buf = Buffer::empty(area);
+            let frame = Frame {
+                workspace: "w",
+                message: None,
+                transcript: &[],
+                menu: None,
+                draft: DraftView::new(&draft(text), 120),
+                notice: None,
+                footer: Some("  Press Ctrl-C again to exit"),
+                ..Default::default()
+            };
+            (&frame).render(area, &mut buf);
+            let row = |y: u16| -> String {
+                (0..120)
+                    .map(|x| buf[(x, y)].symbol().to_string())
+                    .collect::<String>()
+                    .trim_end_matches(' ')
+                    .to_string()
+            };
+            let lines = u16::try_from(text.lines().count()).unwrap();
+            let lower = if footer { rows - 2 } else { rows - 1 };
+            let context = format!("{rows} rows, {lines} lines");
+            assert_eq!(row(lower), rule(120), "{context}");
+            assert_eq!(row(lower - lines - 1), rule(120), "{context}");
+            assert_eq!(row(lower - lines), "❯\u{a0}a", "{context}");
+            if footer {
+                assert_eq!(row(rows - 1), "  Press Ctrl-C again to exit", "{context}");
+            }
+        }
     }
 
     #[test]
@@ -883,6 +1136,97 @@ mod tests {
         assert_eq!(name.rows(120).len(), 1);
         let row = Entry::Row("❯ Commands are in the form /command [args]".into());
         assert_eq!(row.rows(20).len(), 1);
+    }
+
+    /// `entry`'s rows on a screen `width` columns wide, without trailing spaces.
+    fn trimmed(entry: &Entry, width: usize) -> Vec<String> {
+        entry
+            .rows(width)
+            .iter()
+            .map(|row| row.trim_end().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn a_long_result_wraps_five_cells_in_across_the_whole_width() {
+        // The comparator's /effort results at 120 columns, whose text column starts after
+        // '  ⎿  ' and ends at the right edge (fixtures/selection/effort-command-120x40.json rows
+        // 14-15, 24 and 27-28, effort-levels-and-ultracode-120x40.json rows 11-12).
+        let effort = |result: &str| Entry::Submitted {
+            line: "/effort".into(),
+            result: vec![result.into()],
+        };
+        let high = effort(
+            "Set effort level to high (saved as your default for new sessions): Comprehensive \
+             implementation with extensive testing and documentation",
+        );
+        assert_eq!(
+            trimmed(&high, 120),
+            [
+                "❯ /effort",
+                "  ⎿ \u{a0}Set effort level to high (saved as your default for new sessions): \
+                 Comprehensive implementation with extensive",
+                "     testing and documentation",
+            ]
+        );
+        let low = effort(
+            "Set effort level to low (saved as your default for new sessions): Quick, \
+             straightforward implementation with minimal overhead",
+        );
+        assert_eq!(trimmed(&low, 120)[2], "     minimal overhead");
+        let medium = effort(
+            "Set effort level to medium (saved as your default for new sessions): Balanced \
+             approach with standard implementation and testing",
+        );
+        assert_eq!(medium.rows(120)[1].chars().count(), 120);
+        assert_eq!(medium.rows(120)[2], "     and testing");
+        let session = effort(
+            "Set effort level to low (this session only): Quick, straightforward implementation \
+             with minimal overhead",
+        );
+        assert_eq!(session.rows(120).len(), 2);
+
+        // A save failure naming a path longer than the column: the path is broken by
+        // character and nothing is cut at the right edge.
+        let failed = Entry::Submitted {
+            line: "/login anthropic".into(),
+            result: vec![
+                "Couldn't save your Anthropic key: D:\\examples\\sample-data\\trial-1\\\
+                 ryuzi-save-fails\\run-1\\home\\.ryuzi\\credentials.json: Access is denied. (os \
+                 error 5) · Not logged in"
+                    .into(),
+            ],
+        };
+        assert_eq!(
+            trimmed(&failed, 80),
+            [
+                "❯ /login anthropic",
+                "  ⎿ \u{a0}Couldn't save your Anthropic key: D:\\examples\\sample-data\\trial-1\\\
+                 ryuzi-sav",
+                "     e-fails\\run-1\\home\\.ryuzi\\credentials.json: Access is denied. (os error \
+                 5)",
+                "     · Not logged in",
+            ]
+        );
+        assert!(failed.rows(80).iter().all(|row| cells(row) <= 80));
+
+        // Each result row wraps on its own, and the rows after the first start five cells in.
+        let two = Entry::Submitted {
+            line: "/login openai".into(),
+            result: vec![
+                "Logged in to OpenAI".into(),
+                "Your OpenAI key is saved for this Windows account".into(),
+            ],
+        };
+        assert_eq!(
+            trimmed(&two, 40),
+            [
+                "❯ /login openai",
+                "  ⎿ \u{a0}Logged in to OpenAI",
+                "     Your OpenAI key is saved for this",
+                "     Windows account",
+            ]
+        );
     }
 
     #[test]
