@@ -174,3 +174,100 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
     - The comparator's 'not used here … /config' row and its 'Once fixed' placeholder.
     - Disconnecting one of two Providers at binary level: this build has only the Anthropic Provider, so it is checked at S3 and on the Ratatui backend only.
     - The comparator's wrapping of a '⎿' result at widths other than 120 columns, and of a word longer than its column (queued above).
+- 2026-12-08, workflow under owner delegation: verified delivery of the seven cleared entries on `p07/w7-p07-save-reload-disconnect-provider` at `23ba5db88ed05cdf73206e134fbf489821842f48`, whose code is `e1d2869cbfca23327df02544df75baabb6cace25` (`23ba5db` changes only this ticket). The Parity, Standards and Spec checks of this workflow passed. Parity matched all seven entries (evidence `ef56fdbc-bde5-4dec-a319-ab6e33825edc`, which checked `23ba5db`). Standards and Spec approved with minor findings only. This is not integration: integration is pending with the owner, and `Integrated:` stays pending.
+  - Commits:
+    - `15544db`: the clearances and the failing tests.
+    - `8621ac2`: the implementation. Its git note carries the verified result.
+    - `17b22e5`, `7937b39` and `e1d2869`: the fixes.
+    - `303abe8`, `5473465` and `23ba5db`: the records.
+    - The branch starts at P06's `8a1287d` with C04's wave 7 merged in (`0a657eb`). main at `b04ea3c` is its ancestor.
+  - Delivery boxes: neither is checked, and reconciling them is left to Decide.
+    - First box. Entries 1 to 4 cover its behavior, and each was compared at its seams and matched: restart and access status, a DPAPI failure as an error, environment-only credentials never saved, and removing one Provider. But the box asks for a disposable Windows profile, and S6 asks for an isolated OS profile. The real DPAPI ran only in throwaway Ryuzi data directories under the probe root, on the current Windows account, through the `credentials.rs` unit tests and the relaunch pseudo-console test. Removing one of two Providers was checked at S3 and on the Ratatui backend only.
+    - Second box. S3 was compared and matched. S6 was not run as the spec defines it: there was no isolated OS profile, and no live request with a saved key, which belongs to P11's route. None of the seven clearances names S6. The real-DPAPI checks above stand in only for S6's DPAPI half on this account.
+    - Entry 7 is delivered only in part: its effort half and the relaunch after `s` are narrowed out. Decide should not count it as complete.
+  - Parity: evidence `ef56fdbc-bde5-4dec-a319-ab6e33825edc`, at `23ba5db` (code `e1d2869`). The comparator and Ryuzi ran side by side in runs 1 and 2, piped and on the pseudo console. Results by entry:
+    - Entry 1 ([P07](../clearances/P07.json)) matched.
+      - `auth status`, `--json` and `--text`, with and without `ANTHROPIC_API_KEY`: the exit status, empty stderr, `loggedIn`, `analyticsDisabled`, `configDirectory`, `authMethod`, `loginExpiresAt` and `apiKeySource` all match, and the key is never printed.
+      - Ryuzi only, checked against the clearance: a 105-character key shows as 105 bullets. `credentials.json` holds only the Provider's method and its DPAPI blob. After a relaunch, the header reads `claude-sonnet-4-6 · API Usage Billing` from the first frame, no request is sent at start, and the turn carries the saved key. `auth status` reports '/login managed key' with exit 0.
+    - Entry 2 ([P07-dpapi-failure](../clearances/P07-dpapi-failure.json)) matched. It is Ryuzi only.
+      - Setup: `credentials.json` is a folder, at 120x40 and 80x24, with a 69-character folder name in run 2.
+      - The row 'Couldn't save your Anthropic key: <path>: Access is denied. (os error 5) · Not logged in' was shown whole each time. Nothing was saved. A later prompt was refused with 'Not logged in · Please run /login', and nothing was sent.
+      - A blob with one changed digit, or plaintext hex in its place, gave the launch notice 'cannot be unprotected'. That Provider got no access, and `auth status` reported it without access, with exit 1.
+    - Entry 3 ([P07-environment-key-approval](../clearances/P07-environment-key-approval.json)) matched on both products at 120x40: rows 0 to 39 and the hidden cursor are identical after identity substitution.
+      - Cases: the key dialog, Down and Up wrapping the focus, trust first, declining trust, the dialog before Settings Error, Ctrl+C twice, and Yes, No and Esc with a relaunch.
+      - Ryuzi's approved and rejected entries equal an independently computed HMAC-SHA256.
+      - No file in any Ryuzi run held any part of a key. Ryuzi only: an environment key answered Yes was used ahead of a saved key, and one answered No left the saved key in use.
+    - Entry 4 ([P07-disconnect-one-provider](../clearances/P07-disconnect-one-provider.json)) matched.
+      - `auth logout` and `--json`, with no key, with an environment key and with a seeded profile, matched on both products: stdout byte for byte, empty stderr, exit 0. Ryuzi wrote nothing.
+      - Ryuzi only: `/logout anthropic` emptied `credentials.json` to `{}` and kept the key answers and trust records, and a relaunch then had no access. `auth logout anthropic` gave the same line with exit 0. `auth logout bogus` gave 'Unknown provider: bogus' on stderr with exit 1. In a session using an environment key, `/logout` stopped using it, and the next launch used it again.
+    - Entry 5 ([P07-login-menu-cancel](../clearances/P07-login-menu-cancel.json)) matched on both products: the menu's place and rows, Up and Down wrapping, a paste kept out of the draft, Esc giving '❯ /login' and '⎿  Login interrupted', the same composer rows 36 to 38, and '/login' in the history. Ryuzi only: Enter opened the key panel, and with a saved key, '1' logged in and the next turn carried that key.
+    - Entry 6 ([P07-access-loss-keeps-history](../clearances/P07-access-loss-keeps-history.json)) matched. It is Ryuzi only.
+      - After a mock-answered prompt, `/logout anthropic` cleared the Model from header row 2 and kept the transcript.
+      - The next prompt was refused with 'No model selected · Run /model to choose one', and nothing was sent. It behaved the same with an environment key and `ANTHROPIC_MODEL` set.
+    - Entry 7 ([P07-saved-model-relaunch](../clearances/P07-saved-model-relaunch.json)) matched on both products: the saved Model on header row 2 from the first frame, the turn sent to `claude-sonnet-4-6` with the key, and `settings.json` byte-identical after the relaunch. Ryuzi only: the key saved at `/login` with no environment key was used after the relaunch.
+    - Deliberate differences, as the clearances state:
+      - the `providers` array, and the dropped `apiProvider`, `projectsDirectory` and `consoleProfileSignInOffered` fields;
+      - no Proxy line;
+      - Ryuzi's wording and identity, and its Provider list (ADR 0001, ADR 0014);
+      - no profile write (the comparator writes `.claude.json` and a backup);
+      - a digest where the comparator keeps the key's last 20 characters (ADR 0010);
+      - the comparator's '/config' refusal row and its 'Once fixed' placeholder;
+      - the hidden cursor on a dialog drawn after another dialog.
+    - A new difference, hidden and not compared under the fixture conventions: after the first Ctrl+C, the hidden cursor is at 11,119 on the comparator and at 11,34 on Ryuzi.
+    - Out of P07's scope:
+      - the comparator's helper requests to `claude-haiku-5-5`, and its validation request at `/model` (P06's `/model` contract);
+      - the auto-mode banner and footer;
+      - the exit's resume hint, which P06 narrowed.
+    - Hygiene:
+      - The comparator's sha256 was `22c67de3…a9a` before the first run and after the last.
+      - Credential Manager kept the same 41 target names.
+      - The refusing logger on 127.0.0.1:19230 saw 17 connections, all CONNECT `api.anthropic.com:443` from the comparator's keyed piped runs. It saw none from Ryuzi, and none during any pseudo-console run or test.
+      - The host name was replaced with `<host>` in 154 copied files, as the capture's REDACTIONS.md records. The scan found no account name or home path.
+  - Standards: no evidence ID, since no comparator ran. It reviewed `23ba5db` against P06's branch and approved.
+    - Test first, in a temporary detached worktree:
+      - At `15544db`, 15 new unit tests and all 4 cli_auth tests fail, and the other 218 unit tests pass.
+      - At `e1d2869` without the `wrap::hard` call, `a_long_result_wraps_five_cells_in_across_the_whole_width` and `a_save_failure_naming_a_long_path_is_shown_whole` fail.
+      - Without `self.list = None`, `a_command_run_from_the_menu_closes_it` fails.
+    - Checks at `23ba5db`: fmt, Clippy with warnings denied, and `cargo test --locked` pass with the counts below. terminal_access passed 7 of 7 under the serial lock in 67.20 s.
+  - Spec: no evidence ID, since no comparator ran. It reviewed `23ba5db` and approved.
+    - Every cited fixture, ADR, plan, test and source path exists, and so does every cited evidence directory.
+    - The conditions of ADR 0001, 0002, 0010 and 0014 are honored.
+    - No gate Status cell moved.
+    - At `23ba5db`, `cargo test --locked --bin ryuzi` (237 tests) and `--test cli_auth` (4 tests) pass.
+  - Checks at `23ba5db` (code `e1d2869`), run by Parity in a scrubbed environment with `RYUZI_TEST_ROOT`, TEMP and TMP under the probe root:
+    - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` pass.
+    - `cargo test --locked` passes: 237 unit, 4 cli_auth, 23 cli_root, 1 cli_version, 25 print (1 ignored) and 1 terminal_shell tests.
+    - The pseudo-console lane, run under the serial lock with `RYUZI_TEST_PROXY` at the refusing logger, passes: terminal_access 7, terminal_discovery 8, terminal_exit 5, terminal_help 11, terminal_model 5 and terminal_shell 11. The S6 print test against the local Ollama server passes too.
+    - terminal_composer passed 7 of 8. P03's `lone_esc_hold_and_meta_pairs` failed once on its timing bound ('draft was drawn 87 ms after its write', bound < 20 ms) on a loaded machine, then passed 3 of 3 reruns under the lock. It is not a P07 test, and the implementer's run at `e1d2869` passed all 8.
+  - Minor findings, not fixed on this branch:
+    - Standards: `Shell::frame` reads and decrypts the saved key on every redraw, through `Chat::billing`, `Chat::credential` and `Protected::load`, and `route()` reloads it for each request. Nothing on screen is wrong.
+    - Standards: when `credentials.json` cannot be updated, `Chat::logout` returns before it drops an approved environment key.
+    - Standards: Ctrl+C does nothing while the `/login` menu or the key panel is open, as on P06's consent panel. The comparator's Ctrl+C on its login menu is not characterized; this is queued below.
+    - Standards: the approval digest is an HMAC under a fixed label. That follows ADR 0010 as cleared, but anyone who can read `.ryuzi.json` can test a candidate key against it. Plaintext key buffers are not overwritten when dropped.
+    - Standards: the CredentialStore port takes no method parameter, which subscription logins will need (ADR 0014).
+    - Standards: a `view.rs` test uses a probe path as sample text, and a continuation line in `switch_rows` keeps an old indentation (cosmetic only).
+    - Spec: no clearance maps S6 (see Delivery boxes above).
+    - Spec: [P07-dpapi-failure](../clearances/P07-dpapi-failure.json) leaves `fixtures/selection/effort-levels-and-ultracode-120x40.json` rows 11-12 out of its evidence and read lists, though its `view.rs` test pins that fixture's exactly-full row. That fixture's evidence is `6fb4c80b-3339-4239-bbba-d423e2e38fd7`; the fix-round comment above gives `e9325cf3` for it.
+    - Spec: entry 7 is delivered only in part (see Delivery boxes above).
+  - Comparator observations outside any fixture, both in evidence `ef56fdbc`. Each is queued for C04 at two runs per case:
+    - The '⎿' result wrap at 80x24 and 120x40: '/effort bogus', '/effort <141-character word>', and an argument that fills the column exactly.
+      - One rule reproduced all 6 comparator rows and all 8 of Ryuzi's save-failure rows. The column is the width minus 5 cells, and breaks fall at spaces. A word too long for the column is broken by character; it starts on the row it follows unless that takes more rows. The space after an exactly full row is dropped.
+      - Before this, [P07-dpapi-failure](../clearances/P07-dpapi-failure.json) relied on a static reading for these cases. The C04 entry queued above stays open until a fixture exists.
+    - Esc on the key dialog records the key as rejected (2 runs). The clearance had this as a static reading only.
+    - Also for C04: Ctrl+C on the comparator's `/login` menu (Standards).
+  - Proxy port: Parity's refusing logger held 127.0.0.1:19230, so Standards could not bind its own. During Standards' pseudo-console run (07:47:18 to 07:48:28), the proxy was Parity's logger, which logged nothing in that window. The CONNECT entries Parity's logger recorded at 07:44:18 to 07:44:21 came after Standards' cargo runs had ended.
+  - Unverified, replacing the list in the comment above:
+    - Any run on a separate or disposable Windows account (S6's isolated OS profile), and a DPAPI blob moved to another account. Only a scrambling stand-in and a damaged real blob were used.
+    - A real CryptProtectData failure: only a refusing stand-in protector and a real filesystem failure were used.
+    - A null output buffer from DPAPI.
+    - A live request with a saved key (S6, P11's route), and print mode with a saved key.
+    - `auth login` and the other auth subcommands.
+    - The approval dialog in the onboarding layout, where the comparator asks about the key before the trust dialog.
+    - The key dialog's order, Ctrl+C on it, and Esc on it as a fixture. These were observed in `e589b20d` and `ef56fdbc` but are not yet characterized.
+    - The hidden cursor on a dialog drawn after another dialog, and after the first Ctrl+C.
+    - Replacing a saved key at `/login`.
+    - Revocation reported by a Provider.
+    - Disconnecting one of two Providers at binary level: this build has only the Anthropic Provider.
+    - Entry 7's effort half and the relaunch after `s`. Ryuzi does not show the comparator's '● high · /effort' row.
+    - The comparator's 'not used here … /config' row and its 'Once fixed' placeholder.
+    - The comparator's '⎿' result wrap at widths other than 80 and 120 columns, and as a fixture at those two widths (queued above).
