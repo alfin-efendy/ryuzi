@@ -181,7 +181,185 @@
         651
       ]
     },
-    "result": "every run matched every compared value of its variant (stdout, stderr, exit status, every targeted request's history, the responses and the session file's record types and conversation records) when this fixture was regenerated with its own writer from the re-measured runs (0 differences; the variants that were not re-measured came from evidenceId and also gave 0), and the compared profile and temporary-directory entries. All 51 runs left claude/fswatch-probe-{hex12}/ and its probe file in the temporary directory (exits 526-770 ms)"
+    "result": "every run matched every compared value of its variant (stdout, stderr, exit status, every targeted request's history, the responses and the session file's record types and conversation records) when this fixture was regenerated with its own writer from the re-measured runs (0 differences; the variants that were not re-measured came from evidenceId and also gave 0), and the compared profile and temporary-directory entries. All 51 runs left claude/fswatch-probe-{hex12}/ and its probe file in the temporary directory (exits 526-770 ms)",
+    "concurrent": {
+      "evidenceId": "9f033c52-8cc7-475a-8b00-23f95bb96706",
+      "conditions": "the re-measurement's conditions, with one more run of each variant (run 4) and up to sixteen runs at a time, while the re-measuring node held the machine-wide serial lock",
+      "runs": {
+        "once-text": [
+          "fix-nb1-text-4"
+        ],
+        "once-no-message-stop-text": [
+          "fix-nb1ns-text-4"
+        ],
+        "repeated-text": [
+          "fix-nb3-text-4"
+        ],
+        "once-json": [
+          "fix-nb1-json-4"
+        ],
+        "once-no-message-stop-json": [
+          "fix-nb1ns-json-4"
+        ],
+        "repeated-json": [
+          "fix-nb3-json-4"
+        ],
+        "once-sj": [
+          "fix-nb1-sj-4"
+        ],
+        "once-no-message-stop-sj": [
+          "fix-nb1ns-sj-4"
+        ],
+        "repeated-sj": [
+          "fix-nb3-sj-4"
+        ],
+        "whitespace-only-text-text": [
+          "fix-nbws-text-4"
+        ],
+        "thinking-only-text": [
+          "fix-nbthink-text-4"
+        ],
+        "stop-sequence-text": [
+          "fix-nbseq-text-4"
+        ],
+        "max-tokens-no-block-text": [
+          "fix-nbmax-text-4"
+        ],
+        "whitespace-only-text-sj": [
+          "fix-nbws-sj-4"
+        ],
+        "thinking-only-sj": [
+          "fix-nbthink-sj-4"
+        ],
+        "stop-sequence-sj": [
+          "fix-nbseq-sj-4"
+        ],
+        "max-tokens-no-block-sj": [
+          "fix-nbmax-sj-4"
+        ]
+      },
+      "observedExitMs": {
+        "once-text": [
+          639
+        ],
+        "once-no-message-stop-text": [
+          715
+        ],
+        "repeated-text": [
+          713
+        ],
+        "once-json": [
+          686
+        ],
+        "once-no-message-stop-json": [
+          646
+        ],
+        "repeated-json": [
+          1449
+        ],
+        "once-sj": [
+          826
+        ],
+        "once-no-message-stop-sj": [
+          866
+        ],
+        "repeated-sj": [
+          755
+        ],
+        "whitespace-only-text-text": [
+          799
+        ],
+        "thinking-only-text": [
+          742
+        ],
+        "stop-sequence-text": [
+          663
+        ],
+        "max-tokens-no-block-text": [
+          685
+        ],
+        "whitespace-only-text-sj": [
+          730
+        ],
+        "thinking-only-sj": [
+          702
+        ],
+        "stop-sequence-sj": [
+          661
+        ],
+        "max-tokens-no-block-sj": [
+          629
+        ]
+      },
+      "observedFileWatchProbeLeft": {
+        "once-text": [
+          true
+        ],
+        "once-no-message-stop-text": [
+          true
+        ],
+        "repeated-text": [
+          true
+        ],
+        "once-json": [
+          true
+        ],
+        "once-no-message-stop-json": [
+          true
+        ],
+        "repeated-json": [
+          true
+        ],
+        "once-sj": [
+          true
+        ],
+        "once-no-message-stop-sj": [
+          true
+        ],
+        "repeated-sj": [
+          true
+        ],
+        "whitespace-only-text-text": [
+          true
+        ],
+        "thinking-only-text": [
+          true
+        ],
+        "stop-sequence-text": [
+          true
+        ],
+        "max-tokens-no-block-text": [
+          true
+        ],
+        "whitespace-only-text-sj": [
+          true
+        ],
+        "thinking-only-sj": [
+          true
+        ],
+        "stop-sequence-sj": [
+          true
+        ],
+        "max-tokens-no-block-sj": [
+          true
+        ]
+      },
+      "result": "every run matched every compared value of its variant when this fixture was regenerated with its own writer from runs 1-4 (0 differences), and the compared profile and temporary-directory entries. The file-watch probe's directory was left in 17 of 17 runs (exits 629-1449 ms)"
+    },
+    "control": {
+      "evidenceId": "9f033c52-8cc7-475a-8b00-23f95bb96706",
+      "variant": "once-text",
+      "conditions": "the re-measurement's conditions, one run at a time, with the mock releasing every stream on 300 ms ticks (--tick-ms 300); nothing else differs",
+      "runs": [
+        "fix-ctl-nb1-text-1",
+        "fix-ctl-nb1-text-2"
+      ],
+      "observedExitMs": [
+        3558,
+        3547
+      ],
+      "result": "both runs matched run 1 of once-text in the re-measurement (fix-nb1-text-1) in every compared value under this fixture's normalizations (exit status, stderr, stdout or records, requests and their histories, the session file), and left only claude/ in the temporary directory"
+    }
   },
   "platform": "Windows",
   "host": "none: all three standard streams piped",
@@ -5138,7 +5316,7 @@
       "claude/fswatch-probe-{hex12}/probe"
     ],
     "workspace": "no entries",
-    "note": "claude/fswatch-probe-{hex12}/ is the settings watcher's file-watch probe, which ADR 0015 leaves out of the comparison. Static reading (chunk-yx01g0pp.js, started from chunk-dje6kbv4.js when the settings watcher starts): the probe makes that directory and its probe file, rewrites the file every 100 ms until the watcher reports a change or 1500 ms pass, waits 200 ms, closes the watcher and removes the directory; a process that exits before the removal leaves it behind. Observed: present in every run of evidenceId (exits 540-1066 ms) and of the re-measurement (exits 526-770 ms); absent in the verifier's runs of once-text, once-no-message-stop-text, repeated-text, once-json and once-no-message-stop-json (evidence a14e06a8-dc28-4a5f-b0ab-9174a98643ac, exits 1278-1307 ms), present in its 12 runs of the other variants (exits 680-945 ms). The exit time alone does not decide it: across the five fixtures rejected with it, the re-measurement kept it in run fix-u-usage-2, which exited 1432 ms after start, while the verifier's run v-q3 (a14e06a8-dc28-4a5f-b0ab-9174a98643ac, b2/) lost it at 1105 ms."
+    "note": "claude/fswatch-probe-{hex12}/ is the settings watcher's file-watch probe, which ADR 0015 leaves out of the comparison. Static reading (chunk-yx01g0pp.js, started from chunk-dje6kbv4.js when the settings watcher starts): the probe makes that directory and its probe file, rewrites the file every 100 ms until the watcher reports a change or 1500 ms pass, waits 200 ms, closes the watcher and removes the directory; a process that exits before the removal leaves it behind. Observed: present in every run of evidenceId (exits 540-1066 ms) and of runs 1-3 of the re-measurement (exits 526-770 ms); in remeasurement.concurrent left in 17 of 17 runs (exits 629-1449 ms); gone in both runs of remeasurement.control (exits 3558 and 3547 ms); absent in the verifier's runs of once-text, once-no-message-stop-text, repeated-text, once-json and once-no-message-stop-json (evidence a14e06a8-dc28-4a5f-b0ab-9174a98643ac, exits 1278-1307 ms), present in its 12 runs of the other variants (exits 680-945 ms). The exit time alone does not decide it: across the five fixtures rejected with it, the re-measurement kept it in run fix-u-usage-2, which exited 1432 ms after start, while the verifier's run v-q3 (a14e06a8-dc28-4a5f-b0ab-9174a98643ac, b2/) lost it at 1105 ms."
   },
   "normalizations": [
     "{sessionId} is the run's session id. {uuid1}, {uuid2}, ... stand for the UUIDs of a run, numbered by first appearance across stdout and then the session file, so equal labels are equal values within a run.",

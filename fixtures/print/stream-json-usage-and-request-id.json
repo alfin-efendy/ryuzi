@@ -61,7 +61,77 @@
         608
       ]
     },
-    "result": "every run matched every compared value of its variant (every record, the request and the session file) when this fixture was regenerated with its own writer from the re-measured runs (0 differences; the variants that were not re-measured came from evidenceId and also gave 0), and the compared profile and temporary-directory entries. All 15 runs left claude/fswatch-probe-{hex12}/ and its probe file in the temporary directory (exits 522-1432 ms)"
+    "result": "every run matched every compared value of its variant (every record, the request and the session file) when this fixture was regenerated with its own writer from the re-measured runs (0 differences; the variants that were not re-measured came from evidenceId and also gave 0), and the compared profile and temporary-directory entries. All 15 runs left claude/fswatch-probe-{hex12}/ and its probe file in the temporary directory (exits 522-1432 ms)",
+    "concurrent": {
+      "evidenceId": "9f033c52-8cc7-475a-8b00-23f95bb96706",
+      "conditions": "the re-measurement's conditions, with one more run of each variant (run 4) and up to sixteen runs at a time, while the re-measuring node held the machine-wide serial lock",
+      "runs": {
+        "message-start-usage-with-extra-fields": [
+          "fix-u-usage-4"
+        ],
+        "no-request-id-header": [
+          "fix-r-none-4"
+        ],
+        "empty-request-id-header": [
+          "fix-r-empty-4"
+        ],
+        "only-x-amzn-requestid": [
+          "fix-r-amzn-4"
+        ],
+        "request-id-and-x-amzn-requestid": [
+          "fix-r-both-4"
+        ]
+      },
+      "observedExitMs": {
+        "message-start-usage-with-extra-fields": [
+          591
+        ],
+        "no-request-id-header": [
+          573
+        ],
+        "empty-request-id-header": [
+          572
+        ],
+        "only-x-amzn-requestid": [
+          600
+        ],
+        "request-id-and-x-amzn-requestid": [
+          600
+        ]
+      },
+      "observedFileWatchProbeLeft": {
+        "message-start-usage-with-extra-fields": [
+          true
+        ],
+        "no-request-id-header": [
+          true
+        ],
+        "empty-request-id-header": [
+          true
+        ],
+        "only-x-amzn-requestid": [
+          true
+        ],
+        "request-id-and-x-amzn-requestid": [
+          true
+        ]
+      },
+      "result": "every run matched every compared value of its variant when this fixture was regenerated with its own writer from runs 1-4 (0 differences), and the compared profile and temporary-directory entries. The file-watch probe's directory was left in 5 of 5 runs (exits 572-600 ms)"
+    },
+    "control": {
+      "evidenceId": "9f033c52-8cc7-475a-8b00-23f95bb96706",
+      "variant": "message-start-usage-with-extra-fields",
+      "conditions": "the re-measurement's conditions, one run at a time, with the mock releasing every stream on 300 ms ticks (--tick-ms 300); nothing else differs",
+      "runs": [
+        "fix-ctl-u-usage-1",
+        "fix-ctl-u-usage-2"
+      ],
+      "observedExitMs": [
+        2327,
+        2379
+      ],
+      "result": "both runs matched run 1 of message-start-usage-with-extra-fields in the re-measurement (fix-u-usage-1) in every compared value under this fixture's normalizations (exit status, stderr, stdout or records, requests and their histories, the session file), and left only claude/ in the temporary directory"
+    }
   },
   "platform": "Windows",
   "host": "none: all three standard streams piped",
@@ -1610,7 +1680,7 @@
       "claude/fswatch-probe-{hex12}/probe"
     ],
     "workspace": "no entries",
-    "note": "claude/fswatch-probe-{hex12}/ is the settings watcher's file-watch probe, which ADR 0015 leaves out of the comparison. Static reading (chunk-yx01g0pp.js, started from chunk-dje6kbv4.js when the settings watcher starts): the probe makes that directory and its probe file, rewrites the file every 100 ms until the watcher reports a change or 1500 ms pass, waits 200 ms, closes the watcher and removes the directory; a process that exits before the removal leaves it behind. Observed: present in every run of evidenceId (exits 569-699 ms) and of the re-measurement (exits 522-1432 ms); absent in the verifier's 10 extra concurrent runs (evidence a14e06a8-dc28-4a5f-b0ab-9174a98643ac, b1x/, exits 1111-1508 ms), present in its first run of each variant (b1/, exits 649-826 ms). The exit time alone does not decide it: across the five fixtures rejected with it, the re-measurement kept it in run fix-u-usage-2, which exited 1432 ms after start, while the verifier's run v-q3 (a14e06a8-dc28-4a5f-b0ab-9174a98643ac, b2/) lost it at 1105 ms."
+    "note": "claude/fswatch-probe-{hex12}/ is the settings watcher's file-watch probe, which ADR 0015 leaves out of the comparison. Static reading (chunk-yx01g0pp.js, started from chunk-dje6kbv4.js when the settings watcher starts): the probe makes that directory and its probe file, rewrites the file every 100 ms until the watcher reports a change or 1500 ms pass, waits 200 ms, closes the watcher and removes the directory; a process that exits before the removal leaves it behind. Observed: present in every run of evidenceId (exits 569-699 ms) and of runs 1-3 of the re-measurement (exits 522-1432 ms); in remeasurement.concurrent left in 5 of 5 runs (exits 572-600 ms); gone in both runs of remeasurement.control (exits 2327 and 2379 ms); absent in the verifier's 10 extra concurrent runs (evidence a14e06a8-dc28-4a5f-b0ab-9174a98643ac, b1x/, exits 1111-1508 ms), present in its first run of each variant (b1/, exits 649-826 ms). The exit time alone does not decide it: across the five fixtures rejected with it, the re-measurement kept it in run fix-u-usage-2, which exited 1432 ms after start, while the verifier's run v-q3 (a14e06a8-dc28-4a5f-b0ab-9174a98643ac, b2/) lost it at 1105 ms."
   },
   "normalizations": [
     "{sessionId} is the run's session id. {uuid1}, {uuid2}, ... stand for the UUIDs of a run, numbered by first appearance across stdout and then the session file, so equal labels are equal values within a run.",

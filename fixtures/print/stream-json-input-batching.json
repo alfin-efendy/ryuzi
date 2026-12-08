@@ -71,7 +71,86 @@
         710
       ]
     },
-    "result": "every run matched every compared value of its variant (stdout records, stderr, exit status, stdin writes and schedule marks, every request's history, the responses and the session file) when this fixture was regenerated with its own writer from the re-measured runs (0 differences; the variants that were not re-measured came from evidenceId and also gave 0), and the compared profile and temporary-directory entries. All 18 runs left claude/fswatch-probe-{hex12}/ and its probe file in the temporary directory (exits 568-751 ms)"
+    "result": "every run matched every compared value of its variant (stdout records, stderr, exit status, stdin writes and schedule marks, every request's history, the responses and the session file) when this fixture was regenerated with its own writer from the re-measured runs (0 differences; the variants that were not re-measured came from evidenceId and also gave 0), and the compared profile and temporary-directory entries. All 18 runs left claude/fswatch-probe-{hex12}/ and its probe file in the temporary directory (exits 568-751 ms)",
+    "concurrent": {
+      "evidenceId": "9f033c52-8cc7-475a-8b00-23f95bb96706",
+      "conditions": "the re-measurement's conditions, with one more run of each variant (run 4) and up to sixteen runs at a time, while the re-measuring node held the machine-wide serial lock",
+      "runs": {
+        "three-records-at-once": [
+          "fix-q3-4"
+        ],
+        "five-records-at-once": [
+          "fix-q5-4"
+        ],
+        "five-records-with-blank-lines": [
+          "fix-q5blank-4"
+        ],
+        "crlf-and-whitespace-line": [
+          "fix-qcrlf-4"
+        ],
+        "unknown-slash-command-record": [
+          "fix-qslash-unknown-4"
+        ],
+        "artifact-comment-record": [
+          "fix-qart-4"
+        ]
+      },
+      "observedExitMs": {
+        "three-records-at-once": [
+          695
+        ],
+        "five-records-at-once": [
+          678
+        ],
+        "five-records-with-blank-lines": [
+          643
+        ],
+        "crlf-and-whitespace-line": [
+          624
+        ],
+        "unknown-slash-command-record": [
+          676
+        ],
+        "artifact-comment-record": [
+          692
+        ]
+      },
+      "observedFileWatchProbeLeft": {
+        "three-records-at-once": [
+          true
+        ],
+        "five-records-at-once": [
+          true
+        ],
+        "five-records-with-blank-lines": [
+          true
+        ],
+        "crlf-and-whitespace-line": [
+          true
+        ],
+        "unknown-slash-command-record": [
+          true
+        ],
+        "artifact-comment-record": [
+          true
+        ]
+      },
+      "result": "every run matched every compared value of its variant when this fixture was regenerated with its own writer from runs 1-4 (0 differences), and the compared profile and temporary-directory entries. The file-watch probe's directory was left in 6 of 6 runs (exits 624-695 ms)"
+    },
+    "control": {
+      "evidenceId": "9f033c52-8cc7-475a-8b00-23f95bb96706",
+      "variant": "three-records-at-once",
+      "conditions": "the re-measurement's conditions, one run at a time, with the mock releasing every stream on 300 ms ticks (--tick-ms 300); nothing else differs",
+      "runs": [
+        "fix-ctl-q3-1",
+        "fix-ctl-q3-2"
+      ],
+      "observedExitMs": [
+        4753,
+        4808
+      ],
+      "result": "both runs matched run 1 of three-records-at-once in the re-measurement (fix-q3-1) in every compared value under this fixture's normalizations (exit status, stderr, stdout or records, requests and their histories, the session file), and left only claude/ in the temporary directory"
+    }
   },
   "platform": "Windows",
   "host": "none: all three standard streams piped",
@@ -6665,7 +6744,7 @@
         "workspace": "no entries"
       }
     },
-    "note": "claude/fswatch-probe-{hex12}/ is the settings watcher's file-watch probe, which ADR 0015 leaves out of the comparison. Static reading (chunk-yx01g0pp.js, started from chunk-dje6kbv4.js when the settings watcher starts): the probe makes that directory and its probe file, rewrites the file every 100 ms until the watcher reports a change or 1500 ms pass, waits 200 ms, closes the watcher and removes the directory; a process that exits before the removal leaves it behind. Observed: present in every run of evidenceId (exits 632-1189 ms) and of the re-measurement (exits 568-751 ms); absent in the verifier's runs of all six variants of the group (evidence a14e06a8-dc28-4a5f-b0ab-9174a98643ac, exits 1105-1295 ms). The exit time alone does not decide it: across the five fixtures rejected with it, the re-measurement kept it in run fix-u-usage-2, which exited 1432 ms after start, while the verifier's run v-q3 (a14e06a8-dc28-4a5f-b0ab-9174a98643ac, b2/) lost it at 1105 ms."
+    "note": "claude/fswatch-probe-{hex12}/ is the settings watcher's file-watch probe, which ADR 0015 leaves out of the comparison. Static reading (chunk-yx01g0pp.js, started from chunk-dje6kbv4.js when the settings watcher starts): the probe makes that directory and its probe file, rewrites the file every 100 ms until the watcher reports a change or 1500 ms pass, waits 200 ms, closes the watcher and removes the directory; a process that exits before the removal leaves it behind. Observed: present in every run of evidenceId (exits 632-1189 ms) and of runs 1-3 of the re-measurement (exits 568-751 ms); in remeasurement.concurrent left in 6 of 6 runs (exits 624-695 ms); gone in both runs of remeasurement.control (exits 4753 and 4808 ms); absent in the verifier's runs of all six variants of the group (evidence a14e06a8-dc28-4a5f-b0ab-9174a98643ac, exits 1105-1295 ms). The exit time alone does not decide it: across the five fixtures rejected with it, the re-measurement kept it in run fix-u-usage-2, which exited 1432 ms after start, while the verifier's run v-q3 (a14e06a8-dc28-4a5f-b0ab-9174a98643ac, b2/) lost it at 1105 ms."
   },
   "normalizations": [
     "{sessionId} is the run's session id. {uuid1}, {uuid2}, ... stand for the UUIDs of a run, numbered by first appearance across stdout and then the session file, so equal labels are equal values within a run.",
