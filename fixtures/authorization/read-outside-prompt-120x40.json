@@ -103,7 +103,7 @@
         "36": "{ruleFullWidth}",
         "37": "❯ ",
         "38": "{ruleFullWidth}",
-        "39": "  ⏸ manual mode on · ? for shortcuts"
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
       },
       "drawnCursor": {
         "row": 37,
@@ -127,10 +127,11 @@
           "6": "❯ Read the outside notes.",
           "8": "  Read 1 file",
           "9": "  ⎿  Interrupted · What should Claude do instead?",
+          "35": "",
           "36": "{ruleFullWidth}",
           "37": "❯ ",
           "38": "{ruleFullWidth}",
-          "39": "  ⏸ manual mode on · ? for shortcuts"
+          "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
         },
         "after the second prompt": {
           "11": "❯ Second prompt.",
@@ -162,7 +163,9 @@
           "6": "❯ Read the outside notes.",
           "8": "  Read 1 file",
           "10": "● Read done.",
-          "12": "✻ {pastVerb} for {seconds}s · done {clock}"
+          "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+          "35": "{effortNotice}",
+          "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
         }
       },
       "dialogTitle": "claude",
@@ -189,7 +192,8 @@
           "7": "❯ Read the outside notes.",
           "9": "  Read 1 file",
           "10": "  ⎿  Interrupted · What should Claude do instead?",
-          "39": "  ⏸ manual mode on · ? for shortcuts"
+          "35": "",
+          "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
         }
       },
       "expect": "the session starts without the folder: the Read prompts as with no --add-dir, and Esc denies it with no request. Two requests: title, tool_use"
@@ -218,8 +222,21 @@
     }
   },
   "normalizations": [
-    "Placeholders as in authorization/bash-prompt-amend-120x40.json; {effortNotice} and {agentsSuffix} as in terminal/esc-during-tool-call-120x40.json. {root} is the run's root and home directory, {outside} is {root}\\outside, and {rootPosix} is {root} with '\\' as '/' and the drive 'D:' as '/d'.",
+    "Placeholders as in authorization/bash-prompt-amend-120x40.json, with its timed rows rule for {effortNotice} and {agentsSuffix}: the pace is not part of this fixture, so {agentsSuffix} is written on every composer footer; a row 35 after a prompt is '', and in e13-adddir, where nothing prompts, row 35 is {effortNotice}. {root} is the run's root and home directory, {outside} is {root}\\outside, and {rootPosix} is {root} with '\\' as '/' and the drive 'D:' as '/d'.",
     "Rows not listed are blank or unchanged. Frames are compared after the screen settled."
   ],
-  "coverage": "Two runs each of e13-prompt (the steps), e13-deny, e13-adddir and e13-adddir-no, in separate fresh profiles, agreed on every settled frame, exit status, every request's model, tool names, roles and tool_results, and every directory entry. Not covered: choice 2 (the session grant for the folder) and a second Read after it, choice 3, Tab on the Read prompt, Esc on the add-dir dialog ('Esc to exit'), /add-dir, --add-dir with a folder that is already trusted, and Read rules."
+  "timedRows": {
+    "evidenceId": "fb9dd0eb-9b39-4911-a299-35482a1b2a4f",
+    "conditions": [
+      "the conditions above, except that HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19111 (the re-measuring node's assigned port, held by a logger that refuses every request; nothing connected to it) and the runs used another probe root on the same drive",
+      "e13-deny and e13-adddir-no at the fast pace: the capture settles each step after 250 ms of quiet (at most 800 ms), each key is sent as soon as its step settled, a waitFor step waits for the dialog, the question row and the reply, and each listed frame is snapshotted 300 ms after its step settled (1 s after the Esc that closes the prompt)"
+    ],
+    "observed": [
+      "e13-deny, two runs (f13-deny): the rows after Esc and after the second prompt, the four requests (the last with the STOP denial for toolu_c08_081301) and the empty workspace agreed with the case. The frame after Esc came 3.85–4.07 s after the composer's first frame and the second answer 5.30–5.51 s after it, both with ' · ← for agents' and a blank row 35; the suffix was last seen 8.61–9.17 s and gone by 9.44–9.95 s",
+      "e13-adddir-no, two runs (f13-adddir-no): the dialog, the 'Started without --add-dir' notice, the prompt one row lower, the two requests and the profile's projects (only the workspace) agreed with the case. The composer came with the effort notice and the suffix; the frame after Esc came 4.38–4.43 s after the composer's first frame with the suffix and a blank row 35; the suffix was last seen 9.01–9.07 s and gone by 9.79–9.85 s",
+      "the verifier's runs (evidence 265b3998-1556-40ef-8b4f-caed01e58494) drew the same: t-e13-deny RD1 at 5.25 s and t-e13-adddir-no AN3 at 6.51 s after the composer, with the suffix; t-e13-adddir AD2 (3.78 s) with the suffix and the effort notice. evidenceId's own e13-adddir runs drew both at 7.76–7.78 s in the frame after the Read; their other composer frames listed here came 9.25 s or more after the composer's first frame, without the suffix"
+    ],
+    "timing": "seconds on the harness clock from the first step record that showed the composer, which follows the composer's first frame by up to one settle; observed minimum–maximum values, not compared"
+  },
+  "coverage": "Two runs each of e13-prompt (the steps), e13-deny, e13-adddir and e13-adddir-no, in separate fresh profiles, agreed on every settled frame, exit status, every request's model, tool names, roles and tool_results, and every directory entry. Two more runs each of e13-deny and e13-adddir-no at the fast pace (timedRows) agreed with them apart from the timed rows. Not covered: choice 2 (the session grant for the folder) and a second Read after it, choice 3, Tab on the Read prompt, Esc on the add-dir dialog ('Esc to exit'), /add-dir, --add-dir with a folder that is already trusted, and Read rules."
 }

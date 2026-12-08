@@ -153,10 +153,11 @@
         "29": "  identifies as risky are blocked and Claude may try a different approach. Ideal for long-running tasks.",
         "30": "  Sessions are slightly more expensive. Claude can make mistakes that allow harmful commands to run, it's",
         "31": "  recommended to only use in isolated environments. Shift+Tab to change mode.",
+        "35": "",
         "36": "{ruleFullWidth}",
         "37": "❯ ",
         "38": "{ruleFullWidth}",
-        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle){agentsSuffix}"
       },
       "drawnCursor": {
         "row": 37,
@@ -178,7 +179,8 @@
       "rows": {
         "8": "  Did not run 1 call",
         "10": "  ⎿  Interrupted · What should Claude do instead?",
-        "39": "  ⏸ plan mode on (shift+tab to cycle)"
+        "35": "",
+        "39": "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}"
       },
       "expect": "nothing runs and no request is sent; the notice moves down one row (rows 12 to 16). The next prompt carries the STOP denial of authorization/bash-prompt-deny-120x40.json for toolu_c08_080901, '[Request interrupted by user for tool use]\\n' and 'Second prompt.', and still carries the safeguards member with permission_mode \"plan\". The workspace stays empty"
     },
@@ -189,7 +191,8 @@
         "16": "● Approved Claude's plan",
         "17": "  ⎿  Plan saved to: ~\\profile\\plans\\plan-the-marker-{planWords}.md · /plan to edit",
         "23": "● Coding done.",
-        "39": "  ⏸ manual mode on · ? for shortcuts"
+        "35": "",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
       },
       "expect": "the plan is approved and the session goes to default mode: the result request carries no safeguards member and the auto-mode notice is not drawn. The tool_result is the approval text below"
     },
@@ -207,7 +210,8 @@
           "20": "     │ 2. Report back.                 │",
           "21": "     ╰─────────────────────────────────╯",
           "23": "● Second answer.",
-          "39": "  ⏸ plan mode on (shift+tab to cycle)"
+          "35": "",
+          "39": "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}"
         }
       },
       "drawnCursor": { "after the text": { "row": 36, "column": 24 } },
@@ -228,7 +232,8 @@
         "after Enter": {
           "16": "● Exited plan mode",
           "18": "● Coding done.",
-          "39": "  ⏸ manual mode on · ? for shortcuts"
+          "35": "",
+          "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
         }
       },
       "expect": "without a plan file the comparator shows this short dialog instead of 'Ready to code?' (its plan is empty; the plan input of the call is not used for the check). Choice 1 sends {\"type\": \"tool_result\", \"content\": \"User has approved exiting plan mode. You can now proceed.\", \"tool_use_id\": \"toolu_c08_081202\"} followed by a system message '## Exited Plan Mode\\n\\nYou have exited plan mode. You can now make edits, run tools, and take actions.' and no safeguards member"
@@ -241,7 +246,8 @@
         "16": "     ╭─────────────────────────────────╮",
         "17": "     │ Plan                            │",
         "21": "     ╰─────────────────────────────────╯",
-        "39": "  ⏸ plan mode on (shift+tab to cycle)"
+        "35": "",
+        "39": "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}"
       },
       "expect": "the box shows the call's plan input. No request is sent; the next prompt carries the STOP denial for toolu_c08_081202, '[Request interrupted by user for tool use]\\n' and 'Second prompt.', with permission_mode \"plan\" in safeguards"
     }
@@ -276,7 +282,21 @@
   },
   "normalizations": [
     "Placeholders as in authorization/bash-prompt-amend-120x40.json. {mockPort} is the mock's loopback port; {serverSideCheckDocsUrl} the vendor's permission-modes page anchor on server-side classifier review; {upperRuleFullWidth} is '▔' times 120, {rule116} '─' times 116 and {dashedRule116} '╌' times 116, each after two spaces; {profile} is the run's profile directory; {planWords} are the plan file's random words (two in each of the six runs that wrote one).",
+    "Timed rows as in authorization/bash-prompt-amend-120x40.json ({effortNotice}, {agentsSuffix}): the pace is not part of this fixture, so {agentsSuffix} is written on every composer footer. Every composer frame listed here follows a prompt, so its row 35 is ''.",
     "Rows not listed are blank or unchanged. Frames are compared after the screen settled."
   ],
-  "coverage": "Two runs each of e12-ready-approve (the steps), e12-ready-manual, e12-ready-keep, e12-bash-no, e12-empty-yes and e12-empty-esc, in separate fresh profiles, agreed on every settled frame, exit status, every request's model, tool names, roles and tool_results, and every directory entry. Two single pilot runs, not kept, first showed the fallback prompt and the short dialog. Not covered: plan mode against a server that runs the check (hosted, F14), a read-only action in plan mode, Shift+Tab in the plan dialog, ctrl+g, the plan file written by the Write tool, and a plan longer than the screen."
+  "timedRows": {
+    "evidenceId": "fb9dd0eb-9b39-4911-a299-35482a1b2a4f",
+    "conditions": [
+      "the conditions above, except that HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19111 (the re-measuring node's assigned port, held by a logger that refuses every request; nothing connected to it) and the runs used another probe root on the same drive",
+      "e12-bash-no and e12-empty-esc at the fast pace: the capture settles each step after 250 ms of quiet (at most 800 ms), each key is sent as soon as its step settled, a waitFor step waits for the question row, the plan dialog and the reply, and each listed frame is snapshotted 300 ms after its step settled (1 s after the Esc or Enter that closes a prompt or dialog)"
+    ],
+    "observed": [
+      "e12-bash-no, two runs (f12-bash-no): the rows, the notice moved to rows 12 to 16, the four requests with the STOP denial and safeguards permission_mode \"plan\", and the empty workspace agreed with the case. The frame after Enter came 4.05–4.58 s after the composer's first frame and the second answer 5.49–6.03 s after it, both with ' · ← for agents' and a blank row 35; the suffix was last seen 8.58–9.13 s and gone by 9.44–9.90 s",
+      "e12-empty-esc, two runs (f12-empty-esc): the 'Exit plan mode?' dialog, the rejected-plan box, the five requests (the last with the STOP denial for toolu_c08_081202 and safeguards permission_mode \"plan\") and marker/ agreed with the case. The frame after Esc came 6.35–6.95 s after the composer's first frame and the second answer 7.79–8.39 s after it, both with the suffix and a blank row 35; the suffix was last seen 9.16–9.34 s and gone by 9.93–10.11 s",
+      "the verifier's runs (evidence 265b3998-1556-40ef-8b4f-caed01e58494) drew the same: t2-e12-bash-no B1 at 5.26 s and t3-e12-empty-esc Y1 at 8.84 s with the suffix; t2-e12-empty-yes drew it 8.00 s after the composer, before its settled frame X2 at 10.77 s. In evidenceId's runs every composer frame listed here came 9.22 s or more after the composer's first frame, without the suffix"
+    ],
+    "timing": "seconds on the harness clock from the first step record that showed the composer, which follows the composer's first frame by up to one settle; observed minimum–maximum values, not compared"
+  },
+  "coverage": "Two runs each of e12-ready-approve (the steps), e12-ready-manual, e12-ready-keep, e12-bash-no, e12-empty-yes and e12-empty-esc, in separate fresh profiles, agreed on every settled frame, exit status, every request's model, tool names, roles and tool_results, and every directory entry. Two more runs each of e12-bash-no and e12-empty-esc at the fast pace (timedRows) agreed with them apart from the timed rows. Two single pilot runs, not kept, first showed the fallback prompt and the short dialog. Not covered: plan mode against a server that runs the check (hosted, F14), a read-only action in plan mode, Shift+Tab in the plan dialog, ctrl+g, the plan file written by the Write tool, and a plan longer than the screen."
 }
