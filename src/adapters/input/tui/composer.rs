@@ -174,6 +174,9 @@ pub struct Composer {
     /// The placeholder of the last long paste, and when it was pasted.
     paste_hint: Option<(String, Instant)>,
     pastes: usize,
+    /// The number and text of the last placeholder pasted, which a paste of the same text expands
+    /// while it is the draft's highest-numbered placeholder.
+    last_paste: Option<(usize, String)>,
     catalog: Catalog,
     files: Option<Files>,
     /// The agents the @ list offers.
@@ -852,9 +855,29 @@ impl Composer {
         self.catalog.find(name)?.hint.clone()
     }
 
-    /// Inserts a paste, or a placeholder for it when it is long.
+    /// Inserts a paste, or a placeholder for it when it is long. A paste of the last placeholder's
+    /// text, while that placeholder is the draft's highest-numbered, expands it in place instead,
+    /// the cursor after the text, with or without the hint showing
+    /// (fixtures/terminal/second-paste-expand-120x40.json).
     fn paste(&mut self, text: &str, now: Instant, rows: usize) {
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        let repeated = self
+            .last_paste
+            .as_ref()
+            .filter(|(_, last)| *last == text)
+            .map(|(number, _)| *number);
+        let highest = self
+            .draft
+            .placeholders()
+            .into_iter()
+            .max_by_key(|(_, _, number)| *number);
+        if let (Some(number), Some((start, end, highest))) = (repeated, highest) {
+            if highest == number {
+                self.draft.replace(start, end, &text);
+                self.last_paste = None;
+                return;
+            }
+        }
         let breaks = text.matches('\n').count();
         let most = PASTE_BREAKS.min(rows.saturating_sub(PASTE_ROWS_KEPT));
         if text.chars().count() <= PASTE_LIMIT && breaks <= most {
@@ -865,6 +888,7 @@ impl Composer {
         let placeholder = draft::placeholder(self.pastes, breaks);
         self.draft.insert(&placeholder);
         self.paste_hint = Some((placeholder, now));
+        self.last_paste = Some((self.pastes, text));
     }
 
     /// Ends the windows and hints whose time is over, and makes the list again when the index
@@ -945,12 +969,34 @@ fn editor_name() -> String {
     named_editor(env::var("VISUAL").ok(), env::var("EDITOR").ok())
 }
 
-/// The editor command is VISUAL if it is not empty, else EDITOR if it is not empty, else
-/// 'start /wait notepad'. Its name comes from a table by the whole command, lowercased and
-/// trimmed; else by the base name of its first space-separated word, lowercased; else it is that
-/// lowercased base name with its first letter capitalized, or the whole command so when it has no
-/// base name (fixtures/terminal/editor-name-hint-120x40.json).
+/// The editor command is VISUAL, trimmed, if that is not empty, else EDITOR so, else
+/// 'start /wait notepad', as the comparator reads both variables (evidence
+/// 23c1c301-3413-49af-9558-f92eb274c377, ide-x-vscode-trail and ide-y-*). Its name comes from the
+/// IDE table by the whole command (fixtures/terminal/editor-ide-name-hint-120x40.json); else from
+/// a table by the whole command, lowercased; else by the base name of its first space-separated
+/// word, lowercased; else it is that lowercased base name with its first letter capitalized, or
+/// the whole command so when it has no base name (fixtures/terminal/editor-name-hint-120x40.json).
 fn named_editor(visual: Option<String>, editor: Option<String>) -> String {
+    const IDES: [(&str, &str); 18] = [
+        ("cursor", "Cursor"),
+        ("windsurf", "Devin Desktop"),
+        ("vscode", "VS Code"),
+        ("intellij", "IntelliJ IDEA"),
+        ("pycharm", "PyCharm"),
+        ("webstorm", "WebStorm"),
+        ("phpstorm", "PhpStorm"),
+        ("rubymine", "RubyMine"),
+        ("clion", "CLion"),
+        ("goland", "GoLand"),
+        ("rider", "Rider"),
+        ("datagrip", "DataGrip"),
+        ("appcode", "AppCode"),
+        ("dataspell", "DataSpell"),
+        ("aqua", "Aqua"),
+        ("gateway", "Gateway"),
+        ("fleet", "Fleet"),
+        ("androidstudio", "Android Studio"),
+    ];
     const NAMES: [(&str, &str); 12] = [
         ("code", "VS Code"),
         ("cursor", "Cursor"),
@@ -971,12 +1017,18 @@ fn named_editor(visual: Option<String>, editor: Option<String>) -> String {
             .find(|(name, _)| *name == key)
             .map(|(_, shown)| shown)
     };
-    let command = [visual, editor]
-        .into_iter()
+    let values = [visual, editor];
+    let command = values
+        .iter()
         .flatten()
+        .map(String::as_str)
+        .map(trimmed)
         .find(|value| !value.is_empty())
-        .unwrap_or_else(|| "start /wait notepad".into());
-    if let Some(shown) = look_up(&command.trim().to_lowercase()) {
+        .unwrap_or("start /wait notepad");
+    if let Some((_, shown)) = IDES.iter().find(|(key, _)| *key == command) {
+        return (*shown).to_owned();
+    }
+    if let Some(shown) = look_up(&command.to_lowercase()) {
         return (*shown).to_owned();
     }
     let first = command.split(' ').next().unwrap_or_default();
@@ -995,6 +1047,13 @@ fn named_editor(visual: Option<String>, editor: Option<String>) -> String {
         Some(base) => look_up(&base).map_or_else(|| capitalized(&base), |shown| (*shown).into()),
         None => capitalized(&command.to_lowercase()),
     }
+}
+
+/// `value` without the whitespace at either end that JavaScript's trim removes, as the comparator
+/// trims what it reads from the environment: Unicode's white space but U+0085, and U+FEFF (a
+/// static reading).
+fn trimmed(value: &str) -> &str {
+    value.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
 }
 
 #[cfg(test)]
@@ -1910,6 +1969,241 @@ mod tests {
         assert_eq!(name(Some(r"C:\bin\subl.exe -w"), None), "Subl.exe");
         assert_eq!(name(Some(r"C:\Tools\HX.EXE"), None), "Hx.exe");
         assert_eq!(name(Some(r"C:\bin\Subl"), None), "Sublime Text");
+    }
+
+    #[test]
+    fn an_ide_command_is_named_from_the_ide_table_first() {
+        // fixtures/terminal/editor-ide-name-hint-120x40.json: the whole command, exactly.
+        let name = |visual: Option<&str>, editor: Option<&str>| {
+            named_editor(visual.map(Into::into), editor.map(Into::into))
+        };
+        assert_eq!(name(Some("vscode"), None), "VS Code");
+        assert_eq!(name(None, Some("intellij")), "IntelliJ IDEA");
+        assert_eq!(name(Some("androidstudio"), None), "Android Studio");
+        assert_eq!(name(None, Some("goland")), "GoLand");
+        assert_eq!(name(Some("cursor"), None), "Cursor");
+        // In other letter case, or with arguments, it is not found there.
+        assert_eq!(name(Some("IntelliJ"), None), "Intellij");
+        assert_eq!(name(Some("pycharm --wait"), None), "Pycharm");
+    }
+
+    #[test]
+    fn visual_and_editor_are_trimmed_and_a_blank_one_is_unset() {
+        // The comparator trims VISUAL and EDITOR when it reads them, and a blank value is unset
+        // (evidence 23c1c301-3413-49af-9558-f92eb274c377, ide-x-vscode-trail and ide-y-*).
+        let name = |visual: Option<&str>, editor: Option<&str>| {
+            named_editor(visual.map(Into::into), editor.map(Into::into))
+        };
+        assert_eq!(name(Some("vscode "), None), "VS Code");
+        assert_eq!(name(Some(" intellij"), None), "IntelliJ IDEA");
+        assert_eq!(name(Some("   "), Some("intellij")), "IntelliJ IDEA");
+        assert_eq!(name(None, Some("androidstudio  ")), "Android Studio");
+        assert_eq!(name(Some("\t\r\n"), Some(" ")), "Notepad");
+        assert_eq!(name(Some(" pycharm --wait "), None), "Pycharm");
+        // JavaScript's trim: U+FEFF goes and U+0085 stays (a static reading).
+        assert_eq!(name(Some("\u{feff}vscode\u{3000}"), None), "VS Code");
+        assert_eq!(name(Some("vscode\u{85}"), None), "Vscode\u{85}");
+        assert_eq!(name(Some("code\u{85}"), None), "Code\u{85}");
+    }
+
+    #[test]
+    fn meta_tab_and_capitals_change_nothing() {
+        // fixtures/terminal/esc-key-pairs-more-keys-120x40.json, withinHold.
+        let start = Instant::now();
+        let mut composer = fresh();
+        typed(&mut composer, "hello world", start);
+        for pair in [
+            "\x1b\t", "\x1bB", "\x1bD", "\x1bF", "\x1bP", "\x1b5", "\x1bt",
+        ] {
+            assert!(feed(&mut composer, pair, start).is_empty(), "{pair:?}");
+            assert_eq!(composer.draft().text(), "hello world", "{pair:?}");
+            assert_eq!(composer.draft().cursor(), 11, "{pair:?}");
+            assert_eq!(composer.notice(), None, "{pair:?}");
+        }
+    }
+
+    #[test]
+    fn meta_d_and_meta_backspace_in_the_middle_of_a_draft() {
+        // fixtures/terminal/esc-key-pairs-more-keys-120x40.json, kp-mid.
+        let start = Instant::now();
+        let cases = [
+            (9, "\x1bd", "hello bra new world", 9),
+            (9, "\x1b\x7f", "hello ve new world", 6),
+            (6, "\x1bd", "hello  new world", 6),
+            (6, "\x1b\x7f", "brave new world", 0),
+            (11, "\x1bd", "hello brave world", 11),
+            (11, "\x1b\x7f", "hello  new world", 6),
+        ];
+        for (rights, pair, text, cursor) in cases {
+            let mut composer = fresh();
+            typed(&mut composer, "hello brave new world", start);
+            press(&mut composer, Key::Home, start);
+            for _ in 0..rights {
+                press(&mut composer, Key::Right, start);
+            }
+            feed(&mut composer, pair, start);
+            assert_eq!(composer.draft().text(), text, "{rights} {pair:?}");
+            assert_eq!(composer.draft().cursor(), cursor, "{rights} {pair:?}");
+            assert_eq!(composer.notice(), None, "{rights} {pair:?}");
+        }
+    }
+
+    #[test]
+    fn esc_on_a_draft_typed_after_an_armed_exit_runs_beside_it() {
+        // fixtures/terminal/esc-after-armed-exit-120x40.json.
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        for (arm, hint) in [
+            (Key::CtrlD, "  Press Ctrl-D again to exit"),
+            (Key::CtrlC, "  Press Ctrl-C again to exit"),
+        ] {
+            let armed = || {
+                let mut composer = fresh();
+                press(&mut composer, arm, start);
+                typed(&mut composer, "abc", at(110));
+                assert_eq!(composer.footer(), Some(hint));
+                composer
+            };
+            // esc2: the hint beside the exit hint, then the clear into history.
+            let mut composer = armed();
+            assert!(press(&mut composer, Key::Esc, at(250)).is_empty());
+            assert_eq!(composer.notice().as_deref(), Some("esc again to clear"));
+            assert_eq!(composer.footer(), Some(hint));
+            assert_eq!(composer.draft().text(), "abc");
+            let effects = press(&mut composer, Key::Esc, at(500));
+            assert_eq!(effects, [Effect::History("abc".into())]);
+            assert_eq!(composer.notice(), None);
+            assert_eq!(composer.footer(), Some(hint));
+            // again: Ctrl+D with the draft deletes nothing; Ctrl+C exits.
+            for esc in [true, false] {
+                let mut composer = armed();
+                if esc {
+                    press(&mut composer, Key::Esc, at(250));
+                }
+                let effects = press(&mut composer, arm, at(500));
+                match arm {
+                    Key::CtrlC => assert_eq!(effects, [Effect::Exit]),
+                    _ => {
+                        assert!(effects.is_empty());
+                        assert_eq!(composer.draft().text(), "abc");
+                    }
+                }
+            }
+            // none: each window ends on its own, the exit hint first.
+            let mut composer = armed();
+            press(&mut composer, Key::Esc, at(250));
+            composer.expire(at(810));
+            assert_eq!(composer.footer(), None);
+            assert_eq!(composer.notice().as_deref(), Some("esc again to clear"));
+            composer.expire(at(1060));
+            assert_eq!(composer.notice(), None);
+            assert_eq!(composer.draft().text(), "abc");
+        }
+    }
+
+    /// The pastes P, Q and R of second-paste-expand-120x40.json: `count` lines '{prefix} one'
+    /// on, with CR breaks.
+    fn pasted(prefix: &str, count: usize) -> String {
+        let lines: Vec<String> = ["one", "two", "three", "four", "five"][..count]
+            .iter()
+            .map(|n| format!("{prefix} {n}"))
+            .collect();
+        lines.join("\r")
+    }
+
+    #[test]
+    fn a_repeated_paste_expands_the_last_placeholder_in_place() {
+        // fixtures/terminal/second-paste-expand-120x40.json, ph2-same.
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let (p, q, r) = (pasted("pasted", 5), pasted("other", 5), pasted("third", 4));
+        let mut composer = fresh();
+        let paste = |composer: &mut Composer, text: &str, ms| {
+            composer.handle(Input::Paste(text.into()), at(ms), WIDTH, ROWS);
+        };
+        typed(&mut composer, "ab ", start);
+        paste(&mut composer, &p, 0);
+        assert_eq!(composer.draft().text(), "ab [Pasted text #1 +4 lines]");
+        assert_eq!(composer.footer(), Some("  paste again to expand"));
+        paste(&mut composer, &p, 700);
+        let expanded_p = "ab pasted one\npasted two\npasted three\npasted four\npasted five";
+        assert_eq!(composer.draft().text(), expanded_p);
+        assert_eq!(composer.draft().cursor(), expanded_p.chars().count());
+        assert_eq!(composer.footer(), None);
+        paste(&mut composer, &q, 1700);
+        assert_eq!(
+            composer.draft().text(),
+            format!("{expanded_p}[Pasted text #2 +4 lines]")
+        );
+        assert_eq!(composer.footer(), Some("  paste again to expand"));
+        paste(&mut composer, &q, 2200);
+        let expanded_q =
+            format!("{expanded_p}other one\nother two\nother three\nother four\nother five");
+        assert_eq!(composer.draft().text(), expanded_q);
+        paste(&mut composer, &r, 2700);
+        assert_eq!(
+            composer.draft().text(),
+            format!("{expanded_q}[Pasted text #3 +3 lines]")
+        );
+        // The hint ends on its own after 8 s; the placeholder stays.
+        composer.expire(at(11_800));
+        assert_eq!(composer.footer(), None);
+        assert!(composer
+            .draft()
+            .text()
+            .ends_with("[Pasted text #3 +3 lines]"));
+    }
+
+    #[test]
+    fn a_repeat_expands_only_the_last_placeholder_while_it_is_the_highest() {
+        // fixtures/terminal/second-paste-expand-120x40.json, ph2-diff and ph2-late.
+        let start = Instant::now();
+        let (p, q) = (pasted("pasted", 5), pasted("other", 5));
+        let paste = |composer: &mut Composer, text: &str, at: Instant| {
+            composer.handle(Input::Paste(text.into()), at, WIDTH, ROWS);
+        };
+        let mut composer = fresh();
+        typed(&mut composer, "ab ", start);
+        paste(&mut composer, &p, start);
+        paste(&mut composer, &q, start);
+        // P equals #1's text, but the last placeholder pasted is #2.
+        paste(&mut composer, &p, start);
+        assert_eq!(
+            composer.draft().text(),
+            "ab [Pasted text #1 +4 lines][Pasted text #2 +4 lines][Pasted text #3 +4 lines]"
+        );
+        paste(&mut composer, &p, start);
+        let expanded = "ab [Pasted text #1 +4 lines][Pasted text #2 +4 lines]pasted one\n\
+                        pasted two\npasted three\npasted four\npasted five";
+        assert_eq!(composer.draft().text(), expanded);
+        assert_eq!(composer.footer(), None);
+        // Q equals #2's text, but the last placeholder pasted, #3, is gone.
+        paste(&mut composer, &q, start);
+        assert_eq!(
+            composer.draft().text(),
+            format!("{expanded}[Pasted text #4 +4 lines]")
+        );
+
+        // ph2-late: the repeat expands after the hint has ended, in place, not at the cursor.
+        let mut composer = fresh();
+        typed(&mut composer, "ab ", start);
+        paste(&mut composer, &p, start);
+        let late = start + Duration::from_secs(9);
+        composer.expire(late);
+        assert_eq!(composer.footer(), None);
+        paste(&mut composer, &p, late);
+        let expanded = "ab pasted one\npasted two\npasted three\npasted four\npasted five";
+        assert_eq!(composer.draft().text(), expanded);
+        typed(&mut composer, " x", late);
+        paste(&mut composer, &q, late);
+        typed(&mut composer, " y", late);
+        assert_eq!(composer.footer(), Some("  paste again to expand"));
+        paste(&mut composer, &q, late);
+        let expanded =
+            format!("{expanded} xother one\nother two\nother three\nother four\nother five");
+        assert_eq!(composer.draft().text(), format!("{expanded} y"));
+        assert_eq!(composer.draft().cursor(), expanded.chars().count());
+        assert_eq!(composer.footer(), None);
     }
 
     #[test]

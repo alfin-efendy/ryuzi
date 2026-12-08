@@ -1,0 +1,17 @@
+{
+  "ticket": "P03",
+  "entry": "The Ctrl+C hint at narrow widths in the fullscreen renderer, 20 to 60 columns at 24 rows (fixtures/terminal/ctrl-c-hint-narrow-widths.json).",
+  "seam": "S2",
+  "conditions": "Onboarding seeded with the workspace trusted, the program run directly in the pseudo console in the fullscreen renderer at {columns}x24; the composer idles 1.5 s after the prompt; Ctrl+C on the empty draft, 0.2 s and a snapshot; 1.1 s more and a snapshot. Compared: the hint '  Press Ctrl-C again to exit' is two cells of padding and its text wrapped at spaces to columns - 4 cells, each row after the padding: at 20-21 columns '  Press Ctrl-C' and '  again to exit', at 22-24 '  Press Ctrl-C again' and '  to exit', at 25-29 '  Press Ctrl-C again to' and '  exit', at 30 and wider one row. The frame ends at the screen's last row: with a one-row hint the rules stay on rows 20 and 22 as with the idle footer row; with a two-row hint they move up one row to 19 and 21, the hint taking rows 22 and 23; once the hint ends the one-row footer returns and the rules go back to rows 20 and 22. Compared at 20, 21, 22, 24, 25, 29, 30 and 60 columns in the test, every width from 20 to 60 in this cycle's differential. Narrowed out: the footer's mode text '  ⏵⏵ auto mode on …' (ADR 0018), so the idle footer row is blank; the header rows above the frame at these widths are P03-narrow-widths.json's. Unverified: the other footer hints ('  Press Ctrl-D again to exit', '  paste again to expand') at widths where they would wrap, which Ryuzi wraps by the same rule, and the hint's wrap in the classic renderer, left to the later cycle tracked under P50 (ADR 0030).",
+  "evidence": {
+    "F02": ["fixtures/terminal/ctrl-c-hint-narrow-widths.json", "fixtures/terminal/widths-below-40.json", "fixtures/terminal/composer-narrow-widths.json", "docs/adr/0001-parity-contract.md", "docs/adr/0018-show-the-model-origin-with-the-active-model.md", "docs/adr/0030-close-p03s-m1-scope-in-the-default-renderer.md"]
+  },
+  "gates": [],
+  "predecessors": ["P02"],
+  "testName": "the_ctrl_c_hint_wraps_at_narrow_widths",
+  "read": ["fixtures/terminal/ctrl-c-hint-narrow-widths.json"],
+  "tests": ["tests/common/shell.rs", "tests/terminal_default_renderer.rs", "src/adapters/input/tui/view.rs", "tools/conpty-capture"],
+  "source": ["src/adapters/input/tui/view.rs", "src/adapters/input/tui/wrap.rs"],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-08)"
+}
