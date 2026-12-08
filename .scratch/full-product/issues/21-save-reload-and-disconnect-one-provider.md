@@ -278,3 +278,8 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - Accepted with the integration and left for P07's next cycle (wave 7 report, finding 9): one citation should read `6fb4c80b` instead of `e9325cf3`.
   - Open decisions in the delivery map, before P07's next cycle: D32 (logout with several Providers) and D33 (the Model after `/login`).
   - Still unverified: the items in the Unverified lists above.
+- 2026-12-08, owner rulings under delegation:
+  - [ADR 0035](../../../docs/adr/0035-log-out-of-the-active-provider-only.md) settles D32. `/logout` and `ryuzi auth logout` with no argument disconnect the active Provider only and print `Successfully logged out from your <Provider> account.`; a Provider ID argument disconnects that Provider instead. P07's next cycle changes bare `auth logout` from every Provider to the active one, adds bare `/logout`, and rewords `/logout <provider>`'s row from `Logged out of <Name>` to that line. What a bare logout does with several connected Providers and none active is still open.
+  - [ADR 0036](../../../docs/adr/0036-one-model-resolver-for-print-and-interactive-modes.md) (D33) gives `auth logout` its active Provider through the shared resolver.
+  - Confirmation (finding 9): the S6 DPAPI proof under the current Windows account is accepted for now. A check under a separate Windows account moves to [P50](64-close-the-release-scope-against-evidence.md).
+  - Owner edit (finding 6): the save-failure test sample in `src/adapters/input/tui/view.rs` now uses the neutral path `D:\examples\sample-data\trial-1\…`, of the same length, so its wrapped rows are unchanged, and the unit test passes.

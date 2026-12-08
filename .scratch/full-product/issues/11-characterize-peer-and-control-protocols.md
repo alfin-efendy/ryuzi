@@ -149,3 +149,8 @@ These are comparator observations, not verification of a Ryuzi binary. F11 is pa
   - These record the comparator's behavior; they are not a Ryuzi delivery. `474c95e8-e0f7-468b-803e-27a5b73d860f` at `b45a821` rejected entry 5's fixture, which `b4a83257-f97a-4622-8390-8cb0633d4e1a` measured again (comment above). The final round, `verify-c11-r2` (`65f26fa6-49a9-4b96-9233-08eb001bdac9`), checked entry 5 at `e98bec7` with its own driver: 306 checks against the fixture, 0 failures. No commit cited it before this one (wave 7 report, outcome table and finding 2).
   - D34 (Open decisions in the delivery map) asks how Ryuzi names itself in `mcp serve` and in stream-json `system/init`, which these fixtures mark `identity.undecided`.
   - Still open: the items under "Not covered" above, the HTTP and SSE transports first.
+- 2026-12-08, owner rulings under delegation: [ADR 0037](../../../docs/adr/0037-keep-protocol-keys-and-substitute-product-values.md) settles D34's protocol items. Keys and message shapes stay, and only values that name the product change.
+  - `mcp serve`: `serverInfo` is `ryuzi` with Ryuzi's version, and it serves the tools ADR 0025 names under the comparator's tool names and input keys, with the metadata keys kept and Ryuzi's own values.
+  - The environment of the MCP servers Ryuzi starts uses ADR 0004's names, and `CLAUDECODE` is not set.
+  - In print mode, project servers start in an untrusted workspace as in the comparator (parity).
+  - `clientInfo` follows the same rule. The `_meta` key `claudecode/toolUseId`, the `server/discover` probe and the MCP configuration file names stay open.

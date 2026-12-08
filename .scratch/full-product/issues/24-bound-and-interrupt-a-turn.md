@@ -22,7 +22,7 @@ Blocked by: [Milestone entry](../../../plans/README.md); [P06: Prove provider ro
 
 ## Delivery
 
-- [ ] Per option, exercise budget, effort, usage, interruption, suggestions or supported fallback. Compare requests with suggestions on/off; the first-transfer restriction still holds. No silent retry, reroute or unsupported option reported as applied.
+- [ ] Per option, exercise budget, effort, usage, interruption, suggestions or supported fallback. Compare requests with suggestions on/off; the first-transfer restriction still holds. No silent retry, reroute or unsupported option reported as applied. An explicit `--fallback-model` and the per-model effort cap apply in print text mode without a notice, as in the comparator, and the JSON result's `modelUsage` names the Model used ([ADR 0034](../../../docs/adr/0034-apply-fallback-model-and-effort-cap-without-a-notice.md), D31).
 - [ ] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
 
 Contract tracks: [C05](05-characterize-turn-streaming-and-interruption.md). A track being open or partially measured is not clearance for this slice.

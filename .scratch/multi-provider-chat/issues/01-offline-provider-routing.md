@@ -277,3 +277,9 @@ Extend M1's `ryuzi` binary, command registry and Ratatui shell; do not create a 
   - M2: this ticket's integration is one item of M2's exit evidence. M2 stays Pending until M1 is Complete, and also needs the protected-store checks and the separate authorized live proof ([ADR 0017](../../../docs/adr/0017-live-proof-against-a-local-ollama-server.md)).
   - Open decision in the delivery map, before P06's next cycle: D33 (keep a launch-configured Model after `/login` or adopt the Provider's Default Model, a bare ID among Providers without access, and print against interactive resolution).
   - Still unverified: the items in the Unverified lists above.
+- 2026-12-08, owner rulings under delegation: [ADR 0036](../../../docs/adr/0036-one-model-resolver-for-print-and-interactive-modes.md) settles D33 for P06's next cycle.
+  - One resolver serves print and interactive modes, so print mode resolves as the shell does.
+  - A bare ID resolves to the active Provider if it serves the ID, else to the single connected Provider that serves it. If several connected Providers serve it, the error asks for the `provider::id` form. If only Providers without access list it, the error names them and says how to connect. At launch no Provider is active, so a bare ID that two connected Providers serve stays ambiguous.
+  - The login rule follows reading (b), as ADR 0036 words it. After `/login`, a launch-configured Model without access stays if the newly active Provider serves it. Otherwise, in an empty Session, Ryuzi switches to that Provider's Default Model, from its listing or Provider settings, with one notice naming both Models. `a_configured_model_without_access_is_selected_and_sends_nothing_until_a_login`'s `Login::Kept` for `login("openai")` changes with it.
+  - The design's selection table and CLI resolution paragraph, the [multi-provider spec](../spec.md) and ADR 0001 state it.
+  - Checks 6 and 7 are unchanged by this ruling and stay to be reworded.

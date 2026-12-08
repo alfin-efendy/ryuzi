@@ -1191,7 +1191,7 @@ mod tests {
         let failed = Entry::Submitted {
             line: "/login anthropic".into(),
             result: vec![
-                "Couldn't save your Anthropic key: D:\\ryuzi-probes\\parity-p07\\runs\\\
+                "Couldn't save your Anthropic key: D:\\examples\\sample-data\\trial-1\\\
                  ryuzi-save-fails\\run-1\\home\\.ryuzi\\credentials.json: Access is denied. (os \
                  error 5) · Not logged in"
                     .into(),
@@ -1201,7 +1201,7 @@ mod tests {
             trimmed(&failed, 80),
             [
                 "❯ /login anthropic",
-                "  ⎿ \u{a0}Couldn't save your Anthropic key: D:\\ryuzi-probes\\parity-p07\\runs\\\
+                "  ⎿ \u{a0}Couldn't save your Anthropic key: D:\\examples\\sample-data\\trial-1\\\
                  ryuzi-sav",
                 "     e-fails\\run-1\\home\\.ryuzi\\credentials.json: Access is denied. (os error \
                  5)",

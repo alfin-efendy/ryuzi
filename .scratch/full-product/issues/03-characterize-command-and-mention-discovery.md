@@ -44,7 +44,7 @@ Discover a command, an alias and a workspace mention; dismiss one and invoke ano
   - the window filling from above, the column held at two fifths of the width plus 4, the label cut from its start, and the classic list's size on small screens (`86d3c667-25d8-4a77-8be6-a7c8105f2cb4`);
   - Esc on the no-match row in both renderers; the selection rule for filters that do not lead their first match, with Up, Down, Tab and Enter from no selection; no menu after a second '/'; the near-miss suggestion and the 'Args from unknown skill' entry; history.jsonl skipping a repeat within a session; the fullscreen transcript under an open list and when it overflows;
   - the argument hints and aliases of the built-in commands (`53c4d5d6-7b7c-4025-890e-19ceada82ab2`, hints120), and the registry tie order, including /diff under '/to';
-  - Tab writing the alias an entry shows, a name in other capitals submitted with the menu closed, notices and the no-match row wider than the screen in both renderers, the fixed argument rows after a completed name, and the hidden built-ins' rows if D35 keeps them (`72a1d676-6f4f-438c-959e-441df441dbe5`, `d857c358-632c-476b-b7df-53086169d931`).
+  - Tab writing the alias an entry shows, a name in other capitals submitted with the menu closed, notices and the no-match row wider than the screen in both renderers, the fixed argument rows after a completed name, and the hidden built-ins' rows and what each does on Enter, which [ADR 0038](../../../docs/adr/0038-keep-hidden-commands-hidden-and-report-hosted-ones-unavailable.md) (D35) keeps (`72a1d676-6f4f-438c-959e-441df441dbe5`, `d857c358-632c-476b-b7df-53086169d931`).
 
 ### Probe conditions
 
@@ -919,6 +919,10 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - P04 was built without these fixtures and never compared with them ([ticket 19](19-discover-and-dismiss-a-command-or-mention.md)). Whether M1 needs them is D29 (Open decisions in the delivery map).
   - Carried over from ticket 19, as its Spec review asked: P04's queue for C03 is now the last Measurement item above (wave 7 report, frontier item 5).
   - Still open: the unchecked Measurement items above (signed-in mode, Windows Terminal, P04's queue).
+- 2026-12-08, owner rulings under delegation:
+  - [ADR 0032](../../../docs/adr/0032-close-p04s-m1-scope-in-the-default-renderer.md) settles D29. M1 needs entries 33 and 36–39 and the 80x24 git list of entry 35, compared with P04 in the default renderer. The classic panels of entry 35 move to a later P04 cycle under [P50](64-close-the-release-scope-against-evidence.md), and the warm-up marketplace record (entry 34) is not M1.
+  - [ADR 0038](../../../docs/adr/0038-keep-hidden-commands-hidden-and-report-hosted-ones-unavailable.md) settles D35, so the queued hidden built-ins item no longer depends on it, and it now covers their Enter too.
+  - Finding 3: the [register](../../../plans/compatibility-register.md#from-inventory-to-verified-behavior)'s network note records that comparator runs with git on `PATH` before wave 8 may have attempted `ssh git@github.com` outside the refusing proxy (unverified). From wave 8 every such run sets `GIT_ALLOW_PROTOCOL=file`, `GIT_TERMINAL_PROMPT=0` and a logging `GIT_SSH_COMMAND` stub.
 
 ### Register proposal, wave 6
 
