@@ -1,0 +1,48 @@
+{
+  "ticket": "P08",
+  "entry": "The fix round for P08's final parity check c9084acf-50fc-4d1d-9914-b553780ab1cb, which checked p08/w7-p08-stream-anthropic-reply at f6e5b13 (code 0a5f3ac) and found two mismatches: a thinking block keeps its last signature_delta, and a thinking delta's carried estimated_tokens is taken when it is any JSON number. The parity of P08.json, P08-stream-json-input.json, P08-dropped-stream.json and P08-live-ollama.json is re-run on this cycle's code.",
+  "seam": "S1 and S3 (tools/mock-provider with --queue-events, --tick-ms and --manual-ticks); S6 for the live re-run",
+  "conditions": "Contract: fixtures/print/stream-json-thinking-tokens-and-signatures.json (C05 wave 8, evidence 51c71dfe-daf7-47d6-bb02-83575a9cad7d), variants think-multi, think-c7, think-c70, think-c75 and think-sigs, with -p --output-format stream-json --verbose and 'Say hello.' and LF on stdin. A thinking block's assistant record holds the text of the block's last signature_delta; earlier ones are replaced, not joined (think-sigs). A thinking delta that carries estimated_tokens as any JSON number uses it as the delta's estimate: 7 and 7.0 are both written as 7 and 7.5 as 7.5, in estimated_tokens_delta and in the running estimated_tokens (think-c7, think-c70, think-c75; the tests compare each number's raw text). Every other rule stays as P08.json states it: the text estimate without a carried number, the reset at each content_block_start and the signature's re-estimate. Ryuzi reads the member with serde_json's as_f64 and writes it with Rust's shortest round-trip formatting, which gives the same text as the comparator's for these values. Differential, evidence 84d6d299-1239-40a5-8921-59d29076ec92: the comparator (sha256 22c67de30d21ccd540329b9c81d045f023338be79ebfbce700be8656bae44a9a, checked before the first and after the last run) and Ryuzi at 6866442 on the same mock plan, fresh directories per run under the probe root, a scrubbed environment, HTTPS_PROXY and HTTP_PROXY at a refusing logger on 127.0.0.1:19190 that logged no connection from these runs (its 18 connections, each a refused CONNECT to downloads.claude.ai:443, came 0.6 s after each interactive comparator launch; P08-e3-120x40.json), NO_PROXY=127.0.0.1,localhost, the git egress guard (GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND at a stub that logged nothing; git was not on PATH): t00-sj-think-multi, t01-sj-think-c7, t02-sj-think-c70, t03-sj-think-c75 and t04-sj-think-sigs matched in every record after P08.json's normalizations, with the same exit status, stderr and request count. Re-run of the earlier P08 entries on the same build: a-two-deltas-ticks, a-no-request-id, b-thinking-ticks (runs 1 and 2), b-thinking-two-deltas-ticks, b-thinking-29-chars, b-thinking-long-signature, b-thinking-estimates, b-thinking-carried-estimate, b-thinking-utf16, b-thinking-c05 and b-thinking-no-request-id (P08.json), c-two and the nine c-malformed lines (P08-stream-json-input.json) matched; e-reset1/e-reset3/e-drop1/e-drop3 in text and stream-json (P08-dropped-stream.json, Ryuzi only, ADR 0009's boundary) ended with exit 1 after one request as that clearance states; f-live-sj and f-live-input ran against ryuzi-ollama (http://127.0.0.1:11434/v1/messages, qwen3:0.6b, thinking disabled, NO_PROXY including 127.0.0.1) with exit 0 and no stderr, and the ignored lanes (cargo test --test stream_json -- --ignored and --test print -- --ignored) passed at 6866442 (P08-live-ollama.json). Not claimed, as the fixture's coverage leaves them out: a non-number estimated_tokens, redacted thinking and interleaved thinking after tool use.",
+  "evidence": {
+    "F05": [
+      "fixtures/print/stream-json-thinking-tokens-and-signatures.json",
+      "evidence 51c71dfe-daf7-47d6-bb02-83575a9cad7d",
+      "parity check c9084acf-50fc-4d1d-9914-b553780ab1cb",
+      "evidence 84d6d299-1239-40a5-8921-59d29076ec92",
+      "fixtures/print/stream-json-thinking-and-tool.json",
+      "fixtures/print/stream-json-input.json",
+      "fixtures/print/connection-reset-after-response-start.json",
+      "docs/adr/0009-retry-only-before-response-content.md",
+      "docs/adr/0017-live-proof-against-a-local-ollama-server.md"
+    ]
+  },
+  "gates": [
+    "D0"
+  ],
+  "predecessors": [
+    "P06 (verified on p06/w7-p06-offline-routing-and-consent at bda50d0, code e413f0f, evidence cf36ea9b-91af-4e49-8525-f345a1740034; carried by main at 36a5cc9)"
+  ],
+  "builtOn": "p08/w7-p08-stream-anthropic-reply at f6e5b13, with c05/w8-c05-p08-record-queue merged (1674c68), which carries main at 36a5cc9 and C05's wave 8 fixtures",
+  "testName": [
+    "stream_json_thinking_estimates_and_signatures_follow_the_comparator",
+    "thinking_is_estimated_per_delta_and_from_a_longer_signature",
+    "stream_events_are_reported_as_they_arrive",
+    "stream_json_against_the_local_ollama_server",
+    "stream_json_input_against_the_local_ollama_server",
+    "print_stdin_text_against_the_local_ollama_server"
+  ],
+  "read": [
+    "fixtures/print/stream-json-thinking-tokens-and-signatures.json"
+  ],
+  "tests": [
+    "tests/stream_json.rs",
+    "src/adapters/input/print/records.rs",
+    "src/adapters/output/anthropic.rs"
+  ],
+  "source": [
+    "src/adapters/output/anthropic.rs",
+    "src/adapters/input/print/records.rs"
+  ],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-08)"
+}
