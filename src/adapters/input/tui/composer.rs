@@ -801,6 +801,8 @@ fn named_editor(visual: Option<String>, editor: Option<String>) -> String {
 mod tests {
     use super::*;
     use crate::domain::command::Origin;
+    use std::sync::{Arc, Condvar, Mutex};
+    use std::thread;
 
     const WIDTH: usize = 116;
 
@@ -1425,6 +1427,62 @@ mod tests {
         press(&mut composer, Key::Enter, start);
         assert_eq!(composer.draft().text(), "look @src/app/util.rs ");
         assert_eq!(composer.menu(), None);
+    }
+
+    /// Paths whose index waits until the test opens its gate, as reading a large Workspace
+    /// takes a while.
+    #[derive(Debug)]
+    struct Gated(Arc<(Mutex<bool>, Condvar)>);
+
+    impl Paths for Gated {
+        fn top_level(&self) -> Vec<String> {
+            Vec::new()
+        }
+
+        fn index(&self) -> mention::Index {
+            let (open, opened) = &*self.0;
+            let closed = open.lock().unwrap();
+            let wait = Duration::from_secs(5);
+            drop(
+                opened
+                    .wait_timeout_while(closed, wait, |open| !*open)
+                    .unwrap(),
+            );
+            mention::Index::new(vec!["README.md".into()])
+        }
+    }
+
+    #[test]
+    fn the_first_query_does_not_wait_for_the_index() {
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
+        let catalog = Catalog::new(Vec::new(), Vec::new(), false);
+        let mut composer = Composer::new(catalog, Some(Box::new(Gated(gate.clone()))));
+        let start = Instant::now();
+        typed(&mut composer, "@READ", start);
+        assert!(
+            start.elapsed() < Duration::from_secs(1),
+            "the first query waited for the index"
+        );
+        assert_eq!(composer.menu(), None, "no file rows before the index");
+        assert!(
+            composer.deadline().is_some(),
+            "the composer polls for the index"
+        );
+        let (open, opened) = &*gate;
+        *open.lock().unwrap() = true;
+        opened.notify_all();
+        let until = Instant::now() + Duration::from_secs(5);
+        while composer.menu().is_none() && Instant::now() < until {
+            thread::sleep(Duration::from_millis(10));
+            composer.expire(Instant::now());
+        }
+        assert_eq!(
+            composer.menu(),
+            Some(Menu::Mentions {
+                paths: vec!["README.md".into()],
+                selected: None
+            })
+        );
     }
 
     /// Feeds `text` through the key parser, as the console sends it.
