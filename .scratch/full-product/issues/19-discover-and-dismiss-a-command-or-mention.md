@@ -578,3 +578,55 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
 
     On this tree, those entries are checked against their fixtures only by the ignored lanes.
   - Hygiene: while preparing the test-first check, two reads by a relative path resolved against the main checkout instead of this worktree. One read main's copy of a file this branch also has, and the other failed. Nothing was written there, and the main checkout's `git status` was clean at `36a5cc9` afterwards. Every later read and write used an absolute path. Evidence `62f1828e` leaves out the comparator's per-session `.key` files and the Credential Manager target lists.
+- 2026-12-08, workflow under owner delegation, wave 8 parity fix round: the parity check of `029c260` (code `0185985`), evidence `c248d0ad-740f-4286-9035-b8d30907ff42`, on `p04/w8-p04-m1-scope-layering`. This is not integration.
+  - Commits:
+    - `4c748f654b0200e7d690ff0baf641bc4440812ee` (code and tests);
+    - the commit that adds this comment (records: `P04-integrated-tree-parity.json`, `P04-mention-list.json` and this ticket).
+  - Entry 4 (wave 7 finding 5) had three differences that no narrowing covered.
+    - Fixed: '@READ' typed in one write while the @ list is open. The comparator lists the paths for the word after the last '@', though that '@' follows a path, and Ryuzi listed nothing. This showed in atopen2120 and, under that check's probe root, in gitwt120 and gitsub120 run 2.
+      - The comparator reads a write's characters as one insertion. While its @ list is open, it goes on listing when no @ token starts at the start or after whitespace: for the path characters after the last '@', or else for the bare word before the cursor. An empty word, as after a bare '@', closes the list.
+      - `4c748f6` does the same. `Console::typing` tells the shell when the next queued key is a character of the same read, and the composer then makes its list once, after the last of them, from the list open before the write. `mentions::continued` finds the word, and Tab and Enter replace it, keeping the '@' only when the word had one.
+      - Test first: `an_at_word_typed_in_one_write_goes_on_listing_while_the_list_is_open` and `a_word_typed_in_one_write_after_a_space_lists_without_an_at_sign` failed before the change (no list where README.md is listed). `a_bare_at_sign_after_a_path_closes_the_list` passed before and after: it holds what atopen2120's o1b and o2a show. `a_continued_word_follows_the_last_at_sign_or_stands_alone` tests the word rule.
+      - The bare word (a space and a word typed in one write while the list is open) follows a static reading of the comparator's word rule. It is not measured.
+    - Narrowed, unverified: ov120 from u18-enter through zq-bs, row 0 only.
+      - Once the transcript has scrolled so that the first notice's text row is the top row and its blank row is above the screen, the comparator leaves row 0 blank, and Ryuzi draws '∷ Unknown command: /nosuchthing1'. All 17 differing steps of `c248d0ad`'s two ov120 pairings differ at row 0 only.
+      - The base build behaves like `0185985`, so this is older than this branch.
+      - C03's evidence `c4253ed0-221d-446d-9ced-51bc61844dc9` (`captures/ov/launch-2`, F74 to F91) shows the comparator doing the same at 120x40 for the next notices. It still draws a partly scrolled header there, and `three-prompts-120x40.json` has a partly scrolled reply at row 0.
+      - Which entries the comparator leaves out is not identified: one-row notices only, or any entry whose only visible row is its last. So the row is narrowed in `P04-integrated-tree-parity.json` and not changed.
+    - Narrowed, unverified: tuisw120's `settings.json` key order after '/tui fullscreen' from the classic renderer.
+      - The comparator writes `{"tui": "fullscreen", "theme": "auto"}` and Ryuzi `{"theme": "auto", "tui": "fullscreen"}`. After '/tui classic' alone (tuicl120), both write `{"theme": "auto", "tui": "default"}`, and P03's /tui no-ops are byte-equal.
+      - A static reading of the comparator's settings writer suggests why: it rewrites the file from its schema-validated settings, whose keys follow the schema's order ('tui' before 'theme'), and appends new keys. Ryuzi keeps the file's order and appends.
+      - That order belongs to the settings writer that P07 and C09 own and has no fixture, so it is narrowed in `P04-integrated-tree-parity.json`.
+  - Contested: the check's `terminal_discovery` result, 14 of 15, failing `the_mention_list_in_git_workspaces` at 'subfolder @app: row 31'.
+    - The check ran under a probe root of the form `...\parity-p04\t\p<pid>...`, whose letters supply 'a', 'p', 'p'. The check itself attributes the failure to the root, not to the product.
+    - Under `RYUZI_TEST_ROOT=D:\ryuzi-probes\p04w8fix2\t`, which holds no 'a', the test passes at `4c748f6`, as it did at `0185985` under `D:\ryuzi-probes\p04w8fix` (evidence `62f1828e`).
+    - Unlike form A of `agent_rows_in_the_mention_list`, this test has no root guard. A root that supplies a query's letters fails it at the list rows.
+  - Checks at `4c748f6`:
+    - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` pass.
+    - `cargo test --locked` passes: 275 unit tests, 4 auth, 23 root, 1 version, 27 print (1 ignored), 1 discovery and 1 shell test.
+    - Every ignored lane passes. They ran one suite after another under the serial lock between 18:33:05 and 18:54:07 (evidence `d5aed8e5-42e0-4808-a8f3-b8009c55515b`, `checks/timed/`): `terminal_discovery` 15, `terminal_default_renderer` 6, `terminal_model` 5, `terminal_composer` 8, `terminal_exit` 6, `terminal_help` 11, `terminal_shell` 11 and `terminal_access` 7. `print`'s live test passes against the local Ollama server on 127.0.0.1:11434. That is all 70 ignored tests.
+    - `RYUZI_TEST_ROOT`, `TEMP` and `TMP` were under `D:\ryuzi-probes\p04w8fix2`, outside the account's home directory.
+  - Differential, evidence `d5aed8e5-42e0-4808-a8f3-b8009c55515b`, at `4c748f6` (release build):
+    - Setup, as in `c248d0ad`, with its driver copied and retargeted:
+      - comparator and Ryuzi pairs with the same argv, keys and size, and fresh run directories under `D:\ryuzi-probes\p04w8fix2\reg`;
+      - a scrubbed environment and `NO_COLOR`;
+      - this node's refusing logger on 127.0.0.1:19271 as proxy and base URL;
+      - the git egress guard in every run with git on `PATH`;
+      - the serial lock held from the first lane to the last pair (18:33:05 to 19:04:17).
+    - atopen2120 outside git and in git, atopen120 and attoken120 have no differing step. Both programs list README.md for '@src\app\@READ' and '@src@READ' ('/' in git), and nothing for '@src\app\@', for '@src\app\@READ' typed in one write, or for 'x@src'.
+    - filemention120, breadth120, menu120, mention80 and kinds120 type text in one write. They have no differing step under the masks of `c248d0ad`'s compare script.
+    - gitwt120 differs at 3 steps (at-d004, at-d005, sec) and gitsub120 run 2 at 1 step (sec). These are the identity narrowings already recorded for them: the bare '@' place of `.ryuzi\` against `.claude\`, and the '@sec' configuration-file rows.
+      - Under this root, the comparator's draft before '@READ' does not depend on the root's letters. Both cases therefore match there without reaching the open-list path, and atopen2120 checks that path directly.
+    - File effects are equal in all eleven pairs.
+    - Effects:
+      - Only the comparator connected to the logger: 11 refused `CONNECT downloads.claude.ai:443`. No Ryuzi, test or git process connected, and the ssh stub's log was never created.
+      - The comparator's SHA-256 was `22c67de30d21ccd540329b9c81d045f023338be79ebfbce700be8656bae44a9a` before the first probe and after the last.
+      - The 41 Credential Manager target names did not change.
+      - Nothing needed redacting.
+  - Unverified, in addition to the lists above:
+    - the comparator's row 0 in a scrolled transcript whose top row is the last row of an entry (ov120 from u18-enter on);
+    - the order of the keys in `settings.json` after the comparator rewrites it;
+    - the bare word that the @ list goes on listing for after a space typed in the same write;
+    - text typed in one write that the console delivers in more than one read. Ryuzi then makes the list after each read.
+  - For C03: characterize the scrolled transcript's top row at several offsets and sizes, for one-row notices and for entries of several rows, to decide whether the comparator leaves out only one-row notices or any entry whose only visible row is its last.
+  - For C09, and for P07, which owns the settings writer: characterize the order of the keys the comparator writes when it rewrites `settings.json`. Include known keys in non-schema order, unknown keys, and an invalid file.
