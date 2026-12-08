@@ -1168,6 +1168,63 @@ mod tests {
     }
 
     #[test]
+    fn a_typed_command_keeps_its_line_in_the_history_as_typed() {
+        // Evidence ce804774-6b60-4c80-8277-94b3ffea864b, spaces120: with two spaces after the
+        // name, the comparator's history.jsonl keeps '/color  mauve' and '/upgrade  now' as typed,
+        // as it keeps an unknown name's line, while its transcript shows '❯ /color mauve'. Under
+        // its refusal of /upgrade, a command it never lists, it adds the arguments in a second
+        // notice.
+        let start = Instant::now();
+        let mut composer = fresh();
+        let enter = |composer: &mut Composer, text: &str| {
+            typed(composer, text, start);
+            press(composer, Key::Enter, start)
+        };
+        let notice = |text: &str| Effect::Transcript(Entry::Notice(text.into()));
+        assert_eq!(
+            enter(&mut composer, "/color  mauve"),
+            [
+                Effect::History("/color  mauve".into()),
+                Effect::Transcript(Entry::Submitted {
+                    line: "/color mauve".into(),
+                    result: vec!["\"mauve\" isn't an available color. Options: red, blue, green, yellow, purple, orange, pink, cyan, default".into()],
+                }),
+            ]
+        );
+        assert_eq!(
+            enter(&mut composer, "/upgrade  now"),
+            [
+                Effect::History("/upgrade  now".into()),
+                notice("/upgrade is not available in Ryuzi."),
+                notice("Args from /upgrade: now"),
+            ]
+        );
+        assert_eq!(
+            enter(&mut composer, "/upgrade"),
+            [
+                Effect::History("/upgrade".into()),
+                notice("/upgrade is not available in Ryuzi."),
+            ]
+        );
+        // A hosted command the comparator lists and runs gives only ADR 0038's line.
+        assert_eq!(
+            enter(&mut composer, "/radio  extra   spaces"),
+            [
+                Effect::History("/radio  extra   spaces".into()),
+                notice("/radio is not available in Ryuzi."),
+            ]
+        );
+        assert_eq!(
+            enter(&mut composer, "/tui  classic"),
+            [
+                Effect::History("/tui  classic".into()),
+                Effect::Switch(Renderer::Classic, "/tui classic".into()),
+            ]
+        );
+        assert!(composer.draft().is_empty());
+    }
+
+    #[test]
     fn long_pastes_become_numbered_placeholders() {
         let start = Instant::now();
         let mut composer = fresh();
@@ -1219,6 +1276,41 @@ mod tests {
             Menu::Choices { choices, selected } => selected.map(|at| choices[at].clone()),
             Menu::NoMatch(draft) => Some(format!("no match for {draft}")),
         }
+    }
+
+    #[test]
+    fn the_description_column_follows_the_listed_names_only() {
+        // Four cells, the longest '/name' the unfiltered menu lists, three cells: 23 for the
+        // built-in ones ('/auto-mode-setup', slash-menu-120x40.json), 28 with the project command
+        // '/frontend:forms:field' (project-commands-120x40.json). A hidden command such as
+        // '/workflow-launch-exec' (21 cells) leaves it, also while an exact query lists it
+        // (ADR 0038, evidence 72a1d676 hidden120).
+        let start = Instant::now();
+        let column = |composer: &Composer| match composer.menu() {
+            Some(Menu::Commands { column, .. }) => column,
+            other => panic!("no command menu: {other:?}"),
+        };
+        let mut composer = fresh();
+        typed(&mut composer, "/", start);
+        assert_eq!(column(&composer), 23);
+        typed(&mut composer, "workflow-launch-exec", start);
+        assert_eq!(
+            selected(&composer).as_deref(),
+            Some("/workflow-launch-exec")
+        );
+        assert_eq!(column(&composer), 23);
+        let project = Command {
+            name: "frontend:forms:field".into(),
+            description: "Project".into(),
+            aliases: Vec::new(),
+            hint: None,
+            origin: Origin::Project,
+            fullscreen_only: false,
+        };
+        let catalog = Catalog::new(Vec::new(), vec![project], false);
+        let mut composer = Composer::new(catalog, None);
+        typed(&mut composer, "/", start);
+        assert_eq!(column(&composer), 28);
     }
 
     #[test]

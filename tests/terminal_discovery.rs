@@ -1273,6 +1273,12 @@ fn the_mention_list_in_git_workspaces() {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, content).unwrap();
     }
+    // The @ index also holds the two project command files by their absolute paths, with every
+    // folder above them, so no query of the fixture's may match one of those.
+    let config = [files[0].0.clone(), files[3].0.clone()];
+    for query in ["READ", "leaf", "app", "notes"] {
+        assert_form(&config, query, &[], "git subfolder");
+    }
     init_repository(&probe, &repo);
     commit_all(&probe, &repo, "Add probe workspace");
     probe.seed_profile(&[&repo, &sub]);
@@ -1370,6 +1376,11 @@ fn the_mention_list_in_git_workspaces() {
             &wt.to_string_lossy(),
         ],
     );
+    // The worktree's own checkout of the command file is the one Ryuzi reads and indexes.
+    let config = [wt.join(".ryuzi/commands/probe-cmd.md")];
+    for query in ["app", "READ"] {
+        assert_form(&config, query, &[], "git worktree");
+    }
     probe.seed_profile(&[&wt, &main]);
     let steps = [
         composer(),
@@ -2378,14 +2389,20 @@ fn indexed(config: &[PathBuf]) -> Vec<String> {
     paths
 }
 
-/// The paths of [`indexed`] that hold the letters of `query` in order, ignoring case, as the @
-/// index matches a lowercase query, sorted.
+/// The paths of [`indexed`] that hold the letters of `query` in order, sorted: ignoring case
+/// unless the query has a capital letter, as the @ index matches.
 fn matching(config: &[PathBuf], query: &str) -> Vec<String> {
+    let exact = query.chars().any(char::is_uppercase);
     let mut found: Vec<String> = indexed(config)
         .into_iter()
         .filter(|path| {
             let mut letters = query.chars().peekable();
-            for c in path.to_lowercase().chars() {
+            let path = if exact {
+                path.clone()
+            } else {
+                path.to_lowercase()
+            };
+            for c in path.chars() {
                 if letters.peek() == Some(&c) {
                     letters.next();
                 }
@@ -2459,6 +2476,32 @@ fn the_form_guard_sees_letters_split_between_the_root_and_the_files() {
     let held = indexed(&config(good));
     assert!(held.contains(&r"D:\ryuzi-probes\".to_string()));
     assert!(!held.contains(&r"D:\".to_string()));
+}
+
+#[test]
+fn the_git_guard_sees_a_root_that_supplies_a_querys_letters() {
+    // The parity check of be4a5c8 (evidence ce804774-6b60-4c80-8277-94b3ffea864b) ran
+    // the_mention_list_in_git_workspaces under '...\parity-p04\t': its 'a' and the 'p' of 'p04'
+    // and of the probe's own folder spell '@app' in the indexed path of the root's command file,
+    // so the subfolder's list gained rows. A root without them adds none. A query with a capital
+    // letter matches only in its own case.
+    let config = |root: &str| {
+        let run = Path::new(root).join("run").join("repo");
+        [
+            run.join(r".ryuzi\commands\root-cmd.md"),
+            run.join(r"sub\.ryuzi\commands\sub-cmd.md"),
+        ]
+    };
+    let bad = r"D:\ryuzi-probes\parity-p04\t\p1-0-1";
+    assert!(matching(&config(bad), "app")
+        .contains(&format!(r"{bad}\run\repo\.ryuzi\commands\root-cmd.md")));
+    let good = r"D:\ryuzi-probes\p04w8fix3\t\p1-0-1";
+    for query in ["READ", "leaf", "app", "notes"] {
+        assert!(matching(&config(good), query).is_empty(), "{query}");
+    }
+    let lower = r"D:\ryuzi-probes\read\t\p1-0-1";
+    assert!(matching(&config(lower), "READ").is_empty());
+    assert!(!matching(&config(lower), "read").is_empty());
 }
 
 #[test]
@@ -2810,6 +2853,13 @@ fn hidden_hosted_and_color_commands() {
         cleared("color cleared", 14),
         text("mauve", "/color mauve"),
         keys("mauve enter", &["Enter"]),
+        // Two spaces after the name (evidence ce804774-6b60-4c80-8277-94b3ffea864b, spaces120).
+        text("color spaced", "/color  mauve"),
+        keys("color spaced enter", &["Enter"]),
+        text("hlp spaced", "/hlp  me  now"),
+        keys("hlp spaced enter", &["Enter"]),
+        text("upgrade spaced", "/upgrade  now"),
+        keys("upgrade spaced enter", &["Enter"]),
         keys("exit", &["Ctrl+C", "Ctrl+C"]),
         wait_exit("exited"),
     ]);
@@ -2920,17 +2970,37 @@ fn hidden_hosted_and_color_commands() {
         "/color tab inserts the choice",
     );
     assert_drawn_cursor(capture.screen("color chosen"), 37, 16, "/color chosen");
+    let refusal = "  ⎿ \u{a0}\"mauve\" isn't an available color. Options: red, blue, green, yellow, purple, orange, pink, cyan, default";
     let refused = [
         (14, "∷ /radio is not available in Ryuzi.".to_string()),
         (15, String::new()),
         (16, "❯ /color mauve".into()),
-        (
-            17,
-            "  ⎿ \u{a0}\"mauve\" isn't an available color. Options: red, blue, green, yellow, purple, orange, pink, cyan, default".into(),
-        ),
+        (17, refusal.into()),
         (37, "❯\u{a0}".into()),
     ];
     assert_rows(capture.screen("mauve enter"), &refused, "/color mauve");
+    // The transcript shows the line with one space; the history keeps it as typed. Under
+    // /upgrade's notice, its arguments follow, as under the comparator's refusal.
+    let spaced = [
+        (18, String::new()),
+        (19, "❯ /color mauve".into()),
+        (20, refusal.into()),
+        (21, String::new()),
+        (22, "∷ Unknown command: /hlp. Did you mean /help?".into()),
+        (23, String::new()),
+        (24, "∷ Args from unknown skill: me  now".into()),
+        (25, String::new()),
+        (26, "∷ /upgrade is not available in Ryuzi.".into()),
+        (27, String::new()),
+        (28, "∷ Args from /upgrade: now".into()),
+        (29, String::new()),
+        (37, "❯\u{a0}".into()),
+    ];
+    assert_rows(
+        capture.screen("upgrade spaced enter"),
+        &spaced,
+        "two spaces after the name",
+    );
     assert_eq!(capture.exit_code(), 0);
     assert_eq!(
         history(&probe),
@@ -2940,7 +3010,10 @@ fn hidden_hosted_and_color_commands() {
             "/feedback",
             "/mobile now",
             "/radio",
-            "/color mauve"
+            "/color mauve",
+            "/color  mauve",
+            "/hlp  me  now",
+            "/upgrade  now"
         ]
     );
     assert_profile(&probe, &["history.jsonl"], "hidden and hosted");

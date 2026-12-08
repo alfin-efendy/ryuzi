@@ -239,6 +239,29 @@ mod tests {
     }
 
     #[test]
+    fn rows_count_wide_characters_in_cells() {
+        // As the rest of the TUI does (view.rs): a CJK character takes two cells. No fixture
+        // has wide characters in the @ list.
+        let wide = agent("日本語の名前", "Wide");
+        let plain = agent("abc", "Plain");
+        let longest = longest_label(&[wide.clone(), plain.clone()]);
+        assert_eq!(longest, 20);
+        assert_eq!(row(&wide, longest, 120), "* 日本語の名前 (agent)   Wide");
+        assert_eq!(
+            row(&plain, longest, 120),
+            format!("* abc (agent){}Plain", " ".repeat(12))
+        );
+        // The description ends two cells short of the width: 19 cells and '…'.
+        let described = agent("a", "日本語日本語日本語日本語");
+        assert_eq!(row(&described, 0, 40), "* a (agent)   日本語日本語日本語…");
+        // A path is cut by cells, keeping its last segment, or its last cells.
+        let path = Suggestion::Path("src\\日本語日本語日本語\\a.rs".into());
+        assert_eq!(row(&path, 0, 30), "+ src\\日本語日本…\\a.rs");
+        let tail = Suggestion::Path("src\\日本語日本語日本語日本語".into());
+        assert_eq!(row(&tail, 0, 20), "+ …本語日本語");
+    }
+
+    #[test]
     fn a_long_path_keeps_its_last_segment() {
         let path = Suggestion::Path(format!("D:\\{}\\agents\\probe.md", "x".repeat(40)));
         assert_eq!(
