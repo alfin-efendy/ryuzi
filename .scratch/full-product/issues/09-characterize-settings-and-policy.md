@@ -89,7 +89,7 @@ Wave 7 assignments, measured as entries 26 to 33 (comparator only):
 Wave 8 assignments, measured as entries 34 to 41 (comparator only):
 
 - [x] P05's queued item above, with and without a trusted local file: entry 34.
-- [ ] `/permissions` at 120x40: the allow, ask and deny tabs with rules from user, project and local settings and the command line, adding and removing a rule, and the file each change writes (P27): entry 35.
+- [x] `/permissions` at 120x40: the allow, ask and deny tabs with rules from user, project and local settings and the command line, adding and removing a rule, and the file each change writes (P27): entry 35.
 - [x] Rule forms beyond wave 6, print: command-line wildcards (`Bash(git *)`), `Read(…)` and `Edit(…)` with globs, `//` absolute and `~` paths, and a compound command against a rule for one part (P24, P27): entry 36.
 - [x] `permissions.defaultMode` in user, project and local settings, against `--permission-mode`, and untrusted, print (P27): entry 37.
 - [x] `permissions.additionalDirectories` with `--add-dir`, trusted and untrusted, print (P21, P27): entry 38.
@@ -477,6 +477,30 @@ All entries share these conditions, unless an entry says otherwise:
    - Two runs per case in fresh probe roots agreed on stdout, stderr, exit status, request count, the excludes file and every directory entry added.
    - Ryuzi writes nothing on these runs (P05's I1 and I2). Whether it should write first is a decision for the owner; this entry records the comparator.
    - Not measured: git on `PATH` with an input error, interactive start-up errors, other print errors after start-up, and an existing excludes file.
+35. **`/permissions`, 120x40.** [permissions-panel-120x40](../../../fixtures/settings/permissions-panel-120x40.json), evidence `ece5e518-d385-4df2-9c4b-edba9f35a6f3`.
+   - Invocation: interactive, `--allowedTools "Bash(echo cli-allow)" --disallowedTools "Bash(echo cli-deny)"` (auto mode, the interactive default). Trusted, onboarded profile. Type `/permissions` and press Enter; the menu's first line is `/permissions  Manage allow and deny tool permission rules`.
+   - Preconditions, 20 cases: the user, project and local files each hold one allow, one ask and one deny rule (`Bash(echo user-allow)` and so on). Four cases use an empty profile, with only `{"theme": "auto"}` in the user file, and either no arguments or a single `--allowedTools` or `--disallowedTools` rule.
+   - Observed, layout: the panel is drawn upwards from row 39 and opens on Allow. The tab row reads `  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace`, and the active tab is shown inverse. Tab moves through Allow, Ask, Deny, Auto mode and Workspace. Right from Workspace wraps to Recently blocked, and Left goes back. Each tab has a one-line description: Allow reads `Claude Code won't ask for these. Rules off in auto mode aren't listed.`
+   - Observed, lists: Allow, Ask and Deny each show `⌕ type to search`, then `❯ Add a new rule…`, then every rule of that kind from all three files and the command line. Rules are sorted by text, with no source shown. Focus starts in the search field. The footer reads `↓ to navigate · ←/→ to switch · / to search · Esc to close`, and in the list `↑/↓ to navigate · … · Enter to select · Esc to close`.
+   - Observed, the extra deny rule: with `--disallowedTools` naming a Bash rule, Deny also lists `PowerShell` (`Any use of the PowerShell tool`, `From CLI argument`). A Read rule there, or `--allowedTools` alone, adds nothing. Where this comes from statically was not found.
+   - Observed, sources: Enter on a rule opens `Delete {allow|ask|deny} rule?` with the rule, `The Bash command {command}`, and the source line. The source lines are `From CLI argument`, `From project local settings`, `From shared project settings` and `From user settings`. Then `Claude Code stops applying this rule.`, `Yes, delete` and `❯ No, cancel`. Focus starts on No. Esc closes the dialog and returns focus to `Add a new rule…`.
+   - Observed, add: `Add a new rule…` opens `Add {kind} permission rule` with a `> ` field and the hint `e.g., WebFetch or Bash(ls *)`. Enter on a valid rule asks `Where should this rule be saved?`, with three choices:
+     - `1. Project settings (local)  Saved in .claude\settings.local.json`
+     - `2. Project settings          Checked in at .claude\settings.json`
+     - `3. User settings             Saved in ~/.claude/settings.json`. The label stays `~/.claude` although `CLAUDE_CONFIG_DIR` is set; the write goes to `{profile}\settings.json`.
+   - Observed, invalid rule: `Bash(` shows `✘ Malformed Tool(content) rule.` and how rules must close. Esc returns to the list, and nothing is written.
+   - Observed, writes:
+     - Adding a rule appends it to the chosen file's array for that kind.
+     - Deleting a rule removes it from the file that holds it. The array stays, empty (`"allow": []`).
+     - Each change rewrites only that file, once, as JSON indented by two spaces with a trailing LF. The `permissions` key keeps the order allow, deny, ask, and comes before the file's other keys. In a file without `permissions` (the empty profile), the key is added after `theme`.
+     - Deleting a command-line rule writes nothing and removes the rule for the rest of the session.
+     - After an add, focus is on `Add a new rule…`. After a delete, focus is on the rule now in that place.
+   - Observed, other tabs: Auto mode lists the built-in soft-allow (16), soft-deny (72) and hard-deny (1) rule sets and an environment document (its text is the comparator's and is not recorded). Workspace shows `Started in:  {workspace}` and `Add directory…`. Recently blocked reads `No recent blocks. Commands auto mode blocks will appear here.`
+   - Every case: no provider request, exit 0 after Esc and Ctrl+C twice. The seeded cases have a local file, so the home excludes file is written, as in entry 33. An add or delete also adds the session transcript under `projects/`.
+   - Negative path: the malformed rule, cancelled delete dialogs and the command-line delete.
+   - Two runs per case in fresh profiles agreed on every snapshot's rows, inverse spans and cursor, the exit status, the step outcomes, the settings files before and after, every settings content seen, and the directory entries.
+   - Static reading: the add dialog (`chunk-tghfrfc6.js`), the rule check (`chunk-w5hzhzjk.js`), the source names (`chunk-3j5m6x2e.js`) and the command-line rules with source `cliArg` (`chunk-kcay3hjs.js`, `chunk-ahg017qv.js`).
+   - Not measured: filtering by search, managed and `--settings` rules, the Add directory and auto-mode flows, editing a rule, unwritable files and untrusted workspaces.
 36. **Rule forms beyond wave 6, print.** [permission-rule-forms-print](../../../fixtures/settings/permission-rule-forms-print.json), evidence `26faed57-217c-4ae2-97f0-cacf551004f2`.
    - Invocation: `-p "Run the rule checks." --output-format json`, stdin at end of file, with or without `--allowedTools` or `--disallowedTools`. The mock queues one Bash call or Read, or a Read then an Edit of the same file.
    - Preconditions, 32 cases: rules in the user or project file or on the command line, in a trusted workspace. `{home}\outside\notes.txt`, `{workspace}\src\a.txt` and `{workspace}\secret\data.txt` exist. The Bash tool runs Git for Windows' bash, in which git is on `PATH`.
