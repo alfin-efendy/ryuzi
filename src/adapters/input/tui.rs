@@ -7,6 +7,7 @@
 mod composer;
 mod conversation;
 mod draft;
+mod joined;
 mod keys;
 mod menu;
 mod terminal;
@@ -36,6 +37,7 @@ use crate::domain::renderer::{self, Launch, Pending, Renderer, Verdict, HEALTHY_
 use crate::domain::workspace::{Decision, SettingsError, TrustRoot};
 use composer::{Composer, Effect, Paths, EXIT_WINDOW};
 use conversation::{Conversation, Pin, Save};
+use joined::Joined;
 use keys::{Input, Key};
 use menu::Menu;
 use terminal::{Console, Event};
@@ -565,7 +567,7 @@ struct Shell<'a> {
 
 /// Where the composer is drawn.
 enum Screen {
-    Fullscreen(Box<Terminal<CrosstermBackend<Stdout>>>),
+    Fullscreen(Box<Terminal<Joined<CrosstermBackend<Stdout>>>>),
     /// Inline on the main screen; the number of rows the frame took when last drawn, with the
     /// cursor on the row below it.
     Classic(usize),
@@ -770,7 +772,16 @@ impl Shell<'_> {
                 terminal::write(terminal::SPARE_ROW)?;
                 self.open(console, Renderer::Fullscreen, Some(view::FULLSCREEN_ON))
             }
-            (screen, _) => Ok(Drawing { screen, ..drawing }),
+            // /tui naming the renderer that is running stays in it and says so
+            // (fixtures/terminal/tui-noops-120x40.json).
+            (screen, _) => {
+                let name = match target {
+                    Renderer::Fullscreen => "fullscreen",
+                    Renderer::Classic => "classic",
+                };
+                self.transcript.push(view::already_using(command, name));
+                Ok(Drawing { screen, ..drawing })
+            }
         }
     }
 
@@ -785,7 +796,9 @@ impl Shell<'_> {
         let shown = Shown {
             size: (width, height),
             transcript: self.transcript.len(),
-            draft: DraftView::new(self.composer.draft(), width).with_hint(self.composer.hint()),
+            draft: DraftView::new(self.composer.draft(), width)
+                .with_hint(self.composer.hint())
+                .with_history(self.composer.history_label()),
             menu: self.composer.menu(),
             notice: self.composer.notice(),
             footer: self.composer.footer(),
@@ -871,8 +884,9 @@ fn size() -> io::Result<(usize, usize)> {
     Ok((usize::from(width), usize::from(height)))
 }
 
-fn backend() -> CrosstermBackend<Stdout> {
-    CrosstermBackend::new(io::stdout())
+/// The console's backend, which clears what the console draws of a joined emoji past its cells.
+fn backend() -> Joined<CrosstermBackend<Stdout>> {
+    Joined::new(CrosstermBackend::new(io::stdout()))
 }
 
 #[cfg(test)]

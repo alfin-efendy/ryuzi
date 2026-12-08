@@ -118,6 +118,13 @@ pub fn terminate(label: &str) -> Step {
     ))
 }
 
+/// `step` without the wait for quiet output after it: its snapshot is taken at once, so that the
+/// next step follows within the fixtures' windows.
+pub fn quick(step: Step) -> Step {
+    let body = step.0.trim_end().strip_suffix('}').expect("a JSON object");
+    Step(format!(r#"{body}, "settle": false}}"#))
+}
+
 /// Waits for the program to exit.
 pub fn wait_exit(label: &str) -> Step {
     Step(format!(
