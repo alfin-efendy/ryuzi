@@ -1,0 +1,17 @@
+{
+  "ticket": "P03",
+  "entry": "The header lane's Workspace paths under a longer test root: header_paths_are_cut_by_grapheme_and_cell failed with a 42-character RYUZI_TEST_ROOT, where conpty-capture could not start Ryuzi in the emo-long Workspace (CreateProcessW: os error 267), as ticket 18 and the wave 7 report record.",
+  "seam": "none: test infrastructure, checked by running the pseudo-console test under the conditions below",
+  "conditions": "The test's long Workspace names repeat their sequence only as often as the header's cut needs: until the path is a few cells wider than the 105 cells the header keeps at 120 columns, counted by the cells the header gives each grapheme, so that the cut falls inside the repeated run as the fixtures arranged it. Before it creates a Workspace, the test checks that the path, in UTF-16 units, fits the 258 a working directory may have (MAX_PATH less the trailing backslash and the terminating null) and that the part before the repeated run leaves room for at least two of its sequences before the cut; otherwise it fails with a message that names the limit, the path's length and RYUZI_TEST_ROOT, instead of a launch error. Each case's expected header row is computed from the path the test made, as before, so the compared rule is unchanged: header-emoji-and-combining-paths-120x40.json and header-wide-and-space-paths-120x40.json's cut by grapheme and cell. The check: with RYUZI_TEST_ROOT at a 42-character directory under the probe root the test failed before the change with os error 267 and passes after it; with a 21-character root it passes before and after; with a root long enough that the prefix leaves no room it fails with the message. No product behavior changes, so there is no comparator differential for this entry.",
+  "evidence": {
+    "infrastructure": ["tests/terminal_default_renderer.rs", "tests/common/mod.rs", "tests/common/shell.rs", ".scratch/full-product/waves/w7.md", ".scratch/full-product/issues/18-edit-a-draft-and-leave-the-terminal-clean.md"]
+  },
+  "gates": [],
+  "predecessors": ["P02"],
+  "testName": "header_paths_are_cut_by_grapheme_and_cell",
+  "read": ["fixtures/terminal/header-emoji-and-combining-paths-120x40.json", "fixtures/terminal/header-wide-and-space-paths-120x40.json"],
+  "tests": ["tests/terminal_default_renderer.rs"],
+  "source": [],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-08)"
+}

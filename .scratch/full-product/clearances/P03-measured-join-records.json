@@ -1,0 +1,18 @@
+{
+  "ticket": "P03",
+  "entry": "Wave 7 finding 7: P03's records limited to what was measured. keys.rs's module doc and unit tests state only the measured join rules; P03-queued-keys.json's list of what it does not measure points to where the Esc after an armed exit is measured; P03-lone-esc-and-meta-pairs.json no longer calls unmeasured the later Esc in the Esc window after Ctrl+C that esc-window-ctrlc-120x40.json measures.",
+  "seam": "none: records and unit tests, checked by reading them against the fixtures named",
+  "conditions": "keys.rs's module doc says what the parser joins and which fixtures measured it, without attributing an unmeasured rule to the comparator: within the 50 ms hold, ESC followed by a letter, a digit, Tab, CR or DEL is one meta key; measured joining are b, f, d, p, CR and DEL (esc-key-pairs-120x40.json), the other lowercase letters but v, the capitals A B D F P T Y Z, the digits 0-9 and Tab (esc-key-pairs-more-keys-120x40.json); measured not joining are a full stop, Esc and Left; v and the other capitals are joined by Ryuzi as the latter fixture's static reading gives the comparator's parser, and are unverified. Its unit test asserts only measured pairs: Meta('B') and Meta('5') now measured, Tab added, and Esc then 'é', which no fixture measured, dropped. P03-queued-keys.json, P03-lone-esc-and-meta-pairs.json, P03-esc-pairs-and-pickers.json and P03-editor-paste-and-tui.json point to the wave 8 fixtures and clearances for what they had named as not measured; each records the amendment in its clearedBy. Ticket 02's queue item that points to entry 36 for the Ctrl+C-armed Esc is C02's record and is left to it. No product behavior changes beyond P03-more-keys-after-esc.json's Tab join.",
+  "evidence": {
+    "infrastructure": ["src/adapters/input/tui/keys.rs", ".scratch/full-product/waves/w7.md", ".scratch/full-product/issues/18-edit-a-draft-and-leave-the-terminal-clean.md"],
+    "F02": ["fixtures/terminal/esc-key-pairs-120x40.json", "fixtures/terminal/esc-key-pairs-more-keys-120x40.json", "fixtures/terminal/esc-after-armed-exit-120x40.json", "fixtures/terminal/esc-window-ctrlc-120x40.json"]
+  },
+  "gates": [],
+  "predecessors": ["P02"],
+  "testName": "only_measured_keys_join_a_held_escape",
+  "read": ["fixtures/terminal/esc-key-pairs-120x40.json", "fixtures/terminal/esc-key-pairs-more-keys-120x40.json", "fixtures/terminal/esc-after-armed-exit-120x40.json", "fixtures/terminal/esc-window-ctrlc-120x40.json"],
+  "tests": ["src/adapters/input/tui/keys.rs"],
+  "source": ["src/adapters/input/tui/keys.rs"],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-08)"
+}
