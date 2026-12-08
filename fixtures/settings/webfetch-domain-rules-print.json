@@ -1,0 +1,93 @@
+{
+  "case": "webfetch-domain-rules-print",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "cc9dc6fe-d8b4-4b4e-9903-3d1e1a2f675a",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped, stdin at end of file",
+  "summary": "WebFetch(domain:127.0.0.1) as an allow rule in the user, project or local file, or on the command line, lets a print run fetch the page, and the bare WebFetch rule allows every domain. Without a rule, with an ask rule, or with an allow for another domain, the call is not granted. Deny beats allow and ask beats allow across files. In an untrusted workspace the project file's allow rule is dropped with a notice on stderr, while its deny rule still applies. A granted fetch requests the page once and then sends its text to a second model call, whose reply becomes the tool result.",
+  "conditions": [
+    "each run has a fresh probe root under a dedicated probe directory outside the account's home directory, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any directory between it and the drive root. HOME and USERPROFILE are the probe root; the workspace is {home}\\ws, not inside a git repository",
+    "the environment is built from scratch: PATH holds only the System32 and Windows directories (git is not on PATH), NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost",
+    "HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19140, the loopback port assigned to this runner, which nothing bound: no listener was seen before each run or at any poll during it",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a logging stub that exits 255; the stub logged nothing",
+    "the page is served over HTTPS on 127.0.0.1 at a free port ({pagePort}) by the runner's own loopback server, with a leaf certificate for IP 127.0.0.1 issued by a test CA made for this run; NODE_EXTRA_CA_CERTS names that CA's certificate, copied into the probe root as {home}\\ca\\c09-test-ca.pem. GET /c09.txt answers 200 text/plain 'C09 loopback page.' LF 'The marker word is heron.' LF",
+    "the user file always holds \"skipWebFetchPreflight\": true, so no domain check is sent to the comparator's vendor; the preflight itself was not exercised",
+    "the dummy key has the form sk-ant-api03-… (68 characters). The mock answers the first request for claude-opus-5-5 with a WebFetch tool_use (id toolu_c09_000001, {\"url\": \"https://127.0.0.1:{pagePort}/c09.txt\", \"prompt\": \"What is the marker word?\"}), and every later request with its default text reply 'Mock reply.'",
+    "trusted cases: the profile's .claude.json holds only projects[{workspaceFwd}].hasTrustDialogAccepted true. Untrusted cases start with no .claude.json"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "NODE_EXTRA_CA_CERTS": "{home}\\ca\\c09-test-ca.pem"
+  },
+  "argv": ["-p", "Fetch the page.", "--output-format", "json", "{caseArguments}"],
+  "stdinUtf8": "",
+  "outcomes": {
+    "fetched": {
+      "providerRequests": "3: claude-opus-5-5 (14 tools), then the helper call to claude-haiku-5-5 with no tools, then claude-opus-5-5",
+      "pageRequests": "exactly one GET /c09.txt with Accept 'text/markdown, text/html, */*', User-Agent 'Claude-User (claude-code/2.1.337; +https://support.anthropic.com/)', Accept-Encoding 'gzip, compress, deflate, br', Connection keep-alive",
+      "helperRequest": "one user message holding the page text between '---' lines, then the tool's prompt, then the comparator's own instructions on quoting (not copied here)",
+      "toolResult": "Mock reply.",
+      "isError": false,
+      "permissionDenials": []
+    },
+    "notGranted": {
+      "providerRequests": "2, both to claude-opus-5-5",
+      "pageRequests": "none",
+      "toolResult": "Claude requested permissions to use WebFetch, but you haven't granted it yet.",
+      "isError": true,
+      "permissionDenials": ["WebFetch"]
+    },
+    "denied": {
+      "providerRequests": "2, both to claude-opus-5-5",
+      "pageRequests": "none",
+      "toolResult": "WebFetch denied access to domain:127.0.0.1.",
+      "isError": true,
+      "permissionDenials": ["WebFetch"]
+    }
+  },
+  "cases": [
+    { "name": "no rule", "files": {}, "outcome": "notGranted" },
+    { "name": "user allow", "files": {"user": {"allow": ["WebFetch(domain:127.0.0.1)"]}}, "outcome": "fetched" },
+    { "name": "project allow", "files": {"project": {"allow": ["WebFetch(domain:127.0.0.1)"]}}, "outcome": "fetched" },
+    { "name": "local allow", "files": {"local": {"allow": ["WebFetch(domain:127.0.0.1)"]}}, "outcome": "fetched" },
+    { "name": "user ask", "files": {"user": {"ask": ["WebFetch(domain:127.0.0.1)"]}}, "outcome": "notGranted", "note": "print mode cannot ask" },
+    { "name": "project ask", "files": {"project": {"ask": ["WebFetch(domain:127.0.0.1)"]}}, "outcome": "notGranted" },
+    { "name": "local ask", "files": {"local": {"ask": ["WebFetch(domain:127.0.0.1)"]}}, "outcome": "notGranted" },
+    { "name": "user deny", "files": {"user": {"deny": ["WebFetch(domain:127.0.0.1)"]}}, "outcome": "denied" },
+    { "name": "project deny", "files": {"project": {"deny": ["WebFetch(domain:127.0.0.1)"]}}, "outcome": "denied" },
+    { "name": "local deny", "files": {"local": {"deny": ["WebFetch(domain:127.0.0.1)"]}}, "outcome": "denied" },
+    { "name": "user allow, project deny", "files": {"user": {"allow": ["WebFetch(domain:127.0.0.1)"]}, "project": {"deny": ["WebFetch(domain:127.0.0.1)"]}}, "outcome": "denied" },
+    { "name": "user allow, local ask", "files": {"user": {"allow": ["WebFetch(domain:127.0.0.1)"]}, "local": {"ask": ["WebFetch(domain:127.0.0.1)"]}}, "outcome": "notGranted" },
+    { "name": "user allow for another domain", "files": {"user": {"allow": ["WebFetch(domain:example.com)"]}}, "outcome": "notGranted" },
+    { "name": "user allow, bare tool name", "files": {"user": {"allow": ["WebFetch"]}}, "outcome": "fetched" },
+    { "name": "--allowedTools 'WebFetch(domain:127.0.0.1)'", "files": {}, "caseArguments": ["--allowedTools", "WebFetch(domain:127.0.0.1)"], "outcome": "fetched" },
+    { "name": "project allow, untrusted", "files": {"project": {"allow": ["WebFetch(domain:127.0.0.1)"]}}, "trusted": false, "outcome": "notGranted", "stderrUtf8": "Ignoring 1 permissions.allow entry from .claude/settings.json: this workspace has not been trusted. Run Claude Code interactively here once and accept the trust dialog, or set projects[\"{workspaceFwd}\"].hasTrustDialogAccepted: true in {profile}\\.claude.json.\n" },
+    { "name": "user allow, project deny, untrusted", "files": {"user": {"allow": ["WebFetch(domain:127.0.0.1)"]}, "project": {"deny": ["WebFetch(domain:127.0.0.1)"]}}, "trusted": false, "outcome": "denied", "stderrUtf8": "", "note": "an untrusted project's deny rules still apply" }
+  ],
+  "expected": {
+    "stdoutJson": "subtype success, is_error false, result 'Mock reply.', permission_denials as the outcome names; other fields as in fixtures/print/json-result.json",
+    "stderrUtf8": "empty unless a case names the notice",
+    "exitCode": 0,
+    "settingsFiles": "unchanged byte for byte",
+    "profileAfterExit": "the entries of fixtures/print/json-result.json, for every outcome; the trusted local cases also write the home excludes file (local-settings-git-ignore-write.json)"
+  },
+  "negativePath": "no rule, ask rules, another domain, deny rules and the conflicts, and the untrusted project's dropped allow.",
+  "staticReading": "chunk-apeq4vjx.js: WebFetch upgrades http to https, rejects host names without a dot other than IP addresses, and before fetching asks the vendor's domain-info endpoint about the host unless skipWebFetchPreflight is set; the page text goes to a small-model call with the tool's prompt. Rules are matched on 'domain:{hostname}'.",
+  "identity": {
+    "undecided": {
+      "userAgent": "'Claude-User (claude-code/{version}; +https://support.anthropic.com/)' names the comparator and its vendor; Ryuzi's fetcher sends its own",
+      "helperModel": "the helper call uses the comparator's small model (claude-haiku-5-5 here); Ryuzi's choice follows its model decisions",
+      "preflight": "the vendor's domain check is not something Ryuzi calls; skipWebFetchPreflight keeps the comparator from calling it here",
+      "texts": "'Claude requested permissions …' and the untrusted notice name the comparator; Ryuzi's wording follows its identity rules",
+      "settingsPaths": "the comparator's files are {profile}\\settings.json, {workspace}\\.claude\\settings.json and {workspace}\\.claude\\settings.local.json; Ryuzi's are its own (ADR 0004 and ADR 0005)"
+    }
+  },
+  "normalizations": [
+    "{home} is the probe root, {profile} the configuration directory, {workspace} and {workspaceFwd} the workspace, {pagePort} and {mockPort} free loopback ports chosen per run.",
+    "The result object's usage, cost, timing, modelUsage, session_id and uuid are not compared; claude/fswatch-probe-{hex}/ is transient (ADR 0015)."
+  ],
+  "coverage": "Seventeen cases, two runs each in fresh profiles; the runs agreed on stdout (volatile fields removed), stderr, exit status, every request's model and tool count, the tool result, the page requests, the settings files and every directory entry added. Not measured: the domain preflight (skipped to avoid a request to the vendor), http to https upgrade, redirects, a host name without a dot, wildcard domains, managed rules, and the interactive prompt (entry 40)."
+}

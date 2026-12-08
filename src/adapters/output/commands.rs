@@ -7,7 +7,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::{files, profile};
+use super::{files, front_matter, profile};
 use crate::domain::command::{Command, Origin};
 
 /// The user's commands.
@@ -21,26 +21,26 @@ pub fn user() -> Vec<Command> {
 /// The project's commands for `workspace`: its own folder first, then those above it up to the
 /// repository root.
 pub fn project(workspace: &Path) -> Vec<Command> {
-    let root = files::repository_root(workspace);
-    let mut commands = Vec::new();
-    for folder in workspace.ancestors() {
-        commands.extend(read_folder(
-            &folder.join(".ryuzi").join("commands"),
-            Origin::Project,
-        ));
-        if root.as_deref().is_none_or(|root| root == folder) {
-            break;
-        }
-    }
-    commands
+    files::project_folders(workspace, "commands")
+        .iter()
+        .flat_map(|folder| read_folder(folder, Origin::Project))
+        .collect()
+}
+
+/// Every Markdown file in the folders the user's and the project's commands are read from.
+pub fn files(workspace: &Path) -> Vec<PathBuf> {
+    let user = profile::profile_dir().map(|dir| dir.join("commands"));
+    user.into_iter()
+        .chain(files::project_folders(workspace, "commands"))
+        .flat_map(|folder| files::markdown_files(&folder))
+        .map(|(_, path)| path)
+        .collect()
 }
 
 /// The commands in `folder` and its subfolders; a file in a subfolder is named with ':' between
 /// the parts.
 fn read_folder(folder: &Path, origin: Origin) -> Vec<Command> {
-    let mut found = Vec::new();
-    walk(folder, &mut Vec::new(), &mut found);
-    found
+    files::markdown_files(folder)
         .into_iter()
         .filter_map(|(parts, path)| {
             let text = fs::read_to_string(&path).ok()?;
@@ -49,77 +49,32 @@ fn read_folder(folder: &Path, origin: Origin) -> Vec<Command> {
         .collect()
 }
 
-fn walk(folder: &Path, parts: &mut Vec<String>, found: &mut Vec<(Vec<String>, PathBuf)>) {
-    let Ok(entries) = fs::read_dir(folder) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if path.is_dir() {
-            parts.push(name);
-            walk(&path, parts, found);
-            parts.pop();
-        } else if let Some(stem) = name.strip_suffix(".md") {
-            let mut named = parts.clone();
-            named.push(stem.to_owned());
-            found.push((named, path));
-        }
-    }
-}
-
 /// A command from a file's text: the front matter's description and argument hint, the first
 /// line of the body when there is no description.
 fn command(name: String, text: &str, origin: Origin) -> Command {
     let text = text.replace("\r\n", "\n");
-    let (front, body) = front_matter(&text);
-    let field = |key: &str| {
-        front.iter().find_map(|line| {
-            let value = line.strip_prefix(key)?.strip_prefix(':')?;
-            Some(unquote(value.trim()))
-        })
-    };
-    let description = field("description").unwrap_or_else(|| {
-        body.lines()
+    let front = front_matter::parse(&text);
+    let description = match front.get("description") {
+        Some(description) => description.to_owned(),
+        None => front
+            .body
+            .lines()
             .map(str::trim)
             .find(|line| !line.is_empty())
             .unwrap_or_default()
-            .to_owned()
-    });
+            .to_owned(),
+    };
     Command {
         name,
         description,
         aliases: Vec::new(),
-        hint: field("argument-hint").filter(|hint| !hint.is_empty()),
+        hint: front
+            .get("argument-hint")
+            .filter(|hint| !hint.is_empty())
+            .map(str::to_owned),
         origin,
         fullscreen_only: false,
     }
-}
-
-/// The front matter's lines between the '---' fences, and the body after them.
-fn front_matter(text: &str) -> (Vec<&str>, &str) {
-    let Some(rest) = text.strip_prefix("---\n") else {
-        return (Vec::new(), text);
-    };
-    match rest.find("\n---") {
-        Some(end) => {
-            let body = rest[end + 4..].trim_start_matches(['-']);
-            (rest[..end].lines().collect(), body)
-        }
-        None => (Vec::new(), text),
-    }
-}
-
-fn unquote(value: &str) -> String {
-    for quote in ['"', '\''] {
-        if let Some(inner) = value
-            .strip_prefix(quote)
-            .and_then(|value| value.strip_suffix(quote))
-        {
-            return inner.to_owned();
-        }
-    }
-    value.to_owned()
 }
 
 #[cfg(test)]

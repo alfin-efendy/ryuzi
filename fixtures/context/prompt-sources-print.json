@@ -1,0 +1,100 @@
+{
+  "case": "prompt-sources-print",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "f3947fd9-992a-4be5-8474-a6c92a6465a6",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "directories, environment, proxy guard and mock as in instruction-files-print.json: a fresh per-run home {home} with {profile} = {home}\\profile as CLAUDE_CONFIG_DIR, TEMP and TMP in {home}\\temp, the workspace {ws} = {home}\\ws as the working directory, no .claude.json seeded (an untrusted workspace), PATH the Windows system directories only (git not on PATH)",
+    "HTTPS_PROXY and HTTP_PROXY name the node's assigned loopback port (19130 when measured), where nothing listened before or during any run",
+    "the probe text marker(tag) and the request layout ({instructionsReminder}, {attributionReminder}, the system-role environment message) as in instruction-files-print.json",
+    "stdin is written in full and then closed; an empty stdin is closed at once"
+  ],
+  "provider": { "tool": "tools/mock-provider", "reply": "Mock reply." },
+  "layout": {
+    "{profile}\\CLAUDE.md": "marker(user-CLAUDE.md)",
+    "{ws}\\CLAUDE.md": "marker(ws-CLAUDE.md)"
+  },
+  "instructionSources": [
+    { "path": "{profile}\\CLAUDE.md", "label": "user", "content": "marker(user-CLAUDE.md)" },
+    { "path": "{ws}\\CLAUDE.md", "label": "project", "content": "marker(ws-CLAUDE.md)" }
+  ],
+  "cases": [
+    {
+      "name": "prompt on stdin",
+      "argv": ["-p"],
+      "stdinUtf8": "Reply with one line.\n",
+      "providerRequests": 1,
+      "messages[0]": ["{instructionsReminder}", "{attributionReminder}", { "type": "text", "text": "Reply with one line.\n" }],
+      "stdoutUtf8": "Mock reply.\n",
+      "note": "the prompt block is stdin's text unchanged, its final LF kept"
+    },
+    {
+      "name": "prompt argument and stdin",
+      "argv": ["-p", "Reply with one line."],
+      "stdinUtf8": "Piped context line.\n",
+      "providerRequests": 1,
+      "messages[0]": ["{instructionsReminder}", "{attributionReminder}", { "type": "text", "text": "Reply with one line.\nPiped context line.\n" }],
+      "stdoutUtf8": "Mock reply.\n",
+      "note": "one prompt block: the argument, a LF, then stdin's text with its final LF (print/argument-and-stdin-join.json gives the join); the reminders stay before it, not between the two parts"
+    },
+    {
+      "name": "one stream-json user record",
+      "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
+      "stdinUtf8": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Reply with one line.\"}}\n",
+      "providerRequests": 1,
+      "messages[0]": ["{instructionsReminder}", "{attributionReminder}", { "type": "text", "text": "Reply with one line." }],
+      "stdout": "three records, system/init, assistant and result/success, framed as in print/stream-json-input.json ('one-user-record'); the init record's memory_paths holds only the auto-memory folder, no instruction file",
+      "note": "the record's string content becomes one text block after the two reminders, exactly as a prompt argument does"
+    },
+    {
+      "name": "two stream-json user records",
+      "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
+      "stdinUtf8": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Reply with one line.\"}}\n{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Reply with a second line.\"}]}}\n",
+      "providerRequests": 2,
+      "request1": { "messages[0]": ["{instructionsReminder}", "{attributionReminder}", { "type": "text", "text": "Reply with one line." }] },
+      "request2": {
+        "messageRoles": ["user", "system", "assistant", "user"],
+        "messages[0]": "unchanged from request 1: {instructionsReminder}, {attributionReminder}, the first prompt",
+        "messages[1]": "the same environment text, now a plain string without cache_control",
+        "messages[2]": [{ "type": "text", "text": "Mock reply." }],
+        "messages[3]": [{ "type": "text", "text": "Reply with a second line.", "cache_control": "ephemeral" }]
+      },
+      "stdout": "six records: system/init, assistant and result/success for each record, as in print/stream-json-input.json ('two-user-records')",
+      "note": "the instructions and attribution reminders are sent once, in the first user message only; the second record's block list is sent as given, with no reminder before it"
+    }
+  ],
+  "expected": {
+    "everyCase": {
+      "requestPath": "/v1/messages?beta=true",
+      "model": "claude-opus-5-5",
+      "tools": 14,
+      "messageRoles(request 1)": ["user", "system"],
+      "environmentLines": ["Primary working directory: {ws}", "Is a git repository: false"],
+      "instructionsPlacement": "messages[0] block 0, the {instructionsReminder} with the user source first, then the workspace source; the probe text appears nowhere else (not in the system field and not in the environment message)",
+      "attributionPlacement": "messages[0] block 1, right after the instructions reminder and before the prompt block",
+      "systemField": "three text blocks, the same in every case: a billing header line without cache_control, then two bundled blocks with cache_control ephemeral (system-prompt-options-print.json records them)",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "workspaceAfterExit": "unchanged",
+      "profileAfterExit": "the entries of instruction-files-print.json; no instruction file is created or changed",
+      "temporaryDirectoryAfterExit": ["claude/"]
+    }
+  },
+  "negativePath": "The prompt source does not move the reminders: whether the prompt comes from the argument, stdin, both, or a stream-json record, the instructions and attribution reminders are the first two blocks of the first user message and are not repeated for a later stream-json record.",
+  "ryuziDifference": {
+    "adr": "docs/adr/0001-parity-contract.md, docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md and docs/adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md",
+    "decided": [
+      "Ryuzi's sources are ~/.ryuzi/AGENTS.md (or that file under RYUZI_CONFIG_DIR) and the workspace AGENTS.md where these runs use {profile}\\CLAUDE.md and {ws}\\CLAUDE.md (ADR 0026); placement, order, labels and text follow this fixture.",
+      "The reminders' wording is bundled prose sent to the Provider, which Ryuzi writes itself (ADR 0025); their places and the probe text are the comparison. The attribution reminder names the comparator's product and link; Ryuzi's own wording names Ryuzi or none (ADR 0001)."
+    ]
+  },
+  "normalizations": [
+    "{home}, {ws}, {profile}, {projectKey}, {sessionId}, {epochMs} and {hex12} as in instruction-files-print.json.",
+    "Stream-json records: session_id, uuid, timestamps, durations, request_id and the init record's messaging_socket_path (a named pipe with 32 random hex digits) vary per run.",
+    "The temporary directory's file-watch probe is a transient file and not compared (ADR 0015).",
+    "Bundled reminder wording, the system field's text, tool definitions and the environment text other than the recorded lines are not recorded or compared."
+  ],
+  "coverage": "Two runs per case (run-1 and run-2), each in a fresh home under its own probe directory, agreed on stdout (stream-json records after the normalizations), stderr, exit status, the request count, every request's system blocks (by hash), message roles, every block's kind, order and cache_control, every instruction source's path, label kind and text, the prompt text and the directory entries added. No listener appeared on the proxy port, the Credential Manager target names were the same before and after, every process the runs started had exited, and the comparator's sha256 matched the pin before the first and after the last run. Not measured: a stream-json record with an image or a tool_result, a stream-json record that sets a different role, --input-format stream-json with text output, an argument with an empty stdin that is held open (cli/prompt-argument-with-held-stdin.json), and interactive prompts (interactive-instruction-layouts-120x40.json)."
+}

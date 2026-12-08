@@ -1,0 +1,37 @@
+{
+  "ticket": "P04",
+  "entry": "Wave 7 finding 10: move terminal presentation (Catalog::column, Command::shown_description and src/domain/mention.rs's rows) out of the domain layer into the TUI adapter, and read the workspace index off the UI thread for the first @ query, with the frames unchanged.",
+  "seam": "S2",
+  "conditions": "A refactor with the same observable behavior (AGENTS.md, plans/001 layout: terminal rendering stays in adapters). The description column (4, the longest listed '/name', 3) moves to src/adapters/input/tui/menu.rs beside the cap rule; the ' (user)' and ' (project)' suffixes move to the composer's menu rows; the @ token at the cursor, the text Tab and Enter put in the draft and the suggestions' common prefix move from src/domain/mention.rs to src/adapters/input/tui/mentions.rs, which also lays out the suggestions as rows. src/domain/mention.rs keeps the index, its ranking and the merge of file and agent suggestions, which hold no cells or draft positions. The index is read on a worker thread that the first '@' starts (a bare '@' or a query), as the comparator starts its file index refresh at that point (static reading of its file suggestions); until the worker is done a query shows the list it would show with an empty index (no file rows), and when it is done the composer makes the list again from the draft on the next tick (a 10 ms poll while the worker runs), so a settled frame is the same as before. The comparator's first query in a large workspace and its refresh of the index after files change were not measured; Ryuzi keeps the index for the session. Check: every test of tests/terminal_discovery.rs, the composer's and the menu's unit tests, and the menu frames of the other pseudo-console suites pass unchanged before and after the move, plus a unit test that the first query does not wait for the index. Correction, 2026-12-08 (fix round of 748f9ef): the move in 28c0aae removed Catalog::column's two unit assertions (23 for the built-ins, 28 with the project command frontend:forms:field) instead of moving them; 1707c8b restores them in the composer's the_description_column_follows_the_listed_names_only, which also checks that a hidden command listed by its exact name (/workflow-launch-exec, 21 cells) leaves the column at 23. In the same round the @ list's label column, path shortening and description cut count terminal cells (748f9ef, mentions::row with view::grapheme_cells and view::cut), as the rest of the view does; rows of ASCII text are unchanged, and wide characters in @ rows have no fixture and are unverified.",
+  "evidence": {
+    "F03": [
+      ".scratch/full-product/waves/w7.md",
+      "fixtures/discovery/mention-list-80x24.json",
+      "fixtures/discovery/mention-list-git-commits-120x40.json",
+      "fixtures/discovery/slash-menu-120x40.json"
+    ]
+  },
+  "gates": [],
+  "predecessors": ["P03"],
+  "testName": "the_first_query_does_not_wait_for_the_index",
+  "read": [".scratch/full-product/waves/w7.md"],
+  "tests": [
+    "tests/terminal_discovery.rs",
+    "src/adapters/input/tui/composer.rs",
+    "src/adapters/input/tui/menu.rs",
+    "src/adapters/input/tui/mentions.rs",
+    "src/domain/mention.rs",
+    "src/domain/command.rs"
+  ],
+  "source": [
+    "src/domain/command.rs",
+    "src/domain/mention.rs",
+    "src/adapters/input/tui.rs",
+    "src/adapters/input/tui/composer.rs",
+    "src/adapters/input/tui/mentions.rs",
+    "src/adapters/input/tui/menu.rs",
+    "src/adapters/input/tui/view.rs"
+  ],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-08)"
+}
