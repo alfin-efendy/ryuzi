@@ -1,0 +1,43 @@
+{
+  "case": "tall-draft-footer",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "97906d6f-ee55-4f0f-abbf-e732fd5c80fc",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the probe directories, environment and seeded onboarding of fixtures/terminal/editor-ide-name-hint-120x40.json: trusted workspace, default fullscreen renderer, no arguments, the loopback logger as proxy and base URL (it logged no connection), the git egress variables set with a stub that logged nothing",
+    "two cases, two runs each in fresh profiles (tall-80x24 and tall-120x40, r01 and r02 of evidenceId), without the serial lock",
+    "steps: the composer idles 2.5 s after its first frame; then for each line 'line NN' typed, 0.25 s, snapshot ('lineNN'), Ctrl+J before the next line: 12 lines at 80x24, 20 lines at 120x40. Then Up once per line but one (60 ms apart), 0.3 s, snapshot ('top'); 5.5 s, snapshot ('later'); Ctrl+C, 1.2 s, snapshot ('cleared'); Ctrl+C twice to exit"
+  ],
+  "size": [{ "columns": 80, "rows": 24 }, { "columns": 120, "rows": 40 }],
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "footer": "the footer row stays on the screen's last row with '  ⏵⏵ auto mode on (shift+tab to cycle)' for every draft height measured, up to 12 lines at 24 rows and 20 lines at 40 rows: it is never dropped. The lower rule stays on the row above it (row 22 at 24 rows, row 38 at 40 rows)",
+    "visibleDraftRows": "the draft area grows by one row per line, its upper rule moving up, until it holds 7 rows at 24 rows and 15 rows at 40 rows, that is rows / 2 − 5. A longer draft scrolls inside that area: the upper rule becomes '─── ↑ {n} more ' followed by rule cells, where n is the number of lines above the area, and the cursor's line stays in view",
+    "rows80x24": [
+      { "at": "line01", "rules": [20, 22], "draft": ["❯ line 01"] },
+      { "at": "line07", "rules": [14, 22], "draft": ["❯ line 01", "  line 02 … line 07 (one per row)"] },
+      { "at": "line08", "rules": [14, 22], "upperRule": "─── ↑ 1 more ", "draft": ["  line 02 … line 08 (one per row)"] },
+      { "at": "line12", "rules": [14, 22], "upperRule": "─── ↑ 5 more ", "draft": ["  line 06 … line 12 (one per row)"], "cursor": "row 21, cell 9" },
+      { "at": "top", "rules": [14, 22], "upperRule": "plain", "lowerRule": "─── ↓ 5 more ", "draft": ["❯ line 01", "  line 02 … line 07"], "cursor": "row 15, cell 9" },
+      { "at": "cleared", "rules": [20, 22], "draft": ["❯ "] }
+    ],
+    "rows120x40": [
+      { "at": "line01", "rules": [36, 38], "draft": ["❯ line 01"] },
+      { "at": "line15", "rules": [22, 38], "draft": ["❯ line 01", "  line 02 … line 15"] },
+      { "at": "line16", "rules": [22, 38], "upperRule": "─── ↑ 1 more " },
+      { "at": "line20", "rules": [22, 38], "upperRule": "─── ↑ 5 more ", "draft": ["  line 06 … line 20"], "cursor": "row 37, cell 9" },
+      { "at": "top", "rules": [22, 38], "lowerRule": "─── ↓ 5 more ", "draft": ["❯ line 01", "  line 02 … line 15"], "cursor": "row 23, cell 9" },
+      { "at": "cleared", "rules": [36, 38], "draft": ["❯ "] }
+    ],
+    "aboveRow": "the row above the upper rule shows the editor hint '{padTo53}ctrl+g to edit in Notepad' at 80 columns ('{padTo93}…' at 120) from the second line on, and the effort notice once that hint has ended (timed, not compared)",
+    "negativePath": "on screens of 12 rows or fewer an inline draft that fills the screen leaves no footer row (fixtures/terminal/paste-threshold-short-screens.json); at 24 and 40 rows the footer stays"
+  },
+  "staticReading": "the input area's maximum height is max(3, floor(rows / 2) − rowsAroundInput), where rowsAroundInput is measured from the layout around the input box (the rules, the footer and the row above). The observed caps, 7 and 15, give rowsAroundInput = 5 at both sizes",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/composer-editing-120x40.json; {padToN} pads with spaces so that the text after it starts at cell N; the prompt ❯ is followed by U+00A0, compared as a space; trailing spaces are ignored; 'rules' are the 0-based rows of the upper and lower rule; an 'upperRule' or 'lowerRule' text is the rule row's start before its trailing rule cells. The row above the upper rule changes with the editor hint's timer and is not compared."
+  ],
+  "coverage": "Two runs per size agreed on every snapshot, the row above the upper rule included. Not covered: drafts whose lines wrap, sizes between 13 and 23 rows and above 40, a placeholder or a hint in the footer row while the draft is capped, Page Up and Page Down, the classic renderer."
+}
