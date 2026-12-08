@@ -759,6 +759,102 @@ fn assistant_records_leave_out_a_request_id_the_server_did_not_send() {
     assert_eq!(run.requests.len(), 1);
 }
 
+/// Print mode's JSON writers escape what the comparator's do: U+007F to U+009F, U+2028, U+2029
+/// and the format characters (Cf) as lowercase `\uXXXX`, an astral one as its surrogate pair,
+/// in every stream-json record (here the assistant record and the result, with stream-json output
+/// and with stream-json input) and in `--output-format json`'s result. Text output writes the reply
+/// as it came (evidence f9391fa4-092d-4289-bc24-c02191e9f370, x-all-sj, x-all-json, x-all-text
+/// and x-all-input; evidence 86ddc7f9-361b-4d5f-9466-1a56d1fa8512, a-escapes2, a-escapes2-input
+/// and a-escapes-text).
+#[test]
+fn json_output_escapes_what_the_comparator_escapes() {
+    let reply = "p2029[\u{2029}] nel[\u{85}] del[\u{7F}] bom[\u{FEFF}] zwsp[\u{200B}] \
+                 shy[\u{AD}] c1[\u{9F}] tag[\u{E0001}] ctl[\u{1}] q[\"\\] \
+                 kept[\u{A0}\u{2027}\u{202F}é✓\u{1F600}<>]";
+    let escaped = "p2029[\\u2029] nel[\\u0085] del[\\u007f] bom[\\ufeff] zwsp[\\u200b] \
+                   shy[\\u00ad] c1[\\u009f] tag[\\udb40\\udc01] ctl[\\u0001] q[\\\"\\\\] \
+                   kept[\u{A0}\u{2027}\u{202F}é✓\u{1F600}<>]";
+    let mock = [
+        "--target-model",
+        MODEL,
+        "--respond",
+        &format!("reply:{reply}"),
+    ];
+    let user = "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Say hello.\"}}\n";
+    let input = [
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+    ];
+    let streams = [
+        Run::new(
+            &[
+                "-p",
+                "Say hello.",
+                "--output-format",
+                "stream-json",
+                "--verbose",
+            ],
+            "",
+            &mock,
+            &[],
+        ),
+        Run::new(&input, user, &mock, &[]),
+    ];
+    for run in &streams {
+        assert_eq!(
+            (run.stderr.as_str(), run.code),
+            ("", Some(0)),
+            "{}",
+            run.stdout
+        );
+        let records = run.records();
+        assert_eq!(
+            kinds(&records),
+            ["system/init", "assistant", "result/success"]
+        );
+        assert_eq!(
+            records[1]["message"]["content"].array()[0]["text"].str(),
+            reply
+        );
+        assert_eq!(records[2]["result"].str(), reply);
+        let lines: Vec<&str> = run.stdout.lines().collect();
+        assert!(
+            lines[1].contains(&format!("\"text\":\"{escaped}\"")),
+            "{}",
+            lines[1]
+        );
+        assert!(
+            lines[2].contains(&format!("\"result\":\"{escaped}\"")),
+            "{}",
+            lines[2]
+        );
+    }
+
+    let json = Run::new(
+        &["-p", "Say hello.", "--output-format", "json"],
+        "",
+        &mock,
+        &[],
+    );
+    assert_eq!((json.stderr.as_str(), json.code), ("", Some(0)));
+    assert!(
+        json.stdout.contains(&format!("\"result\":\"{escaped}\"")),
+        "{}",
+        json.stdout
+    );
+    assert_eq!(Json::parse(json.stdout.trim_end())["result"].str(), reply);
+
+    let text = Run::new(&["-p", "Say hello."], "", &mock, &[]);
+    assert_eq!(
+        (text.stdout, text.stderr, text.code),
+        (format!("{reply}\n"), String::new(), Some(0))
+    );
+}
+
 /// The type a line that is not JSON names is the first `"type"` member the comparator's pattern
 /// finds there: whitespace allowed around the colon, then 1 to 40 word characters or '-' in
 /// quotes; otherwise `unknown` (chunk-f1f52pf1.js; evidence
@@ -805,18 +901,65 @@ fn a_malformed_line_names_the_type_the_comparators_pattern_finds() {
 /// with its own init, assistant and result records under one session; the second request carries
 /// the first exchange, and the second result counts the run's usage in modelUsage.
 #[test]
-fn stream_json_input_runs_each_user_record_as_its_own_turn() {
+fn stream_json_input_runs_two_user_records_one_after_the_other() {
     let fixture = common::fixture("print/stream-json-input.json");
     let variant = variant(&fixture, "two-user-records");
+    let run = two_turns(&fixture, variant["stdinUtf8"].str());
+    assert_body(
+        &run.bodies()[1],
+        &[
+            ("user", "Say hello."),
+            ("assistant", "Hello world."),
+            ("user", "Say goodbye."),
+        ],
+    );
+}
+
+/// Five user records written at once, with blank lines between them: the first runs as its own
+/// Turn, and the comparator joins the four queued behind it with LF, as written, into the prompt of
+/// one more Turn. The run writes the records of the fixture's two-user-records variant (evidence
+/// f9391fa4-092d-4289-bc24-c02191e9f370, q-five, q-multiline, q-padded and q-blank-between;
+/// evidence 86ddc7f9-361b-4d5f-9466-1a56d1fa8512, b-three and b-four).
+#[test]
+fn stream_json_input_joins_the_records_queued_behind_the_first() {
+    let fixture = common::fixture("print/stream-json-input.json");
+    let user = |text: &str| {
+        format!(
+            "{{\"type\":\"user\",\"message\":{{\"role\":\"user\",\"content\":{}}}}}\n",
+            common::json::quote(text)
+        )
+    };
+    let prompts = [
+        "Say hello.",
+        "Say goodbye.",
+        "Line one.\nLine two.\n",
+        "  Padded.  ",
+        "\tLast.",
+    ];
+    let stdin = prompts.map(user).join("\n");
+    let run = two_turns(&fixture, &stdin);
+    assert_body(
+        &run.bodies()[1],
+        &[
+            ("user", "Say hello."),
+            ("assistant", "Hello world."),
+            (
+                "user",
+                "Say goodbye.\nLine one.\nLine two.\n\n  Padded.  \n\tLast.",
+            ),
+        ],
+    );
+}
+
+/// Runs `stdin` against the plan of `print/stream-json-input.json`'s two-user-records variant and
+/// checks that it wrote that variant's records from two requests, the first with the first record
+/// alone.
+fn two_turns(fixture: &Json, stdin: &str) -> Run {
+    let variant = variant(fixture, "two-user-records");
     let mut mock = vec!["--reply", "ok", "--target-model", MODEL];
     let plan = variant["providerPlan"].strings();
     mock.extend(plan.iter().map(String::as_str));
-    let run = Run::new(
-        &fixture["argv"].strings(),
-        variant["stdinUtf8"].str(),
-        &mock,
-        &[],
-    );
+    let run = Run::new(&fixture["argv"].strings(), stdin, &mock, &[]);
 
     let expected = &variant["expected"];
     assert_eq!(run.stderr, expected["stderrUtf8"].str());
@@ -839,15 +982,8 @@ fn stream_json_input_runs_each_user_record_as_its_own_turn() {
     let bodies = run.bodies();
     assert_eq!(bodies.len(), 2);
     assert_body(&bodies[0], &[("user", "Say hello.")]);
-    assert_body(
-        &bodies[1],
-        &[
-            ("user", "Say hello."),
-            ("assistant", "Hello world."),
-            ("user", "Say goodbye."),
-        ],
-    );
     run.assert_entries();
+    run
 }
 
 fn variant<'a>(fixture: &'a Json, name: &str) -> &'a Json {
