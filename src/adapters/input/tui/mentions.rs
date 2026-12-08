@@ -5,7 +5,7 @@
 
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::view;
+use super::{draft, view};
 use crate::domain::mention::Suggestion;
 
 /// The cells a row leaves of the width for a path: the margin, the marker and the '+ ' icon,
@@ -160,7 +160,7 @@ fn shortened(path: &str, room: usize) -> String {
 
 /// The cells `text` takes, grapheme by grapheme.
 fn cells(text: &str) -> usize {
-    text.graphemes(true).map(view::grapheme_cells).sum()
+    text.graphemes(true).map(draft::grapheme_cells).sum()
 }
 
 /// The whole graphemes of `text`, from its start or, `from_end`, from its end, that fit in
@@ -174,7 +174,7 @@ fn fitting(text: &str, room: usize, from_end: bool) -> String {
     let mut kept: Vec<&str> = graphemes
         .into_iter()
         .take_while(|grapheme| {
-            used += view::grapheme_cells(grapheme);
+            used += draft::grapheme_cells(grapheme);
             used <= room
         })
         .collect();

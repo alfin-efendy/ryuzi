@@ -1,9 +1,12 @@
 //! Keys from the console's virtual-terminal input: the text the console host sends while the
 //! shell reads in raw VT mode (input mode 0x0208), parsed into the keys and pastes the shell acts
-//! on. A lone ESC is held as an incomplete sequence for [`ESCAPE_HOLD`]; a letter or digit, CR or
-//! DEL that arrives within the hold joins it as a meta key, as the comparator's reader does, and
-//! any other character ends the hold at once (fixtures/terminal/lone-esc-hold-120x40.json,
-//! esc-meta-pair-gaps-120x40.json, esc-key-pairs-120x40.json).
+//! on. A lone ESC is held as an incomplete sequence for [`ESCAPE_HOLD`], and a key that arrives
+//! within the hold may join it as a meta key. The comparator was measured joining the lowercase
+//! letters but v, the capitals A B D F P T Y Z, the digits, Tab, CR and DEL, and ending the hold
+//! at once at a full stop, ESC or Left (fixtures/terminal/lone-esc-hold-120x40.json,
+//! esc-meta-pair-gaps-120x40.json, esc-key-pairs-120x40.json,
+//! esc-key-pairs-more-keys-120x40.json). The keys not measured follow the same rule: every ASCII
+//! letter and digit joins, and any other character ends the hold.
 
 use std::time::Duration;
 
@@ -34,7 +37,7 @@ pub enum Key {
     End,
     CtrlHome,
     CtrlEnd,
-    /// ESC followed by a letter or digit within the hold: Alt (meta) and that character.
+    /// ESC followed by a letter, digit or Tab within the hold: Alt (meta) and that character.
     Meta(char),
     /// ESC CR within the hold.
     MetaEnter,
@@ -177,7 +180,7 @@ fn escape(text: &str) -> Parsed {
         },
         '\r' => key(2, Key::MetaEnter),
         '\x7f' => key(2, Key::MetaBackspace),
-        c if c.is_ascii_alphanumeric() => key(2, Key::Meta(c)),
+        c if c.is_ascii_alphanumeric() || c == '\t' => key(2, Key::Meta(c)),
         // Any other character, ESC included, ends the hold at once: Escape, then that character.
         _ => key(1, Key::Esc),
     }

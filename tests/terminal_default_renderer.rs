@@ -261,30 +261,27 @@ fn cells_of(clusters: &[Cluster]) -> usize {
 }
 
 /// How many times a unit of `unit` cells must follow `prefix` cells for a path to pass the
-/// header's cut of `room` cells by two units, so that the cut falls inside the repeated run.
-fn repeats(prefix: usize, unit: usize, room: usize) -> usize {
-    assert!(
-        prefix + 2 * unit < room,
-        "the test root leaves {prefix} cells before the repeated run, too many for the header's \
-         {room}-cell cut to fall inside it: set RYUZI_TEST_ROOT to a shorter directory"
-    );
-    (room + 2 * unit - prefix).div_ceil(unit)
+/// header's cut of `room` cells by two units, or none when a whole unit would not come before
+/// the cut, which then falls outside the repeated run.
+fn repeats(prefix: usize, unit: usize, room: usize) -> Option<usize> {
+    (prefix + unit < room).then(|| (room + 2 * unit - prefix).div_ceil(unit))
 }
 
 /// The Workspace name of a header case after a parent of `prefix` cells and its backslash: the
-/// long names repeat their unit only as often as the cut needs.
-fn header_case(case: &str, prefix: usize, room: usize) -> Vec<Cluster> {
-    let long = |head: Vec<Cluster>, unit: Vec<Cluster>| -> Vec<Cluster> {
-        let count = repeats(prefix + cells_of(&head), cells_of(&unit), room);
+/// long names repeat their unit only as often as the cut needs, and there is none when the
+/// parent leaves too little room before the cut.
+fn header_case(case: &str, prefix: usize, room: usize) -> Option<Vec<Cluster>> {
+    let long = |head: Vec<Cluster>, unit: Vec<Cluster>| -> Option<Vec<Cluster>> {
+        let count = repeats(prefix + cells_of(&head), cells_of(&unit), room)?;
         let run = (0..count).flat_map(|_| unit.clone());
-        head.into_iter().chain(run).collect()
+        Some(head.into_iter().chain(run).collect())
     };
-    match case {
+    let name = match case {
         "cjk-short" => narrow("ws-工作区 テスト"),
-        "cjk-long" => long(narrow("ws-a"), narrow("漢")),
+        "cjk-long" => long(narrow("ws-a"), narrow("漢"))?,
         "space-short" => narrow("ws with spaces"),
         "space-long" => [
-            long(narrow("ws  with  spaces "), narrow("word ")),
+            long(narrow("ws  with  spaces "), narrow("word "))?,
             narrow("z"),
         ]
         .concat(),
@@ -299,9 +296,9 @@ fn header_case(case: &str, prefix: usize, room: usize) -> Vec<Cluster> {
             thumbs(),
         ]
         .concat(),
-        "emo-long" => long(narrow("ws-"), woman()),
-        "wt-long-oddcell" => long(narrow("ws-a"), woman()),
-        "comb-long" => long(narrow("ws-a"), acute()),
+        "emo-long" => long(narrow("ws-"), woman())?,
+        "wt-long-oddcell" => long(narrow("ws-a"), woman())?,
+        "comb-long" => long(narrow("ws-a"), acute())?,
         "mix-evencell" | "mix-oddcell" => [
             narrow("ws-a"),
             woman(),
@@ -315,10 +312,11 @@ fn header_case(case: &str, prefix: usize, room: usize) -> Vec<Cluster> {
             narrow("w end"),
         ]
         .concat(),
-        "flag-long-evencell" => long(narrow("ws-a"), flag()),
-        "thumb-long-evencell" => long(narrow("ws-"), thumbs_followed()),
+        "flag-long-evencell" => long(narrow("ws-a"), flag())?,
+        "thumb-long-evencell" => long(narrow("ws-"), thumbs_followed())?,
         other => panic!("no header case {other}"),
-    }
+    };
+    Some(name)
 }
 
 #[test]
@@ -363,10 +361,10 @@ fn header_paths_are_cut_by_grapheme_and_cell() {
         // sequence on an even or odd cell (the header's path starts at cell 11).
         let (parent, name) = (1..=6)
             .map(|length| format!("{root}\\{}", "h".repeat(length)))
-            .map(|parent| {
+            .filter_map(|parent| {
                 let prefix = parent.chars().count() + 1;
-                let name = header_case(case, prefix, room);
-                (parent, name)
+                let name = header_case(case, prefix, room)?;
+                Some((parent, name))
             })
             .find(|(parent, name)| {
                 let prefix = parent.chars().count() + 1;
@@ -384,7 +382,13 @@ fn header_paths_are_cut_by_grapheme_and_cell() {
                     _ => true,
                 }
             })
-            .unwrap();
+            .unwrap_or_else(|| {
+                panic!(
+                    "{case}: no parent under this RYUZI_TEST_ROOT ({} characters) puts the cut \
+                     where the fixture puts it: set it to a shorter directory",
+                    common::test_root().to_string_lossy().chars().count()
+                )
+            });
         let name_text: String = name.iter().map(|c| c.text.as_str()).collect();
         let workspace = std::path::PathBuf::from(format!("{parent}\\{name_text}"));
         let units = workspace.as_os_str().encode_wide().count();
@@ -1940,13 +1944,14 @@ fn emoji_sequences_in_the_draft_transcript_and_header() {
         assert_shifted(screen, index, &text, flags, context);
         flags += usize::from(text.contains(jp));
     }
-    assert_eq!(
-        row(screen, 37),
-        format!("  {}", "y".repeat(16)),
-        "{context}"
+    let moved = assert_shifted(screen, 37, &format!("  {}", "y".repeat(16)), flags, context);
+    // The second inverse cell at row 37, cell 0, which the capture's emulator shows for the
+    // comparator too, is the harness's (narrowed).
+    let cursor = inverse_cells(screen);
+    assert!(
+        cursor == [(37, 18 - moved)] || cursor == [(37, 0), (37, 18 - moved)],
+        "{context}: drawn cursor {cursor:?}"
     );
-    // The comparator's second inverse cell at row 37, cell 0 is the harness's (narrowed).
-    assert_drawn_cursor(screen, 37, 18, context);
 
     // transcript: the echo breaks after 117 cells and the reply after 118, every row at its
     // own column.

@@ -174,6 +174,9 @@ pub struct Composer {
     /// The placeholder of the last long paste, and when it was pasted.
     paste_hint: Option<(String, Instant)>,
     pastes: usize,
+    /// The number and text of the last placeholder pasted, which a paste of the same text expands
+    /// while it is the draft's highest-numbered placeholder.
+    last_paste: Option<(usize, String)>,
     catalog: Catalog,
     files: Option<Files>,
     /// The agents the @ list offers.
@@ -852,9 +855,29 @@ impl Composer {
         self.catalog.find(name)?.hint.clone()
     }
 
-    /// Inserts a paste, or a placeholder for it when it is long.
+    /// Inserts a paste, or a placeholder for it when it is long. A paste of the last placeholder's
+    /// text, while that placeholder is the draft's highest-numbered, expands it in place instead,
+    /// the cursor after the text, with or without the hint showing
+    /// (fixtures/terminal/second-paste-expand-120x40.json).
     fn paste(&mut self, text: &str, now: Instant, rows: usize) {
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        let repeated = self
+            .last_paste
+            .as_ref()
+            .filter(|(_, last)| *last == text)
+            .map(|(number, _)| *number);
+        let highest = self
+            .draft
+            .placeholders()
+            .into_iter()
+            .max_by_key(|(_, _, number)| *number);
+        if let (Some(number), Some((start, end, highest))) = (repeated, highest) {
+            if highest == number {
+                self.draft.replace(start, end, &text);
+                self.last_paste = None;
+                return;
+            }
+        }
         let breaks = text.matches('\n').count();
         let most = PASTE_BREAKS.min(rows.saturating_sub(PASTE_ROWS_KEPT));
         if text.chars().count() <= PASTE_LIMIT && breaks <= most {
@@ -865,6 +888,7 @@ impl Composer {
         let placeholder = draft::placeholder(self.pastes, breaks);
         self.draft.insert(&placeholder);
         self.paste_hint = Some((placeholder, now));
+        self.last_paste = Some((self.pastes, text));
     }
 
     /// Ends the windows and hints whose time is over, and makes the list again when the index
@@ -946,11 +970,32 @@ fn editor_name() -> String {
 }
 
 /// The editor command is VISUAL if it is not empty, else EDITOR if it is not empty, else
-/// 'start /wait notepad'. Its name comes from a table by the whole command, lowercased and
-/// trimmed; else by the base name of its first space-separated word, lowercased; else it is that
-/// lowercased base name with its first letter capitalized, or the whole command so when it has no
-/// base name (fixtures/terminal/editor-name-hint-120x40.json).
+/// 'start /wait notepad'. Its name comes from the IDE table by the whole command as it is
+/// (fixtures/terminal/editor-ide-name-hint-120x40.json); else from a table by the whole command,
+/// lowercased and trimmed; else by the base name of its first space-separated word, lowercased;
+/// else it is that lowercased base name with its first letter capitalized, or the whole command so
+/// when it has no base name (fixtures/terminal/editor-name-hint-120x40.json).
 fn named_editor(visual: Option<String>, editor: Option<String>) -> String {
+    const IDES: [(&str, &str); 18] = [
+        ("cursor", "Cursor"),
+        ("windsurf", "Devin Desktop"),
+        ("vscode", "VS Code"),
+        ("intellij", "IntelliJ IDEA"),
+        ("pycharm", "PyCharm"),
+        ("webstorm", "WebStorm"),
+        ("phpstorm", "PhpStorm"),
+        ("rubymine", "RubyMine"),
+        ("clion", "CLion"),
+        ("goland", "GoLand"),
+        ("rider", "Rider"),
+        ("datagrip", "DataGrip"),
+        ("appcode", "AppCode"),
+        ("dataspell", "DataSpell"),
+        ("aqua", "Aqua"),
+        ("gateway", "Gateway"),
+        ("fleet", "Fleet"),
+        ("androidstudio", "Android Studio"),
+    ];
     const NAMES: [(&str, &str); 12] = [
         ("code", "VS Code"),
         ("cursor", "Cursor"),
@@ -976,6 +1021,9 @@ fn named_editor(visual: Option<String>, editor: Option<String>) -> String {
         .flatten()
         .find(|value| !value.is_empty())
         .unwrap_or_else(|| "start /wait notepad".into());
+    if let Some((_, shown)) = IDES.iter().find(|(key, _)| *key == command) {
+        return (*shown).to_owned();
+    }
     if let Some(shown) = look_up(&command.trim().to_lowercase()) {
         return (*shown).to_owned();
     }

@@ -4,8 +4,20 @@
 //! where the comparator's row shows blank cells or the next character
 //! (fixtures/terminal/header-emoji-and-combining-paths-120x40.json: no joiner or laptop on the
 //! emoji rows).
+//!
+//! A flag, a pair of regional indicators, takes two cells in a frame, and conpty sends a row it
+//! repaints from its first cell as one run of text. Written cell by cell, a row that showed a
+//! flag would be repainted from the changed cells only when it changes, and what follows the
+//! flag would stand where the frame put it; the comparator repaints such a row whole, and the
+//! text after its flag follows the flag's cells directly on the harness's screen
+//! (fixtures/terminal/emoji-sequences-draft-transcript-header-120x40.json, cellsOnScreen). A row
+//! that shows or showed a flag is therefore written whole when it changes, unless it was blank
+//! before the frame: then its changed cells are all it shows, and its blanks are left unwritten,
+//! as they were before, since conhost gives a combining mark and a skin tone cells of their own
+//! and a blank written after either lands on what follows it (on the emo-short header row of
+//! header-emoji-and-combining-paths-120x40.json it erased the flag and the thumb's tone).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
 use ratatui::backend::{Backend, ClearType, WindowSize};
@@ -18,7 +30,8 @@ use super::draft;
 const JOINER: char = '\u{200d}';
 
 /// A backend that, right after it writes a joined emoji, writes blank cells over the cells the
-/// console draws its tail in, and then writes again what the frame shows there.
+/// console draws its tail in, and then writes again what the frame shows there; and that writes
+/// whole a row, not blank before, that shows or showed a flag.
 pub struct Joined<B> {
     inner: B,
     /// What the frames drawn since the screen was last cleared show, by row and column, without
@@ -44,6 +57,22 @@ impl<B> Joined<B> {
             false => self.shown.insert((y, x), cell.clone()),
         };
     }
+
+    /// The rows among `rows` whose shown cells hold a flag, or with `any`, any cell.
+    fn showing(&self, rows: &BTreeSet<u16>, any: bool) -> BTreeSet<u16> {
+        self.shown
+            .iter()
+            .filter(|((y, _), cell)| rows.contains(y) && (any || flag(cell.symbol())))
+            .map(|((y, _), _)| *y)
+            .collect()
+    }
+}
+
+/// Whether `symbol` holds a regional indicator.
+fn flag(symbol: &str) -> bool {
+    symbol
+        .chars()
+        .any(|c| ('\u{1f1e6}'..='\u{1f1ff}').contains(&c))
 }
 
 /// The cells the frame gives `symbol`.
@@ -75,12 +104,27 @@ impl<B: Backend> Backend for Joined<B> {
     where
         I: Iterator<Item = (u16, u16, &'a Cell)>,
     {
+        let content: Vec<(u16, u16, &Cell)> = content.collect();
+        let rows: BTreeSet<u16> = content.iter().map(|(_, y, _)| *y).collect();
+        let drawn = self.showing(&rows, true);
+        let mut whole = self.showing(&rows, false);
         let mut pending = BTreeMap::new();
         for (x, y, cell) in content {
             self.remember(x, y, cell);
             pending.insert((y, x), cell.clone());
         }
+        whole.extend(self.showing(&rows, false));
+        whole.retain(|y| drawn.contains(y));
         let columns = self.inner.size()?.width;
+        for y in whole {
+            let mut x = 0;
+            while x < columns {
+                let cell = pending
+                    .entry((y, x))
+                    .or_insert_with(|| self.shown.get(&(y, x)).cloned().unwrap_or(Cell::EMPTY));
+                x = x.saturating_add(cells(cell.symbol()).max(1));
+            }
+        }
         let mut written = Vec::with_capacity(pending.len());
         while let Some(((y, x), cell)) = pending.pop_first() {
             let from = x.saturating_add(cells(cell.symbol()));
@@ -282,12 +326,19 @@ mod tests {
     const FLAG: &str = "\u{1f1ef}\u{1f1f5}";
 
     #[test]
-    fn a_row_that_holds_or_held_a_flag_is_written_whole() {
+    fn a_row_that_shows_or_showed_a_flag_is_written_whole_when_it_changes() {
         // fixtures/terminal/emoji-sequences-draft-transcript-header-120x40.json: conpty sends a
         // row as one run from its first cell when all of it was written, as the comparator
         // writes its rows; the capture then shows the text after a flag right after its cell.
+        // On a blank row only the cells drawn are written
+        // (header-emoji-and-combining-paths-120x40.json, emo-short).
         let mut backend = joined(8);
-        draw(&mut backend, &[(0, "c"), (2, FLAG), (5, "d")]);
+        let written = draw(&mut backend, &[(0, "c"), (2, FLAG), (5, "d")]);
+        assert_eq!(written, cells_of(&[(0, "c"), (2, FLAG), (5, "d")]));
+        let mut other = joined(4);
+        draw(&mut other, &[(0, "a")]);
+        let written = draw(&mut other, &[(1, FLAG)]);
+        assert_eq!(written, cells_of(&[(0, "a"), (1, FLAG), (3, " ")]));
         // Only the cursor's cell changed; the whole row is written, the flag's second cell
         // left to it.
         let written = draw(&mut backend, &[(6, "x")]);
