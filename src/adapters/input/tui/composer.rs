@@ -12,7 +12,7 @@ use std::fmt::Debug;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use super::draft::Draft;
+use super::draft::{self, Draft};
 use super::keys::{Input, Key};
 use super::menu::{Item, Menu};
 use super::view::Entry;
@@ -56,6 +56,23 @@ pub enum Effect {
     Switch(Renderer, String),
     /// Adds this entry to the transcript.
     Transcript(Entry),
+    /// Submits this prompt.
+    Submit(String),
+    /// `/login <provider>`, typed as `line`.
+    Login {
+        provider: String,
+        line: String,
+    },
+    /// `/logout <provider>`, typed as `line`.
+    Logout {
+        provider: String,
+        line: String,
+    },
+    /// `/model <selector>`, typed as `line`.
+    Model {
+        selector: String,
+        line: String,
+    },
 }
 
 /// The open list and what it was made from. Nothing is selected until Down or Up when the list
@@ -105,8 +122,23 @@ pub struct Composer {
     list: Option<List>,
     /// Esc closed the list; it stays closed until the draft's text changes.
     dismissed: bool,
-    /// The last text this composer added to the history; the same text again is not added.
-    kept: Option<String>,
+    /// The texts this composer added to the history, oldest first: what Up recalls. The same
+    /// text as the last is not added again. History from earlier launches is not measured and
+    /// not recalled.
+    history: Vec<String>,
+    /// The history entry shown in place of the draft.
+    browsing: Option<Browse>,
+    /// A Turn is running: Enter keeps a prompt in the draft.
+    busy: bool,
+}
+
+/// A history entry shown in place of the draft: its place counted from the newest (1), its
+/// text, and the draft to come back to.
+#[derive(Debug)]
+struct Browse {
+    index: usize,
+    entry: String,
+    saved: Option<String>,
 }
 
 impl Composer {
@@ -124,6 +156,11 @@ impl Composer {
 
     pub fn draft(&self) -> &Draft {
         &self.draft
+    }
+
+    /// Whether a Turn is running.
+    pub fn set_busy(&mut self, busy: bool) {
+        self.busy = busy;
     }
 
     /// Offers the commands of `renderer`.
@@ -165,12 +202,16 @@ impl Composer {
             .paste_hint
             .take()
             .filter(|(placeholder, _)| text.contains(placeholder.as_str()));
+        // A cleared draft, by Ctrl+C, Esc twice or a command, leaves the history.
+        if text.is_empty() {
+            self.browsing = None;
+        }
         effects
             .into_iter()
             .filter(|effect| match effect {
-                Effect::History(text) if self.kept.as_ref() == Some(text) => false,
+                Effect::History(text) if self.history.last() == Some(text) => false,
                 Effect::History(text) => {
-                    self.kept = Some(text.clone());
+                    self.history.push(text.clone());
                     true
                 }
                 _ => true,
@@ -196,8 +237,10 @@ impl Composer {
                 }
                 self.exit = Some((ExitKey::CtrlD, now));
             }
-            // Esc draws nothing while a second Ctrl+C or Ctrl+D would exit.
-            Key::Esc if self.exit.is_some() || draft.is_empty() => {}
+            // Esc on an empty draft draws nothing, also while a second Ctrl+C or Ctrl+D would
+            // exit; on a draft typed after Ctrl+C within the Esc window it is the second press
+            // (fixtures/terminal/esc-window-ctrlc-120x40.json).
+            Key::Esc if draft.is_empty() => {}
             Key::Esc if self.esc.is_some() => {
                 let text = draft.text();
                 draft.clear();
@@ -212,15 +255,82 @@ impl Composer {
             Key::Delete => draft.delete(),
             Key::Left => draft.left(),
             Key::Right => draft.right(),
-            Key::Up => draft.up(width),
-            Key::Down => draft.down(width),
+            Key::Up => {
+                if !draft.up(width) {
+                    self.history_up();
+                }
+            }
+            Key::Down => {
+                if !draft.down(width) {
+                    self.history_down();
+                }
+            }
             Key::Home => draft.home(width),
             Key::End => draft.end(width),
             Key::Meta('b') => draft.word_left(),
             Key::Meta('f') => draft.word_right(),
-            Key::Tab | Key::CtrlHome | Key::CtrlEnd | Key::Meta(_) => {}
+            Key::Meta('d') => draft.delete_word_after(),
+            Key::MetaBackspace => draft.delete_word_before(),
+            Key::MetaEnter => draft.insert("\n"),
+            // meta-p opens the model picker, which waits for the Active Model (ADR 0018).
+            Key::Tab | Key::CtrlHome | Key::CtrlEnd | Key::CtrlO | Key::Meta(_) => {}
         }
         Vec::new()
+    }
+
+    /// Up on the draft's first row: the next older entry of this launch's history in place of the
+    /// draft, with the cursor at its end; the draft is kept to come back to.
+    fn history_up(&mut self) {
+        let index = self.browsing.as_ref().map_or(0, |browse| browse.index) + 1;
+        let Some(entry) = self
+            .history
+            .len()
+            .checked_sub(index)
+            .map(|at| &self.history[at])
+        else {
+            return;
+        };
+        let entry = entry.clone();
+        let saved = match self.browsing.take() {
+            Some(browse) => browse.saved,
+            None => Some(self.draft.text()).filter(|text| !text.trim().is_empty()),
+        };
+        self.draft.set(&entry, true);
+        self.browsing = Some(Browse {
+            index,
+            saved,
+            entry,
+        });
+    }
+
+    /// Down on the draft's last row while an entry is shown: the next newer entry, or the kept
+    /// draft after the newest, with the cursor at its start.
+    fn history_down(&mut self) {
+        let Some(browse) = self.browsing.take() else {
+            return;
+        };
+        if browse.index == 1 {
+            self.draft
+                .set(browse.saved.as_deref().unwrap_or_default(), false);
+            return;
+        }
+        let index = browse.index - 1;
+        let entry = self.history[self.history.len() - index].clone();
+        self.draft.set(&entry, false);
+        self.browsing = Some(Browse {
+            index,
+            entry,
+            ..browse
+        });
+    }
+
+    /// The label of the upper rule while a history entry is shown unedited: its place counted
+    /// from the oldest, of all (fixtures/terminal/composer-keys-queued-120x40.json).
+    pub fn history_label(&self) -> Option<String> {
+        let browse = self.browsing.as_ref()?;
+        let total = self.history.len();
+        (self.draft.text() == browse.entry)
+            .then(|| format!("History {}/{total}", total + 1 - browse.index))
     }
 
     /// The keys an open list takes: Up and Down move its selection and wrap, Tab completes, Enter
@@ -423,7 +533,8 @@ impl Composer {
     /// Enter after a backslash replaces it with a newline. Enter on a command runs it; on an
     /// unknown one it adds a notice to the transcript, with the name it most likely meant, and
     /// another with its arguments; on a lone '/' the form of a command. Both clear the draft and
-    /// keep it in the history.
+    /// keep it in the history. Enter on other text submits it as a prompt, unless a Turn is
+    /// running.
     fn enter(&mut self) -> Vec<Effect> {
         if self.draft.before_cursor() == Some('\\') {
             self.draft.backspace();
@@ -433,7 +544,12 @@ impl Composer {
         let text = self.draft.text();
         let text = text.trim();
         let Some(line) = text.strip_prefix('/') else {
-            return Vec::new();
+            if text.is_empty() || self.busy {
+                return Vec::new();
+            }
+            let prompt = text.to_owned();
+            self.draft.clear();
+            return vec![Effect::History(prompt.clone()), Effect::Submit(prompt)];
         };
         if line.is_empty() {
             self.draft.clear();
@@ -481,9 +597,25 @@ impl Composer {
             ("exit", _) => Effect::Exit,
             ("tui", "classic") => Effect::Switch(Renderer::Classic, line.clone()),
             ("tui", "fullscreen") => Effect::Switch(Renderer::Fullscreen, line.clone()),
+            // Bare /login lists the Providers (P07); bare /logout and /model are their own
+            // entries (P12). With an argument they connect or disconnect a Provider or select a
+            // Model.
+            ("login", provider) => Effect::Login {
+                provider: provider.to_owned(),
+                line: line.clone(),
+            },
+            ("logout", provider) if !provider.is_empty() => Effect::Logout {
+                provider: provider.to_owned(),
+                line: line.clone(),
+            },
+            ("model", selector) if !selector.is_empty() => Effect::Model {
+                selector: selector.to_owned(),
+                line: line.clone(),
+            },
             _ => return None,
         };
         self.draft.clear();
+        self.list = None;
         Some(vec![Effect::History(line), effect])
     }
 
@@ -539,10 +671,7 @@ impl Composer {
             return;
         }
         self.pastes += 1;
-        let placeholder = match breaks {
-            0 => format!("[Pasted text #{}]", self.pastes),
-            _ => format!("[Pasted text #{} +{breaks} lines]", self.pastes),
-        };
+        let placeholder = draft::placeholder(self.pastes, breaks);
         self.draft.insert(&placeholder);
         self.paste_hint = Some((placeholder, now));
     }
@@ -611,19 +740,60 @@ fn step(at: Option<usize>, count: usize, down: bool) -> usize {
     }
 }
 
-/// The editor ctrl+g would open: VISUAL, then EDITOR, by its file name; Notepad without them.
+/// The name of the editor ctrl+g would open.
 fn editor_name() -> String {
-    let named = ["VISUAL", "EDITOR"]
+    named_editor(env::var("VISUAL").ok(), env::var("EDITOR").ok())
+}
+
+/// The editor command is VISUAL if it is not empty, else EDITOR if it is not empty, else
+/// 'start /wait notepad'. Its name comes from a table by the whole command, lowercased and
+/// trimmed; else by the base name of its first space-separated word, lowercased; else it is that
+/// lowercased base name with its first letter capitalized, or the whole command so when it has no
+/// base name (fixtures/terminal/editor-name-hint-120x40.json).
+fn named_editor(visual: Option<String>, editor: Option<String>) -> String {
+    const NAMES: [(&str, &str); 12] = [
+        ("code", "VS Code"),
+        ("cursor", "Cursor"),
+        ("windsurf", "Devin Desktop"),
+        ("antigravity", "Antigravity"),
+        ("vi", "Vim"),
+        ("vim", "Vim"),
+        ("nano", "nano"),
+        ("notepad", "Notepad"),
+        ("start /wait notepad", "Notepad"),
+        ("emacs", "Emacs"),
+        ("subl", "Sublime Text"),
+        ("atom", "Atom"),
+    ];
+    let look_up = |key: &str| {
+        NAMES
+            .iter()
+            .find(|(name, _)| *name == key)
+            .map(|(_, shown)| shown)
+    };
+    let command = [visual, editor]
         .into_iter()
-        .filter_map(|name| env::var(name).ok())
-        .find(|value| !value.trim().is_empty());
-    match named {
-        Some(command) => {
-            let program = command.split_whitespace().next().unwrap_or_default();
-            let stem = Path::new(program).file_stem().unwrap_or_default();
-            stem.to_string_lossy().into_owned()
-        }
-        None => "Notepad".into(),
+        .flatten()
+        .find(|value| !value.is_empty())
+        .unwrap_or_else(|| "start /wait notepad".into());
+    if let Some(shown) = look_up(&command.trim().to_lowercase()) {
+        return (*shown).to_owned();
+    }
+    let first = command.split(' ').next().unwrap_or_default();
+    let base = Path::new(first)
+        .file_name()
+        .map(|name| name.to_string_lossy().to_lowercase())
+        .filter(|name| !name.is_empty());
+    let capitalized = |text: &str| {
+        let mut chars = text.chars();
+        chars
+            .next()
+            .map(|c| c.to_uppercase().chain(chars).collect())
+            .unwrap_or_default()
+    };
+    match base {
+        Some(base) => look_up(&base).map_or_else(|| capitalized(&base), |shown| (*shown).into()),
+        None => capitalized(&command.to_lowercase()),
     }
 }
 
@@ -761,6 +931,30 @@ mod tests {
             [Effect::BackslashReturn]
         );
         assert_eq!(composer.draft().text(), "two\n");
+        assert_eq!(
+            press(&mut composer, Key::Enter, start),
+            [Effect::History("two".into()), Effect::Submit("two".into())]
+        );
+        assert!(composer.draft().is_empty());
+    }
+
+    #[test]
+    fn enter_submits_a_prompt_unless_a_turn_runs() {
+        let start = Instant::now();
+        let mut composer = fresh();
+        composer.set_busy(true);
+        typed(&mut composer, "  Say hello. ", start);
+        assert!(press(&mut composer, Key::Enter, start).is_empty());
+        assert_eq!(composer.draft().text(), "  Say hello. ");
+        composer.set_busy(false);
+        assert_eq!(
+            press(&mut composer, Key::Enter, start),
+            [
+                Effect::History("Say hello.".into()),
+                Effect::Submit("Say hello.".into())
+            ]
+        );
+        typed(&mut composer, "   ", start);
         assert!(press(&mut composer, Key::Enter, start).is_empty());
     }
 
@@ -1119,6 +1313,28 @@ mod tests {
     }
 
     #[test]
+    fn a_command_run_from_the_menu_closes_it() {
+        // '/login', Enter and Esc in the comparator leave an empty composer with no menu
+        // (evidence 18f1a5d8, login-menu-cancel).
+        let start = Instant::now();
+        let mut composer = fresh();
+        typed(&mut composer, "/login", start);
+        assert_eq!(selected(&composer).as_deref(), Some("/login"));
+        assert_eq!(
+            press(&mut composer, Key::Enter, start),
+            [
+                Effect::History("/login".into()),
+                Effect::Login {
+                    provider: String::new(),
+                    line: "/login".into()
+                }
+            ]
+        );
+        assert_eq!(composer.draft().text(), "");
+        assert_eq!(composer.menu(), None);
+    }
+
+    #[test]
     fn unknown_commands_and_a_lone_slash_leave_a_notice() {
         let start = Instant::now();
         let mut composer = fresh();
@@ -1209,5 +1425,119 @@ mod tests {
         press(&mut composer, Key::Enter, start);
         assert_eq!(composer.draft().text(), "look @src/app/util.rs ");
         assert_eq!(composer.menu(), None);
+    }
+
+    /// Feeds `text` through the key parser, as the console sends it.
+    fn feed(composer: &mut Composer, text: &str, at: Instant) -> Vec<Effect> {
+        let inputs = super::super::keys::Parser::default().push(text);
+        inputs
+            .into_iter()
+            .flat_map(|input| composer.handle(input, at, WIDTH, ROWS))
+            .collect()
+    }
+
+    #[test]
+    fn the_editor_is_named_by_the_table_or_its_base_name() {
+        // fixtures/terminal/editor-name-hint-120x40.json.
+        let name = |visual: Option<&str>, editor: Option<&str>| {
+            named_editor(visual.map(Into::into), editor.map(Into::into))
+        };
+        assert_eq!(name(None, None), "Notepad");
+        assert_eq!(name(Some("code"), None), "VS Code");
+        assert_eq!(name(None, Some("vim")), "Vim");
+        assert_eq!(name(Some("nano"), Some("vim")), "nano");
+        assert_eq!(
+            name(
+                Some(r#""C:\Program Files\Microsoft VS Code\bin\code.cmd" --wait"#),
+                None
+            ),
+            "Program"
+        );
+        assert_eq!(name(None, Some(r"C:\Tools\Helix\hx.exe")), "Hx.exe");
+        assert_eq!(name(Some(""), Some("emacs")), "Emacs");
+        assert_eq!(name(Some("  Code  "), None), "VS Code");
+        assert_eq!(name(Some(r"C:\bin\subl.exe -w"), None), "Subl.exe");
+        assert_eq!(name(Some(r"C:\Tools\HX.EXE"), None), "Hx.exe");
+        assert_eq!(name(Some(r"C:\bin\Subl"), None), "Sublime Text");
+    }
+
+    #[test]
+    fn meta_keys_delete_words_and_insert_a_newline() {
+        // fixtures/terminal/esc-key-pairs-120x40.json, one key.
+        let start = Instant::now();
+        let mut composer = fresh();
+        typed(&mut composer, "hello world", start);
+        feed(&mut composer, "\x1b\x7f", start);
+        assert_eq!(composer.draft().text(), "hello ");
+        assert_eq!(composer.draft().cursor(), 6);
+        typed(&mut composer, "world", start);
+        for meta in ["\x1bf", "\x1bd"] {
+            feed(&mut composer, meta, start);
+            assert_eq!(composer.draft().text(), "hello world");
+            assert_eq!(composer.notice(), None);
+        }
+        feed(&mut composer, "\x1bb", start);
+        feed(&mut composer, "\x1bd", start);
+        assert_eq!(composer.draft().text(), "hello ");
+        typed(&mut composer, "world", start);
+        assert!(feed(&mut composer, "\x1b\r", start).is_empty());
+        assert_eq!(composer.draft().text(), "hello world\n");
+        // The editor's name follows this process's VISUAL and EDITOR; the names themselves are
+        // the_editor_is_named_by_the_table_or_its_base_name's.
+        assert_eq!(
+            composer.notice(),
+            Some(format!("ctrl+g to edit in {}", editor_name()))
+        );
+    }
+
+    #[test]
+    fn an_esc_on_a_new_draft_in_the_esc_window_clears_it_after_ctrl_c() {
+        // fixtures/terminal/esc-window-ctrlc-120x40.json, escwin-new.
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut composer = fresh();
+        typed(&mut composer, "draft one", start);
+        press(&mut composer, Key::Esc, start);
+        press(&mut composer, Key::CtrlC, at(214));
+        typed(&mut composer, "two", at(351));
+        assert_eq!(composer.notice().as_deref(), Some("esc again to clear"));
+        let effects = press(&mut composer, Key::Esc, at(460));
+        assert_eq!(effects, [Effect::History("two".into())]);
+        assert!(composer.draft().is_empty());
+        assert_eq!(composer.notice(), None);
+        assert_eq!(composer.footer(), Some("  Press Ctrl-C again to exit"));
+        // A third Esc on the empty draft draws nothing.
+        composer.expire(at(1566));
+        assert!(press(&mut composer, Key::Esc, at(1566)).is_empty());
+        assert_eq!(composer.notice(), None);
+    }
+
+    #[test]
+    fn up_on_the_first_row_recalls_the_history_and_down_restores_the_draft() {
+        // fixtures/terminal/composer-keys-queued-120x40.json, keys-first-row.
+        let start = Instant::now();
+        let mut composer = fresh();
+        typed(&mut composer, "earlier entry", start);
+        press(&mut composer, Key::Esc, start);
+        press(&mut composer, Key::Esc, start);
+        typed(&mut composer, "line one", start);
+        press(&mut composer, Key::Newline, start);
+        typed(&mut composer, "line two", start);
+        press(&mut composer, Key::Up, start);
+        assert_eq!(composer.draft().cursor(), 8);
+        press(&mut composer, Key::Up, start);
+        assert_eq!(composer.draft().text(), "earlier entry");
+        assert_eq!(composer.draft().cursor(), 13);
+        press(&mut composer, Key::Up, start);
+        assert_eq!(composer.draft().text(), "earlier entry");
+        press(&mut composer, Key::Down, start);
+        assert_eq!(composer.draft().text(), "line one\nline two");
+        assert_eq!(composer.draft().cursor(), 0);
+        press(&mut composer, Key::Down, start);
+        press(&mut composer, Key::Down, start);
+        assert_eq!(composer.draft().cursor(), 9);
+        press(&mut composer, Key::CtrlHome, start);
+        press(&mut composer, Key::CtrlEnd, start);
+        assert_eq!(composer.draft().cursor(), 9);
     }
 }

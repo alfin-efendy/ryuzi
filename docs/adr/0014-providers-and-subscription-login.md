@@ -34,3 +34,4 @@ Rationale: the owner accepts the Claude subscription risk, and the warning keeps
 - OpenCode Free follows the same routing and consent rules as any other Provider; needing no credential does not make it the Active Model.
 - Saved subscription credentials follow [ADR 0002](0002-user-bound-credentials.md); environment credentials follow [ADR 0010](0010-credentials-rejected-prompts-headless-consent-and-journal.md).
 - The [multi-provider scenario](../../.scratch/multi-provider-chat/spec.md), the S6 wording of the [acceptance spec](../../.scratch/full-product/spec.md#testing-decisions-acceptance-seams), and P08, P09, P11 and P12 follow this decision as amended by ADR 0017.
+- Owner edit, 2026-12-08: [ADR 0035](0035-log-out-of-the-active-provider-only.md) (D32) extends this exception to logout. With no argument, `/logout` and `ryuzi auth logout` disconnect the active Provider only and name it, and a Provider ID argument disconnects that Provider instead.

@@ -32,3 +32,12 @@ Contract tracks: [C01](01-characterize-cli-arguments-and-pipes.md), [C04](04-cha
 Additional prerequisites: [P06](../../multi-provider-chat/issues/01-offline-provider-routing.md).
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
+
+## Comments
+
+- 2026-12-08, integration under owner delegation: not integrated. P08's wave 7 cycle on `p08/w7-p08-stream-anthropic-reply` (`f6e5b13`) did not pass its checks, so the [wave 7 report](../waves/w7.md) left it out of `w7/tip`, and the merge of `w7/tip` into `main` as `219958a52c8e7c2fbb5ae152d305de3462b49396` does not carry it. Its clearances and records stay on that branch.
+  - Its final parity check, `c9084acf-50fc-4d1d-9914-b553780ab1cb`, checked `f6e5b13` (code `0a5f3ac`) and found two mismatches: with several `signature_delta` events Ryuzi joins the signatures where the comparator keeps the last, and a whole-number float `estimated_tokens` (7.0) is ignored and the text estimate written instead. Every other group matched. No commit cited it before this one (wave 7 report, outcome table and finding 2).
+  - The interactive entries (E1 at 80x24, E3) were never attempted. P08's next cycle starts from that branch with `main` merged (wave 7 report, frontier item 1). D34 and D36 (Open decisions in the [delivery map](../../../plans/README.md)) are to be settled before P08 clears.
+- 2026-12-08, owner rulings under delegation: D34 and D36 are settled, so P08's next cycle may clear against them. P08 is still not integrated.
+  - [ADR 0037](../../../docs/adr/0037-keep-protocol-keys-and-substitute-product-values.md), which amends ADR 0020: stream-json `system/init` keeps every key, `claude_code_version` holds Ryuzi's version, `apiKeySource` names the source used, and each vendor feature key takes the value that describes Ryuzi. Request headers are the ones the Provider's API defines, plus `User-Agent: ryuzi/<version>`.
+  - [ADR 0039](../../../docs/adr/0039-follow-up-a-reply-with-no-content-block.md), parity: after a stream that ends with no content block, Ryuzi sends the comparator's follow-up request, at most once per Turn until C05 measures a repeated empty reply. C05's fixture of `c-no-block-end` comes first.

@@ -4,12 +4,15 @@
 
 pub mod anthropic;
 pub mod commands;
+pub mod credentials;
 pub mod files;
 pub mod git_ignore;
 pub mod history;
 mod http;
 pub mod process;
 pub mod profile;
+#[cfg(test)]
+pub mod recording;
 pub mod repository;
 pub mod settings;
 pub mod temporary;

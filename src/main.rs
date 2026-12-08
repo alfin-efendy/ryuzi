@@ -4,13 +4,16 @@ mod domain;
 
 use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::{env, process::ExitCode};
 
 use adapters::input::cli::{self, Invocation};
-use adapters::input::{print, tui};
+use adapters::input::{print, selection, tui};
 use adapters::output::anthropic::Anthropic;
+use adapters::output::credentials::{Memory, Protected};
 use adapters::output::profile::{self, GlobalState};
 use adapters::output::{git_ignore, repository, settings, temporary};
+use application::chat::{Chat, LogoutError, Provider};
 use application::model::ModelSources;
 use application::workspace::{Opening, Profile};
 use domain::workspace::{ProjectValues, TrustRoot};
@@ -20,8 +23,32 @@ fn main() -> ExitCode {
     match cli::parse(&args) {
         Ok(Invocation::Version { verbose }) => cli::answer(&cli::version(verbose)),
         Ok(Invocation::Help) => cli::answer(&cli::help()),
-        Ok(Invocation::Interactive { slash_commands }) => match open_workspace() {
-            Some(opening) => tui::run(opening, slash_commands),
+        Ok(Invocation::Interactive {
+            slash_commands,
+            model,
+        }) => match open_workspace() {
+            Some(opening) => {
+                // The shell has the environment's Provider even without a key, as the
+                // comparator shows a configured model before any login. Saved credentials are
+                // read at launch; the environment's key only once the user approves it.
+                let anthropic = Arc::new(Anthropic::new(|name| env::var(name).ok()));
+                let key = environment_key(&anthropic);
+                let chat = Chat::new(vec![anthropic], Box::new(Protected::open()));
+                // A `--model` that names no Model ends the launch before the shell opens.
+                if let Some(Err(unresolved)) =
+                    model.as_deref().map(|model| chat.resolve_configured(model))
+                {
+                    return cli::refuse(
+                        &format!("error: {}", selection::unresolved(&unresolved)),
+                        1,
+                    );
+                }
+                let models = tui::Models {
+                    option: model,
+                    environment: env::var("ANTHROPIC_MODEL").ok(),
+                };
+                tui::run(opening, slash_commands, chat, models, key)
+            }
             None => cli::unsupported(),
         },
         Ok(Invocation::Print(mut options)) => {
@@ -38,7 +65,8 @@ fn main() -> ExitCode {
                     .or_else(|| env::var(name).ok())
             };
             // ADR 0020: no built-in default. Print mode reaches only the Anthropic adapter
-            // (ADR 0008), so a Model on another Provider is not supported yet.
+            // (ADR 0008), so a Model on another Provider is not supported yet. It selects as the
+            // shell does, without consent (ADR 0010).
             let sources = ModelSources {
                 option: options.model.take(),
                 environment: var("ANTHROPIC_MODEL"),
@@ -46,27 +74,57 @@ fn main() -> ExitCode {
                     .map(|workspace| settings::model_settings(&workspace))
                     .unwrap_or_default(),
             };
-            let provider = match sources.select() {
+            let anthropic = Anthropic::from_vars(var).map(Arc::new);
+            let mut chat = chat_with(anthropic.clone());
+            let provider = match sources.pick() {
                 None => Err(print::Unconfigured::NoModel),
-                Some(model) => model
-                    .id_for(Anthropic::PROVIDER)
-                    .and_then(|id| Anthropic::from_vars(id.to_owned(), var))
+                Some((selected, _)) => chat
+                    .choose_headless(&selected)
+                    .ok()
+                    .zip(anthropic)
+                    .map(|(model, provider)| (provider, model.id))
                     .ok_or(print::Unconfigured::Unsupported),
             };
             let ignore_local_settings = print_ignores_local_settings();
             print::run(
                 options,
                 &notices,
-                provider.map(|provider| {
+                provider.map(|(provider, model)| {
                     move |prompt: &str| {
                         if ignore_local_settings {
                             // Housekeeping, as on the comparator: a failure does not stop the turn.
                             let _ = git_ignore::ignore_local_settings();
                         }
-                        provider.reply(prompt)
+                        provider.reply(&model, prompt)
                     }
                 }),
             )
+        }
+        Ok(Invocation::AuthStatus { text }) => {
+            let chat = access_chat();
+            let config = profile::data_dir();
+            let (answer, status) = cli::auth_status(&chat.access(), config.as_deref(), text);
+            cli::answer_with(&answer, status)
+        }
+        Ok(Invocation::AuthLogout { provider, json }) => {
+            let mut chat = access_chat();
+            let providers = match provider {
+                Some(provider) => vec![provider],
+                None => chat.providers().into_iter().map(|(id, _)| id).collect(),
+            };
+            let mut names = Vec::new();
+            for provider in providers {
+                match chat.logout(&provider) {
+                    Ok(()) => names.push(chat.name(&provider).unwrap_or_default().to_owned()),
+                    Err(LogoutError::UnknownProvider(id)) => {
+                        return cli::refuse(&format!("Unknown provider: {id}"), 1)
+                    }
+                    Err(LogoutError::NotRemoved { reason, .. }) => {
+                        return cli::refuse(&format!("Couldn't log out: {reason}"), 1)
+                    }
+                }
+            }
+            cli::answer(&cli::logged_out(&names, json))
         }
         Ok(Invocation::Refused {
             message,
@@ -98,6 +156,46 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The environment's key for the Anthropic adapter, when it is set and not blank.
+fn environment_key(anthropic: &Anthropic) -> Option<tui::EnvironmentKey> {
+    let credential = anthropic.credential()?;
+    (!credential.secret().trim().is_empty()).then_some(tui::EnvironmentKey {
+        provider: Anthropic::PROVIDER,
+        variable: "ANTHROPIC_API_KEY",
+        credential,
+    })
+}
+
+/// The chat `auth status` and `auth logout` read: the build's Providers over the saved
+/// credentials, with the environment's key used without asking, as the comparator's
+/// `auth status` reports it (fixtures/access/auth-status-env-key.json). Nothing is sent.
+fn access_chat() -> Chat {
+    let anthropic = Arc::new(Anthropic::new(|name| env::var(name).ok()));
+    let key = environment_key(&anthropic);
+    let mut chat = Chat::new(vec![anthropic], Box::new(Protected::open()));
+    if let Some(key) = key {
+        chat.use_environment(key.provider, key.variable, key.credential);
+    }
+    chat
+}
+
+/// Print mode's chat with the Anthropic adapter as the environment configures it (ADR 0008), if
+/// given, with the environment's key, if any, kept in memory only (ADR 0010) and access added
+/// without a request (ADR 0021) when there is a key. A saved key is not read in print mode yet.
+fn chat_with(anthropic: Option<Arc<Anthropic>>) -> Chat {
+    let mut providers: Vec<Arc<dyn Provider>> = Vec::new();
+    let mut store = Memory::default();
+    if let Some(anthropic) = anthropic {
+        if let Some(credential) = anthropic.credential() {
+            store = store.with(Anthropic::PROVIDER, credential);
+        }
+        providers.push(anthropic);
+    }
+    let mut chat = Chat::new(providers, Box::new(store));
+    let _ = chat.login(Anthropic::PROVIDER);
+    chat
 }
 
 /// Whether a trust record trusts the current directory, as a launch decides it.

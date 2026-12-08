@@ -1,0 +1,91 @@
+{
+  "case": "mcp-serve-stdio",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "197d434b-4695-4aec-b541-a7f732f0e729",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "the directories and scrubbed environment of protocols/mcp-client-lifecycle-print.json: a dummy key, ANTHROPIC_BASE_URL at a loopback mock that received no request, the refusing logger on 127.0.0.1:19170, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, and a profile whose .claude.json holds only the workspace's trusted projects entry",
+    "the workspace holds note.txt with the bytes 'c11 note\\n'",
+    "a scripted client writes one JSON-RPC line at a time, each ending with LF, and waits for the answer with the same id; after a line that gets no answer it waits 1.5 s. It then closes stdin and waits for the process to exit"
+  ],
+  "argv": ["mcp", "serve"],
+  "stdinUtf8": "the lines of each case",
+  "cases": [
+    {
+      "name": "full session",
+      "exchange": [
+        { "in": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"clientInfo\":{\"name\":\"c11-client\",\"version\":\"0.1.0\"}}}",
+          "out": "{\"result\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"tools\":{\"listChanged\":true}},\"serverInfo\":{\"name\":\"claude/tengu\",\"version\":\"2.1.337\"}},\"jsonrpc\":\"2.0\",\"id\":1}" },
+        { "in": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", "out": null },
+        { "in": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}", "out": "the tools/list result below" },
+        { "in": "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":", "out": null, "note": "a truncated line: no answer, nothing on stderr, and the session continues" },
+        { "in": "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"no/such/method\"}",
+          "out": "{\"jsonrpc\":\"2.0\",\"id\":4,\"error\":{\"code\":-32601,\"message\":\"Method not found\"}}" },
+        { "in": "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"Read\",\"arguments\":{\"file_path\":\"{ws}\\\\note.txt\"}}}",
+          "out": "{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"type\\\":\\\"text\\\",\\\"file\\\":{\\\"filePath\\\":\\\"{ws}\\\\\\\\note.txt\\\",\\\"content\\\":\\\"c11 note\\\\n\\\",\\\"numLines\\\":2,\\\"startLine\\\":1,\\\"totalLines\\\":2}}\"}]},\"jsonrpc\":\"2.0\",\"id\":5}",
+          "note": "the tool's structured result is sent as JSON text in one text block; there is no isError member" },
+        { "in": "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"NoSuchTool\",\"arguments\":{}}}",
+          "out": "{\"jsonrpc\":\"2.0\",\"id\":6,\"error\":{\"code\":-32603,\"message\":\"Tool NoSuchTool not found\"}}" },
+        { "in": "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"ping\"}", "out": "{\"result\":{},\"jsonrpc\":\"2.0\",\"id\":7}" },
+        { "in": "end of file", "out": "end of file on stdout and stderr, then exit 0" }
+      ],
+      "timing": "observed, not compared: stdout reached end of file 1.9 to 2.5 ms after stdin closed and the process exited 15.4 to 18.0 ms after; the initialize answer came 255.7 to 519.1 ms after the request"
+    },
+    {
+      "name": "stdin closed at once",
+      "exchange": [{ "in": "end of file before any line", "out": "nothing on stdout or stderr; exit 0" }],
+      "timing": "observed, not compared: exit 283.8 to 284.0 ms after the close"
+    },
+    {
+      "name": "requests before initialize, and an older version",
+      "exchange": [
+        { "in": "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/list\"}", "out": "the same tools/list result as after initialize" },
+        { "in": "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":", "out": null },
+        { "in": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{},\"clientInfo\":{\"name\":\"c11-client\",\"version\":\"0.1.0\"}}}",
+          "out": "{\"result\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{\"tools\":{\"listChanged\":true}},\"serverInfo\":{\"name\":\"claude/tengu\",\"version\":\"2.1.337\"}},\"jsonrpc\":\"2.0\",\"id\":1}" },
+        { "in": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", "out": null },
+        { "in": "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"ping\"}", "out": "{\"result\":{},\"jsonrpc\":\"2.0\",\"id\":7}" },
+        { "in": "end of file", "out": "exit 0" }
+      ]
+    }
+  ],
+  "toolsList": {
+    "count": 24,
+    "names": ["Agent", "Bash", "Glob", "Grep", "Read", "Edit", "Write", "NotebookEdit", "WebFetch", "ReportFindings", "WebSearch", "TaskStop", "Skill", "EnterWorktree", "ExitWorktree", "SendMessage", "ListAgents", "Workflow", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "Monitor", "ToolSearch"],
+    "entryKeys": "every entry has name, description and inputSchema (a JSON Schema object with $schema, type, properties, additionalProperties and, for most tools, required). Entries also carry the comparator's own metadata keys, in a per-tool order: searchHint, aliases, backgrounding, maxResultSizeChars, preserveToolUseResultInSubagents, enablesCodeExecution, ruleContentField, persistenceThresholdCeiling, strict, whenToUse, shouldDefer, skipAggregateToolResultBudget and alwaysLoad. No entry has annotations or outputSchema",
+    "envelope": "{\"result\":{\"tools\":[...]},\"jsonrpc\":\"2.0\",\"id\":<id>}; there is no nextCursor",
+    "note": "descriptions, schemas and the metadata values are bundled assets and are not recorded"
+  },
+  "expected": {
+    "rule": "claude mcp serve is a stdio MCP server that offers the comparator's built-in tools. It answers each request on one line, echoes the requested protocolVersion (2025-11-25 and 2024-11-05 measured), declares only tools with listChanged true, and answers tools/list and ping before initialize. A line that is not JSON is dropped without an answer or a diagnostic. End of file ends the process with exit 0.",
+    "framing": "one JSON text and LF per message, in both directions. Successful answers put result first (result, jsonrpc, id); errors are written jsonrpc, id, error",
+    "errors": { "unknownMethod": { "code": -32601, "message": "Method not found" }, "unknownTool": { "code": -32603, "message": "Tool <name> not found" } },
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "providerRequests": 0,
+    "processes": "the comparator and its console host only (two in the job); no child process for the Read call",
+    "entriesAfterExit": {
+      "workspace": ["note.txt"],
+      "profile": [".claude.json", "backups/", "backups/.claude.json.backup.{timestamp}", "sessions/"],
+      "temporary directory": "claude/ after the full session (which called Read); empty in the other cases",
+      "local and roaming app data": []
+    },
+    "credentialManager": "no target added or removed",
+    "network": "no connection beyond loopback; none to the proxy logger",
+    "staticReading": "the server name claude/tengu is set in chunk-682hhjtv.js"
+  },
+  "identity": {
+    "undecided": {
+      "serverInfo": "serverInfo name claude/tengu and version 2.1.337 name the comparator",
+      "toolVocabulary": "the tool names are the comparator's tool vocabulary (ADR 0025 settles parity for names and input keys of tools offered to a Provider); whether mcp serve offers the same set, and the internal metadata keys, is not decided"
+    }
+  },
+  "normalizations": [
+    "{ws} is the workspace's absolute path with backslashes, escaped once for each JSON string it sits in: once in the Read request, twice in the Read result's text (a JSON text inside a JSON string). The lines are otherwise byte-exact.",
+    "Times are observations only."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on every stdin, stdout and stderr line in order (parsed and without volatile keys), exit status, the absence of provider requests and every directory entry. Not covered: tools that write or run commands (Bash, Edit, Write) and their permission handling, notifications/cancelled, progress, resources and prompts, list_changed notifications, a client that sends CR LF, batch arrays, -d and --verbose, and a client that closes stdout."
+}

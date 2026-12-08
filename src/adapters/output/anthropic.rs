@@ -1,7 +1,7 @@
-//! The Anthropic Messages API: one streamed request per prompt, configured from the Provider's
-//! own environment variables (ADR 0008). Ryuzi identifies itself with its own User-Agent and
-//! sends no other client's headers (ADR 0017); the user's own `ANTHROPIC_CUSTOM_HEADERS` are sent
-//! after them.
+//! The Anthropic Messages API: one streamed request per prompt, carrying the history before it,
+//! configured from the Provider's own environment variables (ADR 0008). Ryuzi identifies itself
+//! with its own User-Agent and sends no other client's headers (ADR 0017); the user's own
+//! `ANTHROPIC_CUSTOM_HEADERS` are sent after them.
 
 use std::io::{BufRead, Read};
 use std::time::Instant;
@@ -9,6 +9,8 @@ use std::time::Instant;
 use serde_json::Value;
 
 use super::http::{self, Endpoint};
+use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
+use crate::domain::session::Message;
 use crate::domain::turn::{Reply, Timeline, TurnError, Usage};
 
 /// The Messages API version the request and stream follow.
@@ -36,12 +38,15 @@ const OWN_HEADERS: [&str; 9] = [
 const INVALID_CUSTOM_HEADERS: &str =
     "Invalid ANTHROPIC_CUSTOM_HEADERS · Fix the environment variable";
 
-/// The Messages endpoint of one Anthropic-compatible server, with its key, the Model to ask and
-/// the user's custom headers, or the message that refuses them.
+/// The base URL of the Anthropic API, which requests go to when `ANTHROPIC_BASE_URL` is unset.
+const DEFAULT_BASE_URL: &str = "https://api.anthropic.com";
+
+/// The Messages endpoint of one Anthropic-compatible server, or why this build cannot reach its
+/// base URL, with the environment's key, if any, and the user's custom headers, or the message
+/// that refuses them.
 pub struct Anthropic {
-    endpoint: Endpoint,
-    api_key: String,
-    model: String,
+    endpoint: Result<Endpoint, String>,
+    api_key: Option<String>,
     custom_headers: Result<Vec<(String, String)>, String>,
 }
 
@@ -49,43 +54,75 @@ impl Anthropic {
     /// The Provider's ID (ADR 0020), as `<provider-id>::<model-id>` names it (ADR 0001).
     pub const PROVIDER: &str = "anthropic";
 
-    /// The adapter for `model` as `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and
-    /// `ANTHROPIC_CUSTOM_HEADERS` configure it, looked up by `var`. `None` when one of the first
-    /// two is missing or empty, or when the base URL is not a plain `http://` URL, which this
-    /// build cannot reach yet.
-    pub fn from_vars(model: String, var: impl Fn(&str) -> Option<String>) -> Option<Anthropic> {
-        let var = |name| var(name).filter(|value| !value.is_empty());
-        Some(Anthropic {
-            endpoint: Endpoint::parse(&var("ANTHROPIC_BASE_URL")?)?,
-            api_key: var("ANTHROPIC_API_KEY")?,
-            model,
+    /// The adapter as `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and `ANTHROPIC_CUSTOM_HEADERS`
+    /// configure it, looked up by `var`; an empty value counts as unset. The shell's Provider
+    /// even without a key, which gives no access, or with a base URL this build cannot reach yet,
+    /// one that is not a plain `http://` URL: a request to it then fails before anything is sent.
+    pub fn new(var: impl Fn(&str) -> Option<String>) -> Anthropic {
+        let var = |name| var(name).filter(|value: &String| !value.is_empty());
+        let base_url = var("ANTHROPIC_BASE_URL").unwrap_or_else(|| DEFAULT_BASE_URL.to_owned());
+        Anthropic {
+            endpoint: Endpoint::parse(&base_url).ok_or_else(|| {
+                format!("{base_url} is not a plain http:// URL, which this build cannot reach yet")
+            }),
+            api_key: var("ANTHROPIC_API_KEY"),
             custom_headers: custom_headers(&var("ANTHROPIC_CUSTOM_HEADERS").unwrap_or_default()),
-        })
+        }
     }
 
-    /// Sends `prompt` as the only user message and reads the streamed reply to its end. A custom
-    /// header value that cannot be sent refuses the turn before any request.
-    pub fn reply(&self, prompt: &str) -> Result<Reply, TurnError> {
+    /// The adapter print mode sends with: `None` when the key is missing or empty, or when the base
+    /// URL is unset or is not a plain `http://` URL.
+    pub fn from_vars(var: impl Fn(&str) -> Option<String>) -> Option<Anthropic> {
+        Some(Anthropic::new(var))
+            .filter(|anthropic| anthropic.endpoint.is_ok() && anthropic.api_key.is_some())
+    }
+
+    /// The environment's key, which is kept for this process only (ADR 0010).
+    pub fn credential(&self) -> Option<Credential> {
+        self.api_key.clone().map(Credential::api_key)
+    }
+
+    /// Sends `prompt` to `model` as the only user message and reads the streamed reply to its end.
+    pub fn reply(&self, model: &str, prompt: &str) -> Result<Reply, TurnError> {
+        let messages = [Message::User(prompt.to_owned())];
+        let api_key = self.api_key.as_deref().unwrap_or_default();
+        self.send(model, &messages, api_key, &mut |_| {})
+    }
+
+    /// Sends `messages` to `model` with `api_key`, reports each part of the reply to `delta` as
+    /// it arrives, and reads the reply to its end. A custom header value that cannot be sent, or a
+    /// base URL this build cannot reach, refuses the turn before any request.
+    fn send(
+        &self,
+        model: &str,
+        messages: &[Message],
+        api_key: &str,
+        delta: &mut dyn FnMut(Delta),
+    ) -> Result<Reply, TurnError> {
         let custom_headers = self
             .custom_headers
             .as_ref()
             .map_err(|message| TurnError::Invalid(message.clone()))?;
-        let body = request_body(&self.model, prompt);
+        let endpoint = self
+            .endpoint
+            .as_ref()
+            .map_err(|why| failed(format!("cannot reach the Provider: {why}")))?;
+        let body = request_body(model, messages);
         let mut headers = vec![
             ("Accept", "application/json"),
             ("Content-Type", "application/json"),
             ("User-Agent", USER_AGENT),
             ("anthropic-version", API_VERSION),
-            ("x-api-key", self.api_key.as_str()),
+            ("x-api-key", api_key),
         ];
         headers.extend(
             custom_headers
                 .iter()
                 .map(|(name, value)| (name.as_str(), value.as_str())),
         );
-        let target = self.endpoint.target("/v1/messages");
+        let target = endpoint.target("/v1/messages");
         let sent = Instant::now();
-        let response = http::post(&self.endpoint, &target, &headers, body.as_bytes())
+        let response = http::post(endpoint, &target, &headers, body.as_bytes())
             .map_err(|error| failed(format!("cannot reach the Provider: {error}")))?;
         let status = response.status;
         let mut body = response.body();
@@ -98,8 +135,39 @@ impl Anthropic {
             )));
         }
         let mut stream = Stream::new(sent);
-        read_events(body, |event| stream.apply(event))?;
-        stream.finish(&self.model)
+        read_events(body, |event| stream.apply(event, delta))?;
+        stream.finish(model)
+    }
+}
+
+/// The Anthropic adapter as the shell's Provider. Its catalog is not read: login sends no request
+/// (ADR 0021) and there is no built-in default Model (ADR 0020).
+impl Provider for Anthropic {
+    fn id(&self) -> &str {
+        Anthropic::PROVIDER
+    }
+
+    fn name(&self) -> &str {
+        "Anthropic"
+    }
+
+    fn connect(&self, _credential: &Credential) -> Result<Catalog, String> {
+        Ok(Catalog::default())
+    }
+
+    fn stream(
+        &self,
+        request: &Request,
+        credential: &Credential,
+        delta: &mut dyn FnMut(Delta),
+    ) -> Result<(), TurnError> {
+        self.send(
+            &request.model,
+            &request.messages,
+            credential.secret(),
+            delta,
+        )
+        .map(|_| ())
     }
 }
 
@@ -164,13 +232,23 @@ fn line_break(value: &str) -> Option<String> {
     ))
 }
 
-/// The request: the Model ID unchanged, the prompt as the one text block of the one user message,
-/// thinking off and a streamed reply.
-fn request_body(model: &str, prompt: &str) -> String {
+/// The request: the Model ID unchanged, each message's text as its one text block, thinking off
+/// and a streamed reply.
+fn request_body(model: &str, messages: &[Message]) -> String {
+    let messages: Vec<Value> = messages
+        .iter()
+        .map(|message| {
+            let (role, text) = match message {
+                Message::User(text) => ("user", text),
+                Message::Assistant(text) => ("assistant", text),
+            };
+            serde_json::json!({"role": role, "content": [{"type": "text", "text": text}]})
+        })
+        .collect();
     format!(
-        r#"{{"model":{},"messages":[{{"role":"user","content":[{{"type":"text","text":{}}}]}}],"max_tokens":{MAX_OUTPUT_TOKENS},"thinking":{{"type":"disabled"}},"stream":true}}"#,
+        r#"{{"model":{},"messages":{},"max_tokens":{MAX_OUTPUT_TOKENS},"thinking":{{"type":"disabled"}},"stream":true}}"#,
         Value::from(model),
-        Value::from(prompt)
+        Value::from(messages)
     )
 }
 
@@ -218,6 +296,8 @@ struct Stream {
     first_event: Option<Instant>,
     first_text: Option<Instant>,
     text: String,
+    /// The index of the text block being streamed.
+    text_block: Option<u64>,
     stop_reason: Option<String>,
     usage: Usage,
     complete: bool,
@@ -230,14 +310,16 @@ impl Stream {
             first_event: None,
             first_text: None,
             text: String::new(),
+            text_block: None,
             stop_reason: None,
             usage: Usage::default(),
             complete: false,
         }
     }
 
-    /// Applies one event's data; `Ok(true)` once the message has stopped.
-    fn apply(&mut self, data: &str) -> Result<bool, TurnError> {
+    /// Applies one event's data and reports a text part or a text block's end to `delta`;
+    /// `Ok(true)` once the message has stopped.
+    fn apply(&mut self, data: &str, delta: &mut dyn FnMut(Delta)) -> Result<bool, TurnError> {
         let now = Instant::now();
         self.first_event.get_or_insert(now);
         let event: Value = serde_json::from_str(data)
@@ -245,10 +327,17 @@ impl Stream {
         match event["type"].as_str() {
             Some("message_start") => self.count(&event["message"]["usage"]),
             Some("content_block_start") if event["content_block"]["type"] == "text" => {
-                self.push_text(event["content_block"]["text"].as_str(), now);
+                self.text_block = Some(event["index"].as_u64().unwrap_or_default());
+                self.push_text(event["content_block"]["text"].as_str(), now, delta);
             }
             Some("content_block_delta") if event["delta"]["type"] == "text_delta" => {
-                self.push_text(event["delta"]["text"].as_str(), now);
+                self.push_text(event["delta"]["text"].as_str(), now, delta);
+            }
+            Some("content_block_stop")
+                if self.text_block == Some(event["index"].as_u64().unwrap_or_default()) =>
+            {
+                self.text_block = None;
+                delta(Delta::BlockEnd);
             }
             Some("message_delta") => {
                 if let Some(reason) = event["delta"]["stop_reason"].as_str() {
@@ -272,10 +361,11 @@ impl Stream {
         Ok(false)
     }
 
-    fn push_text(&mut self, text: Option<&str>, now: Instant) {
+    fn push_text(&mut self, text: Option<&str>, now: Instant, delta: &mut dyn FnMut(Delta)) {
         if let Some(text) = text.filter(|text| !text.is_empty()) {
             self.first_text.get_or_insert(now);
             self.text.push_str(text);
+            delta(Delta::Text(text.to_owned()));
         }
     }
 
@@ -327,14 +417,17 @@ mod tests {
 
     fn events(wire: &'static str) -> Result<Reply, TurnError> {
         let mut stream = Stream::new(Instant::now());
-        read_events(Box::new(wire.as_bytes()), |event| stream.apply(event))?;
+        read_events(Box::new(wire.as_bytes()), |event| {
+            stream.apply(event, &mut |_| {})
+        })?;
         stream.finish("m")
     }
 
     #[test]
     fn the_request_carries_the_prompt_unchanged_as_the_last_user_text_block() {
+        let messages = [Message::User("Say \"hi\".\n".into())];
         let body: Value =
-            serde_json::from_str(&request_body("claude-opus-5-5", "Say \"hi\".\n")).unwrap();
+            serde_json::from_str(&request_body("claude-opus-5-5", &messages)).unwrap();
         assert_eq!(body["model"], "claude-opus-5-5");
         assert_eq!(body["messages"][0]["role"], "user");
         assert_eq!(body["messages"][0]["content"][0]["text"], "Say \"hi\".\n");
@@ -371,6 +464,42 @@ mod tests {
             }
         );
         assert!(reply.timeline.first_text.is_some());
+    }
+
+    #[test]
+    fn the_history_goes_before_the_prompt_and_text_parts_are_reported_as_they_arrive() {
+        let messages = [
+            Message::User("One.".into()),
+            Message::Assistant("Two.".into()),
+            Message::User("Three.".into()),
+        ];
+        let body: Value = serde_json::from_str(&request_body("m", &messages)).unwrap();
+        assert_eq!(body["messages"][1]["role"], "assistant");
+        assert_eq!(body["messages"][1]["content"][0]["text"], "Two.");
+        assert_eq!(body["messages"][2]["role"], "user");
+        assert_eq!(body["messages"][2]["content"][0]["text"], "Three.");
+        let wire = concat!(
+            "data: {\"type\":\"message_start\",\"message\":{\"usage\":{}}}\n\n",
+            "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello \"}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"world.\"}}\n\n",
+            "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+            "data: {\"type\":\"message_stop\"}\n\n",
+        );
+        let mut parts = Vec::new();
+        let mut stream = Stream::new(Instant::now());
+        read_events(Box::new(wire.as_bytes()), |event| {
+            stream.apply(event, &mut |delta| parts.push(delta))
+        })
+        .unwrap();
+        assert_eq!(
+            parts,
+            [
+                Delta::Text("Hello ".into()),
+                Delta::Text("world.".into()),
+                Delta::BlockEnd
+            ]
+        );
     }
 
     #[test]
@@ -436,12 +565,71 @@ mod tests {
             message("3 of 4", "2 (4 characters on 3 lines)")
         );
         let refused = Anthropic {
-            endpoint: Endpoint::parse("http://127.0.0.1:9").unwrap(),
-            api_key: "k".to_owned(),
-            model: "m".to_owned(),
+            endpoint: Ok(Endpoint::parse("http://127.0.0.1:9").unwrap()),
+            api_key: Some("k".to_owned()),
             custom_headers: custom_headers("X-C09-Ctl: a\rb"),
         };
-        assert!(matches!(refused.reply("hi"), Err(TurnError::Invalid(_))));
+        assert!(matches!(
+            refused.reply("m", "hi"),
+            Err(TurnError::Invalid(_))
+        ));
+    }
+
+    /// The shell's Provider exists without a key or a reachable base URL; print mode needs both.
+    #[test]
+    fn the_shell_has_the_provider_without_a_key_and_print_mode_needs_one_and_an_http_url() {
+        let vars = |pairs: &'static [(&'static str, &'static str)]| {
+            move |name: &str| {
+                pairs
+                    .iter()
+                    .find(|(other, _)| *other == name)
+                    .map(|(_, value)| value.to_string())
+            }
+        };
+        let http = vars(&[
+            ("ANTHROPIC_API_KEY", "k"),
+            ("ANTHROPIC_BASE_URL", "http://127.0.0.1:9"),
+        ]);
+        assert!(Anthropic::from_vars(http).is_some());
+        let unconfigured: [&'static [(&str, &str)]; 4] = [
+            &[("ANTHROPIC_BASE_URL", "http://127.0.0.1:9")],
+            &[
+                ("ANTHROPIC_API_KEY", ""),
+                ("ANTHROPIC_BASE_URL", "http://127.0.0.1:9"),
+            ],
+            &[("ANTHROPIC_API_KEY", "k")],
+            &[
+                ("ANTHROPIC_API_KEY", "k"),
+                ("ANTHROPIC_BASE_URL", "https://127.0.0.1:9/"),
+            ],
+        ];
+        for pairs in unconfigured {
+            assert!(Anthropic::from_vars(vars(pairs)).is_none(), "{pairs:?}");
+        }
+        assert!(
+            Anthropic::new(vars(&[("ANTHROPIC_BASE_URL", "http://127.0.0.1:9")]))
+                .credential()
+                .is_none()
+        );
+        // A request to a base URL this build cannot reach fails before anything is sent.
+        for (pairs, url) in [
+            (unconfigured[2], "https://api.anthropic.com"),
+            (unconfigured[3], "https://127.0.0.1:9/"),
+        ] {
+            let anthropic = Anthropic::new(vars(pairs));
+            assert_eq!(anthropic.credential(), Some(Credential::api_key("k")));
+            let request = Request {
+                model: "m".into(),
+                messages: vec![Message::User("hi".into())],
+            };
+            assert_eq!(
+                anthropic.stream(&request, &Credential::api_key("k"), &mut |_| {}),
+                Err(TurnError::Failed(format!(
+                    "cannot reach the Provider: {url} is not a plain http:// URL, which this \
+                     build cannot reach yet"
+                )))
+            );
+        }
     }
 
     #[test]

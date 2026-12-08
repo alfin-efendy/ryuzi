@@ -1,0 +1,203 @@
+{
+  "case": "effort-levels-and-ultracode-120x40",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "6fb4c80b-3339-4239-bbba-d423e2e38fd7",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "directories, environment, seeded profile and endpoint sampling as in effort-command-120x40.json, with the refusing proxy guard at 127.0.0.1:19140",
+    "the model in effect is the default (claude-opus-5-5, default effort medium); no --model, no ANTHROPIC_MODEL",
+    "each key or command was sent after the previous screen had settled"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "/effort medium, high and xhigh each save the level for the model in effect and apply it at once; even medium, the model's default, adds 'with medium effort' to the header. /effort ultracode on|off and Tab in the panel switch Ultracode for this session only, never write settings, and leave the effort level unchanged; with Ultracode on the logo, the effort notice and the composer rule change, and each turn carries an extra instruction and an attached reference. Tab turns the panel's Enter into 'use this session only'. 's' at Max applies Max for this session, although the Max footer does not list 's'.",
+  "cases": [
+    {
+      "name": "arguments",
+      "steps": [
+        {
+          "input": { "text": "/effort medium", "then": ["Enter"] },
+          "rows": {
+            "2": "{logo} Opus 5.5 with medium effort · {billingLabel}",
+            "10": "❯ /effort medium",
+            "11": "  ⎿  Set effort level to medium (saved as your default for new sessions): Balanced approach with standard implementation",
+            "12": "     and testing",
+            "35": "{padTo118}◐ medium · /effort"
+          },
+          "settingsBytes": "{\n  \"theme\": \"auto\",\n  \"modelSettings\": {\n    \"claude-opus-5-5\": {\n      \"effortLevel\": \"medium\"\n    }\n  }\n}\n",
+          "note": "the first write appends modelSettings after theme and switches the file to LF with a final newline; the header names the level even though it is the default"
+        },
+        {
+          "input": { "text": "/effort high", "then": ["Enter"] },
+          "rows": {
+            "2": "{logo} Opus 5.5 with high effort · {billingLabel}",
+            "14": "❯ /effort high",
+            "15": "  ⎿  Set effort level to high (saved as your default for new sessions): Comprehensive implementation with extensive",
+            "16": "     testing and documentation",
+            "35": "{padTo118}● high · /effort"
+          },
+          "settingsBytes": "{\n  \"modelSettings\": {\n    \"claude-opus-5-5\": {\n      \"effortLevel\": \"high\"\n    }\n  },\n  \"theme\": \"auto\"\n}\n",
+          "note": "later writes put modelSettings first"
+        },
+        {
+          "input": { "text": "/effort xhigh", "then": ["Enter"] },
+          "rows": {
+            "2": "{logo} Opus 5.5 with xhigh effort · {billingLabel}",
+            "18": "❯ /effort xhigh",
+            "19": "  ⎿  Set effort level to xhigh (saved as your default for new sessions): Deeper reasoning than high, just below maximum",
+            "20": "     (on supported models)",
+            "35": "{padTo118}◉ xhigh · /effort"
+          },
+          "settingsBytes": "{\n  \"modelSettings\": {\n    \"claude-opus-5-5\": {\n      \"effortLevel\": \"xhigh\"\n    }\n  },\n  \"theme\": \"auto\"\n}\n"
+        },
+        {
+          "input": { "text": "Reply with one line.", "then": ["Enter"] },
+          "requests": [
+            { "model": "claude-haiku-5-5", "tools": 0, "purpose": "session naming", "effort": "medium" },
+            { "model": "claude-opus-5-5", "tools": 15, "purpose": "the turn", "outputConfig": { "effort": "xhigh" }, "maxTokens": 128000, "messageRoles": ["user", "system"], "history": "the three /effort records, each after a local-command caveat, with the argument in <command-args>, then the prompt" }
+          ]
+        },
+        {
+          "input": { "text": "/effort ultracode on", "then": ["Enter"] },
+          "rows": {
+            "1": " ▐▛███▛█▄╱✦  {productName} v{version}",
+            "2": "▝▜██████▘    Opus 5.5 with xhigh effort · {billingLabel}",
+            "3": " ▝▝   ▝▝     ~\\workspace",
+            "28": "❯ /effort ultracode on",
+            "29": "  ⎿  Ultracode on (this session only): dynamic workflows on every task. Effort stays xhigh.",
+            "35": "{padTo118}◉ xhigh · ultracode · /effort",
+            "36": "{rule108} ultracode ─"
+          },
+          "settingsBytes": "unchanged",
+          "note": "the logo gains '▄╱✦' and the text moves two columns right; the composer's top rule carries ' ultracode ' near its right end"
+        },
+        {
+          "input": { "text": "Second prompt.", "then": ["Enter"] },
+          "requests": [
+            { "model": "claude-haiku-5-5", "tools": 0, "purpose": "session naming", "effort": "medium" },
+            {
+              "model": "claude-opus-5-5",
+              "tools": 15,
+              "outputConfig": { "effort": "xhigh" },
+              "messageRoles": ["user", "system", "assistant", "user", "system"],
+              "ultracode": "the new user message holds the /effort ultracode on record after a caveat, the prompt, and an attached '<command-name>workflow-authoring</command-name>' reference; the system-role message after it reads 'Ultracode is on: optimize for the most exhaustive, correct answer — not the fastest or cheapest. Use the Workflow tool on every substantive task; …'. Model, effort, max_tokens, beta list, tool names and header names equal the first turn's"
+            }
+          ]
+        },
+        {
+          "input": { "text": "/effort ultracode off", "then": ["Enter"] },
+          "rows": {
+            "33": "❯ /effort ultracode off",
+            "34": "  ⎿  Ultracode off. Effort stays xhigh.",
+            "35": "{padTo118}◉ xhigh · /effort",
+            "36": "{ruleFullWidth}"
+          },
+          "settingsBytes": "unchanged"
+        },
+        {
+          "input": { "text": "Third prompt.", "then": ["Enter"] },
+          "requests": "as for the second prompt, with the system-role message after it reading 'Ultracode is off — the Workflow tool's standard opt-in rule applies again.' and no new attached reference"
+        },
+        { "input": { "keys": ["Ctrl+C", "Ctrl+C"] }, "exitCode": 0, "afterExit": "'Resume this session with:' and '{command} --resume {sessionId}'" }
+      ]
+    },
+    {
+      "name": "panel keys",
+      "steps": [
+        {
+          "input": { "text": "/effort", "then": ["Enter"] },
+          "rows": {
+            "32": "  Effort",
+            "34": "{pad29}Faster                             Smarter",
+            "35": "{pad29}──────────▲───────────────────────────────      Ultracode  off",
+            "36": "{pad29}low     medium     high     xhigh      max      Tab to toggle",
+            "39": "  ←/→ to adjust · s to use this session only · Enter to save · Esc to cancel"
+          }
+        },
+        {
+          "input": { "keys": ["Tab"] },
+          "rowsChanged": {
+            "35": "{pad29}──────────▲───────────────────────────────      Ultracode  on",
+            "37": "{pad29}Ultracode: dynamic workflows on every task",
+            "39": "  ←/→ to adjust · Enter to use this session only · Esc to cancel"
+          },
+          "note": "Tab below Max; the footer loses 's' and Enter becomes session-only"
+        },
+        { "input": { "keys": ["Tab"] }, "rowsChanged": { "35": "{pad29}──────────▲───────────────────────────────      Ultracode  off", "37": "", "39": "  ←/→ to adjust · s to use this session only · Enter to save · Esc to cancel" } },
+        { "input": { "keys": ["Esc"] }, "rows": { "10": "❯ /effort", "11": "  ⎿  Cancelled" }, "settingsBytes": "unchanged" },
+        { "input": { "text": "/effort", "then": ["Enter", "Right", "Right", "Right"] }, "rows": "at Max: the panel moves up one row and shows the warning line 'May use excessive tokens resulting in long response times or overthinking. Use sparingly for the hardest tasks.'; footer '  ←/→ to adjust · Enter to use this session only · Esc to cancel'" },
+        {
+          "input": { "keys": ["s"] },
+          "rows": {
+            "2": "{logo} Opus 5.5 with max effort · {billingLabel}",
+            "13": "❯ /effort",
+            "14": "  ⎿  Set effort level to max (this session only): Maximum capability with deepest reasoning. May use excessive tokens",
+            "15": "     resulting in long response times or overthinking. Use sparingly for the hardest tasks.",
+            "35": "{padTo118}◈ max · /effort"
+          },
+          "settingsBytes": "unchanged",
+          "note": "'s' at Max applies Max for this session only, as Enter at Max does (effort-command-120x40.json); the Max footer does not list 's'"
+        },
+        { "input": { "keys": ["Esc"] }, "rows": "unchanged (the panel is closed; Esc on the empty composer does nothing visible)" },
+        { "input": { "text": "/effort", "then": ["Enter"] }, "rows": "the panel opens at Max (the session level), with the warning line" },
+        { "input": { "keys": ["Right", "Right", "Right"] }, "rows": "unchanged: Right clamps at Max" },
+        { "input": { "keys": ["Tab"] }, "rowsChanged": { "34": "{pad29}────────────────────────────────────────▲─      Ultracode  on", "36": "{pad29}Ultracode: dynamic workflows on every task" } },
+        {
+          "input": { "keys": ["Enter"] },
+          "rows": {
+            "1": " ▐▛███▛█▄╱✦  {productName} v{version}",
+            "2": "▝▜██████▘    Opus 5.5 with max effort · {billingLabel}",
+            "17": "❯ /effort",
+            "18": "  ⎿  Ultracode on (this session only): dynamic workflows on every task. Effort stays max.",
+            "35": "{padTo118}◈ max · ultracode · /effort",
+            "36": "{rule108} ultracode ─"
+          },
+          "settingsBytes": "unchanged"
+        },
+        {
+          "input": { "text": "Reply with one line.", "then": ["Enter"] },
+          "requests": [
+            { "model": "claude-haiku-5-5", "tools": 0, "purpose": "session naming", "effort": "medium" },
+            { "model": "claude-opus-5-5", "tools": 15, "outputConfig": { "effort": "max" }, "maxTokens": 128000, "messageRoles": ["user", "system"], "ultracode": "the user message holds the /effort records (the Enter record with an empty <command-args>), the prompt and the attached workflow-authoring reference; the system-role message carries 'Ultracode is on: …'" }
+          ]
+        },
+        { "input": { "text": "/effort", "then": ["Enter"] }, "rows": "the panel at Max with 'Ultracode  on', its explanation line and the warning line" },
+        { "input": { "keys": ["Esc"] }, "rows": { "26": "❯ /effort", "27": "  ⎿  Cancelled", "36": "{rule108} ultracode ─" }, "note": "cancelling keeps Ultracode on" },
+        { "input": { "keys": ["Ctrl+C", "Ctrl+C"] }, "exitCode": 0, "settingsBytes": "{\r\n  \"theme\": \"auto\"\r\n}", "note": "nothing in this case writes settings.json" }
+      ]
+    }
+  ],
+  "expected": {
+    "savedLevels": "medium, high and xhigh by argument, each under modelSettings.claude-opus-5-5.effortLevel",
+    "sessionOnly": "Ultracode on and off (argument or Tab), and Max by 's' or Enter at Max",
+    "requestParameter": "output_config.effort follows the level in effect; Ultracode changes no request field recorded here, only the message contents",
+    "proxyRequests": 0,
+    "nonLoopbackConnections": 0,
+    "credentialStore": "no Windows Credential Manager target added or removed",
+    "workspace": "unchanged (empty)"
+  },
+  "negativePath": "Esc in the panel ('Cancelled') writes nothing and keeps Ultracode as it was; Right at Max changes nothing.",
+  "staticOnly": "When dynamic workflows are turned off in /config, '/effort ultracode' answers 'Ultracode needs dynamic workflows turned on (see /config). …' instead; not measured.",
+  "multiProvider": "Effort levels, their labels and Ultracode are the comparator's catalog and features (ADR 0001: no built-in list). The Ultracode instruction and the attached reference are sent to the model as conversation content; under ADR 0013 Ryuzi sends no command records. How Ryuzi exposes per-model parameters is not decided here.",
+  "identity": {
+    "substitute": ["{productName}", "{version}", "{command}", "{logo}"],
+    "undecided": {
+      "ultracode": "the Ultracode mode, its name, its marks and the Workflow tool are the comparator's",
+      "settingsKeys": "modelSettings and effortLevel (ADR 0004 and ADR 0005 for Ryuzi's layout)"
+    }
+  },
+  "keyForm": {
+    "dummyKey": "sk-ant-api03-{hex80}-{tag}",
+    "haikuOccurrences": "every claude-haiku-5-5 request here is a helper request and depends on the key form (session-naming-key-form-120x40.json)"
+  },
+  "normalizations": [
+    "{padToN} pads the notice so that it ends at column N; {pad29} is 29 spaces; {rule108} is 108 '─', so that row 36 with Ultracode on fills the 120 columns. Other placeholders as in effort-command-120x40.json.",
+    "Unlisted rows of a step are as in the previous step. Row 35's start-up notice, the footer suffix ' · ← for agents', the boot write and .claude.json backups follow timedEffects in fixtures/discovery/slash-menu-120x40.json.",
+    "Request bodies are compared only in the fields listed; bundled system text is not recorded."
+  ],
+  "correction": "the first version said {rule108} is 106 '─'. Row 36 had 108 in every snapshot with Ultracode on in the runs of evidenceId, in both verify cases of evidence 1e8cc4fe-26fb-4ff6-8504-f39e89990183 and in the four runs of evidence 1c1c624f-fd89-4f3d-94c4-1755158b961a; the rows themselves are unchanged",
+  "coverage": "Each case ran twice in its own fresh directories. The runs agreed on every captured screen, cursor visibility, exit status, settings bytes, listings and request after the timed normalizations; the only file difference was the timed boot write of .claude.json, which fell on either side of a step boundary. No run sent a request to the proxy, connected beyond loopback, or added or removed a credential target. Evidence 1c1c624f-fd89-4f3d-94c4-1755158b961a re-ran both cases twice with the same driver: every row stated for the mapped steps (5 of 'arguments', 8 of 'panel keys'), the settings bytes after each step, the requests' model, effort and max_tokens, and the network and credential results matched in all four runs, and row 36 read 108 '─' and ' ultracode ─' in every snapshot from the step that turned Ultracode on until the exit or 'off', except while the /effort panel replaced the composer."
+}
