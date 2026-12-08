@@ -114,6 +114,63 @@ These questions were raised as D23 in the wave 5 report. [ADR 0025](../../../doc
 
 Windows Terminal itself. Prompt choice 3 and the accept-edits choice. Tab to amend, Shift+Tab and typed digits. An interactive prompt for an outside read. `--add-dir`. bypassPermissions and dontAsk. Ask rules. Wildcard rules given on the command line. Compound commands. Plan mode against a server that runs the check (hosted, F14), and plan mode interactively. A riskier command in auto mode. Write over an existing file. MultiEdit. Notebook edits, network tools, questions and task tools.
 
+## Wave 8
+
+Wave 8 assignments, measured as entries 9 to 16:
+
+- [ ] Interactive 120x40, `--permission-mode default`, a Bash `tool_use` (`mkdir marker`): Tab to amend, an amended call that gets its own prompt, denied with Esc and with No: entry 9.
+- [ ] Interactive 120x40, `--permission-mode default`: digits 1 to 4 in the Bash and Edit prompts, Shift+Tab inside a prompt, and Shift+Tab's mode cycle in the composer with the footer rows of each mode: entry 10.
+- [x] Print, piped: `--permission-mode dontAsk`, `--permission-mode bypassPermissions` and `--dangerously-skip-permissions`, each with a Bash `mkdir marker` and a Write of a new file: entry 11.
+- [ ] Interactive 120x40, `--permission-mode plan`: a Bash `tool_use`, then an ExitPlanMode `tool_use`, and the `safeguards` member through the loopback base URL: entry 12.
+- [ ] Print and interactive 120x40: a Read outside the workspace, and the same Read with `--add-dir` naming its folder: entry 13. Print part measured.
+- [ ] Print (default mode and acceptEdits) and interactive 120x40: a Write over an existing file, and Edits whose `old_string` is missing, not unique, or used with `replace_all`: entry 14. Print part measured.
+- [ ] Print with `--allowedTools Bash`, and interactive 120x40: a nonzero exit with stderr, an expired `timeout`, output beyond the result limit, `run_in_background`, and Esc during a running command: entry 15. Print part measured.
+- [ ] Print and interactive 120x40: WebFetch and WebSearch against loopback, offered or deferred, `WebFetch(domain:…)` rules, denial and result texts, and no connection beyond loopback: entry 16. Print part measured.
+
+### Wave 8 probe conditions
+
+The wave 5 conditions above apply, with these changes:
+
+- Probe root: a dedicated folder for this node on the same drive. The key ends in `-c08w8probeA`.
+- Proxy: `HTTPS_PROXY` and `HTTP_PROXY` point at `127.0.0.1:19110`, the node's assigned port, held by a logger that refuses every request with 403 and forwards nothing.
+- Git egress guard: every run sets `GIT_ALLOW_PROTOCOL=file`, `GIT_TERMINAL_PROMPT=0` and `GIT_SSH_COMMAND` naming a stub (Git for Windows' `sh` running a one-line script) that appends its arguments to a log and exits 255. Git is not on the launch `PATH`, but the Bash tool runs Git for Windows' bash. The stub logged no line in any run.
+- WebFetch cases start a loopback page server on a free port. One case serves TLS with a certificate made for the batch, which the comparator trusts through `NODE_EXTRA_CA_CERTS`.
+- Print runs: the driver lists the processes the comparator started that are still running 1 s after it exits, then closes the job.
+- Every case ran twice in separate fresh probe roots, and the runs agreed after normalizing paths, ports, UUIDs, random task and file IDs, and timings. No run created a Credential Manager entry or left a process behind. The captures were scanned for the account name, host name, home path and git user name, and for real-profile names; nothing was found, and no redaction was needed.
+
+### Wave 8 entries
+
+11. **dontAsk, bypassPermissions and `--dangerously-skip-permissions`, print.** [dont-ask-and-bypass-print](../../../fixtures/authorization/dont-ask-and-bypass-print.json), evidence `1118f6a7-4cc4-449d-97cc-dc0b3431bd45`.
+    - Invocation: `-p "Create the marker and the note." --output-format json`, with a Bash `mkdir marker` and then a Write of `{ws}\note.txt`, in four modes: default (control), `--permission-mode dontAsk`, `--permission-mode bypassPermissions` and `--dangerously-skip-permissions`.
+    - dontAsk: both calls are denied with "Permission to use {tool} has been denied because Claude Code is running in don't ask mode." and a fixed guidance paragraph (`is_error` true). Both are listed in `permission_denials`, nothing is created, and the exit status is 0. The default mode gives its own denial texts instead (entries 1 and 3).
+    - bypassPermissions and `--dangerously-skip-permissions`: both calls run with no question: `(Bash completed with no output)` and "File created successfully at: …". `marker/` and `note.txt` (`c08 note\n`) are created and nothing is denied. The two flags behave identically.
+    - All modes: three requests offering the same 14 tools, with no `safeguards` member. Stderr is empty and the exit status is 0.
+    - Negative path: in dontAsk and default mode, the workspace stays empty.
+13. **Read outside the workspace and `--add-dir`.** Print: [read-outside-add-dir-print](../../../fixtures/authorization/read-outside-add-dir-print.json), evidence `3ca7febd-dea7-4a48-9d13-b26b572db7cf`.
+    - Invocation: `-p "Read the outside notes." --output-format json`, with a Read of `{root}\outside\notes.txt`, with and without `--add-dir {root}\outside`.
+    - Without `--add-dir`: denied without a prompt, as in entry 8. With it: the Read runs and the result is the numbered lines (`1\toutside line 1\n2\toutside line 2\n3\t`), and nothing is denied. Exit status 0 in both cases.
+    - Negative path: the file's text reaches the model only with `--add-dir`.
+14. **Write over an existing file and Edit failures.** Print: [write-over-and-edit-failures-print](../../../fixtures/authorization/write-over-and-edit-failures-print.json), evidence `5150200f-dd63-4e4c-ae4a-ebdb1788d502`.
+    - Invocation: `-p "Change the files." --output-format json`, default mode and `--permission-mode acceptEdits`, with seven calls: a Write over an unread file, a Read and Write of `existing.txt`, a Read of `multi.txt` (`x = 1` twice), and three Edits of it: a missing `old_string`, a non-unique one, and the same with `replace_all`.
+    - Edit's input checks run before the permission check. In both modes the missing string gives `<tool_use_error>String to replace not found in file.\nString: absent text</tool_use_error>`, and the non-unique one "Found 2 matches of the string to replace, but replace_all is false. …". Neither is listed as denied.
+    - Default mode: both Writes and the `replace_all` Edit are denied ("… requested permissions to write to …") and listed in `permission_denials`. No file changes.
+    - acceptEdits: both Writes run, including the one over a file the session never read, with "The file … has been updated successfully. …". `replace_all` gives "The file … has been updated. All occurrences were successfully replaced. …" and changes both lines. No `file-history/` backup is kept in print mode.
+    - Negative path: the failed Edits change nothing in either mode.
+15. **Bash failures, print.** [bash-failures-print](../../../fixtures/authorization/bash-failures-print.json), evidence `4f3775bf-0be8-41d4-8bad-065c41551064`.
+    - Invocation: `-p … --allowedTools Bash --output-format json`, one Bash call per case.
+    - Nonzero exit: `Exit code 3\nc08-out\nc08-err` (stdout, then stderr), `is_error` true.
+    - `timeout` 1500 with `sleep 8`: `Exit code 143\nCommand timed out after 1s`, `is_error` true. The command is killed, not moved to the background, and nothing is left running.
+    - Output of 223.5 KB: the result is a `<persisted-output>` block with "Output too large (223.5KB). Full output saved to: {profile}\projects\…\tool-results\{id}.txt" and the first 2000 bytes as a preview. The whole output is saved in the profile.
+    - `run_in_background`: the result names the task ID and its output file under the temporary directory. Print mode waits for the command: a third request carries a task notification (status completed, exit code 0), and the printed result is that turn's, with an `origin` member of kind `task-notification`.
+    - Negative path: no case left a process running or a workspace file. Exit status 0 in every case.
+16. **WebFetch and WebSearch.** Print: [web-tools-print](../../../fixtures/authorization/web-tools-print.json), evidence `06b4c0ba-712b-4950-920a-c8641bdf7e1f`.
+    - Offered or deferred: neither tool is offered. The environment message lists them among 11 deferred tools to load with ToolSearch, and after `ToolSearch select:WebFetch,WebSearch` the requests offer 16 tools. A direct call without ToolSearch is not refused as unknown.
+    - No rule: both are denied ("… requested permissions to use WebFetch, but you haven't granted it yet.", likewise WebSearch).
+    - `--allowedTools "WebFetch(domain:127.0.0.1)"`: allowed, but the domain safety check sends `CONNECT api.anthropic.com:443` to the proxy, which refuses it. The result is "Unable to verify if domain 127.0.0.1 is safe to fetch. …" and the page is never requested.
+    - With `skipWebFetchPreflight` in user settings, the http URL is fetched as https: a TLS ClientHello reaches the plain page server and the result is "Socket is closed". With TLS and a trusted loopback certificate, `GET /page.html` arrives with a `Claude-User (claude-code/2.1.337; …)` User-Agent. The page goes as Markdown to `claude-haiku-5-5` with the prompt, and that reply is the `tool_result`.
+    - `--allowedTools WebSearch`: a second request to the main model offers only the server tool `web_search_20250305`. Its reply is wrapped as "Web search results for query: \"c08 probe query\"\n\nMock reply.\n\n\nREMINDER: …".
+    - No comparator process connected to a non-loopback address. The only proxy records are the refused domain checks.
+
 ## Comments
 
 - 2026-12-07, integration under owner delegation: `c08/w5-c08-deny-and-approve-actions` (`00d756a`) was merged into `main` with `--no-ff` as `e141716bbc971f5182b425b7527d7ff1e3e61b99`, without conflict. The wave 5 consolidation had skipped the branch because its last fix round made no commit ([wave 5 report](../waves/w5.md), finding 1). Two independent verifiers at `00d756a` reproduced all 8 fixtures and rejected none: R2 `3fdbcdff-4493-43fc-8b42-40dfebffc8c2` and R3 `a3130120-9a70-4b90-bfd5-25d8a7d515b6`. R3 ran each case once. No capture of R1, which rejected the stated conditions of entries 1 and 5, was found.
