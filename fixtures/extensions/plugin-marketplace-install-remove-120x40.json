@@ -24,7 +24,7 @@
       "steps": [
         {
           "input": "'/plugin marketplace add ./c10-market' then Enter",
-          "screen": "the transcript gains '❯ /plugin marketplace add ./c10-market', '  ⎿  Added marketplace: c10-market', then '❯ /reload-plugins' and '  ⎿  Reloaded: 0 plugins · 0 skills · 6 agents · 0 hooks · 0 plugin MCP servers · 0 plugin LSP servers' (the comparator runs /reload-plugins itself)",
+          "screen": "the transcript gains '❯ /plugin marketplace add ./c10-market', '  ⎿ \u00a0Added marketplace: c10-market', then '❯ /reload-plugins' and '  ⎿ \u00a0Reloaded: 0 plugins · 0 skills · 6 agents · 0 hooks · 0 plugin MCP servers · 0 plugin LSP servers' (the comparator runs /reload-plugins itself)",
           "files": {
             "userSettings": "{profileDir}\\settings.json becomes {\"theme\": \"auto\", \"extraKnownMarketplaces\": {\"c10-market\": {\"source\": {\"source\": \"directory\", \"path\": \"{ws}\\\\c10-market\"}}}} (two-space indent)",
             "profile": "plugins/known_marketplaces.json {\"c10-market\": {\"source\": {\"source\": \"directory\", \"path\": \"{ws}\\\\c10-market\"}, \"installLocation\": \"{ws}\\\\c10-market\", \"lastUpdated\": \"{isoTime}\"}}; plugins/marketplaces/ was created empty at startup"
@@ -37,7 +37,7 @@
         },
         {
           "input": "Down, then Enter (project scope)",
-          "screen": "the panel closes; the transcript gains '❯ /plugin install c10-plugin@c10-market' and '  ⎿  ✓ Installed c10-plugin. Plugin is now active.'",
+          "screen": "the panel closes; the transcript gains '❯ /plugin install c10-plugin@c10-market' and '  ⎿ \u00a0✓ Installed c10-plugin. Plugin is now active.'",
           "files": {
             "workspace": ".claude/settings.json created: {\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
             "profile": "plugins/installed_plugins.json {\"version\": 2, \"plugins\": {\"c10-plugin@c10-market\": [{\"scope\": \"project\", \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\0.0.1\", \"version\": \"0.0.1\", \"installedAt\": \"{isoTime}\", \"lastUpdated\": \"{isoTime}\", \"projectPath\": \"{ws}\"}]}}; plugins/cache/c10-market/c10-plugin/0.0.1/ with a copy of the plugin's files",
@@ -72,7 +72,7 @@
         },
         {
           "input": "Esc",
-          "screen": "the panel closes and the transcript gains '❯ /plugin disable c10-plugin@c10-market', '❯ /reload-plugins', '  ⎿  Reloaded: 0 plugins · 0 skills · 6 agents · 0 hooks · 0 plugin MCP servers · 0 plugin LSP servers' (the transcript lines appear only once the panel closes)"
+          "screen": "the panel closes and the transcript gains '❯ /plugin disable c10-plugin@c10-market', '❯ /reload-plugins', '  ⎿ \u00a0Reloaded: 0 plugins · 0 skills · 6 agents · 0 hooks · 0 plugin MCP servers · 0 plugin LSP servers' (the transcript lines appear only once the panel closes)"
         },
         {
           "input": "'Reply with one line.' then Enter",
@@ -80,14 +80,14 @@
         },
         {
           "input": "'/plugin enable c10-plugin@c10-market' then Enter, then Esc",
-          "screen": "panel: '✔ Turned on c10-plugin. Applies when you close this menu.', 'Project', '✔ c10-plugin         Plugin  c10-market'; after Esc: '❯ /plugin enable c10-plugin@c10-market', '❯ /reload-plugins', '  ⎿  Reloaded: 1 plugin · 2 skills · 6 agents · 1 hook · 0 plugin MCP servers · 0 plugin LSP servers'",
+          "screen": "panel: '✔ Turned on c10-plugin. Applies when you close this menu.', 'Project', '✔ c10-plugin         Plugin  c10-market'; after Esc: '❯ /plugin enable c10-plugin@c10-market', '❯ /reload-plugins', '  ⎿ \u00a0Reloaded: 1 plugin · 2 skills · 6 agents · 1 hook · 0 plugin MCP servers · 0 plugin LSP servers'",
           "files": {
             "workspace": ".claude/settings.json back to enabledPlugins {\"c10-plugin@c10-market\": true}"
           }
         },
         {
           "input": "'Reply with two lines.' then Enter",
-          "result": "'❯ Reply with two lines.', '  ⎿  2 skills available', '● ok'; the plugin hook runs again with the same environment",
+          "result": "'❯ Reply with two lines.', '  ⎿ \u00a02 skills available', '● ok'; the plugin hook runs again with the same environment",
           "files": {
             "temporaryDirectory": "claude/{hex16}/{sessionId}/started for this launch's session, beside launch 1's"
           }
