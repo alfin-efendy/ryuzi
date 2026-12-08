@@ -9,7 +9,7 @@
   "conditions": [
     "directories, environment (no git on PATH), proxy logger, git egress guard (no stub line), seeded profile and mock as in fixtures/extensions/plugin-marketplace-install-remove-120x40.json",
     "the runner wrote the two new files with ordinary file writes right after the step labelled 'trigger' (within 5 ms of seeing it); the first later step record that listed them came 509 to 514 ms after the trigger record",
-    "pacing: in the main evidence each poll was two step records, a 500 ms pause and then a snapshot that waited for 400 ms of quiet output (at most 4000 ms), so the screen records of consecutive polls came 909 to 952 ms apart in the dirs and nodirs launches and 914 to 1163 ms apart in nodirs-reload; the last of the 30 polls came 27634 to 27782 ms after the trigger record and the last of the 10 polls 9361 to 9491 ms after it. In the remeasure each poll was one 500 ms pause whose record holds the screen, 505 to 525 ms apart; the last of 30 polls came 15333 to 15354 ms and the last of 10 polls 5109 to 5120 ms after the trigger record",
+    "pacing: in the main evidence each poll was two step records, a 500 ms pause and then a snapshot that waited for 400 ms of quiet output (at most 4000 ms), so the screen records of consecutive polls came 909 to 952 ms apart in the dirs and nodirs launches and 914 to 1163 ms apart in nodirs-reload; the last of the 30 polls came 27634 to 27782 ms after the trigger record and the last of the 10 polls 9361 to 9491 ms after it. In both remeasures each poll was one 500 ms pause whose record holds the screen: 505 to 525 ms apart in the first, where the last of 30 polls came 15333 to 15354 ms and the last of 10 polls 5109 to 5120 ms after the trigger record, and 504 to 538 ms apart in the second, 15295 to 15341 ms and 5109 to 5118 ms",
     "every measured run held the shared serial lock; the comparator sent one CONNECT downloads.claude.ai:443 per launch to the refusing proxy and nothing else off loopback"
   ],
   "contributions": {
@@ -46,22 +46,24 @@
             "    /c10-livecmd                C10 command added while the program runs (project)"
           ],
           "whenObservedMs": {
-            "clock": "milliseconds on the capture's step-record clock after the write. The write time is known only to within a window, so each run gives a range: in the main evidence the write came between the trigger record and the first record that listed the files (509 to 514 ms later); in the remeasure it ended before the trigger record and began after the record before it (5 to 7 ms earlier)",
+            "clock": "milliseconds on the capture's step-record clock after the write. The write time is known only to within a window, so each run gives a range: in the main evidence the write came between the trigger record and the first record that listed the files (509 to 514 ms later); in both remeasures it ended before the trigger record and began after the record before it (5 to 7 ms earlier)",
             "lastScreenWithout": {
               "mainEvidence": "2287 to 2801 (run-1) and 2241 to 2753 (run-2)",
-              "remeasure": "1040 to 1045 (run-1) and 3085 to 3092 (run-2)"
+              "remeasure": "1040 to 1045 (run-1) and 3085 to 3092 (run-2)",
+              "secondRemeasure": "2557 to 2563 (run-1) and 3055 to 3060 (run-2)"
             },
             "firstScreenWith": {
               "mainEvidence": "2796 to 3310 (run-1) and 2754 to 3266 (run-2)",
-              "remeasure": "1550 to 1555 (run-1) and 3592 to 3599 (run-2)"
+              "remeasure": "1550 to 1555 (run-1) and 3592 to 3599 (run-2)",
+              "secondRemeasure": "3068 to 3074 (run-1) and 3566 to 3571 (run-2)"
             },
-            "verifier": "verify-c10-r1 (030848be-6861-438f-b20e-070c669995d1), poll records 504 to 516 ms apart: last without 2562 and 2575 ms, first with 3075 and 3088 ms after the write",
-            "note": "In every run the open menu re-rendered with both new entries without any input, and every later poll showed them; how long it took varied from run to run: the first screen with them came 1550 to 3599 ms after the write across these six runs. Which poll first showed them depends on the pacing and on that delay, so it is not compared. Observed values, not bounds"
+            "verifier": "verify-c10-r1 (030848be-6861-438f-b20e-070c669995d1), poll records 504 to 516 ms apart: last without 2562 and 2575 ms, first with 3075 and 3088 ms after the write; the second independent check 9a67a27d-a89b-4c65-867d-3546a22cb307, poll records 505 to 516 ms apart: last without 2557.7 and 2560.6 ms, first with 3069.7 to 3071.8 ms",
+            "note": "In every run the open menu re-rendered with both new entries without any input, and every later poll showed them; how long it took varied from run to run: the first screen with them came 1550 to 3599 ms after the write across these ten runs. Which poll first showed them depends on the pacing and on that delay, so it is not compared. Observed values, not bounds"
           }
         },
         {
           "input": "Backspace x4, '/c10' again, Backspace x4, '/reload-skills' Enter",
-          "transcript": "'❯ /reload-skills' then '  ⎿  Reloaded skills: 17 skills available (none added or removed).'"
+          "transcript": "'❯ /reload-skills' then '  ⎿ \u00a0Reloaded skills: 17 skills available (none added or removed).'"
         },
         {
           "input": "'/c10'",
@@ -78,7 +80,7 @@
         },
         {
           "input": "none: the files are written, then 30 polls with no input (pacing)",
-          "menu": "'  No commands match \"/c10\"' in every poll's screen, all of which were identical: up to 27644 and 27706 ms after the trigger record in the main evidence and 15333 and 15354 ms after it in the remeasure (pacing)"
+          "menu": "'  No commands match \"/c10\"' in every poll's screen, all of which were identical: up to 27644 and 27706 ms after the trigger record in the main evidence and 15333 and 15354 ms after it in the remeasure and 15341 and 15295 ms after it in the second remeasure (pacing)"
         },
         {
           "input": "Backspace x4, then '/c10' again",
@@ -87,12 +89,12 @@
             "    /c10-livecmd                C10 command added while the program runs (project)"
           ],
           "whenObservedMs": {
-            "firstScreenWith": "the record of the step that typed '/c10' again, 432 to 445 ms after the settled snapshot of the empty composer before it (main evidence 445 and 432, remeasure 433 and 437). It does not depend on the time since the write: that was 29368 to 29915 ms in the main evidence and 17545 to 17571 ms in the remeasure"
+            "firstScreenWith": "the record of the step that typed '/c10' again, 432 to 445 ms after the settled snapshot of the empty composer before it (main evidence 445 and 432, remeasure 433 and 437, second remeasure 435 and 434). It does not depend on the time since the write: that was 29368 to 29915 ms in the main evidence, 17545 to 17571 ms in the remeasure and 17490 to 17553 ms in the second remeasure"
           }
         },
         {
           "input": "'/reload-skills' Enter",
-          "transcript": "'  ⎿  Reloaded skills: 15 skills available (none added or removed).'"
+          "transcript": "'  ⎿ \u00a0Reloaded skills: 15 skills available (none added or removed).'"
         }
       ]
     },
@@ -101,11 +103,11 @@
       "steps": [
         {
           "input": "none: the files are written, then 10 polls with no input (pacing)",
-          "screen": "the empty composer in every poll's screen, up to 9361 and 9491 ms after the trigger record in the main evidence and 5109 and 5120 ms after it in the remeasure (pacing); no slash menu. Only rows 35 (the effort notice) and 39 (the ' · ← for agents' suffix) changed, on their timers (timedEffects in fixtures/discovery/slash-menu-120x40.json): both cleared at the sixth poll in both main runs; the remeasure's shorter polls ended before that"
+          "screen": "the empty composer in every poll's screen, up to 9361 and 9491 ms after the trigger record in the main evidence and 5109 and 5120 ms after it in the remeasure and 5109 and 5118 ms after it in the second remeasure (pacing); no slash menu. Only rows 35 (the effort notice) and 39 (the ' · ← for agents' suffix) changed, on their timers (timedEffects in fixtures/discovery/slash-menu-120x40.json): both cleared at the sixth poll in both main runs; the remeasures' shorter polls ended before that"
         },
         {
           "input": "'/reload-skills' Enter",
-          "transcript": "'  ⎿  Reloaded skills: 15 skills available (none added or removed).'"
+          "transcript": "'  ⎿ \u00a0Reloaded skills: 15 skills available (none added or removed).'"
         },
         {
           "input": "'/c10'",
@@ -136,19 +138,32 @@
   },
   "normalizations": [
     "Menu rows are given with the screen's leading two-space indent; header, logo and footer rows as in fixtures/extensions/plugin-dir-120x40.json.",
+    "Quoted rows are compared character for character, and U+00A0 is not read as a space. In the '  ⎿' result rows of /reload-skills, the ⎿ is followed by U+0020 and then U+00A0 (written \\u00a0 in this file). The composer prompt on row 37 is ❯ followed by U+00A0, while the submitted '❯ /reload-skills' in the transcript is ❯ followed by U+0020. The menu rows hold only U+0020 spaces.",
     "Millisecond values are on the capture's step-record clock, given per run or as the smallest and largest of the runs named; they are observed only, and no millisecond bound, poll index or poll count is compared.",
     "Poll screens are compared by content only: the menu rows of each poll and, for nodirs-reload, the empty composer; rows 35 and 39 follow timedEffects in fixtures/discovery/slash-menu-120x40.json.",
     "File changes per step are compared as in fixtures/extensions/plugin-marketplace-install-remove-120x40.json; the transient .claude.json.lock and .claude.json.tmp.{pid}.{hex} that one remeasure run showed between the exit keys and the exit are writes of .claude.json and are not compared."
   ],
-  "remeasure": {
-    "evidenceId": "ff6ed1e0-5182-4183-a2db-bf7343bf4909",
-    "cases": [
-      "dirs, nodirs and nodirs-reload as written, two runs each, with polls 500 ms apart"
-    ],
-    "conditions": [
-      "the conditions of this fixture, each run in a fresh probe root under its own probe directory and under the shared serial lock; the proxy variables pointed at the runner's assigned port (127.0.0.1:19171), held by the runner's refusing logger. The two files were written by a loopback writer that the step labelled 'trigger' called, so the write ended before the trigger record (and after the record before it, 5 to 7 ms earlier) and the trigger record already listed the files; each poll was a single 500 ms pause step (pacing)"
-    ],
-    "observed": "In dirs the menu showed both new entries by itself in both runs, first 1550 to 1555 ms (run-1) and 3592 to 3599 ms (run-2) after the write, and every later poll showed them. In nodirs every poll said 'No commands match \"/c10\"' and typing '/c10' again showed both entries, 433 and 437 ms after the snapshot of the empty composer. In nodirs-reload every poll showed the empty composer, '/reload-skills' printed 15 skills with none added or removed, and '/c10' then showed both entries. Outside the polls, the six runs agreed with each other and with both runs of each main-evidence launch on every settled snapshot, on every compared file change per step, the /reload-skills lines (17 and 15 skills, none added or removed) and exit status 0. Each launch sent one CONNECT downloads.claude.ai:443 to the refusing logger and no provider request; no non-loopback endpoint, no SSH stub line, no Credential Manager change and no process left"
-  },
-  "coverage": "Two runs per launch in separate fresh profiles agreed on every settled screen outside the polls, on the menu every poll showed before and after the entries appeared, every compared file change per step and the request list; two more runs per launch with polls 500 ms apart (remeasure) agreed with them. The moment the entries appeared varied from run to run and is observed only. Not covered: user-level skills and commands, plugin skills (/reload-plugins), edits and deletions of existing files, the idle 30 s polling interval, and a /reload-skills that runs before the watcher has loaded the files."
+  "remeasure": [
+    {
+      "evidenceId": "ff6ed1e0-5182-4183-a2db-bf7343bf4909",
+      "cases": [
+        "dirs, nodirs and nodirs-reload as written, two runs each, with polls 500 ms apart"
+      ],
+      "conditions": [
+        "the conditions of this fixture, each run in a fresh probe root under its own probe directory and under the shared serial lock; the proxy variables pointed at the runner's assigned port (127.0.0.1:19171), held by the runner's refusing logger. The two files were written by a loopback writer that the step labelled 'trigger' called, so the write ended before the trigger record (and after the record before it, 5 to 7 ms earlier) and the trigger record already listed the files; each poll was a single 500 ms pause step (pacing)"
+      ],
+      "observed": "In dirs the menu showed both new entries by itself in both runs, first 1550 to 1555 ms (run-1) and 3592 to 3599 ms (run-2) after the write, and every later poll showed them. In nodirs every poll said 'No commands match \"/c10\"' and typing '/c10' again showed both entries, 433 and 437 ms after the snapshot of the empty composer. In nodirs-reload every poll showed the empty composer, '/reload-skills' printed 15 skills with none added or removed, and '/c10' then showed both entries. Outside the polls, the six runs agreed with each other and with both runs of each main-evidence launch on every settled snapshot, on every compared file change per step, the /reload-skills lines (17 and 15 skills, none added or removed) and exit status 0. Each launch sent one CONNECT downloads.claude.ai:443 to the refusing logger and no provider request; no non-loopback endpoint, no SSH stub line, no Credential Manager change and no process left"
+    },
+    {
+      "evidenceId": "0c3ef60f-8bde-4e68-b377-f31c8bd1412a",
+      "cases": [
+        "dirs, nodirs and nodirs-reload as written, two runs each, with polls 500 ms apart"
+      ],
+      "conditions": [
+        "the conditions, driver and pacing of the ff6ed1e0-5182-4183-a2db-bf7343bf4909 remeasure, each run in a fresh probe root under its own probe directory and under the shared serial lock; the proxy variables pointed at the runner's assigned port (127.0.0.1:19171), held by the runner's refusing logger. Every row this fixture quotes was searched character for character in the screens of every step record of the matching launch, in these six runs, both runs of each main-evidence launch, the six runs of ff6ed1e0-5182-4183-a2db-bf7343bf4909 and the runs of the independent check 9a67a27d-a89b-4c65-867d-3546a22cb307"
+      ],
+      "observed": "in every source the /reload-skills result row is '  ⎿', U+0020, U+00A0 and the text; the composer prompt is ❯ and U+00A0 on row 37, the submitted '❯ /reload-skills' in the transcript is ❯ and U+0020, and the menu rows hold only U+0020. With the result rows written with U+00A0, every quoted row was found exactly in every source; written with two U+0020, as before, they were found only when U+00A0 was read as a space. In dirs the menu showed both new entries by itself in both runs, first 3068 to 3074 ms (run-1) and 3566 to 3571 ms (run-2) after the write, and every later poll showed them. In nodirs all 30 poll screens of each run were identical, 'No commands match \"/c10\"', and typing '/c10' again showed both entries, 435 and 434 ms after the snapshot of the empty composer. In nodirs-reload all 10 poll screens of each run were the same empty composer, '/reload-skills' printed 15 skills with none added or removed, and '/c10' then showed both entries. Outside the polls, the six runs agreed with each other and with both runs of each main-evidence launch on every settled snapshot, on every compared file change per step, the /reload-skills lines (17 and 15 skills, none added or removed) and exit status 0. Each launch sent one CONNECT downloads.claude.ai:443 to the refusing logger and no provider request; the comparator wrote nothing in the workspace; no non-loopback endpoint, no SSH stub line, no Credential Manager change and no process left"
+    }
+  ],
+  "coverage": "Two runs per launch in separate fresh profiles agreed on every settled screen outside the polls, on the menu every poll showed before and after the entries appeared, every compared file change per step and the request list; four more runs per launch with polls 500 ms apart (the two remeasures) agreed with them. The moment the entries appeared varied from run to run and is observed only. Not covered: user-level skills and commands, plugin skills (/reload-plugins), edits and deletions of existing files, the idle 30 s polling interval, and a /reload-skills that runs before the watcher has loaded the files."
 }
