@@ -50,16 +50,17 @@
         {
           "input": { "terminate": "the whole process tree" },
           "sessionFileAfterKill": {
-            "records": 23,
+            "records": 27,
             "order": [
               "mode, permission-mode, atis-latch, api-request-route and file-history-snapshot in this order, with tools-used among them at a position that differed between the runs",
               "user 'Count and wait.' (parentUuid null)",
               "attachments environment, model, deferred_tools_delta, agent_listing_delta, skill_listing, auto_mode, session_context, date, remote_session_change, prompt_snapshot (one chain)",
               "api-request-shape", "api-request-blob", "api-request-blob", "api-request",
               "assistant: tool_use Bash toolu_c06w8_000001, stop_reason tool_use, parent the prompt_snapshot attachment",
-              "last-prompt 'Count and wait.', leafUuid the tool_use assistant"
+              "last-prompt 'Count and wait.', leafUuid the tool_use assistant",
+              "mode", "permission-mode", "atis-latch", "api-request-route"
             ],
-            "note": "no tool result, no turn_duration record and no cost-state"
+            "note": "no tool result, no turn_duration record and no cost-state; the last four records were written while the Action ran, before the kill"
           }
         }
       ]
@@ -110,8 +111,9 @@
           "mainScreenRows": { "1": "Resume this session with:", "2": "claude --resume {S1}" },
           "sessionFile": {
             "records": 47,
+            "appended": 20,
             "appendedOrder": [
-              "mode", "permission-mode", "atis-latch", "api-request-route", "tools-used", "api-request-route", "file-history-snapshot", "api-request-route",
+              "tools-used, api-request-route, file-history-snapshot and api-request-route (records without a uuid; their order is not compared)",
               "user (synthetic): parent the tool_use assistant; tool_result toolu_c06w8_000001, is_error true, content '{interruptedToolResult}'; toolUseResult '{interruptedToolResult}'; toolDenialKind 'interrupted'; sourceToolAssistantUUID the tool_use assistant",
               "api-request-blob (assistant 'No response requested.')", "api-request-blob (user 'Next prompt.')", "api-request",
               "assistant (synthetic): parent the synthetic user; model '<synthetic>', stop_reason stop_sequence, 'No response requested.', isApiErrorMessage false",
@@ -128,7 +130,7 @@
   "interruptedToolResult": "[Tool call interrupted: the session ended before this call's result was recorded, so its outcome is unknown. Check whether it took effect before relying on it or running it again.]",
   "normalizations": [
     "Substitute {S1}, {profile}, {mockPort}, the dummy key, the product name, version, model and billing labels, {clock}, {verb}, {elapsed}, {n} and the animated logo and spinner cells.",
-    "Rows are 0-based. Rows 35 and 39 are timed from the composer's first frame (timedEffects of clear-and-export-120x40.json) and compared in either form.",
+    "Rows are 0-based.  are timed from the composer's first frame (timedEffects of clear-and-export-120x40.json) and compared in either form.",
     "Records without a uuid (api-request-route, tools-used, atis-latch) are compared by kind and count, not by exact position; the uuid chain is compared in order.",
     "The kill time is not compared: launch 1 ended 12873 and 12981 ms after the launch (2 runs, evidence 21dad7ad-deb0-4916-8cc2-50aa9cf8677e)."
   ],

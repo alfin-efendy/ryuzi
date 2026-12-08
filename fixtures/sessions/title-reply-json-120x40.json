@@ -1,0 +1,104 @@
+{
+  "case": "title-reply-json-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "aaba3111-b519-44a3-ad03-3ff3d01d572e",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself; the last step is print mode with all three standard streams piped",
+  "conditions": [
+    "the conditions of resume-picker-and-continue-120x40.json: fresh seeded profile, trusted empty workspaces ws-a and ws-b",
+    "one loopback mock for both launches: claude-opus-5-5 requests get 'Alpha reply.'; any other request, which here is the session-title request to claude-haiku-5-5, gets the text {\"title\": \"Alpha JSON title\"}",
+    "launch 1: 'Alpha topic.' and Enter, a snapshot 3 s after the reply, then Ctrl+C twice. Launch 2: --resume, then Esc in the picker",
+    "step 3 is print mode in ws-a with its own mock answering 'Print reply.'"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "A session-title reply that is valid JSON with a title field becomes the session's AI title: it is stored as ai-title records, shown as the terminal title and as the session's name in the resume picker, and matched by --resume <title> in print mode. It is not shown in the transcript or the exit hint.",
+  "launches": [
+    {
+      "n": 1,
+      "label": "create-alpha",
+      "workingDirectory": "ws-a",
+      "argv": [],
+      "steps": [
+        {
+          "input": { "text": "Alpha topic.", "keys": ["Enter"], "waitFor": "Alpha reply." },
+          "rows": { "10": "❯ Alpha topic.", "12": "● Alpha reply.", "14": "✻ {verb} for 0s · done {clock}" },
+          "terminalTitle": "✳ Alpha JSON title",
+          "note": "the terminal title had changed from '✳ {productName}' by the time the reply was drawn, in both runs; no row of the transcript shows the title",
+          "requests": [
+            "claude-haiku-5-5 session-title request, no tools: [user: '<session>\\nAlpha topic.\\n</session>\\n\\nWrite the title in the predominant language of the session …'], answered with {\"title\": \"Alpha JSON title\"}",
+            "claude-opus-5-5 with header S1: [user: reminder, 'Alpha topic.'], [system]"
+          ]
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true },
+          "exitCode": 0,
+          "mainScreenRows": { "1": "Resume this session with:", "2": "claude --resume {S1}" },
+          "sessionFile": {
+            "records": 32,
+            "titleRecords": "two {\"type\":\"ai-title\",\"aiTitle\":\"Alpha JSON title\",\"sessionId\":\"{S1}\"} records: one before file-history-snapshot and the first user record, one after last-prompt",
+            "order": ["mode", "permission-mode", "atis-latch", "api-request-route", "ai-title", "file-history-snapshot", "user 'Alpha topic.'", "ten attachments", "api-request-shape", "api-request-blob", "api-request-blob", "api-request", "assistant 'Alpha reply.'", "attachment prompt_snapshot", "system turn_duration", "last-prompt 'Alpha topic.'", "ai-title", "mode", "permission-mode", "atis-latch", "api-request-route", "cost-state", "cost-state"],
+            "note": "no custom-title or agent-name record"
+          }
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "label": "resume-picker",
+      "workingDirectory": "ws-a",
+      "argv": ["--resume"],
+      "steps": [
+        {
+          "input": { "waitFor": "Resume session" },
+          "rows": {
+            "1": "{ruleFullWidth}",
+            "2": "  Resume session",
+            "4": "  ⌕ type to search",
+            "5": "    ws-a",
+            "7": "  ❯ Alpha JSON title",
+            "8": "    {age} · HEAD · {size}",
+            "10": "  Space to preview · Enter to resume · ctrl+a to show all projects · ctrl+b to only show current branch · ctrl+r to",
+            "11": "  rename · Esc to close"
+          },
+          "terminalTitle": "claude · resume",
+          "note": "the entry is named by the AI title instead of the last prompt (resume-picker-and-continue-120x40.json)"
+        },
+        {
+          "input": { "keys": ["Esc"], "waitExit": true },
+          "exitCode": 1
+        }
+      ]
+    },
+    {
+      "n": 3,
+      "label": "print-resume-ai-title",
+      "mode": "print, piped",
+      "workingDirectory": "ws-a",
+      "argv": ["--resume", "Alpha JSON title", "-p", "Print after title.", "--output-format", "json"],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "sessionId": "S1",
+        "result": "'Print reply.', num_turns 1, total_cost_usd 0.0002997000000000001 (S1's running total, the title request's cost included)",
+        "requestMessages": "[user: reminder, 'Alpha topic.'], [system], [assistant: 'Alpha reply.'], [user: 'Print after title.']",
+        "note": "print resume matches the AI title as print-resume-by-title.json matches a custom title"
+      }
+    }
+  ],
+  "static": "The title request asks for JSON with a title field (chunk-7sw1rd8g.js). The ai-title record type is stored as aiTitle, the last one winning (chunk-37jzrm2a.js, chunk-apeq4vjx.js). Print resume by title matches the custom title or, failing that, the AI title (chunk-jweyq8hm.js).",
+  "normalizations": [
+    "Substitute {S1}, {profile}, {mockPort}, the dummy key, {productName}, {clock}, {verb}, {age} and {size}.",
+    "Rows are 0-based.  follow timedEffects of clear-and-export-120x40.json."
+  ],
+  "coverage": "Two runs agreed on every compared value. A title reply that is JSON without a title field, a title in another language, a /rename after an AI title (which of custom and AI title wins on screen) and the title of a second prompt are not covered."
+}
