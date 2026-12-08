@@ -1747,6 +1747,52 @@ fn a_thinking_block_shows_in_the_spinner_and_as_a_group_that_collapses() {
     assert!(screen[12].starts_with("✻ Worked for "), "{:?}", screen[12]);
 }
 
+/// The thinking display's times, as the interactive differential measured them with events
+/// 0.6 s apart (evidence 84d6d299-1239-40a5-8921-59d29076ec92, think120) and the fixture's timing
+/// runs describe them (fixtures/terminal/thinking-and-tool-blocks-120x40.json, evidence
+/// 133a55e3-7f2b-4e4f-b50d-34051c932a2f): 'Thinking for' and 'Thought for' give the Turn's
+/// elapsed time when the thinking block stopped, and keep it; the spinner's 'thought for' gives the
+/// time from the thinking block's start to the next block's start, rounded, and stays about two
+/// seconds from that start, after the text block stops too.
+#[test]
+fn the_thinking_times_follow_the_turn_and_the_blocks() {
+    let deltas = vec![
+        Delta::BlockStart { thinking: true },
+        Delta::Thinking("The user wants a short greeting.".into()),
+        Delta::BlockEnd,
+        Delta::BlockStart { thinking: false },
+        Delta::Text("Hello world.".into()),
+        Delta::BlockEnd,
+    ];
+    let mut boot = Boot::default();
+    let (mut shell, release) = scripted(&mut boot, deltas, None);
+    let start = Instant::now();
+    shell.enter("Think, then say hello.");
+    let at = |ms: u64| start + Duration::from_millis(ms);
+    let deliver = |shell: &mut Shell, ms: u64| {
+        release.send(()).unwrap();
+        thread::sleep(Duration::from_millis(50));
+        shell.tick(at(ms));
+    };
+    deliver(&mut shell, 3_000);
+    deliver(&mut shell, 3_500);
+    deliver(&mut shell, 5_200);
+    let group = |shell: &Shell, ms: u64| shell.conversation.group(at(ms), WIDTH).unwrap();
+    assert!(group(&shell, 5_400)[0].ends_with("Thinking for 5s…"));
+    assert!(group(&shell, 9_900)[0].ends_with("Thinking for 5s…"));
+
+    deliver(&mut shell, 6_600);
+    let spinner = |shell: &Shell, ms: u64| shell.conversation.spinner(at(ms)).unwrap();
+    assert!(spinner(&shell, 7_000).ends_with("(7s · ↓ 8 tokens · thought for 4s)"));
+    deliver(&mut shell, 7_000);
+    deliver(&mut shell, 7_500);
+    assert_eq!(shell.screen()[8], "  Thought for 5s");
+    assert!(spinner(&shell, 8_500).ends_with("(8s · ↓ 11 tokens · thought for 4s)"));
+    assert!(spinner(&shell, 8_700).ends_with("(8s · ↓ 11 tokens)"));
+    release.send(()).unwrap();
+    shell.wait(|shell| !shell.conversation.busy());
+}
+
 /// fixtures/terminal/error-400-120x40.json: a request the Provider answers with 400 ends the
 /// Turn with the API error under the prompt, as a notice, and no completion row.
 #[test]
