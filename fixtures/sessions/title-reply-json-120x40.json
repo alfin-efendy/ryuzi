@@ -98,7 +98,7 @@
   "static": "The title request asks for JSON with a title field (chunk-7sw1rd8g.js). The ai-title record type is stored as aiTitle, the last one winning (chunk-37jzrm2a.js, chunk-apeq4vjx.js). Print resume by title matches the custom title or, failing that, the AI title (chunk-jweyq8hm.js).",
   "normalizations": [
     "Substitute {S1}, {profile}, {mockPort}, the dummy key, {productName}, {clock}, {verb}, {age} and {size}.",
-    "Rows are 0-based.  follow timedEffects of clear-and-export-120x40.json."
+    "Rows are 0-based. As in clear-and-export-120x40.json, the composer prompt is ❯ followed by a no-break space (U+00A0), the '⎿' result rows put a space and a no-break space after '⎿', and transcript rows use an ordinary space after ❯, ● and ✻. The composer's timed rows follow timedEffects of clear-and-export-120x40.json."
   ],
   "coverage": "Two runs agreed on every compared value. A title reply that is JSON without a title field, a title in another language, a /rename after an AI title (which of custom and AI title wins on screen) and the title of a second prompt are not covered."
 }

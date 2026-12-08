@@ -130,7 +130,7 @@
   "interruptedToolResult": "[Tool call interrupted: the session ended before this call's result was recorded, so its outcome is unknown. Check whether it took effect before relying on it or running it again.]",
   "normalizations": [
     "Substitute {S1}, {profile}, {mockPort}, the dummy key, the product name, version, model and billing labels, {clock}, {verb}, {elapsed}, {n} and the animated logo and spinner cells.",
-    "Rows are 0-based.  are timed from the composer's first frame (timedEffects of clear-and-export-120x40.json) and compared in either form.",
+    "Rows are 0-based. As in clear-and-export-120x40.json, the composer prompt is ❯ followed by a no-break space (U+00A0), the '⎿' result rows put a space and a no-break space after '⎿', and transcript rows use an ordinary space after ❯, ● and ✻. Rows 35 and 39 are timed from the composer's first frame (timedEffects of clear-and-export-120x40.json) and compared in either form.",
     "Records without a uuid (api-request-route, tools-used, atis-latch) are compared by kind and count, not by exact position; the uuid chain is compared in order.",
     "The kill time is not compared: launch 1 ended 12873 and 12981 ms after the launch (2 runs, evidence 21dad7ad-deb0-4916-8cc2-50aa9cf8677e)."
   ],
