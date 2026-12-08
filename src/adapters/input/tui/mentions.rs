@@ -55,6 +55,30 @@ pub fn token(text: &[char], cursor: usize) -> Option<Token> {
     })
 }
 
+/// The word before `cursor` that the comparator goes on listing for while its @ list is open and
+/// [`token`] finds none: the path characters after the last '@', wherever that '@' is, or else
+/// the path characters before the cursor, with no '@' (evidence
+/// c248d0ad-740f-4286-9035-b8d30907ff42, atopen2120, and a static reading of its word rule).
+/// Its text starts after the '@', if there is one, so Tab and Enter keep the '@' only when the
+/// word had it.
+pub fn continued(text: &[char], cursor: usize) -> Option<Token> {
+    let before = &text[..cursor];
+    let word = before
+        .iter()
+        .rev()
+        .take_while(|c| path_character(**c))
+        .count();
+    let start = cursor - word;
+    if word == 0 && before.last() != Some(&'@') {
+        return None;
+    }
+    Some(Token {
+        start,
+        query: before[start..].iter().collect(),
+        quoted: false,
+    })
+}
+
 /// What replaces a token's text: the suggestion's text, quoted when it holds a space. A
 /// completed mention closes its quote and is followed by a space; a partial one is not.
 pub fn replacement(text: &str, complete: bool) -> String {
@@ -155,6 +179,19 @@ mod tests {
         assert_eq!(token(&text, text.len()), None);
         let text: Vec<char> = "@\"my no".chars().collect();
         assert_eq!(token(&text, text.len()).unwrap().query, "my no");
+    }
+
+    #[test]
+    fn a_continued_word_follows_the_last_at_sign_or_stands_alone() {
+        let found = |text: &str| {
+            let text: Vec<char> = text.chars().collect();
+            continued(&text, text.len()).map(|found| (found.start, found.query))
+        };
+        assert_eq!(found("@src\\app\\@READ"), Some((10, "READ".into())));
+        assert_eq!(found("@src\\app\\@"), Some((10, String::new())));
+        assert_eq!(found("@src READ"), Some((5, "READ".into())));
+        assert_eq!(found("@src "), None);
+        assert_eq!(found("@src\""), None);
     }
 
     #[test]

@@ -189,6 +189,11 @@ pub struct Composer {
     browsing: Option<Browse>,
     /// A Turn is running: Enter keeps a prompt in the draft.
     busy: bool,
+    /// More characters typed in the same write follow the next key.
+    typing: bool,
+    /// The draft's text before the characters of the write being typed, whose list is made
+    /// after the last of them.
+    owed: Option<String>,
 }
 
 /// A history entry shown in place of the draft: its place counted from the newest (1), its
@@ -233,11 +238,20 @@ impl Composer {
         self.list = None;
     }
 
+    /// Whether more characters typed in the same write follow the next key. Text typed in one
+    /// write is one change, as the comparator reads it: the list is made again after its last
+    /// character, from the list open before the write (evidence
+    /// c248d0ad-740f-4286-9035-b8d30907ff42, atopen2120).
+    pub fn set_typing(&mut self, more: bool) {
+        self.typing = more;
+    }
+
     /// Acts on `input` at `now`, on a screen `rows` high whose draft wraps at `width` cells.
     pub fn handle(&mut self, input: Input, now: Instant, width: usize, rows: usize) -> Vec<Effect> {
         self.expire(now);
         let lines = self.draft.lines();
         let before = self.draft.text();
+        let held = std::mem::take(&mut self.typing) && matches!(input, Input::Key(Key::Char(_)));
         let (effects, refresh) = match input {
             Input::Key(key) => match self.list_key(key) {
                 Some(taken) => taken,
@@ -248,7 +262,10 @@ impl Composer {
                 (Vec::new(), true)
             }
         };
-        if refresh {
+        if refresh && held {
+            self.owed.get_or_insert(before);
+        } else if refresh {
+            let before = self.owed.take().unwrap_or(before);
             let edited = self.draft.text() != before;
             if edited {
                 self.dismissed = false;
@@ -507,13 +524,14 @@ impl Composer {
                 false => mentions::replacement(&prefix, false),
             };
             self.draft.replace_before_cursor(token.start, &text);
-            self.list = mentions::token(self.draft.chars(), self.draft.cursor()).map(|token| {
-                List::Mentions {
+            let (chars, cursor) = (self.draft.chars(), self.draft.cursor());
+            self.list = mentions::token(chars, cursor)
+                .or_else(|| mentions::continued(chars, cursor))
+                .map(|token| List::Mentions {
                     token,
                     suggestions,
                     selected,
-                }
-            });
+                });
             return (Vec::new(), false);
         }
         let chosen = suggestions[selected.unwrap_or(0)].text();
@@ -527,20 +545,28 @@ impl Composer {
 
     /// Makes the list again from the draft: the command menu while the draft is '/' and a word,
     /// a command's choices while it is the command's name and a space, the @ list while the
-    /// cursor ends an @ token. A selection is kept when the list is the same, unless the text
-    /// was `edited`.
+    /// cursor ends an @ token, or, while the @ list is open, a word it goes on listing for. A
+    /// selection is kept when the list is the same, unless the text was `edited`.
     fn refresh(&mut self, edited: bool) {
         let old = self.list.take();
         if self.dismissed {
             return;
         }
         let text = self.draft.text();
+        let open = matches!(old, Some(List::Mentions { .. }));
         let list = match command_query(&text) {
             Some(query) => self.commands(query),
             None => match self.choices(&text) {
                 Some(choices) => Some(choices),
                 None => match mentions::token(self.draft.chars(), self.draft.cursor()) {
                     Some(token) => self.mentions(token),
+                    // An empty word, as after a bare '@', closes the list.
+                    None if open => {
+                        match mentions::continued(self.draft.chars(), self.draft.cursor()) {
+                            Some(token) if !token.query.is_empty() => self.mentions(token),
+                            _ => None,
+                        }
+                    }
                     None => None,
                 },
             },
@@ -831,7 +857,8 @@ impl Composer {
     /// Ends the windows and hints whose time is over, and makes the list again when the index
     /// it waited for has arrived.
     pub fn expire(&mut self, now: Instant) {
-        if self.files.as_mut().is_some_and(Files::poll) {
+        // Mid-write, the list is made after the write's last character.
+        if self.files.as_mut().is_some_and(Files::poll) && self.owed.is_none() {
             self.refresh(false);
         }
         let over = |since: Option<Instant>, period| since.filter(|since| now < *since + period);
@@ -1658,6 +1685,92 @@ mod tests {
             composer.expire(Instant::now());
         }
         assert!(!composer.files.as_ref().is_some_and(Files::pending));
+    }
+
+    /// Types `text` in one write: each key but the last is followed by more of the write.
+    fn written(composer: &mut Composer, text: &str, at: Instant) {
+        let count = text.chars().count();
+        for (index, c) in text.chars().enumerate() {
+            composer.set_typing(index + 1 < count);
+            press(composer, Key::Char(c), at);
+        }
+    }
+
+    /// A composer over a README.md and src\app\, with its index read and `draft` typed in one
+    /// write.
+    fn written_over_paths(draft: &str, start: Instant) -> Composer {
+        let paths = Listed(vec![
+            "README.md",
+            "src\\",
+            "src\\app\\",
+            "src\\app\\main.rs",
+        ]);
+        let catalog = Catalog::new(Vec::new(), Vec::new(), false);
+        let mut composer = Composer::new(catalog, Some(Box::new(paths)));
+        typed(&mut composer, "@", start);
+        indexed(&mut composer);
+        press(&mut composer, Key::Backspace, start);
+        written(&mut composer, draft, start);
+        composer
+    }
+
+    fn readme() -> Option<Menu> {
+        Some(Menu::Mentions {
+            suggestions: vec![Suggestion::Path("README.md".into())],
+            selected: None,
+        })
+    }
+
+    #[test]
+    fn an_at_word_typed_in_one_write_goes_on_listing_while_the_list_is_open() {
+        // Evidence c248d0ad-740f-4286-9035-b8d30907ff42, atopen2120 and gitwt120: with the @
+        // list open, '@READ' typed in one write lists the paths for 'READ', though its '@'
+        // follows a path; typed with no list open it lists nothing.
+        let start = Instant::now();
+        for open in ["@src\\app\\", "@src"] {
+            let mut composer = written_over_paths(open, start);
+            assert!(composer.menu().is_some(), "{open}");
+            written(&mut composer, "@READ", start);
+            assert_eq!(composer.menu(), readme(), "{open}@READ");
+            press(&mut composer, Key::Down, start);
+            press(&mut composer, Key::Enter, start);
+            assert_eq!(composer.draft().text(), format!("{open}@README.md "));
+        }
+        let composer = written_over_paths("@src\\app\\@READ", start);
+        assert_eq!(composer.menu(), None);
+        let composer = written_over_paths("x@src", start);
+        assert_eq!(composer.menu(), None);
+    }
+
+    #[test]
+    fn a_bare_at_sign_after_a_path_closes_the_list() {
+        // Evidence c248d0ad, atopen2120: '@' typed alone after '@src\app\' closes the list, and
+        // so does '@src\app\@' typed in one write; the next key does not open it again.
+        let start = Instant::now();
+        let mut composer = written_over_paths("@src\\app\\", start);
+        written(&mut composer, "@", start);
+        assert_eq!(composer.menu(), None);
+        written(&mut composer, "R", start);
+        assert_eq!(composer.menu(), None);
+        let composer = written_over_paths("@src\\app\\@", start);
+        assert_eq!(composer.menu(), None);
+    }
+
+    #[test]
+    fn a_word_typed_in_one_write_after_a_space_lists_without_an_at_sign() {
+        // A static reading of the comparator's word rule, not measured: with the list open, a
+        // space and a word typed in one write list the paths for the word, and the chosen path
+        // replaces the word with no '@'. A space typed alone closes the list.
+        let start = Instant::now();
+        let mut composer = written_over_paths("@src", start);
+        written(&mut composer, " READ", start);
+        assert_eq!(composer.menu(), readme());
+        press(&mut composer, Key::Down, start);
+        press(&mut composer, Key::Enter, start);
+        assert_eq!(composer.draft().text(), "@src README.md ");
+        let mut composer = written_over_paths("@src", start);
+        written(&mut composer, " ", start);
+        assert_eq!(composer.menu(), None);
     }
 
     /// Feeds `text` through the key parser, as the console sends it.

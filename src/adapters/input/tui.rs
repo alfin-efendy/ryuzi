@@ -679,6 +679,7 @@ impl Shell<'_> {
                 Some(Event::Input(input)) => {
                     let (width, height) = size()?;
                     let width = view::text_width(width);
+                    self.composer.set_typing(console.typing());
                     for effect in self.input(input, now, width, height) {
                         match effect {
                             Effect::History(text) => {
