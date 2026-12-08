@@ -74,24 +74,16 @@ struct Running {
     reply: String,
     /// The reply's thinking, until the text block after it stops.
     thinking: Option<Thinking>,
+    /// When the block after a thinking block started, and how long the thinking took to then.
+    thought: Option<(Instant, Duration)>,
 }
 
-/// A thinking block of the running Turn: its text, when it started and stopped, and when the
-/// block after it started.
+/// A thinking block of the running Turn: its text, when it started, and the Turn's elapsed time
+/// when it stopped.
 struct Thinking {
     text: String,
     started: Instant,
-    stopped: Option<Instant>,
-    next: Option<Instant>,
-}
-
-impl Thinking {
-    /// How long the thinking took, or has taken by `now`.
-    fn took(&self, now: Instant) -> Duration {
-        self.stopped
-            .unwrap_or(now)
-            .saturating_duration_since(self.started)
-    }
+    stopped: Option<Duration>,
 }
 
 impl Running {
@@ -108,9 +100,11 @@ impl Running {
 
     /// A thinking group that stopped collapses to one row without its text.
     fn collapse(&mut self, transcript: &mut Vec<Entry>) {
-        if let Some(thinking) = self.thinking.take_if(|thinking| thinking.stopped.is_some()) {
-            let took = thinking.took(Instant::now());
-            transcript.push(Entry::Row(format!("  Thought for {}", duration(took))));
+        if let Some(Thinking {
+            stopped: Some(at), ..
+        }) = self.thinking.take_if(|thinking| thinking.stopped.is_some())
+        {
+            transcript.push(Entry::Row(format!("  Thought for {}", duration(at))));
         }
     }
 }
@@ -464,12 +458,12 @@ impl Conversation {
                         text: String::new(),
                         started: now,
                         stopped: None,
-                        next: None,
                     });
                 }
                 Ok(Event::Delta(Delta::BlockStart { thinking: false })) => {
-                    if let Some(thinking) = &mut running.thinking {
-                        thinking.next.get_or_insert(now);
+                    if let Some(thinking) = &running.thinking {
+                        let took = now.saturating_duration_since(thinking.started);
+                        running.thought.get_or_insert((now, took));
                     }
                 }
                 Ok(Event::Delta(Delta::Thinking(text))) => {
@@ -483,7 +477,9 @@ impl Conversation {
                     running.block.push_str(&text);
                 }
                 Ok(Event::Delta(Delta::BlockEnd)) => match &mut running.thinking {
-                    Some(thinking) if thinking.stopped.is_none() => thinking.stopped = Some(now),
+                    Some(thinking) if thinking.stopped.is_none() => {
+                        thinking.stopped = Some(now.saturating_duration_since(running.started));
+                    }
                     _ => running.end_block(transcript),
                 },
                 Ok(Event::End(result)) => break result,
@@ -564,14 +560,12 @@ impl Conversation {
         let frame = (elapsed.as_millis() / SPIN.as_millis()) as usize % SPINNER.len();
         let mut row = format!("{} Working…", SPINNER[frame]);
         // From a thinking block's start until the next block starts, the spinner says it is
-        // thinking; then, for a moment, how long the thinking took.
-        let thinking = running.thinking.as_ref();
-        let note = match thinking {
-            Some(thinking) if thinking.next.is_none() => " · thinking".to_owned(),
-            Some(Thinking {
-                next: Some(next), ..
-            }) if now < *next + THOUGHT_NOTE => {
-                format!(" · thought for {}", duration(thinking.unwrap().took(now)))
+        // thinking; then, for a moment, how long the thinking took, in whole seconds rounded.
+        let note = match (&running.thinking, running.thought) {
+            (Some(_), None) => " · thinking".to_owned(),
+            (_, Some((next, took))) if now < next + THOUGHT_NOTE => {
+                let rounded = Duration::from_secs((took.as_millis() as u64 + 500) / 1000);
+                format!(" · thought for {}", duration(rounded))
             }
             _ => String::new(),
         };
@@ -589,20 +583,19 @@ impl Conversation {
 
     /// The running Turn's thinking group on a screen `width` columns wide at `now`, once its
     /// block has stopped and until the text block after it stops: its first two cells blinking,
-    /// how long it has been thinking, and the thinking text under it
-    /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json).
+    /// the Turn's elapsed time when the block stopped, and the thinking text under it
+    /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json; evidence
+    /// 84d6d299-1239-40a5-8921-59d29076ec92, think120).
     pub fn group(&self, now: Instant, width: usize) -> Option<Vec<String>> {
-        let thinking = self.running.as_ref()?.thinking.as_ref()?;
+        let running = self.running.as_ref()?;
+        let thinking = running.thinking.as_ref()?;
         let stopped = thinking.stopped?;
-        let elapsed = now.saturating_duration_since(stopped);
-        let blink = match (elapsed.as_millis() / BLINK.as_millis()) % 2 {
+        let shown = now.saturating_duration_since(running.started + stopped);
+        let blink = match (shown.as_millis() / BLINK.as_millis()) % 2 {
             0 => "● ",
             _ => "  ",
         };
-        let mut rows = vec![format!(
-            "{blink}Thinking for {}…",
-            duration(now.saturating_duration_since(thinking.started))
-        )];
+        let mut rows = vec![format!("{blink}Thinking for {}…", duration(stopped))];
         let text = wrap::words(&thinking.text, width.saturating_sub(5).max(1));
         rows.extend(
             text.into_iter()
@@ -754,6 +747,7 @@ fn start(outgoing: Outgoing, now: Instant) -> Running {
         block: String::new(),
         reply: String::new(),
         thinking: None,
+        thought: None,
     }
 }
 

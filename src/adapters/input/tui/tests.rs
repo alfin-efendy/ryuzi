@@ -1783,7 +1783,8 @@ fn the_thinking_times_follow_the_turn_and_the_blocks() {
 
     deliver(&mut shell, 6_600);
     let spinner = |shell: &Shell, ms: u64| shell.conversation.spinner(at(ms)).unwrap();
-    assert!(spinner(&shell, 7_000).ends_with("(7s · ↓ 8 tokens · thought for 4s)"));
+    // The Turn started just after `start`, so its seventh second ends just after 7 s.
+    assert!(spinner(&shell, 7_100).ends_with("(7s · ↓ 8 tokens · thought for 4s)"));
     deliver(&mut shell, 7_000);
     deliver(&mut shell, 7_500);
     assert_eq!(shell.screen()[8], "  Thought for 5s");

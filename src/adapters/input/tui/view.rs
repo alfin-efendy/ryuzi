@@ -452,8 +452,8 @@ pub struct Frame<'a> {
     pub group: Option<Vec<String>>,
 }
 
-/// What the transcript's last row shows while it is scrolled up, its text from the column
-/// halfway along (fixtures/terminal/reply-rendering-120x40.json, reply-rendering-80x24.json).
+/// What the transcript's last row shows while it is scrolled up, centered with a blank cell on each
+/// side (fixtures/terminal/reply-rendering-120x40.json, reply-rendering-80x24.json).
 const SCROLLED: &str = "Jump to bottom (ctrl+End) ↓";
 
 /// The glyph and space before each row of a notice under the header
@@ -551,9 +551,13 @@ impl Widget for &Frame<'_> {
             if let Some(&prompt) = prompts.iter().rev().find(|&&at| at < skipped) {
                 put(0, &overlay("", 0, &above[prompt], width));
             }
-            let column = width.saturating_sub(cells(SCROLLED)) / 2 + 1;
+            // The hint clears one cell on each side of it.
+            let column = width.saturating_sub(cells(SCROLLED)) / 2;
             let under = above.get(skipped + last).map_or("", String::as_str);
-            put(last, &overlay(under, column, SCROLLED, width));
+            put(
+                last,
+                &overlay(under, column, &format!(" {SCROLLED} "), width),
+            );
         }
         match (list, top.checked_sub(2)) {
             (Some((from, rows)), _) => {
