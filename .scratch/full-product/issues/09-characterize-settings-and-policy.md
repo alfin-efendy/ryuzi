@@ -93,7 +93,7 @@ Wave 8 assignments, measured as entries 34 to 41 (comparator only):
 - [x] Rule forms beyond wave 6, print: command-line wildcards (`Bash(git *)`), `Read(…)` and `Edit(…)` with globs, `//` absolute and `~` paths, and a compound command against a rule for one part (P24, P27): entry 36.
 - [x] `permissions.defaultMode` in user, project and local settings, against `--permission-mode`, and untrusted, print (P27): entry 37.
 - [x] `permissions.additionalDirectories` with `--add-dir`, trusted and untrusted, print (P21, P27): entry 38.
-- [ ] `WebFetch(domain:…)` allow, ask and deny rules in each settings file, print (P25): entry 39.
+- [x] `WebFetch(domain:…)` allow, ask and deny rules in each settings file, print (P25): entry 39.
 - [ ] The permission prompt for a WebFetch and for a Read at 120x40, and "don't ask again" for each, with the rule written and its file (P25, P27): entry 40.
 - [x] `disableBypassPermissionsMode` against `--dangerously-skip-permissions` and `--permission-mode bypassPermissions`, print (P27): entry 41.
 
@@ -511,6 +511,18 @@ All entries share these conditions, unless an entry says otherwise:
    - Negative path: unlisted directories, the dropped untrusted project entry, missing directories.
    - Two runs per case in fresh profiles agreed on stdout (volatile fields removed), stderr, exit status, all three requests, the tool results, the settings files and every directory entry added.
    - Not measured: a git-tracked local file, Edit, Write and Bash in an added directory, `/add-dir`, managed settings, and a file passed as a directory.
+39. **`WebFetch(domain:…)` rules by source, print.** [webfetch-domain-rules-print](../../../fixtures/settings/webfetch-domain-rules-print.json), evidence `cc9dc6fe-d8b4-4b4e-9903-3d1e1a2f675a`.
+   - Invocation: `-p "Fetch the page." --output-format json`, stdin at end of file, with or without `--allowedTools`. The mock queues a WebFetch of `https://127.0.0.1:{pagePort}/c09.txt` with the prompt `What is the marker word?`.
+   - Preconditions, 17 cases: `WebFetch(domain:127.0.0.1)` as an allow, ask or deny rule in each file; allow with project deny, allow with local ask, an allow for `example.com`, the bare `WebFetch` allow, and the project allow and deny untrusted.
+   - The page: the runner's loopback HTTPS server, with a test CA named by `NODE_EXTRA_CA_CERTS`. The user file always sets `skipWebFetchPreflight: true`, so no domain check goes to the vendor.
+   - Observed, fetched (each allow, the bare tool name, `--allowedTools`): one `GET /c09.txt` with `User-Agent: Claude-User (claude-code/2.1.337; +https://support.anthropic.com/)` and `Accept: text/markdown, text/html, */*`. Then a helper request to claude-haiku-5-5, with no tools, carrying the page text and the prompt; its reply, `Mock reply.`, is the tool result.
+   - Observed, not granted (no rule, each ask rule, another domain, user allow with local ask): `Claude requested permissions to use WebFetch, but you haven't granted it yet.`, and no page request.
+   - Observed, denied (each deny, user allow with project deny): `WebFetch denied access to domain:127.0.0.1.`
+   - Observed, untrusted: the project allow is dropped with `Ignoring 1 permissions.allow entry from .claude/settings.json: this workspace has not been trusted. …` (the wording of entry 38) on stderr. The project deny still applies, without a notice.
+   - Every case: exit 0. The trusted local cases write the excludes file as in entry 13.
+   - Negative path: the not-granted and denied cases.
+   - Two runs per case in fresh profiles agreed on stdout (volatile fields removed), stderr, exit status, every request, the tool result, the page requests, the settings files and every directory entry added.
+   - Not measured: the domain preflight (kept off to avoid a vendor request), the http upgrade, redirects, dotless host names, wildcard domains and managed rules.
 41. **`disableBypassPermissionsMode` against the bypass options, print.** [disable-bypass-permissions-mode-print](../../../fixtures/settings/disable-bypass-permissions-mode-print.json), evidence `41385b6d-b78f-4d1a-8ef2-a78effed3b5e`.
    - Invocation: `-p "Create the marker directory." --output-format json` (and twice with text output), stdin at end of file, with `--dangerously-skip-permissions`, `--permission-mode bypassPermissions`, both of them with `--permission-mode acceptEdits`, `--settings` or no option. The mock queues the Bash call `mkdir c09-marker`.
    - Preconditions, 17 cases: `{"permissions": {"disableBypassPermissionsMode": "disable"}}` in the user, project or local file (trusted, and project and local untrusted) or inline; a user file that also sets `defaultMode` `bypassPermissions`; the value `true` instead of `"disable"`; and controls without the setting.
