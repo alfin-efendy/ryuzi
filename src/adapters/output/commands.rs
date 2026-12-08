@@ -30,47 +30,23 @@ pub fn project(workspace: &Path) -> Vec<Command> {
 /// Every Markdown file in the folders the user's and the project's commands are read from.
 pub fn files(workspace: &Path) -> Vec<PathBuf> {
     let user = profile::profile_dir().map(|dir| dir.join("commands"));
-    let mut found = Vec::new();
-    for folder in user
-        .into_iter()
+    user.into_iter()
         .chain(files::project_folders(workspace, "commands"))
-    {
-        walk(&folder, &mut Vec::new(), &mut found);
-    }
-    found.into_iter().map(|(_, path)| path).collect()
+        .flat_map(|folder| files::markdown_files(&folder))
+        .map(|(_, path)| path)
+        .collect()
 }
 
 /// The commands in `folder` and its subfolders; a file in a subfolder is named with ':' between
 /// the parts.
 fn read_folder(folder: &Path, origin: Origin) -> Vec<Command> {
-    let mut found = Vec::new();
-    walk(folder, &mut Vec::new(), &mut found);
-    found
+    files::markdown_files(folder)
         .into_iter()
         .filter_map(|(parts, path)| {
             let text = fs::read_to_string(&path).ok()?;
             Some(command(parts.join(":"), &text, origin))
         })
         .collect()
-}
-
-fn walk(folder: &Path, parts: &mut Vec<String>, found: &mut Vec<(Vec<String>, PathBuf)>) {
-    let Ok(entries) = fs::read_dir(folder) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if path.is_dir() {
-            parts.push(name);
-            walk(&path, parts, found);
-            parts.pop();
-        } else if let Some(stem) = name.strip_suffix(".md") {
-            let mut named = parts.clone();
-            named.push(stem.to_owned());
-            found.push((named, path));
-        }
-    }
 }
 
 /// A command from a file's text: the front matter's description and argument hint, the first

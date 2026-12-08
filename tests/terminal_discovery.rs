@@ -2266,30 +2266,45 @@ fn the_mention_list_in_git_at_80x24() {
 }
 
 /// The agents of fixtures/discovery/agent-mentions-120x40.json, under Ryuzi's folders: the
-/// profile's agents/ (ADR 0004) and the Workspace's .ryuzi/agents/ (ADR 0005).
-fn agent_files(profile: &Path, workspace: &Path) {
+/// profile's agents/ (ADR 0004) and the Workspace's .ryuzi/agents/ (ADR 0005). Returns the
+/// agent files, which the @ index holds by their absolute paths.
+fn agent_files(profile: &Path, workspace: &Path) -> Vec<PathBuf> {
     let agent = |name: &str, description: Option<&str>| {
         let described = description.map_or(String::new(), |text| format!("description: {text}\n"));
         format!("---\nname: {name}\n{described}---\nYou are {name}. Reply briefly.\n")
     };
-    let files = [
-        (profile.join("agents/probe-user-agent.md"), agent("probe-user-agent", Some("Probe user agent for mention checks"))),
-        (profile.join("agents/shared-agent.md"), agent("shared-agent", Some("Shared agent (user copy)"))),
+    let user = profile.join("agents");
+    let project = workspace.join(".ryuzi").join("agents");
+    let agents = [
+        (user.join("probe-user-agent.md"), agent("probe-user-agent", Some("Probe user agent for mention checks"))),
+        (user.join("shared-agent.md"), agent("shared-agent", Some("Shared agent (user copy)"))),
         (
-            profile.join("agents/agent-with-a-much-longer-probe-name.md"),
+            user.join("agent-with-a-much-longer-probe-name.md"),
             agent("agent-with-a-much-longer-probe-name", Some("Probe agent whose description is long enough to be cut at the end of the mention row")),
         ),
-        (profile.join("agents/no-description-agent.md"), agent("no-description-agent", None)),
-        (workspace.join(".ryuzi/agents/probe-project-agent.md"), agent("probe-project-agent", Some("Probe project agent for mention checks"))),
-        (workspace.join(".ryuzi/agents/shared-agent.md"), agent("shared-agent", Some("Shared agent (project copy)"))),
-        (workspace.join("README.md"), "# Agent mention workspace\n".to_string()),
-        (workspace.join("notes.txt"), "agent probe notes\n".to_string()),
-        (workspace.join("src/lib.rs"), "pub fn probe() {}\n".to_string()),
+        (user.join("no-description-agent.md"), agent("no-description-agent", None)),
+        (project.join("probe-project-agent.md"), agent("probe-project-agent", Some("Probe project agent for mention checks"))),
+        (project.join("shared-agent.md"), agent("shared-agent", Some("Shared agent (project copy)"))),
     ];
-    for (path, content) in files {
+    let others = [
+        (
+            workspace.join("README.md"),
+            "# Agent mention workspace\n".to_string(),
+        ),
+        (
+            workspace.join("notes.txt"),
+            "agent probe notes\n".to_string(),
+        ),
+        (
+            workspace.join("src").join("lib.rs"),
+            "pub fn probe() {}\n".to_string(),
+        ),
+    ];
+    for (path, content) in agents.iter().chain(&others) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, content).unwrap();
     }
+    agents.into_iter().map(|(path, _)| path).collect()
 }
 
 /// An @ list row of an agent at `width` columns, among agents whose longest label is
@@ -2339,37 +2354,140 @@ fn far(selected: bool, path: &Path, folder: bool, width: usize) -> String {
     mention(selected, &shortened(&text, width))
 }
 
-/// Fails if a folder of `root` holds the letters of `query` in order, ignoring case: such a
-/// folder matches the query in the @ list, as the run directories of the fixtures' forms B and
-/// C do, and adds rows that form A does not have.
-fn assert_form_a(root: &Path, query: &str) {
-    let text = root.to_string_lossy().to_lowercase();
-    let mut letters = query.chars().peekable();
-    for c in text.chars() {
-        if letters.peek() == Some(&c) {
-            letters.next();
+/// A folder as the @ index holds it, with a trailing separator.
+fn folder_text(folder: &Path) -> String {
+    format!("{}\\", folder.to_string_lossy())
+}
+
+/// The absolute paths the @ index holds for the `config` files Ryuzi reads its commands and
+/// agents from: each file, and each folder above it up to the drive root.
+fn indexed(config: &[PathBuf]) -> Vec<String> {
+    let mut paths = Vec::new();
+    for file in config {
+        let folders = file
+            .ancestors()
+            .skip(1)
+            .filter(|folder| folder.parent().is_some())
+            .map(folder_text);
+        for path in std::iter::once(file.to_string_lossy().into_owned()).chain(folders) {
+            if !paths.contains(&path) {
+                paths.push(path);
+            }
         }
     }
-    assert!(
-        letters.peek().is_some(),
-        "{root:?} holds the letters of '{query}' in order: set RYUZI_TEST_ROOT to a folder \
-         whose path does not"
+    paths
+}
+
+/// The paths of [`indexed`] that hold the letters of `query` in order, ignoring case, as the @
+/// index matches a lowercase query, sorted.
+fn matching(config: &[PathBuf], query: &str) -> Vec<String> {
+    let mut found: Vec<String> = indexed(config)
+        .into_iter()
+        .filter(|path| {
+            let mut letters = query.chars().peekable();
+            for c in path.to_lowercase().chars() {
+                if letters.peek() == Some(&c) {
+                    letters.next();
+                }
+            }
+            letters.peek().is_none()
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+/// Fails unless the absolute paths of the @ index that match `query` are `expected`. A match
+/// may take its letters from the probe root and from the folders and files below it together,
+/// so a root whose path supplies some of them adds rows to the fixture's form, and moves the
+/// others: the run then cannot reproduce that form.
+fn assert_form(config: &[PathBuf], query: &str, expected: &[String], form: &str) {
+    let mut expected = expected.to_vec();
+    expected.sort();
+    assert_eq!(
+        matching(config, query),
+        expected,
+        "{form}: the absolute paths of the @ index that hold the letters of '{query}' in order \
+         are not the form's; with the probe root's letters, other paths match: set \
+         RYUZI_TEST_ROOT to a folder whose path does not supply them"
     );
+}
+
+#[test]
+fn the_form_guard_sees_letters_split_between_the_root_and_the_files() {
+    // The standards review of wave 8: 's' from 'ryuzi-probes', 'h' and 'a' from 'root-head',
+    // 'r' and 'e' from 'profile' and 'd' from 'no-description' make the agent file without a
+    // description match '@shared', and so every other agent file. Under 'r2' only the three
+    // of form A match.
+    let config = |root: &str| {
+        let profile = Path::new(root).join("profile").join("agents");
+        let project = Path::new(root).join("ws").join(".ryuzi").join("agents");
+        let mut files: Vec<PathBuf> = [
+            "probe-user-agent.md",
+            "shared-agent.md",
+            "agent-with-a-much-longer-probe-name.md",
+            "no-description-agent.md",
+        ]
+        .iter()
+        .map(|name| profile.join(name))
+        .collect();
+        files.extend(["probe-project-agent.md", "shared-agent.md"].map(|name| project.join(name)));
+        files
+    };
+    let shared = |root: &str| -> Vec<String> {
+        [
+            r"profile\agents\shared-agent.md",
+            r"ws\.ryuzi\agents\shared-agent.md",
+            r"profile\agents\agent-with-a-much-longer-probe-name.md",
+        ]
+        .iter()
+        .map(|path| format!(r"{root}\{path}"))
+        .collect()
+    };
+    let good = r"D:\ryuzi-probes\p04w8-std\r2\p1-0-1";
+    let mut expected = shared(good);
+    expected.sort();
+    assert_eq!(matching(&config(good), "shared"), expected);
+    let bad = r"D:\ryuzi-probes\p04w8-std\root-head\p1-0-1";
+    let mut expected: Vec<String> = config(bad)
+        .iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect();
+    expected.sort();
+    assert_eq!(matching(&config(bad), "shared"), expected);
+    // Every folder above a file is indexed, up to the drive root.
+    let held = indexed(&config(good));
+    assert!(held.contains(&r"D:\ryuzi-probes\".to_string()));
+    assert!(!held.contains(&r"D:\".to_string()));
 }
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn agent_rows_in_the_mention_list() {
     // fixtures/discovery/agent-mentions-120x40.json, launches 2 and 3, form A: no folder above
-    // the loaded agent files holds a query's letters. Built-in agent rows wait for M6.
+    // the loaded agent files holds a query's letters, alone or with the folders and files below
+    // it. Built-in agent rows wait for M6.
     let probe = Probe::new();
-    let root = probe.dir("");
-    for query in ["shared", "no-desc", "agent"] {
-        assert_form_a(&root, query);
-    }
     let workspace = probe.dir("ws");
     probe.seed_profile(&[&workspace]);
-    agent_files(&probe.profile, &workspace);
+    let config = agent_files(&probe.profile, &workspace);
+    let profile_agents = probe.profile.join("agents");
+    let workspace_agents = workspace.join(".ryuzi").join("agents");
+    let file = |folder: &Path, name: &str| folder.join(name).to_string_lossy().into_owned();
+    let shared_files = [
+        file(&profile_agents, "shared-agent.md"),
+        file(&workspace_agents, "shared-agent.md"),
+        file(&profile_agents, "agent-with-a-much-longer-probe-name.md"),
+    ];
+    assert_form(&config, "shared", &shared_files, "form A");
+    let no_desc = [file(&profile_agents, "no-description-agent.md")];
+    assert_form(&config, "no-desc", &no_desc, "form A");
+    let mut agent_paths: Vec<String> = config
+        .iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect();
+    agent_paths.extend([folder_text(&profile_agents), folder_text(&workspace_agents)]);
+    assert_form(&config, "agent", &agent_paths, "form A");
     let mut steps = vec![composer(), text("at", "@")];
     steps.extend(walk("at", 9));
     steps.extend([
@@ -2450,8 +2568,6 @@ fn agent_rows_in_the_mention_list() {
     // '@shared': the relative path, the project's agent (it hides the user's), then the
     // absolute paths of the agent files that hold the letters.
     let shared_label = "shared-agent (agent)".chars().count();
-    let profile_agents = probe.profile.join("agents");
-    let workspace_agents = workspace.join(".ryuzi").join("agents");
     let rows = [
         mention(false, ".ryuzi\\agents\\shared-agent.md"),
         shared(false, shared_label),
@@ -2520,14 +2636,31 @@ fn agent_rows_in_the_mention_list() {
     probe.assert_no_provider_request();
 
     // Form B: the run directory's own name holds every query's letters, so it and each folder
-    // below it that holds a loaded agent file match too.
+    // below it that holds a loaded agent file match too, and no folder above it does.
     let probe = Probe::new();
     let run = probe.dir("shared-agent-no-desc-1");
     let workspace = probe.dir(r"shared-agent-no-desc-1\ws");
     let profile = probe.dir(r"shared-agent-no-desc-1\profile");
     probe.seed_profile(&[&workspace]);
     fs::copy(probe.global_state_path(), profile.join(".ryuzi.json")).unwrap();
-    agent_files(&profile, &workspace);
+    let config = agent_files(&profile, &workspace);
+    let mut below: Vec<String> = config
+        .iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect();
+    below.extend(
+        [
+            run.clone(),
+            workspace.clone(),
+            profile.clone(),
+            workspace.join(".ryuzi"),
+            profile.join("agents"),
+            workspace.join(".ryuzi").join("agents"),
+        ]
+        .iter()
+        .map(|folder| folder_text(folder)),
+    );
+    assert_form(&config, "no-desc", &below, "form B");
     let mut steps = vec![composer(), text("no-desc", "@no-desc")];
     steps.extend(walk("no-desc", 12));
     steps.extend([keys("exit", &["Ctrl+C", "Ctrl+C"]), wait_exit("exited")]);

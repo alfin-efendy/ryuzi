@@ -27,14 +27,12 @@ pub fn project(workspace: &Path) -> Vec<Agent> {
 /// Every Markdown file in the folders the user's and the project's agents are read from, those
 /// that hold no agent included.
 pub fn files(workspace: &Path) -> Vec<PathBuf> {
-    let mut found = Vec::new();
-    for folder in user_folder()
+    user_folder()
         .into_iter()
         .chain(files::project_folders(workspace, "agents"))
-    {
-        walk(&folder, &mut found);
-    }
-    found
+        .flat_map(|folder| files::markdown_files(&folder))
+        .map(|(_, path)| path)
+        .collect()
 }
 
 fn user_folder() -> Option<PathBuf> {
@@ -42,27 +40,10 @@ fn user_folder() -> Option<PathBuf> {
 }
 
 fn read_folder(folder: &Path) -> Vec<Agent> {
-    let mut found = Vec::new();
-    walk(folder, &mut found);
-    found
+    files::markdown_files(folder)
         .iter()
-        .filter_map(|path| agent(&fs::read_to_string(path).ok()?))
+        .filter_map(|(_, path)| agent(&fs::read_to_string(path).ok()?))
         .collect()
-}
-
-/// The Markdown files in `folder` and its subfolders.
-fn walk(folder: &Path, found: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(folder) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            walk(&path, found);
-        } else if path.extension().is_some_and(|extension| extension == "md") {
-            found.push(path);
-        }
-    }
 }
 
 /// The agent a file's text holds: the name and the description of its front matter.

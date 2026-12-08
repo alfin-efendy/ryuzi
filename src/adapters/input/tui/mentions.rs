@@ -3,7 +3,7 @@
 //! mention-list-80x24.json, mention-keys-120x40.json, agent-mentions-120x40.json, and a static
 //! reading of its suggestion rows).
 
-use crate::domain::mention::Suggestion;
+use crate::domain::mention::{cut, Suggestion};
 
 /// The cells a row leaves of the width for a path: the margin, the marker and the '+ ' icon,
 /// and two more.
@@ -88,7 +88,7 @@ pub fn common_prefix(suggestions: &[Suggestion]) -> String {
 pub fn longest_label(suggestions: &[Suggestion]) -> usize {
     suggestions
         .iter()
-        .filter(|suggestion| matches!(suggestion, Suggestion::Agent { .. }))
+        .filter(|suggestion| matches!(suggestion, Suggestion::Agent(_)))
         .map(|suggestion| suggestion.text().chars().count())
         .max()
         .unwrap_or(0)
@@ -103,13 +103,13 @@ pub fn row(suggestion: &Suggestion, longest: usize, width: usize) -> String {
         Suggestion::Path(path) => {
             format!("+ {}", shortened(path, width.saturating_sub(PATH_MARGIN)))
         }
-        Suggestion::Agent { description, .. } => {
-            let label = suggestion.text();
+        Suggestion::Agent(agent) => {
+            let label = agent.label();
             let own = label.chars().count();
             let held = own.max(longest.min(width * LABEL_SHARE.0 / LABEL_SHARE.1));
             let room = width.saturating_sub(PATH_MARGIN + held + 3);
             let gap = " ".repeat(held - own + 3);
-            format!("* {label}{gap}{}", cut(description, room))
+            format!("* {label}{gap}{}", cut(&agent.description, room))
         }
     }
 }
@@ -132,24 +132,16 @@ fn shortened(path: &str, room: usize) -> String {
     format!("{head}…{tail}")
 }
 
-/// `text` in at most `room` cells, ending with '…' when it had to be cut.
-fn cut(text: &str, room: usize) -> String {
-    if text.chars().count() <= room {
-        return text.to_owned();
-    }
-    let kept: String = text.chars().take(room.saturating_sub(1)).collect();
-    format!("{kept}…")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::agent::Agent;
 
     fn agent(name: &str, description: &str) -> Suggestion {
-        Suggestion::Agent {
+        Suggestion::Agent(Agent {
             name: name.into(),
             description: description.into(),
-        }
+        })
     }
 
     #[test]

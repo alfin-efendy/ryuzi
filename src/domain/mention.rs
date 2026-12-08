@@ -71,22 +71,22 @@ const AGENT_THRESHOLD: f64 = 0.6;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Suggestion {
     Path(String),
-    Agent { name: String, description: String },
+    Agent(Agent),
 }
 
 impl Suggestion {
     fn agent(agent: &Agent) -> Suggestion {
-        Suggestion::Agent {
+        Suggestion::Agent(Agent {
             name: agent.name.clone(),
             description: cut(&agent.description, AGENT_DESCRIPTION),
-        }
+        })
     }
 
     /// The text the list shows and the draft receives: the path, or the agent's label.
     pub fn text(&self) -> String {
         match self {
             Suggestion::Path(path) => path.clone(),
-            Suggestion::Agent { name, .. } => format!("{name} (agent)"),
+            Suggestion::Agent(agent) => agent.label(),
         }
     }
 }
@@ -163,10 +163,15 @@ pub fn suggestions(index: &Index, agents: &[Agent], query: &str) -> Vec<Suggesti
 }
 
 /// `text` in at most `most` characters, ending with '…' when it had to be cut.
-fn cut(text: &str, most: usize) -> String {
+pub fn cut(text: &str, most: usize) -> String {
     match text.chars().count() <= most {
         true => text.to_owned(),
-        false => format!("{}…", text.chars().take(most - 1).collect::<String>()),
+        false => format!(
+            "{}…",
+            text.chars()
+                .take(most.saturating_sub(1))
+                .collect::<String>()
+        ),
     }
 }
 
@@ -381,11 +386,11 @@ mod tests {
             shared,
             [".ryuzi\\agents\\shared-agent.md", "shared-agent (agent)"]
         );
-        let Suggestion::Agent { description, .. } = &suggestions(&index, &agents, "much")[0] else {
+        let Suggestion::Agent(found) = &suggestions(&index, &agents, "much")[0] else {
             panic!("no agent for 'much'");
         };
         assert_eq!(
-            description,
+            found.description,
             "Probe agent whose description is long enough to be cut at t…"
         );
     }
