@@ -19,7 +19,7 @@ use crate::application::chat::{
 };
 use crate::domain::model::ModelRef;
 use crate::domain::session::{Choice, Consent, Denied, Login};
-use crate::domain::turn::TurnError;
+use crate::domain::turn::{is_blank, TurnError};
 
 /// The spinner's frames, played forward then back as the comparator plays its own on terminals
 /// other than Ghostty (static reading of its bundle; the frame is normalized in
@@ -63,9 +63,21 @@ struct Running {
     started: Instant,
     /// Characters of reply text received.
     received: usize,
-    /// The text of the block being received, and of the whole reply.
+    /// The text of the block being received, and of the reply's visible blocks.
     block: String,
     reply: String,
+}
+
+impl Running {
+    /// The block being received ended: it joins the reply and is drawn, unless it holds only
+    /// whitespace.
+    fn end_block(&mut self, transcript: &mut Vec<Entry>) {
+        let block = std::mem::take(&mut self.block);
+        if !is_blank(&block) {
+            self.reply.push_str(&block);
+            transcript.push(Entry::Reply(block));
+        }
+    }
 }
 
 enum Event {
@@ -402,8 +414,10 @@ impl Conversation {
         });
     }
 
-    /// Takes the events the running Turn's thread sent: a text block's end adds the reply, and
-    /// the Turn's end adds the completion row.
+    /// Takes the events the running Turn's thread sent: a text block's end adds the reply, unless
+    /// it holds only whitespace, and the Turn's end adds the completion row. A reply with no
+    /// visible output draws nothing while its follow-up runs (ADR 0039,
+    /// fixtures/terminal/no-content-block-120x40.json).
     pub fn poll(&mut self, now: Instant, transcript: &mut Vec<Entry>) {
         let Some(running) = &mut self.running else {
             return;
@@ -413,14 +427,8 @@ impl Conversation {
                 Ok(Event::Delta(Delta::Text(text))) => {
                     running.received += text.chars().count();
                     running.block.push_str(&text);
-                    running.reply.push_str(&text);
                 }
-                Ok(Event::Delta(Delta::BlockEnd)) => {
-                    let block = std::mem::take(&mut running.block);
-                    if !block.is_empty() {
-                        transcript.push(Entry::Reply(block));
-                    }
-                }
+                Ok(Event::Delta(Delta::BlockEnd)) => running.end_block(transcript),
                 Ok(Event::End(result)) => break result,
                 Err(TryRecvError::Empty) => return,
                 Err(TryRecvError::Disconnected) => {
@@ -428,15 +436,14 @@ impl Conversation {
                 }
             }
         };
-        let block = std::mem::take(&mut running.block);
+        if ended.is_ok() {
+            running.end_block(transcript);
+        }
         let reply = std::mem::take(&mut running.reply);
         let elapsed = now.saturating_duration_since(running.started);
         self.running = None;
         match ended {
             Ok(()) => {
-                if !block.is_empty() {
-                    transcript.push(Entry::Reply(block));
-                }
                 self.chat.finish(&reply);
                 transcript.push(Entry::Row(format!(
                     "✻ Worked for {} · done {}",

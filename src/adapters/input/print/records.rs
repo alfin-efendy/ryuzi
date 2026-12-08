@@ -10,14 +10,11 @@ use std::time::Instant;
 
 use serde_json::Value;
 
-use super::{
-    cli, fail, is_whitespace, json_line, model_usage, object, string, uuid_v4, Turn,
-    CONNECTION_DROPPED,
-};
+use super::{cli, fail, json_line, model_usage, object, string, uuid_v4, Turn, CONNECTION_DROPPED};
 use crate::adapters::output::anthropic::{Block, Event, Part};
 use crate::adapters::output::process;
 use crate::domain::session::Message;
-use crate::domain::turn::{Reply, TurnError, Usage};
+use crate::domain::turn::{is_blank, is_whitespace, Reply, TurnError, Usage};
 
 /// One run's records: its session, the Model ID as sent, and the results written so far with
 /// their usage.
@@ -99,9 +96,10 @@ impl Records {
     where
         F: FnMut(&[Message], &mut dyn FnMut(Event)) -> Result<Reply, TurnError>,
     {
-        let mut thinking = 0;
+        let mut thinking = 0.0;
         let outcome = send(messages, &mut |event| match event {
             Event::Block(part) => self.part(&part),
+            Event::FollowUp(text) => self.follow_up(text),
             event => {
                 let (estimate, count) = estimate(thinking, &event);
                 thinking = estimate;
@@ -115,7 +113,7 @@ impl Records {
             Err(TurnError::Dropped(usage)) => *usage,
             Err(error) => return Err(fail(error)),
         };
-        self.total = add(self.total, usage);
+        self.total = self.total + usage;
         if outcome.is_err() {
             self.synthetic();
         }
@@ -152,10 +150,31 @@ impl Records {
         ]));
     }
 
-    /// Writes the assistant record of a completed block. request_id is there only when the
-    /// response named its request, as on the comparator.
+    /// Writes the user record of the text that follows up a reply with no visible output, as the
+    /// comparator marks it: synthetic (ADR 0039).
+    fn follow_up(&self, text: &str) {
+        let content = object(&[("type", string("text")), ("text", string(text))]);
+        let message = object(&[
+            ("role", string("user")),
+            ("content", format!("[{content}]")),
+        ]);
+        write(&object(&[
+            ("type", string("user")),
+            ("message", message),
+            ("parent_tool_use_id", "null".to_owned()),
+            ("session_id", string(&self.session)),
+            ("uuid", string(&uuid_v4())),
+            ("timestamp", string(&now())),
+            ("isSynthetic", "true".to_owned()),
+        ]));
+    }
+
+    /// Writes the assistant record of a completed block; a text block with nothing but whitespace
+    /// has none (fixtures/print/no-content-block-follow-up.json, whitespace-only-text-sj).
+    /// request_id is there only when the response named its request, as on the comparator.
     fn part(&self, part: &Part) {
         let (content, extra) = match &part.block {
+            Block::Text(text) if is_blank(text) => return,
             Block::Text(text) => (
                 object(&[("type", string("text")), ("text", string(text))]),
                 vec![],
@@ -259,11 +278,13 @@ impl Records {
 }
 
 /// A thinking estimate system/thinking_tokens reports: the block's tokens so far, and how many
-/// the event that changed it added.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// the event that changed it added. They are JSON numbers, as a carried estimate may be any
+/// (fixtures/print/stream-json-thinking-tokens-and-signatures.json: 7.5, then 8.5), and are
+/// written as the comparator writes numbers: 7.0 as 7.
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Count {
-    estimate: u64,
-    delta: u64,
+    estimate: f64,
+    delta: f64,
 }
 
 /// The comparator's thinking estimate after `event`, from the current block's `estimate` before
@@ -271,21 +292,21 @@ struct Count {
 /// delta adds the estimate it carries, or else the ceiling of its UTF-16 length over four; an
 /// empty one adds nothing. Once a block has an estimate, a signature delta raises it to the
 /// ceiling of three quarters of its length, rounded, over four, when that is more.
-fn estimate(estimate: u64, event: &Event) -> (u64, Option<Count>) {
+fn estimate(estimate: f64, event: &Event) -> (f64, Option<Count>) {
     let utf16 = |text: &str| text.encode_utf16().count() as u64;
     match event {
-        Event::BlockStart => (0, None),
+        Event::BlockStart => (0.0, None),
         Event::Thinking {
             estimated_tokens: Some(delta),
             ..
         } => counted(estimate + delta, *delta),
         Event::Thinking { text, .. } if !text.is_empty() => {
-            let delta = utf16(text).div_ceil(4);
+            let delta = utf16(text).div_ceil(4) as f64;
             counted(estimate + delta, delta)
         }
-        Event::Signature(signature) if estimate > 0 => {
+        Event::Signature(signature) if estimate > 0.0 => {
             // Three quarters of the length, rounded half up.
-            let tokens = ((utf16(signature) * 3 + 2) / 4).div_ceil(4);
+            let tokens = ((utf16(signature) * 3 + 2) / 4).div_ceil(4) as f64;
             match tokens > estimate {
                 true => counted(tokens, tokens - estimate),
                 false => (estimate, None),
@@ -295,18 +316,8 @@ fn estimate(estimate: u64, event: &Event) -> (u64, Option<Count>) {
     }
 }
 
-fn counted(estimate: u64, delta: u64) -> (u64, Option<Count>) {
+fn counted(estimate: f64, delta: f64) -> (f64, Option<Count>) {
     (estimate, Some(Count { estimate, delta }))
-}
-
-fn add(one: Usage, other: Usage) -> Usage {
-    Usage {
-        input_tokens: one.input_tokens + other.input_tokens,
-        output_tokens: one.output_tokens + other.output_tokens,
-        cache_creation_input_tokens: one.cache_creation_input_tokens
-            + other.cache_creation_input_tokens,
-        cache_read_input_tokens: one.cache_read_input_tokens + other.cache_read_input_tokens,
-    }
 }
 
 /// Writes one record, escaped as the comparator's writer escapes it, and LF in one write; a
@@ -518,32 +529,36 @@ mod tests {
         };
         let signature = |length: usize| Event::Signature("s".repeat(length));
         let count = |estimate, delta| Some(Count { estimate, delta });
+        let carried = |tokens| Event::Thinking {
+            text: "ignored".to_owned(),
+            estimated_tokens: Some(tokens),
+        };
         let steps = [
-            (0, thinking(&"x".repeat(32)), 8, count(8, 8)),
-            (0, thinking(&"x".repeat(29)), 8, count(8, 8)),
-            (0, thinking("x"), 1, count(1, 1)),
-            (0, thinking("The user wants "), 4, count(4, 4)),
-            (4, thinking("a short greeting."), 9, count(9, 5)),
+            (0.0, thinking(&"x".repeat(32)), 8.0, count(8.0, 8.0)),
+            (0.0, thinking(&"x".repeat(29)), 8.0, count(8.0, 8.0)),
+            (0.0, thinking("x"), 1.0, count(1.0, 1.0)),
+            (0.0, thinking("The user wants "), 4.0, count(4.0, 4.0)),
+            (4.0, thinking("a short greeting."), 9.0, count(9.0, 5.0)),
             // UTF-16 units, not characters: three of these are six units.
-            (0, thinking("\u{1F600}\u{1F600}\u{1F600}"), 2, count(2, 2)),
-            (3, thinking(""), 3, None),
             (
-                3,
-                Event::Thinking {
-                    text: "ignored".to_owned(),
-                    estimated_tokens: Some(0),
-                },
-                3,
-                count(3, 0),
+                0.0,
+                thinking("\u{1F600}\u{1F600}\u{1F600}"),
+                2.0,
+                count(2.0, 2.0),
             ),
-            (8, signature(200), 38, count(38, 30)),
-            (8, signature(20), 8, None),
-            (8, signature(43), 8, None),
-            (8, signature(44), 9, count(9, 1)),
+            (3.0, thinking(""), 3.0, None),
+            (3.0, carried(0.0), 3.0, count(3.0, 0.0)),
+            // Any JSON number is taken as carried (evidence 51c71dfe-daf7-47d6-bb02-83575a9cad7d).
+            (0.0, carried(7.5), 7.5, count(7.5, 7.5)),
+            (7.5, thinking("y"), 8.5, count(8.5, 1.0)),
+            (8.0, signature(200), 38.0, count(38.0, 30.0)),
+            (8.0, signature(20), 8.0, None),
+            (8.0, signature(43), 8.0, None),
+            (8.0, signature(44), 9.0, count(9.0, 1.0)),
             // round(6 * 0.75) = 5, as 4.5 rounds up, and 5 / 4 gives 2.
-            (1, signature(6), 2, count(2, 1)),
-            (0, signature(200), 0, None),
-            (9, Event::BlockStart, 0, None),
+            (1.0, signature(6), 2.0, count(2.0, 1.0)),
+            (0.0, signature(200), 0.0, None),
+            (9.0, Event::BlockStart, 0.0, None),
         ];
         for (before, event, after, reported) in steps {
             assert_eq!(estimate(before, &event), (after, reported), "{event:?}");

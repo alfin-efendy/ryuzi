@@ -11,7 +11,7 @@ use serde_json::Value;
 use super::http::{self, Endpoint};
 use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
 use crate::domain::session::Message;
-use crate::domain::turn::{Reply, Timeline, TurnError, Usage};
+use crate::domain::turn::{reminder, Reply, Timeline, TurnError, Usage};
 
 /// The Messages API version the request and stream follow.
 const API_VERSION: &str = "2023-06-01";
@@ -42,19 +42,22 @@ const INVALID_CUSTOM_HEADERS: &str =
 const DEFAULT_BASE_URL: &str = "https://api.anthropic.com";
 
 /// What a streamed reply reports as its events arrive, for print mode's stream-json records.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     /// A content block of any type started.
     BlockStart,
-    /// A thinking delta: its text, and the token estimate the event itself carries, if any.
+    /// A thinking delta: its text, and the token estimate the event itself carries, if it is a
+    /// JSON number.
     Thinking {
         text: String,
-        estimated_tokens: Option<u64>,
+        estimated_tokens: Option<f64>,
     },
-    /// A signature delta of a thinking block: the part of the signature it adds.
+    /// A signature delta of a thinking block.
     Signature(String),
     /// A text or thinking block completed.
     Block(Part),
+    /// A reply with no visible output is followed up with this text (ADR 0039).
+    FollowUp(&'static str),
 }
 
 /// A complete text or thinking block, with the message it belongs to: the message's ID and Model
@@ -137,15 +140,36 @@ impl Anthropic {
     }
 
     /// Sends `messages` to `model` with `api_key`, reports each part of the reply to `delta` and
-    /// the stream's events to `event` as they arrive, and reads the reply to its end. A custom
-    /// header value that cannot be sent, or a base URL this build cannot reach, refuses the turn
-    /// before any request. Once the response has started, a connection that ends before the
-    /// message is complete, by a reset or an orderly close, drops the Turn, which is not re-sent
-    /// (ADR 0009).
+    /// the stream's events to `event` as they arrive, and reads the reply to its end. A reply
+    /// with no visible output is followed up once, with the same messages and the follow-up's
+    /// text, and the Turn's reply is the follow-up's (ADR 0039).
     fn send(
         &self,
         model: &str,
         messages: &[Message],
+        api_key: &str,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+    ) -> Result<Reply, TurnError> {
+        let reply = self.exchange(model, messages, None, api_key, delta, event)?;
+        let Some(follow_up) = reply.follow_up() else {
+            return Ok(reply);
+        };
+        event(Event::FollowUp(follow_up));
+        let next = self.exchange(model, messages, Some(follow_up), api_key, delta, event)?;
+        Ok(reply.followed_by(next))
+    }
+
+    /// One request of a Turn: `messages`, with `follow_up`'s text after the prompt when there is
+    /// one. A custom header value that cannot be sent, or a base URL this build cannot reach,
+    /// refuses the turn before any request. Once the response has started, a connection that ends
+    /// before the message is complete, by a reset or an orderly close, drops the Turn, which is
+    /// not re-sent (ADR 0009).
+    fn exchange(
+        &self,
+        model: &str,
+        messages: &[Message],
+        follow_up: Option<&str>,
         api_key: &str,
         delta: &mut dyn FnMut(Delta),
         event: &mut dyn FnMut(Event),
@@ -158,7 +182,7 @@ impl Anthropic {
             .endpoint
             .as_ref()
             .map_err(|why| failed(format!("cannot reach the Provider: {why}")))?;
-        let body = request_body(model, messages);
+        let body = request_body(model, messages, follow_up);
         let mut headers = vec![
             ("Accept", "application/json"),
             ("Content-Type", "application/json"),
@@ -290,16 +314,24 @@ fn line_break(value: &str) -> Option<String> {
 }
 
 /// The request: the Model ID unchanged, each message's text as its one text block, thinking off
-/// and a streamed reply.
-fn request_body(model: &str, messages: &[Message]) -> String {
+/// and a streamed reply. A follow-up's prompt gains a LF and its text follows as a system
+/// reminder in the same message (fixtures/print/no-content-block-follow-up.json).
+fn request_body(model: &str, messages: &[Message], follow_up: Option<&str>) -> String {
+    let last = messages.len().saturating_sub(1);
     let messages: Vec<Value> = messages
         .iter()
-        .map(|message| {
+        .enumerate()
+        .map(|(at, message)| {
             let (role, text) = match message {
                 Message::User(text) => ("user", text),
                 Message::Assistant(text) => ("assistant", text),
             };
-            serde_json::json!({"role": role, "content": [{"type": "text", "text": text}]})
+            let block = |text: &str| serde_json::json!({"type": "text", "text": text});
+            let content = match follow_up.filter(|_| at == last) {
+                Some(follow_up) => vec![block(&format!("{text}\n")), block(&reminder(follow_up))],
+                None => vec![block(text)],
+            };
+            serde_json::json!({"role": role, "content": content})
         })
         .collect();
     format!(
@@ -479,13 +511,14 @@ impl Stream {
                         self.push_thinking(text);
                         report(Event::Thinking {
                             text: text.unwrap_or_default().to_owned(),
-                            estimated_tokens: change["estimated_tokens"].as_u64(),
+                            estimated_tokens: change["estimated_tokens"].as_f64(),
                         });
                     }
+                    // The block keeps its last signature delta, as on the comparator.
                     Some("signature_delta") => {
                         let signature = change["signature"].as_str().unwrap_or_default();
                         if let Some(block) = self.block.as_mut().filter(|block| block.thinking) {
-                            block.signature.push_str(signature);
+                            signature.clone_into(&mut block.signature);
                         }
                         report(Event::Signature(signature.to_owned()));
                     }
@@ -598,6 +631,7 @@ impl Stream {
                 first_text: self.first_text,
                 finished: Instant::now(),
             },
+            requests: 1,
         })
     }
 }
@@ -618,7 +652,7 @@ mod tests {
     fn the_request_carries_the_prompt_unchanged_as_the_last_user_text_block() {
         let messages = [Message::User("Say \"hi\".\n".into())];
         let body: Value =
-            serde_json::from_str(&request_body("claude-opus-5-5", &messages)).unwrap();
+            serde_json::from_str(&request_body("claude-opus-5-5", &messages, None)).unwrap();
         assert_eq!(body["model"], "claude-opus-5-5");
         assert_eq!(body["messages"][0]["role"], "user");
         assert_eq!(body["messages"][0]["content"][0]["text"], "Say \"hi\".\n");
@@ -657,6 +691,35 @@ mod tests {
         assert!(reply.timeline.first_text.is_some());
     }
 
+    /// fixtures/print/no-content-block-follow-up.json: the follow-up's prompt block gains a LF
+    /// and the follow-up's text follows it, as a system reminder, in the same message.
+    #[test]
+    fn a_follow_up_adds_a_lf_to_the_prompt_and_its_text_as_a_system_reminder() {
+        let messages = [
+            Message::User("One.".into()),
+            Message::Assistant("Two.".into()),
+            Message::User("Say hello.\n".into()),
+        ];
+        let body: Value =
+            serde_json::from_str(&request_body("m", &messages, Some("Nudge."))).unwrap();
+        let text = |text: &str| serde_json::json!({"type": "text", "text": text});
+        assert_eq!(
+            body["messages"][0]["content"],
+            serde_json::json!([text("One.")])
+        );
+        assert_eq!(
+            body["messages"][1]["content"],
+            serde_json::json!([text("Two.")])
+        );
+        assert_eq!(
+            body["messages"][2]["content"],
+            serde_json::json!([
+                text("Say hello.\n\n"),
+                text("<system-reminder>\nNudge.\n</system-reminder>")
+            ])
+        );
+    }
+
     #[test]
     fn the_history_goes_before_the_prompt_and_text_parts_are_reported_as_they_arrive() {
         let messages = [
@@ -664,7 +727,7 @@ mod tests {
             Message::Assistant("Two.".into()),
             Message::User("Three.".into()),
         ];
-        let body: Value = serde_json::from_str(&request_body("m", &messages)).unwrap();
+        let body: Value = serde_json::from_str(&request_body("m", &messages, None)).unwrap();
         assert_eq!(body["messages"][1]["role"], "assistant");
         assert_eq!(body["messages"][1]["content"][0]["text"], "Two.");
         assert_eq!(body["messages"][2]["role"], "user");
@@ -887,7 +950,7 @@ mod tests {
             [
                 Event::BlockStart,
                 thinking("Hm.", None),
-                thinking("", Some(7)),
+                thinking("", Some(7.0)),
                 Event::Signature("c2ln".to_owned()),
             ]
         );

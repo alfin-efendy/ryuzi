@@ -1,7 +1,18 @@
 //! A Turn's reply as its Provider streamed it: the text, why it stopped, the tokens it used and
-//! when each part arrived.
+//! when each part arrived; and the follow-up a reply without visible output gets (ADR 0039).
 
+use std::ops::Add;
 use std::time::Instant;
+
+/// What follows up a reply that ended normally with no visible output (ADR 0039,
+/// fixtures/print/no-content-block-follow-up.json): a short functional message to the Model,
+/// kept as the comparator sends it (ADR 0025).
+const NO_VISIBLE_OUTPUT: &str = "[Your previous response had no visible output. Please continue \
+                                 and produce a user-visible response.]";
+/// What follows up such a reply that stopped at the output limit.
+const OUTPUT_LIMIT: &str = "Output token limit hit. Resume directly — no apology, no recap of \
+                            what you were doing. Pick up mid-thought if that is where the cut \
+                            happened. Break remaining work into smaller pieces.";
 
 /// Token counts a Provider reports for one reply.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -10,6 +21,20 @@ pub struct Usage {
     pub output_tokens: u64,
     pub cache_creation_input_tokens: u64,
     pub cache_read_input_tokens: u64,
+}
+
+impl Add for Usage {
+    type Output = Usage;
+
+    fn add(self, other: Usage) -> Usage {
+        Usage {
+            input_tokens: self.input_tokens + other.input_tokens,
+            output_tokens: self.output_tokens + other.output_tokens,
+            cache_creation_input_tokens: self.cache_creation_input_tokens
+                + other.cache_creation_input_tokens,
+            cache_read_input_tokens: self.cache_read_input_tokens + other.cache_read_input_tokens,
+        }
+    }
 }
 
 /// When the parts of a reply arrived.
@@ -35,6 +60,57 @@ pub struct Reply {
     pub stop_reason: Option<String>,
     pub usage: Usage,
     pub timeline: Timeline,
+    /// How many requests the reply took: two after a follow-up.
+    pub requests: u64,
+}
+
+impl Reply {
+    /// The text that follows up this reply in the same Turn, if it needs one: a first reply that
+    /// stopped at the end of its turn, at a stop sequence or at the output limit with no text
+    /// block holding more than whitespace (no block, blank text or thinking only). Only one
+    /// follow-up is sent per Turn.
+    pub fn follow_up(&self) -> Option<&'static str> {
+        if self.requests > 1 || !is_blank(&self.text) {
+            return None;
+        }
+        match self.stop_reason.as_deref()? {
+            "end_turn" | "stop_sequence" => Some(NO_VISIBLE_OUTPUT),
+            "max_tokens" => Some(OUTPUT_LIMIT),
+            _ => None,
+        }
+    }
+
+    /// This reply followed by `next`, its follow-up's reply: the Turn's reply is the follow-up's,
+    /// with the usage of both requests, timed from the first request.
+    pub fn followed_by(self, next: Reply) -> Reply {
+        Reply {
+            usage: self.usage + next.usage,
+            timeline: Timeline {
+                sent: self.timeline.sent,
+                first_event: self.timeline.first_event,
+                ..next.timeline
+            },
+            requests: self.requests + next.requests,
+            ..next
+        }
+    }
+}
+
+/// How a follow-up's text is sent: as a system reminder of its own.
+pub fn reminder(text: &str) -> String {
+    format!("<system-reminder>\n{text}\n</system-reminder>")
+}
+
+/// Whether `text` is only whitespace; an empty text is.
+pub fn is_blank(text: &str) -> bool {
+    text.chars().all(is_whitespace)
+}
+
+/// Whitespace and line terminators as the comparator trims them (ECMAScript's set).
+pub fn is_whitespace(c: char) -> bool {
+    const SINGLES: &str =
+        "\t\n\u{B}\u{C}\r \u{A0}\u{1680}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}";
+    SINGLES.contains(c) || ('\u{2000}'..='\u{200A}').contains(&c)
 }
 
 /// Why a prompt got no reply.
@@ -48,4 +124,78 @@ pub enum TurnError {
     /// The Provider's settings cannot make a valid request, so nothing was sent; holds the
     /// message that says which setting to fix.
     Invalid(String),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reply(text: &str, stop_reason: Option<&str>) -> Reply {
+        let now = Instant::now();
+        Reply {
+            model: "m".into(),
+            text: text.into(),
+            stop_reason: stop_reason.map(str::to_owned),
+            usage: Usage {
+                input_tokens: 12,
+                output_tokens: 5,
+                ..Usage::default()
+            },
+            timeline: Timeline {
+                sent: now,
+                first_event: now,
+                first_text: None,
+                finished: now,
+            },
+            requests: 1,
+        }
+    }
+
+    #[test]
+    fn whitespace_follows_the_comparators_trim() {
+        assert!(" \t\r\n\u{B}\u{C}\u{A0}\u{2007}\u{3000}\u{FEFF}"
+            .chars()
+            .all(is_whitespace));
+        assert!(!is_whitespace('\u{85}'));
+        assert!(!is_whitespace('\u{200B}'));
+    }
+
+    #[test]
+    fn a_first_reply_without_visible_text_is_followed_up_by_its_stop_reason() {
+        for stop in ["end_turn", "stop_sequence"] {
+            assert_eq!(reply("", Some(stop)).follow_up(), Some(NO_VISIBLE_OUTPUT));
+            assert_eq!(
+                reply(" \n\t", Some(stop)).follow_up(),
+                Some(NO_VISIBLE_OUTPUT)
+            );
+        }
+        assert_eq!(
+            reply("", Some("max_tokens")).follow_up(),
+            Some(OUTPUT_LIMIT)
+        );
+        assert_eq!(reply("Hi.", Some("end_turn")).follow_up(), None);
+        assert_eq!(reply("", Some("refusal")).follow_up(), None);
+        assert_eq!(reply("", None).follow_up(), None);
+        let followed = reply("", Some("end_turn")).followed_by(reply("", Some("end_turn")));
+        assert_eq!(followed.follow_up(), None);
+    }
+
+    #[test]
+    fn a_followed_up_reply_is_the_follow_ups_with_both_requests_usage() {
+        let first = reply("", Some("max_tokens"));
+        let sent = first.timeline.sent;
+        let followed = first.followed_by(reply("Follow-up reply.", Some("end_turn")));
+        assert_eq!(followed.text, "Follow-up reply.");
+        assert_eq!(followed.stop_reason.as_deref(), Some("end_turn"));
+        assert_eq!(
+            (followed.usage.input_tokens, followed.usage.output_tokens),
+            (24, 10)
+        );
+        assert_eq!(followed.requests, 2);
+        assert_eq!(followed.timeline.sent, sent);
+        assert_eq!(
+            reminder("text"),
+            "<system-reminder>\ntext\n</system-reminder>"
+        );
+    }
 }

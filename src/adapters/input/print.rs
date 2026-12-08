@@ -18,6 +18,7 @@ use crate::adapters::output::anthropic::Event;
 use crate::adapters::output::settings::PROJECT_FILE;
 use crate::adapters::output::temporary;
 use crate::domain::session::Message;
+pub(super) use crate::domain::turn::is_blank;
 use crate::domain::turn::{Reply, TurnError, Usage};
 use crate::domain::workspace::PrintValues;
 use records::Records;
@@ -235,18 +236,6 @@ fn join_input(argument: &str, stdin: &str) -> String {
         .join("\n")
 }
 
-/// Whether `text` is only whitespace; an empty text is.
-pub(super) fn is_blank(text: &str) -> bool {
-    text.chars().all(is_whitespace)
-}
-
-/// Whitespace and line terminators as the comparator trims them (ECMAScript's set).
-fn is_whitespace(c: char) -> bool {
-    const SINGLES: &str =
-        "\t\n\u{B}\u{C}\r \u{A0}\u{1680}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}";
-    SINGLES.contains(c) || ('\u{2000}'..='\u{200A}').contains(&c)
-}
-
 /// The compact JSON result of a successful reply, its keys in the characterized order.
 fn result(reply: &Reply, started: Instant) -> String {
     let turn = Turn {
@@ -304,7 +293,10 @@ impl Turn<'_> {
             ("subagent_stats", subagent_stats()),
             ("safety_stops", zero()),
             ("is_error", reply.is_none().to_string()),
-            ("num_turns", "1".to_owned()),
+            (
+                "num_turns",
+                reply.map_or(1, |reply| reply.requests).to_string(),
+            ),
             ("subtype", string("success")),
             ("api_error_status", null()),
         ];
@@ -320,17 +312,21 @@ impl Turn<'_> {
             ]);
             return members;
         };
+        // A reply without text has no first-content timings
+        // (fixtures/print/no-content-block-follow-up.json, repeated-json).
         let timeline = &reply.timeline;
-        let first_content = timeline.first_text.unwrap_or(timeline.first_event);
+        let first_text = |name| timeline.first_text.map(|at| (name, ms(self.started, at)));
+        members.push(("result", string(&reply.text)));
+        members.extend(first_text("ttft_ms"));
         members.extend([
-            ("result", string(&reply.text)),
-            ("ttft_ms", ms(self.started, first_content)),
             ("type", string("result")),
             ("duration_ms", ms(self.started, finished)),
             ("uuid", string(&uuid_v4())),
             ("ttft_stream_ms", ms(self.started, timeline.first_event)),
             ("time_to_request_ms", ms(self.started, timeline.sent)),
-            ("first_content_frame_ms", ms(self.started, first_content)),
+        ]);
+        members.extend(first_text("first_content_frame_ms"));
+        members.extend([
             ("queued_turn_count", zero()),
             ("result_index", self.index.to_string()),
         ]);
@@ -552,15 +548,6 @@ mod tests {
         assert_eq!(join_input("a", ""), "a");
         assert_eq!(join_input("", "b\n"), "b\n");
         assert_eq!(join_input("a", "b\n"), "a\nb\n");
-    }
-
-    #[test]
-    fn whitespace_follows_the_comparators_trim() {
-        assert!(" \t\r\n\u{B}\u{C}\u{A0}\u{2007}\u{3000}\u{FEFF}"
-            .chars()
-            .all(is_whitespace));
-        assert!(!is_whitespace('\u{85}'));
-        assert!(!is_whitespace('\u{200B}'));
     }
 
     #[test]
