@@ -1,0 +1,61 @@
+{
+  "case": "esc-after-armed-exit-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "2e4e5da6-32c8-48c8-b6c2-db8e3687d6ae",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the probe directories, environment and seeded onboarding of fixtures/terminal/editor-ide-name-hint-120x40.json: trusted workspace, default fullscreen renderer, no arguments, the loopback logger as proxy and base URL (it logged no connection), the git egress variables set with a stub that logged nothing",
+    "eight cases, two runs each in fresh profiles (escarm-{key}-{second}, key cd for Ctrl+D and cc for Ctrl+C, second esc2, again, noesc or none; r01 and r02 of evidenceId), each run holding the serial probe lock",
+    "steps: the composer idles 2.5 s after its first frame; the arming key (Ctrl+D or Ctrl+C) on the empty draft; 0.1 s, snapshot ('armed'); 'abc' typed in one write; 0.12 s, snapshot ('typed'); Esc (not in 'noesc'); four snapshots 50 ms apart; the second key: Esc ('esc2'), the arming key again ('again' and 'noesc') or nothing ('none'); 21 snapshots 50 ms apart; 0.8 s, snapshot ('settled'); then Ctrl+C, 1.2 s and Ctrl+C twice to exit where the launch had not ended. On the harness clock 'abc' came 107-123 ms after the arming key, the Esc 248-262 ms after it and the second key 495-523 ms after it, so the Esc and the second key fall inside the exit window, and the second Esc inside the Esc window. Snapshot intervals are about 62 ms"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "before": {
+    "rows": { "35": "{padTo100}◐ medium · /effort", "37": "❯ ", "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents" },
+    "drawnCursor": { "row": 37, "column": 2 }
+  },
+  "expected": {
+    "armed": "Ctrl+D on the empty draft shows '  Press Ctrl-D again to exit' in the footer row, Ctrl+C '  Press Ctrl-C again to exit'. Typing 'abc' keeps the hint: rows 37 '❯ abc' (drawn cursor at cell 5) and 39 the exit hint",
+    "escOnTypedDraft": "Esc on 'abc' while the exit is armed shows '{padTo100}esc again to clear' on row 35 after the 50 ms hold, and the exit hint stays on row 39: both windows run at once, each with its own 800 ms window. The draft and the cursor do not change. This holds for both arming keys",
+    "cases": {
+      "escarm-cd-esc2": [
+        { "at": "after Esc", "rows": { "35": "{padTo100}esc again to clear", "37": "❯ abc", "39": "  Press Ctrl-D again to exit" } },
+        { "at": "after the second Esc", "rows": { "35": "{padTo100}◐ medium · /effort", "37": "❯ ", "39": "  Press Ctrl-D again to exit" }, "drawnCursor": { "row": 37, "column": 2 }, "note": "the second Esc clears the draft into history.jsonl (display 'abc') after the hold and ends 'esc again to clear'; the exit stays armed" },
+        { "at": "after the exit window", "rows": { "35": "{padTo100}◐ medium · /effort", "37": "❯ ", "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents" } }
+      ],
+      "escarm-cc-esc2": "as escarm-cd-esc2, with '  Press Ctrl-C again to exit'",
+      "escarm-cd-again": [
+        { "at": "after Esc", "rows": { "35": "{padTo100}esc again to clear", "37": "❯ abc", "39": "  Press Ctrl-D again to exit" } },
+        { "at": "after Ctrl+D again", "note": "nothing is drawn and the launch does not exit: with a draft Ctrl+D is not the exit key, and with the cursor at the draft's end it deletes nothing" },
+        { "at": "after the exit window", "rows": { "35": "{padTo100}esc again to clear", "37": "❯ abc", "39": "  ⏵⏵ auto mode on (shift+tab to cycle)" } },
+        { "at": "after the Esc window", "rows": { "35": "{padTo100}◐ medium · /effort", "37": "❯ abc", "39": "  ⏵⏵ auto mode on (shift+tab to cycle)" }, "drawnCursor": { "row": 37, "column": 5 } }
+      ],
+      "escarm-cd-noesc": [
+        { "at": "after Ctrl+D again", "note": "nothing is drawn and the launch does not exit" },
+        { "at": "after the exit window", "rows": { "35": "{padTo100}◐ medium · /effort", "37": "❯ abc", "39": "  ⏵⏵ auto mode on (shift+tab to cycle)" }, "drawnCursor": { "row": 37, "column": 5 } }
+      ],
+      "escarm-cc-again": { "at": "after Ctrl+C again", "result": "the launch exits 0 inside the exit window although the draft holds 'abc' and 'esc again to clear' shows: the screen returns to the main buffer", "exitCode": 0 },
+      "escarm-cc-noesc": { "at": "after Ctrl+C again", "result": "the launch exits 0, as in escarm-cc-again", "exitCode": 0 },
+      "escarm-cd-none": [
+        { "at": "after Esc", "rows": { "35": "{padTo100}esc again to clear", "37": "❯ abc", "39": "  Press Ctrl-D again to exit" } },
+        { "at": "after the exit window", "rows": { "35": "{padTo100}esc again to clear", "37": "❯ abc", "39": "  ⏵⏵ auto mode on (shift+tab to cycle)" } },
+        { "at": "after the Esc window", "rows": { "35": "{padTo100}◐ medium · /effort", "37": "❯ abc", "39": "  ⏵⏵ auto mode on (shift+tab to cycle)" } }
+      ],
+      "escarm-cc-none": "as escarm-cd-none, with '  Press Ctrl-C again to exit'"
+    },
+    "footerAfterExitHint": "when the exit hint ends, the footer is '  ⏵⏵ auto mode on (shift+tab to cycle)', with ' · ← for agents' only when the draft is empty (both within 10 s of the first frame)",
+    "negativePath": "without the Esc (noesc) the arming key's second press behaves as with it: Ctrl+D with a draft does nothing, Ctrl+C exits. Esc twice without an armed exit is fixtures/terminal/lone-esc-hold-120x40.json; Esc then Ctrl+C is fixtures/terminal/esc-window-ctrlc-120x40.json"
+  },
+  "timedEffects": {
+    "rule": "each hint lasts its own 800 ms window: the exit hint from the arming key, 'esc again to clear' from the Esc's hint. Only the order of the frames and the 800 ms windows are compared",
+    "observed": "the exit hint was drawn 5-9 ms after the arming key and erased 809-814 ms after it; 'esc again to clear' was drawn 53-54 ms after the Esc and, where no second Esc came, erased 855-862 ms after it. A second Esc 245-249 ms after the first cleared the draft in the first output after it, 57-59 ms after its write. The second Ctrl+C's first output came 1-2 ms after its write and the launch exited 41-56 ms after it. All on the harness clock, evidence 2e4e5da6-32c8-48c8-b6c2-db8e3687d6ae (_ana/E5.json)"
+  },
+  "staticReading": "Ctrl+D (app:exit) is handled only while the draft is empty, and then calls the same double-press handler as Ctrl+C (app:interrupt), which shows 'Press {key} again to exit' and exits on a second press inside its window. With a draft Ctrl+D is not the exit key and falls through to the text input (delete forward, nothing at the draft's end). Ctrl+C is the interrupt key with or without a draft, so its second press exits. Esc is the chat cancel key, whose handler shows 'esc again to clear' on a draft whether or not an exit is armed. Ctrl+C after a Ctrl+D-armed exit with a draft was not measured; by this reading it exits",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/composer-editing-120x40.json; {padToN} pads with spaces so that the text after it starts at cell N; the prompt ❯ is followed by U+00A0, compared as a space; trailing spaces are ignored. The frames are compared in order. A snapshot taken while a hint was being drawn or erased can show either neighbouring frame (five such snapshots differ between the runs, listed in _ana/compare.txt of evidenceId)."
+  ],
+  "coverage": "Two runs per case drew the same frames in the same order and exited with the same codes. Not covered: Ctrl+C after a Ctrl+D-armed exit with a draft, a second Ctrl+D with the cursor inside the draft, Esc within the hold of the arming key, the classic renderer."
+}
