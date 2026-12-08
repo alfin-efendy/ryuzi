@@ -274,7 +274,7 @@
         "e12-ready-approve, both runs: toolu_c08_081202 recorded the choice-1 decision with shownPlanDigest 155e493ae853b3c0a9ea4bec18d79279e2ee93c7ade7c0709084e0d51cd4302f, the SHA-256 of the plan file's bytes '## Plan\\n\\n1. Create the marker directory.\\n2. Report back.\\n'",
         "e12-ready-manual and e12-empty-yes, both runs of each: toolu_c08_081202 recorded the decision without shownPlanDigest",
         "every run: each Bash call approved at the fallback prompt (toolu_c08_080901 and, in the plan-file cases, toolu_c08_081203) recorded {\"decision\": \"accept\", \"source\": \"user_temporary\", \"grantScope\": \"once\", \"reasonCode\": \"other\"}. The listed rows, the requests (safeguards permission_mode \"plan\" up to the approval, then \"auto\" after choice 1 and no safeguards member after choice 2 or after choice 1 of 'Exit plan mode?'), the approval tool_results with the '## Exited Plan Mode' system text, the plan files and marker/ agreed with the steps, cases[1], cases[3] and expected",
-        "evidenceId's runs of the same three cases recorded the same decisions (e12-ready-manual run-1 and run-2 without shownPlanDigest), as did the verifier's (evidence 265b3998-1556-40ef-8b4f-caed01e58494, t2- and t3-e12-ready-manual)"
+        "evidenceId's runs of the same three cases recorded the same decisions (e12-ready-manual run-1 and run-2 without shownPlanDigest), as did the verifiers' runs (evidence 265b3998-1556-40ef-8b4f-caed01e58494, t2- and t3-e12-ready-manual, at commit 9ccf056; evidence 168055b5-b0ca-4501-9ef3-866844054eb4 at commit 2af76e6)"
       ]
     },
     "files": {
