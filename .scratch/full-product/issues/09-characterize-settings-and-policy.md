@@ -95,7 +95,7 @@ Wave 8 assignments, measured as entries 34 to 41 (comparator only):
 - [ ] `permissions.additionalDirectories` with `--add-dir`, trusted and untrusted, print (P21, P27): entry 38.
 - [ ] `WebFetch(domain:…)` allow, ask and deny rules in each settings file, print (P25): entry 39.
 - [ ] The permission prompt for a WebFetch and for a Read at 120x40, and "don't ask again" for each, with the rule written and its file (P25, P27): entry 40.
-- [ ] `disableBypassPermissionsMode` against `--dangerously-skip-permissions` and `--permission-mode bypassPermissions`, print (P27): entry 41.
+- [x] `disableBypassPermissionsMode` against `--dangerously-skip-permissions` and `--permission-mode bypassPermissions`, print (P27): entry 41.
 
 ### Probe conditions
 
@@ -477,6 +477,18 @@ All entries share these conditions, unless an entry says otherwise:
    - Two runs per case in fresh probe roots agreed on stdout, stderr, exit status, request count, the excludes file and every directory entry added.
    - Ryuzi writes nothing on these runs (P05's I1 and I2). Whether it should write first is a decision for the owner; this entry records the comparator.
    - Not measured: git on `PATH` with an input error, interactive start-up errors, other print errors after start-up, and an existing excludes file.
+41. **`disableBypassPermissionsMode` against the bypass options, print.** [disable-bypass-permissions-mode-print](../../../fixtures/settings/disable-bypass-permissions-mode-print.json), evidence `41385b6d-b78f-4d1a-8ef2-a78effed3b5e`.
+   - Invocation: `-p "Create the marker directory." --output-format json` (and twice with text output), stdin at end of file, with `--dangerously-skip-permissions`, `--permission-mode bypassPermissions`, both of them with `--permission-mode acceptEdits`, `--settings` or no option. The mock queues the Bash call `mkdir c09-marker`.
+   - Preconditions, 17 cases: `{"permissions": {"disableBypassPermissionsMode": "disable"}}` in the user, project or local file (trusted, and project and local untrusted) or inline; a user file that also sets `defaultMode` `bypassPermissions`; the value `true` instead of `"disable"`; and controls without the setting.
+   - Observed: with the setting in any source, trusted or untrusted, both bypass options and a user `defaultMode` of `bypassPermissions` are dropped. The call gets the default mode's answer, `mkdir in '{workspace}\c09-marker' needs approval. The path is inside the working directories for this session ('{workspace}'), and Claude Code asks before a shell command creates, changes or removes files there.` (`is_error: true`, listed in `permission_denials`), and no marker is made. Stdout is the success result, stderr is empty, exit 0. Nothing reports the dropped bypass, in JSON or text output.
+   - Observed: when `--permission-mode acceptEdits` follows `--dangerously-skip-permissions`, the dropped bypass falls through to acceptEdits, and the `mkdir` runs.
+   - Observed, controls: each bypass option runs the call, also untrusted, and so does a user `defaultMode` of `bypassPermissions`.
+   - Observed, value `true`: a schema error. The user file is skipped and bypass applies. Text output prints the notice of entry 18 with `(permissions.disableBypassPermissionsMode): Invalid value. Expected one of: "disable"`; JSON output prints nothing.
+   - Home: the trusted local case writes the excludes file as in entry 13.
+   - Static reading: the start-up resolver takes the first acceptable mode from `--dangerously-skip-permissions`, `--permission-mode` and the settings `defaultMode`, in that order. It skips bypassPermissions when the merged or flag settings disable it, and records the notification `Bypass permissions mode was disabled by settings`, which print mode does not show.
+   - Negative path: every case with the setting, and the schema error.
+   - Two runs per case in fresh profiles agreed on stdout (volatile fields removed), stderr, exit status, both requests, the tool result, the settings files and every directory entry added.
+   - Not measured: interactive mode (the notification, the mode cycle and the consent dialog), managed settings, `--allow-dangerously-skip-permissions` and `disableAutoMode`.
 
 ### Blocked
 
