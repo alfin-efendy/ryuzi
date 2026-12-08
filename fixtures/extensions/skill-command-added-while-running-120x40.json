@@ -84,7 +84,7 @@
             "    /c10-livecmd                C10 command added while the program runs (project)"
           ],
           "whenObservedMs": {
-            "firstSnapshotWith": "the snapshot right after '/c10' was typed again, 432 to 445 ms after the last snapshot of the empty composer and 28,923 to 29,915 ms after the write"
+            "firstSnapshotWith": "the snapshot right after '/c10' was typed again, 432 to 445 ms after the last snapshot of the empty composer and 29,368 to 29,915 ms after the write (lower values: that snapshot minus the step that first listed the files; upper values: minus the trigger step)"
           }
         },
         {
@@ -121,7 +121,7 @@
     "credentialManager": "no target added or removed",
     "processes": "none left"
   },
-  "staticReading": "The skill and command watcher (chunk-adja3rt3.js) polls with chokidar every 2000 ms while the user is active and every 30000 ms after 60 s without input, waits for a write to settle for 1000 ms (checked every 500 ms), debounces reloads by 300 ms, watches .md files to depth 2 under the user and project skills, commands and agents directories that exist at start, and adds new directories only from a callback that runs on user input at most every 2000 ms. /reload-skills (chunk-r3gmj0wj.js) prints 'Reloaded skills: {n} skill(s) available ({a} added, {r} removed | none added or removed)' with '; custom skills are disabled in safe mode' when that applies.",
+  "staticReading": "The skill and command watcher (chunk-adja3rt3.js) polls with chokidar every 2000 ms while the user is active and every 30000 ms after 60 s without input, waits for a write to settle for 1000 ms (checked every 500 ms), debounces reloads by 300 ms, watches .md files to depth 2 under the user and project skills, commands and agents directories that exist at start, and adds a directory created later only from a callback that runs on user input, at most once every 2000 ms, and only once it holds an entry. The observed 2.2 to 3.3 s fits one poll, the settle time and the debounce. /reload-skills (chunk-r3gmj0wj.js) compares the skill and command names before and after re-reading them and prints 'Reloaded skills: {n} skill(s) available ({a} added, {r} removed | none added or removed)' with '; custom skills are disabled in safe mode' when that applies.",
   "identity": {
     "substitutions": {
       "projectPaths": ".claude/skills and .claude/commands become .ryuzi/skills and .ryuzi/commands (ADR 0005)"
