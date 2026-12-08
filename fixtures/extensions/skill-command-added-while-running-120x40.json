@@ -1,0 +1,139 @@
+{
+  "case": "skill-command-added-while-running-120x40",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "8c5d0110-2db1-4335-b36e-52ee2dbb2094",
+  "platform": "Windows",
+  "host": "conhost through ConPTY (tools/conpty-capture), 120 columns by 40 rows",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before every case and after the last run of the wave)",
+  "conditions": [
+    "directories, environment (no git on PATH), proxy logger, git egress guard (no stub line), seeded profile and mock as in fixtures/extensions/plugin-marketplace-install-remove-120x40.json",
+    "the runner wrote the two new files with ordinary file writes right after the step labelled 'trigger' (within 5 ms of seeing it); the first later step record that listed them came 509 to 514 ms after the trigger record",
+    "every measured run held the shared serial lock; the comparator sent one CONNECT downloads.claude.ai:443 per launch to the refusing proxy and nothing else off loopback"
+  ],
+  "contributions": {
+    "atStart": {
+      "dirs": {
+        ".claude/skills/c10-old/SKILL.md": "---\nname: c10-old\ndescription: C10 skill present at start\n---\nThe old skill body.\n",
+        ".claude/commands/c10-oldcmd.md": "---\ndescription: C10 command present at start\n---\nOld.\n"
+      },
+      "nodirs": "no .claude directory"
+    },
+    "writtenWhileRunning": {
+      ".claude/skills/c10-live/SKILL.md": "---\nname: c10-live\ndescription: C10 skill added while the program runs\n---\nThe live skill body.\n",
+      ".claude/commands/c10-livecmd.md": "---\ndescription: C10 command added while the program runs\n---\nThe live command body.\n"
+    }
+  },
+  "argv": [],
+  "launches": [
+    {
+      "name": "dirs: the skills and commands directories exist at start, the menu is open",
+      "steps": [
+        {
+          "input": "'/c10' typed after the composer settles",
+          "menu": [
+            "  ❯ /c10-old                    C10 skill present at start (project)",
+            "    /c10-oldcmd                 C10 command present at start (project)"
+          ]
+        },
+        {
+          "input": "none: the files are written, then 30 snapshots 500 ms apart",
+          "menu": [
+            "  ❯ /c10-old                    C10 skill present at start (project)",
+            "    /c10-live                   C10 skill added while the program runs (project)",
+            "    /c10-oldcmd                 C10 command present at start (project)",
+            "    /c10-livecmd                C10 command added while the program runs (project)"
+          ],
+          "whenObservedMs": {
+            "lastSnapshotWithoutAfterWrite": [
+              2241,
+              2287
+            ],
+            "firstSnapshotWithAfterTrigger": [
+              3266,
+              3310
+            ],
+            "note": "the open menu re-rendered with both new entries without any input; in both runs the first snapshot with them was the fourth poll. Lower values: last snapshot without, minus the step that first listed the files; upper values: first snapshot with, minus the trigger step. Observed, not bounds"
+          }
+        },
+        {
+          "input": "Backspace x4, '/c10' again, Backspace x4, '/reload-skills' Enter",
+          "transcript": "'❯ /reload-skills' then '  ⎿  Reloaded skills: 17 skills available (none added or removed).'"
+        },
+        {
+          "input": "'/c10'",
+          "menu": "the four entries as above"
+        }
+      ]
+    },
+    {
+      "name": "nodirs: no .claude directory at start, the menu is open",
+      "steps": [
+        {
+          "input": "'/c10' typed after the composer settles",
+          "menu": "  No commands match \"/c10\""
+        },
+        {
+          "input": "none: the files are written, then 30 snapshots 500 ms apart (15 s)",
+          "menu": "unchanged in every snapshot: '  No commands match \"/c10\"'"
+        },
+        {
+          "input": "Backspace x4, then '/c10' again",
+          "menu": [
+            "  ❯ /c10-live                   C10 skill added while the program runs (project)",
+            "    /c10-livecmd                C10 command added while the program runs (project)"
+          ],
+          "whenObservedMs": {
+            "firstSnapshotWith": "the snapshot right after '/c10' was typed again, 432 to 445 ms after the last snapshot of the empty composer and 28,923 to 29,915 ms after the write"
+          }
+        },
+        {
+          "input": "'/reload-skills' Enter",
+          "transcript": "'  ⎿  Reloaded skills: 15 skills available (none added or removed).'"
+        }
+      ]
+    },
+    {
+      "name": "nodirs-reload: no .claude directory at start, empty composer, no input until /reload-skills",
+      "steps": [
+        {
+          "input": "none: the files are written, then 10 snapshots 500 ms apart",
+          "screen": "the empty composer"
+        },
+        {
+          "input": "'/reload-skills' Enter",
+          "transcript": "'  ⎿  Reloaded skills: 15 skills available (none added or removed).'"
+        },
+        {
+          "input": "'/c10'",
+          "menu": [
+            "  ❯ /c10-live                   C10 skill added while the program runs (project)",
+            "    /c10-livecmd                C10 command added while the program runs (project)"
+          ]
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "summary": "Skills and commands added to directories that existed at start appear in the open slash menu by themselves, 2.2 to 3.3 s after the write in these runs. Directories created after start are not watched until the user types: with no input the menu kept saying 'No commands match' for 15 s, and the next typing showed both entries. /reload-skills reports the count of skills and commands (17 with four project entries, 15 with two) and said 'none added or removed' in every run, because the entries were already loaded by the time it ran",
+    "files": "the comparator wrote nothing in the workspace; the profile gained only its usual state, transcript and history files",
+    "network": "one refused CONNECT downloads.claude.ai:443 per launch; nothing else off loopback",
+    "credentialManager": "no target added or removed",
+    "processes": "none left"
+  },
+  "staticReading": "The skill and command watcher (chunk-adja3rt3.js) polls with chokidar every 2000 ms while the user is active and every 30000 ms after 60 s without input, waits for a write to settle for 1000 ms (checked every 500 ms), debounces reloads by 300 ms, watches .md files to depth 2 under the user and project skills, commands and agents directories that exist at start, and adds new directories only from a callback that runs on user input at most every 2000 ms. /reload-skills (chunk-r3gmj0wj.js) prints 'Reloaded skills: {n} skill(s) available ({a} added, {r} removed | none added or removed)' with '; custom skills are disabled in safe mode' when that applies.",
+  "identity": {
+    "substitutions": {
+      "projectPaths": ".claude/skills and .claude/commands become .ryuzi/skills and .ryuzi/commands (ADR 0005)"
+    },
+    "undecided": {
+      "reloadText": "the /reload-skills note is the comparator's wording",
+      "watchTiming": "the polling interval and the new-directory rule are the comparator's; whether Ryuzi watches at all is open"
+    }
+  },
+  "normalizations": [
+    "Menu rows are given with the screen's leading two-space indent; header, logo and footer rows as in fixtures/extensions/plugin-dir-120x40.json.",
+    "Every millisecond value is the smallest and largest of two runs on the capture's clock, observed only; no millisecond bound is compared."
+  ],
+  "coverage": "Two runs per launch in separate fresh profiles agreed on every settled screen (including which poll first showed the new entries), every compared file change per step and the request list. Not covered: user-level skills and commands, plugin skills (/reload-plugins), edits and deletions of existing files, the idle 30 s polling interval, and a /reload-skills that runs before the watcher has loaded the files."
+}

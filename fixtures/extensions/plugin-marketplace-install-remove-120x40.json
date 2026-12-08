@@ -1,0 +1,131 @@
+{
+  "case": "plugin-marketplace-install-remove-120x40",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "8c5d0110-2db1-4335-b36e-52ee2dbb2094",
+  "platform": "Windows",
+  "host": "conhost through ConPTY (tools/conpty-capture), 120 columns by 40 rows, no WT_SESSION terminal features beyond the variable",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before every case and after the last run of the wave)",
+  "conditions": [
+    "directories as in fixtures/extensions/pretooluse-hook-bounds-and-json-print.json; both launches of a run share the run's profile and workspace",
+    "the environment of fixtures/extensions/pretooluse-hook-bounds-and-json-print.json with Git for Windows' cmd directory appended to PATH, WT_SESSION set to a fixed GUID, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and C10_HOOK_LOG={home}\\hooklog; the git egress guard GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and the logging GIT_SSH_COMMAND stub are set and the stub logged no line",
+    "the profile is seeded with completed onboarding, the dummy key's approved tail and the trusted workspace; user settings {\"theme\": \"auto\"}",
+    "127.0.0.1:19170 refuses every request with 403. In launch 1 of both runs the comparator sent CONNECT downloads.claude.ai:443, then CONNECT api.anthropic.com:443 and twice CONNECT storage.googleapis.com:443, all refused; launch 2 sent none; no connection left loopback",
+    "the mock answers claude-opus-5-5 once with 'Mock reply.' and every other request with 'ok'; each prompt also sends one claude-haiku-5-5 request without tools (the session title)"
+  ],
+  "contributions": {
+    "c10-market/.claude-plugin/marketplace.json": "{\"name\": \"c10-market\", \"owner\": {\"name\": \"C10 probe\"}, \"plugins\": [{\"name\": \"c10-plugin\", \"source\": \"./plugins/c10-plugin\", \"description\": \"C10 probe plugin\"}]}, indented by two spaces, final newline",
+    "c10-market/plugins/c10-plugin/": "the plugin of fixtures/extensions/plugin-dir-print.json, with hooks/hooks.json running '${CLAUDE_PLUGIN_ROOT}/hooks/c10-hook.sh PluginUserPromptSubmit data' on UserPromptSubmit; the data action writes 'c10 data marker\\n' to $CLAUDE_PLUGIN_DATA/c10-data-marker"
+  },
+  "launches": [
+    {
+      "name": "launch 1: add the marketplace, install at project scope, one prompt",
+      "steps": [
+        {
+          "input": "'/plugin marketplace add ./c10-market' then Enter",
+          "screen": "the transcript gains '❯ /plugin marketplace add ./c10-market', '  ⎿  Added marketplace: c10-market', then '❯ /reload-plugins' and '  ⎿  Reloaded: 0 plugins · 0 skills · 6 agents · 0 hooks · 0 plugin MCP servers · 0 plugin LSP servers' (the comparator runs /reload-plugins itself)",
+          "files": {
+            "userSettings": "{profileDir}\\settings.json becomes {\"theme\": \"auto\", \"extraKnownMarketplaces\": {\"c10-market\": {\"source\": {\"source\": \"directory\", \"path\": \"{ws}\\\\c10-market\"}}}} (two-space indent)",
+            "profile": "plugins/known_marketplaces.json {\"c10-market\": {\"source\": {\"source\": \"directory\", \"path\": \"{ws}\\\\c10-market\"}, \"installLocation\": \"{ws}\\\\c10-market\", \"lastUpdated\": \"{isoTime}\"}}; plugins/marketplaces/ was created empty at startup"
+          }
+        },
+        {
+          "input": "'/plugin install c10-plugin@c10-market' then Enter",
+          "screen": "the /plugin panel (tabs 'Plugins  Discover   Installed   Built-in   Marketplaces   Errors') shows 'c10-plugin', 'Marketplace:  c10-market', 'C10 probe plugin', 'Will install:', 'Components will be discovered at installation', the four-line warning '⚠ Plugins can run code on your computer, with access to your files and shell. …', and the choices '❯ Install for you (user scope)', 'Install for all collaborators on this repository (project scope)', 'Install for you, in this repo only (local scope)', 'Not now', footer '↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to go back'"
+        },
+        {
+          "input": "Down, then Enter (project scope)",
+          "screen": "the panel closes; the transcript gains '❯ /plugin install c10-plugin@c10-market' and '  ⎿  ✓ Installed c10-plugin. Plugin is now active.'",
+          "files": {
+            "workspace": ".claude/settings.json created: {\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+            "profile": "plugins/installed_plugins.json {\"version\": 2, \"plugins\": {\"c10-plugin@c10-market\": [{\"scope\": \"project\", \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\0.0.1\", \"version\": \"0.0.1\", \"installedAt\": \"{isoTime}\", \"lastUpdated\": \"{isoTime}\", \"projectPath\": \"{ws}\"}]}}; plugins/cache/c10-market/c10-plugin/0.0.1/ with a copy of the plugin's files",
+            "userSettings": "unchanged (no enabledPlugins entry)"
+          }
+        },
+        {
+          "input": "'Reply with one line.' then Enter",
+          "screen": "'● Mock reply.' then '✻ {verb} for 0s · done {clock}'",
+          "hook": "the plugin's UserPromptSubmit hook runs with CLAUDE_PLUGIN_ROOT {wsFwd}/c10-market/plugins/c10-plugin (the marketplace source, not the cache), CLAUDE_PLUGIN_DATA {profileDirFwd}/plugins/data/c10-plugin-c10-market and CLAUDE_PROJECT_DIR {wsFwd}",
+          "files": {
+            "profile": "plugins/data/c10-plugin-c10-market/c10-data-marker (written by the hook)"
+          }
+        }
+      ],
+      "exit": "Ctrl+C twice; exit status 0"
+    },
+    {
+      "name": "launch 2 on the same profile and workspace: disable, enable, uninstall",
+      "steps": [
+        {
+          "input": "'/plugin disable c10-plugin@c10-market' then Enter",
+          "screen": "the /plugin panel on Installed with '⌕ Search installed items…', '✔ Turned off c10-plugin. Applies when you close this menu.', '❯ All 10 built-in plugins →', 'Show disabled (1)'",
+          "files": {
+            "workspace": ".claude/settings.json becomes {\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": false\n  }\n}\n (not .claude/settings.local.json)"
+          }
+        },
+        {
+          "input": "Esc",
+          "screen": "the transcript gains '❯ /plugin disable c10-plugin@c10-market', '❯ /reload-plugins', '  ⎿  Reloaded: 0 plugins · 0 skills · 6 agents · 0 hooks · 0 plugin MCP servers · 0 plugin LSP servers'",
+          "note": "commands typed while the panel is open go into its search field ('No installed items match \"…\"')"
+        },
+        {
+          "input": "a prompt",
+          "result": "no plugin hook runs"
+        },
+        {
+          "input": "'/plugin enable c10-plugin@c10-market' then Enter, then Esc",
+          "screen": "panel: '✔ Turned on c10-plugin. Applies when you close this menu.', 'Project', '✔ c10-plugin         Plugin  c10-market'; after Esc: '❯ /plugin enable c10-plugin@c10-market', '❯ /reload-plugins', '  ⎿  Reloaded: 1 plugin · 2 skills · 6 agents · 1 hook · 0 plugin MCP servers · 0 plugin LSP servers'",
+          "files": {
+            "workspace": ".claude/settings.json back to enabledPlugins {\"c10-plugin@c10-market\": true}"
+          }
+        },
+        {
+          "input": "a prompt",
+          "result": "the transcript shows '  ⎿  2 skills available' under the prompt; the plugin hook runs again"
+        },
+        {
+          "input": "'/plugin uninstall c10-plugin@c10-market' then Enter",
+          "screen": "'Uninstall c10-plugin?', 'c10-plugin is enabled in .claude/settings.json (shared with your team). Disabling it in .claude/settings.local.json' / 'affects only you.', choices '❯ Disable for me', 'Uninstall for everyone', 'No, cancel', footer 'Enter to confirm · Esc to cancel'"
+        },
+        {
+          "input": "Down, then Enter (Uninstall for everyone)",
+          "screen": "'✔ Successfully uninstalled plugin: c10-plugin (scope: project). Applies when you close this menu.'; after Esc the transcript gains '❯ /plugin uninstall c10-plugin@c10-market', '❯ /reload-plugins' and the 0-plugins reload line",
+          "files": {
+            "workspace": ".claude/settings.json becomes {\n  \"enabledPlugins\": {}\n}\n",
+            "profile": "plugins/installed_plugins.json becomes {\n  \"version\": 2,\n  \"plugins\": {}\n}; plugins/cache/c10-market/c10-plugin/0.0.1/.orphaned_at is added (13 bytes: an epoch in ms)"
+          }
+        },
+        {
+          "input": "a prompt",
+          "result": "no plugin hook runs"
+        }
+      ],
+      "exit": "Ctrl+C twice; exit status 0"
+    }
+  ],
+  "expected": {
+    "whatStays": {
+      "afterDisable": "everything; only the project settings value turns false",
+      "afterUninstall": "the plugin cache directory (with .orphaned_at), plugins/data/c10-plugin-c10-market/ with the hook's marker, plugins/known_marketplaces.json, the user settings' extraKnownMarketplaces entry and the marketplace source directory",
+      "removed": "the installed_plugins.json record and the project settings' enabledPlugins key (left as an empty object)"
+    },
+    "network": "launch 1: four CONNECT requests to the refusing proxy (downloads.claude.ai, api.anthropic.com, storage.googleapis.com twice); no other connection off loopback; the SSH stub logged nothing",
+    "credentialManager": "no target added or removed",
+    "processes": "none left after either launch"
+  },
+  "identity": {
+    "substitutions": {
+      "projectSettingsPath": ".claude/settings.json becomes .ryuzi/settings.json and .claude/settings.local.json becomes .ryuzi/settings.local.json (ADR 0005)"
+    },
+    "undecided": {
+      "pluginFiles": "the plugins/ layout (known_marketplaces.json, installed_plugins.json, cache/{market}/{plugin}/{version}, data/{plugin}-{market}, .orphaned_at) and the panel's texts are the comparator's",
+      "networkOnInstall": "the CONNECTs during launch 1 are the comparator's own traffic; Ryuzi's behaviour offline is a product decision"
+    }
+  },
+  "normalizations": [
+    "{ws}, {wsFwd}, {profileDir}, {profileDirFwd}, {isoTime} as in fixtures/extensions/plugin-dir-print.json; {verb} is the spinner's past-tense verb and {clock} the local time.",
+    "Screens are compared row by row after trailing blanks are removed; the logo rows and the auto-mode notice above the transcript are as in fixtures/extensions/plugin-panel-offline-120x40.json.",
+    "Writes of .claude.json, its backups, history.jsonl, transcripts and sessions/ files land in different steps from run to run and are not compared; every other file change is compared per step."
+  ],
+  "coverage": "Two runs in separate fresh profiles agreed on every settled screen, every compared file change per step, the hook runs and their environment, the request models and the proxy request lines. Not covered: user and local scope installs from the panel, 'Disable for me' (settings.local.json), git-hosted marketplaces, plugin updates, and removal of the marketplace itself."
+}
