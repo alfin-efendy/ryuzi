@@ -1,0 +1,38 @@
+{
+  "ticket": "P07",
+  "entry": "The saved model across a relaunch (relaunch-after-model-effort-save-120x40), narrowed to the Model and the saved credential; effort and C04's relaunch after s are unverified.",
+  "seam": "S2 (tools/conpty-capture with the loopback mock)",
+  "conditions": "Eligibility as in P07.json: D0 Approved, M1 by ADR 0029, P06 passed at bda50d0 on p06/w7-p06-offline-routing-and-consent with its integration pending, C04 wave 7 merged for its fixtures. Fixture fixtures/selection/relaunch-after-model-effort-save-120x40.json (evidence 0da9f51c-5687-4a1f-8d67-3f01ca65c1a4): after /model saved a Model, the next launch shows it on header row 2 from its first frame and sends the turn to it. Ryuzi: /model <selector> saves the selector under 'model' in the user settings file (P06); a relaunch with no environment key logs in with the key saved at /login and shows '<id> · API Usage Billing' on row 2, and a prompt goes to the saved Model with the saved key; the relaunch does not rewrite settings.json. Narrowed out and unverified: the effort half of the fixture (Ryuzi has no effort levels: compatibility register, 'Effort levels ... Ryuzi has none') and the bare /model picker that saves both (P12); fixtures/selection/relaunch-after-session-only-120x40.json (C04 entry 23, evidence 6fb4c80b-3339-4239-bbba-d423e2e38fd7), which needs the picker's s; and how Ryuzi stores a Default Model and per-model parameters per Provider, or scopes a session choice per Provider, which both fixtures' multiProvider notes leave undecided (queued for Decide).",
+  "evidence": {
+    "F04": [
+      "fixtures/selection/relaunch-after-model-effort-save-120x40.json",
+      "fixtures/selection/relaunch-after-session-only-120x40.json",
+      "evidence 0da9f51c-5687-4a1f-8d67-3f01ca65c1a4",
+      "evidence 6fb4c80b-3339-4239-bbba-d423e2e38fd7",
+      "plans/compatibility-register.md"
+    ]
+  },
+  "testName": "a_key_saved_at_login_and_the_saved_model_are_used_after_a_relaunch",
+  "read": [
+    "fixtures/selection/relaunch-after-model-effort-save-120x40.json",
+    "fixtures/selection/relaunch-after-session-only-120x40.json"
+  ],
+  "tests": [
+    "tests/terminal_access.rs"
+  ],
+  "source": [
+    "src/adapters/output/settings.rs",
+    "src/adapters/input/tui.rs",
+    "src/main.rs"
+  ],
+  "gates": [
+    "D0",
+    "M1"
+  ],
+  "predecessors": [
+    "P06"
+  ],
+  "builtOn": "p06/w7-p06-offline-routing-and-consent at bda50d0 (integration pending with the owner)",
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-07)"
+}

@@ -60,10 +60,31 @@ fn update_file(
     path: &Path,
     change: impl FnOnce(&mut Map<String, Value>),
 ) -> io::Result<Map<String, Value>> {
+    update(path, false, change)
+}
+
+/// As the global state file is updated, the JSON object file at `path`, which is empty when it
+/// is missing: written only when `change` changed it.
+pub fn update_object(
+    path: &Path,
+    change: impl FnOnce(&mut Map<String, Value>),
+) -> io::Result<Map<String, Value>> {
+    update(path, true, change)
+}
+
+fn update(
+    path: &Path,
+    missing_is_empty: bool,
+    change: impl FnOnce(&mut Map<String, Value>),
+) -> io::Result<Map<String, Value>> {
     let named =
         |error: io::Error| io::Error::new(error.kind(), format!("{}: {error}", path.display()));
     let _lock = Lock::take(path).map_err(named)?;
-    let mut state = match serde_json::from_slice(&fs::read(path).map_err(named)?) {
+    let bytes = match fs::read(path) {
+        Err(error) if missing_is_empty && error.kind() == io::ErrorKind::NotFound => b"{}".to_vec(),
+        read => read.map_err(named)?,
+    };
+    let mut state = match serde_json::from_slice(&bytes) {
         Ok(Value::Object(state)) => state,
         Ok(_) => return Err(named(io::Error::other("not a JSON object"))),
         Err(error) => return Err(named(error.into())),
@@ -164,6 +185,55 @@ pub fn record_backslash_return() -> io::Result<()> {
             state.insert("hasUsedBackslashReturn".into(), Value::Bool(true));
         })?;
     }
+    Ok(())
+}
+
+/// The answers to the environment key dialog, each kept as the key's fingerprint, never the key
+/// (ADR 0010).
+const KEY_RESPONSES: &str = "customApiKeyResponses";
+
+/// The answer given before for the environment key with this fingerprint: `Some(true)` when it
+/// was approved, `Some(false)` when it was declined, and `None` when it was never asked about.
+pub fn key_response(fingerprint: &str) -> Option<bool> {
+    let state = GlobalState::load()?.state;
+    let answered = |list: &str| {
+        state
+            .get(KEY_RESPONSES)
+            .and_then(|responses| responses.get(list))
+            .and_then(Value::as_array)
+            .is_some_and(|prints| prints.iter().any(|print| print == fingerprint))
+    };
+    match (answered("approved"), answered("rejected")) {
+        (true, _) => Some(true),
+        (_, true) => Some(false),
+        _ => None,
+    }
+}
+
+/// Records the answer for the environment key with this fingerprint.
+pub fn record_key_response(fingerprint: &str, approved: bool) -> io::Result<()> {
+    let Some(path) = state_file() else {
+        return Ok(());
+    };
+    update_file(&path, |state| {
+        if !state.get(KEY_RESPONSES).is_some_and(Value::is_object) {
+            state.insert(
+                KEY_RESPONSES.into(),
+                json!({ "approved": [], "rejected": [] }),
+            );
+        }
+        let responses = state[KEY_RESPONSES].as_object_mut().expect("an object");
+        for list in ["approved", "rejected"] {
+            if !responses.get(list).is_some_and(Value::is_array) {
+                responses.insert(list.into(), json!([]));
+            }
+        }
+        let list = if approved { "approved" } else { "rejected" };
+        let prints = responses[list].as_array_mut().expect("an array");
+        if !prints.iter().any(|print| print == fingerprint) {
+            prints.push(Value::String(fingerprint.to_owned()));
+        }
+    })?;
     Ok(())
 }
 

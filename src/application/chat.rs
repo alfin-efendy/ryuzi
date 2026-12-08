@@ -86,10 +86,44 @@ impl fmt::Debug for Credential {
     }
 }
 
-/// Where credentials are kept.
+/// Where saved credentials are kept, one per Provider (ADR 0002). A credential that cannot be
+/// protected, read or removed is an error, never a fallback.
 pub trait CredentialStore: Send {
-    fn load(&self, provider: &str) -> Option<Credential>;
-    fn remove(&mut self, provider: &str);
+    /// The credential saved for `provider`, if there is one.
+    fn load(&self, provider: &str) -> Result<Option<Credential>, StoreError>;
+    /// Saves `credential` for `provider` in place of any it had; the others stay.
+    fn save(&mut self, provider: &str, credential: &Credential) -> Result<(), StoreError>;
+    /// Removes the credential saved for `provider`, and says whether there was one; the others
+    /// stay.
+    fn remove(&mut self, provider: &str) -> Result<bool, StoreError>;
+}
+
+/// Why a credential store failed, in words the user can act on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoreError(pub String);
+
+impl fmt::Display for StoreError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// Where a Provider's credential comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Source {
+    /// This environment variable, for this process only (ADR 0002, ADR 0010).
+    Environment(String),
+    /// The credential store.
+    Saved,
+}
+
+/// A Provider's access as `auth status` reports it: its credential's source, if it has one, or
+/// why its saved credential cannot be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Access {
+    pub id: String,
+    pub name: String,
+    pub source: Result<Option<Source>, StoreError>,
 }
 
 /// Why a login failed.
@@ -103,6 +137,23 @@ pub enum LoginError {
         name: String,
         reason: String,
     },
+    /// The credential saved for the Provider of this name cannot be read.
+    Unreadable {
+        name: String,
+        reason: String,
+    },
+    /// The credential entered for the Provider of this name was not saved, so nothing changed.
+    NotSaved {
+        name: String,
+        reason: String,
+    },
+}
+
+/// Why a logout failed: the credential saved for the Provider of this name stays.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LogoutError {
+    UnknownProvider(String),
+    NotRemoved { name: String, reason: String },
 }
 
 /// A login: the Provider's name and what it did to the selection.
@@ -159,6 +210,9 @@ impl fmt::Debug for Outgoing {
 pub struct Chat {
     providers: Vec<Arc<dyn Provider>>,
     store: Box<dyn CredentialStore>,
+    /// Credentials from the environment, for this process only, each with its variable: they
+    /// take precedence over saved ones and are never saved (ADR 0002, ADR 0010).
+    environment: Vec<(String, String, Credential)>,
     access: Vec<(String, Catalog)>,
     session: Session,
 }
@@ -168,9 +222,18 @@ impl Chat {
         Chat {
             providers,
             store,
+            environment: Vec::new(),
             access: Vec::new(),
             session: Session::default(),
         }
+    }
+
+    /// Uses `credential`, from the environment variable `variable`, for `provider` in this
+    /// process: before a saved one, and never saved.
+    pub fn use_environment(&mut self, provider: &str, variable: &str, credential: Credential) {
+        self.environment.retain(|(id, _, _)| id != provider);
+        self.environment
+            .push((provider.to_owned(), variable.to_owned(), credential));
     }
 
     fn provider(&self, id: &str) -> Option<&Arc<dyn Provider>> {
@@ -182,17 +245,63 @@ impl Chat {
         self.provider(id).map(|provider| provider.name())
     }
 
-    /// Logs in to `provider` with its stored credential and reads its catalog; no Session content
-    /// is sent.
+    /// The chat's Providers: each one's ID and name, in the order they were given.
+    pub fn providers(&self) -> Vec<(String, String)> {
+        self.providers
+            .iter()
+            .map(|provider| (provider.id().to_owned(), provider.name().to_owned()))
+            .collect()
+    }
+
+    /// The credential `provider` uses and where it comes from: the environment's before a saved
+    /// one (ADR 0010).
+    fn credential(&self, provider: &str) -> Result<Option<(Credential, Source)>, StoreError> {
+        let environment = self.environment.iter().find(|(id, _, _)| id == provider);
+        if let Some((_, variable, credential)) = environment {
+            return Ok(Some((
+                credential.clone(),
+                Source::Environment(variable.clone()),
+            )));
+        }
+        Ok(self
+            .store
+            .load(provider)?
+            .map(|credential| (credential, Source::Saved)))
+    }
+
+    /// Whether `provider` has a credential to log in with, from the environment or saved.
+    pub fn has_credential(&self, provider: &str) -> bool {
+        matches!(self.credential(provider), Ok(Some(_)))
+    }
+
+    /// Each Provider's access as `auth status` reports it.
+    pub fn access(&self) -> Vec<Access> {
+        self.providers
+            .iter()
+            .map(|provider| Access {
+                id: provider.id().to_owned(),
+                name: provider.name().to_owned(),
+                source: self
+                    .credential(provider.id())
+                    .map(|found| found.map(|(_, source)| source)),
+            })
+            .collect()
+    }
+
+    /// Logs in to `provider` with its credential and reads its catalog; no Session content is
+    /// sent.
     pub fn login(&mut self, provider: &str) -> Result<LoggedIn, LoginError> {
         let found = self
             .provider(provider)
             .cloned()
             .ok_or_else(|| LoginError::UnknownProvider(provider.to_owned()))?;
         let name = found.name().to_owned();
-        let credential = self
-            .store
-            .load(provider)
+        let (credential, _) = self
+            .credential(provider)
+            .map_err(|error| LoginError::Unreadable {
+                name: name.clone(),
+                reason: error.0,
+            })?
             .ok_or_else(|| LoginError::NoCredential(name.clone()))?;
         let catalog = found
             .connect(&credential)
@@ -207,11 +316,60 @@ impl Chat {
         Ok(LoggedIn { name, login })
     }
 
-    /// Logs out of `provider`: its credential and access go, and so does an Active Model there.
-    pub fn logout(&mut self, provider: &str) {
-        self.store.remove(provider);
+    /// Logs in to every Provider that has a credential, as a launch does, and returns the logins
+    /// that failed for another reason than a missing credential.
+    pub fn login_all(&mut self) -> Vec<LoginError> {
+        let ids: Vec<String> = self
+            .providers
+            .iter()
+            .map(|provider| provider.id().to_owned())
+            .collect();
+        ids.iter()
+            .filter_map(|id| match self.login(id) {
+                Ok(_) | Err(LoginError::NoCredential(_)) => None,
+                Err(error) => Some(error),
+            })
+            .collect()
+    }
+
+    /// Saves `credential` for `provider`, entered at `/login`, then logs in with it. A credential
+    /// that cannot be saved changes nothing: no plaintext fallback, and no login (ADR 0002).
+    pub fn save_login(
+        &mut self,
+        provider: &str,
+        credential: &Credential,
+    ) -> Result<LoggedIn, LoginError> {
+        let name = self
+            .name(provider)
+            .ok_or_else(|| LoginError::UnknownProvider(provider.to_owned()))?
+            .to_owned();
+        self.store
+            .save(provider, credential)
+            .map_err(|error| LoginError::NotSaved {
+                name,
+                reason: error.0,
+            })?;
+        self.login(provider)
+    }
+
+    /// Logs out of `provider`: its saved credential is removed, its environment credential is
+    /// no longer used in this process, and its access goes, with an Active Model there; the
+    /// history stays. A saved credential that cannot be removed changes nothing.
+    pub fn logout(&mut self, provider: &str) -> Result<(), LogoutError> {
+        let name = self
+            .name(provider)
+            .ok_or_else(|| LogoutError::UnknownProvider(provider.to_owned()))?
+            .to_owned();
+        self.store
+            .remove(provider)
+            .map_err(|error| LogoutError::NotRemoved {
+                name,
+                reason: error.0,
+            })?;
+        self.environment.retain(|(id, _, _)| id != provider);
         self.access.retain(|(id, _)| id != provider);
         self.session.lose(provider);
+        Ok(())
     }
 
     /// `model` is no longer offered.
@@ -355,8 +513,8 @@ impl Chat {
     /// The adapter and the credential for a request to `recipient`, which needs access to it.
     fn route(&self, recipient: &str) -> Result<(Arc<dyn Provider>, Credential), Denied> {
         let provider = self.provider(recipient).cloned();
-        let credential = self.store.load(recipient);
-        match (provider, credential) {
+        let credential = self.credential(recipient).ok().flatten();
+        match (provider, credential.map(|(credential, _)| credential)) {
             (Some(provider), Some(credential)) if self.has_access(recipient) => {
                 Ok((provider, credential))
             }
@@ -400,11 +558,10 @@ impl Chat {
     /// 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa, x-model-no-key).
     pub fn billing(&self) -> Option<Billing> {
         let active = self.session.active()?;
-        Some(
-            self.store
-                .load(&active.provider)
-                .map_or(Billing::ApiUsage, |credential| credential.billing()),
-        )
+        Some(match self.credential(&active.provider) {
+            Ok(Some((credential, _))) => credential.billing(),
+            _ => Billing::ApiUsage,
+        })
     }
 }
 

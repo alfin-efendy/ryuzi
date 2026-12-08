@@ -18,6 +18,8 @@ pub struct Recording {
     requests: Mutex<Vec<Request>>,
     /// The secret of each credential a login used.
     logins: Mutex<Vec<String>>,
+    /// The secret of the credential each request was sent with, kept apart from the request.
+    keys: Mutex<Vec<String>>,
 }
 
 impl Recording {
@@ -39,6 +41,7 @@ impl Recording {
             gate: Mutex::new(None),
             requests: Mutex::new(Vec::new()),
             logins: Mutex::new(Vec::new()),
+            keys: Mutex::new(Vec::new()),
         }
     }
 
@@ -61,6 +64,11 @@ impl Recording {
 
     pub fn logins(&self) -> Vec<String> {
         self.logins.lock().unwrap().clone()
+    }
+
+    /// The secret each request was sent with, in order.
+    pub fn keys(&self) -> Vec<String> {
+        self.keys.lock().unwrap().clone()
     }
 
     fn wait(&self) {
@@ -90,9 +98,13 @@ impl Provider for Recording {
     fn stream(
         &self,
         request: &Request,
-        _credential: &Credential,
+        credential: &Credential,
         delta: &mut dyn FnMut(Delta),
     ) -> Result<(), TurnError> {
+        self.keys
+            .lock()
+            .unwrap()
+            .push(credential.secret().to_owned());
         let count = {
             let mut requests = self.requests.lock().unwrap();
             requests.push(request.clone());

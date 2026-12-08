@@ -511,9 +511,10 @@ impl Composer {
             ("exit", _) => Effect::Exit,
             ("tui", "classic") => Effect::Switch(Renderer::Classic, line.clone()),
             ("tui", "fullscreen") => Effect::Switch(Renderer::Fullscreen, line.clone()),
-            // Bare /login, /logout and /model are their own entries (P07, P12); with an argument
-            // they connect or disconnect a Provider or select a Model.
-            ("login", provider) if !provider.is_empty() => Effect::Login {
+            // Bare /login lists the Providers (P07); bare /logout and /model are their own
+            // entries (P12). With an argument they connect or disconnect a Provider or select a
+            // Model.
+            ("login", provider) => Effect::Login {
                 provider: provider.to_owned(),
                 line: line.clone(),
             },
@@ -528,6 +529,7 @@ impl Composer {
             _ => return None,
         };
         self.draft.clear();
+        self.list = None;
         Some(vec![Effect::History(line), effect])
     }
 
@@ -1184,6 +1186,28 @@ mod tests {
             press(&mut composer, Key::Enter, start),
             [Effect::History("/exit".into()), Effect::Exit]
         );
+    }
+
+    #[test]
+    fn a_command_run_from_the_menu_closes_it() {
+        // '/login', Enter and Esc in the comparator leave an empty composer with no menu
+        // (evidence 18f1a5d8, login-menu-cancel).
+        let start = Instant::now();
+        let mut composer = fresh();
+        typed(&mut composer, "/login", start);
+        assert_eq!(selected(&composer).as_deref(), Some("/login"));
+        assert_eq!(
+            press(&mut composer, Key::Enter, start),
+            [
+                Effect::History("/login".into()),
+                Effect::Login {
+                    provider: String::new(),
+                    line: "/login".into()
+                }
+            ]
+        );
+        assert_eq!(composer.draft().text(), "");
+        assert_eq!(composer.menu(), None);
     }
 
     #[test]

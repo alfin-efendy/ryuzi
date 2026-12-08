@@ -116,6 +116,34 @@ pub fn declined() -> [String; 2] {
     ]
 }
 
+/// The environment key dialog's rows, from the blank row above its rule to its footer, as the
+/// comparator draws it at a relaunch (fixtures/access/api-key-approval-relaunch-120x40.json):
+/// the key by its variable, the comparator's 'sk-ant-...' and its last characters `tail`. `focus`
+/// is 0 for Yes and 1 for No.
+pub fn api_key_dialog(
+    width: usize,
+    variable: &str,
+    tail: &str,
+    focus: usize,
+    armed: bool,
+) -> Vec<String> {
+    let marker = |index| if index == focus { "❯ " } else { "  " };
+    vec![
+        String::new(),
+        rule(width),
+        "  Detected a custom API key in your environment".into(),
+        String::new(),
+        format!("  {variable}: sk-ant-...{tail}"),
+        String::new(),
+        "  Do you want to use this API key?".into(),
+        String::new(),
+        format!("  {}Yes", marker(0)),
+        format!("  {}No (recommended)", marker(1)),
+        String::new(),
+        format!("  {}", if armed { CTRL_C_HINT } else { FOOTER }),
+    ]
+}
+
 /// The invalid settings dialog's rows, from the blank row above its rule to its footer. `focus`
 /// indexes 'Fix with Ryuzi', 'Exit and fix manually' and 'Continue without these settings'.
 pub fn settings_dialog(
@@ -250,7 +278,9 @@ pub enum Entry {
     Row(String),
     /// A submitted prompt or command line, after '❯' and an ordinary space, and the rows of its
     /// result under it, the first after '⎿', a space and a no-break space
-    /// (fixtures/selection/env-model-120x40.json), the others five cells in.
+    /// (fixtures/selection/env-model-120x40.json), the others five cells in. Each result row
+    /// wraps as a notice does, in a column that starts [`RESULT_INDENT`] cells in and ends at the
+    /// right edge (fixtures/selection/effort-command-120x40.json rows 14-15 and 27-28).
     Submitted { line: String, result: Vec<String> },
     /// A reply's text: '● ' before its first row and two spaces before the others
     /// (fixtures/terminal/stream-two-chunks-120x40.json).
@@ -260,7 +290,8 @@ pub enum Entry {
 impl Entry {
     /// The entry's rows on a screen `width` columns wide. A notice's text wraps as the
     /// comparator wraps it, in a column [`NOTICE_MARGIN`] cells narrower than the screen that
-    /// starts after the glyph's two cells. A reply wraps at words two cells in.
+    /// starts after the glyph's two cells; a result row wraps the same way five cells in, up to
+    /// the right edge. A reply wraps at words two cells in.
     pub fn rows(&self, width: usize) -> Vec<String> {
         match self {
             Entry::Notice(text) => wrap::hard(text, width.saturating_sub(NOTICE_MARGIN))
@@ -280,10 +311,14 @@ impl Entry {
                         0 => format!("❯ {row}"),
                         _ => format!("  {row}"),
                     });
-                let result = result.iter().enumerate().map(|(index, row)| match index {
-                    0 => format!("  ⎿ \u{a0}{row}"),
-                    _ => format!("     {row}"),
-                });
+                let result = result
+                    .iter()
+                    .flat_map(|row| wrap::hard(row, width.saturating_sub(RESULT_INDENT)))
+                    .enumerate()
+                    .map(|(index, row)| match index {
+                        0 => format!("  ⎿ \u{a0}{row}"),
+                        _ => format!("     {row}"),
+                    });
                 echo.chain(result).collect()
             }
             Entry::Reply(text) => text
@@ -305,6 +340,9 @@ impl Entry {
 /// How much narrower than the screen a notice's text column is (evidence 72a1d676, long80 and
 /// long120).
 const NOTICE_MARGIN: usize = 10;
+
+/// The cells before a result's text: '  ⎿ ' and a no-break space, or five spaces.
+const RESULT_INDENT: usize = 5;
 
 /// What the composer shows: the Workspace, a message under the header, the transcript, the
 /// draft, the open list, the notice on the right and the hint on the left of the footer row; and
@@ -883,6 +921,97 @@ mod tests {
         assert_eq!(name.rows(120).len(), 1);
         let row = Entry::Row("❯ Commands are in the form /command [args]".into());
         assert_eq!(row.rows(20).len(), 1);
+    }
+
+    /// `entry`'s rows on a screen `width` columns wide, without trailing spaces.
+    fn trimmed(entry: &Entry, width: usize) -> Vec<String> {
+        entry
+            .rows(width)
+            .iter()
+            .map(|row| row.trim_end().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn a_long_result_wraps_five_cells_in_across_the_whole_width() {
+        // The comparator's /effort results at 120 columns, whose text column starts after
+        // '  ⎿  ' and ends at the right edge (fixtures/selection/effort-command-120x40.json rows
+        // 14-15, 24 and 27-28, effort-levels-and-ultracode-120x40.json rows 11-12).
+        let effort = |result: &str| Entry::Submitted {
+            line: "/effort".into(),
+            result: vec![result.into()],
+        };
+        let high = effort(
+            "Set effort level to high (saved as your default for new sessions): Comprehensive \
+             implementation with extensive testing and documentation",
+        );
+        assert_eq!(
+            trimmed(&high, 120),
+            [
+                "❯ /effort",
+                "  ⎿ \u{a0}Set effort level to high (saved as your default for new sessions): \
+                 Comprehensive implementation with extensive",
+                "     testing and documentation",
+            ]
+        );
+        let low = effort(
+            "Set effort level to low (saved as your default for new sessions): Quick, \
+             straightforward implementation with minimal overhead",
+        );
+        assert_eq!(trimmed(&low, 120)[2], "     minimal overhead");
+        let medium = effort(
+            "Set effort level to medium (saved as your default for new sessions): Balanced \
+             approach with standard implementation and testing",
+        );
+        assert_eq!(medium.rows(120)[1].chars().count(), 120);
+        assert_eq!(medium.rows(120)[2], "     and testing");
+        let session = effort(
+            "Set effort level to low (this session only): Quick, straightforward implementation \
+             with minimal overhead",
+        );
+        assert_eq!(session.rows(120).len(), 2);
+
+        // A save failure naming a path longer than the column: the path is broken by
+        // character and nothing is cut at the right edge.
+        let failed = Entry::Submitted {
+            line: "/login anthropic".into(),
+            result: vec![
+                "Couldn't save your Anthropic key: D:\\ryuzi-probes\\parity-p07\\runs\\\
+                 ryuzi-save-fails\\run-1\\home\\.ryuzi\\credentials.json: Access is denied. (os \
+                 error 5) · Not logged in"
+                    .into(),
+            ],
+        };
+        assert_eq!(
+            trimmed(&failed, 80),
+            [
+                "❯ /login anthropic",
+                "  ⎿ \u{a0}Couldn't save your Anthropic key: D:\\ryuzi-probes\\parity-p07\\runs\\\
+                 ryuzi-sav",
+                "     e-fails\\run-1\\home\\.ryuzi\\credentials.json: Access is denied. (os error \
+                 5)",
+                "     · Not logged in",
+            ]
+        );
+        assert!(failed.rows(80).iter().all(|row| cells(row) <= 80));
+
+        // Each result row wraps on its own, and the rows after the first start five cells in.
+        let two = Entry::Submitted {
+            line: "/login openai".into(),
+            result: vec![
+                "Logged in to OpenAI".into(),
+                "Your OpenAI key is saved for this Windows account".into(),
+            ],
+        };
+        assert_eq!(
+            trimmed(&two, 40),
+            [
+                "❯ /login openai",
+                "  ⎿ \u{a0}Logged in to OpenAI",
+                "     Your OpenAI key is saved for this",
+                "     Windows account",
+            ]
+        );
     }
 
     #[test]

@@ -14,7 +14,9 @@ use super::view::{self, Entry};
 use super::wrap;
 use crate::adapters::input::selection;
 use crate::adapters::output::process;
-use crate::application::chat::{Chat, Delta, LoginError, Outgoing};
+use crate::application::chat::{
+    Chat, Credential, Delta, LoggedIn, LoginError, LogoutError, Outgoing,
+};
 use crate::domain::model::ModelRef;
 use crate::domain::session::{Choice, Consent, Denied, Login};
 use crate::domain::turn::TurnError;
@@ -71,9 +73,25 @@ enum Event {
     End(Result<(), TurnError>),
 }
 
+/// What stands in the composer's place.
+enum Panel {
+    Switch(Switch),
+    /// Bare `/login`: the build's Providers, with the focused one.
+    Providers {
+        focus: usize,
+    },
+    /// The key being entered for a Provider without a credential, after the command `line`.
+    Key {
+        line: String,
+        provider: String,
+        name: String,
+        secret: String,
+    },
+}
+
 /// The consent panel: the selection waiting for an answer, the command line that made it, the
 /// target Provider's name, and the focused choice.
-struct Panel {
+struct Switch {
     consent: Consent,
     line: String,
     selector: String,
@@ -114,33 +132,120 @@ impl Conversation {
         self.panel.is_some() || self.detailed
     }
 
-    /// Whether the conversation takes a key before the composer: every key while the consent
-    /// panel is open or the detailed transcript is shown, and Ctrl+O, which toggles that
-    /// transcript.
+    /// Whether the conversation takes a key before the composer: every key while a panel is open
+    /// or the detailed transcript is shown, and Ctrl+O, which toggles that transcript.
     pub fn key(&mut self, key: Key, transcript: &mut Vec<Entry>) -> bool {
-        if let Some(panel) = &mut self.panel {
-            match key {
-                Key::Up | Key::Down => panel.focus = 1 - panel.focus,
-                Key::Enter if panel.focus == 0 => self.accept(transcript),
+        match &mut self.panel {
+            Some(Panel::Switch(switch)) => match key {
+                Key::Up | Key::Down => switch.focus = 1 - switch.focus,
+                Key::Enter if switch.focus == 0 => self.accept(transcript),
                 Key::Enter | Key::Esc => self.refuse(transcript),
                 _ => {}
+            },
+            // Focus wraps from either end to the other; Enter or an option's digit chooses it.
+            Some(Panel::Providers { focus }) => {
+                let count = self.chat.providers().len();
+                match key {
+                    Key::Up if count > 0 => *focus = (*focus + count - 1) % count,
+                    Key::Down if count > 0 => *focus = (*focus + 1) % count,
+                    Key::Enter => {
+                        let chosen = *focus;
+                        self.pick(chosen, transcript);
+                    }
+                    Key::Char(digit @ '1'..='9') => {
+                        let chosen = digit as usize - '1' as usize;
+                        if chosen < count {
+                            self.pick(chosen, transcript);
+                        }
+                    }
+                    Key::Esc => {
+                        self.panel = None;
+                        interrupted("/login".into(), transcript);
+                    }
+                    _ => {}
+                }
             }
-            return true;
-        }
-        match key {
-            Key::CtrlO => {
-                self.detailed = !self.detailed;
-                true
+            Some(Panel::Key { secret, .. }) => match key {
+                Key::Char(c) => secret.push(c),
+                Key::Backspace => {
+                    secret.pop();
+                }
+                Key::Enter => self.save_key(transcript),
+                Key::Esc => {
+                    if let Some(Panel::Key { line, .. }) = self.panel.take() {
+                        interrupted(line, transcript);
+                    }
+                }
+                _ => {}
+            },
+            None => {
+                return match key {
+                    Key::CtrlO => {
+                        self.detailed = !self.detailed;
+                        true
+                    }
+                    _ => self.detailed,
+                }
             }
-            _ => self.detailed,
         }
+        true
+    }
+
+    /// A paste while a panel is open: the key panel takes it, without its line breaks; the
+    /// others ignore it.
+    pub fn paste(&mut self, text: &str) {
+        if let Some(Panel::Key { secret, .. }) = &mut self.panel {
+            secret.extend(text.chars().filter(|c| !matches!(c, '\r' | '\n')));
+        }
+    }
+
+    /// The Provider at `index` of the login menu, chosen: logged in to with its credential, or
+    /// asked for a key.
+    fn pick(&mut self, index: usize, transcript: &mut Vec<Entry>) {
+        let Some((provider, _)) = self.chat.providers().into_iter().nth(index) else {
+            return;
+        };
+        self.panel = None;
+        self.login(&provider, "/login".into(), transcript);
+    }
+
+    /// Enter in the key panel: a key, trimmed, is saved and then logged in with. A key that
+    /// cannot be saved changes nothing, and its row says so with no word of saving it (ADR 0002).
+    fn save_key(&mut self, transcript: &mut Vec<Entry>) {
+        let Some(Panel::Key {
+            line,
+            provider,
+            name,
+            secret,
+        }) = self.panel.take()
+        else {
+            return;
+        };
+        let key = secret.trim();
+        if key.is_empty() {
+            self.panel = Some(Panel::Key {
+                line,
+                provider,
+                name,
+                secret,
+            });
+            return;
+        }
+        let result = match self.chat.save_login(&provider, &Credential::api_key(key)) {
+            Ok(logged) => vec![
+                logged_in(&logged),
+                format!("Your {name} key is saved for this Windows account"),
+            ],
+            Err(error) => vec![login_failed(error)],
+        };
+        transcript.push(Entry::Submitted { line, result });
     }
 
     /// Consent given: the target becomes the Active Model and is saved as the default. A consent
     /// the Session no longer accepts, because its content changed, leaves the selection as it
     /// was.
     fn accept(&mut self, transcript: &mut Vec<Entry>) {
-        let Some(panel) = self.panel.take() else {
+        let Some(Panel::Switch(panel)) = self.panel.take() else {
             return;
         };
         let result = match self.chat.confirm() {
@@ -155,7 +260,7 @@ impl Conversation {
 
     /// Consent refused: the selection stays.
     fn refuse(&mut self, transcript: &mut Vec<Entry>) {
-        let Some(panel) = self.panel.take() else {
+        let Some(Panel::Switch(panel)) = self.panel.take() else {
             return;
         };
         self.chat.cancel();
@@ -174,24 +279,27 @@ impl Conversation {
         }
     }
 
-    /// `/login <provider>`, typed as `line`.
+    /// `/login <provider>`, typed as `line`: logs in with the Provider's credential, or asks for
+    /// a key when it has none. Bare `/login` lists the Providers.
     pub fn login(&mut self, provider: &str, line: String, transcript: &mut Vec<Entry>) {
+        if provider.is_empty() {
+            self.panel = Some(Panel::Providers { focus: 0 });
+            return;
+        }
+        if let Some(name) = self.chat.name(provider) {
+            if !self.chat.has_credential(provider) {
+                self.panel = Some(Panel::Key {
+                    line,
+                    provider: provider.to_owned(),
+                    name: name.to_owned(),
+                    secret: String::new(),
+                });
+                return;
+            }
+        }
         let result = match self.chat.login(provider) {
-            Ok(logged) => match logged.login {
-                Login::Adopted(model) => {
-                    format!("Logged in to {} · Using {}", logged.name, model.id)
-                }
-                Login::Kept => format!("Logged in to {}", logged.name),
-                Login::AccessOnly => {
-                    format!(
-                        "Logged in to {} · Run /model to choose a model",
-                        logged.name
-                    )
-                }
-            },
-            Err(LoginError::UnknownProvider(id)) => format!("Unknown provider: {id}"),
-            Err(LoginError::NoCredential(name)) => format!("No credential for {name}"),
-            Err(LoginError::Failed { name, reason }) => format!("Login to {name} failed: {reason}"),
+            Ok(logged) => logged_in(&logged),
+            Err(error) => login_failed(error),
         };
         transcript.push(Entry::Submitted {
             line,
@@ -199,18 +307,21 @@ impl Conversation {
         });
     }
 
-    /// `/logout <provider>`, typed as `line`: the Provider's credential and access go, and so
-    /// does an Active Model there; the history stays.
+    /// `/logout <provider>`, typed as `line`: the Provider's saved credential and access go, and
+    /// so does an Active Model there; the history and the other Providers stay.
     pub fn logout(&mut self, provider: &str, line: String, transcript: &mut Vec<Entry>) {
-        let result = match self.chat.name(provider).map(str::to_owned) {
-            Some(name) => {
-                self.chat.logout(provider);
+        let name = self.chat.name(provider).unwrap_or_default().to_owned();
+        let result = match self.chat.logout(provider) {
+            Ok(()) => {
                 if self.chat.active().is_none() {
                     self.origin = None;
                 }
                 format!("Logged out of {name}")
             }
-            None => format!("Unknown provider: {provider}"),
+            Err(LogoutError::UnknownProvider(id)) => format!("Unknown provider: {id}"),
+            Err(LogoutError::NotRemoved { name, reason }) => {
+                format!("Couldn't log out of {name}: {reason}")
+            }
         };
         transcript.push(Entry::Submitted {
             line,
@@ -225,13 +336,13 @@ impl Conversation {
             Ok(Choice::Selected(model)) => self.set(&model, selector),
             Ok(Choice::Confirm(consent)) => {
                 let name = self.chat.name(&consent.target.provider).unwrap_or_default();
-                self.panel = Some(Panel {
+                self.panel = Some(Panel::Switch(Switch {
                     name: name.to_owned(),
                     consent,
                     line,
                     selector: selector.to_owned(),
                     focus: 0,
-                });
+                }));
                 return;
             }
             Ok(Choice::Wait(_)) => vec![format!(
@@ -345,6 +456,16 @@ impl Conversation {
         self.running.as_ref().map(|_| now + POLL)
     }
 
+    /// Whether each Provider has a credential, saved or from the environment.
+    #[cfg(test)]
+    pub fn access_sources(&self) -> Vec<bool> {
+        self.chat
+            .access()
+            .iter()
+            .map(|access| matches!(access.source, Ok(Some(_))))
+            .collect()
+    }
+
     /// Header row 2's label for the Active Model.
     pub fn model_label(&self) -> Option<String> {
         let model = self.chat.active()?;
@@ -378,38 +499,93 @@ impl Conversation {
         Some(row)
     }
 
-    /// The consent panel's rows on a screen `width` columns wide, in the pattern of the
-    /// comparator's model switch confirmation (fixtures/selection/model-picker-populated-120x40.json).
+    /// The open panel's rows on a screen `width` columns wide, from the overline down.
     pub fn panel(&self, width: usize) -> Option<Vec<String>> {
-        let panel = self.panel.as_ref()?;
-        let target = &panel.consent.target;
-        let explanation = format!(
-            "Switching to {} on {} sends it the {} messages of this conversation with your next \
-             prompt. Nothing is sent until then.",
-            target.id, panel.name, panel.consent.messages
-        );
-        let marker = |index| if panel.focus == index { '❯' } else { ' ' };
-        let mut rows = vec![
-            "▔".repeat(width),
-            "  Switch model?".to_owned(),
-            format!(
-                "  {} receives this conversation with your next prompt",
-                panel.name
-            ),
-            String::new(),
-        ];
+        match self.panel.as_ref()? {
+            Panel::Switch(switch) => Some(switch_rows(switch, width)),
+            Panel::Providers { focus } => Some(self.provider_rows(*focus, width)),
+            Panel::Key { name, secret, .. } => Some(key_rows(name, secret, width)),
+        }
+    }
+
+    /// The login menu in the pattern of the comparator's login-method menu
+    /// (fixtures/access/login-menu-cancel-120x40.json), with the build's Providers as its
+    /// options and Ryuzi's own wording (ADR 0001, ADR 0014).
+    fn provider_rows(&self, focus: usize, width: usize) -> Vec<String> {
+        let mut rows = vec!["▔".repeat(width), "  Login".to_owned(), String::new()];
+        let about = "Ryuzi adds access to one provider at a time. A key you enter is saved for \
+                     this Windows account only.";
         rows.extend(
-            wrap::words(&explanation, width.saturating_sub(4).max(1))
+            wrap::words(about, width.saturating_sub(4).max(1))
                 .into_iter()
                 .map(|row| format!("  {row}")),
         );
-        rows.push(String::new());
-        rows.push(format!("  {} 1. Yes, switch to {}", marker(0), target.id));
-        rows.push(format!("  {} 2. No, go back", marker(1)));
-        rows.push(String::new());
-        rows.push("  Enter to confirm · Esc to cancel".to_owned());
-        Some(rows)
+        rows.extend([String::new(), "  Select a provider:".into(), String::new()]);
+        for (index, (_, name)) in self.chat.providers().iter().enumerate() {
+            let marker = if index == focus { '❯' } else { ' ' };
+            rows.push(format!("  {marker} {}. {name} · API key", index + 1));
+        }
+        rows.extend([String::new(), "  Esc to cancel".into()]);
+        rows
     }
+}
+
+/// The key panel: Ryuzi's own, in the pattern of the login menu, with one bullet for each
+/// character entered and never the key itself.
+fn key_rows(name: &str, secret: &str, width: usize) -> Vec<String> {
+    let mut rows = vec![
+        "▔".repeat(width),
+        format!("  Log in to {name}"),
+        String::new(),
+    ];
+    let about = format!(
+        "Paste your {name} API key and press Enter. It is saved for this Windows account only."
+    );
+    rows.extend(
+        wrap::words(&about, width.saturating_sub(4).max(1))
+            .into_iter()
+            .map(|row| format!("  {row}")),
+    );
+    let shown = secret.chars().count().min(width.saturating_sub(4));
+    rows.extend([
+        String::new(),
+        format!("  ❯ {}", "•".repeat(shown)),
+        String::new(),
+        "  Enter to save · Esc to cancel".into(),
+    ]);
+    rows
+}
+
+/// The consent panel's rows, in the pattern of the comparator's model switch confirmation
+/// (fixtures/selection/model-picker-populated-120x40.json).
+fn switch_rows(panel: &Switch, width: usize) -> Vec<String> {
+    let target = &panel.consent.target;
+    let explanation = format!(
+        "Switching to {} on {} sends it the {} messages of this conversation with your next \
+             prompt. Nothing is sent until then.",
+        target.id, panel.name, panel.consent.messages
+    );
+    let marker = |index| if panel.focus == index { '❯' } else { ' ' };
+    let mut rows = vec![
+        "▔".repeat(width),
+        "  Switch model?".to_owned(),
+        format!(
+            "  {} receives this conversation with your next prompt",
+            panel.name
+        ),
+        String::new(),
+    ];
+    rows.extend(
+        wrap::words(&explanation, width.saturating_sub(4).max(1))
+            .into_iter()
+            .map(|row| format!("  {row}")),
+    );
+    rows.push(String::new());
+    rows.push(format!("  {} 1. Yes, switch to {}", marker(0), target.id));
+    rows.push(format!("  {} 2. No, go back", marker(1)));
+    rows.push(String::new());
+    rows.push("  Enter to confirm · Esc to cancel".to_owned());
+    rows
 }
 
 /// A Turn's elapsed time as the spinner and completion rows write it, in the comparator's format:
@@ -480,4 +656,40 @@ fn failure(error: &TurnError) -> String {
     match error {
         TurnError::Failed(reason) | TurnError::Invalid(reason) => reason.clone(),
     }
+}
+
+/// The result row of a login.
+fn logged_in(logged: &LoggedIn) -> String {
+    match &logged.login {
+        Login::Adopted(model) => format!("Logged in to {} · Using {}", logged.name, model.id),
+        Login::Kept => format!("Logged in to {}", logged.name),
+        Login::AccessOnly => format!(
+            "Logged in to {} · Run /model to choose a model",
+            logged.name
+        ),
+    }
+}
+
+/// The result row of a login that failed.
+pub fn login_failed(error: LoginError) -> String {
+    match error {
+        LoginError::UnknownProvider(id) => format!("Unknown provider: {id}"),
+        LoginError::NoCredential(name) => format!("No credential for {name}"),
+        LoginError::Failed { name, reason } => format!("Login to {name} failed: {reason}"),
+        LoginError::Unreadable { name, reason } => {
+            format!("Couldn't read your saved {name} key: {reason}")
+        }
+        LoginError::NotSaved { name, reason } => {
+            format!("Couldn't save your {name} key: {reason} · Not logged in")
+        }
+    }
+}
+
+/// A login closed before it was done: the command and 'Login interrupted', as the comparator's
+/// Esc on its login menu (fixtures/access/login-menu-cancel-120x40.json).
+fn interrupted(line: String, transcript: &mut Vec<Entry>) {
+    transcript.push(Entry::Submitted {
+        line,
+        result: vec!["Login interrupted".into()],
+    });
 }
