@@ -224,10 +224,10 @@ fn header(width: usize, workspace: &str, model: Option<&str>) -> Vec<String> {
         .collect()
 }
 
-/// The cells a grapheme takes in the header: two for an emoji sequence with a zero-width joiner
-/// or a skin-tone modifier, else the sum of its characters' cells
+/// The cells a grapheme takes in the header and the @ list: two for an emoji sequence with a
+/// zero-width joiner or a skin-tone modifier, else the sum of its characters' cells
 /// (fixtures/terminal/header-emoji-and-combining-paths-120x40.json).
-fn grapheme_cells(grapheme: &str) -> usize {
+pub(super) fn grapheme_cells(grapheme: &str) -> usize {
     let joined = grapheme
         .chars()
         .any(|c| c == '\u{200d}' || ('\u{1f3fb}'..='\u{1f3ff}').contains(&c));
@@ -700,7 +700,7 @@ fn rule(width: usize) -> String {
 /// `text` in at most `room` cells: whole when it fits, else the whole graphemes that fit in
 /// `room - 1` cells and '…'. Spaces are kept as they are
 /// (fixtures/terminal/header-wide-and-space-paths-120x40.json).
-fn cut(text: &str, room: usize) -> String {
+pub(super) fn cut(text: &str, room: usize) -> String {
     let graphemes: Vec<&str> = text.graphemes(true).collect();
     if graphemes.iter().map(|g| grapheme_cells(g)).sum::<usize>() <= room {
         return text.into();

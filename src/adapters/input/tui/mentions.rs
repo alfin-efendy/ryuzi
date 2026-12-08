@@ -3,7 +3,10 @@
 //! mention-list-80x24.json, mention-keys-120x40.json, agent-mentions-120x40.json, and a static
 //! reading of its suggestion rows).
 
-use crate::domain::mention::{cut, Suggestion};
+use unicode_segmentation::UnicodeSegmentation;
+
+use super::view;
+use crate::domain::mention::Suggestion;
 
 /// The cells a row leaves of the width for a path: the margin, the marker and the '+ ' icon,
 /// and two more.
@@ -108,12 +111,13 @@ pub fn common_prefix(suggestions: &[Suggestion]) -> String {
     prefix.into_iter().collect()
 }
 
-/// The longest label among the agents of `suggestions`, which the label column follows.
+/// The longest label among the agents of `suggestions`, in cells, which the label column
+/// follows.
 pub fn longest_label(suggestions: &[Suggestion]) -> usize {
     suggestions
         .iter()
         .filter(|suggestion| matches!(suggestion, Suggestion::Agent(_)))
-        .map(|suggestion| suggestion.text().chars().count())
+        .map(|suggestion| cells(&suggestion.text()))
         .max()
         .unwrap_or(0)
 }
@@ -121,7 +125,8 @@ pub fn longest_label(suggestions: &[Suggestion]) -> usize {
 /// A suggestion's row on a screen `width` cells wide, after the list's marker: '+ ' and a path
 /// cut to fit, or '* ', an agent's label padded to its column and the description cut with '…'
 /// to end two cells short of the width. The column follows `longest`, the longest label in
-/// the list, held at two fifths of the width but never short of this row's own label.
+/// the list, held at two fifths of the width but never short of this row's own label. Text is
+/// measured in terminal cells, as the rest of the view measures it.
 pub fn row(suggestion: &Suggestion, longest: usize, width: usize) -> String {
     match suggestion {
         Suggestion::Path(path) => {
@@ -129,11 +134,11 @@ pub fn row(suggestion: &Suggestion, longest: usize, width: usize) -> String {
         }
         Suggestion::Agent(agent) => {
             let label = agent.label();
-            let own = label.chars().count();
+            let own = cells(&label);
             let held = own.max(longest.min(width * LABEL_SHARE.0 / LABEL_SHARE.1));
             let room = width.saturating_sub(PATH_MARGIN + held + 3);
             let gap = " ".repeat(held - own + 3);
-            format!("* {label}{gap}{}", cut(&agent.description, room))
+            format!("* {label}{gap}{}", view::cut(&agent.description, room))
         }
     }
 }
@@ -141,19 +146,42 @@ pub fn row(suggestion: &Suggestion, longest: usize, width: usize) -> String {
 /// `path` in at most `room` cells: its head cut with '…' before its last segment, or, when
 /// that segment is too long, its last cells after '…'.
 fn shortened(path: &str, room: usize) -> String {
-    let count = path.chars().count();
-    if count <= room {
+    if cells(path) <= room {
         return path.to_owned();
     }
     let split = path.rfind('/').or_else(|| path.rfind('\\')).unwrap_or(0);
     let tail = &path[split..];
-    let kept = tail.chars().count();
+    let kept = cells(tail);
     if kept + 1 >= room {
-        let end: String = path.chars().skip(count + 1 - room.max(1)).collect();
-        return format!("…{end}");
+        return format!("…{}", fitting(path, room.max(1) - 1, true));
     }
-    let head: String = path.chars().take(room - 1 - kept).collect();
-    format!("{head}…{tail}")
+    format!("{}…{tail}", fitting(path, room - 1 - kept, false))
+}
+
+/// The cells `text` takes, grapheme by grapheme.
+fn cells(text: &str) -> usize {
+    text.graphemes(true).map(view::grapheme_cells).sum()
+}
+
+/// The whole graphemes of `text`, from its start or, `from_end`, from its end, that fit in
+/// `room` cells.
+fn fitting(text: &str, room: usize, from_end: bool) -> String {
+    let mut graphemes: Vec<&str> = text.graphemes(true).collect();
+    if from_end {
+        graphemes.reverse();
+    }
+    let mut used = 0;
+    let mut kept: Vec<&str> = graphemes
+        .into_iter()
+        .take_while(|grapheme| {
+            used += view::grapheme_cells(grapheme);
+            used <= room
+        })
+        .collect();
+    if from_end {
+        kept.reverse();
+    }
+    kept.concat()
 }
 
 #[cfg(test)]
@@ -256,7 +284,7 @@ mod tests {
         assert_eq!(row(&described, 0, 40), "* a (agent)   日本語日本語日本語…");
         // A path is cut by cells, keeping its last segment, or its last cells.
         let path = Suggestion::Path("src\\日本語日本語日本語\\a.rs".into());
-        assert_eq!(row(&path, 0, 30), "+ src\\日本語日本…\\a.rs");
+        assert_eq!(row(&path, 0, 30), "+ src\\日本語日本語…\\a.rs");
         let tail = Suggestion::Path("src\\日本語日本語日本語日本語".into());
         assert_eq!(row(&tail, 0, 20), "+ …本語日本語");
     }

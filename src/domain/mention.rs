@@ -163,7 +163,7 @@ pub fn suggestions(index: &Index, agents: &[Agent], query: &str) -> Vec<Suggesti
 }
 
 /// `text` in at most `most` characters, ending with '…' when it had to be cut.
-pub fn cut(text: &str, most: usize) -> String {
+fn cut(text: &str, most: usize) -> String {
     match text.chars().count() <= most {
         true => text.to_owned(),
         false => format!(

@@ -22,7 +22,7 @@ use super::mentions::{self, Token};
 use super::menu::{self, Item, Menu};
 use super::view::Entry;
 use crate::domain::agent::Agent;
-use crate::domain::command::{self, Catalog, Command, Found, Origin};
+use crate::domain::command::{self, Catalog, Command, Found, Listing, Origin};
 use crate::domain::mention::{self, Suggestion};
 use crate::domain::renderer::Renderer;
 
@@ -483,7 +483,7 @@ impl Composer {
     fn choose(&mut self, found: Found) -> Vec<Effect> {
         let command = self.catalog.get(found.index).clone();
         let typed = self.typed(&found);
-        if let Some(effects) = self.run(&command, &typed, "") {
+        if let Some(effects) = self.run(&command, &typed, "", &format!("/{typed}")) {
             return effects;
         }
         self.draft.clear();
@@ -702,7 +702,7 @@ impl Composer {
             return Vec::new();
         }
         match self.catalog.find(name).cloned() {
-            Some(command) => self.run(&command, name, args).unwrap_or_default(),
+            Some(command) => self.run(&command, name, args, text).unwrap_or_default(),
             None => {
                 let notice = match self.catalog.suggest(name) {
                     Some(meant) => format!("Unknown command: /{name}. Did you mean /{meant}?"),
@@ -722,29 +722,42 @@ impl Composer {
         }
     }
 
-    /// Runs `command`, typed as `typed` with `args`, and keeps the line in the history; `None`
-    /// for a command Ryuzi does not run yet. A command that only serves the comparator's
-    /// vendor-hosted service adds a notice that it is not available (ADR 0038, ADR 0022), and a
-    /// value outside a command's choices is refused under the line.
-    fn run(&mut self, command: &Command, typed: &str, args: &str) -> Option<Vec<Effect>> {
+    /// Runs `command`, typed as `typed` with `args`, and keeps `entered`, the line as the user
+    /// entered it, in the history; `None` for a command Ryuzi does not run yet. The transcript
+    /// shows the line as '/name args'. A command that only serves the comparator's vendor-hosted
+    /// service adds a notice that it is not available (ADR 0038, ADR 0022), followed by its
+    /// arguments when the comparator never lists it, and a value outside a command's choices is
+    /// refused under the line (evidence ce804774-6b60-4c80-8277-94b3ffea864b, spaces120).
+    fn run(
+        &mut self,
+        command: &Command,
+        typed: &str,
+        args: &str,
+        entered: &str,
+    ) -> Option<Vec<Effect>> {
         let line = match args.is_empty() {
             true => format!("/{typed}"),
             false => format!("/{typed} {args}"),
         };
+        let history = Effect::History(entered.to_owned());
         if command.hosted() {
             let notice = format!("/{} is not available in Ryuzi.", command.name);
+            let mut effects = vec![history, Effect::Transcript(Entry::Notice(notice))];
+            // The comparator's refusal of a command it never lists names the arguments in a
+            // second notice, as for an unknown name.
+            if command.listing() == Listing::Never && !args.is_empty() {
+                let notice = format!("Args from /{typed}: {args}");
+                effects.push(Effect::Transcript(Entry::Notice(notice)));
+            }
             self.draft.clear();
             self.list = None;
-            return Some(vec![
-                Effect::History(line),
-                Effect::Transcript(Entry::Notice(notice)),
-            ]);
+            return Some(effects);
         }
         if let Some(refusal) = command.refusal(args) {
             self.draft.clear();
             self.list = None;
             return Some(vec![
-                Effect::History(line.clone()),
+                history,
                 Effect::Transcript(Entry::Submitted {
                     line,
                     result: vec![refusal],
@@ -774,7 +787,7 @@ impl Composer {
         };
         self.draft.clear();
         self.list = None;
-        Some(vec![Effect::History(line), effect])
+        Some(vec![history, effect])
     }
 
     /// The open list as the view draws it. A user's or project's command shows where it comes

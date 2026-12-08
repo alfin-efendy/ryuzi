@@ -1,8 +1,9 @@
 //! The commands the composer offers after '/': the built-in ones, with the comparator's names,
 //! aliases and argument hints and its descriptions in Ryuzi's identity (ADR 0001), and the
-//! user's and the project's own; their order in the menu, the description column, and the
-//! ranking of a filter (fixtures/discovery/slash-menu-120x40.json, filter-and-help.json,
-//! aliases.json, user-commands-120x40.json, project-commands-120x40.json).
+//! user's and the project's own; their order in the menu and the ranking of a filter
+//! (fixtures/discovery/slash-menu-120x40.json, filter-and-help.json, aliases.json,
+//! user-commands-120x40.json, project-commands-120x40.json). The description column is laid out
+//! in the TUI (`menu::column`).
 
 use std::collections::HashSet;
 
