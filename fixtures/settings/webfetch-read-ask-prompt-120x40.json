@@ -106,11 +106,11 @@
       "note": "no line names the ask rule, unlike the WebFetch prompt. After switching to accept edits the same Read prompts again with only '❯ 1. Yes' and '  2. No' (rows 36 and 37)"
     },
     "interrupted": {
-      "rows": { "9": "  ⎿  Interrupted · What should Claude do instead?", "37": "❯", "39": "  ⏸ manual mode on · ? for shortcuts" },
+      "rows": { "9": "  ⎿ \u00a0Interrupted · What should Claude do instead?", "37": "❯\u00a0", "39": "  ⏸ manual mode on · ? for shortcuts" },
       "note": "after No or Esc; row 8 keeps the tool line ('● Fetch(https://127.0.0.1:{pagePort}/c09.txt)' or '  Read 1 file')"
     },
     "fetched": {
-      "rows": { "8": "● Fetch(https://127.0.0.1:{pagePort}/c09.txt)", "9": "  ⎿  Received 45 bytes (200 OK)", "11": "● Done." }
+      "rows": { "8": "● Fetch(https://127.0.0.1:{pagePort}/c09.txt)", "9": "  ⎿ \u00a0Received 45 bytes (200 OK)", "11": "● Done." }
     },
     "read": {
       "rows": { "8": "  Read 1 file", "10": "● Done." }
@@ -143,10 +143,20 @@
       "helper": "the helper call uses the comparator's small model; Ryuzi's choice follows its model decisions"
     }
   },
+  "remeasure": {
+    "evidenceId": "ec9931e6-c8f3-4b58-8674-1cc19309289c",
+    "cases": "all ten",
+    "conditions": [
+      "the conditions, seeds, mock queues, page and step scripts of this fixture, run by the main evidence's driver with only its probe directory, proxy port and evidence ID changed and with a test CA and leaf certificate made for this round: two runs per case (run-1 and run-2), each in a fresh probe root under the runner's own probe directory. HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19141, that runner's assigned loopback port, which nothing bound"
+    ],
+    "observed": "the two runs of each case agreed with each other and with run-1 of the same case in the main evidence on every snapshot's rows, inverse spans and cursor (normalized as above), the exit status, the step outcomes, every request's model, tool count and tool results, the page requests, the settings files before and after, the sequence of settings contents seen, the home excludes file and every entry added, changed or removed in the probe root. Every row this fixture gives as text was then compared with each snapshot it describes, character by character with only trailing ASCII spaces removed: 290 comparisons over the twenty runs of this evidence and 290 over the twenty runs of the main evidence, all equal. Over every snapshot of both, U+00A0 appeared only at row 37 column 1 (the composer) and at column 4 of a finished tool's result row (row 9, and rows 17 and 18 in later turns). No listener appeared on the proxy port, the git egress stub logged nothing, the Credential Manager's 41 target names did not change, and the comparator's sha256 matched the pin before the first and after the last run",
+    "correction": "the earlier versions wrote U+0020 for the U+00A0 after '⎿ ' in fetched and interrupted row 9 and dropped the U+00A0 that ends interrupted row 37 ('❯'), where the comparator draws U+00A0 (the independent verifier's run, c1ca0273-6d28-4df4-bdd7-c8d9ff2ee6bc, found it), and did not state the no-break-space rule"
+  },
   "normalizations": [
     "{home} is the probe root and {homePosix} its /d/… form, {profile} the configuration directory, {workspace} and {workspaceFwd} the workspace, {pagePort} and {mockPort} free loopback ports chosen per run, {projectKey} and {uuid} the comparator's session names.",
     "{lightHorizontalRule} is a row of 120 '─' and {lightDoubleDashRule} a row of 120 '╌'. {blinkDot} is the pending tool line's leading '●', which blinks while the prompt waits; its phase is not compared.",
-    "Clock times ('done 11:23 AM'), the spinner verb and its duration in the turn summary line are not compared."
+    "Clock times ('done 11:23 AM'), the spinner verb and its duration in the turn summary line are not compared.",
+    "Trailing ASCII spaces are ignored; U+00A0 is not a space here and is written \\u00a0. The composer prompt is '❯' followed by U+00A0 (interrupted, row 37), also before a typed prompt (seen in the verifier's step snapshots, c1ca0273-6d28-4df4-bdd7-c8d9ff2ee6bc). In a finished tool's result row (fetched and interrupted, row 9, and the same rows of later turns) '⎿' is followed by a space and U+00A0. The pending tool line's detail row in the Read prompts (row 9, '  ⎿  ~\\outside\\notes.txt' and '  ⎿  src\\a.txt') and the choice pointers ('❯ 1. Yes') use ordinary spaces; no other cell of any snapshot holds U+00A0."
   ],
-  "coverage": "Ten cases, two runs each in fresh profiles; the runs agreed on every snapshot's rows (normalized as above), active spans and cursor, the exit status, the step outcomes, every request's model, tool count and tool results, the page requests, every settings file before and after, the sequence of settings contents seen, the home excludes file and every entry added or changed in the probe root. Not measured: the domain preflight (skipped), Tab to amend, the text sent after No or Esc (it is held until the next prompt), a WebFetch whose destination is the user file, project-file ask rules, Edit and Write prompts, an untrusted workspace and the same prompts in other modes."
+  "coverage": "Ten cases, two runs each in fresh profiles; the runs agreed on every snapshot's rows (normalized as above), active spans and cursor, the exit status, the step outcomes, every request's model, tool count and tool results, the page requests, every settings file before and after, the sequence of settings contents seen, the home excludes file and every entry added or changed in the probe root. The re-measurement (remeasure) ran every case twice more, agreed with these runs on the same items, and compared every row given as text character by character, U+00A0 included. Not measured: the domain preflight (skipped), Tab to amend, the text sent after No or Esc (it is held until the next prompt), a WebFetch whose destination is the user file, project-file ask rules, Edit and Write prompts, an untrusted workspace and the same prompts in other modes."
 }
