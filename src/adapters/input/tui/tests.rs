@@ -1242,6 +1242,74 @@ fn a_key_that_cannot_be_saved_is_reported_and_nothing_changes() {
     assert_eq!(openai.requests(), []);
 }
 
+/// A save that fails on the file, here a folder in its place, names the file in a result row
+/// longer than the screen: it wraps five cells in, as the comparator wraps a long result, so the
+/// reason and 'Not logged in' are shown whole. The folder is left as it was.
+#[test]
+fn a_save_failure_naming_a_long_path_is_shown_whole() {
+    const KEY: &str = "sk-test-p07-unsaved-key-NOT-REAL-0123456789abcdefghij";
+    let openai = openai().shared();
+    let scratch = Scratch::new("tui-login-unsaved");
+    let data = scratch
+        .0
+        .join("a-data-directory-whose-path-runs-past-the-right-edge");
+    let file = data.join(credentials::FILE);
+    std::fs::create_dir_all(&file).unwrap();
+    let why = std::fs::read(&file).unwrap_err();
+    let store = Box::new(Protected::at(Some(file.clone()), Scrambling));
+    let mut boot = Boot::default();
+    let (conversation, _) = talk(chat_over(std::slice::from_ref(&openai), store));
+    let mut shell = shell(&mut boot, conversation);
+    let mut effects = shell.enter("/login openai");
+    effects.extend(shell.input(
+        Input::Paste(KEY.into()),
+        Instant::now(),
+        view::text_width(WIDTH),
+        HEIGHT,
+    ));
+    effects.extend(shell.key(Key::Enter));
+    let text = format!(
+        "Couldn't save your OpenAI key: {}: {why} · Not logged in",
+        file.display()
+    );
+    assert!(text.chars().count() > WIDTH, "{text}");
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result("/login openai", &text))
+    );
+
+    let screen = shell.screen();
+    let echo = screen
+        .iter()
+        .position(|row| row == "❯ /login openai")
+        .unwrap();
+    let rows: Vec<&String> = screen[echo + 1..]
+        .iter()
+        .take_while(|row| !row.is_empty())
+        .collect();
+    assert!(rows.len() > 1, "{screen:#?}");
+    let mut shown = String::new();
+    for (index, row) in rows.iter().enumerate() {
+        let prefix = if index == 0 { "  ⎿ \u{a0}" } else { "     " };
+        let body = row.strip_prefix(prefix).expect(row);
+        assert!(!body.starts_with(' '), "{row:?}");
+        shown.push_str(body);
+    }
+    // Every character is on screen; where the rows break depends on the scratch path (the
+    // breaks themselves are view.rs's tests).
+    let unspaced = |text: &str| text.split_whitespace().collect::<String>();
+    assert_eq!(unspaced(&shown), unspaced(&text));
+
+    assert_no_key(&shell, &effects, KEY);
+    assert!(file.is_dir());
+    assert_eq!(std::fs::read_dir(&file).unwrap().count(), 0);
+    assert_eq!(std::fs::read_dir(&data).unwrap().count(), 1);
+    assert_eq!(openai.logins(), Vec::<String>::new());
+    assert_eq!(shell.screen()[2], "  █▀█");
+    shell.enter("Hello.");
+    assert_eq!(openai.requests(), []);
+}
+
 /// /logout removes one Provider's saved key and keeps the other's; a model there is unset and the
 /// history stays (P06's path).
 #[test]

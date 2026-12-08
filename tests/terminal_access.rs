@@ -255,6 +255,93 @@ fn a_key_saved_at_login_and_the_saved_model_are_used_after_a_relaunch() {
     probe.assert_no_provider_request();
 }
 
+/// Entry 2: a key that cannot be saved, here because a folder stands where the credentials file
+/// goes, is reported in a result row that names the file. The row wraps five cells in, as the
+/// comparator wraps a long result (fixtures/selection/effort-command-120x40.json rows 14-15), so
+/// the reason and 'Not logged in' are shown whole at 120 and at 80 columns. Nothing is saved,
+/// the folder is left as it was, and a prompt is refused without a request.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_key_that_cannot_be_saved_is_reported_whole() {
+    for size in [SIZE, (80, 24)] {
+        let context = format!("{}x{}", size.0, size.1);
+        let probe = Probe::new();
+        let workspace = probe.dir("ws");
+        probe.seed_profile(&[&workspace]);
+        let file = probe.profile.join("credentials.json");
+        fs::create_dir(&file).unwrap();
+        let why = fs::read(&file).unwrap_err();
+        let mock = MockProvider::start(&probe.dir("mock"), "Mock reply.");
+        let extra = [
+            ("ANTHROPIC_API_KEY", String::new()),
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.to_owned()),
+        ];
+        let steps = [
+            wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+            text("login", "/login anthropic"),
+            sleep("typed", 300),
+            keys("login-enter", &["Enter"]),
+            wait_for("asked", "Paste your Anthropic API key"),
+            paste("key", KEY),
+            sleep("pasted", 300),
+            keys("save", &["Enter"]),
+            wait_for("failed", "Couldn't save your Anthropic key:"),
+            text("prompt", "Reply with one line."),
+            keys("send", &["Enter"]),
+            wait_for("refused", "Please run /login"),
+            keys("exit-1", &["Ctrl+C"]),
+            keys("exit-2", &["Ctrl+C"]),
+            wait_exit("exit"),
+        ];
+        let capture = probe.launch_with(&[], &workspace, size, &steps, &extra);
+        assert_eq!(capture.exit_code(), 0, "{context}");
+
+        let screen = capture.screen("failed");
+        let rows: Vec<String> = (0..size.1).map(|index| row(screen, index)).collect();
+        let echo = rows
+            .iter()
+            .position(|text| text == "❯ /login anthropic")
+            .unwrap_or_else(|| panic!("{context}: no echo in {rows:#?}"));
+        let result: Vec<&String> = rows[echo + 1..]
+            .iter()
+            .take_while(|text| !text.is_empty())
+            .collect();
+        assert!(result.len() > 1, "{context}: {rows:#?}");
+        let mut shown = String::new();
+        for (index, text) in result.iter().enumerate() {
+            let prefix = if index == 0 { "  ⎿ \u{a0}" } else { "     " };
+            let body = text
+                .strip_prefix(prefix)
+                .unwrap_or_else(|| panic!("{context}: {text:?}"));
+            assert!(!body.starts_with(' '), "{context}: {text:?}");
+            shown.push_str(body);
+        }
+        let expected = format!(
+            "Couldn't save your Anthropic key: {}: {why} · Not logged in",
+            file.display()
+        );
+        // Every character is on screen; where the rows break depends on the probe's path.
+        let unspaced = |text: &str| text.split_whitespace().collect::<String>();
+        assert_eq!(unspaced(&shown), unspaced(&expected), "{context}");
+        let header = row(capture.screen("composer"), 2);
+        assert_rows(screen, &[(2, header)], &context);
+        assert_shows(
+            capture.screen("refused"),
+            "Not logged in · Please run /login",
+        );
+
+        assert_no_key_on_screen(&capture, KEY);
+        assert!(file.is_dir(), "{context}");
+        assert_eq!(fs::read_dir(&file).unwrap().count(), 0, "{context}");
+        for dir in [&probe.profile, &probe.home, &probe.temp, &workspace] {
+            assert_no_key_in(dir, KEY);
+        }
+        assert_eq!(mock.finish().len(), 0, "{context}");
+        probe.assert_no_provider_request();
+    }
+}
+
 /// Entry 3: an environment key is asked about once. Yes uses it, at this launch and the next,
 /// without asking again; a changed key is asked about again, and No leaves the launch without
 /// access, so a prompt is refused and nothing is sent. The answers are kept in the global state
