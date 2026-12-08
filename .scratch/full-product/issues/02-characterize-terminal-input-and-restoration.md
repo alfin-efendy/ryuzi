@@ -58,6 +58,7 @@ Launch, paste a multiline draft, resize a focused selector, cancel, exit; repeat
 - [x] Relaunch with an 11-minute pending entry and session record whose process id belongs to a live process (entry 33; wave 7).
 - [x] Measure the classic frame that `/tui fullscreen` leaves, also when it does not reach the screen's last row, and the boot check when `settings.json` selects the classic renderer (entries 41 and 42; wave 7, under P50).
 - [x] Propose the F02 register text for entries 25–42 ([Register proposal, wave 7](#register-proposal-wave-7)); the register itself is not edited here.
+- [x] Re-measure the emoji fixture's raw path writes and controls after the wave 8 verifier's round, and propose the register change ([Register proposal, wave 8](#register-proposal-wave-8)) (entry 32; wave 8).
 - [x] Re-measure entries 28, 29 and 31, whose wording an independent verifier rejected at `fdf77c3` (`eec6f2b2-8984-41b7-a0d2-74d9c0f47ead`): the picker meta-p opens, the classic Esc-pair boundary and the classic exit hint at 20 columns (wave 7 fix-up, `948dc576-60f8-44bb-b86a-f59406a27b59`).
 - [x] Measure P03's queue of 2026-12-08 in the fullscreen renderer, except the rows below a header path of combining sequences (entries 43–49; wave 8).
 - [x] Restate entry 17's lone-Esc hold, "about 50 ms after its write", as an observed minimum–maximum (wave 7 report, finding 13; wave 8).
@@ -359,11 +360,13 @@ All entries share these conditions, unless an entry says otherwise:
     - At 30x20 and 20x12 the header is above the screen. In the classic renderer the frame moves up one row after the first frame: the cursor had stopped at the last row's last cell with a pending wrap, and the screen scrolled once more. It does not move at the tall sizes.
     - Exit: fullscreen leaves the main screen empty. Classic keeps its frame with the Ctrl+C hint in place of the footer's text: one row (`  Press Ctrl-C again to exit`) at 30 columns, and at 20 columns wrapped onto the footer row and the row below it (`  Press Ctrl-C`, `  again to exit`), with the cursor at column 0 of the next row.
     - Negative path: at 40 columns and wider entries 13, 21 and 23 apply. Not measured: widths below 20, drafts, keys and dialogs at these widths.
-32. **Emoji and combining characters in header paths.** [header-emoji-and-combining-paths-120x40](../../../fixtures/terminal/header-emoji-and-combining-paths-120x40.json), evidence `08447610-07ac-4665-9cc8-438d24119783` (`emo-short`, `emo-long` and `comb-long` in both renderers, and the controls `ctl-emoji-type`, `-u8`, `-wide` and `-cup`, r01–r02 each).
+32. **Emoji and combining characters in header paths.** [header-emoji-and-combining-paths-120x40](../../../fixtures/terminal/header-emoji-and-combining-paths-120x40.json), evidence `08447610-07ac-4665-9cc8-438d24119783` (`emo-short`, `emo-long` and `comb-long` in both renderers, and the controls `ctl-emoji-type`, `-u8`, `-wide` and `-cup`, r01–r02 each), re-measured in wave 8 as `9c918317-8062-4da2-988c-68b24d8cc67f` (the same comparator cases and runs; the controls as a01–a02, and as p01–p02 with `ws-` before the 35 sequences) and `fa91bb8b-ca6d-49ed-9c0e-edfe8e40ccc3` (`ctl-emoji-typecrlf`, a01–a03 and p01–p03).
     - Invocation: `claude` at 120x40 in workspaces named with a ZWJ sequence (woman technologist), e with a combining acute, a flag and a thumbs-up with a skin tone; short, and long enough to be cut.
     - Result in both renderers: the short path shows `ws-👩 é🇯 👍🏽`. The ZWJ and laptop, the second regional indicator and one space are missing from the pseudo console's output, and the row ends where the comparator's own count ends it.
     - The long paths are cut after 31 ZWJ sequences (2 cells each) and after 61 e-acute clusters (1 cell each). That fits max(columns − 15, 20) = 105 cells, so the comparator counts a ZWJ sequence as 2 cells and a combining cluster as 1.
-    - Controls: the same text written whole by `cmd`'s `type`, a UTF-8 `WriteFile` or `WriteConsoleW` keeps every code point (a ZWJ sequence takes 4 cells). Written cluster by cluster with cursor positioning, it loses the ZWJ tails, the second regional indicator and the combining marks.
+    - Raw output: the path text comes once with the first frame, and every write carries the row's code points. Classic runs write it once. Fullscreen runs may write it again while the start-up animation runs: 1–17 writes per run with the emoji paths, and once in each comb-long run. The counts and the repeats' times (156–1406 ms after the first frame) are observed, not compared.
+    - Controls print three lines: `ws-` + WT + ` ` + EA + ` ` + JP + ` ` + TH, `ws-a` + 35 × WT and `ws-a` + 70 × EA. Written whole by `cmd`'s `type`, a UTF-8 `WriteFile` or `WriteConsoleW`, they keep every code point (a ZWJ sequence takes 4 cells). Written cluster by cluster with cursor positioning, they lose the ZWJ tails, the second regional indicator and the combining marks, except in each line's last cluster.
+    - With `ws-` + 35 × WT as the second line, the UTF-8 `WriteFile` and `WriteConsoleW` still keep every code point. `type` does so when the file's lines end CR CR LF, as the wave 7 driver's code writes them. With lines ending CR LF it shows that line's 11th laptop as two U+FFFD (3 of 3 runs, and the verifier's 2). With `ws-a`, `type` keeps every code point with either line end.
     - The comparator's rows match neither control. Whether the comparator or the pseudo console drops the code points cannot be seen through the pseudo console, so the fixture states the screen as the harness sees it.
     - Negative path: CJK paths are cut the same way (entry 22). Not measured: Windows Terminal, the trust dialog's path row, keycaps, variation selectors and tag sequences.
 33. **Old pending entry with a reused live process id.** [reused-pid-old-pending](../../../fixtures/terminal/reused-pid-old-pending.json), evidence `8dcd4cb0-a2b3-4c4d-af68-d4b5bef45773` (`reuse-old`, r01–r02).
@@ -646,6 +649,24 @@ Replacement Limit cells (same Invocation and Observation cells, except as replac
 - Paste placeholder edges and the paste hint: The hint's expiry while the placeholder stays, and a second paste while it shows, are in the second-paste row (wave 8). Left or Right across a placeholder and the classic renderer are not covered.
 ````
 
+The wave 8 re-verification node adds the proposal below. It is also for the consolidation to apply. Its links are written relative to `plans/`. It comes from entry 32 and its fixture as corrected after the verifier's round `acaf63d9-1b5f-48d0-a319-990839373d4c`.
+
+````markdown
+Proposed F02 change (C02 wave 8, evidence `9c918317-8062-4da2-988c-68b24d8cc67f` and `fa91bb8b-ca6d-49ed-9c0e-edfe8e40ccc3`). In the row "Emoji and combining characters in header paths", replace the Observation and Limit cells, and add the evidence bullet at the end of the F02 evidence list.
+
+Observation cell:
+
+In both renderers the comparator counts a ZWJ sequence as 2 cells and e with a combining acute as 1: long paths are cut after 31 and 61 such clusters within 105 cells. On screen the pseudo console shows the woman without the ZWJ and laptop, one regional indicator of a flag, and the skin-tone modifier as its own wide character; the combining marks are kept. Controls that write the fixture's three lines whole (`ws-a` before the long ones) keep every code point (a ZWJ sequence in 4 cells). One that places each cluster by cursor positioning loses the ZWJ tails, the second regional indicator and the combining marks, except in each line's last cluster.
+
+Limit cell:
+
+The comparator's own bytes cannot be seen through the pseudo console; the fixture states the screen the harness sees. In fullscreen runs the raw output repeated the path during the start-up animation, 1-17 writes per run with the emoji paths (observed with evidence `08447610`, `acaf63d9` and `9c918317`, not compared). With `ws-` before the 35 sequences, `cmd`'s `type` of a file whose lines end CR LF shows one laptop as two U+FFFD (`fa91bb8b`). Windows Terminal, keycaps, variation selectors and tag sequences are not covered.
+
+New evidence bullet:
+
+- Wave 8, re-measurement of emoji and combining characters in header paths after an independent verifier's round (`acaf63d9-1b5f-48d0-a319-990839373d4c`): `9c918317-8062-4da2-988c-68b24d8cc67f` and `fa91bb8b-ca6d-49ed-9c0e-edfe8e40ccc3`.
+````
+
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
 
 ## Comments
@@ -695,3 +716,12 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - [paste-placeholder-keys-120x40](../../../fixtures/terminal/paste-placeholder-keys-120x40.json) gains one sentence: its hint rule is bounded by the 8008–8012 ms expiry that entry 46 measured. Its expected rows are unchanged.
   - These are comparator observations, not a Ryuzi delivery. No independent check has run on them yet.
   - Still open: the rows below a header path of combining sequences, left to wave 8's reverify node; the classic counterparts (P50); and Windows Terminal itself (P50).
+- 2026-12-08, wave 8 re-verification fix-up: the verifier's round `acaf63d9-1b5f-48d0-a319-990839373d4c` checked `36a5cc934639499bd2f31470b63e74dc180c3183`. It accepted [widths below 40](../../../fixtures/terminal/widths-below-40.json) and the placeholders of both fixtures. It rejected the wording of [header emoji and combining paths](../../../fixtures/terminal/header-emoji-and-combining-paths-120x40.json) on two points, with a hygiene note for each.
+  - Raw path writes: the fixture said "1-9 times per fullscreen run", but the verifier counted 1–17. The re-measurement `9c918317-8062-4da2-988c-68b24d8cc67f` (12 comparator runs under a 21-character label directory) reproduced every literal cell and counted 4, 9, 4 and 1 writes in the emoji fullscreen runs. The repeats came 156–1406 ms after the first frame, while the start-up animation ran; the wave 7 captures, read again, show 179–1390 ms. `rawWrites` now separates the compared part from the observed counts and times, which it states with their evidence IDs. That part is: every write carries the row's code points, and a classic run writes the path once (24 of 24 runs).
+  - Controls: "('ws-a' prefixes as above)" could be read as the emo-long name `ws-` + 35 × WT. The conditions now spell out the three lines and the type control's file. That file, as the wave 7 driver's code writes it, ends each line CR CR LF.
+  - With `ws-` + 35 × WT and CR CR LF, `type` kept every code point (`9c918317` p01, p02). With CR LF, a file byte for byte the verifier's, it showed the 11th laptop as two U+FFFD in 3 of 3 runs (`fa91bb8b-ca6d-49ed-9c0e-edfe8e40ccc3`), as the verifier saw. With `ws-a`, it kept every code point with either line end.
+  - The fixture states this under `controls`. The register proposal for wave 8 above carries it into the row's Limit cell.
+  - Runs: the comparator's hash matched the pin before and after each batch. Credential Manager held the same 41 target names before and after (names only). The refusing logger on the node's assigned port logged no connection. `PATH` held no git, the git egress guard was set, and its stub logged nothing.
+  - Before collection, the captures were scanned for the account name, the host name, the home path and real-profile content; only the host name occurred (42 files of `9c918317`, replaced by `<host>`, listed in its `REDACTIONS.md`).
+  - Check: `header_paths_are_cut_by_grapheme_and_cell` reads only the unchanged `codePointsAfterWs` of this fixture. It passed on the pseudo console with this commit's fixture (the worktree at `3c9cfb4` plus the fixture's `fa91bb8b` changes), with `RYUZI_TEST_ROOT`, `TEMP` and `TMP` under the probe root.
+  - These are comparator and pseudo-console observations, not verification of a Ryuzi binary.
