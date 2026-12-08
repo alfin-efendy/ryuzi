@@ -133,7 +133,8 @@
   },
   "normalizations": [
     "Menu rows are given with the screen's leading two-space indent; header, logo and footer rows as in fixtures/extensions/plugin-dir-120x40.json.",
-    "Every millisecond value is the smallest and largest of two runs on the capture's clock, observed only; no millisecond bound is compared."
+    "Every millisecond value is the smallest and largest of two runs on the capture's clock, observed only; no millisecond bound is compared.",
+    "File changes per step are compared as in fixtures/extensions/plugin-marketplace-install-remove-120x40.json."
   ],
   "coverage": "Two runs per launch in separate fresh profiles agreed on every settled screen (including which poll first showed the new entries), every compared file change per step and the request list. Not covered: user-level skills and commands, plugin skills (/reload-plugins), edits and deletions of existing files, the idle 30 s polling interval, and a /reload-skills that runs before the watcher has loaded the files."
 }

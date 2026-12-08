@@ -69,8 +69,7 @@
         },
         {
           "input": "Esc",
-          "screen": "the transcript gains '❯ /plugin disable c10-plugin@c10-market', '❯ /reload-plugins', '  ⎿  Reloaded: 0 plugins · 0 skills · 6 agents · 0 hooks · 0 plugin MCP servers · 0 plugin LSP servers'",
-          "note": "commands typed while the panel is open go into its search field ('No installed items match \"…\"')"
+          "screen": "the panel closes and the transcript gains '❯ /plugin disable c10-plugin@c10-market', '❯ /reload-plugins', '  ⎿  Reloaded: 0 plugins · 0 skills · 6 agents · 0 hooks · 0 plugin MCP servers · 0 plugin LSP servers' (the transcript lines appear only once the panel closes)"
         },
         {
           "input": "'Reply with one line.' then Enter",
@@ -129,7 +128,7 @@
   "normalizations": [
     "{ws}, {wsFwd}, {profileDir}, {profileDirFwd}, {isoTime} as in fixtures/extensions/plugin-dir-print.json; {verb} is the spinner's past-tense verb and {clock} the local time.",
     "Screens are compared row by row after trailing blanks are removed; the logo rows and the auto-mode notice above the transcript are as in fixtures/extensions/plugin-panel-offline-120x40.json.",
-    "Writes of .claude.json, its backups, history.jsonl, transcripts and sessions/ files land in different steps from run to run and are not compared; every other file change is compared per step."
+    "Writes of .claude.json, its backups, history.jsonl, transcripts, sessions/ files and the creation of the profile's projects/{projectKey}/ directory land in different steps from run to run and are not compared; every other file change (projects/{projectKey}/memory/ included) is compared per step."
   ],
   "coverage": "Two runs in separate fresh profiles agreed on every settled screen, every compared file change per step, the hook runs and their environment, the request models and the proxy request lines. Not covered: user and local scope installs from the panel, 'Disable for me' (settings.local.json), git-hosted marketplaces, plugin updates, and removal of the marketplace itself."
 }
