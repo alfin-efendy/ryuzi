@@ -304,7 +304,7 @@
       "providerRequests": 0,
       "proxy": [
         "CONNECT downloads.claude.ai:443 at start",
-        "CONNECT api.anthropic.com:443, then CONNECT storage.googleapis.com:443 twice, after /plugin opened; all refused by the logger"
+        "CONNECT api.anthropic.com:443, then CONNECT storage.googleapis.com:443 twice, after /plugin opened: the first when Enter opens the panel, the second at the fifth Tab, when the panel wraps back to Discover (9cde8dd1-4551-46be-843b-a4b20b1b3683, at two refusal latencies); all refused by the logger. Other flows try storage.googleapis.com a different number of times (remeasure)"
       ],
       "exit": "two Ctrl+C presses, the second while the first one's '  Press Ctrl-C again to exit' is still on row 39 (timedEffects.ctrlCHint in fixtures/terminal/exit-paths.json: the footer is redrawn about 810 ms after the first press); exit status 0. In the runs of 3c622792-2ba5-4d75-a3ae-d7f200e024f3 the two presses were written 471 to 491 ms apart. A verifier's presses written 792 to 801 ms apart exited and 806 ms apart did not (a0a38acc-e421-49d6-819a-c857923e316a, VERIFY.md; t6-hooks run-1)"
     }
