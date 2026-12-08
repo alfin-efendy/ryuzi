@@ -77,6 +77,7 @@ Launch, paste a multiline draft, resize a focused selector, cancel, exit; repeat
   - Esc on a draft typed while Ctrl+D on an empty draft has armed exit. The Ctrl+C order is entry 36.
   - Keys after Esc that no fixture measured: other lowercase letters, capitals, digits and Tab within the hold, and meta-d and meta-Backspace in the middle of a draft.
   - An editor command that is exactly a key of the comparator's IDE table, which it consults before its editor names.
+  - Wave 8, batch 1 measured the grapheme clusters in the draft, the transcript and the header path (entry 43), the footer row with a tall draft (entry 44), the Ctrl+C hint at narrow widths (entry 45), the second paste (entry 46) and the IDE table (entry 47). Still open: Esc after Ctrl+D has armed exit and the keys after Esc (wave 8, batch 2), and the rows below a header path of combining sequences, which wave 8 leaves to its reverify node with the header-emoji-and-combining-paths and widths-below-40 fixtures.
 - [ ] Repeat the cases in Windows Terminal itself: moved to [P50](64-close-the-release-scope-against-evidence.md) on 2026-12-07. Until then conhost is the comparison terminal, an accepted harness limitation ([ADR 0001](../../../docs/adr/0001-parity-contract.md)), because the console host bundled with Windows Terminal could not be launched from the harness (access denied; see the Limits in the [conpty-capture README](../../../tools/conpty-capture/README.md)).
 
 ### Probe conditions
@@ -138,6 +139,12 @@ All entries share these conditions, unless an entry says otherwise:
   - Batch 2 (entries 31, 32 and 34–40): `08447610-07ac-4665-9cc8-438d24119783`, 96 runs by case, with its `INDEX.md` and the analyses under `_ana/`. The width, emoji, editor, paste-threshold and `/tui` cases ran without the lock; the key, placeholder, Esc-window and first-key cases held it. The emoji controls run a probe-owned writer or `cmd` instead of the comparator. What each run left matches batch 1, plus `history.jsonl` where Esc twice cleared a draft, a session transcript where `/tui` ran, and the controls' text file in the workspace. Redaction as in batch 1: the host name only, in 390 files (390 occurrences); a second scan found none.
   - Batch 3 (entries 25, 29, 30, 33, 41 and 42; the classic renderer that [ADR 0030](../../../docs/adr/0030-close-p03s-m1-scope-in-the-default-renderer.md) tracks under P50): `8dcd4cb0-a2b3-4c4d-af68-d4b5bef45773`, 32 runs by case, with its `INDEX.md` and the analyses under `_ana/`. The console-mode and Esc-pair cases held the serial lock; the width, kept-frame, boot-check and pending-entry cases ran without it. The console-mode cases run entry 26's wrapper; `kept-bottom` runs the comparator under cmd after 45 shell lines. Smoke runs made while writing the cases are not part of it. What each run left matches batch 1, plus `history.jsonl` where `/exit`, `/tui` or a prompt was submitted and a session transcript where `/tui` ran or a prompt was sent; the boot-check runs end with `fullscreenAutoDisabled` in `.claude.json`. The probe-owned process of entry 33 was ended by the probe. Redaction as in batch 1: the host name only, in 159 files (168 occurrences); a second scan found none.
   - Fix-up (entries 28, 29 and 31, after the verifier's round at `fdf77c3`): `948dc576-60f8-44bb-b86a-f59406a27b59`, 22 runs by case, with its `INDEX.md` and the analyses under `_ana/`. The wave 7 drivers ran unchanged under another label directory of the same probe root, except that the serial lock is now held per run rather than per batch. `gap-cl`, `gap-fs` and `pk-model` (two runs each) held the lock during each run; the eight width cases (two runs each) did not need it. All 792 Esc-pair trials were valid. Before the batches the drive root, the probe root and the label directory were checked for `.claude`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` and `.git`, and the probe script checked every directory of a run. The comparator's hash matched the pin before and after each batch; Credential Manager held the same 41 target names before and after (names compared, never values); the logger on this node's proxy port logged no connection. What each run left matches batch 1 (`history.jsonl` and a session transcript where an Esc-pair or `/model` run submitted a command or prompt). Redaction as in batch 1: the host name only, in 129 files (129 occurrences); a second scan found none. No earlier directory was touched.
+- Wave 8 measured P03's queue of 2026-12-08 (entries 43–49) under a new label directory of the same probe root, with the wave 5 seed and environment. Differences and checks:
+  - The drive root, the probe root and the label directory were checked for `.claude`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` and `.git` before each batch, and the probe script checked every directory of a run. The comparator's hash matched the pin before and after each batch. Credential Manager held the same 41 target names (names compared, never values) before and after each batch, so no entry was created or deleted.
+  - `HTTPS_PROXY` and `HTTP_PROXY`, and `ANTHROPIC_BASE_URL` in cases that need no reply, pointed at a loopback logger on this node's proxy port that resets every connection; it logged no connection. Cases that need a reply used a loopback mock provider on an ephemeral port.
+  - `PATH` holds no git. Every run also set `GIT_ALLOW_PROTOCOL=file`, `GIT_TERMINAL_PROMPT=0` and `GIT_SSH_COMMAND` pointing at a probe stub that logs its arguments and exits 255; the stub logged nothing.
+  - Batch 1 (entries 43–47): `97906d6f-ee55-4f0f-abbf-e732fd5c80fc`, 114 runs by case (57 cases, two runs each, in fresh profiles), with its `INDEX.md` and the analyses under `_ana/`, including `compare.txt`, the run-to-run comparison of every snapshot. No case compares a time, so none held the serial lock. Smoke runs made while writing the cases are not part of it. What each run left: the profile's `.claude.json`, `settings.json`, one `.claude.json` backup and an empty `sessions/`, plus `history.jsonl` and, under `projects/<workspace key>/`, a session transcript and an empty `memory/` where a prompt was submitted (`ph2-same`, `zwj-draft`); one empty `claude` directory in the temporary directory; in home only the empty `AppData/Local` and `AppData/Roaming` that the probe script creates; no change in the workspace.
+  - Batch 1 redaction. Before copying, every file was scanned for the account name, the host name, the account's home path and real-profile content. Only the host name occurred, in copies of profile files (`fullscreenBootPending` in `.claude.json`, session records and key files); it was replaced by `<host>` in 574 files (574 occurrences), recorded in the directory's `REDACTIONS.md` and `redactions.json`. A second scan of the copy found no occurrence. No earlier directory was touched.
 
 ### Entries
 
@@ -268,7 +275,7 @@ All entries share these conditions, unless an entry says otherwise:
     - Trust dialog (untrusted workspace, selection back on "No, exit"): Esc exits 0 with the untrusted-folder lines; first output 51–52 ms, the lines 71–74 ms, exit 87–89 ms. In the dialog's Ctrl+C window: first output 54–57 ms, lines 71–74 ms, exit 86–105 ms. Down and Up are drawn 2–11 ms after their writes.
     - Invalid project settings dialog: Esc exits 1 with the dialog left on screen; first output 51–53 ms, cursor and title reset 70–73 ms, exit 72–89 ms.
     - Files in both dialogs: Esc records nothing; trust stays as seeded. `.claude.json` is still rewritten in these launches, by the seeded profile's first start: it gains `firstStartTime`, `firstStartVersion`, `machineID`, `migrationVersion`, `opusProMigrationComplete`, `seenNotifications`, `hasResetAutoModeOptInForDefaultOffer` and `userID`, and the seed is kept as one backup (60 of 60 dialog launches, both renderers). A profile that has already started is not written on Esc ([trust-decline](../../../fixtures/terminal/trust-decline.json) relaunch; the escape path of [invalid-project-settings-dialog](../../../fixtures/terminal/invalid-project-settings-dialog.json), which ran third in its profile).
-    - Result: a lone Esc takes effect about 50 ms after its write in every context, while the other keys are drawn within 2–17 ms: the input reader's 50 ms incomplete-escape hold.
+    - Result: in every context where a lone Esc draws something, its first output came 51–66 ms after its write (observed minimum–maximum, evidence `f13118f7`; 51–69 ms with the classic launches of entry 19), while the other keys are drawn within 2–17 ms: the input reader's 50 ms incomplete-escape hold. Wave 8 restated this from "about 50 ms" (wave 7 report, finding 13).
     - Negative path: Ctrl+C, Esc 261–273 ms later and Ctrl+C 523–538 ms after the first exits 0, 41–56 ms after the second Ctrl+C (both renderers); Esc leaves the pending exit armed. Not measured: Esc in other dialogs or pickers.
 18. **Esc followed by a printable key.** [esc-meta-pair-gaps-120x40](../../../fixtures/terminal/esc-meta-pair-gaps-120x40.json), evidence `f13118f7-2ef7-40cc-8f81-1386cb24a47e` (`gap`, r01–r03).
     - Invocation: as entry 17. In the composer with the draft `hello world`, Esc then `b`, in one write or at requested gaps of 0, 10, 25, 35, 40, 45, 50, 75, 100 and 150 ms; two passes per run, 66 trials in all. The gap that counts is the measured time between the two writes.
@@ -433,6 +440,71 @@ All entries share these conditions, unless an entry says otherwise:
     - Launch 4 turns the fullscreen renderer off silently: `fullscreenAutoDisabled {version, at, strikes: 2}`, with the strike and pending entries removed. Launches 5 and 6 are classic; launch 6 is classic under the default setting, with no notice.
     - Classic launches write no pending entry. The static reading agrees: the boot check runs for every renderer and writes its notice only when the launch would otherwise use the fullscreen renderer.
     - Negative path: under the default setting the same kills give the fallback with the first and second notices (entry 11). Not measured: `"tui": "fullscreen"` after a kill, the reset after an update.
+43. **Emoji sequences in the draft, the transcript and the header path.** [emoji-sequences-draft-transcript-header-120x40](../../../fixtures/terminal/emoji-sequences-draft-transcript-header-120x40.json), evidence `97906d6f-ee55-4f0f-abbf-e732fd5c80fc` (`zwj-draft`, `hdr-mix-evencell`, `hdr-mix-oddcell`, `hdr-wt-long-oddcell`, `hdr-flag-long-evencell`, `hdr-thumb-long-evencell`, r01–r02 each).
+    - Invocation: interactive, 120x40, default renderer. The sequences are a ZWJ sequence (woman technologist, WT), a flag (JP) and a thumbs-up with a skin tone (TH). They were measured in four settings:
+      - pasted drafts, with text after each sequence on the same row;
+      - long single-line drafts, to find the comparator's own line breaks;
+      - the transcript after Enter, with a mock reply that contains the same sequences;
+      - workspace paths whose first sequence starts on an even or an odd header cell.
+    - Preconditions: the wave 8 conditions; trusted workspace. The mock provider replies in `zwj-draft` only.
+    - Observed on screen: conhost shows WT as the woman alone in 2 cells, JP as one regional indicator in 1 cell, and TH as the thumb alone in 2 cells. Text after a sequence follows these cells directly. This holds in the draft, the transcript and the header path, at even and odd cells.
+    - Observed widths: the comparator counts WT, JP and TH as 2 cells each wherever it breaks or cuts a line.
+      - Draft lines break after 116 text cells, transcript echoes after 117, replies after 118.
+      - The header path is cut after 27 WT, 25 JP or 25 TH, within its 105 cells.
+      - Because the screen shows a flag in 1 cell, a long path of flags ends 25 cells before the comparator's count.
+    - Observed drift: in a draft frame update, rows written after a row holding a flag can start one cell further left per flag above them: rows 36–37 in `paste2`, and rows 34–36 in `paste3`, where row 36 starts two cells left. The second wrapped row of a flag line starts at cell 1. A draft row is redrawn from its start when it is edited, and full frames, such as the transcript after Enter, show no shift. In `paste3` a second inverse cell stays at row 37, cell 0. Both runs drew the same frames; the cause was not traced.
+    - Observed cursor: Left moves the drawn cursor one grapheme at a time across `g 🇯👍 hx`: cells 9, 8, 7, then 5–6 for the thumb, then 4 for the flag.
+    - Negative path: plain text breaks at the same widths with no shift, and rows holding only WT or TH show no shift. Not measured: Windows Terminal, the classic renderer, keycaps, variation selectors and tag sequences, TH at a row's end (entry 32 saw its modifier drawn there as a wide character of its own).
+44. **The footer row with a tall draft.** [tall-draft-footer](../../../fixtures/terminal/tall-draft-footer.json), evidence `97906d6f-ee55-4f0f-abbf-e732fd5c80fc` (`tall-80x24`, `tall-120x40`, r01–r02 each).
+    - Invocation: interactive, default renderer, at 80x24 and 120x40. One `line NN` per row, joined by Ctrl+J: 12 lines at 24 rows and 20 at 40. Then Up to the first line, 5.5 s idle, and Ctrl+C.
+    - Preconditions: the wave 8 conditions; trusted workspace, no request.
+    - Observed: at every height measured, the footer row stays on the screen's last row with `⏵⏵ auto mode on (shift+tab to cycle)`, and the lower rule stays above it. This includes drafts of 9 lines or more at 24 rows and 17 or more at 40 (12 and 20 were measured), where P03's own rule leaves the footer row out.
+    - Observed: the draft area grows one row per line up to 7 rows at 24 and 15 at 40, that is rows / 2 − 5. After that it scrolls inside that area:
+      - the upper rule reads `─── ↑ {n} more `, and the cursor's line stays in view;
+      - Up to the first line moves the count to the lower rule, `─── ↓ {n} more `.
+    - Observed: Ctrl+C empties the draft, and the frame returns to its one-row composer.
+    - Static reading: the input area's height is capped at max(3, floor(rows / 2) − rowsAroundInput), where rowsAroundInput is measured from the layout. The observed caps give rowsAroundInput = 5 at both sizes.
+    - Negative path: on screens of 12 rows or fewer, an inline draft that fills the screen leaves no footer row (entry 38). Not measured:
+      - lines that wrap;
+      - sizes between 13 and 23 rows;
+      - a placeholder while the draft is capped;
+      - the classic renderer.
+45. **The Ctrl+C hint at narrow widths.** [ctrl-c-hint-narrow-widths](../../../fixtures/terminal/ctrl-c-hint-narrow-widths.json), evidence `97906d6f-ee55-4f0f-abbf-e732fd5c80fc` (`cw-20` … `cw-60`, r01–r02 each).
+    - Invocation: interactive, default renderer, at every width from 20 to 60 columns with 24 rows. Ctrl+C on the empty draft, 1.5 s after the prompt appears.
+    - Preconditions: the wave 8 conditions; trusted workspace.
+    - Observed: `  Press Ctrl-C again to exit` wraps at spaces to columns − 4 cells:
+
+      | Columns | Rows of the hint |
+      | --- | --- |
+      | 20–21 | `Press Ctrl-C` / `again to exit` |
+      | 22–24 | `Press Ctrl-C again` / `to exit` |
+      | 25–29 | `Press Ctrl-C again to` / `exit` |
+      | 30 and wider | one row |
+
+    - Observed: a two-row hint moves the frame's rules up one row, to rows 19 and 21 at 24 rows. They return when the hint ends.
+    - Static reading: the hint is dim text in a footer with two cells of left padding and no wrap setting. Which part of the footer takes the last two cells was not traced.
+    - Negative path: at 30 columns and wider the hint takes one row. Not measured: widths below 20, a draft present at the Ctrl+C, the classic renderer.
+46. **A second paste while `paste again to expand` shows.** [second-paste-expand-120x40](../../../fixtures/terminal/second-paste-expand-120x40.json), evidence `97906d6f-ee55-4f0f-abbf-e732fd5c80fc` (`ph2-same`, `ph2-diff`, `ph2-late`, r01–r02 each).
+    - Invocation: interactive, 120x40, default renderer. Placeholder-sized pastes (5 or 4 lines) after `ab `, repeated with the same text or with another text, at once or after 9 s. `ph2-same` submits, to a mock that replies `ok`.
+    - Preconditions: the wave 8 conditions; trusted workspace.
+    - What expands: a paste equal to the text of the last placeholder pasted expands that placeholder in place into its lines, as long as it is still the highest-numbered placeholder in the draft.
+      - The cursor goes to the end of the expanded text, even when it was elsewhere (`pasted five x…` then ` y`: it stops before ` y`).
+      - Expanding still works after the hint has ended.
+    - The hint afterwards: expanding ends `paste again to expand`, even with older placeholders in the draft. Left alone, the hint also ends 8008–8012 ms after its paste while the placeholder stays (observed minimum–maximum, evidence `97906d6f`, not compared; the static reading has an 8000 ms timer). This bounds entry 35, whose snapshots ended 3 s after the paste.
+    - Numbering: any other paste above the threshold inserts a new placeholder, numbered on through the launch; expanded numbers are not reused.
+      - After `#1` and `#2`, the text of `#1` makes `#3`, and the same text again expands `#3`.
+      - The text of `#2` then makes `#4`, because the last placeholder pasted is gone.
+    - Request: the submitted text holds the expanded pastes as plain text. The remaining placeholder's text is sent as a `<pasted_content id="…">` block.
+    - Negative path: a different text inserts a new placeholder. Not measured: a repeat that differs only in line endings, repeats over 800 characters, the classic renderer.
+47. **An editor command from the IDE table.** [editor-ide-name-hint-120x40](../../../fixtures/terminal/editor-ide-name-hint-120x40.json), evidence `97906d6f-ee55-4f0f-abbf-e732fd5c80fc` (`ide-vscode`, `ide-intellij`, `ide-androidstudio`, `ide-case`, `ide-args`, r01–r02 each).
+    - Invocation: interactive, 120x40, default renderer. `a`, then Ctrl+J, then the hint row is read, with only `VISUAL` or `EDITOR` set.
+    - Preconditions: the wave 8 conditions; trusted workspace. No editor is started.
+    - Observed: the IDE table is consulted first, with the exact command, and its display name wins:
+      - `VISUAL=vscode` gives `ctrl+g to edit in VS Code`, where the name table alone would give `Vscode`;
+      - `EDITOR=intellij` gives `IntelliJ IDEA`;
+      - `VISUAL=androidstudio` gives `Android Studio`.
+    - Negative path: `VISUAL=IntelliJ` gives `Intellij`, because the lookup keeps letter case. `VISUAL=pycharm --wait` gives `Pycharm`, because only the whole command is looked up. With neither variable set the hint names Notepad (entry 37).
+    - Not measured: the table's other fifteen keys (static reading only), and an editor reported by an attached client.
 
 ### Register proposal, wave 7
 
