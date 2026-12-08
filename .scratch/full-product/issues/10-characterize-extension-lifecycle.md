@@ -16,7 +16,7 @@ Predecessors: none
 
 Clearance: characterization only
 
-Integrated: 219958a52c8e7c2fbb5ae152d305de3462b49396 for entries 1 to 6. Later entries: pending.
+Integrated: 219958a52c8e7c2fbb5ae152d305de3462b49396 for entries 1 to 6. 9c4db3c8622ab4c308591b19f98aa1d935fd07ad for entries 7 to 13 and the rider to entry 6 (the agents hint's end in the two panel fixtures), with their two re-measurements. Later entries: pending.
 
 Blocked by: none. [D0](../../../plans/README.md) is Approved.
 
@@ -293,3 +293,8 @@ Not yet characterized: user and local scope installs, "Disable for me", git-host
   - Hygiene: in both captures the mid-run copies of `.claude.json` and `sessions/{pid}.*` held the host name, replaced by `<host>`: 58 files in `37f2280c`, 24 in `0c3ef60f`. No capture held real-profile content. After one delayed-refusal run, the leftover check listed a PID that a process outside the probe had reused; no process of the probes was left.
   - This ticket, in the commit that adds this comment: entry 8's `2 skills available` row, the character notes of entries 7 and 9, the evidence of entries 7 to 9, and the register proposal's proxy and agreement paragraphs, marketplace and live-skill rows, observed times and evidence line.
   - These corrections have not had an independent check.
+- 2026-12-09, integration under owner delegation: `w8/tip` (`a41f2c2`), which carries `c10/w8-c10-plugin-removal-hook-bounds` (`e08a09f`) and the [wave 8 report](../waves/w8.md), was merged into `main` with `--no-ff` as `9c4db3c8622ab4c308591b19f98aa1d935fd07ad`, without conflict; its tree equals `w8/tip`'s. On that commit the root crate passes `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` and `cargo test --locked`, and `cargo test --locked --no-fail-fast -- --ignored --test-threads=1` passes all 77 ignored tests, the pseudo-console lanes and the live S6 print lane; the three tools pass fmt, Clippy with `-D warnings` and their tests; and all 352 fixtures and 112 clearances parse. The [wave 8 report](../waves/w8.md#integration-and-gates) records the counts.
+  - Integrated: entries 7 to 13, with their 6 new fixtures under `fixtures/extensions/`, and the rider to entry 6 (`d0322e3`), which states the agents hint's end in [hooks-panel-120x40](../../../fixtures/extensions/hooks-panel-120x40.json) and [plugin-panel-offline-120x40](../../../fixtures/extensions/plugin-panel-offline-120x40.json) as observed times (wave 7 report, finding 13), all as corrected by the two re-measurements above. The [register](../../../plans/compatibility-register.md) carries the F10 proposal above, and the M0 exit cell of the [delivery map](../../../plans/README.md) lists the fixtures.
+  - These record the comparator's behavior; they are not a Ryuzi delivery. Round 1, `030848be-6861-438f-b20e-070c669995d1` at `da3fe09`, and round 2, `9a67a27d-a89b-4c65-867d-3546a22cb307` at `ad27cdf`, are answered above. The final round, `4348f468-fd9d-4ddc-881a-15818e353f37`, checked the branch head `e08a09f`, after the second re-measurement's corrections. No commit cited it before this one (wave 8 report, outcome table and finding 2).
+  - Open owner decision from this wave (delivery map, Open decisions): D44, the extension vocabulary for M5 (the points under "Raised for the owner" above), which P28–P30 need.
+  - Still open: the unchecked Measurement items and the points under "Raised for the owner" above.

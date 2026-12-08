@@ -16,7 +16,7 @@ Predecessors: none
 
 Clearance: characterization only
 
-Integrated: e141716bbc971f5182b425b7527d7ff1e3e61b99 for entries 1 to 8, with the re-measurement of entries 1 and 5. Later entries: pending.
+Integrated: e141716bbc971f5182b425b7527d7ff1e3e61b99 for entries 1 to 8, with the re-measurement of entries 1 and 5. 9c4db3c8622ab4c308591b19f98aa1d935fd07ad for entries 9 to 16 (wave 8), with their two fix rounds. Later entries: pending.
 
 Blocked by: none. [D0](../../../plans/README.md) is Approved.
 
@@ -374,3 +374,11 @@ MultiEdit, notebook edits, questions, task tools, ask rules and interactive dont
   - both fixtures cite the verifier's capture in `a5d08fc`.
 
   The runs agreed with each other, with the verifier and with the author's captures (`85e761b8`, `61050dba`, `fb9dd0eb`). Both corrections stand, and no entry is blocked. The changed claims are listed under "Wave 8 second fix round". The register proposal's rows do not change; its evidence list names the two new captures. The comparator's sha256 matched the pin before the first probe and after the last.
+- 2026-12-09, integration under owner delegation: `w8/tip` (`a41f2c2`), which carries `c08/w8-c08-amend-modes-tool-breadth` (`629664c`) and the [wave 8 report](../waves/w8.md), was merged into `main` with `--no-ff` as `9c4db3c8622ab4c308591b19f98aa1d935fd07ad`, without conflict; its tree equals `w8/tip`'s. On that commit the root crate passes `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` and `cargo test --locked`, and `cargo test --locked --no-fail-fast -- --ignored --test-threads=1` passes all 77 ignored tests, the pseudo-console lanes and the live S6 print lane; the three tools pass fmt, Clippy with `-D warnings` and their tests; and all 352 fixtures and 112 clearances parse. The [wave 8 report](../waves/w8.md#integration-and-gates) records the counts.
+  - Integrated: entries 9 to 16, with their 12 new fixtures under `fixtures/authorization/`, as corrected by the two fix rounds above. The [register](../../../plans/compatibility-register.md) carries the F08 proposal above, and the M0 exit cell of the [delivery map](../../../plans/README.md) lists the fixtures. They are the contract for P20's tool loop and for P22–P27.
+  - These record the comparator's behavior; they are not a Ryuzi delivery. Round 1, `265b3998-1556-40ef-8b4f-caed01e58494` at `9ccf056`, and round 2, `168055b5-b0ca-4501-9ef3-866844054eb4` at `2af76e6`, are answered above. The final round, `544caeba-d6f9-4bb6-b52f-013d09afb15d`, checked `629664c`: the two fixtures round 2 rejected and every change since `2af76e6`. No commit cited it before this one (wave 8 report, outcome table and finding 2).
+  - Open owner decisions from this wave (delivery map, Open decisions): D39, plan mode without the hosted check and without auto mode (entry 12), and D40, WebFetch's hosted domain check (entry 16). The entries they scope stay unverified for P20 and P25 until they are settled.
+  - Accepted with the integration and left for a C08 rider:
+    - wave 8 report, finding 5: `read-outside-prompt-120x40` does not state the length of `{outside}`. The final round ran it with 61 characters, where the notice `ℹ Started without --add-dir {outside} · use /add-dir to add a directory` wraps and every row below it moves down one row; the author's runs used 45 characters;
+    - wave 8 report, finding 12: `bash-prompt-amend-120x40` and `prompt-digits-and-mode-cycle-120x40` restate C03's rule as "until about 10 s after the composer's first frame", and `web-tools-120x40` puts the CONNECT "about 12 s after the prompt was first drawn"; observed bounds with evidence IDs should replace them.
+  - Still open: the items under the wave 8 "not covered" list above.
