@@ -455,7 +455,7 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
 
     The branch starts at `4b83143`, which merges `main` `36a5cc9` into the wave 7 branch.
   - Test first, at `edff218` against the code before `28c0aae`, in `tests/terminal_discovery.rs` under the serial lock:
-    - five of the seven new pseudo-console tests failed: `the_menu_and_mention_keys_in_the_default_renderer` ('mention keys 120x40 n: row 31'), `contributed_commands_in_the_default_renderer`, `agent_rows_in_the_mention_list` ('bare @: row 31'), `an_agent_mention_label_in_the_draft` ('@probe-ag') and `hidden_hosted_and_color_commands`;
+    - (corrected in the fix round below: four failed, and the keys test failed only on its own draft clear) five of the seven new pseudo-console tests failed: `the_menu_and_mention_keys_in_the_default_renderer` ('mention keys 120x40 n: row 31'), `contributed_commands_in_the_default_renderer`, `agent_rows_in_the_mention_list` ('bare @: row 31'), `an_agent_mention_label_in_the_draft` ('@probe-ag') and `hidden_hosted_and_color_commands`;
     - `the_menu_and_mention_list_at_narrow_sizes` and `the_mention_list_in_git_at_80x24` passed: those frames were already right;
     - the composer unit test `the_first_query_does_not_wait_for_the_index` failed.
 
@@ -517,3 +517,64 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - For C03: the mention-keys fixtures' notes say a folder suggestion is inserted with no space after it, but their own drawn cursor shows one space (column 11 for '@alpine\', column 8 for '@src\'). Enter on the six hidden commands has not been measured.
   - For P02: with git on `PATH` the comparator accepts a repository subfolder's own trust record (gitsub120 run 1, evidence `d2fc18b4`, `runs/reg/gitsub120/comparator-1`). Its profile afterwards held `projects` entries for the subfolder (trusted) and the repository root (not trusted). `trust-git-subfolder-and-home.json` measured repositories with git off `PATH` only, and Ryuzi follows it.
   - Hygiene: during the timing work, an instrumentation edit meant for an exported copy of the tree was written by a relative path into the main checkout's `src/adapters/input/tui.rs`, between 12:32 and 12:36. Nothing there was built, run or committed from it. It was reverted exactly, and the main checkout's `git status` was clean afterwards.
+- 2026-12-08, workflow under owner delegation, wave 8 fix round: the standards and spec reviews of `c6234aa`, on `p04/w8-p04-m1-scope-layering`. This is not integration.
+  - Commits:
+    - `018598541e3deaa491c141e0590bfb52a047a5d8` (code and tests);
+    - the commit that adds this comment (records: the clearances below and this ticket).
+  - Standards review:
+    - Blocking, the form A guard of `agent_rows_in_the_mention_list`. The old guard looked only at the probe root's own path, but the @ index matches the absolute paths of the agent files and of every folder above them, so a match can take letters from the root and from the folders and files below it together. The test now lists those paths for its agent files. It then requires the ones that hold each query's letters ('shared', 'no-desc', 'agent') to be exactly form A's, and for form B's 'no-desc', exactly the run directory and the folders and files below it. A root that breaks the form now fails at the guard with its own message, naming the paths, before anything launches.
+      - A plain test, `the_form_guard_sees_letters_split_between_the_root_and_the_files`, checks the guard on the review's two roots. Under `...\root-head`, all six agent files hold 'shared'; under `...\r2`, only form A's three do.
+      - Reproduced under the serial lock with `RYUZI_TEST_ROOT=D:\ryuzi-probes\p04w8fix\root-head` at `0185985`: the test fails at the guard ('form A: the absolute paths of the @ index that hold the letters of 'shared' in order are not the form's…'), listing the six files. It passes under the lanes' root (below).
+      - Form A still depends on the test root, as the fixture's form A depends on its run directory. Under a root whose path supplies a query's letters, the lane fails at this guard and must be rerun under another root.
+    - Correction of the wave 8 comment's test-first record, checked in evidence `62f1828e-5d45-4edd-b273-70d98f6e52e1` (`edff/`) under the serial lock:
+      - At `edff218`, with its tests as committed, `the_menu_and_mention_keys_in_the_default_renderer` fails at 'mention keys 120x40 please: row 37'. That is the test's own `cleared("c8", 7)`, which `28c0aae` corrected, not 'n: row 31'.
+      - With `28c0aae`'s `tests/terminal_discovery.rs` on `edff218`'s source, the keys test passes, and so do the narrow-size and git 80x24 tests. Four fail: agent rows ('bare @: row 31'), the agent label ('@probe-ag'), contributed commands ('contributed commands 120x40 bad: row 35') and hidden, hosted and /color (the `/agents` row is not listed).
+      - So four of the seven new pseudo-console tests fail without the implementation, not five, and the keys test already held before `28c0aae`, as `edff218`'s commit message says. This agrees with the standards review's own reproduction.
+    - `P04-filter-and-aliases.json`: the closing note now points to `P04-hidden-and-hosted-commands.json` and ADR 0038 for the hidden built-ins and for Enter on /feedback, /mobile and /radio, not only for /color.
+    - Command and agent folders: one walk, `files::markdown_files`, replaces the copies in `commands.rs` and `agents.rs`. It follows linked folders, as the comparator's listing with ripgrep's `--files --hidden --follow --glob *.md` does (a static reading), but never into a folder it is already in. Before the change, a junction from `agents\sub\loop` back to `agents` made the agent walk read 64 copies of one agent (a temporary unit test at `0185985`'s parent, removed). The unit test `markdown_folders_follow_links_but_not_back_into_themselves` covers a loop and a link out.
+    - The not-available notice for an alias is unchanged: it names the command, so '/ios' gives '/mobile is not available in Ryuzi.'. No measurement shows which name the comparator would use, so `P04-hidden-and-hosted-commands.json` records it as unverified.
+    - Duplication: `Suggestion::Agent` holds an `Agent`, so its text is `Agent::label`. The TUI cuts agent descriptions with the domain's `mention::cut`, which no longer underflows for a room of 0. The pre-existing `cut` in `tui/menu.rs` was left as it is.
+  - Spec review:
+    - Blocking, entry 4 (wave 7 finding 5). Evidence `d2fc18b4` had left out P03's /tui no-ops and several other default-renderer entries. Evidence `62f1828e` adds them at `0185985`.
+      - P03, 26 cases: tuipretty and tuicompact (the /tui no-ops, `tui-noops-120x40.json`), pt12, pt11, pt10, pt9 and pt8, edcode, edvim, ednano, edquoted, edhx, edemacs and edsubl, phedges, phhint, escwincc and escwinnew, conctrld and conkill, n20x12, n30x50 and n20x60, and spaceshort, emolong and comblong. None has a differing step under P03's own masks, and each has the step counts of P03's evidence `4e4f3d0e`. For n20x12 and n20x60 that means its second runs, since its first runs timed out. tuipretty and tuicompact no longer differ at 'enter' and 'later', where `4e4f3d0e` saw a plain space after '⎿' instead of the comparator's no-break space. History files are equal, and the console-mode reports of conctrld and conkill are equal.
+      - '/tui fullscreen' in the fullscreen renderer leaves both programs' settings files byte-equal: rewritten with `"tui": "fullscreen"` from `{"theme": "auto"}` (tuipretty), unchanged when already set (tuicompact). That is the merge of P03's /tui with P07's settings writer.
+      - P04, 27 default-renderer cases: tuisw120 ('/tui classic' typed and '/tui fullscreen' through the menu), status120, nm120, mid120, mid2120, extra120, slash120, kinds120, kindsgit120, breadth120, gitnocommit120, gitwt120, gitsub2120, gitwt2120, fz120, nr120, hist120, ov120, ov80x5, ov80x8, hint120, exit120, quitsel120, quitsel2, long120, atab120 and args120.
+        - Each differs only at the steps that evidence `4ebadf88` classified as narrowed (`72a1d676` for quitsel120), or at fewer.
+        - hint120 and args120 no longer differ at /color's choice rows (ADR 0038).
+        - extra120's '/upgrade is not available in Ryuzi.' is ADR 0038's deliberate difference.
+        - gitwt120 differs only where gitwt2120 does: the '@sec' config-file rows and the bare '@' place of `.ryuzi\` against `.claude\`, both identity narrowings.
+        - quitsel120 is not evidence, as `72a1d676` found: its Down lands on a comparator skill row, so Enter runs the bundled /simplify, whose refused model request is the logger's 10 POSTs. quitsel2, which has no differing step, replaces it.
+        - long120's step b differs only with the debug build, as long80's did. The release build of `0185985` has no differing step in three pairings.
+      - `P04-integrated-tree-parity.json` now lists every case run, in both evidence IDs, and every P03 and P04 entry not run as a comparator pair on the integrated tree (see Unverified).
+    - Superseded notes: `P04-dismissal-and-negative-paths.json` (/upgrade) and `P04.json` (the hosted wording) now point to ADR 0038 and `P04-hidden-and-hosted-commands.json`, as `P04-filter-and-aliases.json` does.
+    - `P04-default-renderer-fixtures.json` records the agent folders above the Workspace in a git repository, their index paths, and the walk into linked folders as unverified. It also describes the new form A guard and lists `files.rs` and `tui/mentions.rs` among its tests.
+    - `P04-integrated-tree-parity.json` cites `fixtures/terminal/model-origin-display.json`, not the missing `fixtures/selection/` path.
+  - Checks at `0185985`:
+    - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` pass.
+    - `cargo test --locked` passes: 271 unit tests, 4 auth, 23 root, 1 version, 27 print (1 ignored), 1 discovery (the guard test) and 1 shell test; the pseudo-console tests are ignored there.
+    - Every ignored lane passes, run one suite after another under the serial lock between 15:39:20 and 16:00:33 (evidence `62f1828e`, `ignored/`): `terminal_discovery` 15, `terminal_default_renderer` 6, `terminal_model` 5, `terminal_composer` 8, `terminal_exit` 6, `terminal_help` 11, `terminal_shell` 11 and `terminal_access` 7. `print`'s live test passes against the local Ollama server on 127.0.0.1:11434. That is all 70 ignored tests.
+    - `RYUZI_TEST_ROOT`, `TEMP` and `TMP` were under `D:\ryuzi-probes\p04w8fix`, outside the account's home directory. `tools/` is unchanged.
+  - Differential, evidence `62f1828e-5d45-4edd-b273-70d98f6e52e1`, at `0185985` (debug build, as `cargo test` builds it; release build only for long120's step b):
+    - Setup, as in `d2fc18b4`:
+      - comparator and Ryuzi pairs with the same argv, keys and size, and fresh run directories under `D:\ryuzi-probes\p04w8fix` with `HOME`, `USERPROFILE`, `TEMP`, `TMP` and the profile folder inside;
+      - a scrubbed environment, seeded onboarding and trust, and `NO_COLOR`;
+      - this node's refusing logger on 127.0.0.1:19271 as proxy and base URL;
+      - the git egress guard in every run with git on `PATH`;
+      - the timed P03 cases (the /tui no-ops, paste thresholds, editor names, queued keys and console modes) and the long120 timing runs held the serial lock.
+    - Effects:
+      - Only the comparator connected to the logger: 56 refused `CONNECT downloads.claude.ai:443` (2 of them in the smoke runs) and 10 refused `POST /v1/messages` with the dummy key (quitsel120). No Ryuzi process and no git process connected, and the ssh stub's log was never created.
+      - The comparator's SHA-256 was `22c67de30d21ccd540329b9c81d045f023338be79ebfbce700be8656bae44a9a` before the first probe and after the last of every batch.
+      - The 41 Credential Manager target names did not change.
+  - Timing, observed and not compared (ADR 0015), evidence `62f1828e`: long120 step b, from writing 75 characters after '/' to the first draw of the no-match row. The comparator took 12-12 ms (n=2). `0185985` took 452-455 ms in debug (n=2, both after the snapshot) and 26-26 ms in release (n=2).
+  - Unverified, in addition to the wave 8 list above:
+    - for agents, the `.ryuzi/agents` folders above the Workspace in a git repository and their files' index paths; `agent-mentions-120x40.json` lists a git workspace as unverified;
+    - command and agent folders reached through links: they are followed, except back into a folder the walk is in, from a static reading of the comparator's ripgrep flags;
+    - the classic renderer's agent rows, /color choice list, hidden built-ins and cut long path rows. The composer is shared, so they reach the classic menu and @ list too, but none was compared there; ADR 0032 moves the classic panels to P50;
+    - the names the comparator never lists (/vim, /design-consent, /usage-credits, /voice, /remote, /install-slack-app, /rate-limit-options, /limit-reset): typed in full they stay unknown commands;
+    - the not-available notice after an alias of a hosted command ('/ios' and '/android' give '/mobile is not available in Ryuzi.');
+    - comparator pairs on the integrated tree for P03's resize with a draft, forced termination, console modes around an interactive launch, the lone-Esc hold and Esc-key gaps other than 0 and 100 ms, and the exit paths under cmd.exe after 45 shell lines. Their keys ran directly in exitctrld, exitdraft and exitslash, and their /tui switches in tuisw120;
+    - comparator pairs on the integrated tree for P04's cases of evidence `53c4d5d6` (mb120, ma120, md120, hints120 and the letters filters) and of `4ebadf88` (wide80, ov80x7, ov80x9, long2x80, long2x100, atabuser120 and submit120);
+    - comparator pairs on the integrated tree for the classic renderer's entries (`P03-composer-classic.json`, `P04-classic-renderer.json`), left to later cycles by ADR 0030 and ADR 0032.
+
+    On this tree, those entries are checked against their fixtures only by the ignored lanes.
+  - Hygiene: while preparing the test-first check, two reads by a relative path resolved against the main checkout instead of this worktree. One read main's copy of a file this branch also has, and the other failed. Nothing was written there, and the main checkout's `git status` was clean at `36a5cc9` afterwards. Every later read and write used an absolute path. Evidence `62f1828e` leaves out the comparator's per-session `.key` files and the Credential Manager target lists.
