@@ -172,6 +172,7 @@ The wave 5 conditions above apply, with these changes:
       - Choice 1 approves and switches to auto mode: the auto-mode notice is drawn and the next request's `safeguards` says "auto".
       - Choice 2 approves and switches to default: the next request has no `safeguards`.
       - The approval result is "User has approved your plan. You can now start coding. …" with the plan file's path and content, followed by an "## Exited Plan Mode" system message. A `claude-haiku-5-5` request asks for a kebab-case name for the plan.
+      - The transcript records each approval as accept, `user_temporary`, grant scope "session", reason "unknown". Only choice 1 adds `shownPlanDigest`, the SHA-256 of the plan file's bytes. Choice 2, and Yes in "Exit plan mode?", record the decision without it.
       - Choice 3 with typed text rejects the plan. The text is sent as "… the user said:\nAdd a test step." The transcript shows "Rejected Claude's plan:" over the plan in a box, and the mode stays plan.
     - ExitPlanMode with no plan file: the dialog is "Exit plan mode?" / "Claude wants to exit plan mode", with "1. Yes, and switch to default (ask each time) for this session" and "2. No". Yes sends "User has approved exiting plan mode. You can now proceed." and the mode becomes default. Esc rejects, sends no request, and keeps plan mode.
     - The plan file is `{profile}\plans\plan-{first prompt's words}-{two random words}.md`, named in a `plan_mode` transcript attachment. The call's own `plan` input is not what the dialog shows.
@@ -182,7 +183,7 @@ The wave 5 conditions above apply, with these changes:
     - Negative path: the file's text reaches the model only with `--add-dir`.
     - Interactive, no `--add-dir`: the Read prompts. Rows 27 to 39 show "Read file", `Read({root}\outside\notes.txt)` between dashed rules, and "Do you want to proceed?". The choices are "1. Yes", "2. Yes, allow reading from /d/…/outside during this session" (the folder in POSIX form) and "3. No", with "Esc to cancel · Tab to amend". "1. Yes" reads the file, recorded as accept, once, reason "workingDir". The result is the numbered lines above.
     - Interactive, Esc: "Read 1 file" over "Interrupted · What should Claude do instead?". No request is sent, and the next request carries the STOP rejection.
-    - Interactive with `--add-dir {root}\outside`: before the composer, an "Adding a new directory:" dialog names the folder. It says the session hasn't worked there, that "Your answer holds for this session", and defaults to "No, start without it". "Yes, add it" makes the Read run with no prompt (accepted by mode). The requests' environment lists the folder under "Additional working directories:", and nothing is saved to `.claude.json`. "No, start without it" starts with "ℹ Started without --add-dir {root}\outside · use /add-dir to add a directory", and the Read prompts as without the flag.
+    - Interactive with `--add-dir {root}\outside`: before the composer, an "Adding a new directory:" dialog names the folder. It says the session hasn't worked there, that "Your answer holds for this session", and defaults to "No, start without it". "Yes, add it" makes the Read run with no prompt (accepted by mode). The requests' environment lists the folder under "Additional working directories:", and nothing is saved to `.claude.json`. "No, start without it" starts with "ℹ Started without --add-dir {root}\outside · use /add-dir to add a directory", and the Read prompts as without the flag. Below the notice, the prompt's transcript rows sit one row lower; the prompt box keeps rows 27 to 39.
 14. **Write over an existing file and Edit failures.** Print: [write-over-and-edit-failures-print](../../../fixtures/authorization/write-over-and-edit-failures-print.json), evidence `5150200f-dd63-4e4c-ae4a-ebdb1788d502`. Interactive: [write-over-and-edit-failures-120x40](../../../fixtures/authorization/write-over-and-edit-failures-120x40.json), evidence `e51a419e-51ba-492a-a088-847a16c20416`.
     - Invocation: `-p "Change the files." --output-format json`, default mode and `--permission-mode acceptEdits`, with seven calls: a Write over an unread file, a Read and Write of `existing.txt`, a Read of `multi.txt` (`x = 1` twice), and three Edits of it: a missing `old_string`, a non-unique one, and the same with `replace_all`.
     - Edit's input checks run before the permission check. In both modes the missing string gives `<tool_use_error>String to replace not found in file.\nString: absent text</tool_use_error>`, and the non-unique one "Found 2 matches of the string to replace, but replace_all is false. …". Neither is listed as denied.
@@ -274,6 +275,25 @@ The fix runs kept the wave 8 hygiene:
 - No run held a non-loopback connection or left a process of the comparator's tree.
 - Redactions were needed in the same places as wave 8: the host name in mid-run `.claude.json` and `sessions/` copies, and the account name in Git Bash snapshots. Each capture's `REDACTIONS.md` lists the files, and a rescan found no identity term.
 
+### Wave 8 second fix round: plan approval decisions and the add-dir-declined prompt
+
+A second verifier (evidence `168055b5-b0ca-4501-9ef3-866844054eb4`, at `2af76e6`) rejected two fixtures. In each, one claim went beyond the runs; everything else reproduced. Both cases were run again, twice each. The runs used `127.0.0.1:19111` for the proxy, this fix node's assigned port, and a new probe folder on the same drive; the other conditions are wave 8's. The runs agreed with each other, with the verifier and with the author's own captures.
+
+- Entry 12, [plan-mode-120x40](../../../fixtures/authorization/plan-mode-120x40.json), evidence `c74c42d1-ddf2-4097-a995-d4951d8f037e`, commits `8c4db3c` and `a5d08fc`:
+  - `expected.transcript` said that approving the plan records `shownPlanDigest`. Only choice 1 of "Ready to code?" records it. Choice 2 (e12-ready-manual) and Yes in "Exit plan mode?" (e12-empty-yes) record `{"decision": "accept", "source": "user_temporary", "grantScope": "session", "reasonCode": "unknown"}` without it.
+  - The digest is the SHA-256 of the plan file's bytes (`155e493a…` for this plan, in every run). The static reading agrees: the dialog adds the digest to every keep-context approval except the default-mode one.
+  - A new `transcriptCheck` block lists the runs: two each of e12-ready-approve, e12-ready-manual and e12-empty-yes. Their rows, `safeguards` values, approval texts, plan files and `marker/` agreed with the fixture.
+- Entry 13, [read-outside-prompt-120x40](../../../fixtures/authorization/read-outside-prompt-120x40.json), evidence `8d3bb215-94a9-422e-ba01-040e6640fc11`, commits `1cd0d98` and `a5d08fc`:
+  - In cases[2] (e13-adddir-no), "the prompt" said every row from 5 on moves one row lower. Only the transcript rows move: the prompt to row 7, the Read progress row to 9 and its path row to 10. The prompt box keeps the steps' rows 27 to 39. The frame is now listed row by row, the case's `expect` says so, and `timedRows.observed` no longer repeats the old wording.
+  - A new `promptCheck` block lists four runs, two at the original pace and two at the fast pace. All drew the same frame.
+
+These runs kept the wave 8 hygiene:
+
+- The git stub logged nothing, and no run created a Credential Manager entry.
+- The proxy saw only the driver's own liveness checks.
+- No run held a non-loopback connection or left a process of the comparator's tree. Some PIDs in the leftover lists had been reused by unrelated processes (`sameProcess` false).
+- Redactions were needed in the same places as before: the host name in mid-run `.claude.json` and `sessions/` copies, and the account name in the comparator's install path inside Git Bash snapshots. A rescan found no identity term.
+
 ### Register proposal (F08)
 
 The proposed text for the F08 part of [the compatibility register](../../../plans/compatibility-register.md) replaces everything from **F08 entries characterized (comparator only).** up to, but not including, the F09 heading. Its links are relative to `plans/`. The register itself is not edited on this branch.
@@ -325,6 +345,7 @@ Evidence (wave 8):
 - Bash failures: print `4f3775bf-0be8-41d4-8bad-065c41551064`, interactive `2a8e2a4c-8973-4738-8e56-7e4ae50642f5`.
 - Web tools: print `06b4c0ba-712b-4950-920a-c8641bdf7e1f`, interactive `7c2f5e01-c87c-4d29-a61c-c348dad1f7d2`.
 - Timed rows and web-tools details, re-measured after the verifier's check `265b3998-1556-40ef-8b4f-caed01e58494`: entries 9 and 10 `56714b98-0768-4aa0-b010-97d372698ba8`, entries 12 and 13 `fb9dd0eb-9b39-4911-a299-35482a1b2a4f`, entries 14 to 16 `5f174fd4-f8e6-4af0-9190-0bb467b026bc`.
+- Plan approval decisions and the prompt after a declined `--add-dir`, re-measured after the verifier's check `168055b5-b0ca-4501-9ef3-866844054eb4`: entry 12 `c74c42d1-ddf2-4097-a995-d4951d8f037e`, entry 13 `8d3bb215-94a9-422e-ba01-040e6640fc11`.
 
 These are comparator observations, not verification of a Ryuzi binary. F08 is partially characterized: the sixteen entries above. The two questions the wave 5 fixtures mark as `identity.undecided` are settled by [ADR 0025](../docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md):
 
@@ -347,3 +368,9 @@ MultiEdit, notebook edits, questions, task tools, ask rules and interactive dont
   - The F08 register rows come from the node's proposal at `00d756a`, checked against the 8 fixtures. Every claim agreed.
   - Informational notes the verifiers left open: the fixtures record the measured proxy port as a run condition, and `bash-repeat-approval-120x40.json` does not list an inverse one-cell span after "ping *" (its normalization does not cover the drawn cursor there).
 - 2026-12-08, wave 8 fix round: answers the verifier's check `265b3998-1556-40ef-8b4f-caed01e58494` at `9ccf056`, which rejected seven fixtures (timed rows in entries 9, 10 and 12 to 15; in entry 16 the e16-preflight row wording and e16-rule's home git ignore file). Every rejected case was re-measured twice at a fast pace: entries 9 and 10 in `56714b98-0768-4aa0-b010-97d372698ba8` (fixed in `0fceb5e`), entries 12 and 13 in `fb9dd0eb-9b39-4911-a299-35482a1b2a4f` (`d0161ba`), entries 14 to 16 in `5f174fd4-f8e6-4af0-9190-0bb467b026bc` (`a43de2a`). The runs agreed with each other and with the verifier, and every correction stands; no entry is blocked. The changed rows are listed under 'Wave 8 fix round'. The register proposal's web-tools interactive row now names the git ignore write, and its evidence list names the three captures.
+- 2026-12-08, wave 8 second fix round: answers the verifier's check `168055b5-b0ca-4501-9ef3-866844054eb4` at `2af76e6`, which rejected two fixtures. The first was plan-mode-120x40's `expected.transcript`, which claimed `shownPlanDigest` for every plan approval. The second was read-outside-prompt-120x40's cases[2] "the prompt", which shifted the whole prompt one row. Each case was re-measured twice:
+  - entry 12 (e12-ready-approve, e12-ready-manual, e12-empty-yes) in `c74c42d1-ddf2-4097-a995-d4951d8f037e`, fixed in `8c4db3c`;
+  - entry 13 (e13-adddir-no at both paces) in `8d3bb215-94a9-422e-ba01-040e6640fc11`, fixed in `1cd0d98`;
+  - both fixtures cite the verifier's capture in `a5d08fc`.
+
+  The runs agreed with each other, with the verifier and with the author's captures (`85e761b8`, `61050dba`, `fb9dd0eb`). Both corrections stand, and no entry is blocked. The changed claims are listed under "Wave 8 second fix round". The register proposal's rows do not change; its evidence list names the two new captures. The comparator's sha256 matched the pin before the first probe and after the last.
