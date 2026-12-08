@@ -92,7 +92,7 @@ Wave 8 assignments, measured as entries 34 to 41 (comparator only):
 - [ ] `/permissions` at 120x40: the allow, ask and deny tabs with rules from user, project and local settings and the command line, adding and removing a rule, and the file each change writes (P27): entry 35.
 - [x] Rule forms beyond wave 6, print: command-line wildcards (`Bash(git *)`), `Read(…)` and `Edit(…)` with globs, `//` absolute and `~` paths, and a compound command against a rule for one part (P24, P27): entry 36.
 - [x] `permissions.defaultMode` in user, project and local settings, against `--permission-mode`, and untrusted, print (P27): entry 37.
-- [ ] `permissions.additionalDirectories` with `--add-dir`, trusted and untrusted, print (P21, P27): entry 38.
+- [x] `permissions.additionalDirectories` with `--add-dir`, trusted and untrusted, print (P21, P27): entry 38.
 - [ ] `WebFetch(domain:…)` allow, ask and deny rules in each settings file, print (P25): entry 39.
 - [ ] The permission prompt for a WebFetch and for a Read at 120x40, and "don't ask again" for each, with the rule written and its file (P25, P27): entry 40.
 - [x] `disableBypassPermissionsMode` against `--dangerously-skip-permissions` and `--permission-mode bypassPermissions`, print (P27): entry 41.
@@ -500,6 +500,17 @@ All entries share these conditions, unless an entry says otherwise:
    - Negative path: the ignored repository bypass and auto, both unknown values, and default, dontAsk and plan denials.
    - Two runs per case in fresh profiles agreed on stdout (volatile fields removed), stderr, exit status, all three requests, the tool results, the settings files and every directory entry added.
    - Not measured: interactive mode (footer, Shift+Tab, the trust dialog), managed and inline settings, an agent's frontmatter mode, auto mode with a provider that runs the check, and other tools under each mode.
+38. **`permissions.additionalDirectories` with `--add-dir`, print.** [additional-directories-print](../../../fixtures/settings/additional-directories-print.json), evidence `9dfc2421-51ae-482a-93c5-1b1a2743f2cb`.
+   - Invocation: `-p "Read both notes." --output-format json` (three cases with text output), stdin at end of file, with or without `--add-dir`. The mock queues a Read of `{home}\extraA\a.txt`, then a Read of `{home}\extraB\b.txt`.
+   - Preconditions, 17 cases: `{"permissions": {"additionalDirectories": […]}}` in the user, project or local file naming `extraA` (absolute, forward-slash, `~/extraA`, `../extraA`, or a missing directory), `--add-dir {home}\extraB` or a missing directory, trusted and untrusted.
+   - Observed: settings entries and `--add-dir` add up, and a Read in a listed directory runs without asking. A Read elsewhere gets `Claude requested permissions to read from {home}\extraA\a.txt, but you haven't granted it yet.` Every entry form works; `../extraA` resolves against the workspace.
+   - Observed, untrusted: the project file's entry is dropped, and stderr reads `Ignoring 1 permissions.additionalDirectories entry from .claude/settings.json: this workspace has not been trusted. Run Claude Code interactively here once and accept the trust dialog, or set projects["{workspaceFwd}"].hasTrustDialogAccepted: true in {profile}\.claude.json.`, in JSON and text output. The local file's entry and `--add-dir` still apply, without a notice.
+   - Observed, missing directories: ignored silently, in settings and on the command line.
+   - Every case: exit 0, the trusted local case writes the excludes file as in entry 13.
+   - Static reading: the collector skips the project file's entries in an untrusted workspace, and the local file's entries only when git tracks that file (not the case here).
+   - Negative path: unlisted directories, the dropped untrusted project entry, missing directories.
+   - Two runs per case in fresh profiles agreed on stdout (volatile fields removed), stderr, exit status, all three requests, the tool results, the settings files and every directory entry added.
+   - Not measured: a git-tracked local file, Edit, Write and Bash in an added directory, `/add-dir`, managed settings, and a file passed as a directory.
 41. **`disableBypassPermissionsMode` against the bypass options, print.** [disable-bypass-permissions-mode-print](../../../fixtures/settings/disable-bypass-permissions-mode-print.json), evidence `41385b6d-b78f-4d1a-8ef2-a78effed3b5e`.
    - Invocation: `-p "Create the marker directory." --output-format json` (and twice with text output), stdin at end of file, with `--dangerously-skip-permissions`, `--permission-mode bypassPermissions`, both of them with `--permission-mode acceptEdits`, `--settings` or no option. The mock queues the Bash call `mkdir c09-marker`.
    - Preconditions, 17 cases: `{"permissions": {"disableBypassPermissionsMode": "disable"}}` in the user, project or local file (trusted, and project and local untrusted) or inline; a user file that also sets `defaultMode` `bypassPermissions`; the value `true` instead of `"disable"`; and controls without the setting.
