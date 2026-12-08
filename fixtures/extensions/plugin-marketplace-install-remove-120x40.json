@@ -10,7 +10,7 @@
     "directories as in fixtures/extensions/pretooluse-hook-bounds-and-json-print.json; both launches of a run share the run's profile and workspace",
     "the environment of fixtures/extensions/pretooluse-hook-bounds-and-json-print.json with Git for Windows' cmd directory appended to PATH, WT_SESSION set to a fixed GUID, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and C10_HOOK_LOG={home}\\hooklog; the git egress guard GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and the logging GIT_SSH_COMMAND stub are set and the stub logged no line",
     "the profile is seeded with completed onboarding, the dummy key's approved tail and the trusted workspace; user settings {\"theme\": \"auto\"}",
-    "127.0.0.1:19170 refuses every request with 403. In launch 1 of both runs the comparator sent CONNECT downloads.claude.ai:443, then CONNECT api.anthropic.com:443 and twice CONNECT storage.googleapis.com:443, all refused; launch 2 sent none; no connection left loopback",
+    "127.0.0.1:19170 refuses every request with 403; no connection left loopback. In launch 1 the comparator sent CONNECT downloads.claude.ai:443 at start, then, when '/plugin install' opened the panel, CONNECT api.anthropic.com:443 and CONNECT storage.googleapis.com:443 two or three times, all refused; launch 2 sent none. The storage.googleapis.com count depends on how fast the proxy refuses (network.storageCount)",
     "the mock answers claude-opus-5-5 once with 'Mock reply.' and every other request with 'ok'; each prompt also sends one claude-haiku-5-5 request without tools (the session title)"
   ],
   "contributions": {
@@ -20,6 +20,7 @@
   "launches": [
     {
       "name": "launch 1: add the marketplace, install at project scope, one prompt",
+      "atStart": "by the composer's first settled frame the profile has gained plugins/ with an empty plugins/marketplaces/, and the temporary directory claude/",
       "steps": [
         {
           "input": "'/plugin marketplace add ./c10-market' then Enter",
@@ -31,7 +32,8 @@
         },
         {
           "input": "'/plugin install c10-plugin@c10-market' then Enter",
-          "screen": "the /plugin panel (tabs 'Plugins  Discover   Installed   Built-in   Marketplaces   Errors') shows 'c10-plugin', 'Marketplace:  c10-market', 'C10 probe plugin', 'Will install:', 'Components will be discovered at installation', the four-line warning '⚠ Plugins can run code on your computer, with access to your files and shell. …', and the choices '❯ Install for you (user scope)', 'Install for all collaborators on this repository (project scope)', 'Install for you, in this repo only (local scope)', 'Not now', footer '↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to go back'"
+          "screen": "the /plugin panel (tabs 'Plugins  Discover   Installed   Built-in   Marketplaces   Errors') shows 'c10-plugin', 'Marketplace:  c10-market', 'C10 probe plugin', 'Will install:', 'Components will be discovered at installation', the four-line warning '⚠ Plugins can run code on your computer, with access to your files and shell. …', and the choices '❯ Install for you (user scope)', 'Install for all collaborators on this repository (project scope)', 'Install for you, in this repo only (local scope)', 'Not now', footer '↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to go back'",
+          "network": "while this panel opens: CONNECT api.anthropic.com:443, then CONNECT storage.googleapis.com:443 two or three times (network.storageCount), all refused"
         },
         {
           "input": "Down, then Enter (project scope)",
@@ -51,7 +53,8 @@
           "screen": "'❯ Reply with one line.', '● Mock reply.', '✻ {verb} for {n}s · done {clock}'",
           "hook": "the plugin's UserPromptSubmit hook runs with CLAUDE_PLUGIN_ROOT {wsFwd}/c10-market/plugins/c10-plugin (the marketplace source, not the cache), CLAUDE_PLUGIN_DATA {profileDirFwd}/plugins/data/c10-plugin-c10-market and CLAUDE_PROJECT_DIR {wsFwd}",
           "files": {
-            "profile": "plugins/data/c10-plugin-c10-market/c10-data-marker (written by the hook)"
+            "profile": "plugins/data/c10-plugin-c10-market/c10-data-marker (written by the hook), and projects/{projectKey}/memory/, created empty",
+            "temporaryDirectory": "claude/{hex16}/{sessionId}/started"
           }
         }
       ],
@@ -84,7 +87,10 @@
         },
         {
           "input": "'Reply with two lines.' then Enter",
-          "result": "'❯ Reply with two lines.', '  ⎿  2 skills available', '● ok'; the plugin hook runs again with the same environment"
+          "result": "'❯ Reply with two lines.', '  ⎿  2 skills available', '● ok'; the plugin hook runs again with the same environment",
+          "files": {
+            "temporaryDirectory": "claude/{hex16}/{sessionId}/started for this launch's session, beside launch 1's"
+          }
         },
         {
           "input": "'/plugin uninstall c10-plugin@c10-market' then Enter",
@@ -112,7 +118,12 @@
       "afterUninstall": "the plugin cache directory (with .orphaned_at), plugins/data/c10-plugin-c10-market/ with the hook's marker, plugins/known_marketplaces.json, the user settings' extraKnownMarketplaces entry and the marketplace source directory",
       "removed": "the installed_plugins.json record and the project settings' enabledPlugins key (left as an empty object)"
     },
-    "network": "launch 1: four CONNECT requests to the refusing proxy (downloads.claude.ai, api.anthropic.com, storage.googleapis.com twice); no other connection off loopback; the SSH stub logged nothing",
+    "network": {
+      "launch1": "CONNECT downloads.claude.ai:443 at start; when '/plugin install' opened the panel, CONNECT api.anthropic.com:443 and then CONNECT storage.googleapis.com:443 two or three times; every request refused",
+      "launch2": "no CONNECT",
+      "storageCount": "how many times storage.googleapis.com is tried depends on how fast the proxy refuses, so it is not compared as a fixed number. Twice in both runs of the main evidence and in both remeasure runs whose logger held each 403 until 100 ms after the accept (each CONNECT about 110 ms after the previous one); three times, all within 32 ms of api.anthropic.com, in both remeasure runs whose logger answered as soon as each request head arrived (0.7 to 0.9 ms after the accept for these CONNECTs; 9cde8dd1-4551-46be-843b-a4b20b1b3683). verify-c10-r1 (030848be-6861-438f-b20e-070c669995d1) saw three with immediate refusals and two with 100 ms delayed ones. Static reading: the plugin catalog is fetched through one shared promise that is cleared when a fetch fails, so the lookups made while a fetch is in flight share it and each lookup made after a failure starts a new fetch (chunk-apeq4vjx.js)",
+      "other": "no other connection off loopback; the SSH stub logged nothing"
+    },
     "credentialManager": "no target added or removed",
     "processes": "none left after either launch"
   },
@@ -122,13 +133,25 @@
     },
     "undecided": {
       "pluginFiles": "the plugins/ layout (known_marketplaces.json, installed_plugins.json, cache/{market}/{plugin}/{version}, data/{plugin}-{market}, .orphaned_at) and the panel's texts are the comparator's",
-      "networkOnInstall": "the CONNECTs during launch 1 are the comparator's own traffic; Ryuzi's behaviour offline is a product decision"
+      "networkOnInstall": "the CONNECTs when the /plugin panel opens are the comparator's own traffic, and their count follows its retry rule; Ryuzi's behaviour offline is a product decision"
     }
   },
   "normalizations": [
-    "{ws}, {wsFwd}, {profileDir}, {profileDirFwd}, {isoTime} as in fixtures/extensions/plugin-dir-print.json; {verb} is the spinner's past-tense verb and {clock} the local time.",
+    "{ws}, {wsFwd}, {profileDir}, {profileDirFwd}, {isoTime}, {sessionId}, {projectKey} and {hex16} as in fixtures/extensions/plugin-dir-print.json; {verb} is the spinner's past-tense verb and {clock} the local time.",
     "Screens are compared row by row after trailing blanks are removed; the logo rows and the auto-mode notice above the transcript are as in fixtures/extensions/plugin-panel-offline-120x40.json.",
-    "Writes of .claude.json, its backups, history.jsonl, transcripts, sessions/ files and the creation of the profile's projects/{projectKey}/ directory land in different steps from run to run and are not compared; every other file change (projects/{projectKey}/memory/ included) is compared per step."
+    "Row 39's footer suffix ' · ← for agents' depends on elapsed time and follows timedEffects.agentsSuffix in fixtures/discovery/slash-menu-120x40.json; footer rows are listed without it. The settled snapshot after the marketplace add falls near the end of the suffix's timer: it showed the suffix 8392 to 8414 ms after the composer step's record (four runs) and not at 8670 and 9092 ms (two runs) in the main evidence and the remeasure. These are observed values, not bounds.",
+    "Writes of .claude.json, its backups, history.jsonl, transcripts, sessions/ files and the creation of the profile's projects/{projectKey}/ directory land in different steps from run to run and are not compared; every other file change (projects/{projectKey}/memory/ and the temporary directory included) is compared per step. Sizes of files that hold the workspace path (settings.json, known_marketplaces.json, installed_plugins.json) grow with the path's length and are not compared."
   ],
-  "coverage": "Two runs in separate fresh profiles agreed on every settled screen, every compared file change per step, the hook runs and their environment, the request models and the proxy request lines. Not covered: user and local scope installs from the panel, 'Disable for me' (settings.local.json), git-hosted marketplaces, plugin updates, and removal of the marketplace itself."
+  "remeasure": {
+    "evidenceId": "9cde8dd1-4551-46be-843b-a4b20b1b3683",
+    "cases": [
+      "both launches as written, with the logger answering as soon as each request head arrived (e2-tty-market-install, run-1 and run-2)",
+      "launch 1 as written, with the logger holding each 403 until 100 ms after the accept (e2-tty-market-l1, run-1 and run-2)"
+    ],
+    "conditions": [
+      "the conditions and step script of this fixture, each run in a fresh probe root under its own probe directory; the proxy variables pointed at the runner's assigned port (127.0.0.1:19171), held by the runner's refusing logger, which records the client process and the time of each accept and 403"
+    ],
+    "observed": "the four runs agreed with each other and with both runs of the main evidence (launch 1 only for e2-tty-market-l1) on every settled screen except the timed footer suffix of the snapshot after the marketplace add (normalizations), on every compared per-step file change, the hook runs and their environment, the request models and exit status 0. The per-step changes include projects/{projectKey}/memory/ and claude/{hex16}/{sessionId}/started at the first prompt, which the main evidence also shows. Every CONNECT came from claude.exe: downloads.claude.ai at start and, during the step that opened the install panel, api.anthropic.com and storage.googleapis.com three times with 1 ms refusals or twice with 100 ms refusals (network.storageCount); launch 2 sent none. No non-loopback endpoint, no SSH stub line, no Credential Manager change and no process left"
+  },
+  "coverage": "Two runs in separate fresh profiles agreed on every settled screen, every compared file change per step, the hook runs and their environment, the request models and the proxy request lines; four more runs (remeasure) agreed with them, apart from the timed footer suffix and the storage.googleapis.com count, which follows the proxy's refusal latency. Not covered: user and local scope installs from the panel, 'Disable for me' (settings.local.json), git-hosted marketplaces, plugin updates, and removal of the marketplace itself."
 }
