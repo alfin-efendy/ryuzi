@@ -138,3 +138,39 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
     - Revocation reported by a Provider.
     - The effort half of the relaunch and the relaunch after `s` (entry 7). The comparator's '● high · /effort' row is not shown by Ryuzi.
     - The comparator's 'not used here … /config' row and its 'Once fixed' placeholder.
+- 2026-12-08, workflow under owner delegation, fix round after the Parity check of `5473465` (evidence `42dedd14-72af-4736-b3f0-075aa83ecf5d`). That check matched six entries and found one mismatch, on [P07-dpapi-failure](../clearances/P07-dpapi-failure.json).
+  - Commits:
+    - `e1d2869`: the fix, three new tests and the updated clearance [P07-dpapi-failure](../clearances/P07-dpapi-failure.json).
+    - This comment.
+  - Mismatch (Parity, `42dedd14`, checked `5473465`): with `credentials.json` as a folder, the save fails and the result row 'Couldn't save your Anthropic key: <path>: <reason> · Not logged in' is longer than the screen. Ryuzi cut it at the right edge at 120x40 and at 80x24, so the reason and 'Not logged in' were never shown. The Ratatui test passed only because its reason was short.
+    - Fixed in `e1d2869`: every result row of a submitted entry now wraps instead of being cut, in a column that starts five cells in and ends at the right edge. The rows after the first start five cells in. Breaks follow the notice rules already measured: at single spaces, and a word longer than the column is broken by character.
+    - Sources of the rule:
+      - At 120 columns the comparator's /effort results wrap at 115 cells: `fixtures/selection/effort-command-120x40.json` rows 14-15, 24 and 27-28, and `effort-levels-and-ultracode-120x40.json` rows 11-12 (evidence `e9325cf3-6717-42a5-8ebe-851cb6f939f2`).
+      - For other widths, a static reading: the bundle's '⎿' row gives its text the screen width less its five-cell prefix.
+      - A word longer than the column: the comparator's notices (evidence `72a1d676-6f4f-438c-959e-441df441dbe5`, long80).
+    - The row is shared by every command result, so other long results (a `/model` save failure, for example) now wrap too. No existing test or fixture expectation changed.
+  - Test first, each with `5473465`'s `src/adapters/input/tui/view.rs` and the new tests:
+    - `a_long_result_wraps_five_cells_in_across_the_whole_width` (view.rs) failed: the /effort result came back as one row.
+    - `a_save_failure_naming_a_long_path_is_shown_whole` (Ratatui, a folder in place of the file) failed: the result was one row, cut at the right edge.
+    - `a_key_that_cannot_be_saved_is_reported_whole` (pseudo console at 120x40, then 80x24, a folder in place of `credentials.json`, and `ANTHROPIC_MODEL` set so that a later prompt is refused with 'Not logged in · Please run /login', as the Parity run reported) failed at 120x40: the result was one row ending '…\profile\creden'.
+    - All three pass at `e1d2869`. The pseudo-console test requires every character of the row on screen, in order; where the rows break depends on the probe's path, so the break positions are pinned by the view.rs test.
+  - Checks at `e1d2869`, with `RYUZI_TEST_ROOT`, TEMP and TMP under the probe root:
+    - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` pass.
+    - `cargo test --locked` passes: 237 unit, 4 cli_auth, 23 cli_root, 1 cli_version, 25 print (1 ignored) and 1 terminal_shell tests.
+    - The pseudo-console lane (`--no-fail-fast -- --ignored --test-threads=1`, under the serial lock, with `RYUZI_TEST_PROXY` at the node's refusing logger) passes: terminal_access 7 (1 new), terminal_composer 8, terminal_discovery 8, terminal_exit 5, terminal_help 11, terminal_model 5 and terminal_shell 11. The S6 print test against the local Ollama container passes too. The lane ran on the committed source before a last doc-comment edit on `Entry::Submitted`; fmt, clippy and the unit tests ran after that edit.
+    - The logger received no connection apart from its own self-test. No comparator ran in this round, so it has no evidence ID of its own.
+  - Queued for characterize (C04, which holds the /effort fixtures), two runs per case: a '⎿' result longer than its column at 80 columns, and a word longer than the column inside one (for example `/effort <a long unbroken argument>` at 80x24). Both are inferred from the 120-column fixture and the static reading, not observed.
+  - Unverified, replacing the list in the comment above:
+    - A real CryptProtectData failure: only a refusing stand-in was used.
+    - A blob moved to another Windows account: only a scrambling stand-in and a damaged real blob were used.
+    - A null output buffer from DPAPI.
+    - Print mode with a saved key.
+    - `auth login`.
+    - The approval dialog in the onboarding layout, where the comparator asks about the key before the trust dialog.
+    - The key dialog's order and Ctrl+C on it as a fixture: observed once per case only (queued above).
+    - Replacing a saved key at `/login`.
+    - Revocation reported by a Provider.
+    - The effort half of the relaunch and the relaunch after `s` (entry 7). The comparator's '● high · /effort' row is not shown by Ryuzi.
+    - The comparator's 'not used here … /config' row and its 'Once fixed' placeholder.
+    - Disconnecting one of two Providers at binary level: this build has only the Anthropic Provider, so it is checked at S3 and on the Ratatui backend only.
+    - The comparator's wrapping of a '⎿' result at widths other than 120 columns, and of a word longer than its column (queued above).
