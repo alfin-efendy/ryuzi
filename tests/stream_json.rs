@@ -180,8 +180,9 @@ fn assert_one_session(records: &[Json]) {
 }
 
 /// What a record's value at a path is where Ryuzi's differs from the fixture's by decision:
-/// ADR 0020's values where the comparator's come from its catalog, price list or vendor features,
-/// and Ryuzi's own init values (tests' `extra` first).
+/// ADR 0020's values where the comparator's come from its catalog or price list, and ADR 0037's
+/// values for what names the product or its vendor features in system/init (tests' `extra`
+/// first).
 fn decided(path: &str, extra: &dyn Fn(&str) -> Option<Json>) -> Option<Json> {
     if let Some(value) = extra(path) {
         return Some(value);
@@ -225,7 +226,9 @@ fn assert_like(
                     matches!(actual, Json::Number(ms) if *ms >= 0.0 && ms.fract() == 0.0),
                     "{path}: {actual:?} is not ms"
                 ),
-                "{sessionId}" | "{uuid}" => {
+                // `{uuid1}`, `{uuid2}`, ... number a run's UUIDs.
+                "{sessionId}" => assert!(is_uuid_v4(actual.str()), "{path}: {actual:?}"),
+                uuid if uuid.starts_with("{uuid") => {
                     assert!(is_uuid_v4(actual.str()), "{path}: {actual:?}")
                 }
                 "{isoTime}" => assert!(is_iso_time(actual.str()), "{path}: {actual:?}"),
@@ -705,6 +708,212 @@ fn stream_json_estimates_thinking_per_delta_and_from_a_longer_signature() {
         ]
     );
     assert_eq!(run.requests.len(), 1);
+}
+
+/// Runs a variant of a fixture that gives its own mock arguments, where `{script:NAME}` stands for
+/// a file holding the fixture's script NAME, with the fixture's stdin.
+fn run_variant(fixture: &Json, variant: &Json) -> Run {
+    let mut files: Vec<(String, String)> = Vec::new();
+    let mock: Vec<String> = variant["providerArgs"]
+        .strings()
+        .into_iter()
+        .map(|arg| {
+            let Some(name) = arg
+                .strip_prefix("{script:")
+                .and_then(|rest| rest.strip_suffix('}'))
+            else {
+                return arg;
+            };
+            let file = format!("{name}.sse");
+            files.push((file.clone(), fixture["scripts"][name].str().to_owned()));
+            format!("{{dir}}/{file}")
+        })
+        .collect();
+    let mock: Vec<&str> = mock.iter().map(String::as_str).collect();
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(name, content)| (name.as_str(), content.as_str()))
+        .collect();
+    Run::new(
+        &variant["argv"].strings(),
+        fixture["stdinUtf8"].str(),
+        &mock,
+        &files,
+    )
+}
+
+/// The template of each expected record, with system/init's taken from
+/// `print/stream-json-two-deltas.json`, where the fixture refers to it.
+fn templates(expected: &Json) -> Vec<Json> {
+    let two_deltas = common::fixture("print/stream-json-two-deltas.json");
+    let init = &two_deltas["expected"]["records"].array()[0]["template"];
+    expected["records"]
+        .array()
+        .iter()
+        .map(|record| match &record["template"] {
+            Json::String(reference) if reference.contains("stream-json-two-deltas") => init.clone(),
+            template => template.clone(),
+        })
+        .collect()
+}
+
+/// The raw text of a number member in a record line, as written.
+fn raw_number<'a>(line: &'a str, name: &str) -> &'a str {
+    let rest = line
+        .split(&format!("\"{name}\":"))
+        .nth(1)
+        .unwrap_or_else(|| panic!("no {name} in {line}"));
+    &rest[..rest.find([',', '}']).unwrap_or(rest.len())]
+}
+
+/// `print/stream-json-thinking-tokens-and-signatures.json` (evidence
+/// 51c71dfe-daf7-47d6-bb02-83575a9cad7d): each thinking delta writes the block's running estimate,
+/// a carried `estimated_tokens` counts as given whatever JSON number it is (7 and 7.0 print as 7,
+/// 7.5 as 7.5, and the sum after it as 8.5), each signature delta re-estimates upward only, and
+/// the assistant record keeps the block's last signature delta.
+#[test]
+fn stream_json_thinking_estimates_and_signatures_follow_the_comparator() {
+    let fixture = common::fixture("print/stream-json-thinking-tokens-and-signatures.json");
+    for variant in fixture["variants"].array() {
+        let name = variant["variant"].str();
+        let expected = &variant["expected"];
+        let run = run_variant(&fixture, variant);
+
+        assert_eq!(run.stderr, expected["stderrUtf8"].str(), "{name}");
+        assert_eq!(run.code, Some(0), "{name}: {}", run.stdout);
+        let records = run.records();
+        let templates = templates(expected);
+        let wanted: Vec<&str> = expected["records"]
+            .array()
+            .iter()
+            .map(|record| record["record"].str())
+            .collect();
+        assert_eq!(kinds(&records), wanted, "{name}");
+        let workspace = run.dirs.workspace.to_string_lossy().into_owned();
+        for (record, template) in records.iter().zip(&templates) {
+            assert_like(record, template, "", &workspace, &no_extra);
+        }
+        // The numbers as the comparator writes them, which parsing would not tell apart.
+        let lines: Vec<&str> = run
+            .stdout
+            .lines()
+            .filter(|line| line.contains("\"subtype\":\"thinking_tokens\""))
+            .collect();
+        let estimates: Vec<&Json> = templates
+            .iter()
+            .filter(|template| template.get("subtype").map(Json::str) == Some("thinking_tokens"))
+            .collect();
+        assert_eq!(lines.len(), estimates.len(), "{name}");
+        for (line, template) in lines.iter().zip(estimates) {
+            for member in ["estimated_tokens", "estimated_tokens_delta"] {
+                let Json::Number(value) = template[member] else {
+                    panic!("{name}: {member} is not a number");
+                };
+                assert_eq!(
+                    raw_number(line, member),
+                    value.to_string(),
+                    "{name}: {line}"
+                );
+            }
+        }
+        assert_one_session(&records);
+        assert_eq!(run.requests.len(), 1, "{name}");
+    }
+}
+
+/// `print/no-content-block-follow-up.json` (evidence 51c71dfe-daf7-47d6-bb02-83575a9cad7d, ADR
+/// 0039): a reply that ends with end_turn, stop_sequence or max_tokens and no text block with
+/// non-blank text (no block, a whitespace-only text block or a thinking block only) is followed up
+/// once in the same Turn. The follow-up's prompt block gains a LF and the nudge block follows it
+/// in the same user message (the output-limit reminder after max_tokens); the empty reply is not
+/// sent back. Text output prints the follow-up's reply; JSON and stream-json report two turns and
+/// both requests' usage, stream-json the nudge as a synthetic user record; a repeated empty reply
+/// ends the Turn with an empty result after two requests.
+#[test]
+fn a_reply_with_no_visible_output_is_followed_up_once() {
+    let fixture = common::fixture("print/no-content-block-follow-up.json");
+    for variant in fixture["variants"].array() {
+        let name = variant["variant"].str();
+        let expected = &variant["expected"];
+        let run = run_variant(&fixture, variant);
+
+        assert_eq!(run.stderr, expected["stderrUtf8"].str(), "{name}");
+        assert_eq!(run.code, Some(0), "{name}: {}", run.stdout);
+        let workspace = run.dirs.workspace.to_string_lossy().into_owned();
+        if let Some(stdout) = expected.get("stdoutUtf8") {
+            assert_eq!(run.stdout, stdout.str(), "{name}");
+        } else if let Some(result) = expected.get("result") {
+            let records = run.records();
+            assert_eq!(records.len(), 1, "{name}: {}", run.stdout);
+            assert_like(&records[0], result, "", &workspace, &no_extra);
+        } else {
+            let records = run.records();
+            let templates = templates(expected);
+            assert_eq!(records.len(), templates.len(), "{name}: {}", run.stdout);
+            for (record, template) in records.iter().zip(&templates) {
+                assert_like(record, template, "", &workspace, &no_extra);
+            }
+            assert_one_session(&records);
+        }
+        let requests = expected["requests"].array();
+        let bodies = run.bodies();
+        assert_eq!(bodies.len(), requests.len(), "{name}");
+        for (body, request) in bodies.iter().zip(requests) {
+            // The comparator's attribution and environment messages are its own.
+            let wanted: Vec<&str> = request["messages"][0]["content"]
+                .array()
+                .iter()
+                .filter(|block| !matches!(block, Json::String(_)))
+                .map(|block| block["text"].str())
+                .collect();
+            let messages = body["messages"].array();
+            assert_eq!(messages.len(), 1, "{name}: {body:?}");
+            assert_eq!(messages[0]["role"].str(), "user", "{name}");
+            let sent: Vec<&str> = messages[0]["content"]
+                .array()
+                .iter()
+                .map(|block| block["text"].str())
+                .collect();
+            assert_eq!(sent, wanted, "{name}");
+        }
+        run.assert_entries();
+    }
+}
+
+/// ADR 0037: system/init keeps every key of the comparator's, in its order and JSON type, with
+/// Ryuzi's version, the key source Ryuzi used, and the values that describe Ryuzi for the vendor
+/// features it does not have.
+#[test]
+fn system_init_keeps_every_key_with_ryuzis_values() {
+    let fixture = common::fixture("print/stream-json-two-deltas.json");
+    let template = &fixture["expected"]["records"].array()[0]["template"];
+    let mock = ["--target-model", MODEL, "--respond", "reply:Hello world."];
+    let run = Run::new(&fixture["argv"].strings(), "", &mock, &[]);
+
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    let init = &run.records()[0];
+    assert_eq!(names(init), names(template));
+    let text = |value: &str| Json::String(value.to_owned());
+    let values = [
+        ("apiKeySource", text("ANTHROPIC_API_KEY")),
+        ("claude_code_version", text(env!("CARGO_PKG_VERSION"))),
+        ("analytics_disabled", Json::Bool(true)),
+        ("product_feedback_disabled", Json::Bool(true)),
+        ("served_by_anthropic", Json::Bool(false)),
+        ("sandbox_enabled", Json::Bool(false)),
+        ("messaging_socket_path", text("")),
+        ("fast_mode_state", text("off")),
+        ("fast_mode_disabled_reason", text("sdk_opt_in_required")),
+        ("per_turn_effort_active", Json::Bool(false)),
+        ("ultrathink_available", Json::Bool(false)),
+        ("ultrathink_typed_raises", Json::Bool(false)),
+        ("view_mode", text("default")),
+        ("powershell_path", text("")),
+    ];
+    for (name, value) in values {
+        assert_eq!(init[name], value, "{name}");
+    }
+    assert_eq!(init["memory_paths"]["auto"], text(""));
 }
 
 /// A server that sends no request-id header, as the local Ollama server does: the assistant
