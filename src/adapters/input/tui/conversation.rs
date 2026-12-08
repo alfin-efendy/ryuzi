@@ -1,0 +1,483 @@
+//! The conversation in the shell (ADR 0001, plans/001-product-design.md "Routing, access and
+//! consent"): `/login <provider>` and `/model <selector>` with their results, the consent panel a
+//! transfer of history waits on, and submitted prompts, each sent on its own thread while the
+//! spinner runs, with the reply drawn once its text block ends
+//! (fixtures/terminal/stream-two-chunks-120x40.json). Wording without a comparator equivalent is
+//! Ryuzi's own.
+
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use super::keys::Key;
+use super::view::{self, Entry};
+use super::wrap;
+use crate::adapters::input::selection;
+use crate::adapters::output::process;
+use crate::application::chat::{Chat, Delta, LoginError, Outgoing};
+use crate::domain::model::ModelRef;
+use crate::domain::session::{Choice, Consent, Denied, Login};
+use crate::domain::turn::TurnError;
+
+/// The spinner's frames, played forward then back as the comparator plays its own on terminals
+/// other than Ghostty (static reading of its bundle; the frame is normalized in
+/// fixtures/terminal/stream-two-chunks-120x40.json), one every [`SPIN`], a period of Ryuzi's own.
+const SPINNER: [char; 12] = ['·', '✢', '*', '✶', '✻', '✽', '✽', '✻', '✶', '*', '✢', '·'];
+const SPIN: Duration = Duration::from_millis(120);
+/// How long a Turn runs before the spinner shows its elapsed seconds with no reply text yet, as
+/// the comparator's did (evidence 4732bd02-3b6b-4d20-b5b0-cdd6bd633eed, claude-b-stream-one-line
+/// run 2; its bundle's spinner, static reading).
+const TIMER: Duration = Duration::from_millis(16_000);
+/// How often the shell looks for a running Turn's events.
+const POLL: Duration = Duration::from_millis(40);
+
+/// The settings file whose `model` setting decides the default for new sessions, when it is the
+/// local or the project file, and that setting: /model names it when it pins another Model.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pin {
+    pub file: String,
+    pub model: String,
+}
+
+/// Saves a selection as the `model` user setting, the default for new sessions, or says why it
+/// was not saved.
+pub type Save = Box<dyn FnMut(&str) -> Result<(), String>>;
+
+pub struct Conversation {
+    chat: Chat,
+    running: Option<Running>,
+    panel: Option<Panel>,
+    /// The notice under the header naming the file the Active Model came from, while that Model
+    /// is active.
+    origin: Option<(ModelRef, String)>,
+    pin: Option<Pin>,
+    save: Save,
+    detailed: bool,
+}
+
+/// A Turn whose thread is sending its request and reading the reply.
+struct Running {
+    events: Receiver<Event>,
+    started: Instant,
+    /// Characters of reply text received.
+    received: usize,
+    /// The text of the block being received, and of the whole reply.
+    block: String,
+    reply: String,
+}
+
+enum Event {
+    Delta(Delta),
+    End(Result<(), TurnError>),
+}
+
+/// The consent panel: the selection waiting for an answer, the command line that made it, the
+/// target Provider's name, and the focused choice.
+struct Panel {
+    consent: Consent,
+    line: String,
+    selector: String,
+    name: String,
+    focus: usize,
+}
+
+impl Conversation {
+    pub fn new(chat: Chat, pin: Option<Pin>, save: Save) -> Conversation {
+        Conversation {
+            chat,
+            running: None,
+            panel: None,
+            origin: None,
+            pin,
+            save,
+            detailed: false,
+        }
+    }
+
+    /// Adds the notice under the header that the Active Model came from `file`.
+    pub fn with_origin(mut self, file: &str) -> Conversation {
+        self.origin = self.chat.active().map(|model| {
+            let text = format!("Using {} (from {file}) · /model", model.id);
+            (model.clone(), text)
+        });
+        self
+    }
+
+    /// Whether a Turn is running.
+    pub fn busy(&self) -> bool {
+        self.running.is_some()
+    }
+
+    /// Whether the consent panel or the detailed transcript stands in the composer's place, so
+    /// that nothing reaches the hidden draft.
+    pub fn modal(&self) -> bool {
+        self.panel.is_some() || self.detailed
+    }
+
+    /// Whether the conversation takes a key before the composer: every key while the consent
+    /// panel is open or the detailed transcript is shown, and Ctrl+O, which toggles that
+    /// transcript.
+    pub fn key(&mut self, key: Key, transcript: &mut Vec<Entry>) -> bool {
+        if let Some(panel) = &mut self.panel {
+            match key {
+                Key::Up | Key::Down => panel.focus = 1 - panel.focus,
+                Key::Enter if panel.focus == 0 => self.accept(transcript),
+                Key::Enter | Key::Esc => self.refuse(transcript),
+                _ => {}
+            }
+            return true;
+        }
+        match key {
+            Key::CtrlO => {
+                self.detailed = !self.detailed;
+                true
+            }
+            _ => self.detailed,
+        }
+    }
+
+    /// Consent given: the target becomes the Active Model and is saved as the default. A consent
+    /// the Session no longer accepts, because its content changed, leaves the selection as it
+    /// was.
+    fn accept(&mut self, transcript: &mut Vec<Entry>) {
+        let Some(panel) = self.panel.take() else {
+            return;
+        };
+        let result = match self.chat.confirm() {
+            Some(model) => self.set(&model, &panel.selector),
+            None => vec![self.kept()],
+        };
+        transcript.push(Entry::Submitted {
+            line: panel.line,
+            result,
+        });
+    }
+
+    /// Consent refused: the selection stays.
+    fn refuse(&mut self, transcript: &mut Vec<Entry>) {
+        let Some(panel) = self.panel.take() else {
+            return;
+        };
+        self.chat.cancel();
+        transcript.push(Entry::Submitted {
+            line: panel.line,
+            result: vec![self.kept()],
+        });
+    }
+
+    /// The result row of a selection that left the Active Model as it was, as the comparator's
+    /// Esc result names it (fixtures/selection/env-model-120x40.json).
+    fn kept(&self) -> String {
+        match self.chat.active() {
+            Some(model) => format!("Kept model as {}", model.id),
+            None => "Kept no model selected".to_owned(),
+        }
+    }
+
+    /// `/login <provider>`, typed as `line`.
+    pub fn login(&mut self, provider: &str, line: String, transcript: &mut Vec<Entry>) {
+        let result = match self.chat.login(provider) {
+            Ok(logged) => match logged.login {
+                Login::Adopted(model) => {
+                    format!("Logged in to {} · Using {}", logged.name, model.id)
+                }
+                Login::Kept => format!("Logged in to {}", logged.name),
+                Login::AccessOnly => {
+                    format!(
+                        "Logged in to {} · Run /model to choose a model",
+                        logged.name
+                    )
+                }
+            },
+            Err(LoginError::UnknownProvider(id)) => format!("Unknown provider: {id}"),
+            Err(LoginError::NoCredential(name)) => format!("No credential for {name}"),
+            Err(LoginError::Failed { name, reason }) => format!("Login to {name} failed: {reason}"),
+        };
+        transcript.push(Entry::Submitted {
+            line,
+            result: vec![result],
+        });
+    }
+
+    /// `/logout <provider>`, typed as `line`: the Provider's credential and access go, and so
+    /// does an Active Model there; the history stays.
+    pub fn logout(&mut self, provider: &str, line: String, transcript: &mut Vec<Entry>) {
+        let result = match self.chat.name(provider).map(str::to_owned) {
+            Some(name) => {
+                self.chat.logout(provider);
+                if self.chat.active().is_none() {
+                    self.origin = None;
+                }
+                format!("Logged out of {name}")
+            }
+            None => format!("Unknown provider: {provider}"),
+        };
+        transcript.push(Entry::Submitted {
+            line,
+            result: vec![result],
+        });
+    }
+
+    /// `/model <selector>`, typed as `line`: sets the Model, or opens the consent panel when the
+    /// history would go to a new destination.
+    pub fn model(&mut self, selector: &str, line: String, transcript: &mut Vec<Entry>) {
+        let result = match self.chat.choose(selector) {
+            Ok(Choice::Selected(model)) => self.set(&model, selector),
+            Ok(Choice::Confirm(consent)) => {
+                let name = self.chat.name(&consent.target.provider).unwrap_or_default();
+                self.panel = Some(Panel {
+                    name: name.to_owned(),
+                    consent,
+                    line,
+                    selector: selector.to_owned(),
+                    focus: 0,
+                });
+                return;
+            }
+            Ok(Choice::Wait(_)) => vec![format!(
+                "{} · Run /model again once the reply ends",
+                self.kept()
+            )],
+            Err(unresolved) => vec![selection::unresolved(&unresolved)],
+        };
+        transcript.push(Entry::Submitted { line, result });
+    }
+
+    /// Saves `selector` as the default for new sessions, and returns the result rows of /model
+    /// setting `model`, worded as the comparator's (evidence
+    /// 9073b279-a8ab-44a8-8a15-b92411b8c6d4; a failed save as its bundle words it, static
+    /// reading): the setting the local or project file pins is named when it differs, whether or
+    /// not the save succeeded. The notice under the header goes with the Model it named.
+    fn set(&mut self, model: &ModelRef, selector: &str) -> Vec<String> {
+        let saved = (self.save)(selector);
+        if self
+            .origin
+            .as_ref()
+            .is_some_and(|(named, _)| named != model)
+        {
+            self.origin = None;
+        }
+        let mut rows = vec![match saved {
+            Ok(()) => format!(
+                "Set model to {} and saved as your default for new sessions",
+                model.id
+            ),
+            Err(why) => format!(
+                "Set model to {} for this session only · couldn't save it as your default: {why}",
+                model.id
+            ),
+        }];
+        if let Some(pin) = self.pin.as_ref().filter(|pin| pin.model != selector) {
+            rows.push(format!(
+                "     {} pins {} — that applies on restart",
+                pin.file, pin.model
+            ));
+        }
+        rows
+    }
+
+    /// A submitted prompt: echoed, and sent on its own thread when the Session may send it.
+    pub fn submit(&mut self, prompt: String, now: Instant, transcript: &mut Vec<Entry>) {
+        let result = match self.chat.submit(&prompt) {
+            Ok(outgoing) => {
+                self.running = Some(start(outgoing, now));
+                Vec::new()
+            }
+            Err(denied) => vec![refusal(&denied)],
+        };
+        transcript.push(Entry::Submitted {
+            line: prompt,
+            result,
+        });
+    }
+
+    /// Takes the events the running Turn's thread sent: a text block's end adds the reply, and
+    /// the Turn's end adds the completion row.
+    pub fn poll(&mut self, now: Instant, transcript: &mut Vec<Entry>) {
+        let Some(running) = &mut self.running else {
+            return;
+        };
+        let ended = loop {
+            match running.events.try_recv() {
+                Ok(Event::Delta(Delta::Text(text))) => {
+                    running.received += text.chars().count();
+                    running.block.push_str(&text);
+                    running.reply.push_str(&text);
+                }
+                Ok(Event::Delta(Delta::BlockEnd)) => {
+                    let block = std::mem::take(&mut running.block);
+                    if !block.is_empty() {
+                        transcript.push(Entry::Reply(block));
+                    }
+                }
+                Ok(Event::End(result)) => break result,
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => {
+                    break Err(TurnError::Failed("the request ended unexpectedly".into()))
+                }
+            }
+        };
+        let block = std::mem::take(&mut running.block);
+        let reply = std::mem::take(&mut running.reply);
+        let elapsed = now.saturating_duration_since(running.started);
+        self.running = None;
+        match ended {
+            Ok(()) => {
+                if !block.is_empty() {
+                    transcript.push(Entry::Reply(block));
+                }
+                self.chat.finish(&reply);
+                transcript.push(Entry::Row(format!(
+                    "✻ Worked for {} · done {}",
+                    duration(elapsed),
+                    process::clock()
+                )));
+            }
+            Err(error) => {
+                self.chat.fail();
+                transcript.push(Entry::Row(format!("  ⎿ \u{a0}{}", failure(&error))));
+            }
+        }
+    }
+
+    /// When the shell next looks for a running Turn's events.
+    pub fn deadline(&self, now: Instant) -> Option<Instant> {
+        self.running.as_ref().map(|_| now + POLL)
+    }
+
+    /// Header row 2's label for the Active Model.
+    pub fn model_label(&self) -> Option<String> {
+        let model = self.chat.active()?;
+        let billing = self.chat.billing().map(view::billing).unwrap_or_default();
+        Some(view::model_label(&model.id, billing))
+    }
+
+    /// The notice under the header.
+    pub fn startup(&self) -> Option<String> {
+        self.origin.as_ref().map(|(_, text)| text.clone())
+    }
+
+    pub fn detailed(&self) -> bool {
+        self.detailed
+    }
+
+    /// The spinner row of a running Turn at `now`: the frame and verb, and from the first reply
+    /// text on the elapsed time and the received text's length divided by four and rounded.
+    /// Before any reply text, the elapsed time alone once [`TIMER`] has passed.
+    pub fn spinner(&self, now: Instant) -> Option<String> {
+        let running = self.running.as_ref()?;
+        let elapsed = now.saturating_duration_since(running.started);
+        let frame = (elapsed.as_millis() / SPIN.as_millis()) as usize % SPINNER.len();
+        let mut row = format!("{} Working…", SPINNER[frame]);
+        if running.received > 0 {
+            let tokens = (running.received + 2) / 4;
+            row.push_str(&format!(" ({} · ↓ {tokens} tokens)", duration(elapsed)));
+        } else if elapsed > TIMER {
+            row.push_str(&format!(" ({})", duration(elapsed)));
+        }
+        Some(row)
+    }
+
+    /// The consent panel's rows on a screen `width` columns wide, in the pattern of the
+    /// comparator's model switch confirmation (fixtures/selection/model-picker-populated-120x40.json).
+    pub fn panel(&self, width: usize) -> Option<Vec<String>> {
+        let panel = self.panel.as_ref()?;
+        let target = &panel.consent.target;
+        let explanation = format!(
+            "Switching to {} on {} sends it the {} messages of this conversation with your next \
+             prompt. Nothing is sent until then.",
+            target.id, panel.name, panel.consent.messages
+        );
+        let marker = |index| if panel.focus == index { '❯' } else { ' ' };
+        let mut rows = vec![
+            "▔".repeat(width),
+            "  Switch model?".to_owned(),
+            format!(
+                "  {} receives this conversation with your next prompt",
+                panel.name
+            ),
+            String::new(),
+        ];
+        rows.extend(
+            wrap::words(&explanation, width.saturating_sub(4).max(1))
+                .into_iter()
+                .map(|row| format!("  {row}")),
+        );
+        rows.push(String::new());
+        rows.push(format!("  {} 1. Yes, switch to {}", marker(0), target.id));
+        rows.push(format!("  {} 2. No, go back", marker(1)));
+        rows.push(String::new());
+        rows.push("  Enter to confirm · Esc to cancel".to_owned());
+        Some(rows)
+    }
+}
+
+/// A Turn's elapsed time as the spinner and completion rows write it, in the comparator's format:
+/// whole seconds under a minute; from a minute on, minutes and seconds rounded to the nearest
+/// second, with hours before them from an hour on, and days, hours and minutes from a day on
+/// (evidence 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa, claude-b-stream-one-line run 1: '1m 1s' at
+/// 61,143 ms; hours and days by static reading of its bundle's duration format).
+pub fn duration(elapsed: Duration) -> String {
+    let ms = elapsed.as_millis();
+    if ms < 60_000 {
+        return format!("{}s", ms / 1000);
+    }
+    let mut days = ms / 86_400_000;
+    let mut hours = ms % 86_400_000 / 3_600_000;
+    let mut minutes = ms % 3_600_000 / 60_000;
+    let mut seconds = (ms % 60_000 + 500) / 1000;
+    if seconds == 60 {
+        seconds = 0;
+        minutes += 1;
+    }
+    if minutes == 60 {
+        minutes = 0;
+        hours += 1;
+    }
+    if hours == 24 {
+        hours = 0;
+        days += 1;
+    }
+    match (days, hours) {
+        (0, 0) => format!("{minutes}m {seconds}s"),
+        (0, _) => format!("{hours}h {minutes}m {seconds}s"),
+        _ => format!("{days}d {hours}h {minutes}m"),
+    }
+}
+
+/// Sends a submitted prompt's request on its own thread, whose events the shell polls.
+fn start(outgoing: Outgoing, now: Instant) -> Running {
+    let (send, events) = mpsc::channel();
+    thread::spawn(move || {
+        let parts = send.clone();
+        let result = outgoing.run(&mut |delta| {
+            let _ = parts.send(Event::Delta(delta));
+        });
+        let _ = send.send(Event::End(result));
+    });
+    Running {
+        events,
+        started: now,
+        received: 0,
+        block: String::new(),
+        reply: String::new(),
+    }
+}
+
+/// Why a submitted prompt was not sent. A Model without Provider access is refused in the words of
+/// the comparator's message for a request without a credential (static reading of its bundle, not
+/// compared).
+fn refusal(denied: &Denied) -> String {
+    match denied {
+        Denied::NoModel => "No model selected · Run /model to choose one".to_owned(),
+        Denied::NotLoggedIn(_) => "Not logged in · Please run /login".to_owned(),
+        Denied::OtherProvider { recipient, .. } => format!("Not sent to {recipient}"),
+        Denied::AwaitingPrompt | Denied::TurnRunning => "Not sent".to_owned(),
+    }
+}
+
+fn failure(error: &TurnError) -> String {
+    match error {
+        TurnError::Failed(reason) | TurnError::Invalid(reason) => reason.clone(),
+    }
+}

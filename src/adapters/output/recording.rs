@@ -1,0 +1,114 @@
+//! Deterministic Provider adapters for tests: each records the requests it receives and the logins
+//! it answers, and replies with fixed text, released one part at a time when gated.
+
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+
+use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
+use crate::domain::turn::TurnError;
+
+pub struct Recording {
+    id: &'static str,
+    name: &'static str,
+    catalog: Catalog,
+    /// The reply's text parts; `None` for '<name> reply <n>.' to the n-th request.
+    pieces: Option<Vec<String>>,
+    /// Each part, the block's end and the message's end wait for one release.
+    gate: Mutex<Option<Receiver<()>>>,
+    requests: Mutex<Vec<Request>>,
+    /// The secret of each credential a login used.
+    logins: Mutex<Vec<String>>,
+}
+
+impl Recording {
+    /// A Provider whose catalog lists `models` and names `default`.
+    pub fn new(
+        id: &'static str,
+        name: &'static str,
+        models: &[&str],
+        default: Option<&str>,
+    ) -> Recording {
+        Recording {
+            id,
+            name,
+            catalog: Catalog {
+                models: Some(models.iter().map(|id| id.to_string()).collect()),
+                default: default.map(str::to_owned),
+            },
+            pieces: None,
+            gate: Mutex::new(None),
+            requests: Mutex::new(Vec::new()),
+            logins: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// The Provider replies with `pieces`, each sent only when released through the returned
+    /// sender, then the block's end and the message's end, each released the same way.
+    pub fn gated(mut self, pieces: &[&str]) -> (Recording, Sender<()>) {
+        let (release, gate) = mpsc::channel();
+        self.pieces = Some(pieces.iter().map(|piece| piece.to_string()).collect());
+        self.gate = Mutex::new(Some(gate));
+        (self, release)
+    }
+
+    pub fn shared(self) -> Arc<Recording> {
+        Arc::new(self)
+    }
+
+    pub fn requests(&self) -> Vec<Request> {
+        self.requests.lock().unwrap().clone()
+    }
+
+    pub fn logins(&self) -> Vec<String> {
+        self.logins.lock().unwrap().clone()
+    }
+
+    fn wait(&self) {
+        if let Some(gate) = self.gate.lock().unwrap().as_ref() {
+            let _ = gate.recv();
+        }
+    }
+}
+
+impl Provider for Recording {
+    fn id(&self) -> &str {
+        self.id
+    }
+
+    fn name(&self) -> &str {
+        self.name
+    }
+
+    fn connect(&self, credential: &Credential) -> Result<Catalog, String> {
+        self.logins
+            .lock()
+            .unwrap()
+            .push(credential.secret().to_owned());
+        Ok(self.catalog.clone())
+    }
+
+    fn stream(
+        &self,
+        request: &Request,
+        _credential: &Credential,
+        delta: &mut dyn FnMut(Delta),
+    ) -> Result<(), TurnError> {
+        let count = {
+            let mut requests = self.requests.lock().unwrap();
+            requests.push(request.clone());
+            requests.len()
+        };
+        let pieces = self
+            .pieces
+            .clone()
+            .unwrap_or_else(|| vec![format!("{} reply {count}.", self.name)]);
+        for piece in pieces {
+            self.wait();
+            delta(Delta::Text(piece));
+        }
+        self.wait();
+        delta(Delta::BlockEnd);
+        self.wait();
+        Ok(())
+    }
+}

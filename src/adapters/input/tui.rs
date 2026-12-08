@@ -5,6 +5,7 @@
 //! (ADR 0015 for what that leaves in the global state file).
 
 mod composer;
+mod conversation;
 mod draft;
 mod keys;
 mod menu;
@@ -13,7 +14,7 @@ mod view;
 mod wrap;
 
 use std::io::{self, Stdout};
-use std::path::{Path, PathBuf};
+use std::path::{Path, PathBuf, MAIN_SEPARATOR};
 use std::process::ExitCode;
 use std::time::Instant;
 
@@ -24,12 +25,15 @@ use ratatui::{Terminal, TerminalOptions, Viewport};
 
 use super::cli;
 use crate::adapters::output::{commands, files, history, process, profile, settings, temporary};
+use crate::application::chat::Chat;
+use crate::application::model::{ModelSources, Origin};
 use crate::application::workspace::{Opening, Profile};
 use crate::domain::command::Catalog;
 use crate::domain::mention;
 use crate::domain::renderer::{self, Launch, Pending, Renderer, Verdict, HEALTHY_AFTER};
 use crate::domain::workspace::{Decision, SettingsError, TrustRoot};
 use composer::{Composer, Effect, Paths, EXIT_WINDOW};
+use conversation::{Conversation, Pin, Save};
 use keys::{Input, Key};
 use menu::Menu;
 use terminal::{Console, Event};
@@ -43,14 +47,33 @@ struct Ending {
     spare_row: bool,
 }
 
+/// The Models the launch names outside the settings files.
+pub struct Models {
+    /// `--model`.
+    pub option: Option<String>,
+    /// `ANTHROPIC_MODEL` in the process environment.
+    pub environment: Option<String>,
+}
+
 /// Runs the shell in the console that stdin and stdout are attached to, offering its commands
-/// unless `slash_commands` is false.
-pub fn run<P: Profile>(opening: Opening<P>, slash_commands: bool) -> ExitCode {
+/// unless `slash_commands` is false, with `chat`'s Providers and the Model `models` or the
+/// settings files name, if any.
+pub fn run<P: Profile>(
+    opening: Opening<P>,
+    slash_commands: bool,
+    chat: Chat,
+    models: Models,
+) -> ExitCode {
     temporary::create_directory();
     let renderer = start_renderer();
     let mut boot = Boot::default();
+    let launch = Launched {
+        slash_commands,
+        chat,
+        models,
+    };
     let ended = Console::open().and_then(|mut console| {
-        let ending = session(&mut console, opening, renderer, slash_commands, &mut boot)?;
+        let ending = session(&mut console, opening, renderer, launch, &mut boot)?;
         console.close(&ending.message, ending.spare_row)?;
         // The last write to the global state file comes after the console input is back in
         // cooked mode and before the mode the shell started with returns.
@@ -148,11 +171,18 @@ impl Boot {
     }
 }
 
+/// What the command line gave the shell.
+struct Launched {
+    slash_commands: bool,
+    chat: Chat,
+    models: Models,
+}
+
 fn session<P: Profile>(
     console: &mut Console,
     mut opening: Opening<P>,
     renderer: Renderer,
-    slash_commands: bool,
+    launch: Launched,
     boot: &mut Boot,
 ) -> io::Result<Ending> {
     let workspace = opening.workspace().to_path_buf();
@@ -177,7 +207,7 @@ fn session<P: Profile>(
     let home = profile::home_dir();
     // The user's and the project's commands are read once the Workspace is open (ADR 0004,
     // ADR 0005).
-    let catalog = match slash_commands {
+    let catalog = match launch.slash_commands {
         true => Catalog::new(
             commands::user(),
             commands::project(&workspace),
@@ -186,15 +216,84 @@ fn session<P: Profile>(
         false => Catalog::default(),
     };
     let paths = WorkspaceFiles(workspace.clone());
+    let shown = view::shown_workspace(&workspace, home.as_deref());
+    let save: Save = Box::new(move |model: &str| {
+        settings::set_user_model(model).map_err(|error| {
+            let file = settings::user_settings_file();
+            unsaved(&error, file.as_deref(), home.as_deref())
+        })
+    });
     let mut shell = Shell {
-        shown: view::shown_workspace(&workspace, home.as_deref()),
+        shown,
         composer: Composer::new(catalog, Some(Box::new(paths))),
+        conversation: conversation(launch.chat, launch.models, &workspace, save),
         workspace,
         session: history::new_session_id(),
         transcript: Vec::new(),
         boot,
     };
     shell.run(console, renderer)
+}
+
+/// The conversation at launch, with the Model `--model`, `ANTHROPIC_MODEL` or the settings files
+/// of `workspace` name.
+fn conversation(chat: Chat, models: Models, workspace: &Path, save: Save) -> Conversation {
+    let settings = settings::model_settings(workspace);
+    let pin = pin(&settings);
+    let sources = ModelSources {
+        option: models.option,
+        environment: models.environment,
+        settings,
+    };
+    launched(chat, sources, pin, save)
+}
+
+/// The conversation at launch: the Model `sources` name, selected in the empty Session. A source
+/// that names no Model leaves it unset. When the project settings file named it, the notice under
+/// the header says so (fixtures/terminal/model-origin-display.json); the comparator shows none for
+/// `--model` or `ANTHROPIC_MODEL` (fixtures/selection/env-model-120x40.json).
+fn launched(mut chat: Chat, sources: ModelSources, pin: Option<Pin>, save: Save) -> Conversation {
+    let origin = sources
+        .pick()
+        .filter(|(selected, _)| chat.configure(selected).is_ok())
+        .map(|(_, origin)| origin);
+    let conversation = Conversation::new(chat, pin, save);
+    match origin {
+        Some(Origin::ProjectSettings) => conversation.with_origin(&project_file("settings.json")),
+        _ => conversation,
+    }
+}
+
+/// Why the `model` user setting was not saved to `file`: the file as the shell shows it, and that
+/// it is not a JSON object or cannot be written, in the words of the comparator's message (static
+/// reading of its bundle, not compared).
+fn unsaved(error: &io::Error, file: Option<&Path>, home: Option<&Path>) -> String {
+    let file = file
+        .map(|file| view::shown_workspace(file, home))
+        .unwrap_or_else(|| "settings.json".into());
+    match error.kind() {
+        io::ErrorKind::InvalidData => format!("{file} isn't valid JSON"),
+        _ => format!("{file} can't be written ({error})"),
+    }
+}
+
+/// The local or project settings file whose `model` setting decides over the lower files, and
+/// that setting.
+fn pin(settings: &[Option<String>; 3]) -> Option<Pin> {
+    let names = ["settings.local.json", "settings.json"];
+    let (name, model) = names
+        .into_iter()
+        .zip(settings)
+        .find_map(|(name, model)| Some((name, model.clone()?)))?;
+    Some(Pin {
+        file: project_file(name),
+        model,
+    })
+}
+
+/// A file of the project settings directory as the shell names it, with the platform's separator.
+fn project_file(name: &str) -> String {
+    format!(".ryuzi{MAIN_SEPARATOR}{name}")
 }
 
 /// The Workspace's files, as the @ list offers them.
@@ -350,12 +449,13 @@ fn ask(console: &mut Console, dialog: &Dialog) -> io::Result<Answer> {
     Ok(answer)
 }
 
-/// The composer and what it needs to act on its effects.
+/// The composer, the conversation and what they need to act on their effects.
 struct Shell<'a> {
     workspace: PathBuf,
     shown: String,
     session: String,
     composer: Composer,
+    conversation: Conversation,
     /// The notices and command results shown above the composer.
     transcript: Vec<Entry>,
     boot: &'a mut Boot,
@@ -387,9 +487,57 @@ struct Shown {
     menu: Option<Menu>,
     notice: Option<String>,
     footer: Option<&'static str>,
+    model: Option<String>,
+    startup: Option<String>,
+    spinner: Option<String>,
+    panel: Option<Vec<String>>,
+    detailed: bool,
 }
 
 impl Shell<'_> {
+    /// Acts on `input` at `now` on a screen `width` columns wide and `height` rows high, and
+    /// returns the effects that read or write outside the shell. The consent panel and the
+    /// detailed transcript take keys before the composer, and a paste does not reach the draft
+    /// they hide.
+    fn input(&mut self, input: Input, now: Instant, width: usize, height: usize) -> Vec<Effect> {
+        match input {
+            Input::Key(key) if self.conversation.key(key, &mut self.transcript) => {
+                return Vec::new()
+            }
+            Input::Paste(_) if self.conversation.modal() => return Vec::new(),
+            _ => {}
+        }
+        self.composer.set_busy(self.conversation.busy());
+        let mut effects = Vec::new();
+        for effect in self.composer.handle(input, now, width, height) {
+            match effect {
+                Effect::Transcript(entry) => self.transcript.push(entry),
+                Effect::Submit(prompt) => {
+                    self.conversation.submit(prompt, now, &mut self.transcript)
+                }
+                Effect::Login { provider, line } => {
+                    self.conversation
+                        .login(&provider, line, &mut self.transcript)
+                }
+                Effect::Logout { provider, line } => {
+                    self.conversation
+                        .logout(&provider, line, &mut self.transcript)
+                }
+                Effect::Model { selector, line } => {
+                    self.conversation
+                        .model(&selector, line, &mut self.transcript)
+                }
+                effect => effects.push(effect),
+            }
+        }
+        effects
+    }
+
+    /// Takes the running Turn's events at `now`.
+    fn tick(&mut self, now: Instant) {
+        self.conversation.poll(now, &mut self.transcript);
+    }
+
     /// Runs the composer until it exits.
     fn run(&mut self, console: &mut Console, renderer: Renderer) -> io::Result<Ending> {
         let mut drawing = self.open(console, renderer, None)?;
@@ -399,20 +547,25 @@ impl Shell<'_> {
             if !console.queued() {
                 self.draw(&mut drawing)?;
             }
-            let deadline = match (self.composer.deadline(), self.boot.deadline()) {
-                (Some(one), Some(other)) => Some(one.min(other)),
-                (one, other) => one.or(other),
-            };
+            let deadline = [
+                self.composer.deadline(),
+                self.boot.deadline(),
+                self.conversation.deadline(Instant::now()),
+            ]
+            .into_iter()
+            .flatten()
+            .min();
             let event = console.next(deadline)?;
             let now = Instant::now();
             self.boot.tick(now);
+            self.tick(now);
             match event {
                 None => self.composer.expire(now),
                 Some(Event::Resize) => drawing.shown = None,
                 Some(Event::Input(input)) => {
                     let (width, height) = size()?;
                     let width = view::text_width(width);
-                    for effect in self.composer.handle(input, now, width, height) {
+                    for effect in self.input(input, now, width, height) {
                         match effect {
                             Effect::History(text) => {
                                 let _ = history::append(&text, &self.workspace, &self.session);
@@ -425,7 +578,12 @@ impl Shell<'_> {
                                 self.composer.set_renderer(target);
                                 drawing = self.switch(console, drawing, target, &command)?;
                             }
-                            Effect::Transcript(entry) => self.transcript.push(entry),
+                            // The shell's own effects were taken in `input`.
+                            Effect::Transcript(_)
+                            | Effect::Submit(_)
+                            | Effect::Login { .. }
+                            | Effect::Logout { .. }
+                            | Effect::Model { .. } => {}
                         }
                     }
                 }
@@ -451,7 +609,16 @@ impl Shell<'_> {
                 console.start_inline()?;
                 let (width, _) = size()?;
                 let mut text = String::new();
-                for row in view::classic_header(width, &self.shown, message) {
+                let model = self.conversation.model_label();
+                let startup = self.conversation.startup();
+                let header = view::classic_header(
+                    width,
+                    &self.shown,
+                    message,
+                    model.as_deref(),
+                    startup.as_deref(),
+                );
+                for row in header {
                     text.push_str(&row);
                     text.push_str("\r\n");
                 }
@@ -517,6 +684,11 @@ impl Shell<'_> {
             menu: self.composer.menu(),
             notice: self.composer.notice(),
             footer: self.composer.footer(),
+            model: self.conversation.model_label(),
+            startup: self.conversation.startup(),
+            spinner: self.conversation.spinner(Instant::now()),
+            panel: self.conversation.panel(width),
+            detailed: self.conversation.detailed(),
         };
         let frame = Frame {
             workspace: &self.shown,
@@ -526,6 +698,11 @@ impl Shell<'_> {
             menu: shown.menu.clone(),
             notice: shown.notice.clone(),
             footer: shown.footer,
+            model: shown.model.clone(),
+            startup: shown.startup.clone(),
+            spinner: shown.spinner.clone(),
+            panel: shown.panel.clone(),
+            detailed: shown.detailed,
         };
         (shown, frame)
     }
@@ -592,3 +769,6 @@ fn size() -> io::Result<(usize, usize)> {
 fn backend() -> CrosstermBackend<Stdout> {
     CrosstermBackend::new(io::stdout())
 }
+
+#[cfg(test)]
+mod tests;

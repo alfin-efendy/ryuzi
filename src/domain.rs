@@ -7,5 +7,6 @@ pub mod fuzzy;
 pub mod mention;
 pub mod model;
 pub mod renderer;
+pub mod session;
 pub mod turn;
 pub mod workspace;

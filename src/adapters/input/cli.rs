@@ -24,10 +24,11 @@ pub enum Invocation {
         verbose: bool,
     },
     Help,
-    /// No arguments, or only `--disable-slash-commands`: the interactive shell, with or without
-    /// its commands.
+    /// No arguments, only `--disable-slash-commands`, or only `--model` and its value: the
+    /// interactive shell, with or without its commands, and the Model the option names.
     Interactive {
         slash_commands: bool,
+        model: Option<String>,
     },
     /// One prompt, answered on stdout without a session.
     Print(PrintOptions),
@@ -136,10 +137,18 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
     match args.as_deref() {
         Some([]) => Ok(Invocation::Interactive {
             slash_commands: true,
+            model: None,
         }),
         Some(["--disable-slash-commands"]) => Ok(Invocation::Interactive {
             slash_commands: false,
+            model: None,
         }),
+        Some(["--model", model]) if !model.is_empty() && !model.starts_with('-') => {
+            Ok(Invocation::Interactive {
+                slash_commands: true,
+                model: Some(model.to_string()),
+            })
+        }
         Some(["--version" | "-v" | "-V"]) => version(false),
         // Only a version flag followed by --verbose adds the commit; the reverse order does not.
         Some(["--version" | "-v" | "-V", "--verbose"]) => version(true),

@@ -21,6 +21,8 @@ pub enum Key {
     Esc,
     CtrlC,
     CtrlD,
+    /// Ctrl+O: the detailed transcript.
+    CtrlO,
     Backspace,
     Delete,
     Up,
@@ -142,6 +144,7 @@ fn next(text: &str) -> Parsed {
         '\n' => key(one, Key::Newline),
         '\x03' => key(one, Key::CtrlC),
         '\x04' => key(one, Key::CtrlD),
+        '\x0f' => key(one, Key::CtrlO),
         '\x7f' | '\x08' => key(one, Key::Backspace),
         '\t' => key(one, Key::Tab),
         c if c.is_control() => ignored(one),

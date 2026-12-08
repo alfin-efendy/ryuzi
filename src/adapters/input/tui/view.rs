@@ -13,6 +13,7 @@ use ratatui::widgets::Widget;
 use super::draft::{self, Draft};
 use super::menu::Menu;
 use super::wrap;
+use crate::application::chat::Billing;
 use crate::domain::workspace::{SettingsError, TrustRoot};
 
 pub const PRODUCT: &str = "Ryuzi";
@@ -165,15 +166,33 @@ pub fn shown_workspace(workspace: &Path, home: Option<&Path>) -> String {
     }
 }
 
-/// The composer's header rows: the logo with the product and version, the logo, and the logo
-/// with the Workspace, cut to leave four columns free, with a final '…' when cut.
-fn header(width: usize, workspace: &str) -> [String; 3] {
+/// The composer's header rows: the logo with the product and version, the logo with the Active
+/// Model's label, if any, and the logo with the Workspace, cut to leave four columns free, with a
+/// final '…' when cut.
+fn header(width: usize, workspace: &str, model: Option<&str>) -> [String; 3] {
     let room = width.saturating_sub(4 + LOGO[2].chars().count() + 1);
     [
         format!("{} {PRODUCT} v{VERSION}", LOGO[0]),
-        LOGO[1].trim_end().to_string(),
+        match model {
+            Some(model) => format!("{} {}", LOGO[1], cut(model, room)),
+            None => LOGO[1].trim_end().to_string(),
+        },
         format!("{} {}", LOGO[2], cut(workspace, room)),
     ]
+}
+
+/// Header row 2's label: the Active Model's ID unchanged (ADR 0001) and the billing label of its
+/// credential (fixtures/terminal/model-origin-display.json).
+pub fn model_label(id: &str, billing: &str) -> String {
+    format!("{id} · {billing}")
+}
+
+/// How the header names the way a credential is billed: the comparator's label for an API key
+/// (fixtures/terminal/model-origin-display.json).
+pub fn billing(billing: Billing) -> &'static str {
+    match billing {
+        Billing::ApiUsage => "API Usage Billing",
+    }
 }
 
 /// The cells the draft's text wraps at on a screen `width` columns wide: two for the prompt or
@@ -184,7 +203,7 @@ pub fn text_width(width: usize) -> usize {
 
 /// The draft as drawn: its rows, the first after '❯' and a no-break space and the others
 /// indented by two spaces, and the drawn cursor's row and cell column.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DraftView {
     pub rows: Vec<String>,
     pub cursor: (usize, usize),
@@ -229,12 +248,19 @@ pub enum Entry {
     Notice(String),
     /// A row drawn as it is.
     Row(String),
+    /// A submitted prompt or command line, after '❯' and an ordinary space, and the rows of its
+    /// result under it, the first after '⎿', a space and a no-break space
+    /// (fixtures/selection/env-model-120x40.json), the others five cells in.
+    Submitted { line: String, result: Vec<String> },
+    /// A reply's text: '● ' before its first row and two spaces before the others
+    /// (fixtures/terminal/stream-two-chunks-120x40.json).
+    Reply(String),
 }
 
 impl Entry {
     /// The entry's rows on a screen `width` columns wide. A notice's text wraps as the
     /// comparator wraps it, in a column [`NOTICE_MARGIN`] cells narrower than the screen that
-    /// starts after the glyph's two cells.
+    /// starts after the glyph's two cells. A reply wraps at words two cells in.
     pub fn rows(&self, width: usize) -> Vec<String> {
         match self {
             Entry::Notice(text) => wrap::hard(text, width.saturating_sub(NOTICE_MARGIN))
@@ -246,6 +272,32 @@ impl Entry {
                 })
                 .collect(),
             Entry::Row(row) => vec![row.clone()],
+            Entry::Submitted { line, result } => {
+                let echo = line
+                    .split('\n')
+                    .enumerate()
+                    .map(|(index, row)| match index {
+                        0 => format!("❯ {row}"),
+                        _ => format!("  {row}"),
+                    });
+                let result = result.iter().enumerate().map(|(index, row)| match index {
+                    0 => format!("  ⎿ \u{a0}{row}"),
+                    _ => format!("     {row}"),
+                });
+                echo.chain(result).collect()
+            }
+            Entry::Reply(text) => text
+                .split('\n')
+                .flat_map(|line| match line.is_empty() {
+                    true => vec![String::new()],
+                    false => wrap::words(line, width.saturating_sub(2).max(1)),
+                })
+                .enumerate()
+                .map(|(index, row)| match index {
+                    0 => format!("● {row}"),
+                    _ => format!("  {row}"),
+                })
+                .collect(),
         }
     }
 }
@@ -255,8 +307,11 @@ impl Entry {
 const NOTICE_MARGIN: usize = 10;
 
 /// What the composer shows: the Workspace, a message under the header, the transcript, the
-/// draft, the open list, the notice on the right and the hint on the left of the footer row.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// draft, the open list, the notice on the right and the hint on the left of the footer row; and
+/// the conversation's parts: the Active Model's label on header row 2, the notice under the
+/// header at start, the spinner of a running Turn, the consent panel that takes the composer's
+/// place, and whether the detailed transcript (Ctrl+O) replaces the composer.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Frame<'a> {
     pub workspace: &'a str,
     pub message: Option<&'static str>,
@@ -265,7 +320,19 @@ pub struct Frame<'a> {
     pub menu: Option<Menu>,
     pub notice: Option<String>,
     pub footer: Option<&'static str>,
+    pub model: Option<String>,
+    pub startup: Option<String>,
+    pub spinner: Option<String>,
+    pub panel: Option<Vec<String>>,
+    pub detailed: bool,
 }
+
+/// The glyph and space before each row of a notice under the header
+/// (evidence 9073b279-a8ab-44a8-8a15-b92411b8c6d4, a-project-haiku).
+const STARTUP: &str = "▎ ";
+
+/// The footer of the detailed transcript, as far as Ryuzi offers its keys.
+pub const DETAILED_FOOTER: &str = "  Showing detailed transcript · ctrl+o to toggle";
 
 /// The message under the header after /tui fullscreen.
 pub const FULLSCREEN_ON: &str =
@@ -291,15 +358,26 @@ impl Widget for &Frame<'_> {
                 }
             }
         };
-        let mut above = vec![String::new()];
-        above.extend(header(width, self.workspace));
-        above.push(String::new());
-        above.extend(self.message.map(String::from));
-        for entry in self.transcript {
-            above.push(String::new());
-            above.extend(entry.rows(width));
-        }
+        let above = self.above(width);
         let height = usize::from(area.height);
+        // The consent panel takes the place of the composer and its footer; the detailed
+        // transcript leaves only the lower rule and its own footer.
+        let bottom = match (&self.panel, self.detailed) {
+            (Some(panel), _) => Some(panel.clone()),
+            (None, true) => Some(vec![rule(width), DETAILED_FOOTER.to_owned()]),
+            (None, false) => None,
+        };
+        if let Some(bottom) = bottom {
+            let top = height.saturating_sub(bottom.len());
+            let skipped = above.len().saturating_sub(top);
+            for (row, text) in above[skipped..].iter().enumerate() {
+                put(row, text);
+            }
+            for (index, text) in bottom.iter().enumerate() {
+                put(top + index, text);
+            }
+            return;
+        }
         let rows = &self.draft.rows;
         let Some(top) = height.checked_sub(2 + rows.len()) else {
             for (row, text) in above.iter().enumerate() {
@@ -323,8 +401,12 @@ impl Widget for &Frame<'_> {
             }
             _ => None,
         };
-        let room = top.saturating_sub(2);
+        // A running Turn's spinner takes the row above the notice row.
+        let room = top.saturating_sub(2 + usize::from(self.spinner.is_some()));
         let skipped = above.len().saturating_sub(room);
+        if let (Some(spinner), Some(row)) = (&self.spinner, top.checked_sub(3)) {
+            put(row, spinner);
+        }
         let end = list
             .as_ref()
             .map_or(room, |(from, _)| from.saturating_sub(1).min(room));
@@ -357,13 +439,52 @@ impl Widget for &Frame<'_> {
     }
 }
 
+impl Frame<'_> {
+    /// The rows above the composer: a blank row, the header, a blank row, the message, the notice
+    /// under the header, and each transcript entry after a blank row.
+    fn above(&self, width: usize) -> Vec<String> {
+        let mut above = vec![String::new()];
+        above.extend(header(width, self.workspace, self.model.as_deref()));
+        above.push(String::new());
+        above.extend(self.message.map(String::from));
+        above.extend(startup_rows(self.startup.as_deref(), width));
+        for entry in self.transcript {
+            above.push(String::new());
+            above.extend(entry.rows(width));
+        }
+        above
+    }
+}
+
+/// The notice under the header, each row after [`STARTUP`].
+fn startup_rows(startup: Option<&str>, width: usize) -> Vec<String> {
+    let Some(text) = startup else {
+        return Vec::new();
+    };
+    wrap::words(text, text_width(width))
+        .into_iter()
+        .map(|row| format!("{STARTUP}{row}"))
+        .collect()
+}
+
 /// The classic renderer's rows printed once above its frame: the header, then the message, if
-/// any, between blank rows.
-pub fn classic_header(width: usize, workspace: &str, message: Option<&str>) -> Vec<String> {
-    let mut rows: Vec<String> = header(width, workspace).into();
+/// any, between blank rows, and the notice under the header.
+pub fn classic_header(
+    width: usize,
+    workspace: &str,
+    message: Option<&str>,
+    model: Option<&str>,
+    startup: Option<&str>,
+) -> Vec<String> {
+    let mut rows: Vec<String> = header(width, workspace, model).into();
     rows.push(String::new());
     if let Some(message) = message {
         rows.push(message.into());
+        rows.push(String::new());
+    }
+    let startup = startup_rows(startup, width);
+    if !startup.is_empty() {
+        rows.extend(startup);
         rows.push(String::new());
     }
     rows.push(String::new());
@@ -386,9 +507,18 @@ pub fn echo(command: &str) -> [String; 4] {
 /// The classic renderer's frame on a screen `width` columns wide and `height` rows high, drawn
 /// inline below its header: a rule, the draft growing downward with its cursor cell in inverse
 /// video, a rule, and the open list, or else the footer row, whose notice ends two cells before
-/// the right edge.
+/// the right edge. The consent panel takes the frame's place, and a running Turn's spinner and a
+/// blank row come before it.
 pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> {
-    let mut rows = vec![rule(width)];
+    if let Some(panel) = &frame.panel {
+        return panel.clone();
+    }
+    let mut rows = Vec::new();
+    if let Some(spinner) = &frame.spinner {
+        rows.push(spinner.clone());
+        rows.push(String::new());
+    }
+    rows.push(rule(width));
     let (cursor_row, cursor_column) = frame.draft.cursor;
     for (index, text) in frame.draft.rows.iter().enumerate() {
         rows.push(match index == cursor_row {
@@ -605,6 +735,7 @@ mod tests {
             draft: DraftView::new(&draft("one\ntwo"), 80),
             notice: Some("ctrl+g to edit in Notepad".into()),
             footer: Some("  Press Ctrl-C again to exit"),
+            ..Default::default()
         };
         (&frame).render(area, &mut buf);
         let row = |y: u16| -> String {
@@ -659,6 +790,7 @@ mod tests {
             draft: DraftView::new(&draft("/"), 80),
             notice: None,
             footer: None,
+            ..Default::default()
         };
         (&frame).render(area, &mut buf);
         let row = |y: u16| -> String {
@@ -694,6 +826,7 @@ mod tests {
                 draft: DraftView::new(&draft(""), 80),
                 notice: None,
                 footer: None,
+                ..Default::default()
             };
             (&frame).render(area, &mut buf);
             (0..20)
@@ -777,6 +910,7 @@ mod tests {
             draft: DraftView::new(&draft(""), 80),
             notice: None,
             footer: None,
+            ..Default::default()
         };
         (&frame).render(area, &mut buf);
         let row = |y: u16| -> String {
@@ -816,9 +950,10 @@ mod tests {
             draft: DraftView::new(&draft("漢字 one"), 40),
             notice: Some("esc again to clear".into()),
             footer: None,
+            ..Default::default()
         };
         assert_eq!(
-            classic_header(40, frame.workspace, Some(CLASSIC_ON))[3..],
+            classic_header(40, frame.workspace, Some(CLASSIC_ON), None, None)[3..],
             ["", CLASSIC_ON, "", ""]
         );
         let rows = classic_frame(40, 24, &frame);
