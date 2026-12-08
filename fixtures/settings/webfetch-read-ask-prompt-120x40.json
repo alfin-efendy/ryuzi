@@ -103,11 +103,25 @@
         "37": "   3. No",
         "39": " Esc to cancel · Tab to amend"
       },
-      "note": "no line names the ask rule, unlike the WebFetch prompt. After switching to accept edits the same Read prompts again with only '❯ 1. Yes' and '  2. No' (rows 36 and 37)"
+      "note": "no line names the ask rule, unlike the WebFetch prompt. After switching to accept edits the same Read prompts again with two choices only (afterAcceptEdits)",
+      "afterAcceptEdits": {
+        "after": "choice 2, then the second prompt 'Read it again.': the same Read prompts again, one row lower",
+        "rows": {
+          "28": "{lightHorizontalRule}",
+          "29": " Read file",
+          "31": "{lightDoubleDashRule}",
+          "32": " Read({workspace}\\src\\a.txt)",
+          "33": "{lightDoubleDashRule}",
+          "35": " Do you want to proceed?",
+          "36": " ❯ 1. Yes",
+          "37": "   2. No",
+          "39": " Esc to cancel · Tab to amend"
+        }
+      }
     },
     "interrupted": {
-      "rows": { "9": "  ⎿ \u00a0Interrupted · What should Claude do instead?", "37": "❯\u00a0", "39": "  ⏸ manual mode on · ? for shortcuts" },
-      "note": "after No or Esc; row 8 keeps the tool line ('● Fetch(https://127.0.0.1:{pagePort}/c09.txt)' or '  Read 1 file')"
+      "rows": { "9": "  ⎿ \u00a0Interrupted · What should Claude do instead?", "37": "❯\u00a0", "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}" },
+      "note": "after No at the first prompt (webfetch-no and read-outside-no); row 8 keeps the tool line ('● Fetch(https://127.0.0.1:{pagePort}/c09.txt)' or '  Read 1 file'). After Esc at the second prompt the same two lines are rows 17 and 18 (WebFetch) or 16 and 17 (Read), and in read-user-ask-accept-edits row 39 reads '  ⏵⏵ accept edits on (shift+tab to cycle){agentsSuffix}'. Row 39 is timed: the draft is empty, so it ends with ' · ← for agents' when the screen comes before the suffix expires (timedEffects.agentsSuffix)"
     },
     "fetched": {
       "rows": { "8": "● Fetch(https://127.0.0.1:{pagePort}/c09.txt)", "9": "  ⎿ \u00a0Received 45 bytes (200 OK)", "11": "● Done." }
@@ -126,11 +140,11 @@
     { "name": "read-outside-session", "user": {}, "tool": "readOutside", "choice": 2, "first": "read", "second": "read without a prompt → 'Done again.'", "files": "none written" },
     { "name": "read-outside-no", "user": {}, "tool": "readOutside", "choice": 3, "first": "interrupted (row 8 '  Read 1 file')", "files": "none written", "requests": "haiku title, opus; nothing after the choice" },
     { "name": "read-user-ask-yes", "user": { "permissions": { "ask": ["Read(src/**)"] } }, "tool": "readSource", "choice": 1, "first": "read; tool result '1\\talpha\\n2\\t'", "second": "prompts again; Esc → interrupted", "files": "none written" },
-    { "name": "read-user-ask-accept-edits", "user": { "permissions": { "ask": ["Read(src/**)"] } }, "tool": "readSource", "choice": 2, "first": "read; the footer becomes '  ⏵⏵ accept edits on (shift+tab to cycle)'", "second": "prompts again with only Yes and No; Esc → interrupted", "files": "none written" }
+    { "name": "read-user-ask-accept-edits", "user": { "permissions": { "ask": ["Read(src/**)"] } }, "tool": "readSource", "choice": 2, "first": "read; the footer becomes '  ⏵⏵ accept edits on (shift+tab to cycle){agentsSuffix}'", "second": "prompts again with only Yes and No; Esc → interrupted", "files": "none written" }
   ],
   "expected": {
     "exitCode": 0,
-    "composerFooter": "'  ⏸ manual mode on · ? for shortcuts' under --permission-mode default",
+    "composerFooter": "under --permission-mode default, '  ⏸ manual mode on · ? for shortcuts{agentsSuffix}' while the draft is empty, with ' · esc to interrupt' in place of ' · ? for shortcuts' while a turn runs, and '  ⏸ manual mode on' while the draft holds text. After the accept-edits choice it is '  ⏵⏵ accept edits on (shift+tab to cycle){agentsSuffix}' while the draft is empty, with ' · esc to interrupt' before the suffix while a turn runs, and '  ⏵⏵ accept edits on (shift+tab to cycle)' while the draft holds text",
     "requestTools": "every claude-opus-5-5 request carries 15 tools; the claude-haiku-5-5 requests carry none",
     "otherFiles": "profile/.claude.json is updated and backups/, history.jsonl, sessions/ and projects/{projectKey}/ (memory/ and {uuid}.jsonl) appear; the home excludes file appears only in the cases whose choice wrote the local settings file"
   },
@@ -143,20 +157,47 @@
       "helper": "the helper call uses the comparator's small model; Ryuzi's choice follows its model decisions"
     }
   },
-  "remeasure": {
-    "evidenceId": "ec9931e6-c8f3-4b58-8674-1cc19309289c",
-    "cases": "all ten",
+  "remeasure": [
+    {
+      "evidenceId": "ec9931e6-c8f3-4b58-8674-1cc19309289c",
+      "cases": "all ten",
+      "conditions": [
+        "the conditions, seeds, mock queues, page and step scripts of this fixture, run by the main evidence's driver with only its probe directory, proxy port and evidence ID changed and with a test CA and leaf certificate made for this round: two runs per case (run-1 and run-2), each in a fresh probe root under the runner's own probe directory. HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19141, that runner's assigned loopback port, which nothing bound"
+      ],
+      "observed": "the two runs of each case agreed with each other and with run-1 of the same case in the main evidence on every snapshot's rows, inverse spans and cursor (normalized as above), the exit status, the step outcomes, every request's model, tool count and tool results, the page requests, the settings files before and after, the sequence of settings contents seen, the home excludes file and every entry added, changed or removed in the probe root. Every row this fixture gives as text was then compared with each snapshot it describes, character by character with only trailing ASCII spaces removed: 290 comparisons over the twenty runs of this evidence and 290 over the twenty runs of the main evidence, all equal. Over every snapshot of both, U+00A0 appeared only at row 37 column 1 (the composer) and at column 4 of a finished tool's result row (row 9, and rows 17 and 18 in later turns). No listener appeared on the proxy port, the git egress stub logged nothing, the Credential Manager's 41 target names did not change, and the comparator's sha256 matched the pin before the first and after the last run",
+      "correction": "the earlier versions wrote U+0020 for the U+00A0 after '⎿ ' in fetched and interrupted row 9 and dropped the U+00A0 that ends interrupted row 37 ('❯'), where the comparator draws U+00A0 (the independent verifier's run, c1ca0273-6d28-4df4-bdd7-c8d9ff2ee6bc, found it), and did not state the no-break-space rule"
+    },
+    {
+      "evidenceId": "a16f0dfa-015b-4692-bc46-39285702f7ac",
+      "cases": "all ten, and three of them again at a faster pace (timedEffects)",
+      "conditions": [
+        "the first re-measurement's driver with only its probe directory and evidence ID changed, and with a test CA and leaf certificate made for this round: two runs per case (run-1 and run-2), each in a fresh probe root under the runner's own probe directory; HTTPS_PROXY and HTTP_PROXY at 127.0.0.1:19141 again, which nothing bound. The three fast cases are described in timedEffects"
+      ],
+      "observed": "the two runs of each of the thirteen cases agreed with each other, and every run with run-1 of the same case in the main evidence (a fast case with its paced case), on every snapshot's rows and inverse spans (normalized as above, the timed suffix removed), the exit status, the step outcomes, every request's model, tool count and tool results, the page requests, the settings files before and after, the sequence of settings contents seen, the home excludes file and every entry added, changed or removed in the probe root, with two exceptions. In webfetch-user-ask-dont-ask-again run-2 the first prompt's main request arrived 3 ms before its title request (see the normalizations). In fast-read-outside-no the hidden cursor of the after-choice snapshot was at column 51, the end of the footer with the suffix, where the main evidence's paced run has column 119; this fixture gives no cursor for that screen. Every row this fixture gives as text, interrupted row 39 with {agentsSuffix} and readAskRulePrompt.afterAcceptEdits included, was compared with each snapshot it describes as in the first re-measurement: 412 checks over the twenty-six runs, all equal, and 616 over the forty runs of the main evidence and the first re-measurement with the corrected fixture, all equal. U+00A0 appeared in the same cells as before. No listener appeared on the proxy port, the git egress stub logged nothing, the Credential Manager's 41 target names did not change, and the comparator's sha256 matched the pin before the first and after the last run",
+      "correction": "the earlier versions gave interrupted row 39, expected.composerFooter and the footer in read-user-ask-accept-edits as fixed values, although the composer footer is timed: the independent verifier's run 63d44d23-b01d-4fea-84ff-c486c314b857 read ' · ← for agents' at the end of row 39 right after No (6,819 ms after its composer step in webfetch-no and 6,433 ms in read-outside-no) and after the accept-edits choice (4,992 ms), and every earlier capture shows it at steps before those snapshots. readAskRulePrompt.note also quoted rows 36 and 37 after accept edits as '❯ 1. Yes' and '  2. No', where the cells hold ' ❯ 1. Yes' and '   2. No' (now readAskRulePrompt.afterAcceptEdits)"
+    }
+  ],
+  "timedEffects": {
+    "evidenceId": "a16f0dfa-015b-4692-bc46-39285702f7ac",
     "conditions": [
-      "the conditions, seeds, mock queues, page and step scripts of this fixture, run by the main evidence's driver with only its probe directory, proxy port and evidence ID changed and with a test CA and leaf certificate made for this round: two runs per case (run-1 and run-2), each in a fresh probe root under the runner's own probe directory. HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19141, that runner's assigned loopback port, which nothing bound"
+      "the ten cases of this fixture paced as in conditions, and three of them again (fast-webfetch-no, fast-read-outside-no and fast-read-user-ask-accept-edits) with the waits after the composer, the question and the outcome at 400 ms instead of 1,200, 1,200 and 1,500 ms (Down keys still 700 ms apart), and after their after-choice snapshot 48 screens sampled 250 ms apart without waiting for the output to settle; two runs of each case",
+      "conpty-capture records the screen at every step. Times are milliseconds after the composer's first frame: the arrival of the output chunk that completes the footer's first 'manual mode on' (a cursor-forward sequence counted as a space). The composer step, the harness's wait for the footer recorded once output had been quiet for 400 ms, came 805 to 1,834 ms after it"
     ],
-    "observed": "the two runs of each case agreed with each other and with run-1 of the same case in the main evidence on every snapshot's rows, inverse spans and cursor (normalized as above), the exit status, the step outcomes, every request's model, tool count and tool results, the page requests, the settings files before and after, the sequence of settings contents seen, the home excludes file and every entry added, changed or removed in the probe root. Every row this fixture gives as text was then compared with each snapshot it describes, character by character with only trailing ASCII spaces removed: 290 comparisons over the twenty runs of this evidence and 290 over the twenty runs of the main evidence, all equal. Over every snapshot of both, U+00A0 appeared only at row 37 column 1 (the composer) and at column 4 of a finished tool's result row (row 9, and rows 17 and 18 in later turns). No listener appeared on the proxy port, the git egress stub logged nothing, the Credential Manager's 41 target names did not change, and the comparator's sha256 matched the pin before the first and after the last run",
-    "correction": "the earlier versions wrote U+0020 for the U+00A0 after '⎿ ' in fetched and interrupted row 9 and dropped the U+00A0 that ends interrupted row 37 ('❯'), where the comparator draws U+00A0 (the independent verifier's run, c1ca0273-6d28-4df4-bdd7-c8d9ff2ee6bc, found it), and did not state the no-break-space rule"
+    "agentsSuffix": {
+      "row": 39,
+      "text": "' · ← for agents' at the end of the composer footer, after '  ⏸ manual mode on · ? for shortcuts', '  ⏸ manual mode on · esc to interrupt' or the accept-edits footer",
+      "rule": "C03's rule (fixtures/discovery/slash-menu-120x40.json, timedEffects.agentsSuffix): the composer footer ends with the suffix from its first frame while the draft is empty, during a turn too, not while the draft holds text, and not after it expires. A screen with an empty draft before the expiry, such as the interrupted screen or the footer after the accept-edits choice, shows it",
+      "observed": "over the twenty-six runs, every composer screen with an empty draft up to 9,992 ms after the first frame showed the suffix, and none from 10,028 ms on did; none of the 114 screens with text in the draft showed it. In the fast runs the interrupted screen came 8,258 to 9,573 ms after the first frame (fast-webfetch-no and fast-read-outside-no) and the after-choice screen of fast-read-user-ask-accept-edits 8,404 and 8,413 ms after it, all with the suffix; the sampled tail placed its end between 9,761 and 10,258 ms, within an interval of 259 to 267 ms in each run. In the paced runs the interrupted screen came 11,060 to 11,897 ms after the first frame and the accept-edits after-choice screen 10,716 and 11,319 ms after it, all without the suffix"
+    },
+    "otherEvidence": "the rule held at every step of the main evidence (b4f08359-cd63-4db4-9011-3fb8215ae385) and the first re-measurement (ec9931e6-c8f3-4b58-8674-1cc19309289c): every empty-draft composer screen up to 9,954 ms after the first frame showed the suffix and none from 10,036 ms on did; their interrupted snapshots, 10,952 to 11,889 ms after the first frame, had none. It also held in the independent verifier's run (63d44d23-b01d-4fea-84ff-c486c314b857), over its thirty interactive cases of entries 35 and 40: every empty-draft composer screen up to 9,872 ms after the first frame showed the suffix, and none from 10,183 ms on did"
   },
   "normalizations": [
     "{home} is the probe root and {homePosix} its /d/… form, {profile} the configuration directory, {workspace} and {workspaceFwd} the workspace, {pagePort} and {mockPort} free loopback ports chosen per run, {projectKey} and {uuid} the comparator's session names.",
     "{lightHorizontalRule} is a row of 120 '─' and {lightDoubleDashRule} a row of 120 '╌'. {blinkDot} is the pending tool line's leading '●', which blinks while the prompt waits; its phase is not compared.",
     "Clock times ('done 11:23 AM'), the spinner verb and its duration in the turn summary line are not compared.",
-    "Trailing ASCII spaces are ignored; U+00A0 is not a space here and is written \\u00a0. The composer prompt is '❯' followed by U+00A0 (interrupted, row 37), also before a typed prompt (seen in the verifier's step snapshots, c1ca0273-6d28-4df4-bdd7-c8d9ff2ee6bc). In a finished tool's result row (fetched and interrupted, row 9, and the same rows of later turns) '⎿' is followed by a space and U+00A0. The pending tool line's detail row in the Read prompts (row 9, '  ⎿  ~\\outside\\notes.txt' and '  ⎿  src\\a.txt') and the choice pointers ('❯ 1. Yes') use ordinary spaces; no other cell of any snapshot holds U+00A0."
+    "Trailing ASCII spaces are ignored; U+00A0 is not a space here and is written \\u00a0. The composer prompt is '❯' followed by U+00A0 (interrupted, row 37), also before a typed prompt (seen in the verifier's step snapshots, c1ca0273-6d28-4df4-bdd7-c8d9ff2ee6bc). In a finished tool's result row (fetched and interrupted, row 9, and the same rows of later turns) '⎿' is followed by a space and U+00A0. The pending tool line's detail row in the Read prompts (row 9, '  ⎿  ~\\outside\\notes.txt' and '  ⎿  src\\a.txt') and the choice pointers ('❯ 1. Yes') use ordinary spaces; no other cell of any snapshot holds U+00A0.",
+    "{agentsSuffix} is ' · ← for agents' or nothing; it is timed and not compared (timedEffects.agentsSuffix), as in entry 33's fixture (permission-ask-rules-prompt-120x40.json). Composer footers are written with it where both forms occur under the stated conditions: interrupted row 39, expected.composerFooter and the footer after the accept-edits choice.",
+    "Each submitted prompt sends its session-title request (claude-haiku-5-5) and its main request (claude-opus-5-5) together; they arrived at the mock 0 to 19 ms apart. The cases list the title first, as it arrived in 115 of the 116 prompts of the main evidence and both re-measurements; in webfetch-user-ask-dont-ask-again run-2 of a16f0dfa-015b-4692-bc46-39285702f7ac the main request arrived 3 ms before it. The order within such a pair is not compared; the order of the other requests is."
   ],
-  "coverage": "Ten cases, two runs each in fresh profiles; the runs agreed on every snapshot's rows (normalized as above), active spans and cursor, the exit status, the step outcomes, every request's model, tool count and tool results, the page requests, every settings file before and after, the sequence of settings contents seen, the home excludes file and every entry added or changed in the probe root. The re-measurement (remeasure) ran every case twice more, agreed with these runs on the same items, and compared every row given as text character by character, U+00A0 included. Not measured: the domain preflight (skipped), Tab to amend, the text sent after No or Esc (it is held until the next prompt), a WebFetch whose destination is the user file, project-file ask rules, Edit and Write prompts, an untrusted workspace and the same prompts in other modes."
+  "coverage": "Ten cases, two runs each in fresh profiles; the runs agreed on every snapshot's rows (normalized as above), active spans and cursor, the exit status, the step outcomes, every request's model, tool count and tool results, the page requests, every settings file before and after, the sequence of settings contents seen, the home excludes file and every entry added or changed in the probe root. The re-measurements (remeasure) ran every case twice more each, agreed with these runs on the same items (the second with the two exceptions it names), and compared every row given as text character by character, U+00A0 included; the second also ran three cases at a faster pace to measure the timed footer suffix (timedEffects). Not measured: the domain preflight (skipped), Tab to amend, the text sent after No or Esc (it is held until the next prompt), a WebFetch whose destination is the user file, project-file ask rules, Edit and Write prompts, an untrusted workspace and the same prompts in other modes."
 }
