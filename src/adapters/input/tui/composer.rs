@@ -1977,6 +1977,25 @@ mod tests {
     }
 
     #[test]
+    fn visual_and_editor_are_trimmed_and_a_blank_one_is_unset() {
+        // The comparator trims VISUAL and EDITOR when it reads them, and a blank value is unset
+        // (evidence 23c1c301-3413-49af-9558-f92eb274c377, ide-x-vscode-trail and ide-y-*).
+        let name = |visual: Option<&str>, editor: Option<&str>| {
+            named_editor(visual.map(Into::into), editor.map(Into::into))
+        };
+        assert_eq!(name(Some("vscode "), None), "VS Code");
+        assert_eq!(name(Some(" intellij"), None), "IntelliJ IDEA");
+        assert_eq!(name(Some("   "), Some("intellij")), "IntelliJ IDEA");
+        assert_eq!(name(None, Some("androidstudio  ")), "Android Studio");
+        assert_eq!(name(Some("\t\r\n"), Some(" ")), "Notepad");
+        assert_eq!(name(Some(" pycharm --wait "), None), "Pycharm");
+        // JavaScript's trim: U+FEFF goes and U+0085 stays (a static reading).
+        assert_eq!(name(Some("\u{feff}vscode\u{3000}"), None), "VS Code");
+        assert_eq!(name(Some("vscode\u{85}"), None), "Vscode\u{85}");
+        assert_eq!(name(Some("code\u{85}"), None), "Code\u{85}");
+    }
+
+    #[test]
     fn meta_tab_and_capitals_change_nothing() {
         // fixtures/terminal/esc-key-pairs-more-keys-120x40.json, withinHold.
         let start = Instant::now();

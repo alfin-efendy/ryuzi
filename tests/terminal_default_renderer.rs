@@ -1984,6 +1984,19 @@ fn emoji_sequences_in_the_draft_transcript_and_header() {
         let shown = rows[echo + offset].replace('\u{a0}', " ");
         assert_eq!(shown, text, "transcript row {}", echo + offset);
     }
+    // The reply's frame leaves none of the draft's cells: below the transcript, every row above
+    // the composer's upper rule is blank but the completion row, whose verb and time are not
+    // compared.
+    let prompt = rows
+        .iter()
+        .rposition(|text| text.starts_with('❯'))
+        .expect("the composer");
+    for (index, shown) in rows.iter().enumerate().take(prompt - 1).skip(echo + 17) {
+        assert!(
+            shown.trim().is_empty() || shown.starts_with('✻'),
+            "row {index} below the transcript: {shown:?}"
+        );
+    }
     mock.finish();
     assert_eq!(capture.exit_code(), 0);
 }

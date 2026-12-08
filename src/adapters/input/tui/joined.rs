@@ -363,6 +363,31 @@ mod tests {
     }
 
     #[test]
+    fn a_row_the_frame_leaves_blank_is_written_whole() {
+        // emoji-sequences-draft-transcript-header-120x40.json, transcript: the reply's frame
+        // shows none of the draft's cells. The comparator writes such a row whole (evidence
+        // 23c1c301-3413-49af-9558-f92eb274c377, zwj-draft-m); written by its changed cells, a row
+        // the capture showed shifted after a flag row kept the cell its frame left unwritten.
+        let mut backend = joined(8);
+        draw(
+            &mut backend,
+            &[(2, "e"), (4, "\u{1f44d}\u{1f3fd}"), (7, "f")],
+        );
+        let written = draw(&mut backend, &[(2, " "), (4, " "), (5, " "), (7, " ")]);
+        assert_eq!(
+            written,
+            (0..8).map(|x| (x, " ".to_owned())).collect::<Vec<_>>()
+        );
+        // A row that keeps a cell is written by its changes, and a blank row by its own cells.
+        draw(&mut backend, &[(2, "a"), (5, "b")]);
+        let written = draw(&mut backend, &[(5, " ")]);
+        assert_eq!(written, cells_of(&[(5, " ")]));
+        let mut other = joined(8);
+        let written = draw(&mut other, &[(3, " ")]);
+        assert_eq!(written, cells_of(&[(3, " ")]));
+    }
+
+    #[test]
     fn a_tail_ends_at_the_right_edge_and_a_clear_forgets_the_screen() {
         let mut backend = joined(10);
         draw(&mut backend, &[(9, "z")]);
