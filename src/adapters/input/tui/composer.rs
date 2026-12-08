@@ -969,12 +969,13 @@ fn editor_name() -> String {
     named_editor(env::var("VISUAL").ok(), env::var("EDITOR").ok())
 }
 
-/// The editor command is VISUAL if it is not empty, else EDITOR if it is not empty, else
-/// 'start /wait notepad'. Its name comes from the IDE table by the whole command as it is
-/// (fixtures/terminal/editor-ide-name-hint-120x40.json); else from a table by the whole command,
-/// lowercased and trimmed; else by the base name of its first space-separated word, lowercased;
-/// else it is that lowercased base name with its first letter capitalized, or the whole command so
-/// when it has no base name (fixtures/terminal/editor-name-hint-120x40.json).
+/// The editor command is VISUAL, trimmed, if that is not empty, else EDITOR so, else
+/// 'start /wait notepad', as the comparator reads both variables (evidence
+/// 23c1c301-3413-49af-9558-f92eb274c377, ide-x-vscode-trail and ide-y-*). Its name comes from the
+/// IDE table by the whole command (fixtures/terminal/editor-ide-name-hint-120x40.json); else from
+/// a table by the whole command, lowercased; else by the base name of its first space-separated
+/// word, lowercased; else it is that lowercased base name with its first letter capitalized, or
+/// the whole command so when it has no base name (fixtures/terminal/editor-name-hint-120x40.json).
 fn named_editor(visual: Option<String>, editor: Option<String>) -> String {
     const IDES: [(&str, &str); 18] = [
         ("cursor", "Cursor"),
@@ -1016,15 +1017,18 @@ fn named_editor(visual: Option<String>, editor: Option<String>) -> String {
             .find(|(name, _)| *name == key)
             .map(|(_, shown)| shown)
     };
-    let command = [visual, editor]
-        .into_iter()
+    let values = [visual, editor];
+    let command = values
+        .iter()
         .flatten()
+        .map(String::as_str)
+        .map(trimmed)
         .find(|value| !value.is_empty())
-        .unwrap_or_else(|| "start /wait notepad".into());
+        .unwrap_or("start /wait notepad");
     if let Some((_, shown)) = IDES.iter().find(|(key, _)| *key == command) {
         return (*shown).to_owned();
     }
-    if let Some(shown) = look_up(&command.trim().to_lowercase()) {
+    if let Some(shown) = look_up(&command.to_lowercase()) {
         return (*shown).to_owned();
     }
     let first = command.split(' ').next().unwrap_or_default();
@@ -1043,6 +1047,13 @@ fn named_editor(visual: Option<String>, editor: Option<String>) -> String {
         Some(base) => look_up(&base).map_or_else(|| capitalized(&base), |shown| (*shown).into()),
         None => capitalized(&command.to_lowercase()),
     }
+}
+
+/// `value` without the whitespace at either end that JavaScript's trim removes, as the comparator
+/// trims what it reads from the environment: Unicode's white space but U+0085, and U+FEFF (a
+/// static reading).
+fn trimmed(value: &str) -> &str {
+    value.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
 }
 
 #[cfg(test)]

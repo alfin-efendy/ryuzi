@@ -5,6 +5,7 @@
 
 use unicode_segmentation::UnicodeSegmentation;
 
+use super::wrap::cells;
 use super::{draft, view};
 use crate::domain::mention::Suggestion;
 
@@ -156,11 +157,6 @@ fn shortened(path: &str, room: usize) -> String {
         return format!("…{}", fitting(path, room.max(1) - 1, true));
     }
     format!("{}…{tail}", fitting(path, room - 1 - kept, false))
-}
-
-/// The cells `text` takes, grapheme by grapheme.
-fn cells(text: &str) -> usize {
-    text.graphemes(true).map(draft::grapheme_cells).sum()
 }
 
 /// The whole graphemes of `text`, from its start or, `from_end`, from its end, that fit in

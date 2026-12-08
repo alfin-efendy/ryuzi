@@ -158,12 +158,12 @@ impl Draft {
     /// The paste placeholders in the text: the index each starts at, the index it ends at and its
     /// number.
     pub fn placeholders(&self) -> Vec<(usize, usize, usize)> {
-        let digits = PLACEHOLDER_START.chars().count();
+        let prefix = PLACEHOLDER_START.chars().count();
         (0..self.text.len())
             .filter(|start| self.text[*start] == '[')
             .filter_map(|start| {
                 let length = placeholder_length(&self.text[start..])?;
-                let number: String = self.text[start + digits..]
+                let number: String = self.text[start + prefix..]
                     .iter()
                     .take_while(|c| c.is_ascii_digit())
                     .collect();

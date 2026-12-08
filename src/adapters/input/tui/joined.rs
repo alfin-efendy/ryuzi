@@ -16,6 +16,13 @@
 //! as they were before, since conhost gives a combining mark and a skin tone cells of their own
 //! and a blank written after either lands on what follows it (on the emo-short header row of
 //! header-emoji-and-combining-paths-120x40.json it erased the flag and the thumb's tone).
+//!
+//! A row the frame leaves blank, after it showed cells, is written whole as well, as the
+//! comparator writes it (evidence 23c1c301-3413-49af-9558-f92eb274c377, zwj-draft-m: conpty
+//! sends its blank row as 120 blanks). Where the harness showed such a row shifted after a flag
+//! row, a cell blank in both frames would otherwise keep what the shift put there, and the
+//! fixture's transcript shows none of the draft's cells after the reply's frame. With nothing
+//! left on the row, no blank can land on what follows a combining mark or a skin tone.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
@@ -31,7 +38,7 @@ const JOINER: char = '\u{200d}';
 
 /// A backend that, right after it writes a joined emoji, writes blank cells over the cells the
 /// console draws its tail in, and then writes again what the frame shows there; and that writes
-/// whole a row, not blank before, that shows or showed a flag.
+/// whole a row, not blank before, that shows or showed a flag or that the frame leaves blank.
 pub struct Joined<B> {
     inner: B,
     /// What the frames drawn since the screen was last cleared show, by row and column, without
@@ -114,6 +121,8 @@ impl<B: Backend> Backend for Joined<B> {
             pending.insert((y, x), cell.clone());
         }
         whole.extend(self.showing(&rows, false));
+        let still = self.showing(&rows, true);
+        whole.extend(rows.difference(&still));
         whole.retain(|y| drawn.contains(y));
         let columns = self.inner.size()?.width;
         for y in whole {
