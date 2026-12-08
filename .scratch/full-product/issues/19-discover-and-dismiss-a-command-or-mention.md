@@ -630,3 +630,103 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
     - text typed in one write that the console delivers in more than one read. Ryuzi then makes the list after each read.
   - For C03: characterize the scrolled transcript's top row at several offsets and sizes, for one-row notices and for entries of several rows, to decide whether the comparator leaves out only one-row notices or any entry whose only visible row is its last.
   - For C09, and for P07, which owns the settings writer: characterize the order of the keys the comparator writes when it rewrites `settings.json`. Include known keys in non-schema order, unknown keys, and an invalid file.
+- 2026-12-08, workflow under owner delegation, wave 8 second parity fix round. This round answers three checks of `be4a5c8` (code `4c748f6`) on `p04/w8-p04-m1-scope-layering`: the independent parity check, evidence `ce804774-6b60-4c80-8277-94b3ffea864b`, and the standards and spec reviews. This is not integration.
+  - Commits:
+    - `1707c8ba0967a2e2abc285be96bbe507718daddd` (tests, written first, and the git lane's root guard);
+    - `748f9efc54f9fdbc1417140c1991849a257605cf` (code);
+    - the commit that adds this comment (records: `P04-hidden-and-hosted-commands.json`, `P04-mention-list.json`, `P04-mention-list-in-git.json`, `P04-integrated-tree-parity.json`, `P04-presentation-layering.json` and this ticket).
+  - Entry 2 (ADR 0038): `ce804774`'s new case spaces120 found two differences.
+    - Fixed: the history line of a command typed with doubled spaces.
+      - The comparator keeps the line as typed, '/color  mauve' and '/upgrade  now', while its transcript shows '❯ /color mauve'. Ryuzi wrote '/color mauve' and '/upgrade now', because `run()` rebuilt the line as '/{typed} {args}'.
+      - Since `748f9ef`, the history keeps the draft as typed, trimmed at the ends, for every command typed with the menu closed. That is how it already kept an unknown name. Enter on a menu entry keeps '/name'.
+      - The same rule now keeps '/radio  extra   spaces' as typed. That case is Ryuzi only: the comparator runs /radio, so there is nothing to compare.
+    - Fixed: the comparator draws '∷ Args from /upgrade: now' under its /upgrade refusal, and Ryuzi had no such row.
+      - Since `748f9ef`, a command the comparator never lists (`Listing::Never`, today only /upgrade) adds 'Args from /<typed>: <args>' after ADR 0038's line when it had arguments.
+      - Reading of ADR 0038: its 'one result row' takes the place of the subscription refusal row, the only row that names the hosted service. The arguments row is the comparator's own and names no service, so it keeps the comparator's wording, as ADR 0022 keeps messages that do not depend on the service. The row was measured after ADR 0038 was accepted. If the owner reads 'one result row' literally, the row comes out again, and ADR 0038 must record that difference.
+      - /feedback, /mobile and /radio give only ADR 0038's line: the comparator runs them, so it has no refusal to compare.
+    - Still unverified: the notice after the aliases '/ios' and '/android' ('/mobile is not available in Ryuzi.').
+  - Entry 4 and `P04-mention-list.json`: `ce804774`'s atword120 measured the bare word, which until then followed a static reading, and found no differing step. Both programs list README.md for '@src\app\ READ', '@src READ' and 'look at @src READ', each second part typed in one write while the list is open. This round's atword120 also has no differing step.
+  - Standards review, blocking: `the_mention_list_in_git_workspaces` failed under any `RYUZI_TEST_ROOT` that supplies a query's letters, as `ce804774`'s '...\parity-p04\t' did for '@app'.
+    - Since 28c0aae, the @ index holds the absolute paths of the command files and every folder above them. A query in the fixture that the root's letters can match therefore gets rows that the fixture does not hold.
+    - Since `1707c8b`, the test checks the indexed configuration paths of the subfolder (READ, leaf, app, notes) and the worktree (app, READ) with `assert_form` before it launches. A bad root therefore fails at once, with the hint to choose another root. The fixture's expected rows are unchanged.
+    - `matching()` now follows the index's smart case.
+    - `the_git_guard_sees_a_root_that_supplies_a_querys_letters` checks the guard on the parity check's root form, without launching.
+    - Under `RYUZI_TEST_ROOT=D:\ryuzi-probes\p04w8fix3\app\t`, the lane fails at the guard (evidence `996e850c-0765-4c3c-8962-b4d724b85e8f`, `checks/test-first/`). Under `D:\ryuzi-probes\p04w8fix3\t` it passes.
+  - Standards review, minor:
+    - Description column: `the_description_column_follows_the_listed_names_only` restores the two assertions that the move in 28c0aae dropped: 23 for the built-ins, and 28 with the project command frontend:forms:field. It adds a check that /workflow-launch-exec, listed by its exact name, leaves the column at 23.
+    - `command.rs`'s module doc no longer claims the description column. It points to `menu::column`.
+    - The @ list's label column, path shortening and description cut count terminal cells, with `view::grapheme_cells` and `view::cut`, as the rest of the view does (`748f9ef`). `rows_count_wide_characters_in_cells` covers them.
+      - `src/domain/mention.rs`'s cut is private again.
+      - No fixture has wide characters in the @ list, so those rows are unverified in both programs.
+    - Process: `4c748f6` committed its tests with its code. The branch therefore does not show those tests failing on their own; the parity fix round's test-first record rests on a run against the code before it. This round commits the tests first (`1707c8b`) and the code after (`748f9ef`). Evidence `996e850c`'s `checks/test-first/` holds the runs at `1707c8b`:
+      - `a_typed_command_keeps_its_line_in_the_history_as_typed` fails: history '/color mauve' where the test expects '/color  mauve'.
+      - `rows_count_wide_characters_in_cells` fails: label column 14 where the test expects 20.
+      - `hidden_hosted_and_color_commands` fails at 'two spaces after the name: row 28'.
+      - `the_description_column_follows_the_listed_names_only` passes: it restores assertions that were already met.
+      - `748f9ef` corrects one expectation of `rows_count_wide_characters_in_cells` that was wrong in `1707c8b`. Six CJK characters, not five, fill the 16 cells of the head. Its commit message says so.
+  - Spec review:
+    - `P04-mention-list.json`:
+      - Its tests and source lists include `src/adapters/input/tui/mentions.rs`.
+      - The word-rule amendment is dated 2026-12-08, and `clearedBy` names it.
+      - It records `ce804774`'s atword120.
+      - It lists as unverified a paste while the list is open, a write split across reads, and wide characters.
+    - `P04-integrated-tree-parity.json`:
+      - Its source list names `tui.rs`, `terminal.rs`, `composer.rs`, `mentions.rs` and `view.rs`.
+      - Its conditions now allow a narrowed class: a difference that predates this branch or belongs to another ticket's entry. Such a class is recorded with its evidence, listed as unverified and queued here, as ov120's row 0 and tuisw120's key order are. An unclassified difference is still a failure, and a failure stops the entry.
+    - `P04-mention-list-in-git.json` records the configuration-file paths that Ryuzi has indexed since 28c0aae, and the test's root guard.
+    - `P04-presentation-layering.json` corrects 'pass unchanged': the column assertions were dropped, then restored in this round. It also records the cell count.
+    - Entries 1 to 3 (ADR 0032, ADR 0038 and wave 7 finding 10):
+      - They were last compared with the comparator at `0185985`, in evidence `c248d0ad`.
+      - At `4c748f6`, they rested on the ignored lanes and on `d5aed8e5`'s pairs.
+      - The independent check `ce804774` has since compared them at `be4a5c8` (code `4c748f6`).
+      - This round compared entry 2's cases and the regression cases below at `748f9ef`.
+  - Checks at `748f9ef`, evidence `996e850c-0765-4c3c-8962-b4d724b85e8f`:
+    - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` pass.
+    - `cargo test --locked` passes: 278 unit tests, 4 auth, 23 root and 1 version tests, 27 print tests (1 ignored), 2 discovery tests and 1 shell test.
+    - Every ignored lane passes, one suite after another under the serial lock from 21:20:07 to 21:41:16 (`ignored/`). That is 70 tests:
+      - `terminal_discovery` 15, `terminal_default_renderer` 6, `terminal_model` 5 and `terminal_composer` 8;
+      - `terminal_exit` 6, `terminal_help` 11, `terminal_shell` 11 and `terminal_access` 7;
+      - `print`'s live test, against the local Ollama server on 127.0.0.1:11434.
+    - `RYUZI_TEST_ROOT`, `TEMP` and `TMP` were under `D:\ryuzi-probes\p04w8fix3`.
+  - Differential, evidence `996e850c`, at `748f9ef` (release build):
+    - Setup: parity-p04's driver and its strict compare and file-effects scripts from `ce804774`, retargeted.
+      - The probe root was `D:\ryuzi-probes\p04w8fix3\reg`.
+      - The refusing logger on 127.0.0.1:19271 served as proxy and base URL.
+      - Every run with git on `PATH` had the git egress guard.
+      - The serial lock was held from 21:42:36 to 21:57:26.
+      - One case is new: spaces2120.
+    - spaces120, runs 1 and 2, has no differing step, and history.jsonl is equal: '/color  mauve', '/hlp  me  now' and '/upgrade  now'. Both programs draw '∷ Args from /upgrade: now'. The only masked row is ADR 0038's line in place of the subscription refusal.
+    - spaces2120 has no differing step. Both programs keep '/upgrade  a  b', '/color   mauve' and '/exit  now' in the history, and both draw '∷ Args from /upgrade: a  b'.
+    - extra120, nm120, hist120, exit120, dup120, mention80, kinds120, breadth120, atword120 and atopen2120 have no differing step.
+    - hidden120, unavail120, args120, tuisw120 and menu120 differ at the same steps and rows as `ce804774`'s strict reports. Once the comparator's random spinner word is normalized, 203, 18, 281, 599 and 8 rows compare with none differing. These are the classes recorded earlier:
+      - Enter on /agents, queued for C03. hidden120's history, '/agents' against '/agents/agents', is the same class.
+      - the bundled-skill windows and Tab targets;
+      - tuisw120's settings key order, narrowed;
+      - the exit rows.
+    - File effects are equal in every other pair.
+    - Effects:
+      - Only the comparator connected to the logger, with 18 refused `CONNECT downloads.claude.ai:443`. No Ryuzi, test or git process connected, and the ssh stub's log was never created.
+      - The comparator's SHA-256 was `22c67de30d21ccd540329b9c81d045f023338be79ebfbce700be8656bae44a9a` before the first probe and after the last.
+      - The 41 Credential Manager target names did not change.
+      - Nothing needed redacting.
+  - Timing, observed and not compared (ADR 0015), evidence `996e850c`:
+    - wall time per run: comparator 17-66 s (n=18), Ryuzi 4-52 s (n=18);
+    - exit time from launch: comparator 2912-51176 ms, Ryuzi 2394-50413 ms.
+  - Unverified, in addition to the lists above:
+    - text pasted while the @ list is open. Ryuzi treats it as typed text, so the open-list word rule applies; neither program was measured;
+    - text typed in one write that the console delivers in more than one read. Ryuzi then makes the list after each read;
+    - the bare word after punctuation rather than a space;
+    - wide characters in @ list rows;
+    - secret-like arguments in the Args row. The comparator rewrites them, and shows '***' for a command marked sensitive (static reading); Ryuzi shows the arguments as typed;
+    - the history line as typed for /tui, /login, /logout and /model typed with doubled spaces. /color, /upgrade, /exit and an unknown name are measured;
+    - the notice after the aliases '/ios' and '/android'.
+  - For C03: characterize the open @ list's word rule. The fixes rest on evidence `c248d0ad-740f-4286-9035-b8d30907ff42` (atopen2120), `d5aed8e5-42e0-4808-a8f3-b8009c55515b` and `ce804774-6b60-4c80-8277-94b3ffea864b` (atword120). Cover:
+    - the list going on after an '@' that follows a path ('@src\app\@READ', '@src@READ'), and its closing after a bare '@';
+    - a bare word after a space, and after punctuation, typed in one write while the list is open;
+    - the same texts pasted while the list is open;
+    - a write that the console delivers in more than one read.
+  - For C03: characterize the 'Args from /<typed>: <args>' row:
+    - under each refusal of a never-listed command;
+    - for a hidden exact-name command typed with arguments;
+    - with secret-like arguments, and for a command marked sensitive.
+  - For C03: characterize the history line of a typed command with spaces inside and at the ends, for /tui, /login, /logout and /model, and after Tab completion.
