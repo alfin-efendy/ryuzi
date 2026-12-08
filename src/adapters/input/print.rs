@@ -1,9 +1,10 @@
 //! Print mode: one prompt, from the prompt argument and piped stdin, answered on stdout as the
 //! reply's text, as one JSON result object or as stream-json records; or, with stream-json input,
-//! one Turn for each user record on stdin.
+//! a Turn for the first user record on stdin and one for the records queued behind it.
 
 mod records;
 
+use std::fmt::Write;
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, IsTerminal, Read};
 use std::process::ExitCode;
@@ -78,7 +79,7 @@ where
     }
     match send(&messages, &mut |_| {}) {
         Ok(reply) => cli::answer(&match options.output {
-            OutputFormat::Json => format!("{}\n", result(&reply, started)),
+            OutputFormat::Json => json_line(&result(&reply, started)),
             OutputFormat::Text | OutputFormat::StreamJson => format!("{}\n", reply.text),
         }),
         // As the comparator does, the message is the turn's text result, and the run fails.
@@ -94,9 +95,10 @@ where
     }
 }
 
-/// Runs one Turn for each user record on stdin, as stream-json records, each Turn's request
-/// carrying the exchanges before it. A line that is not JSON ends the run before any Turn; no
-/// record at all ends it without output.
+/// Answers the user records on stdin as stream-json records: the first record in a Turn of its
+/// own, then the records queued behind it in one more Turn, each Turn's request carrying the
+/// exchanges before it. A line that is not JSON ends the run before any Turn; no record at all
+/// ends it without output.
 fn answer_records<F>(
     notices: &[String],
     provider: Result<(String, F), Unconfigured>,
@@ -122,7 +124,7 @@ where
     };
     let mut records = Records::new(model);
     let mut history = Vec::new();
-    for (turn, prompt) in prompts.into_iter().enumerate() {
+    for (turn, prompt) in records::turns(prompts).into_iter().enumerate() {
         let started = if turn == 0 { started } else { Instant::now() };
         history.push(Message::User(prompt));
         records.init();
@@ -444,6 +446,56 @@ fn string(text: &str) -> String {
     Value::from(text).to_string()
 }
 
+/// `json` as the comparator writes a JSON line on stdout: as it is, except that U+007F to U+009F,
+/// U+2028, U+2029 and the format characters (Cf), which can only stand in its strings, are
+/// written as lowercase `\uXXXX` escapes of their UTF-16 code units; then LF.
+fn json_line(json: &str) -> String {
+    let mut line = String::with_capacity(json.len() + 1);
+    for c in json.chars() {
+        if !is_escaped(c) {
+            line.push(c);
+            continue;
+        }
+        for unit in c.encode_utf16(&mut [0; 2]) {
+            let _ = write!(line, "\\u{unit:04x}");
+        }
+    }
+    line.push('\n');
+    line
+}
+
+/// Whether the comparator's writer escapes `c`: U+007F to U+009F, U+2028 and U+2029, and the
+/// format characters of its runtime's Unicode tables (evidence
+/// f9391fa4-092d-4289-bc24-c02191e9f370, x-all-sj and x-all-json, which cover every code point of
+/// the BMP and of planes 1 and 14; Unicode places no format character in the other planes).
+fn is_escaped(c: char) -> bool {
+    const RANGES: [(char, char); 22] = [
+        ('\u{7F}', '\u{9F}'),
+        ('\u{AD}', '\u{AD}'),
+        ('\u{600}', '\u{605}'),
+        ('\u{61C}', '\u{61C}'),
+        ('\u{6DD}', '\u{6DD}'),
+        ('\u{70F}', '\u{70F}'),
+        ('\u{890}', '\u{891}'),
+        ('\u{8E2}', '\u{8E2}'),
+        ('\u{180E}', '\u{180E}'),
+        ('\u{200B}', '\u{200F}'),
+        ('\u{2028}', '\u{202E}'),
+        ('\u{2060}', '\u{2064}'),
+        ('\u{2066}', '\u{206F}'),
+        ('\u{FEFF}', '\u{FEFF}'),
+        ('\u{FFF9}', '\u{FFFB}'),
+        ('\u{110BD}', '\u{110BD}'),
+        ('\u{110CD}', '\u{110CD}'),
+        ('\u{13430}', '\u{1343F}'),
+        ('\u{1BCA0}', '\u{1BCA3}'),
+        ('\u{1D173}', '\u{1D17A}'),
+        ('\u{E0001}', '\u{E0001}'),
+        ('\u{E0020}', '\u{E007F}'),
+    ];
+    RANGES.iter().any(|(low, high)| (*low..=*high).contains(&c))
+}
+
 /// Whole milliseconds from `from` to `to`.
 fn ms(from: Instant, to: Instant) -> String {
     to.saturating_duration_since(from).as_millis().to_string()
@@ -529,5 +581,47 @@ mod tests {
     fn objects_keep_their_member_order_and_escape_names_and_strings() {
         let json = object(&[("b", "1".to_owned()), ("a\"", string("x\ny"))]);
         assert_eq!(json, r#"{"b":1,"a\"":"x\ny"}"#);
+    }
+
+    /// The comparator's JSON writer also escapes U+007F to U+009F, U+2028, U+2029 and every
+    /// format character (Cf), as lowercase `\uXXXX`, an astral one as its surrogate pair
+    /// (evidence f9391fa4-092d-4289-bc24-c02191e9f370, x-all-sj and x-all-json: every code point
+    /// of the BMP and of planes 1 and 14; static: chunk-9w54w8k8.js and chunk-vd2fm24t.js).
+    #[test]
+    fn json_lines_escape_what_the_comparators_writer_escapes() {
+        // Both ends of each escaped range.
+        let escaped = "\u{7F}\u{85}\u{9F}\u{AD}\u{600}\u{605}\u{61C}\u{6DD}\u{70F}\u{890}\u{891}\
+                       \u{8E2}\u{180E}\u{200B}\u{200F}\u{2028}\u{2029}\u{202A}\u{202E}\u{2060}\
+                       \u{2064}\u{2066}\u{206F}\u{FEFF}\u{FFF9}\u{FFFB}\u{110BD}\u{110CD}\u{13430}\
+                       \u{1343F}\u{1BCA0}\u{1BCA3}\u{1D173}\u{1D17A}\u{E0001}\u{E0020}\u{E007F}";
+        for c in escaped.chars() {
+            let units: String = c
+                .encode_utf16(&mut [0; 2])
+                .iter()
+                .map(|unit| format!("\\u{unit:04x}"))
+                .collect();
+            let line = json_line(&string(&c.to_string()));
+            assert_eq!(line, format!("\"{units}\"\n"), "U+{:04X}", u32::from(c));
+        }
+        assert_eq!(
+            json_line(&string("\u{2029}\u{E0001}\u{1D173}")),
+            "\"\\u2029\\udb40\\udc01\\ud834\\udd73\"\n"
+        );
+        // Their neighbours stay as they are.
+        let raw = "~\u{A0}\u{AC}\u{AE}\u{5FF}\u{606}\u{61B}\u{61D}\u{6DC}\u{6DE}\u{70E}\u{710}\
+                   \u{88F}\u{892}\u{8E1}\u{8E3}\u{180D}\u{180F}\u{200A}\u{2010}\u{2027}\u{202F}\
+                   \u{205F}\u{2065}\u{2070}\u{FEFE}\u{FF00}\u{FFF8}\u{FFFC}\u{110BC}\u{110BE}\
+                   \u{110CC}\u{110CE}\u{1342F}\u{13440}\u{1BC9F}\u{1BCA4}\u{1D172}\u{1D17B}\
+                   \u{E0000}\u{E0002}\u{E001F}\u{E0080}\u{F0000} é✓\u{1F600}<>";
+        assert_eq!(json_line(&string(raw)), format!("\"{raw}\"\n"));
+        // JSON's own escapes, and JSON outside strings, are unchanged.
+        assert_eq!(
+            json_line(&string("\"\\\u{1}\t\u{B}")),
+            "\"\\\"\\\\\\u0001\\t\\u000b\"\n"
+        );
+        assert_eq!(
+            json_line(r#"{"a":[1,true,null]}"#),
+            "{\"a\":[1,true,null]}\n"
+        );
     }
 }

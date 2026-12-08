@@ -11,7 +11,8 @@ use std::time::Instant;
 use serde_json::Value;
 
 use super::{
-    cli, fail, is_whitespace, model_usage, object, string, uuid_v4, Turn, CONNECTION_DROPPED,
+    cli, fail, is_whitespace, json_line, model_usage, object, string, uuid_v4, Turn,
+    CONNECTION_DROPPED,
 };
 use crate::adapters::output::anthropic::{Block, Event, Part};
 use crate::adapters::output::process;
@@ -308,9 +309,10 @@ fn add(one: Usage, other: Usage) -> Usage {
     }
 }
 
-/// Writes one record and LF in one write; a closed stdout is not a failure.
+/// Writes one record, escaped as the comparator's writer escapes it, and LF in one write; a
+/// closed stdout is not a failure.
 fn write(record: &str) {
-    let _ = cli::answer(&format!("{record}\n"));
+    let _ = cli::answer(&json_line(record));
 }
 
 /// Why stream-json input gave no prompts to answer.
@@ -339,6 +341,20 @@ pub fn read_prompts(input: &str) -> Result<Vec<String>, Unread> {
         }
     }
     Ok(prompts)
+}
+
+/// The prompts of the Turns that user records written at once run: the first record's as soon
+/// as it is read, then, as every later record is queued while that Turn runs, theirs joined with
+/// LF, as written, into one more Turn, as the comparator joins a batch of queued prompts
+/// (chunk-7pst6nva.js).
+pub fn turns(prompts: Vec<String>) -> Vec<String> {
+    let mut prompts = prompts.into_iter();
+    let first = prompts.next();
+    let queued: Vec<String> = prompts.collect();
+    first
+        .into_iter()
+        .chain((!queued.is_empty()).then(|| queued.join("\n")))
+        .collect()
 }
 
 /// The comparator's message for a line that is not JSON: the type the line names, or `unknown`,
@@ -438,6 +454,23 @@ mod tests {
             read_prompts(r#"{"type":"control_request"}"#),
             Err(Unread::Unsupported)
         ));
+    }
+
+    /// Records read at once: the first runs alone, and the comparator joins every record queued
+    /// behind it with LF, as written, into one more Turn (evidence
+    /// f9391fa4-092d-4289-bc24-c02191e9f370, q-three, q-five, q-multiline and q-padded; evidence
+    /// 86ddc7f9-361b-4d5f-9466-1a56d1fa8512, b-three and b-four; static: chunk-7pst6nva.js).
+    #[test]
+    fn the_records_queued_behind_the_first_join_into_one_turn() {
+        let turns_of = |prompts: &[&str]| turns(prompts.iter().map(|p| p.to_string()).collect());
+        assert!(turns_of(&[]).is_empty());
+        assert_eq!(turns_of(&["a"]), ["a"]);
+        assert_eq!(turns_of(&["a", "b"]), ["a", "b"]);
+        assert_eq!(turns_of(&["a", "b", "c"]), ["a", "b\nc"]);
+        assert_eq!(
+            turns_of(&["a", "b\n", "  c  ", "\td\n\n", "e"]),
+            ["a", "b\n\n  c  \n\td\n\n\ne"]
+        );
     }
 
     /// The type is the first that the comparator's pattern matches (chunk-f1f52pf1.js; evidence
