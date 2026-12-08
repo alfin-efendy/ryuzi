@@ -18,7 +18,7 @@ Clearance: recorded
 
 Integrated: 219958a52c8e7c2fbb5ae152d305de3462b49396 for the eight recorded entries, in both renderers at 120x40 and 80x24: the command menu, filtering and aliases, dismissal and negative paths, user and project commands, the @ list, the @ list in git, the classic renderer and session-file status, each with the rows its clearance masks or narrows (skill, plugin, MCP and agent rows, submitted-mention payloads, the effects of listed commands other than /exit and /tui, and the fixed argument rows after a completed name). C03's wave 7 fixtures, with which P04 was never compared (D29), and every other entry: pending.
 
-Blocked by: [Milestone entry](../../../plans/README.md); [P03: Edit a draft and leave the terminal clean](18-edit-a-draft-and-leave-the-terminal-clean.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md).
+Blocked by: [Milestone entry](../../../plans/README.md); [P03: Edit a draft and leave the terminal clean](18-edit-a-draft-and-leave-the-terminal-clean.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md). Wave 8's entries (ADR 0032's default-renderer fixtures, ADR 0038's hidden, hosted and /color commands, wave 7 findings 10 and 5): D0 Approved, P03 integrated at `219958a`, contracts in the fixtures and ADRs their clearances cite.
 
 ## Delivery
 

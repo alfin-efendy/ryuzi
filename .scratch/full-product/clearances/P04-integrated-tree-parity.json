@@ -1,0 +1,29 @@
+{
+  "ticket": "P04",
+  "entry": "Wave 7 finding 5: one parity run on the integrated tree for P03's and P04's default-renderer entries and P06's model label in the header.",
+  "seam": "S2, S4",
+  "conditions": "A differential check, not new behavior: this branch carries main at 36a5cc9, whose merge e94af5c joined P03's header with P06's model label and P03's /tui with P07's settings writer. One run of comparator and Ryuzi pairs, each pair with the same argv, keys, size and fresh run directories, the scrubbed environment and the refusing loopback logger on the node's proxy port, over: P03's default-renderer entries at 120x40 and 80x24 (the composer's editing keys and its draft rows, the header with a wide and a long Workspace path, narrow widths, the Esc pairs and the exit paths, as in P03's clearances), P04's default-renderer entries (the eight integrated entries' menu and @ list cases and this cycle's fixtures), and P06's model label in the header (a Model chosen by --model and by settings, the header's second row against fixtures/selection/model-origin-display fixtures, with ADR 0018's Ryuzi labels). The tests of tests/terminal_default_renderer.rs, tests/terminal_discovery.rs and tests/terminal_model.rs pass on the same tree. Differences are classified as the fixtures' masks, deliberate differences with their ADR, or failures; failures stop the entry. Timing is observed, not compared (ADR 0015).",
+  "evidence": {
+    "F02": [
+      ".scratch/full-product/clearances/P03.json",
+      ".scratch/full-product/clearances/P03-narrow-widths.json",
+      ".scratch/full-product/clearances/P03-header-path-overflow.json",
+      ".scratch/full-product/clearances/P03-header-wide-and-emoji-paths.json"
+    ],
+    "F03": [".scratch/full-product/clearances/P04.json"],
+    "F04": [".scratch/full-product/clearances/P06-model-origin-display.json"]
+  },
+  "gates": [],
+  "predecessors": ["P03"],
+  "testName": "the_menu_and_mention_keys_in_the_default_renderer",
+  "read": [".scratch/full-product/waves/w7.md"],
+  "tests": [
+    "tests/terminal_default_renderer.rs",
+    "tests/terminal_discovery.rs",
+    "tests/terminal_model.rs",
+    "tools/conpty-capture"
+  ],
+  "source": [],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-08)"
+}

@@ -1,0 +1,38 @@
+{
+  "ticket": "P04",
+  "entry": "ADR 0038 (D35): hidden built-in commands stay hidden as in the comparator; hosted-service commands such as /upgrade print '/<name> is not available in Ryuzi.' (ADR 0022); /color lists the nine recorded choices, reverting P04-filter-and-aliases.json's narrowing.",
+  "seam": "S2, S4",
+  "conditions": "Fullscreen renderer, the environment of P04.json. Hidden built-ins (evidence 72a1d676-6f4f-438c-959e-441df441dbe5, case hidden120, measured outside the fixtures and named by ADR 0038): /agents, /heapdump, /pro-trial-expired, /workflow-launch-exec, /__remote-workflow and /sandbox are listed only when the query is exactly the name, in any case ('/agent' does not list /agents, '/AGENTS' does), ranked as the menu ranks an exact name; they are not in the unfiltered menu, take no part in the description column and are never suggested for an unknown name. Their rows, with ADR 0003's span-by-span substitution: /agents '(removed) Ask Ryuzi to create/manage subagents, or edit .ryuzi/agents/' (assistant name, ADR 0005 folder); /heapdump, /workflow-launch-exec, /__remote-workflow and /sandbox as recorded (no identity span); /pro-trial-expired 'Options shown when the hosted plan trial has ended' (the span 'Pro plan Claude Code trial' names the vendor's hosted plan, so it is neutral as in ADR 0022). Enter on the six is not classified yet: C03 measured only /agents' Enter, outside the fixtures, so Ryuzi keeps its behavior for a command it does not run (the name stays in the draft, the menu closes) and the six are queued for C03. Names the comparator never lists stay unlisted: /upgrade shows 'No commands match \"/upgrade\"' (fixtures/discovery/unavailable-commands.json, evidence aa66389b-d319-46f2-8880-15f9b9d5e7a1), and typed in full, in place of the comparator's subscription refusal notice, Ryuzi adds the notice '/upgrade is not available in Ryuzi.' (ADR 0022's line, drawn where the refusal is drawn, after the notice glyph), keeps the line in the history and sends no request. /extra-usage stays unknown. The other never-listed names of 72a1d676 (/vim, /design-consent, /usage-credits, /voice, /remote, /install-slack-app, /rate-limit-options, /limit-reset) were measured only as menu queries and stay unknown when typed in full, unverified. Hosted-service wording: /feedback 'Send feedback to the hosted service or report a bug', /mobile 'Show QR code to download the hosted mobile app', /radio 'Listen to the hosted lo-fi radio'; Enter on /feedback, /mobile or /radio, from the menu or typed with or without arguments, adds the notice '/<name> is not available in Ryuzi.' and the line to the history, and sends no request. /login 'Switch Provider accounts' and /logout 'Sign out from your Provider account' describe Ryuzi's own Provider login (ADR 0014, ADR 0035); what they run is unchanged. /color (fixtures/discovery/argument-commands.json, evidence 86f802c9-9a81-417e-9660-0d78558dba2a): while the draft is '/color ' (as Tab leaves it) the hint '[red|blue|green|yellow|purple|orange|pink|cyan|default]' follows the cursor and the menu rows list the nine choices, four spaces in, nothing selected, in the command menu's five-row window; Down selects the first and walks them, wrapping after the ninth (ten presses), Up wraps to 'default', Esc closes the list, and Tab inserts the selected choice with no trailing space ('/color default', drawn cursor column 16) and closes the list; '/color mauve' and Enter adds '❯ /color mauve' and the result row '\"mauve\" isn't an available color. Options: red, blue, green, yellow, purple, orange, pink, cyan, default' and keeps the line in the history. Narrowed, with the reason: applying a valid choice ('Session color set to: red', 'Session color reset to default') is session state (M3), so Enter on a valid choice keeps Ryuzi's behavior for a command it does not run; Tab or Enter with no choice selected and typing after '/color ' were not measured. File effects (S4): the not-available notice and the refusal add their line to history.jsonl and nothing else.",
+  "evidence": {
+    "F03": [
+      "docs/adr/0038-keep-hidden-commands-hidden-and-report-hosted-ones-unavailable.md",
+      "docs/adr/0022-substitute-hosted-service-spans-in-hidden-option-messages.md",
+      "docs/adr/0003-substitute-identity-in-root-help.md",
+      "fixtures/discovery/unavailable-commands.json",
+      "fixtures/discovery/argument-commands.json"
+    ]
+  },
+  "gates": [],
+  "predecessors": ["P03"],
+  "testName": "hidden_hosted_and_color_commands",
+  "read": [
+    "docs/adr/0038-keep-hidden-commands-hidden-and-report-hosted-ones-unavailable.md",
+    "fixtures/discovery/unavailable-commands.json",
+    "fixtures/discovery/argument-commands.json"
+  ],
+  "tests": [
+    "tests/common/shell.rs",
+    "tests/terminal_discovery.rs",
+    "src/domain/command.rs",
+    "src/adapters/input/tui/composer.rs",
+    "src/adapters/input/tui/menu.rs",
+    "tools/conpty-capture"
+  ],
+  "source": [
+    "src/domain/command.rs",
+    "src/adapters/input/tui/composer.rs",
+    "src/adapters/input/tui/menu.rs"
+  ],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-08)"
+}
