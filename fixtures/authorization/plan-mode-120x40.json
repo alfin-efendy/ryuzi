@@ -263,7 +263,20 @@
     },
     "approvalFollowUp": "a system message '## Exited Plan Mode\\n\\nYou have exited plan mode. You can now make edits, run tools, and take actions. The plan file is located at {planFile}…' (rest not recorded) follows the tool_result. In the requests after an approval of a plan file, the assistant's ExitPlanMode block is echoed with input {\"plan\": the file's content, \"planFilePath\": the file's path}, not the input as sent",
     "namingRequest": "approving a plan file adds a claude-haiku-5-5 request with no tools whose user message is the plan inside <conversation>…</conversation> and whose output_config asks for JSON {\"name\": string} (a short kebab-case name); the mock's 'ok' answer changes nothing visible",
-    "transcript": "approval of the plan records permissionDecision {\"decision\": \"accept\", \"source\": \"user_temporary\", \"grantScope\": \"session\", \"shownPlanDigest\": {sha256 hex}, \"reasonCode\": \"unknown\"}",
+    "transcript": "the transcript's user record that carries the ExitPlanMode tool_result holds permissionDecision, and it depends on the choice. Choice 1 of 'Ready to code?' records {\"decision\": \"accept\", \"source\": \"user_temporary\", \"grantScope\": \"session\", \"shownPlanDigest\": {sha256 hex}, \"reasonCode\": \"unknown\"}, where {sha256 hex} is the SHA-256 of the plan file's bytes (155e493ae853b3c0a9ea4bec18d79279e2ee93c7ade7c0709084e0d51cd4302f for the plan file here). Choice 2 of 'Ready to code?' (e12-ready-manual) and choice 1 of 'Exit plan mode?' (e12-empty-yes) record {\"decision\": \"accept\", \"source\": \"user_temporary\", \"grantScope\": \"session\", \"reasonCode\": \"unknown\"}, with no shownPlanDigest",
+    "transcriptCheck": {
+      "evidenceId": "c74c42d1-ddf2-4097-a995-d4951d8f037e",
+      "conditions": [
+        "the conditions above, except that HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19111 (the re-measuring node's assigned port, held by a logger that refuses every request; nothing connected to it) and the runs used another probe root on the same drive",
+        "e12-ready-approve, e12-ready-manual and e12-empty-yes, two runs each, at the pace of evidenceId's runs"
+      ],
+      "observed": [
+        "e12-ready-approve, both runs: toolu_c08_081202 recorded the choice-1 decision with shownPlanDigest 155e493ae853b3c0a9ea4bec18d79279e2ee93c7ade7c0709084e0d51cd4302f, the SHA-256 of the plan file's bytes '## Plan\\n\\n1. Create the marker directory.\\n2. Report back.\\n'",
+        "e12-ready-manual and e12-empty-yes, both runs of each: toolu_c08_081202 recorded the decision without shownPlanDigest",
+        "every run: each Bash call approved at the fallback prompt (toolu_c08_080901 and, in the plan-file cases, toolu_c08_081203) recorded {\"decision\": \"accept\", \"source\": \"user_temporary\", \"grantScope\": \"once\", \"reasonCode\": \"other\"}. The listed rows, the requests (safeguards permission_mode \"plan\" up to the approval, then \"auto\" after choice 1 and no safeguards member after choice 2 or after choice 1 of 'Exit plan mode?'), the approval tool_results with the '## Exited Plan Mode' system text, the plan files and marker/ agreed with the steps, cases[1], cases[3] and expected",
+        "evidenceId's runs of the same three cases recorded the same decisions (e12-ready-manual run-1 and run-2 without shownPlanDigest), as did the verifier's (evidence 265b3998-1556-40ef-8b4f-caed01e58494, t2- and t3-e12-ready-manual)"
+      ]
+    },
     "files": {
       "workspace": "marker/ in every case where the Bash call was approved; none in e12-bash-no",
       "profile": "the plan-file cases add plans/ and plans/plan-the-marker-{planWords}.md (the file the second Bash call wrote); the Bash cases add session-env/ and shell-snapshots/ as in authorization/bash-failures-print.json",
@@ -298,5 +311,5 @@
     ],
     "timing": "seconds on the harness clock from the first step record that showed the composer, which follows the composer's first frame by up to one settle; observed minimum–maximum values, not compared"
   },
-  "coverage": "Two runs each of e12-ready-approve (the steps), e12-ready-manual, e12-ready-keep, e12-bash-no, e12-empty-yes and e12-empty-esc, in separate fresh profiles, agreed on every settled frame, exit status, every request's model, tool names, roles and tool_results, and every directory entry. Two more runs each of e12-bash-no and e12-empty-esc at the fast pace (timedRows) agreed with them apart from the timed rows. Two single pilot runs, not kept, first showed the fallback prompt and the short dialog. Not covered: plan mode against a server that runs the check (hosted, F14), a read-only action in plan mode, Shift+Tab in the plan dialog, ctrl+g, the plan file written by the Write tool, and a plan longer than the screen."
+  "coverage": "Two runs each of e12-ready-approve (the steps), e12-ready-manual, e12-ready-keep, e12-bash-no, e12-empty-yes and e12-empty-esc, in separate fresh profiles, agreed on every settled frame, exit status, every request's model, tool names, roles and tool_results, and every directory entry. Two more runs each of e12-bash-no and e12-empty-esc at the fast pace (timedRows) agreed with them apart from the timed rows. Two more runs each of e12-ready-approve, e12-ready-manual and e12-empty-yes (transcriptCheck) agreed with them and with the permission decisions in expected.transcript. Two single pilot runs, not kept, first showed the fallback prompt and the short dialog. Not covered: plan mode against a server that runs the check (hosted, F14), a read-only action in plan mode, Shift+Tab in the plan dialog, ctrl+g, the plan file written by the Write tool, and a plan longer than the screen."
 }
