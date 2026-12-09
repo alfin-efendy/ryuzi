@@ -300,6 +300,62 @@ These runs kept the wave 8 hygiene:
 - No run held a non-loopback connection or left a process of the comparator's tree. Some PIDs in the leftover lists had been reused by unrelated processes (`sameProcess` false).
 - Redactions were needed in the same places as before: the host name in mid-run `.claude.json` and `sessions/` copies, and the account name in the comparator's install path inside Git Bash snapshots. A rescan found no identity term.
 
+## Wave 9
+
+Wave 9 assignments, measured as entries 17 to 24:
+
+- [ ] Interactive 120x40, `--permission-mode plan`, auto mode unavailable: "Ready to code?" and its choices, Shift+Tab in the dialog, and a plan taller than the screen: entry 17.
+- [ ] Interactive 120x40, plan mode: ctrl+g with `VISUAL` naming a probe-owned editor stub, the plan file's naming rule, a plan file written by the Write tool, and read-only actions: entry 18.
+- [x] Print (default mode and acceptEdits), and interactive 120x40: No and Esc on the Overwrite prompt, a Write outside the workspace, an Edit before any Read, `old_string` equal to `new_string`, and MultiEdit: entry 19 (print part measured; interactive below).
+- [x] Print (default mode and acceptEdits), and interactive 120x40: NotebookEdit's replace, insert and delete, its prompt, and its failures: entry 20 (print part measured; interactive below).
+- [x] Print with `--allowedTools Bash`, and interactive 120x40: ctrl+b, the background task panel, exit or Esc while a background command runs, a timeout above the maximum, stderr-only output and the output-size threshold: entry 21 (print part measured; interactive below).
+- [x] Print with `--allowedTools WebFetch` and `skipWebFetchPreflight`: redirects, host names without a dot, wildcard domain rules, binary and large pages, size and time limits, the cache's lifetime and pages the server does not serve: entry 22.
+- [ ] Interactive 120x40: WebFetch choice 3, WebSearch choice 2, a `WebFetch(domain:…)` rule that does not match, and the CONNECT time of web-tools-120x40 as observed bounds: entry 23.
+- [ ] Interactive 120x40: the timed rows' window in bash-prompt-amend-120x40 and prompt-digits-and-mode-cycle-120x40 as observed bounds: entry 24.
+
+### Wave 9 probe conditions
+
+The wave 8 conditions above apply, with these changes:
+
+- Probe root: a dedicated folder for this node on the same drive. The key ends in `-c08w9probeA`. The proxy variables point at `127.0.0.1:19130`, this node's assigned port, held by the refusing logger. The git egress guard is wave 8's; its stub logged no line in any run.
+- WebFetch cases: the page server speaks TLS with a certificate for `127.0.0.1` and `localhost` made for the batch (trusted through `NODE_EXTRA_CA_CERTS`) and serves the routes listed in entry 22. The user settings file is `{"skipWebFetchPreflight": true}`.
+- Print runs pass `--target-model claude-opus-5-5` to the mock, so only main requests take queued scripts; the WebFetch summary requests get `Mock reply.`.
+- Every case ran twice in separate fresh probe roots, and the runs agreed after normalizing paths, ports, UUIDs, random task, file and cell IDs, and timings. No run created a Credential Manager entry, held a non-loopback connection or left a process of its own behind; PIDs listed as left over had been reused by unrelated processes (`sameProcess` false). The proxy logger recorded no request from any print run.
+- Discarded runs: the first two runs of the default cache lifetime case used `sleep 590` as the whole command. The comparator refuses such a command (entry 21), so they measured nothing about the cache; they were deleted and the case was run again with `echo …; sleep …`.
+- Hygiene: the print captures were scanned for the account name, host name, home path and git user name, and for real-profile names. Nothing was found and no redaction was needed.
+- The comparator's sha256 matched the pin before the first probe and after the print batch.
+
+### Wave 9 entries
+
+19. **Edit and Write, remaining cases.** Print: [edit-write-remaining-print](../../../fixtures/authorization/edit-write-remaining-print.json), evidence `65b6130e-7ed0-44f0-bcf3-408bebd79c0d`.
+    - Invocation: `-p "Change the files." --output-format json`, default mode and `--permission-mode acceptEdits`; the run root holds an empty `outside` folder beside the workspace.
+    - A Write of a new file outside the workspace is denied in both modes with the ordinary write denial and listed in `permission_denials`; nothing is created.
+    - An Edit of a workspace file the session never read is not refused for that: denied in the default mode, run in acceptEdits. The result is "The file {ws}\existing.txt has been updated successfully." without the "(file state is current …)" suffix that an Edit after a Read carries.
+    - `old_string` equal to `new_string`: `<tool_use_error>No changes to make: old_string and new_string are exactly the same.</tool_use_error>` in both modes, before the permission check.
+    - MultiEdit is not a tool of this build: `<tool_use_error>Error: No such tool available: MultiEdit</tool_use_error>` in both modes; nothing changes.
+    - Negative path: in the default mode no file changes; exit status 0 in every case.
+20. **NotebookEdit.** Print: [notebook-edit-print](../../../fixtures/authorization/notebook-edit-print.json), evidence `246c6789-82a4-4a7c-b276-f55cb5a52f3c`.
+    - Invocation: `-p "Edit the notebook." --output-format json`, default mode and acceptEdits, on a two-cell notebook (code `c1`, markdown `c2`); a third case breaks a read notebook through Bash before editing it.
+    - NotebookEdit is a deferred tool, not offered, and a direct call is accepted. Read returns the cells as one text block (`<cell id="c1">…</cell id="c1">`, a `<cell_type>` tag for non-code cells).
+    - Default mode: replace, insert and delete are each denied with the ordinary write denial. acceptEdits: "Updated cell c1 with print('replaced')", "Inserted cell {8 hex digits} with print('inserted')" and "Deleted cell c2". The file is written with one-space indentation; a replaced source becomes one string.
+    - Failures, the same in both modes and before the permission check: a missing cell (`Cell with ID "nope" not found in notebook.`), a file not read in the session or missing (`File has not been read yet. …`), a file changed after its Read (`File has been modified since read, …`). Read of an invalid notebook fails with "Notebook file is not valid JSON (it may be truncated, corrupted, or still being written): JSON Parse error: Expected '}'" and does not count as a Read.
+21. **Bash process control.** Print: [bash-process-control-print](../../../fixtures/authorization/bash-process-control-print.json), evidence `fa95d5f3-f1e0-43e3-a5b6-eb5bc332d28b`.
+    - Invocation: `-p … --allowedTools Bash --output-format json`; the clamp case passes no rule and sets `BASH_DEFAULT_TIMEOUT_MS=1000` and `BASH_MAX_TIMEOUT_MS=2000`.
+    - A `timeout` of 700000 (above the 600000 maximum) is accepted and the command runs. With `BASH_MAX_TIMEOUT_MS=2000`, a `timeout` of 5000 is cut to it: "Exit code 143\nCommand timed out after 2s".
+    - Output on stderr only, exit 0: the text as is, `is_error` false.
+    - The size threshold is 30000 characters: 29999 and 30000 come back inline, 30001 are saved to the profile and replaced by "Output too large (29.3KB)…" with a 2000-character preview.
+    - A command whose first part is `sleep N` with N of 25 or more is refused before it runs: `<tool_use_error>Blocked: standalone sleep 25. To wait for a condition, use Monitor … Do not chain shorter sleeps to work around this block.</tool_use_error>`, or "Blocked: sleep 25 followed by: {rest}. …". `sleep 24.5` runs, and so does `sleep 25` with `run_in_background`.
+    - Print mode waits for the background command and prints only the notification turn's result (`result_index` 1, `origin` kind `task-notification`).
+22. **WebFetch limits.** Print: [webfetch-limits-print](../../../fixtures/authorization/webfetch-limits-print.json), evidence `0740e13f-463f-4f20-a6bf-b5d6bf0ab571` (wildcard rules `f1502845-77a9-4db0-9131-f3c63f405cb5`).
+    - Invocation: `-p … --allowedTools WebFetch --output-format json` with `skipWebFetchPreflight` and a loopback TLS page server.
+    - Redirects: one to the same host and port is followed, up to 10 in a chain; the 11th fails with "Too many redirects (exceeded 10)" after 11 requests. A redirect to another host or port is not followed: the result is the "REDIRECT DETECTED: …" text with both URLs and a request to call again. A 302 without Location is reported as "The server returned HTTP 302 Found. …", like a 404 or 500, without `is_error`.
+    - `localhost` and a dotless name are refused before any connection: "WebFetch cannot fetch localhost or other hostnames without a dot. To reach a local server, use Bash with curl instead." A closed port gives "connect ECONNREFUSED 127.0.0.1:{port}" and `ftp://` "Unsupported protocol ftp:".
+    - Wildcards: `domain:*.0.0.1` and `domain:*` allow a fetch of `127.0.0.1`; `domain:*.127.0.0.1` does not.
+    - Binary bodies are summarized as text and saved byte for byte in the profile, and the result names the file ("[Binary content (image/png, 69 bytes) also saved to …]"). HTML is converted from its first 1 MiB: a 2 MiB page gave 959964 characters, of which the helper read 100000, and the result adds a note with the offset to read on. A body over 10485760 bytes fails with "maxContentLength size of 10485760 exceeded".
+    - Time limits: 30 s without data gives "No data for 30s. The site or this network isn't answering." (the connection closed 29.99–30.00 s after the request); with `CLAUDE_CODE_WEBFETCH_DEADLINE_MS=4000` a page still trickling gives "Fetch did not complete within the 4s deadline".
+    - Cache: a second fetch of the same URL 20 s later made no page request but asked the helper again. With `CLAUDE_CODE_WEBFETCH_CACHE_TTL_MS=3000`, a fetch 1.6 s later was cached and one 6.7 s later was fetched again. With the default lifetime, a fetch 870.88–870.92 s after the first was cached and one 916.09–916.14 s after was fetched again (900000 ms by static reading).
+    - Negative path: no request left loopback, the proxy logger recorded nothing from these runs, and the git stub logged nothing.
+
 ### Register proposal (F08)
 
 The proposed text for the F08 part of [the compatibility register](../../../plans/compatibility-register.md) replaces everything from **F08 entries characterized (comparator only).** up to, but not including, the F09 heading. Its links are relative to `plans/`. The register itself is not edited on this branch.
