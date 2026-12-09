@@ -42,6 +42,10 @@ Observe a partial Turn, interrupt it, then submit another.
   - usage over a follow-up's two requests (a first reply with no content block) and over two prompts of stream-json input: the counts added up, and the later request's `service_tier`, `inference_geo` and `speed`, with 'standard', '' and 'standard' when it names none;
   - model usage's cache writes by duration, counted request by request (the one-hour writes up to that request's cache-creation count, the five-minute writes up to the rest) and then added up, while the result's usage adds up the writes as reported; and writes by duration giving the cache-creation count when a request's is 0;
   - not observed, only read in `chunk-apeq4vjx.js`: a 0 or null count in a later usage object keeping the earlier value, an output count of 0 replacing it, and writes by duration that add up to 0 leaving the earlier ones.
+- [ ] Queued by [P09](23-stream-an-openai-reply.md) on `p09/w9-p09-stream-openai-reply`, which is not integrated. Comparator observations from P09's own differential (`291198e8-2b0b-4743-a455-1c8e754b47f0`, print cases err400, err400-json, err400x and err400x-json, with the mock's `status:400` plans for claude-opus-5-5), which no fixture records; [P09-terminal-errors.json](../clearances/P09-terminal-errors.json) names them as not claimed:
+  - print text mode with a 400 on every attempt: 6 main requests, each with fewer `anthropic-beta` values (8, 7, 7, 7, 6, 6), then `API Error: 400 mock-provider: invalid request` and LF on stdout, stderr empty, exit 1;
+  - the same with `--output-format json`: an error result on stdout (`is_error` true, `subtype` success, `stop_reason` stop_sequence, `terminal_reason` api_error, `api_error_status` 400, an `api_error_type` key, `result` the same message), exit 1;
+  - one 400 and then a reply: the second request (fewer features) is answered and the run exits 0 with the reply or the success result.
 
 ### Probe conditions
 
