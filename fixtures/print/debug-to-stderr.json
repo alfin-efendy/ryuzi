@@ -295,7 +295,7 @@
           "{timestamp} [INFO] [uds-messaging] Listening: \\\\.\\pipe\\LOCAL\\cc-msg-{hex32}"
         ]
       },
-      "effects": "the entries of fixtures/print/stdin-text.json expected.entriesAfterExit, except in the two runs that wrote the file-watch probe's verdict: there the probe had removed its claude/fswatch-probe-{hex}/ directory before the exit, so the temporary directory held only claude/. No debug log file is written in the profile or elsewhere in the run's directories"
+      "effects": "the entries of fixtures/print/stdin-text.json expected.entriesAfterExit, except in the two runs that wrote the file-watch probe's verdict: there the probe had removed its claude/fswatch-probe-{hex}/ directory before the exit, so the temporary directory held only claude/, as the timed rule of fixtures/print/file-watch-probe-timing.json allows. No debug log file is written in the profile or elsewhere in the run's directories"
     },
     {
       "name": "root query: version",

@@ -26,7 +26,7 @@
         "exitCode": 0,
         "providerRequests": 1,
         "promptBlock": "the whole stdin, unchanged, as the last user text block (1,000,000, 2,000,000 and 1,000,000 characters)",
-        "entriesAfterExit": "those of fixtures/print/stdin-text.json, with the file-watch probe under its timed rule"
+        "entriesAfterExit": "those of fixtures/print/stdin-text.json, with the file-watch probe under the timed rule of fixtures/print/file-watch-probe-timing.json"
       },
       "observedExitMs": "527-616"
     },
@@ -37,7 +37,7 @@
         "stderrUtf8": "",
         "exitCode": 1,
         "providerRequests": 0,
-        "entriesAfterExit": "those of fixtures/print/stdin-text.json, the session file included, with the file-watch probe under its timed rule"
+        "entriesAfterExit": "those of fixtures/print/stdin-text.json, the session file included, with the file-watch probe under the timed rule of fixtures/print/file-watch-probe-timing.json"
       },
       "observedExitMs": "513-1559",
       "note": "stdin is accepted, but the comparator's own estimate of the request stops it before it is sent: the text on stdout, as for other API errors in text mode, and no connection to the mock. The 3,500,000-character case is 10,500,000 bytes, over 10 MiB, and still reaches this check: the stdin limit counts characters"

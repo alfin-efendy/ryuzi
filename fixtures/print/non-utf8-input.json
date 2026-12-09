@@ -89,7 +89,7 @@
       "providerRequests": 1,
       "requestBodyIsValidUtf8": true,
       "promptPlacement": "the last text block of the first user message, as in fixtures/print/stdin-text.json; the stdin cases keep their bytes' own ending (an LF when stdin ends with one)",
-      "entriesAfterExit": "those of fixtures/print/stdin-text.json, with the file-watch probe under its timed rule"
+      "entriesAfterExit": "those of fixtures/print/stdin-text.json, with the file-watch probe under the timed rule of fixtures/print/file-watch-probe-timing.json"
     }
   },
   "staticReading": "Print mode sets UTF-8 decoding on stdin, so the stream decoder replaces each ill-formed subsequence with U+FFFD and keeps a byte order mark as U+FEFF. The runtime builds argv from the UTF-16 command line and replaces unpaired surrogates with U+FFFD. Nothing in print mode rejects or warns about replaced characters.",

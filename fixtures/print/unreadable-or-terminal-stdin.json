@@ -48,7 +48,7 @@
       "exitCode": 0,
       "providerRequests": 1,
       "promptBlockUtf8": "Reply with one line.",
-      "entriesAfterExit": "those of fixtures/print/stdin-text.json, with the file-watch probe under its timed rule",
+      "entriesAfterExit": "those of fixtures/print/stdin-text.json, with the file-watch probe under the timed rule of fixtures/print/file-watch-probe-timing.json",
       "observedExitMs": "490-646",
       "note": "the argument alone is sent, with no LF, as the last user text block; the reply is printed and the exit is 0"
     },
@@ -66,7 +66,7 @@
         "cursor": { "row": 1, "col": 0, "visible": true },
         "exitCode": 0,
         "providerRequests": 1,
-        "entriesAfterExit": "those of fixtures/print/stdin-text.json, with the file-watch probe under its timed rule",
+        "entriesAfterExit": "those of fixtures/print/stdin-text.json, with the file-watch probe under the timed rule of fixtures/print/file-watch-probe-timing.json",
         "observedExitMs": "522-588"
       },
       "console stdin, file output, -p": {
@@ -83,7 +83,7 @@
         "screenRows": [],
         "exitCode": 0,
         "providerRequests": 1,
-        "entriesAfterExit": "those of fixtures/print/stdin-text.json, with the file-watch probe under its timed rule"
+        "entriesAfterExit": "those of fixtures/print/stdin-text.json, with the file-watch probe under the timed rule of fixtures/print/file-watch-probe-timing.json"
       },
       "consoleOutput": "In every terminal case the raw output is the pseudo console's own frame (DECSET 9001 and 1004 set, cursor hidden, clear, home, the title 'claude', cursor shown), the text with CRLF, then 9001 and 1004 reset. The text has no styles, the screen stays on the main buffer, and nothing is drawn by the application beyond its text. The title is the comparator's: its option hook sets the process title to 'claude' unless CLAUDE_CODE_DISABLE_TERMINAL_TITLE is set (static reading); the mode events are the pseudo console's, as in fixtures/terminal/help-80x24.json"
     }

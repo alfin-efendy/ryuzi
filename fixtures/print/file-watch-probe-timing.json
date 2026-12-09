@@ -1,0 +1,101 @@
+{
+  "case": "file-watch-probe-timing",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "5dd60c80-e921-425a-8a0b-8f4c0601fb25",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "the conditions of fixtures/print/stdin-text.json: fresh profile, workspace, home and temporary directories per run under a probe root on another drive, the home directory being the workspace's parent and also holding the profile, app data and temporary directories; no directory from the workspace up to the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; environment built from scratch with a PATH of the Windows system folders only, which hold no git; telemetry, nonessential traffic and updates disabled; color disabled",
+    "dummy API key; ANTHROPIC_BASE_URL at the loopback recording mock (tools/mock-provider) replying 'Mock reply.'; no ANTHROPIC_MODEL, so the comparator's default model; project instruction-file discovery disabled (CLAUDE_CODE_DISABLE_CLAUDE_MDS=1)",
+    "git egress guard set although no git is on PATH: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a stub that logs its arguments and exits 255; the stub logged nothing",
+    "HTTPS_PROXY and HTTP_PROXY at a refusing logger on the node's assigned loopback port; NO_PROXY=127.0.0.1,localhost. The logger recorded no connection in any run, and a 25 ms sample of the TCP table showed only the loopback connection to the mock",
+    "a ReadDirectoryChangesW watch on the run's temporary directory and its subtree, opened before the process was created; each record is stamped when the watch call returns, so records of one batch share a stamp",
+    "the process shares the harness's console and starts suspended inside a job object; every run created one process and left none; the runs held the machine-wide serial lock",
+    "times count from the harness's process-creation call and include start-up; they are observed minimum-maximum values, not compared bounds"
+  ],
+  "cases": [
+    {
+      "name": "stdin text",
+      "argv": ["-p"],
+      "stdinUtf8": "Reply with one line.\n",
+      "mock": "default: the reply's events are written at once",
+      "runs": 30,
+      "observed": {
+        "exitMs": "460-975",
+        "probeCreatedMs": "354-537",
+        "probeCreatedBeforeRequestMs": "31-281",
+        "exitAfterProbeCreatedMs": "103-438",
+        "probeAfterExit": "present in 30 of 30"
+      }
+    },
+    {
+      "name": "JSON result",
+      "argv": ["-p", "Reply with one line.", "--output-format", "json"],
+      "stdinUtf8": "",
+      "mock": "default",
+      "runs": 8,
+      "observed": {
+        "exitMs": "469-594",
+        "probeCreatedMs": "371-449",
+        "exitAfterProbeCreatedMs": "99-150",
+        "probeAfterExit": "present in 8 of 8"
+      }
+    },
+    {
+      "name": "stdin text, a slower reply",
+      "argv": ["-p"],
+      "stdinUtf8": "Reply with one line.\n",
+      "mock": "--tick-ms 100: each of the reply's events 100 ms after the one before",
+      "runs": 8,
+      "observed": {
+        "exitMs": "1178-1468",
+        "probeCreatedMs": "371-632",
+        "probeRemovedMs": "681-953",
+        "probeLifetimeMs": "307-359",
+        "exitAfterProbeCreatedMs": "801-860",
+        "probeAfterExit": "absent in 8 of 8"
+      }
+    },
+    {
+      "name": "stdin text, a much slower reply",
+      "argv": ["-p"],
+      "stdinUtf8": "Reply with one line.\n",
+      "mock": "--tick-ms 300",
+      "runs": 8,
+      "observed": {
+        "exitMs": "2547-2677",
+        "probeCreatedMs": "351-459",
+        "probeRemovedMs": "657-818",
+        "probeLifetimeMs": "306-369",
+        "exitAfterProbeCreatedMs": "2196-2224",
+        "probeAfterExit": "absent in 8 of 8"
+      }
+    }
+  ],
+  "expected": {
+    "everyCase": {
+      "stdoutUtf8": "'Mock reply.' and LF, or for the JSON case the result of fixtures/print/json-result.json",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "providerRequests": 1
+    },
+    "persistentTemporaryEntries": ["claude/"],
+    "fileWatchProbe": {
+      "entries": ["claude/fswatch-probe-{hex12}/", "claude/fswatch-probe-{hex12}/probe"],
+      "created": "once the input has been read, when the session's settings watcher starts, and before the first request: 31-281 ms before it in the 30 quick runs. Runs that end before a session starts (the parser and start-up refusals, the no-input and whitespace errors, the stdin size limit) leave no probe in any fixture, although several exit within 438 ms of where a probe would start; by static reading they never start the watcher",
+      "events": "the directory, then its file 'probe' with one write, then one rewrite of the file; nothing else until the removal",
+      "removed": "306-369 ms after its creation in every run that lived long enough (16 of 16), the directory and its file together",
+      "afterExit": "present after exit when the process exits before that removal: in all 38 runs that exited 99-438 ms after the probe's creation. Absent in all 16 runs that exited 801-2224 ms after it. Exits between 438 and 801 ms after the creation were not observed, and the outcome there depends on timing",
+      "compare": "not compared (ADR 0015): after exit, the temporary directory holds claude/ and, depending on timing, the probe's two entries, and nothing else"
+    }
+  },
+  "staticReading": "In native mode the settings watcher starts a file-watch probe when it starts. The probe creates claude/fswatch-probe-{12 hex digits}/ under the temporary root, writes '0' to a new file probe in it, and watches that file. It then rewrites the file every 100 ms, up to a 1500 ms budget, until the watch reports an event. It waits 200 ms, closes the watch and removes the directory with its file. Nothing at exit waits for it, so a process that exits first leaves both entries. One rewrite in every run means the watch reported the first rewrite; a watch that stayed silent would keep the probe for about 1700 ms.",
+  "forRyuzi": "Ryuzi runs no file-watch probe and leaves only an empty ryuzi/ in the temporary directory (ADR 0019); the comparator's probe is transient and not compared (ADR 0015). Fixtures that cite fixtures/print/stdin-text.json expected.entriesAfterExit take the probe under this rule, and the tests drop entries named fswatch-probe-.",
+  "identity": "The probe's directory name is the comparator's own; the comparison drops it.",
+  "normalizations": [
+    "{hex12} is 12 random lowercase hex digits, new in every run.",
+    "probeCreatedMs is the stamp of the directory's record; probeRemovedMs the stamp of its removal record; probeLifetimeMs their difference. The watch stamps a batch when its call returns, so a stamp can trail the change by a few ms."
+  ],
+  "coverage": "Four invocations, 54 runs, all with exit 0 and one request; every run agreed with the rule above. The JSON case and the slower replies show that the rule follows the time from the probe's creation to the exit, not the output format. Not covered: exits 438-801 ms after the creation, a watch that stays silent or is refused, polling mode, an interactive session (the C09 fixtures time the probe after the composer's first frame), and other machines."
+}

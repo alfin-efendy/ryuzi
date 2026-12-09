@@ -75,7 +75,7 @@
   "expected": {
     "proxyConnections": 0,
     "processes": { "created": 1, "runningAfterExit": 0 },
-    "entriesAfterExit": "fixtures/print/stdin-text.json expected.entriesAfterExit, without the file-watch probe: these runs outlast its 1500 ms budget",
+    "entriesAfterExit": "fixtures/print/stdin-text.json expected.entriesAfterExit, without the file-watch probe: these runs last seconds, and the probe removes itself 306-369 ms after its creation (the timed rule of fixtures/print/file-watch-probe-timing.json)",
     "credentialStore": "no Windows Credential Manager target added or removed"
   },
   "staticReading": "The bundle switches to the fallback model after three consecutive 529s on the main model (its consecutive-overload limit is 3) when a different fallback model is set; --fallback-model also accepts a comma-separated list.",
