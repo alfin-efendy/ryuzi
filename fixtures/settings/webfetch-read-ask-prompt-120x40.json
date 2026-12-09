@@ -10,6 +10,7 @@
   "summary": "In default mode a WebFetch to a host with no rule, or with an ask rule, stops at a prompt with three choices: Yes, 'Yes, and don't ask again for {host}', and No. An ask rule adds a line naming the rule and its source. 'Don't ask again' appends WebFetch(domain:{host}) to the allow list of the workspace's local settings file, creating the file if needed, and the next fetch in the session runs without a prompt, unless an ask rule for the host exists, in which case the prompt returns. A Read outside the workspace offers a session-only choice for that directory instead, and a Read matched by an ask rule offers to switch the session to accept-edits mode. Neither Read choice writes any file. Choosing No, or pressing Esc, ends the turn with 'Interrupted · What should Claude do instead?' and sends nothing more.",
   "conditions": [
     "each run has a fresh probe root under a dedicated probe directory outside the account's home directory, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any directory between it and the drive root (checked before each batch). HOME and USERPROFILE are the probe root; CLAUDE_CONFIG_DIR is {home}\\profile; APPDATA, LOCALAPPDATA, TEMP and TMP are directories of the probe root; the workspace is {home}\\ws, not inside a git repository",
+    "probe-root length: L is the number of characters of {home}. The rows of readOutsidePrompt, readAskRulePrompt and readAskRulePrompt.afterAcceptEdits depend on it (their rootLength blocks give the layout for each length); no other row of this fixture does. The main evidence's runs used L of 52, 53 and 57 in the Read-outside cases, 54 and 63 in the ask-rule Read cases and 48 to 70 in the WebFetch cases; the first re-measurement 53 to 58, 55 and 64, and 49 to 71; the second 54 to 59, 56 to 70, and 50 to 72. The third re-measurement (remeasure, aa09570d-014d-4fa4-b0ff-c7e8120edbab) ran every case at 48 and 90 and the Read cases at the lengths where their layout changes",
     "the environment is built from scratch: SystemRoot, windir, SystemDrive, ComSpec, PATHEXT, a PATH of System32, Windows, Wbem and WindowsPowerShell only (git is not on PATH), NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, NO_PROXY=127.0.0.1,localhost and WT_SESSION set to a fixed value",
     "HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19140, the loopback port assigned to this runner, which nothing bound: no listener was seen before each run or at any poll during it",
     "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a logging stub that exits 255; the stub logged nothing",
@@ -86,7 +87,112 @@
         "39": " Esc to cancel · Tab to amend"
       },
       "cursor": { "row": 8, "column": 1, "visible": false },
-      "note": "with choice 2 focused the footer is ' Esc to cancel'; {homePosix} is the probe root as /d/…, forward slashes"
+      "note": "these rows hold for a probe root of up to 61 characters (rootLength); {homePosix} is the probe root as /d/…, forward slashes. Down moves the ❯ to the first row of the next choice. With choice 2 focused the footer is ' Esc to cancel'; with choice 1 or 3 focused it is ' Esc to cancel · Tab to amend'",
+      "rootLength": {
+        "rule": "Two effects move these rows as the probe root grows; the prompt is drawn upwards from row 39 in every layout: the footer on row 39, a blank row 38, choice 3 on row 37, choice 2 on the rows above it, then choice 1, the question, a blank row, the dashed rule, the Read row, the dashed rule, a blank row, ' Read file' and the light rule. (1) Choice 2's label, 'Yes, allow reading from {homePosix}/outside during this session' (L + 52 characters), is word-wrapped to 113 columns starting at column 6, and each further row is indented by six spaces; every added row moves the rows above choice 2 up by one. (2) The blank row after ' Read file' and the blank row before the question are left out once the dialog's text for the call's input, 'file_path: \"{path}\"' (the path's length + 13 characters), reaches 100 characters, the 120 columns minus 20 (static reading below); here {path} is {home}\\outside\\notes.txt, L + 18 characters, so from L = 69. The layouts below follow from the two rules; their from and to bounds come from the rules, and measuredAt lists the lengths of the runs in this fixture's four captures (evidenceId and remeasure)",
+        "staticReading": "chunk-7efwbsvy.js gives the file prompt's tool-line box a top and bottom margin of one row only while the text it measures, the input summary 'file_path: \"…\"' built for the call, is shorter than the terminal's columns minus 20",
+        "layouts": [
+          { "from": null, "to": 61, "measuredAt": [48, 52, 53, 54, 55, 57, 58, 59, 61], "rows": "rows" },
+          {
+            "from": 62, "to": 68, "measuredAt": [62, 68],
+            "rows": {
+              "26": "{lightHorizontalRule}",
+              "27": " Read file",
+              "29": "{lightDoubleDashRule}",
+              "30": " Read({home}\\outside\\notes.txt)",
+              "31": "{lightDoubleDashRule}",
+              "33": " Do you want to proceed?",
+              "34": " ❯ 1. Yes",
+              "35": "   2. Yes, allow reading from {homePosix}/outside during this",
+              "36": "      session",
+              "37": "   3. No",
+              "39": " Esc to cancel · Tab to amend"
+            }
+          },
+          {
+            "from": 69, "to": 69, "measuredAt": [69],
+            "rows": {
+              "28": "{lightHorizontalRule}",
+              "29": " Read file",
+              "30": "{lightDoubleDashRule}",
+              "31": " Read({home}\\outside\\notes.txt)",
+              "32": "{lightDoubleDashRule}",
+              "33": " Do you want to proceed?",
+              "34": " ❯ 1. Yes",
+              "35": "   2. Yes, allow reading from {homePosix}/outside during this",
+              "36": "      session",
+              "37": "   3. No",
+              "39": " Esc to cancel · Tab to amend"
+            }
+          },
+          {
+            "from": 70, "to": 74, "measuredAt": [70, 74],
+            "rows": {
+              "28": "{lightHorizontalRule}",
+              "29": " Read file",
+              "30": "{lightDoubleDashRule}",
+              "31": " Read({home}\\outside\\notes.txt)",
+              "32": "{lightDoubleDashRule}",
+              "33": " Do you want to proceed?",
+              "34": " ❯ 1. Yes",
+              "35": "   2. Yes, allow reading from {homePosix}/outside during",
+              "36": "      this session",
+              "37": "   3. No",
+              "39": " Esc to cancel · Tab to amend"
+            }
+          },
+          {
+            "from": 75, "to": 81, "measuredAt": [75, 81],
+            "rows": {
+              "28": "{lightHorizontalRule}",
+              "29": " Read file",
+              "30": "{lightDoubleDashRule}",
+              "31": " Read({home}\\outside\\notes.txt)",
+              "32": "{lightDoubleDashRule}",
+              "33": " Do you want to proceed?",
+              "34": " ❯ 1. Yes",
+              "35": "   2. Yes, allow reading from {homePosix}/outside",
+              "36": "      during this session",
+              "37": "   3. No",
+              "39": " Esc to cancel · Tab to amend"
+            }
+          },
+          {
+            "from": 82, "to": 85, "measuredAt": [82, 85],
+            "rows": {
+              "28": "{lightHorizontalRule}",
+              "29": " Read file",
+              "30": "{lightDoubleDashRule}",
+              "31": " Read({home}\\outside\\notes.txt)",
+              "32": "{lightDoubleDashRule}",
+              "33": " Do you want to proceed?",
+              "34": " ❯ 1. Yes",
+              "35": "   2. Yes, allow reading from",
+              "36": "      {homePosix}/outside during this session",
+              "37": "   3. No",
+              "39": " Esc to cancel · Tab to amend"
+            }
+          },
+          {
+            "from": 86, "to": 93, "measuredAt": [86, 90, 93],
+            "rows": {
+              "27": "{lightHorizontalRule}",
+              "28": " Read file",
+              "29": "{lightDoubleDashRule}",
+              "30": " Read({home}\\outside\\notes.txt)",
+              "31": "{lightDoubleDashRule}",
+              "32": " Do you want to proceed?",
+              "33": " ❯ 1. Yes",
+              "34": "   2. Yes, allow reading from",
+              "35": "      {homePosix}/outside during this",
+              "36": "      session",
+              "37": "   3. No",
+              "39": " Esc to cancel · Tab to amend"
+            }
+          }
+        ],
+        "note": "rows 8 and 9 (the pending tool line and its detail, '~\\outside\\notes.txt') and the cursor (row 8, column 1, hidden) are the same at every measured length. Not measured: roots longer than 93 characters; by rule (1) choice 2's rows change again at 94, and the Read row (L + 25 cells) fills the 120 columns at 95"
+      }
     },
     "readAskRulePrompt": {
       "rows": {
@@ -103,7 +209,29 @@
         "37": "   3. No",
         "39": " Esc to cancel · Tab to amend"
       },
-      "note": "no line names the ask rule, unlike the WebFetch prompt. After switching to accept edits the same Read prompts again with two choices only (afterAcceptEdits)",
+      "note": "these rows hold for a probe root of up to 73 characters (rootLength). No line names the ask rule, unlike the WebFetch prompt. With choice 2 focused the footer is ' Esc to cancel'. After switching to accept edits the same Read prompts again with two choices only (afterAcceptEdits)",
+      "rootLength": {
+        "rule": "the blank-row rule of readOutsidePrompt.rootLength: here {path} is {workspace}\\src\\a.txt, L + 13 characters, so the blank row after ' Read file' and the one before the question are left out from L = 74 and the rows above the question move down by two. Choice 2's label (99 characters) does not wrap",
+        "layouts": [
+          { "from": null, "to": 73, "measuredAt": [48, 54, 55, 56, 63, 64, 65, 70, 73], "rows": "rows" },
+          {
+            "from": 74, "to": 90, "measuredAt": [74, 90],
+            "rows": {
+              "29": "{lightHorizontalRule}",
+              "30": " Read file",
+              "31": "{lightDoubleDashRule}",
+              "32": " Read({workspace}\\src\\a.txt)",
+              "33": "{lightDoubleDashRule}",
+              "34": " Do you want to proceed?",
+              "35": " ❯ 1. Yes",
+              "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session",
+              "37": "   3. No",
+              "39": " Esc to cancel · Tab to amend"
+            }
+          }
+        ],
+        "note": "rows 8 and 9 are the same at every measured length. Not measured: roots longer than 90 characters"
+      },
       "afterAcceptEdits": {
         "after": "choice 2, then the second prompt 'Read it again.': the same Read prompts again, one row lower",
         "rows": {
@@ -116,6 +244,26 @@
           "36": " ❯ 1. Yes",
           "37": "   2. No",
           "39": " Esc to cancel · Tab to amend"
+        },
+        "rootLength": {
+          "rule": "as for readAskRulePrompt: from L = 74 the two blank rows are left out and the rows above the question move down by two",
+          "layouts": [
+            { "from": null, "to": 73, "measuredAt": [48, 63, 64, 65, 70, 73], "rows": "rows" },
+            {
+              "from": 74, "to": 90, "measuredAt": [74, 90],
+              "rows": {
+                "30": "{lightHorizontalRule}",
+                "31": " Read file",
+                "32": "{lightDoubleDashRule}",
+                "33": " Read({workspace}\\src\\a.txt)",
+                "34": "{lightDoubleDashRule}",
+                "35": " Do you want to proceed?",
+                "36": " ❯ 1. Yes",
+                "37": "   2. No",
+                "39": " Esc to cancel · Tab to amend"
+              }
+            }
+          ]
         }
       }
     },
@@ -135,7 +283,7 @@
     { "name": "webfetch-dont-ask-again", "user": {}, "choice": 2, "first": "fetched", "second": "fetched without a prompt → 'Done again.'", "files": "creates {workspace}\\.claude\\settings.local.json = \"{\\n  \\\"permissions\\\": {\\n    \\\"allow\\\": [\\n      \\\"WebFetch(domain:127.0.0.1)\\\"\\n    ]\\n  }\\n}\\n\" and writes {home}\\.config\\git\\ignore = '**/.claude/settings.local.json' LF", "page": "1 GET: the second fetch was served without a page request, yet its text went to the helper again", "requests": "8: two turns of haiku title, opus, haiku helper, opus (tool result 'ok')" },
     { "name": "webfetch-no", "user": {}, "choice": 3, "first": "interrupted", "files": "none written", "page": "none", "requests": "haiku title, opus; nothing after the choice" },
     { "name": "webfetch-user-ask-dont-ask-again", "user": { "permissions": { "ask": ["WebFetch(domain:127.0.0.1)"] } }, "choice": 2, "prompt": "with the rule line, source 'user settings'", "first": "fetched", "second": "prompts again (with the rule line); Esc → interrupted", "files": "creates the local file with the same allow rule and writes the excludes file; the user file is unchanged", "page": "1 GET" },
-    { "name": "webfetch-local-ask-dont-ask-again", "local": "{\"permissions\": {\"ask\": [\"WebFetch(domain:127.0.0.1)\"]}}", "choice": 2, "prompt": "with the rule line, source 'project local settings'", "first": "fetched", "second": "prompts again; Esc → interrupted", "files": "rewrites the local file as \"{\\n  \\\"permissions\\\": {\\n    \\\"ask\\\": [\\n      \\\"WebFetch(domain:127.0.0.1)\\\"\\n    ],\\n    \\\"allow\\\": [\\n      \\\"WebFetch(domain:127.0.0.1)\\\"\\n    ]\\n  }\\n}\\n\" (the existing ask key first) and writes the excludes file", "page": "1 GET" },
+    { "name": "webfetch-local-ask-dont-ask-again", "local": "{\"permissions\": {\"ask\": [\"WebFetch(domain:127.0.0.1)\"]}}", "choice": 2, "prompt": "with the rule line, source 'project local settings'", "first": "fetched", "second": "prompts again; Esc → interrupted", "files": "rewrites the local file as \"{\\n  \\\"permissions\\\": {\\n    \\\"ask\\\": [\\n      \\\"WebFetch(domain:127.0.0.1)\\\"\\n    ],\\n    \\\"allow\\\": [\\n      \\\"WebFetch(domain:127.0.0.1)\\\"\\n    ]\\n  }\\n}\\n\" (the existing ask key first); the excludes file was already written when the first prompt was submitted, because the local file exists (expected.otherFiles)", "page": "1 GET" },
     { "name": "read-outside-yes", "user": {}, "tool": "readOutside", "choice": 1, "first": "read; tool result '1\\toutside line 1\\n2\\t'", "second": "prompts again; Esc → interrupted", "files": "none written" },
     { "name": "read-outside-session", "user": {}, "tool": "readOutside", "choice": 2, "first": "read", "second": "read without a prompt → 'Done again.'", "files": "none written" },
     { "name": "read-outside-no", "user": {}, "tool": "readOutside", "choice": 3, "first": "interrupted (row 8 '  Read 1 file')", "files": "none written", "requests": "haiku title, opus; nothing after the choice" },
@@ -146,7 +294,7 @@
     "exitCode": 0,
     "composerFooter": "under --permission-mode default, '  ⏸ manual mode on · ? for shortcuts{agentsSuffix}' while the draft is empty, with ' · esc to interrupt' in place of ' · ? for shortcuts' while a turn runs, and '  ⏸ manual mode on' while the draft holds text. After the accept-edits choice it is '  ⏵⏵ accept edits on (shift+tab to cycle){agentsSuffix}' while the draft is empty, with ' · esc to interrupt' before the suffix while a turn runs, and '  ⏵⏵ accept edits on (shift+tab to cycle)' while the draft holds text",
     "requestTools": "every claude-opus-5-5 request carries 15 tools; the claude-haiku-5-5 requests carry none",
-    "otherFiles": "profile/.claude.json is updated and backups/, history.jsonl, sessions/ and projects/{projectKey}/ (memory/ and {uuid}.jsonl) appear; the home excludes file appears only in the cases whose choice wrote the local settings file"
+    "otherFiles": "profile/.claude.json is updated and backups/, history.jsonl, sessions/ and projects/{projectKey}/ (memory/ and {uuid}.jsonl) appear; the home excludes file {home}\\.config\\git\\ignore ('**/.claude/settings.local.json' LF) appears only in the three 'don't ask again' cases. In webfetch-dont-ask-again and webfetch-user-ask-dont-ask-again it is written with the local file that the choice creates (first seen in the step after Enter on choice 2); in webfetch-local-ask-dont-ask-again, whose local file is seeded, it is written when the first prompt is submitted (first seen in the Enter step or the next one, never before it). Measured from the per-step file changes in the four captures (remeasure)"
   },
   "negativePath": "No and Esc end the turn and send nothing; an ask rule for the host brings the prompt back after 'don't ask again'; a session-only or accept-edits choice for Read writes no rule.",
   "staticReading": "chunk-7efwbsvy.js builds the WebFetch choice 'Yes, and don't ask again for {host}' from a suggested rule WebFetch(domain:{hostname}) and adds ' in any project (user settings)' when the suggestion's destination is the user file; here the destination was the local file. The Bash and skill variants of the same choice are in that chunk and in chunk-kjvk014p.js.",
@@ -175,6 +323,15 @@
       ],
       "observed": "the two runs of each of the thirteen cases agreed with each other, and every run with run-1 of the same case in the main evidence (a fast case with its paced case), on every snapshot's rows and inverse spans (normalized as above, the timed suffix removed), the exit status, the step outcomes, every request's model, tool count and tool results, the page requests, the settings files before and after, the sequence of settings contents seen, the home excludes file and every entry added, changed or removed in the probe root, with two exceptions. In webfetch-user-ask-dont-ask-again run-2 the first prompt's main request arrived 3 ms before its title request (see the normalizations). In fast-read-outside-no the hidden cursor of the after-choice snapshot was at column 51, the end of the footer with the suffix, where the main evidence's paced run has column 119; this fixture gives no cursor for that screen. Every row this fixture gives as text, interrupted row 39 with {agentsSuffix} and readAskRulePrompt.afterAcceptEdits included, was compared with each snapshot it describes as in the first re-measurement: 412 checks over the twenty-six runs, all equal, and 616 over the forty runs of the main evidence and the first re-measurement with the corrected fixture, all equal. U+00A0 appeared in the same cells as before. No listener appeared on the proxy port, the git egress stub logged nothing, the Credential Manager's 41 target names did not change, and the comparator's sha256 matched the pin before the first and after the last run",
       "correction": "the earlier versions gave interrupted row 39, expected.composerFooter and the footer in read-user-ask-accept-edits as fixed values, although the composer footer is timed: the independent verifier's run 63d44d23-b01d-4fea-84ff-c486c314b857 read ' · ← for agents' at the end of row 39 right after No (6,819 ms after its composer step in webfetch-no and 6,433 ms in read-outside-no) and after the accept-edits choice (4,992 ms), and every earlier capture shows it at steps before those snapshots. readAskRulePrompt.note also quoted rows 36 and 37 after accept edits as '❯ 1. Yes' and '  2. No', where the cells hold ' ❯ 1. Yes' and '   2. No' (now readAskRulePrompt.afterAcceptEdits)"
+    },
+    {
+      "evidenceId": "aa09570d-014d-4fa4-b0ff-c7e8120edbab",
+      "cases": "all ten at probe roots of 48 and 90 characters; read-outside-no at 61, 62, 68, 69, 70, 74, 75, 81, 82, 85, 86 and 93; read-user-ask-accept-edits at 73 and 74",
+      "conditions": [
+        "the second re-measurement's driver (probe.py and askui_cases.py, unchanged) wrapped by rv9.py, which changes only the probe directory, the tools (built from this branch at befd8c3), the proxy port, the evidence ID, the test CA and leaf certificate (made for this round), the probe-root length (each root's path padded to exactly L characters) and the polled files (the home excludes file added): two runs per case and length (run-1 and run-2), each in a fresh probe root under the runner's own probe directory. HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19191, that runner's assigned loopback port, which nothing bound"
+      ],
+      "observed": "the two runs of each case and length agreed on every snapshot's rows, inverse spans and cursor (normalized as above), the exit status, the step outcomes, every request's model, tool count and tool results, the page requests, the settings files before and after, the sequence of settings contents seen, the home excludes file and every entry added, changed or removed in the probe root, except the hidden cursor column of the interrupted screen. Every run agreed on the same items with run-1 of the same case in the main evidence, except the Read prompts' snapshots at the lengths where rootLength gives another layout and that cursor column: on the interrupted screen of read-outside-no it was 36, the end of the footer, in five of the twenty-eight runs (L61 run-2, L69 run-1, both runs at 82 and L85 run-1) and 119 in the others and in the main evidence; this fixture gives no cursor for that screen. The WebFetch prompts and the fetched, read and interrupted rows did not change between 48 and 90. Every row this fixture gives as text, with the rootLength layout that holds for each run's length, was compared exactly with each snapshot it describes, every unlisted row of each Read prompt was checked blank, and the Read-outside prompt's cursor and the focused choice and footer after Down were checked: 1,474 checks over the sixty-eight runs, 1,554 over the earlier three captures (roots of 48 to 72 characters) and 704 over the independent verifier's runs (fdb4a020-42aa-4696-9556-0cbcc2248e0d; roots of 42, 62, 63, 64, 66, 68, 70, 72, 74, 78 and 90 characters), all equal. The layouts confirm both rules at both sides of each change: 61|62 (choice 2 wraps), 68|69 (blank rows left out, path 86|87 characters), 69|70, 74|75, 81|82 and 85|86 (choice 2's word breaks; 86 adds a third row), and 93 at the top of the last layout, and, for the ask-rule prompt and its second prompt after accept edits, 73|74 (path 86|87). No listener appeared on the proxy port, the git egress stub logged nothing, the Credential Manager's 41 target names did not change, and the comparator's sha256 matched the pin before the first and after the last run",
+      "correction": "the earlier versions stated no probe-root length although the Read prompts' rows depend on it: the independent verifier's run fdb4a020-42aa-4696-9556-0cbcc2248e0d, at befd8c331139a1c9d7434456038b85f0b5ac970f, found readOutsidePrompt's rows moved at roots of 62 to 68 characters and from 70, and readAskRulePrompt's and afterAcceptEdits' from 74; the rows given held only up to 61 and 73. The conditions now state the measured lengths, and rootLength gives the rule and the rows at each layout. expected.otherFiles and the webfetch-local-ask-dont-ask-again case now say when the excludes file is written"
     }
   ],
   "timedEffects": {
@@ -199,5 +356,5 @@
     "{agentsSuffix} is ' · ← for agents' or nothing; it is timed and not compared (timedEffects.agentsSuffix), as in entry 33's fixture (permission-ask-rules-prompt-120x40.json). Composer footers are written with it where both forms occur under the stated conditions: interrupted row 39, expected.composerFooter and the footer after the accept-edits choice.",
     "Each submitted prompt sends its session-title request (claude-haiku-5-5) and its main request (claude-opus-5-5) together; they arrived at the mock 0 to 19 ms apart. The cases list the title first, as it arrived in 115 of the 116 prompts of the main evidence and both re-measurements; in webfetch-user-ask-dont-ask-again run-2 of a16f0dfa-015b-4692-bc46-39285702f7ac the main request arrived 3 ms before it. The order within such a pair is not compared; the order of the other requests is."
   ],
-  "coverage": "Ten cases, two runs each in fresh profiles; the runs agreed on every snapshot's rows (normalized as above), active spans and cursor, the exit status, the step outcomes, every request's model, tool count and tool results, the page requests, every settings file before and after, the sequence of settings contents seen, the home excludes file and every entry added or changed in the probe root. The re-measurements (remeasure) ran every case twice more each, agreed with these runs on the same items (the second with the two exceptions it names), and compared every row given as text character by character, U+00A0 included; the second also ran three cases at a faster pace to measure the timed footer suffix (timedEffects). Not measured: the domain preflight (skipped), Tab to amend, the text sent after No or Esc (it is held until the next prompt), a WebFetch whose destination is the user file, project-file ask rules, Edit and Write prompts, an untrusted workspace and the same prompts in other modes."
+  "coverage": "Ten cases, two runs each in fresh profiles; the runs agreed on every snapshot's rows (normalized as above), active spans and cursor, the exit status, the step outcomes, every request's model, tool count and tool results, the page requests, every settings file before and after, the sequence of settings contents seen, the home excludes file and every entry added or changed in the probe root. The re-measurements (remeasure) ran every case twice more each, agreed with these runs on the same items (the second and third with the exceptions they name; in the third, the Read prompts take the layout that rootLength gives for each root's length), and compared every row given as text character by character, U+00A0 included; the second also ran three cases at a faster pace to measure the timed footer suffix (timedEffects); the third ran every case at probe roots of 48 and 90 characters and the Read cases at both sides of each length where their layout changes (rootLength). Not measured: probe-root lengths above 93 characters for readOutsidePrompt and above 90 for readAskRulePrompt (a fourth row of choice 2, or a tool line that wraps, would move more rows), the domain preflight (skipped), Tab to amend, the text sent after No or Esc (it is held until the next prompt), a WebFetch whose destination is the user file, project-file ask rules, Edit and Write prompts, an untrusted workspace and the same prompts in other modes."
 }

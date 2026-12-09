@@ -98,6 +98,7 @@ Wave 8 assignments, measured as entries 34 to 41 (comparator only):
 - [x] `disableBypassPermissionsMode` against `--dangerously-skip-permissions` and `--permission-mode bypassPermissions`, print (P27): entry 41.
 - [x] Wave 8 fix round, after the check of `4806901`: re-measure entries 35 and 40, record U+00A0 where the comparator draws it, and correct the case counts in entries 35 and 37.
 - [x] Wave 8 second fix round, after the check of `cb601d3`: re-measure entries 35 and 40 with fast-paced cases, state the composer footer's ` · ← for agents` suffix as timed, and correct entry 35's seed note and entry 40's rows after accept edits.
+- [x] Wave 9 re-verification fix, after the check of `befd8c3`: re-measure entry 40's Read prompts at stated probe-root lengths and give their rows for each length.
 
 ### Probe conditions
 
@@ -175,6 +176,21 @@ All entries share these conditions, unless an entry says otherwise:
   - Fast cases: besides every case paced as before, six cases of entry 35 and three of entry 40 ran with shorter waits, so the closed or interrupted screen came before the footer's timed suffix expired. After that screen, 48 screens were sampled 250 ms apart without waiting for the output to settle. Each fixture's `timedEffects` names them.
   - Times: conpty-capture records the screen at every step. Times are stated from the composer's first frame, the arrival of the output chunk that completes the footer's first `auto mode on` or `manual mode on`, as in wave 4.
   - Batches: the two batches ran at the same time, as in the first fix round. The timings are observed, not compared, so the serial lock was not taken.
+- Probe-root length (entry 40). The rows of entry 40's Read prompts depend on the probe root's length L, which the wave 8 rounds did not set. Their runs used these lengths:
+  - `b4f08359-…`: 52, 53 and 57 for the Read outside the workspace, 54 and 63 for the ask-rule Read, and 48 to 70 for the WebFetch cases.
+  - `ec9931e6-…`: 53 to 58, 55 and 64, and 49 to 71.
+  - `a16f0dfa-…`: 54 to 59, 56 to 70, and 50 to 72.
+  - The rows given before this round hold up to 61 (Read outside the workspace) and up to 73 (ask-rule Read).
+  - From 62 to 68, the Read outside the workspace has choice 2 on two rows and the rows above it moved up by one (rule 26 to question 33).
+  - From 69, the blank rows around the tool line are left out (rule 28 to question 33 from 69 to 85, and rule 27 to question 32 from 86 to 93, where choice 2 takes three rows).
+  - From 74, the ask-rule Read has the rule on 29 and the question on 34, and after accept edits the rule on 30 and the question on 35.
+  - Entry 40 gives every layout. The fixture's `rootLength` blocks give the rows.
+- Wave 9 re-verification of entry 40 (evidence `aa09570d-014d-4fa4-b0ff-c7e8120edbab`) used the second fix round's conditions and driver, with these differences:
+  - Probe roots: each root's path was padded to exactly L characters. Every case ran at 48 and 90. The Read outside the workspace also ran at 61, 62, 68, 69, 70, 74, 75, 81, 82, 85, 86 and 93, and the ask-rule Read with accept edits at 73 and 74. Each length ran twice.
+  - Proxy and tools: the proxy variables pointed at 127.0.0.1:19191, the port assigned to this runner, which nothing bound. conpty-capture and mock-provider were built from the branch at `befd8c3`.
+  - Probe directory and certificate: a new probe directory and a new test CA and leaf certificate.
+  - Polled files: the home excludes file joined the polled settings files.
+  - Batches: one batch at a time. The serial lock was not taken, because no timing is compared.
 
 ### Entries
 
@@ -571,7 +587,7 @@ All entries share these conditions, unless an entry says otherwise:
    - Negative path: the not-granted and denied cases.
    - Two runs per case in fresh profiles agreed on stdout (volatile fields removed), stderr, exit status, every request, the tool result, the page requests, the settings files and every directory entry added.
    - Not measured: the domain preflight (kept off to avoid a vendor request), the http upgrade, redirects, dotless host names, wildcard domains and managed rules.
-40. **The WebFetch and Read permission prompts and "don't ask again", 120x40.** [webfetch-read-ask-prompt-120x40](../../../fixtures/settings/webfetch-read-ask-prompt-120x40.json), evidence `b4f08359-cd63-4db4-9011-3fb8215ae385`, re-measured in `ec9931e6-c8f3-4b58-8674-1cc19309289c` and `a16f0dfa-015b-4692-bc46-39285702f7ac`. Interactive counterpart of entry 39.
+40. **The WebFetch and Read permission prompts and "don't ask again", 120x40.** [webfetch-read-ask-prompt-120x40](../../../fixtures/settings/webfetch-read-ask-prompt-120x40.json), evidence `b4f08359-cd63-4db4-9011-3fb8215ae385`, re-measured in `ec9931e6-c8f3-4b58-8674-1cc19309289c` and `a16f0dfa-015b-4692-bc46-39285702f7ac`, and at stated probe-root lengths in `aa09570d-014d-4fa4-b0ff-c7e8120edbab`. Interactive counterpart of entry 39.
    - Invocation: interactive, `--permission-mode default`, trusted and onboarded profile. The user file sets `skipWebFetchPreflight: true`. The page is entry 39's loopback HTTPS server.
    - The mock queues the case's tool call, `Done.`, the same call again and `Done again.`. The second prompt (`Fetch it again.` or `Read it again.`) is typed after `Done.`. Down moves through the choices, and Enter picks one.
    - Preconditions, 10 cases:
@@ -582,7 +598,8 @@ All entries share these conditions, unless an entry says otherwise:
    - With an ask rule, two lines come before the question: ` Rule WebFetch(domain:127.0.0.1) from {user settings|project local settings} says to ask.` and ` /permissions to update rules`.
    - Observed, WebFetch choices:
      - Yes fetches the page, and the result row reads `⎿`, a space, a no-break space (U+00A0) and `Received 45 bytes (200 OK)`. The next fetch asks again.
-     - "Don't ask again" appends `WebFetch(domain:127.0.0.1)` to `allow` in `{workspace}\.claude\settings.local.json`. It creates the file (`{"permissions": {"allow": [rule]}}`, indented by two spaces, trailing LF), or adds `allow` after an existing `ask`. It also writes the home excludes file.
+     - "Don't ask again" appends `WebFetch(domain:127.0.0.1)` to `allow` in `{workspace}\.claude\settings.local.json`. It creates the file (`{"permissions": {"allow": [rule]}}`, indented by two spaces, trailing LF), or adds `allow` after an existing `ask`.
+     - The home excludes file (`**/.claude/settings.local.json` and LF) appears only in the three "don't ask again" cases. Where the choice creates the local file, the excludes file is first seen in the step after Enter on choice 2. Where the local file is seeded (the local ask rule), it is written when the first prompt is submitted: first seen in the Enter step or the step after it, never before. This holds in every run of the four captures.
      - Without an ask rule, the second fetch then runs with no prompt. It sends no page request (one GET in the session), but the page text goes to the helper again.
      - With a user or local ask rule, the second fetch asks again even though the allow rule is now in the local file. The user file is never changed.
    - Observed, Read outside the workspace: ` Read file`, `Read({home}\outside\notes.txt)` and ` Do you want to proceed?`, with three choices:
@@ -591,6 +608,26 @@ All entries share these conditions, unless an entry says otherwise:
      - `3. No`
      - The footer reads ` Esc to cancel · Tab to amend`, without `Tab to amend` when choice 2 is focused.
      - Choice 2 lets the second Read run with no prompt and writes no file. Yes asks again the next time.
+   - Probe-root length. The Read prompts' rows depend on L, the number of characters of `{home}`. No other row of this entry does. The fixture's `rootLength` blocks give the rule and the rows for each layout.
+     - Measured lengths:
+       - Main evidence: 52, 53 and 57 for the Read outside the workspace, 54 and 63 for the ask-rule Read, and 48 to 70 for the WebFetch cases.
+       - `ec9931e6-…`: 53 to 58, 55 and 64, and 49 to 71.
+       - `a16f0dfa-…`: 54 to 59, 56 to 70, and 50 to 72.
+       - `aa09570d-…`: every case at 48 and 90; the Read outside the workspace at 61, 62, 68, 69, 70, 74, 75, 81, 82, 85, 86 and 93; the ask-rule Read with accept edits at 73 and 74.
+     - Each prompt is drawn up from its footer on row 39. Two rules move its rows:
+       - Choice 2's label, `Yes, allow reading from {homePosix}/outside during this session` (L + 52 characters), wraps at 113 columns, with each further row indented by six spaces.
+       - The blank rows after ` Read file` and before the question are left out once `file_path: "{path}"` (the path's length + 13) reaches 100 characters, the columns minus 20 (`chunk-7efwbsvy.js`). The path is L + 18 characters for the Read outside the workspace and L + 13 for the ask-rule Read.
+     - Read outside the workspace:
+       - Up to 61: rule 27, ` Read file` 28, dashed rules 30 and 32 around the Read row 31, question 34, choices 35, 36 and 37, footer 39.
+       - 62 to 68: rule 26, title 27, dashed rule 29, Read 30, dashed rule 31, question 33, Yes 34, choice 2 on 35 and 36 (`      session`), No 37.
+       - 69 (no blank rows): rule 28, title 29, dashed rule 30, Read 31, dashed rule 32, question 33, Yes 34, choice 2 on 35 and 36 (`      session`), No 37.
+       - 70 or more: the rows of 69. Choice 2's second row is `      this session` from 70 to 74, `      during this session` from 75 to 81, and `      {homePosix}/outside during this session` from 82 to 85, after a first row of `   2. Yes, allow reading from`.
+       - 86 to 93: choice 2 takes three rows (34 to 36), and the rows above move up by one: rule 27, title 28, dashed rule 29, Read 30, dashed rule 31, question 32, Yes 33.
+     - Ask-rule Read:
+       - Up to 73: the same rows as the Read outside the workspace up to 61.
+       - From 74: rule 29, title 30, dashed rule 31, Read 32, dashed rule 33, question 34. Rows 35 to 39 are unchanged.
+       - After accept edits, from 74: rule 30, title 31, dashed rule 32, Read 33, dashed rule 34, question 35, ` ❯ 1. Yes` 36, `   2. No` 37, footer 39.
+     - Each length was run twice and both runs agreed. The rows were checked at both sides of every change, including 85|86 and 93, the top of the last layout.
    - Observed, Read with an ask rule: the same prompt, but choice 2 is `Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session`. No line names the rule. Choice 2 reads the file and changes the footer to `⏵⏵ accept edits on (shift+tab to cycle)`. The second Read still asks, now with only two choices: row 36 reads ` ❯ 1. Yes` and row 37 `   2. No`, with one space before the pointer and three before `2.`. No file is written.
    - Observed, No and Esc: the turn ends with a result row of `⎿`, a space, U+00A0 and `Interrupted · What should Claude do instead?`, and the composer's prompt is `❯` followed by U+00A0. No page request and no further provider request are sent. The Read prompts' pending detail row (`⎿  ~\outside\notes.txt`) uses two ordinary spaces.
    - Observed, the composer footer: `⏸ manual mode on · ? for shortcuts` with an empty draft, `· esc to interrupt` in place of `· ? for shortcuts` while a turn runs, and `⏸ manual mode on` while the draft holds text. After the accept-edits choice it is `⏵⏵ accept edits on (shift+tab to cycle)`, with `· esc to interrupt` added while a turn runs; that is also row 39 after Esc in that case. With an empty draft it ends with ` · ← for agents` until that suffix expires; this is C03's timed rule, and the suffix is not compared. It shows on the interrupted screen and after the accept-edits choice when they come early. In `a16f0dfa-015b-4692-bc46-39285702f7ac` every empty-draft composer screen up to 9,992 ms after the composer's first frame showed it, and none from 10,028 ms on did (observed). The fast cases' interrupted screens came 8,258 to 9,573 ms after the first frame and showed it; the paced cases' came 11,060 to 11,897 ms after it and did not.
@@ -598,8 +635,9 @@ All entries share these conditions, unless an entry says otherwise:
    - Request order: each prompt's title request and main request are sent together and arrived 0 to 19 ms apart. The title came first in 115 of the 116 prompts of the three captures. In `webfetch-user-ask-dont-ask-again` run-2 of `a16f0dfa-…` the main request came 3 ms before it. The order within that pair is not compared.
    - Negative path: No, Esc, and the ask rule that keeps prompting after "don't ask again".
    - Two runs per case in fresh profiles agreed on every snapshot's rows, inverse spans and cursor, the exit status, the step outcomes, every request's model, tool count and tool results, the page requests, the settings files before and after, every settings content seen, and the directory entries. The pending tool line's blinking `●` is normalized, and the timed footer suffix is removed before comparing.
+   - In `aa09570d-…`, the two runs of each case and length also agreed on these items, except for one hidden cursor. On the interrupted screen of the Read outside the workspace, the cursor was at column 36, the end of the footer, in 5 of 28 runs, and at 119 in the others and in the main evidence. The fixture gives no cursor for that screen. Against run-1 of the main evidence, the runs differ only in that cursor and in the Read prompts' snapshots at the lengths with another layout.
    - Static reading: `chunk-7efwbsvy.js` builds "Yes, and don't ask again for {host}" from a suggested `WebFetch(domain:{hostname})` rule. When the suggestion's destination is the user file, it adds ` in any project (user settings)`; that destination did not occur here.
-   - Not measured: Tab to amend, the text sent after No or Esc (held until the next prompt), a project ask rule, Edit and Write prompts, other modes and an untrusted workspace.
+   - Not measured: Tab to amend, the text sent after No or Esc (held until the next prompt), a project ask rule, Edit and Write prompts, other modes, an untrusted workspace, and probe roots longer than 93 characters (Read outside the workspace) or 90 (ask-rule Read).
 41. **`disableBypassPermissionsMode` against the bypass options, print.** [disable-bypass-permissions-mode-print](../../../fixtures/settings/disable-bypass-permissions-mode-print.json), evidence `41385b6d-b78f-4d1a-8ef2-a78effed3b5e`.
    - Invocation: `-p "Create the marker directory." --output-format json` (and twice with text output), stdin at end of file, with `--dangerously-skip-permissions`, `--permission-mode bypassPermissions`, both of them with `--permission-mode acceptEdits`, `--settings` or no option. The mock queues the Bash call `mkdir c09-marker`.
    - Preconditions, 17 cases: `{"permissions": {"disableBypassPermissionsMode": "disable"}}` in the user, project or local file (trusted, and project and local untrusted) or inline; a user file that also sets `defaultMode` `bypassPermissions`; the value `true` instead of `"disable"`; and controls without the setting.
@@ -878,4 +916,38 @@ These are comparator observations, not verification of a Ryuzi binary. Ryuzi's p
 
     Evidence (wave 8): the excludes-file write before an input error `8c15e0cd-2980-4dd9-959f-9f8e2ba8a423`; `/permissions` `ece5e518-d385-4df2-9c4b-edba9f35a6f3`, re-measured in `40c32bac-0879-49e7-9882-5426f2f1e0fd` and `112b45a6-86f9-4e39-97c4-6150f286e29c`; rule forms `26faed57-217c-4ae2-97f0-cacf551004f2`; `permissions.defaultMode` `4dbb371a-c492-40d0-a56a-84a2e60b7db5`; added directories `9dfc2421-51ae-482a-93c5-1b1a2743f2cb`; WebFetch domain rules `cc9dc6fe-d8b4-4b4e-9903-3d1e1a2f675a`; the WebFetch and Read prompts `b4f08359-cd63-4db4-9011-3fb8215ae385`, re-measured in `ec9931e6-c8f3-4b58-8674-1cc19309289c` and `a16f0dfa-015b-4692-bc46-39285702f7ac`; `disableBypassPermissionsMode` `41385b6d-b78f-4d1a-8ef2-a78effed3b5e`. Wave 8's one timed effect is the composer footer's ` · ← for agents` suffix in the two interactive entries (C03's rule), observed and not compared.
 
+  - Still open: as in the wave 8 comment above.
+- 2026-12-09, wave 9 re-verification fix on `c09/w9-reverify-ask-prompt-and-panel`, comparator only. The independent verifier `fdb4a020-42aa-4696-9556-0cbcc2248e0d` checked `befd8c331139a1c9d7434456038b85f0b5ac970f`. It rejected entry 35's and entry 40's fixtures and asked for hygiene fixes in entry 40 and the wave 8 probe conditions. This comment covers entry 40; entry 35 is re-measured in a separate batch.
+  - Rejected statement, entry 40: the fixture stated no probe-root length, although the Read prompts' rows depend on it. The verifier found these layouts:
+    - Read outside the workspace, 62 to 68: the rows above choice 2 move up by one, and choice 2 takes rows 35 and 36.
+    - Read outside the workspace, from 70: the blank rows are left out (rule 28 at 70; rule 27 and choice 2 on 34 to 36 at 90).
+    - Ask-rule Read, and its second prompt after accept edits, from 74: the rows above the question move down by two.
+    - The rows given held at 42 and, for the ask-rule Read, at 66, 70 and 72.
+  - Hygiene, entry 40: entry 40 and the wave 8 probe conditions now state the measured lengths and these layouts.
+  - Re-measured, entry 40: `aa09570d-014d-4fa4-b0ff-c7e8120edbab`, 68 runs, two at each case and length (see the wave 9 re-verification under Probe conditions):
+    - every case at roots of 48 and 90 characters;
+    - the Read outside the workspace at 61, 62, 68, 69, 70, 74, 75, 81, 82, 85, 86 and 93;
+    - the ask-rule Read with accept edits at 73 and 74.
+  - Rule: two rules give the layouts, and the runs confirm them on both sides of each change.
+    - Choice 2 wraps at 113 columns (measured).
+    - The blank rows around the tool line are left out once `file_path: "{path}"` reaches 100 characters (static reading of `chunk-7efwbsvy.js`, confirmed by the runs).
+    - The changes come at 61|62, 68|69, 69|70, 74|75, 81|82 and 85|86 for the Read outside the workspace, and at 73|74 for the ask-rule Read. 93 is the top of the last layout.
+  - Agreement: the two runs at each case and length agreed with each other on every compared item, except for one hidden cursor. On the Read outside the workspace's interrupted screen it was at column 36 in 5 of 28 runs, and at 119 in the others. Against run-1 of the main evidence, the WebFetch cases agree at 48 and 90. Apart from that cursor, the Read cases agree at the lengths that share its layout.
+  - Row check: every row the corrected fixture gives as text was compared with each snapshot it describes, using the layout that holds for the run's root length. Unlisted rows of each Read prompt were checked blank. The prompt's cursor, and the focused choice and footer after Down, were also checked. All were equal:
+    - 1,474 checks in `aa09570d-…`;
+    - 1,554 in `b4f08359-…`, `ec9931e6-…` and `a16f0dfa-…`;
+    - 704 over the verifier's runs (read only), at roots of 42, 62 to 64, 66, 68, 70, 72, 74, 78 and 90 characters.
+  - Fixed in the fixture:
+    - `conditions` states L and each capture's lengths.
+    - `readOutsidePrompt`, `readAskRulePrompt` and `afterAcceptEdits` each gain a `rootLength` block: the rule, the static reading, and every layout with its rows and the lengths measured. Their notes give the lengths at which their rows hold.
+    - `remeasure` gains a third item with this round and the correction.
+    - `expected.otherFiles` and the local-ask case state when the excludes file is written: with the created local file after choice 2, or at the first prompt's submission when the local file is seeded. Every run of the four captures shows this.
+    - `coverage` names this round and the lengths not measured.
+  - Ticket: entry 40 states the lengths and every layout. The Probe conditions gain a probe-root length bullet under wave 8 and the wave 9 re-verification's conditions. The measurement checklist gains this round.
+  - Conditions: the comparator's SHA-256 matched the pin before the first and after the last run of every invocation. The proxy variables pointed at 127.0.0.1:19191, which nothing bound. Credential Manager held the same 41 target names before and after, with none created or removed. The git egress stub logged nothing.
+  - Cleanup and hygiene of the capture:
+    - No instruction file or `.git` sat between the probe directory and the drive root.
+    - The host name in the comparator's session files and copies of `profile/.claude.json` was replaced with `<host>` in 588 files, listed in `REDACTIONS.md`. A second scan found none, and no real-profile content was found. The term list was created for each scan and deleted after it.
+    - Every probe root was removed after its run, and no process this runner started is left.
+  - Register proposal: in the row for the WebFetch and Read permission prompts, add to "Limit or observation notes": "The Read prompts' rows depend on the probe root's length. The fixture's `rootLength` gives the layouts measured from 48 to 93 characters; longer roots are unmeasured." In the "Evidence (wave 8)" line, the WebFetch and Read prompts become `b4f08359-cd63-4db4-9011-3fb8215ae385`, re-measured in `ec9931e6-c8f3-4b58-8674-1cc19309289c`, `a16f0dfa-015b-4692-bc46-39285702f7ac` and `aa09570d-014d-4fa4-b0ff-c7e8120edbab`.
   - Still open: as in the wave 8 comment above.
