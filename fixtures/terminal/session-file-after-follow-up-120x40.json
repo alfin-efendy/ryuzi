@@ -360,8 +360,6 @@
         ],
         "sessionFile": {
           "recordTypes": [
-            "mode",
-            "permission-mode",
             "file-history-snapshot",
             "user",
             "attachment:environment",
@@ -378,14 +376,10 @@
             "api-request-blob",
             "api-request-blob",
             "api-request",
-            "mode",
-            "permission-mode",
             "attachment:prompt_snapshot",
             "user",
             "api-request-blob",
             "api-request",
-            "mode",
-            "permission-mode",
             "assistant",
             "system:turn_duration"
           ],
@@ -393,7 +387,9 @@
             "api-request-route",
             "atis-latch",
             "cost-state",
-            "last-prompt"
+            "last-prompt",
+            "mode",
+            "permission-mode"
           ],
           "conversation": [
             {
@@ -489,12 +485,6 @@
         },
         "sessionRecords": [
           {
-            "record": "mode"
-          },
-          {
-            "record": "permission-mode"
-          },
-          {
             "record": "file-history-snapshot"
           },
           {
@@ -577,12 +567,6 @@
             "record": "api-request"
           },
           {
-            "record": "mode"
-          },
-          {
-            "record": "permission-mode"
-          },
-          {
             "record": "attachment:prompt_snapshot",
             "uuid": "{uuid3}",
             "parentUuid": "{uuid18}"
@@ -608,12 +592,6 @@
           },
           {
             "record": "api-request"
-          },
-          {
-            "record": "mode"
-          },
-          {
-            "record": "permission-mode"
           },
           {
             "record": "assistant",
@@ -1014,8 +992,6 @@
         ],
         "sessionFile": {
           "recordTypes": [
-            "mode",
-            "permission-mode",
             "file-history-snapshot",
             "user",
             "attachment:environment",
@@ -1032,22 +1008,20 @@
             "api-request-blob",
             "api-request-blob",
             "api-request",
-            "mode",
-            "permission-mode",
             "user",
             "api-request-blob",
             "api-request",
             "assistant",
             "attachment:prompt_snapshot",
-            "system:turn_duration",
-            "mode",
-            "permission-mode"
+            "system:turn_duration"
           ],
           "metadataTypes": [
             "api-request-route",
             "atis-latch",
             "cost-state",
-            "last-prompt"
+            "last-prompt",
+            "mode",
+            "permission-mode"
           ],
           "conversation": [
             {
@@ -1143,12 +1117,6 @@
         },
         "sessionRecords": [
           {
-            "record": "mode"
-          },
-          {
-            "record": "permission-mode"
-          },
-          {
             "record": "file-history-snapshot"
           },
           {
@@ -1231,12 +1199,6 @@
             "record": "api-request"
           },
           {
-            "record": "mode"
-          },
-          {
-            "record": "permission-mode"
-          },
-          {
             "record": "user",
             "uuid": "{uuid4}",
             "parentUuid": "{uuid3}",
@@ -1283,12 +1245,6 @@
             "parentUuid": "{uuid8}",
             "durationMs": "{ms}",
             "isMeta": false
-          },
-          {
-            "record": "mode"
-          },
-          {
-            "record": "permission-mode"
           }
         ],
         "mainScreenAfterExit": [
@@ -1316,7 +1272,7 @@
     }
   ],
   "expected": {
-    "summary": "Interactively the session file after a follow-up has the records of print mode (print/session-file-after-follow-up.json) with these differences: it starts with mode, permission-mode and file-history-snapshot records instead of the two queue-operation records; the Turn's attachments include auto_mode after skill_listing (ten in all); a mode and a permission-mode record follow the first api-request and appear once more, after the nudge's api-request (end_turn) or after system/turn_duration (max_tokens); and the Turn ends with system/turn_duration (isMeta false), whose parent is the last uuid record before it. The follow-up user record is the same: bare text, isMeta, turnCompanion and ownNote true, the prompt's promptId and no turnPromptId, and the assistant record's parent.",
+    "summary": "Interactively the session file after a follow-up has the records of print mode (print/session-file-after-follow-up.json) with these differences: a file-history-snapshot record comes before the prompt's user record where print mode has the two queue-operation records; the Turn's attachments include auto_mode after skill_listing (ten in all); mode and permission-mode records are written with the session-metadata batch, so their number and place vary with timing and are not compared (see normalizations); and the Turn ends with system/turn_duration (isMeta false), whose parent is the last uuid record before it. The follow-up user record is the same: bare text, isMeta, turnCompanion and ownNote true, the prompt's promptId and no turnPromptId, and the assistant record's parent.",
     "difference": "As in print mode, after the end_turn nudge a second prompt_snapshot attachment is written before the nudge and is its parent, and after the max_tokens reminder the second prompt_snapshot follows the assistant record and is the parent of system/turn_duration.",
     "screen": "Nothing is drawn for the empty reply or the follow-up text in either case. With max_tokens the spinner row reads '{spinner} {verb}… ({seconds}s · ↑ {tokens} tokens · picking the thought back up)' while the follow-up is sent, the token count rising, then '↓ {tokens} tokens' once the follow-up streams; with the end_turn nudge it reads as in terminal/no-content-block-120x40.json. '● Follow-up reply.' is drawn on row 8.",
     "followUpRequest": "The follow-up main request's prompt block is 'Say hello.\\n' (print/max-tokens-follow-up-lf.json), with the nudge or the output-limit reminder appended."
@@ -1326,10 +1282,10 @@
     "A step lists the rows that changed since the previous step; the first step lists its non-blank rows. Trailing spaces are ignored. labels give the first and last driver step at which the state was seen in the first run. drawnCursor is the one inverse cell (NO_COLOR leaves no other attribute); the terminal's own cursor is hidden and not compared.",
     "observedMs gives, per run, the first and last capture times at which the step's state was seen; observedEnterMs and observedRequestMs (mock arrival of each request, in order) are per run; observed values are not compared.",
     "requests lists every request of the relaunch in order; for claude-opus-5-5 the messages are given as in print/no-content-block-follow-up.json ({attributionReminder}, {environmentMessage}) with the mock's response (status, events written, completed); the session-title request to claude-haiku-5-5 and the first main request are sent together (within 50 ms) and the title request is listed first whatever their arrival order.",
-    "Session-file records are normalized as in print/no-content-block-follow-up.json.",
+    "Session-file records are normalized as in print/no-content-block-follow-up.json, and mode and permission-mode records are left out of sessionFile.recordTypes and listed in sessionFile.metadataTypes as well: the comparator writes them only in its session-metadata batch, together with last-prompt and atis-latch, and appends that batch again asynchronously once enough bytes have been written since the last one (chunk-apeq4vjx.js), so records written meanwhile can come before it; their number and position vary with timing and are not compared. See terminal/queued-input-during-529-wait-120x40.json for a run in which the batch moved.",
     "A step with notSeenIn was caught only by the snapshots of the other run; each such state was seen in one snapshot only, shorter than the snapshot interval, so missing it is a sampling gap and not a difference. Steps are in the order of their first capture time, and each lists the rows changed since the step before it.",
-    "sessionRecords lists the session file's records in file order as in print/session-file-after-follow-up.json (kinds, uuid and parentUuid labels numbered by first appearance in the session file, user and assistant contents and flags, request blobs' text blocks); last-prompt, atis-latch, api-request-route and cost-state are left out.",
+    "sessionRecords lists the session file's records in file order as in print/session-file-after-follow-up.json (kinds, uuid and parentUuid labels numbered by first appearance in the session file, user and assistant contents and flags, request blobs' text blocks); last-prompt, atis-latch, api-request-route, cost-state, mode and permission-mode are left out, as in sessionFile.metadataTypes.",
     "'↑ {tokens} tokens' stands for the rising count of the spinner row."
   ],
-  "coverage": "Each variant ran twice: a first launch for onboarding, then the measured relaunch; both runs agreed on every distinct screen state in order (rows, title, buffer, drawn cursor), apart from states shorter than the snapshot interval that only one run's snapshots caught (notSeenIn), and on the requests and their histories, the session file, the main screen after exit and exit status 0. Not covered: a follow-up after tool use, --resume of such a session, 80x24, color and the classic renderer."
+  "coverage": "Each variant ran twice: a first launch for onboarding, then the measured relaunch; both runs agreed on every distinct screen state in order (rows, title, buffer, drawn cursor), apart from states shorter than the snapshot interval that only one run's snapshots caught (notSeenIn), and on the requests and their histories, the session file, the main screen after exit and exit status 0. Not covered: a follow-up after tool use, --resume of such a session, 80x24, color and the classic renderer. After review each variant ran twice more in 57365b18-6183-4a43-b23c-638d85bed1d0, relaunches up to eight at a time: every run matched the requests and their histories, the session file, the main screen after exit and exit status 0; two runs each also showed one frame, in one snapshot pair, whose title was one state behind its rows (the spinner row under the title '✳ Claude Code', the completion row under '◑ Claude Code'), and the other two matched every screen state."
 }

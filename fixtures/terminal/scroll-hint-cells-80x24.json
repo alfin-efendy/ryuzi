@@ -712,8 +712,6 @@
         ],
         "sessionFile": {
           "recordTypes": [
-            "mode",
-            "permission-mode",
             "file-history-snapshot",
             "user",
             "attachment:environment",
@@ -730,19 +728,17 @@
             "api-request-blob",
             "api-request-blob",
             "api-request",
-            "mode",
-            "permission-mode",
             "assistant",
             "attachment:prompt_snapshot",
-            "system:turn_duration",
-            "mode",
-            "permission-mode"
+            "system:turn_duration"
           ],
           "metadataTypes": [
             "api-request-route",
             "atis-latch",
             "cost-state",
-            "last-prompt"
+            "last-prompt",
+            "mode",
+            "permission-mode"
           ],
           "conversation": [
             {
@@ -1380,7 +1376,7 @@
     "A step lists the rows that changed since the previous step; the first step lists its non-blank rows. Trailing spaces are ignored. labels give the first and last driver step at which the state was seen in the first run. drawnCursor is the one inverse cell (NO_COLOR leaves no other attribute); the terminal's own cursor is hidden and not compared.",
     "observedMs gives, per run, the first and last capture times at which the step's state was seen; observedEnterMs and observedRequestMs (mock arrival of each request, in order) are per run; observed values are not compared.",
     "requests lists every request of the relaunch in order; for claude-opus-5-5 the messages are given as in print/no-content-block-follow-up.json ({attributionReminder}, {environmentMessage}) with the mock's response (status, events written, completed); the session-title request to claude-haiku-5-5 and the first main request are sent together (within 50 ms) and the title request is listed first whatever their arrival order.",
-    "Session-file records are normalized as in print/no-content-block-follow-up.json.",
+    "Session-file records are normalized as in print/no-content-block-follow-up.json, and mode and permission-mode records are left out of sessionFile.recordTypes and listed in sessionFile.metadataTypes as well: the comparator writes them only in its session-metadata batch, together with last-prompt and atis-latch, and appends that batch again asynchronously once enough bytes have been written since the last one (chunk-apeq4vjx.js), so records written meanwhile can come before it; their number and position vary with timing and are not compared. See terminal/queued-input-during-529-wait-120x40.json for a run in which the batch moved.",
     "A step with notSeenIn was caught only by the snapshots of the other run; each such state was seen in one snapshot only, shorter than the snapshot interval, so missing it is a sampling gap and not a difference. Steps are in the order of their first capture time, and each lists the rows changed since the step before it.",
     "hintRows lists, for each distinct hint row seen in the first run, the row's cells from column 0: one string per cell, ' ' for a blank cell and '' for the right half of a wide character; the second run's hint rows are the same."
   ],

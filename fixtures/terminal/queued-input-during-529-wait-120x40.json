@@ -479,8 +479,6 @@
         ],
         "sessionFile": {
           "recordTypes": [
-            "mode",
-            "permission-mode",
             "file-history-snapshot",
             "user",
             "attachment:environment",
@@ -497,8 +495,6 @@
             "api-request-blob",
             "api-request-blob",
             "api-request",
-            "mode",
-            "permission-mode",
             "queue-operation:enqueue",
             "queue-operation:enqueue",
             "api-request",
@@ -514,15 +510,15 @@
             "api-request-blob",
             "api-request",
             "assistant",
-            "system:turn_duration",
-            "mode",
-            "permission-mode"
+            "system:turn_duration"
           ],
           "metadataTypes": [
             "api-request-route",
             "atis-latch",
             "cost-state",
-            "last-prompt"
+            "last-prompt",
+            "mode",
+            "permission-mode"
           ],
           "conversation": [
             {
@@ -1513,8 +1509,6 @@
         ],
         "sessionFile": {
           "recordTypes": [
-            "mode",
-            "permission-mode",
             "file-history-snapshot",
             "user",
             "attachment:environment",
@@ -1531,8 +1525,6 @@
             "api-request-blob",
             "api-request-blob",
             "api-request",
-            "mode",
-            "permission-mode",
             "queue-operation:enqueue",
             "queue-operation:enqueue",
             "api-request",
@@ -1549,15 +1541,15 @@
             "api-request-blob",
             "api-request",
             "assistant",
-            "system:turn_duration",
-            "mode",
-            "permission-mode"
+            "system:turn_duration"
           ],
           "metadataTypes": [
             "api-request-route",
             "atis-latch",
             "cost-state",
-            "last-prompt"
+            "last-prompt",
+            "mode",
+            "permission-mode"
           ],
           "conversation": [
             {
@@ -2369,8 +2361,6 @@
         ],
         "sessionFile": {
           "recordTypes": [
-            "mode",
-            "permission-mode",
             "file-history-snapshot",
             "user",
             "attachment:environment",
@@ -2387,8 +2377,6 @@
             "api-request-blob",
             "api-request-blob",
             "api-request",
-            "mode",
-            "permission-mode",
             "queue-operation:enqueue",
             "queue-operation:dequeue",
             "file-history-snapshot",
@@ -2397,15 +2385,15 @@
             "api-request",
             "assistant",
             "attachment:prompt_snapshot",
-            "system:turn_duration",
-            "mode",
-            "permission-mode"
+            "system:turn_duration"
           ],
           "metadataTypes": [
             "api-request-route",
             "atis-latch",
             "cost-state",
-            "last-prompt"
+            "last-prompt",
+            "mode",
+            "permission-mode"
           ],
           "conversation": [
             {
@@ -2602,11 +2590,11 @@
     "A step lists the rows that changed since the previous step; the first step lists its non-blank rows. Trailing spaces are ignored. labels give the first and last driver step at which the state was seen in the first run. drawnCursor is the one inverse cell (NO_COLOR leaves no other attribute); the terminal's own cursor is hidden and not compared.",
     "observedMs gives, per run, the first and last capture times at which the step's state was seen; observedEnterMs and observedRequestMs (mock arrival of each request, in order) are per run; observed values are not compared.",
     "requests lists every request of the relaunch in order; for claude-opus-5-5 the messages are given as in print/no-content-block-follow-up.json ({attributionReminder}, {environmentMessage}) with the mock's response (status, events written, completed); the session-title request to claude-haiku-5-5 and the first main request are sent together (within 50 ms) and the title request is listed first whatever their arrival order.",
-    "Session-file records are normalized as in print/no-content-block-follow-up.json.",
+    "Session-file records are normalized as in print/no-content-block-follow-up.json, and mode and permission-mode records are left out of sessionFile.recordTypes and listed in sessionFile.metadataTypes as well: the comparator writes them only in its session-metadata batch, together with last-prompt and atis-latch, and appends that batch again asynchronously once enough bytes have been written since the last one (chunk-apeq4vjx.js), so records written meanwhile can come before it; their number and position vary with timing and are not compared. Observed, not compared: in one prompt-slash-command-prompt run of the independent check a9884c87-466f-493f-8236-5a3d5afdfb35 (six relaunches at a time) a batch came after the two queued user records and before the third request's two api-request-blob records, and none followed the last system:turn_duration; every other run of this fixture, in b219baf6-1208-4fd8-b434-833d9f7d9449, in a9884c87-466f-493f-8236-5a3d5afdfb35 and in the re-measurement 57365b18-6183-4a43-b23c-638d85bed1d0, wrote three batches: at the start of the file, after the first api-request and after the last system:turn_duration.",
     "A step with notSeenIn was caught only by the snapshots of the other run; each such state was seen in one snapshot only, shorter than the snapshot interval, so missing it is a sampling gap and not a difference. Steps are in the order of their first capture time, and each lists the rows changed since the step before it.",
     "observedRetryRows are raw rows, not normalized, and are not compared.",
     "mainRequestOutputConfig gives each claude-opus-5-5 request's output_config in order, the same in both runs; it is compared.",
     "In prompt-slash-command-prompt the effort indicator ('○ low · /effort' at the right of row 35) is left out of the compared rows: it expires on its own timer, before or after the replies depending on the retry wait's jitter."
   ],
-  "coverage": "Each variant ran twice: a first launch for onboarding, then the measured relaunch; both runs agreed on every distinct screen state in order (rows, title, buffer, drawn cursor), apart from states shorter than the snapshot interval that only one run's snapshots caught (notSeenIn), and on the requests and their histories, the session file, the main screen after exit and exit status 0. Not covered: Up to edit a queued prompt during a retry wait (terminal/queued-prompt-120x40.json covers it while streaming), Esc with queued prompts in a retry wait, a queued prompt when every retry fails, 80x24, color and the classic renderer."
+  "coverage": "Each variant ran twice: a first launch for onboarding, then the measured relaunch; both runs agreed on every distinct screen state in order (rows, title, buffer, drawn cursor), apart from states shorter than the snapshot interval that only one run's snapshots caught (notSeenIn), and on the requests and their histories, the session file, the main screen after exit and exit status 0. Not covered: Up to edit a queued prompt during a retry wait (terminal/queued-prompt-120x40.json covers it while streaming), Esc with queued prompts in a retry wait, a queued prompt when every retry fails, 80x24, color and the classic renderer. After review the session record order was measured again in 57365b18-6183-4a43-b23c-638d85bed1d0: the three variants ran two, three and two more times, relaunches up to eight at a time, and every run matched every compared value."
 }
