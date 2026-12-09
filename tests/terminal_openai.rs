@@ -4,7 +4,8 @@
 //! the comparator's Anthropic path draws in fixtures/terminal/stream-two-chunks-120x40.json,
 //! reply-rendering-120x40.json, three-prompts-120x40.json and error-400-120x40.json. The OpenAI
 //! key is saved once through `/login openai` (P07), the Model is named `openai::gpt-mock` at
-//! launch, and its ID is sent unchanged (ADR 0001).
+//! launch, and its ID is sent unchanged (ADR 0001). A key saved that way is also what `auth
+//! status` reports and `auth logout openai` removes.
 //!
 //! Rows 36 to 39 (the composer and its footer, ADR 0018) and the comparator's identity in the
 //! header are outside these entries; the spinner's verb, the completion row's verb, the elapsed
@@ -16,6 +17,8 @@
 #![cfg(windows)]
 
 mod common;
+
+use std::fs;
 
 use common::json::Json;
 use common::mock::MockProvider;
@@ -492,5 +495,77 @@ fn openai_errors_show_one_display_each_at_120x40() {
         .collect();
     assert_eq!(paths, ["/v1/chat/completions"; 4]);
     assert_chat_request(&requests[0], &[("user", "Say hello.")]);
+    probe.assert_no_provider_request();
+}
+
+/// `auth status` and `auth logout` read the build's Providers (P07's rules; ADR 0035's line for
+/// a named Provider): with only the OpenAI key saved through `/login openai`, `auth status`
+/// reports the OpenAI Provider logged in with the managed key and exits 0. `auth logout
+/// anthropic` leaves that key; `auth logout openai` removes it from the credentials file, and
+/// `auth status` then exits 1. Neither command sends anything.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_saved_openai_key_is_reported_and_removed_by_the_auth_commands() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    probe.save_key(&workspace, "openai", "OpenAI", KEY, &[]);
+    let credentials = probe.profile.join("credentials.json");
+    let saved = |provider: &str| {
+        let text = fs::read_to_string(&credentials).unwrap();
+        assert!(!text.contains(KEY), "the credentials file holds the key");
+        Json::parse(&text).get(provider).is_some()
+    };
+    assert!(saved("openai"));
+    assert!(!saved("anthropic"));
+    let run = |args: &[&str]| {
+        let output = probe.run_piped_with(args, &workspace, &[]);
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(!stdout.contains(KEY) && !stderr.contains(KEY));
+        (stdout, stderr, output.status.code())
+    };
+
+    let (stdout, stderr, code) = run(&["auth", "status"]);
+    let status = Json::parse(&stdout);
+    assert!(status["loggedIn"].bool());
+    assert_eq!(
+        status["providers"].to_text(),
+        "[{\"id\":\"anthropic\",\"name\":\"Anthropic\",\"loggedIn\":false,\"authMethod\":\"none\",\
+         \"loginExpiresAt\":null},{\"id\":\"openai\",\"name\":\"OpenAI\",\"loggedIn\":true,\
+         \"authMethod\":\"api_key\",\"loginExpiresAt\":null,\"apiKeySource\":\"/login managed \
+         key\"}]"
+    );
+    assert_eq!((stderr.as_str(), code), ("", Some(0)));
+    let managed = "OpenAI API key: /login managed key\n";
+    assert_eq!(
+        run(&["auth", "status", "--text"]),
+        (managed.into(), String::new(), Some(0))
+    );
+
+    let line = |name: &str| format!("Successfully logged out from your {name} account.\n");
+    assert_eq!(
+        run(&["auth", "logout", "anthropic"]),
+        (line("Anthropic"), String::new(), Some(0))
+    );
+    assert!(saved("openai"));
+    assert_eq!(
+        run(&["auth", "status", "--text"]),
+        (managed.into(), String::new(), Some(0))
+    );
+
+    assert_eq!(
+        run(&["auth", "logout", "openai"]),
+        (line("OpenAI"), String::new(), Some(0))
+    );
+    assert!(!saved("openai"));
+    assert_eq!(
+        run(&["auth", "status", "--text"]),
+        (
+            "Not logged in. Run /login in ryuzi to authenticate.\n".into(),
+            String::new(),
+            Some(1)
+        )
+    );
     probe.assert_no_provider_request();
 }
