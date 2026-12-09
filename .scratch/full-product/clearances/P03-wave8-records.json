@@ -1,0 +1,18 @@
+{
+  "ticket": "P03",
+  "entry": "Wave 8 report, finding 7, P03's records: P03-emoji-sequences.json states the ANTHROPIC_MODEL run condition and cites ADRs 0020 and 0036 for the reply rows; P03-editor-ide-names.json cites the passing comparisons 0dad40e3 and 108484ee for the trimming instead of 23c1c301, which found the mismatch; P03-editor-paste-and-tui.json drops 'VISUAL if non-empty' for the trimmed reading; and the blank line before thumbs_followed() in tests/terminal_default_renderer.rs.",
+  "seam": "none: records and a test file's layout, checked by reading them against the evidence and fixtures named",
+  "conditions": "P03-emoji-sequences.json: the zwj-draft's echo and reply rows need a configured Model in Ryuzi (ADR 0020, ADR 0036; without one it shows 'No model selected', evidence 0dad40e3-a242-4577-ac75-3631999c8280, zwj-draft), so its conditions name ANTHROPIC_MODEL set to the same Model ID for both programs, as the pseudo-console test and the matching comparisons ran (zwj-draft-m in 0dad40e3 and 108484ee-320c-4c87-bceb-956f4b9e3ce8), and cite both ADRs. P03-editor-ide-names.json: the trimming's comparator observation and its comparisons are run r01 of 0dad40e3 (cases ide-z-args-spaced and ide-z-both-blank among them) and 108484ee, both 0 differing, and now the wave 9 fixture editor-name-trim-and-ide-keys-120x40.json; 23c1c301-3413-49af-9558-f92eb274c377 is named as the round that found Ryuzi did not trim. P03-editor-paste-and-tui.json: the editor command is VISUAL, else EDITOR, else 'start /wait notepad', each trimmed and passed over when blank as P03-editor-ide-names.json states, instead of 'VISUAL if non-empty, else EDITOR if non-empty'. The fixture editor-ide-name-hint-120x40.json's 'not trimmed' was C02's to restate and wave 9 restated it (ticket 02, entry 51). No product behavior changes.",
+  "evidence": {
+    "infrastructure": [".scratch/full-product/waves/w8.md", ".scratch/full-product/issues/18-edit-a-draft-and-leave-the-terminal-clean.md", ".scratch/full-product/clearances/P03-emoji-sequences.json", ".scratch/full-product/clearances/P03-editor-ide-names.json", ".scratch/full-product/clearances/P03-editor-paste-and-tui.json", "tests/terminal_default_renderer.rs"],
+    "F02": ["fixtures/terminal/emoji-sequences-draft-transcript-header-120x40.json", "fixtures/terminal/editor-ide-name-hint-120x40.json", "fixtures/terminal/editor-name-trim-and-ide-keys-120x40.json", "fixtures/terminal/editor-name-hint-120x40.json", "docs/adr/0020-require-a-configured-model-in-print-mode.md", "docs/adr/0036-one-model-resolver-for-print-and-interactive-modes.md"]
+  },
+  "gates": [],
+  "predecessors": ["P02"],
+  "testName": "emoji_sequences_in_the_draft_transcript_and_header",
+  "read": [".scratch/full-product/waves/w8.md", "fixtures/terminal/editor-name-trim-and-ide-keys-120x40.json"],
+  "tests": ["tests/terminal_default_renderer.rs", "src/adapters/input/tui/composer.rs"],
+  "source": [],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-09)"
+}

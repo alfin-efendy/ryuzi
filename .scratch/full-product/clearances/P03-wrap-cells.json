@@ -1,0 +1,17 @@
+{
+  "ticket": "P03",
+  "entry": "view.rs measures text by wrap::cells instead of its private character-counting cells (wave 8 report, finding 7), and the reach of wrap::words into the dialogs and the conversation, checked against the comparator, in the fullscreen renderer at 120x40.",
+  "seam": "S2",
+  "conditions": "Onboarding seeded, the program run directly in the pseudo console in the fullscreen renderer. view.rs's private cells summed each character's own width; it measured the labelled rules ('─── ↑ n more ', '─── ↓ n more ', '─── History n/m '), the notice right-aligned to end two cells before the right edge (the editor hint, 'esc again to clear') and the classic footer row's padding. It is replaced by wrap::cells, which counts whole graphemes as the comparator counts them (fixtures/terminal/emoji-sequences-draft-transcript-header-120x40.json: two cells for a sequence with a zero-width joiner or a skin-tone modifier, two for a flag, none for a combining mark), as the draft, the header, the menu and the @ list already do. Narrow, wide, combining and flag text measure the same under both, so no row a fixture compares changes; a notice holding a sequence with a zero-width joiner or a skin tone is right-aligned by two cells for it, and only VISUAL or EDITOR can put one there (the editor name). The reach of wrap::words, which has wrapped by the same grapheme cells since c26e361: after P04's cycle 3 the command menu no longer calls it; in view.rs it wraps the header's name and version, the trust and settings dialogs' sentences and the footer hints, all Ryuzi's or the comparator's constant text, and two texts from outside the program, the notice under the header (the Model's origin, ADR 0018) and a reply's text; in conversation.rs it wraps the login and key panels' sentences (constant but for a Provider's name from the build's list) and the model switch panel's explanation (a Model ID and a Provider's name), panels of Ryuzi's own with no comparator counterpart (ADR 0014). So wrap::words reaches parity-compared text with characters of any width only in a reply. The dialogs' paths do not go through it: wrap::characters breaks them by characters. Checked against the comparator in this entry's differential: replies whose words are wide or hold emoji sequences, and a trust dialog whose path holds wide characters (results and narrowings below).",
+  "evidence": {
+    "F02": ["fixtures/terminal/emoji-sequences-draft-transcript-header-120x40.json", "fixtures/terminal/tall-draft-footer.json", "fixtures/terminal/composer-keys-queued-120x40.json", "fixtures/terminal/editor-ide-name-hint-120x40.json", "docs/adr/0001-parity-contract.md", "docs/adr/0014-providers-and-subscription-login.md", "docs/adr/0018-show-the-model-origin-with-the-active-model.md", "docs/adr/0030-close-p03s-m1-scope-in-the-default-renderer.md"]
+  },
+  "gates": [],
+  "predecessors": ["P02"],
+  "testName": "notices_and_rules_are_measured_in_grapheme_cells",
+  "read": [".scratch/full-product/waves/w8.md", "fixtures/terminal/emoji-sequences-draft-transcript-header-120x40.json"],
+  "tests": ["src/adapters/input/tui/view.rs", "tests/common/shell.rs", "tests/terminal_default_renderer.rs", "tools/conpty-capture"],
+  "source": ["src/adapters/input/tui/view.rs", "src/adapters/input/tui/wrap.rs"],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-09)"
+}
