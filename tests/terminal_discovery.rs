@@ -3306,3 +3306,70 @@ fn wide_and_emoji_descriptions_in_the_menu() {
         probe.assert_no_provider_request();
     }
 }
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn folder_suggestions_from_the_mention_list() {
+    // fixtures/discovery/mention-folder-insert-120x40.json and -80x24.json, outside git: a
+    // suggestion written whole, by Tab or Enter, is followed by one space and closes the list;
+    // Tab writes a shared prefix longer than the query with no space and keeps the list and its
+    // selection. Launch 2 runs in the mention-keys workspace, launch 3 in a second workspace.
+    for (size, name) in [((120, 40), "120x40"), ((80, 24), "80x24")] {
+        let (columns, rows) = size;
+        let fixture = common::fixture(&format!("discovery/mention-folder-insert-{name}.json"));
+        let probe = Probe::new();
+        let first = probe.dir("ws");
+        let second = probe.dir("ws2");
+        keys_workspace(&first);
+        mention_workspace(&second);
+        probe.seed_profile(&[&first, &second]);
+        for (index, workspace) in [(0, &first), (1, &second)] {
+            let launch = &fixture["launches"][index];
+            let fixture_steps = launch["steps"].array();
+            let mut steps = vec![composer()];
+            for step in fixture_steps {
+                if step["input"].get("afterDraft").is_some() {
+                    steps.push(cleared(&format!("{} cleared", step["label"].str()), 24));
+                }
+                steps.push(replayed(step));
+            }
+            steps.extend([keys("exit", &["Ctrl+C", "Ctrl+C"]), wait_exit("exited")]);
+            let capture = probe.launch(workspace, size, &steps);
+            let tied = ["src\\app\\util.rs", "src\\app\\main.rs"];
+            for step in fixture_steps {
+                let label = step["label"].str();
+                let context = format!("{name} {label}");
+                let screen = capture.screen(label);
+                let expected = changed(step, (rows - 9, rows - 3), columns, |text| {
+                    (!text.contains("{tiedFile")).then(|| text.to_owned())
+                });
+                assert_rows(screen, &expected, &context);
+                // The two files the query matches equally well, in either order.
+                let Json::Object(changes) = &step["rowsChanged"] else {
+                    panic!("rowsChanged is not an object");
+                };
+                let mut drawn: Vec<String> = changes
+                    .iter()
+                    .filter(|(_, text)| text.str().contains("{tiedFile"))
+                    .map(|(at, text)| {
+                        let shown = row(screen, at.parse().unwrap());
+                        let marker = &text.str()[..text.str().find('+').unwrap()];
+                        assert!(shown.starts_with(marker), "{context}: {shown:?}");
+                        shown.trim_start_matches([' ', '❯', '+']).to_owned()
+                    })
+                    .collect();
+                drawn.sort();
+                if !drawn.is_empty() {
+                    let mut both = tied.map(String::from).to_vec();
+                    both.sort();
+                    assert_eq!(drawn, both, "{context}: tied files");
+                }
+                let cursor = &step["drawnCursor"];
+                let at = |key: &str| usize::try_from(cursor[key].integer()).unwrap();
+                assert_drawn_cursor(screen, at("row"), at("column"), &context);
+            }
+            assert_eq!(capture.exit_code(), 0, "{name}");
+        }
+        probe.assert_no_provider_request();
+    }
+}

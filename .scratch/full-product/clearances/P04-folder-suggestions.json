@@ -1,0 +1,32 @@
+{
+  "ticket": "P04",
+  "entry": "Lower priority, C03's wave 9 fixtures: the folder suggestion's trailing space, outside git (mention-folder-insert-120x40.json and -80x24.json).",
+  "seam": "S2",
+  "conditions": "Fullscreen renderer, the environment of P04.json, no git on PATH. fixtures/discovery/mention-folder-insert-120x40.json and -80x24.json (evidence 9aed815f-5ed5-434b-a323-8bcdd12e8ad0): a suggestion written whole from the @ list, by Tab or by Enter, is followed by one space and closes the list, for folders and files alike ('@alpine\\ ' with the drawn cursor on column 11, '@alpha.txt ', '@alpine\\one.txt ', and after 'look at '), and a character typed next lands after the space. Tab with nothing selected writes the first suggestion the same way. Tab writes a shorter text only when the suggestions share a prefix longer than the query: then it writes that prefix with no space and keeps the list open with its selection ('@alpine' Tab gives '@alpine\\'; '@src' Tab, with or without a selection, gives '@src\\', drawn cursor column 7). Enter on a selected entry still writes it whole ('@src' Down Enter gives '@src\\ '). Launch 2 runs in the mention-keys workspace and launch 3 in a second workspace with the mention-submit files; src\\app\\util.rs and src\\app\\main.rs are tied and accepted in either order, as the fixture says. Ryuzi already did this before this cycle (the test passed when it was added, at ac2e370's code); the cycle adds the test and this clearance. Differential: evidence c139253b-5bda-4271-b16e-66131a43aaad, final/ cases fold120 and fold80 (both programs, the fixture's steps), no differing step, tied orders masked. The git variants (mention-folder-insert-git-120x40.json and -80x24.json) were not run, and stay unverified. Quoted paths with spaces are unmeasured.",
+  "evidence": {
+    "F03": [
+      "fixtures/discovery/mention-folder-insert-120x40.json",
+      "fixtures/discovery/mention-folder-insert-80x24.json",
+      "fixtures/discovery/mention-keys-120x40.json"
+    ]
+  },
+  "gates": [],
+  "predecessors": ["P03"],
+  "testName": "folder_suggestions_from_the_mention_list",
+  "read": [
+    "fixtures/discovery/mention-folder-insert-120x40.json",
+    "fixtures/discovery/mention-folder-insert-80x24.json"
+  ],
+  "tests": [
+    "tests/terminal_discovery.rs",
+    "tests/common/shell.rs",
+    "tools/conpty-capture"
+  ],
+  "source": [
+    "src/adapters/input/tui/composer.rs",
+    "src/adapters/input/tui/mentions.rs",
+    "src/domain/mention.rs"
+  ],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-09)"
+}
