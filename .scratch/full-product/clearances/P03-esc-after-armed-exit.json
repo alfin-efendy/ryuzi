@@ -1,0 +1,17 @@
+{
+  "ticket": "P03",
+  "entry": "Esc on a draft typed after Ctrl+C or Ctrl+D has armed exit, in the fullscreen renderer at 120x40 (fixtures/terminal/esc-after-armed-exit-120x40.json).",
+  "seam": "S2, S4",
+  "conditions": "Onboarding seeded with the workspace trusted, the program run directly in the pseudo console in the fullscreen renderer at 120x40. The composer idles 2.5 s; the arming key, Ctrl+D or Ctrl+C, on the empty draft; 0.1 s; 'abc' typed in one write; 0.12 s; Esc (not in 'noesc'); 0.2 s; the second key: Esc ('esc2'), the arming key again ('again', 'noesc') or nothing ('none'); then snapshots until both windows have ended. Compared: the arming key shows '  Press Ctrl-D again to exit' or '  Press Ctrl-C again to exit' on row 39 and typing 'abc' keeps it, with '❯ abc' on row 37 and the drawn cursor at column 5. Esc on 'abc' shows 'esc again to clear' ending at cell 118 on row 35 after the hold while the exit hint stays on row 39: the two windows run at once, each 800 ms from its own key, and the draft and cursor do not change, for both arming keys. A second Esc within the Esc window clears the draft into history.jsonl (display 'abc') and ends 'esc again to clear', the exit hint staying; Ctrl+D again with the draft deletes nothing (the cursor is at the draft's end), draws nothing and does not exit, with or without the Esc; Ctrl+C again exits 0 inside the exit window although the draft holds 'abc', with or without the Esc; with no second key each hint ends with its own window: the exit hint first, then 'esc again to clear'. Window lengths are timed effects of the fixture and are compared only as their order. Narrowed out: the effort notice on row 35 and the footer's mode text and agents suffix (ADR 0018), which are blank, so row 35 is blank where the fixture shows '◐ medium · /effort' and row 39 blank where it shows the mode footer.",
+  "evidence": {
+    "F02": ["fixtures/terminal/esc-after-armed-exit-120x40.json", "fixtures/terminal/lone-esc-hold-120x40.json", "fixtures/terminal/esc-window-ctrlc-120x40.json", "docs/adr/0001-parity-contract.md", "docs/adr/0015-compare-persistent-files-not-transient-ones.md", "docs/adr/0018-show-the-model-origin-with-the-active-model.md"]
+  },
+  "gates": [],
+  "predecessors": ["P02"],
+  "testName": "esc_on_a_typed_draft_after_an_armed_exit",
+  "read": ["fixtures/terminal/esc-after-armed-exit-120x40.json"],
+  "tests": ["tests/common/shell.rs", "tests/terminal_default_renderer.rs", "src/adapters/input/tui/composer.rs", "tools/conpty-capture"],
+  "source": ["src/adapters/input/tui/composer.rs", "src/adapters/output/history.rs"],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-08)"
+}

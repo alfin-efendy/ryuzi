@@ -1,0 +1,1000 @@
+{
+ "case": "slash-near-miss-and-history-120x40",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "cc10048e-9c91-40ed-97b7-9f74f472ee06",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "fresh profile, home, app data, temporary and workspace directories for each run, all in one run directory under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH (System32, Windows, Wbem, WindowsPowerShell) without git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a refusing loopback logger on the node's assigned proxy port (measured: 127.0.0.1:19150), which answers every connection with 403; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok')",
+  "git egress guard in every launch, although git is not on PATH: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a stub that logs its arguments in the run directory and exits 255; the stub logged nothing in any run",
+  "seeded onboarding: before launch 1 the probe wrote the profile's .claude.json (hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters in customApiKeyResponses.approved, and hasTrustDialogAccepted true for the workspace, keyed by the path with forward slashes) and settings.json ({\"theme\": \"auto\"}). No onboarding screen or trust dialog was shown",
+  "launch 1 of every run is the seeded profile's first start: the composer, 8 s idle, then Ctrl+C twice. In it the comparator tried the official plugin marketplace through the proxy (CONNECT downloads.claude.ai:443), which the logger refused; git is not on PATH, so it recorded the attempt in .claude.json with fail reason git_unavailable and a next retry 7,200,000 ms after it. The measured launches are relaunches into that profile within that time; none opened a proxy connection (fixtures/discovery/warmup-marketplace-record-120x40.json gives the precondition)",
+  "API key profile without a claude.ai account; default model and effort; ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset",
+  "keys are win32-input-mode records; typed text is sent in one write",
+  "a probe watcher polled the profile's top level, sessions/ and backups/ and the temporary directory's claude/ tree about once a millisecond in every launch (as in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc); a load monitor sampled CPU use, and other probe nodes ran on the machine at the same time",
+  "the workspace is not a git repository and holds README.md, notes.txt, alpha.txt, alpine/one.txt and docs/guide.md",
+  "the mock answers every request with a streamed 'ok'",
+  "the terminal is 120x40 from launch 1 on; the default (fullscreen) renderer"
+ ],
+ "size": {"columns": 120, "rows": 40},
+ "argv": [],
+ "stdinUtf8": null,
+ "contributions": {},
+ "summary": "characters after '/' that open no menu, a second '/', near misses submitted with Enter with and without arguments, and what history.jsonl keeps when a prompt repeats",
+ "observed": {
+  "noMenu": "'//dep', '/d/dep', '/dep/x', '/dep!', '/x/y', '/dé' and '/he lp' open no menu and draw no no-match row. '/dep.' draws 'No commands match \"/dep.\"'. '/de_p', '/a:b', '/-x' and '/1' open a list with nothing selected (fuzzy matches). '/he ' (a trailing space) keeps the '/he' menu with /help selected",
+  "secondSlash": "Enter on '//dep' submits it as a prompt: the transcript shows '❯ //dep', '● ok' and the completion line, and the mock receives one request, the turn, whose user text is '//dep' (mockRequests)",
+  "nearMiss": "Enter with nothing selected submits the draft as typed. An unknown name draws '∷ Unknown command: /<name>. Did you mean /<suggestion>?' or, with no suggestion, '∷ Unknown command: /<name>'. Suggestions name a command or an alias: /hepl, /hlep, /helx and /helpp give /help, /modle /model, /settngs /settings, /bgg /bg, /memroy /memory, /cot /cost, /exitt /exit, /qt /btw, /x and /zq /cd, /teme /theme, /stickrs /stickers, /clera /clear; /zzzz-plain and /dploy have none. Arguments add a second notice, '∷ Args from unknown skill: <arguments>' ('foo', 'me now', 'x', 'extra words', 'wwwww'). No request is made for an unknown command",
+  "escBeforeEnter": "Esc on a list with nothing selected ('/helx', '/clera') closes it and keeps the draft; Esc on the no-match row ('/hlep') leaves the row and the draft. The Enter that follows submits the draft as above",
+  "transcript": "each notice takes one row with a blank row after it; once the notices fill the rows above the composer, earlier ones leave the screen at the top (entry 43's fixture measures this with lists open)",
+  "history": "history.jsonl gets a line for each submitted prompt or command, and for a draft cleared with Esc Esc or Esc Esc Esc. A line equal to the session's previous line is not written: in launch 4, 'note one' cleared twice in a row is written once, '/zq1' submitted twice in a row once, '/zq1 arg' twice in a row once, and '/zq1' cleared twice in a row once; 'note one' after '/zq1' and '/zq1' after 'note one' are written again (historyAfterLaunch)"
+ },
+ "staticReading": "The menu opens for a draft that starts with '/' and whose first word holds only letters, digits, '.', ':', '-' and '_'; a draft with a space that does not end with one gives no list. The no-match row is drawn only for such a first word. An unknown command's suggestion is the first name or alias, in the registry's order, at the smallest edit distance (transpositions count 1) of at most 2 from the typed name; non-hidden commands only. The notice and 'Args from unknown skill: <args>' are warnings, and names in them are cut at 200 characters. A history line is not written when the previous line has the same display text, project and session and neither carries pasted content",
+ "launches": [
+  {
+   "name": "launch 2: characters that open no menu",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "c1",
+     "input": {"text": "//dep", "readAfterMs": 1000},
+     "draft": "//dep",
+     "selected": null,
+     "rowsChanged": {"37": "❯ //dep"},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "c2",
+     "input": {"text": "/d/dep", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/d/dep",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /d/dep"},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "c3",
+     "input": {"text": "/dep/x", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/dep/x",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /dep/x"},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "c4",
+     "input": {"text": "/dep!", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/dep!",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /dep!"},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "c5",
+     "input": {"text": "/dep.", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/dep.",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/dep.\"", "37": "❯ /dep."},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "c6",
+     "input": {"text": "/de_p", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/de_p",
+     "selected": null,
+     "rowsChanged": {
+      "34": "    /deep-research              [dynamic workflow] {bundledSkillDescription '/deep-research' line 1}",
+      "35": "                                                   {bundledSkillDescription '/deep-research' line 2}",
+      "37": "❯ /de_p"
+     },
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "c7",
+     "input": {"text": "/a:b", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/a:b",
+     "selected": null,
+     "rowsChanged": {
+      "33": "    /dataviz                    {bundledSkillDescription '/dataviz' line 1}",
+      "34": "    /claude-api                 {bundledSkillDescription '/claude-api' line 1}",
+      "35": "    /auto-mode-setup            Teach auto mode about your environment",
+      "37": "❯ /a:b"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "c8",
+     "input": {"text": "/x/y", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/x/y",
+     "selected": null,
+     "rowsChanged": {"33": "", "34": "", "35": "", "37": "❯ /x/y"},
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "c9",
+     "input": {"text": "/dé", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/dé",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /dé"},
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "c10",
+     "input": {"text": "/he lp", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/he lp",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /he lp"},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "c11",
+     "input": {"text": "/he ", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/he",
+     "selected": "/help",
+     "rowsChanged": {
+      "31": "  ❯ /help                       Show help and available commands",
+      "32": "    /theme                      Change the theme",
+      "33": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "34": "                                {bundledSkillDescription '/doctor' line 2}",
+      "35": "    /rewind                     Restore earlier code, conversation, or both",
+      "37": "❯ /he"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "c12",
+     "input": {"text": "/-x", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/-x",
+     "selected": null,
+     "rowsChanged": {
+      "31": "",
+      "32": "",
+      "33": "",
+      "34": "    /update-config              {bundledSkillDescription '/update-config' line 1}",
+      "35": "    /code-review                {bundledSkillDescription '/code-review' line 1}",
+      "37": "❯ /-x"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "c13",
+     "input": {"text": "/1", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/1",
+     "selected": null,
+     "rowsChanged": {
+      "34": "    /terminal-setup             Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)",
+      "35": "    /claude-api                 {bundledSkillDescription '/claude-api' line 1}",
+      "37": "❯ /1"
+     },
+     "drawnCursor": {"row": 37, "column": 4}
+    },
+    {
+     "label": "s1",
+     "input": {"text": "//dep", "afterDraft": "", "readAfterMs": 800},
+     "draft": "//dep",
+     "selected": null,
+     "rowsChanged": {"34": "", "35": "", "37": "❯ //dep"},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "s2",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"6": "❯ //dep", "8": "● ok", "10": "✻ {verb} for {seconds} · done {clock}", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    }
+   ],
+   "files": {
+    "profile": [
+     "added history.jsonl",
+     "added projects",
+     "added projects/{projectKey}",
+     "added projects/{projectKey}/memory",
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": ["//dep"],
+   "mockRequests": [
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-opus-5-5",
+     "stream": true,
+     "tools": 15,
+     "messages": [
+      {"role": "user", "content": ["{attributionReminder}", "//dep"]},
+      {"role": "system", "content": ["Today's date is {date}."]}
+     ]
+    }
+   ],
+   "proxyEvents": [],
+   "exitStatus": 0
+  },
+  {
+   "name": "launch 3: near misses with Enter",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "n1a",
+     "input": {"text": "/hepl", "readAfterMs": 1000},
+     "draft": "/hepl",
+     "selected": null,
+     "rowsChanged": {"35": "    /help                       Show help and available commands", "37": "❯ /hepl"},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "n1b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"6": "∷ Unknown command: /hepl. Did you mean /help?", "35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "n2a",
+     "input": {"text": "/modle", "readAfterMs": 1000},
+     "draft": "/modle",
+     "selected": null,
+     "rowsChanged": {
+      "34": "    /auto-mode-setup            Teach auto mode about your environment",
+      "35": "    /model                      Switch model (currently {activeModelLabel})",
+      "37": "❯ /modle"
+     },
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "n2b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"8": "∷ Unknown command: /modle. Did you mean /model?", "34": "", "35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "n3a",
+     "input": {"text": "/settngs", "readAfterMs": 1000},
+     "draft": "/settngs",
+     "selected": null,
+     "rowsChanged": {"35": "    /config                     Open settings", "37": "❯ /settngs"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "n3b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"10": "∷ Unknown command: /settngs. Did you mean /settings?", "35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "n4a",
+     "input": {"text": "/bgg", "readAfterMs": 1000},
+     "draft": "/bgg",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/bgg\"", "37": "❯ /bgg"},
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "n4b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"12": "∷ Unknown command: /bgg. Did you mean /bg?", "35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "n5a",
+     "input": {"text": "/memroy", "readAfterMs": 1000},
+     "draft": "/memroy",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/memroy\"", "37": "❯ /memroy"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "n5b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"14": "∷ Unknown command: /memroy. Did you mean /memory?", "35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "n6a",
+     "input": {"text": "/cot", "readAfterMs": 1000},
+     "draft": "/cot",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/cot\"", "37": "❯ /cot"},
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "n6b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"16": "∷ Unknown command: /cot. Did you mean /cost?", "35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "n7a",
+     "input": {"text": "/exitt", "readAfterMs": 1000},
+     "draft": "/exitt",
+     "selected": null,
+     "rowsChanged": {"35": "    /exit                       Exit the CLI", "37": "❯ /exitt"},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "n7b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"18": "∷ Unknown command: /exitt. Did you mean /exit?", "35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "n8a",
+     "input": {"text": "/qt", "readAfterMs": 1000},
+     "draft": "/qt",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/qt\"", "37": "❯ /qt"},
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "n8b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"20": "∷ Unknown command: /qt. Did you mean /btw?", "35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "n9a",
+     "input": {"text": "/zzzz-plain", "readAfterMs": 1000},
+     "draft": "/zzzz-plain",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/zzzz-plain\"", "37": "❯ /zzzz-plain"},
+     "drawnCursor": {"row": 37, "column": 13}
+    },
+    {
+     "label": "n9b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"22": "∷ Unknown command: /zzzz-plain", "35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "n10a",
+     "input": {"text": "/x foo", "readAfterMs": 1000},
+     "draft": "/x foo",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /x foo"},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "n10b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"24": "∷ Unknown command: /x. Did you mean /cd?", "26": "∷ Args from unknown skill: foo", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "n11a",
+     "input": {"text": "/hlp me now", "readAfterMs": 1000},
+     "draft": "/hlp me now",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /hlp me now"},
+     "drawnCursor": {"row": 37, "column": 13}
+    },
+    {
+     "label": "n11b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "28": "∷ Unknown command: /hlp. Did you mean /help?",
+      "30": "∷ Args from unknown skill: me now",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "n12a",
+     "input": {"text": "/teme", "readAfterMs": 1000},
+     "draft": "/teme",
+     "selected": null,
+     "rowsChanged": {"35": "    /theme                      Change the theme", "37": "❯ /teme"},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "n12b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"32": "∷ Unknown command: /teme. Did you mean /theme?", "35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "n13a",
+     "input": {"text": "/stickrs", "readAfterMs": 1000},
+     "draft": "/stickrs",
+     "selected": null,
+     "rowsChanged": {"35": "    /stickers                   Check {productName} sticker availability", "37": "❯ /stickrs"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "n13b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"34": "∷ Unknown command: /stickrs. Did you mean /stickers?", "35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "n14a",
+     "input": {"text": "/dploy x", "readAfterMs": 1000},
+     "draft": "/dploy x",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /dploy x"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "n14b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "1": "",
+      "2": "∷ Unknown command: /hepl. Did you mean /help?",
+      "3": "",
+      "4": "∷ Unknown command: /modle. Did you mean /model?",
+      "6": "∷ Unknown command: /settngs. Did you mean /settings?",
+      "8": "∷ Unknown command: /bgg. Did you mean /bg?",
+      "10": "∷ Unknown command: /memroy. Did you mean /memory?",
+      "12": "∷ Unknown command: /cot. Did you mean /cost?",
+      "14": "∷ Unknown command: /exitt. Did you mean /exit?",
+      "16": "∷ Unknown command: /qt. Did you mean /btw?",
+      "18": "∷ Unknown command: /zzzz-plain",
+      "20": "∷ Unknown command: /x. Did you mean /cd?",
+      "22": "∷ Args from unknown skill: foo",
+      "24": "∷ Unknown command: /hlp. Did you mean /help?",
+      "26": "∷ Args from unknown skill: me now",
+      "28": "∷ Unknown command: /teme. Did you mean /theme?",
+      "30": "∷ Unknown command: /stickrs. Did you mean /stickers?",
+      "32": "∷ Unknown command: /dploy",
+      "34": "∷ Args from unknown skill: x",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "n15a",
+     "input": {"text": "/helpp extra words", "readAfterMs": 1000},
+     "draft": "/helpp extra words",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /helpp extra words"},
+     "drawnCursor": {"row": 37, "column": 20}
+    },
+    {
+     "label": "n15b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "2": "∷ Unknown command: /settngs. Did you mean /settings?",
+      "4": "∷ Unknown command: /bgg. Did you mean /bg?",
+      "6": "∷ Unknown command: /memroy. Did you mean /memory?",
+      "8": "∷ Unknown command: /cot. Did you mean /cost?",
+      "10": "∷ Unknown command: /exitt. Did you mean /exit?",
+      "12": "∷ Unknown command: /qt. Did you mean /btw?",
+      "14": "∷ Unknown command: /zzzz-plain",
+      "16": "∷ Unknown command: /x. Did you mean /cd?",
+      "18": "∷ Args from unknown skill: foo",
+      "20": "∷ Unknown command: /hlp. Did you mean /help?",
+      "22": "∷ Args from unknown skill: me now",
+      "24": "∷ Unknown command: /teme. Did you mean /theme?",
+      "26": "∷ Unknown command: /stickrs. Did you mean /stickers?",
+      "28": "∷ Unknown command: /dploy",
+      "30": "∷ Args from unknown skill: x",
+      "32": "∷ Unknown command: /helpp. Did you mean /help?",
+      "34": "∷ Args from unknown skill: extra words",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "n16a",
+     "input": {"text": "/zq wwwww", "readAfterMs": 1000},
+     "draft": "/zq wwwww",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /zq wwwww"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "n16b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "2": "∷ Unknown command: /memroy. Did you mean /memory?",
+      "4": "∷ Unknown command: /cot. Did you mean /cost?",
+      "6": "∷ Unknown command: /exitt. Did you mean /exit?",
+      "8": "∷ Unknown command: /qt. Did you mean /btw?",
+      "10": "∷ Unknown command: /zzzz-plain",
+      "12": "∷ Unknown command: /x. Did you mean /cd?",
+      "14": "∷ Args from unknown skill: foo",
+      "16": "∷ Unknown command: /hlp. Did you mean /help?",
+      "18": "∷ Args from unknown skill: me now",
+      "20": "∷ Unknown command: /teme. Did you mean /theme?",
+      "22": "∷ Unknown command: /stickrs. Did you mean /stickers?",
+      "24": "∷ Unknown command: /dploy",
+      "26": "∷ Args from unknown skill: x",
+      "28": "∷ Unknown command: /helpp. Did you mean /help?",
+      "30": "∷ Args from unknown skill: extra words",
+      "32": "∷ Unknown command: /zq. Did you mean /cd?",
+      "34": "∷ Args from unknown skill: wwwww",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "e1a",
+     "input": {"text": "/helx", "readAfterMs": 1000},
+     "draft": "/helx",
+     "selected": null,
+     "rowsChanged": {"34": "", "35": "    /help                       Show help and available commands", "37": "❯ /helx"},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "e1b",
+     "input": {"keys": ["Esc"]},
+     "draft": "/helx",
+     "selected": null,
+     "rowsChanged": {"34": "∷ Args from unknown skill: wwwww", "35": ""},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "e1c",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "2": "∷ Unknown command: /cot. Did you mean /cost?",
+      "4": "∷ Unknown command: /exitt. Did you mean /exit?",
+      "6": "∷ Unknown command: /qt. Did you mean /btw?",
+      "8": "∷ Unknown command: /zzzz-plain",
+      "10": "∷ Unknown command: /x. Did you mean /cd?",
+      "12": "∷ Args from unknown skill: foo",
+      "14": "∷ Unknown command: /hlp. Did you mean /help?",
+      "16": "∷ Args from unknown skill: me now",
+      "18": "∷ Unknown command: /teme. Did you mean /theme?",
+      "20": "∷ Unknown command: /stickrs. Did you mean /stickers?",
+      "22": "∷ Unknown command: /dploy",
+      "24": "∷ Args from unknown skill: x",
+      "26": "∷ Unknown command: /helpp. Did you mean /help?",
+      "28": "∷ Args from unknown skill: extra words",
+      "30": "∷ Unknown command: /zq. Did you mean /cd?",
+      "32": "∷ Args from unknown skill: wwwww",
+      "34": "∷ Unknown command: /helx. Did you mean /help?",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "e2a",
+     "input": {"text": "/hlep", "readAfterMs": 1000},
+     "draft": "/hlep",
+     "selected": null,
+     "rowsChanged": {"34": "", "35": "  No commands match \"/hlep\"", "37": "❯ /hlep"},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "e2b",
+     "input": {"keys": ["Esc"]},
+     "draft": "/hlep",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "e2c",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "2": "∷ Unknown command: /exitt. Did you mean /exit?",
+      "4": "∷ Unknown command: /qt. Did you mean /btw?",
+      "6": "∷ Unknown command: /zzzz-plain",
+      "8": "∷ Unknown command: /x. Did you mean /cd?",
+      "10": "∷ Args from unknown skill: foo",
+      "12": "∷ Unknown command: /hlp. Did you mean /help?",
+      "14": "∷ Args from unknown skill: me now",
+      "16": "∷ Unknown command: /teme. Did you mean /theme?",
+      "18": "∷ Unknown command: /stickrs. Did you mean /stickers?",
+      "20": "∷ Unknown command: /dploy",
+      "22": "∷ Args from unknown skill: x",
+      "24": "∷ Unknown command: /helpp. Did you mean /help?",
+      "26": "∷ Args from unknown skill: extra words",
+      "28": "∷ Unknown command: /zq. Did you mean /cd?",
+      "30": "∷ Args from unknown skill: wwwww",
+      "32": "∷ Unknown command: /helx. Did you mean /help?",
+      "34": "∷ Unknown command: /hlep. Did you mean /help?",
+      "35": "",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "e3a",
+     "input": {"text": "/clera", "readAfterMs": 1000},
+     "draft": "/clera",
+     "selected": null,
+     "rowsChanged": {
+      "34": "    /clear                      Start a new session with empty context; loops carry over, and the old one stays in",
+      "35": "                                /resume",
+      "37": "❯ /clera"
+     },
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "e3b",
+     "input": {"keys": ["Esc"]},
+     "draft": "/clera",
+     "selected": null,
+     "rowsChanged": {"34": "∷ Unknown command: /hlep. Did you mean /help?", "35": ""},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "e3c",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "2": "∷ Unknown command: /qt. Did you mean /btw?",
+      "4": "∷ Unknown command: /zzzz-plain",
+      "6": "∷ Unknown command: /x. Did you mean /cd?",
+      "8": "∷ Args from unknown skill: foo",
+      "10": "∷ Unknown command: /hlp. Did you mean /help?",
+      "12": "∷ Args from unknown skill: me now",
+      "14": "∷ Unknown command: /teme. Did you mean /theme?",
+      "16": "∷ Unknown command: /stickrs. Did you mean /stickers?",
+      "18": "∷ Unknown command: /dploy",
+      "20": "∷ Args from unknown skill: x",
+      "22": "∷ Unknown command: /helpp. Did you mean /help?",
+      "24": "∷ Args from unknown skill: extra words",
+      "26": "∷ Unknown command: /zq. Did you mean /cd?",
+      "28": "∷ Args from unknown skill: wwwww",
+      "30": "∷ Unknown command: /helx. Did you mean /help?",
+      "32": "∷ Unknown command: /hlep. Did you mean /help?",
+      "34": "∷ Unknown command: /clera. Did you mean /clear?",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": [
+    "//dep",
+    "/hepl",
+    "/modle",
+    "/settngs",
+    "/bgg",
+    "/memroy",
+    "/cot",
+    "/exitt",
+    "/qt",
+    "/zzzz-plain",
+    "/x foo",
+    "/hlp me now",
+    "/teme",
+    "/stickrs",
+    "/dploy x",
+    "/helpp extra words",
+    "/zq wwwww",
+    "/helx",
+    "/hlep",
+    "/clera"
+   ],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  },
+  {
+   "name": "launch 4: history",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "a1",
+     "input": {"text": "note one", "readAfterMs": 800},
+     "draft": "note one",
+     "selected": null,
+     "rowsChanged": {"37": "❯ note one"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "a2",
+     "input": {"keys": ["Esc", "Esc"], "gapMs": 150, "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "a3",
+     "input": {"text": "note one", "readAfterMs": 800},
+     "draft": "note one",
+     "selected": null,
+     "rowsChanged": {"37": "❯ note one"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "a4",
+     "input": {"keys": ["Esc", "Esc"], "gapMs": 150, "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "b1",
+     "input": {"text": "/zq1", "readAfterMs": 800},
+     "draft": "/zq1",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/zq1\"", "37": "❯ /zq1"},
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "b2",
+     "input": {"keys": ["Enter"], "readAfterMs": 1000},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"6": "∷ Unknown command: /zq1", "35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "a5",
+     "input": {"text": "note one", "readAfterMs": 800},
+     "draft": "note one",
+     "selected": null,
+     "rowsChanged": {"37": "❯ note one"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "a6",
+     "input": {"keys": ["Esc", "Esc"], "gapMs": 150, "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "b3",
+     "input": {"text": "/zq1", "readAfterMs": 800},
+     "draft": "/zq1",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/zq1\"", "37": "❯ /zq1"},
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "b4",
+     "input": {"keys": ["Enter"], "readAfterMs": 1000},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"8": "∷ Unknown command: /zq1", "35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "b5",
+     "input": {"text": "/zq1", "readAfterMs": 800},
+     "draft": "/zq1",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/zq1\"", "37": "❯ /zq1"},
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "b6",
+     "input": {"keys": ["Enter"], "readAfterMs": 1000},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"10": "∷ Unknown command: /zq1", "35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "c1",
+     "input": {"text": "/zq1 arg", "readAfterMs": 800},
+     "draft": "/zq1 arg",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /zq1 arg"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "c2",
+     "input": {"keys": ["Enter"], "readAfterMs": 1000},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"12": "∷ Unknown command: /zq1", "14": "∷ Args from unknown skill: arg", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "c3",
+     "input": {"text": "/zq1 arg", "readAfterMs": 800},
+     "draft": "/zq1 arg",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /zq1 arg"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "c4",
+     "input": {"keys": ["Enter"], "readAfterMs": 1000},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"16": "∷ Unknown command: /zq1", "18": "∷ Args from unknown skill: arg", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "d1",
+     "input": {"text": "/zq1", "readAfterMs": 800},
+     "draft": "/zq1",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/zq1\"", "37": "❯ /zq1"},
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "d2",
+     "input": {"keys": ["Esc", "Esc", "Esc"], "gapMs": 150, "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "d3",
+     "input": {"text": "/zq1", "readAfterMs": 800},
+     "draft": "/zq1",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/zq1\"", "37": "❯ /zq1"},
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "d4",
+     "input": {"keys": ["Esc", "Esc", "Esc"], "gapMs": 150, "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": [
+    "//dep",
+    "/hepl",
+    "/modle",
+    "/settngs",
+    "/bgg",
+    "/memroy",
+    "/cot",
+    "/exitt",
+    "/qt",
+    "/zzzz-plain",
+    "/x foo",
+    "/hlp me now",
+    "/teme",
+    "/stickrs",
+    "/dploy x",
+    "/helpp extra words",
+    "/zq wwwww",
+    "/helx",
+    "/hlep",
+    "/clera",
+    "note one",
+    "/zq1",
+    "note one",
+    "/zq1",
+    "/zq1 arg",
+    "/zq1"
+   ],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  }
+ ],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-120x40.json: in built-in descriptions {productName} stands for the product name, {assistantName} for the assistant's name, {activeModelLabel} for the active model's label and {instructionsFile} for the instructions file's name (ADR 0001); in this fixture every occurrence of the assistant's name in a description is {assistantName}, as in fixtures/discovery/menu-and-mention-list-40x20.json, and 'Anthropic' is recorded as shown. {productName[0:k]}… is the product name cut after k characters with '…'. {bundledSkillDescription '/name' line k} stands for the k-th row of a bundled skill's description and ' cut' marks a row that ends with '…'; that text is not copied. {ruleFullWidth} is a rule of '─' across the whole width. {workspace} is the launch folder and {runDir} the run directory, both with backslashes; {workspace[0:n]}… is the launch folder cut after n characters with '…', as in fixtures/terminal/classic-header-path.json. {logo}, {version}, {activeModelLabel} and {billingLabel} in header rows follow fixtures/terminal/relaunch-trusted-workspace.json.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), as in fixtures/terminal/composer-editing-120x40.json; prompt echoes in the transcript use an ordinary space. drawnCursor is the single inverse cell the comparator draws as its cursor.",
+  "Step inputs: text is typed in one write at the cursor. keys are sent in order, gapMs apart when given; repeat n sends the key n times, one press at a time once the screen has settled (200 ms of quiet). A reading is taken readAfterMs (500 when not given) after the output that followed the input settled: 400 ms of quiet, or 1500 ms for an Enter that submits. An input {} is a reading with no other input, readAfterMs after the previous reading.",
+  "afterDraft \"\" means the driver first deleted the previous draft with End, then Backspace presses (at least two more than its length) and checked that the composer was empty in both runs before typing; clearDraft marks a reading after such a deletion with no other input.",
+  "startRows gives the whole screen at the composer before the launch's first step, with startDrawnCursor. Each step's rowsChanged lists the rows of the whole screen that differ from the previous reading (from startRows for the first step), after the substitutions; '' marks a row that became blank, and unlisted rows are unchanged. rowsChangedAfterEachPress does the same after each press of a repeat.",
+  "The effort notice, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json; the effort notice row is listed only when a list row or notice holds it, and footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch added, modified or removed, read from the step snapshots and the watcher; timedTemp lists the file-watch probe claude/fswatch-probe-{hex12}/ and its file probe. Both are timed effects, observed but not compared (ADR 0015); sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {hex12} and gives the order of the writes.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
+  "proxyEvents lists the connections the refusing logger received during the launch; empty means none. They depend on launch 1 having recorded the marketplace attempt (conditions).",
+  "historyAfterLaunch gives the display field of every line of the profile's history.jsonl after the launch, oldest first, read from the copies conpty-capture keeps; null means the file did not exist.",
+  "A step's draft and selected are read from its rows: draft is the text after the composer's prompt on its first row (null when no composer is drawn), including an argument hint drawn after the typed text (the drawn cursor marks where the typed text ends), selected the label of the list entry drawn with '  ❯ ' (null when none).",
+  "{date} is the run's local date (YYYY-MM-DD) in the mock request's system message, as in fixtures/extensions/plugin-dir-120x40.json."
+ ],
+ "coverage": "Two runs, each in its own fresh run directory (snh-1 and snh-2 of this evidence), agreed on every listed row, drawn cursor, history line, exit status, file change, mock request and proxy event of every listed launch after the normalizations."
+}
