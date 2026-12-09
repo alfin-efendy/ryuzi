@@ -1003,3 +1003,14 @@ These are comparator observations, not verification of a Ryuzi binary. Ryuzi's p
   - Fixtures: unchanged. The corrected register proposal in the comment above stands and is not applied to the register.
   - Conditions: the comparator's SHA-256 still matched the pin. No probe ran, so no proxy, credential, git egress or serial-lock condition applies.
   - Still open: as in the wave 8 comment above.
+- 2026-12-09, wave 9 re-verification, resumed run on `c09/w9-reverify-ask-prompt-and-panel`, records only. The task to answer the independent verifier `fdb4a020-42aa-4696-9556-0cbcc2248e0d`, which checked `befd8c331139a1c9d7434456038b85f0b5ac970f`, was issued again. Its two rejections and its hygiene issue are already answered by `3f04b3625b288342eb29e6f41abb167061d3641e` (entry 40) and `9cd78e2c33c820c5ec633e44204be99031896cee` (entry 35). The independent verifier `e4ca908f-97d6-4620-9ddd-2015dde66bd7` checked `9cd78e2c33c820c5ec633e44204be99031896cee`, rejected neither fixture, and its two hygiene issues are fixed by `691e9143d556d90d85c281af2bb3ae09ed2616db`. This run re-measured nothing and ran neither the comparator nor Ryuzi.
+  - Read-only checks of the retained captures against the fixtures as committed at `691e9143d556d90d85c281af2bb3ae09ed2616db`. All agree:
+    - `aa09570d-014d-4fa4-b0ff-c7e8120edbab`, L68 run-2 and L69 run-1 of `read-outside-no`: rows 25 to 39 of the prompt equal the 62-to-68 and 69 layouts of `readOutsidePrompt.rootLength`, and the L69 cursor is row 8, column 1, hidden.
+    - The same capture, L73 and L74 run-2 of `read-user-ask-accept-edits`: rows 25 to 39 equal `readAskRulePrompt.rows` and its 74-to-90 layout.
+    - The retained summaries still read 1,474 checks in `aa09570d-…`, 1,554 in the earlier three captures and 704 over the verifier's runs `fdb4a020-…`, each with 0 failures.
+    - `b98026b4-b6fd-40b1-8648-04cbd1342218`, `add-invalid` run-1: after Esc on the malformed rule, row 39 is the list-focused footer and the hidden cursor is at row 39, column 80, as `addInvalid.afterEsc` gives.
+    - The same capture, `add-invalid-idle` runs 1 and 2: the home excludes file is absent through the 10 s at the composer, and first appears in the step of the Enter on `/permissions` (run-1) or in the step after it (run-2), as `expected.otherFiles` gives.
+  - Records: `691e9143d556d90d85c281af2bb3ae09ed2616db` had dropped this ticket's final line feed, which is restored here. The fixtures are unchanged.
+  - Integration note: `main` has appended its wave 8 integration comment and the owner rulings after the same closing line as this branch's wave 9 comments, so merging this branch adds both sets of comments at the end of the ticket (an append-append conflict in this file only).
+  - Conditions: the comparator's SHA-256 matched the pin. No probe ran, so no proxy, credential, git egress or serial-lock condition applies.
+  - Still open: as in the wave 8 comment above.
