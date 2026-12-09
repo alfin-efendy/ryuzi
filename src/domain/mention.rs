@@ -1,7 +1,12 @@
-//! @ mentions: the token being typed, the index of workspace paths a query searches and its
-//! ranking, and the text Tab and Enter put in the draft, as the comparator behaves
+//! @ mentions: the index of paths a query searches and its ranking, and the suggestions a bare
+//! '@' or a query offers, files and agents merged by score, as the comparator behaves
 //! (fixtures/discovery/file-mention.json, mention-list-80x24.json,
-//! mention-list-git-commits-120x40.json, git-subfolder-and-worktree-120x40.json).
+//! mention-list-git-commits-120x40.json, git-subfolder-and-worktree-120x40.json,
+//! agent-mentions-120x40.json). The token at the cursor, the text Tab and Enter insert and the
+//! rows are the composer's (src/adapters/input/tui/mentions.rs).
+
+use super::agent::Agent;
+use super::fuzzy::{self, Pattern, Text};
 
 /// At most this many suggestions are offered.
 pub const LIMIT: usize = 15;
@@ -17,78 +22,6 @@ const GAP_START: i64 = 3;
 const GAP_EACH: i64 = 1;
 /// The longest query the search reads.
 const LONGEST_QUERY: usize = 64;
-
-/// The @ token that ends at the cursor: where its text starts in the draft (after '@', and
-/// after an opening quote) and the text.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Token {
-    pub start: usize,
-    pub query: String,
-    /// The token began with '@"'.
-    pub quoted: bool,
-}
-
-fn path_character(c: char) -> bool {
-    c.is_alphanumeric() || "_-./\\()[]~:".contains(c)
-}
-
-/// The @ token before `cursor` in `text`: '@' at the start or after whitespace, then path
-/// characters, or a quote and anything but a quote.
-pub fn token(text: &[char], cursor: usize) -> Option<Token> {
-    let before = &text[..cursor];
-    let at = before.iter().rposition(|c| *c == '@')?;
-    if at > 0 && !before[at - 1].is_whitespace() {
-        return None;
-    }
-    let rest = &before[at + 1..];
-    if rest.first() == Some(&'"') {
-        let inner = &rest[1..];
-        if inner.contains(&'"') {
-            return None;
-        }
-        return Some(Token {
-            start: at + 2,
-            query: inner.iter().collect(),
-            quoted: true,
-        });
-    }
-    if !rest.iter().all(|c| path_character(*c)) {
-        return None;
-    }
-    Some(Token {
-        start: at + 1,
-        query: rest.iter().collect(),
-        quoted: false,
-    })
-}
-
-/// What replaces a token's text: the path, quoted when it holds a space. A completed mention
-/// closes its quote and is followed by a space; a partial one is not.
-pub fn replacement(path: &str, complete: bool) -> String {
-    match (path.contains(' '), complete) {
-        (true, true) => format!("\"{path}\" "),
-        (true, false) => format!("\"{path}"),
-        (false, true) => format!("{path} "),
-        (false, false) => path.to_owned(),
-    }
-}
-
-/// The longest prefix all `paths` share.
-pub fn common_prefix(paths: &[String]) -> String {
-    let Some(first) = paths.first() else {
-        return String::new();
-    };
-    let mut prefix: Vec<char> = first.chars().collect();
-    for path in &paths[1..] {
-        let shared = prefix
-            .iter()
-            .zip(path.chars())
-            .take_while(|(a, b)| **a == *b)
-            .count();
-        prefix.truncate(shared);
-    }
-    prefix.into_iter().collect()
-}
 
 /// The paths a query searches: folders and files, each once, in index order.
 #[derive(Debug, Clone, Default)]
@@ -125,6 +58,120 @@ impl Index {
             .take(LIMIT)
             .map(|(_, path)| path.clone())
             .collect()
+    }
+}
+
+/// The longest description an agent suggestion carries, and the threshold an agent's texts are
+/// matched with.
+const AGENT_DESCRIPTION: usize = 60;
+const AGENT_THRESHOLD: f64 = 0.6;
+
+/// What the @ list offers: a path, or an agent with its description cut to
+/// [`AGENT_DESCRIPTION`] characters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Suggestion {
+    Path(String),
+    Agent(Agent),
+}
+
+impl Suggestion {
+    fn agent(agent: &Agent) -> Suggestion {
+        Suggestion::Agent(Agent {
+            name: agent.name.clone(),
+            description: cut(&agent.description, AGENT_DESCRIPTION),
+        })
+    }
+
+    /// The text the list shows and the draft receives: the path, or the agent's label.
+    pub fn text(&self) -> String {
+        match self {
+            Suggestion::Path(path) => path.clone(),
+            Suggestion::Agent(agent) => agent.label(),
+        }
+    }
+}
+
+/// What a bare '@' offers: the launch folder's `entries`, then every agent, at most [`LIMIT`].
+pub fn listing(entries: Vec<String>, agents: &[Agent]) -> Vec<Suggestion> {
+    entries
+        .into_iter()
+        .map(Suggestion::Path)
+        .chain(agents.iter().map(Suggestion::agent))
+        .take(LIMIT)
+        .collect()
+}
+
+/// What a query offers, best first and at most [`LIMIT`]: the paths the index finds, each
+/// scored by its rank among them (rank / count, raised by a twentieth up to 1 for a path that
+/// holds 'test'), and the agents whose name or label holds the query, ignoring case, scored by
+/// the menu's matcher over the label (weight 2), the description (1) and the name (3). Lower
+/// scores lead; ties keep the paths first.
+pub fn suggestions(index: &Index, agents: &[Agent], query: &str) -> Vec<Suggestion> {
+    let paths = index.search(query);
+    let count = paths.len() as f64;
+    let mut scored: Vec<(f64, Suggestion)> = paths
+        .into_iter()
+        .enumerate()
+        .map(|(rank, path)| {
+            let score = rank as f64 / count;
+            let score = match path.contains("test") {
+                true => (score * 1.05).min(1.0),
+                false => score,
+            };
+            (score, Suggestion::Path(path))
+        })
+        .collect();
+    let query = query.to_lowercase();
+    let named: Vec<&Agent> = agents
+        .iter()
+        .filter(|agent| {
+            agent.name.to_lowercase().contains(&query)
+                || agent.label().to_lowercase().contains(&query)
+        })
+        .collect();
+    let items: Vec<Vec<Text>> = named
+        .iter()
+        .map(|agent| {
+            vec![
+                Text {
+                    text: agent.label(),
+                    weight: 2.0,
+                },
+                Text {
+                    text: cut(&agent.description, AGENT_DESCRIPTION),
+                    weight: 1.0,
+                },
+                Text {
+                    text: agent.name.clone(),
+                    weight: 3.0,
+                },
+            ]
+        })
+        .collect();
+    let pattern = Pattern::new(&query, AGENT_THRESHOLD);
+    scored.extend(
+        fuzzy::search(&items, &pattern)
+            .into_iter()
+            .map(|(at, score)| (score, Suggestion::agent(named[at]))),
+    );
+    scored.sort_by(|a, b| a.0.total_cmp(&b.0));
+    scored
+        .into_iter()
+        .take(LIMIT)
+        .map(|(_, suggestion)| suggestion)
+        .collect()
+}
+
+/// `text` in at most `most` characters, ending with '…' when it had to be cut.
+fn cut(text: &str, most: usize) -> String {
+    match text.chars().count() <= most {
+        true => text.to_owned(),
+        false => format!(
+            "{}…",
+            text.chars()
+                .take(most.saturating_sub(1))
+                .collect::<String>()
+        ),
     }
 }
 
@@ -235,19 +282,6 @@ mod tests {
     }
 
     #[test]
-    fn a_token_starts_at_an_at_sign_after_a_space() {
-        let text: Vec<char> = "look at @src/ap".chars().collect();
-        let found = token(&text, text.len()).unwrap();
-        assert_eq!((found.start, found.query.as_str()), (9, "src/ap"));
-        let text: Vec<char> = "mail@host".chars().collect();
-        assert_eq!(token(&text, text.len()), None);
-        let text: Vec<char> = "@src please".chars().collect();
-        assert_eq!(token(&text, text.len()), None);
-        let text: Vec<char> = "@\"my no".chars().collect();
-        assert_eq!(token(&text, text.len()).unwrap().query, "my no");
-    }
-
-    #[test]
     fn folders_come_from_the_paths() {
         let paths: Vec<String> = [
             "docs/guide.md",
@@ -302,11 +336,72 @@ mod tests {
         assert_eq!(sub.search("notes"), ["..\\notes.txt", "sub-notes.txt"]);
     }
 
+    fn agent(name: &str, description: &str) -> Agent {
+        Agent {
+            name: name.into(),
+            description: description.into(),
+        }
+    }
+
     #[test]
-    fn tab_and_enter_text() {
-        let paths = ["src/app\\", "src/app/main.rs", "src/app/util.rs"].map(String::from);
-        assert_eq!(common_prefix(&paths), "src/app");
-        assert_eq!(replacement("src\\", true), "src\\ ");
-        assert_eq!(replacement("my notes.txt", true), "\"my notes.txt\" ");
+    fn a_query_merges_paths_and_agents_by_score() {
+        // agent-mentions-120x40.json, form A: the relative folder ranks first, then the agents
+        // whose names hold 'agent', by the matcher, then the other paths by the index's ranking.
+        let agents = [
+            agent(
+                "agent-with-a-much-longer-probe-name",
+                "Probe agent whose description is long enough to be cut at the end of the mention row",
+            ),
+            agent("probe-project-agent", "Probe project agent for mention checks"),
+            agent("probe-user-agent", "Probe user agent for mention checks"),
+            agent("shared-agent", "Shared agent (project copy)"),
+        ];
+        let index = index(&[
+            ".ryuzi\\agents\\",
+            ".ryuzi\\agents\\probe-project-agent.md",
+            ".ryuzi\\agents\\shared-agent.md",
+            "README.md",
+        ]);
+        let texts: Vec<String> = suggestions(&index, &agents, "agent")
+            .iter()
+            .map(Suggestion::text)
+            .collect();
+        assert_eq!(
+            texts,
+            [
+                ".ryuzi\\agents\\",
+                "agent-with-a-much-longer-probe-name (agent)",
+                "shared-agent (agent)",
+                "probe-user-agent (agent)",
+                "probe-project-agent (agent)",
+                ".ryuzi\\agents\\shared-agent.md",
+                ".ryuzi\\agents\\probe-project-agent.md",
+            ]
+        );
+        let shared: Vec<String> = suggestions(&index, &agents, "shared")
+            .iter()
+            .map(Suggestion::text)
+            .collect();
+        assert_eq!(
+            shared,
+            [".ryuzi\\agents\\shared-agent.md", "shared-agent (agent)"]
+        );
+        let Suggestion::Agent(found) = &suggestions(&index, &agents, "much")[0] else {
+            panic!("no agent for 'much'");
+        };
+        assert_eq!(
+            found.description,
+            "Probe agent whose description is long enough to be cut at t…"
+        );
+    }
+
+    #[test]
+    fn a_bare_at_lists_the_entries_then_the_agents() {
+        let agents = [agent("probe-user-agent", "Probe user agent")];
+        let listed = listing(vec!["notes.txt".into(), "src\\".into()], &agents);
+        let texts: Vec<String> = listed.iter().map(Suggestion::text).collect();
+        assert_eq!(texts, ["notes.txt", "src\\", "probe-user-agent (agent)"]);
+        let many: Vec<String> = (0..20).map(|n| format!("f{n:02}.txt")).collect();
+        assert_eq!(listing(many, &agents).len(), LIMIT);
     }
 }

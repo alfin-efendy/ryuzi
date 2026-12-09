@@ -1,9 +1,12 @@
 //! The lists the composer offers, laid out for either renderer: the command menu after '/', its
-//! row when nothing matches, and the @ list (fixtures/discovery/slash-menu-120x40.json,
-//! slash-menu-80x24.json, unknown-command.json, mention-list-80x24.json,
-//! classic-renderer-120x40.json, classic-renderer-80x24.json).
+//! row when nothing matches, a command's choices, and the @ list
+//! (fixtures/discovery/slash-menu-120x40.json, slash-menu-80x24.json, unknown-command.json,
+//! mention-list-80x24.json, argument-commands.json, classic-renderer-120x40.json,
+//! classic-renderer-80x24.json, menu-and-mention-list-40x20.json).
 
+use super::mentions;
 use super::wrap;
+use crate::domain::mention::Suggestion;
 
 /// The rows the fullscreen renderer gives a list, directly above the composer's top rule.
 pub const FULLSCREEN_ROWS: usize = 5;
@@ -27,11 +30,28 @@ pub enum Menu {
     },
     /// No command matches this draft.
     NoMatch(String),
-    /// Paths for an @ mention; nothing is selected until Down or Up.
+    /// Suggestions for an @ mention; nothing is selected until Down or Up.
     Mentions {
-        paths: Vec<String>,
+        suggestions: Vec<Suggestion>,
         selected: Option<usize>,
     },
+    /// The values a command's argument takes, four cells in; nothing is selected until Down or
+    /// Up.
+    Choices {
+        choices: Vec<String>,
+        selected: Option<usize>,
+    },
+}
+
+/// The description column of a menu that lists `labels` ('/name'): four cells, the longest
+/// label, three cells. [`column_at`] holds it at narrow widths.
+pub fn column<'a>(labels: impl IntoIterator<Item = &'a str>) -> usize {
+    let longest = labels
+        .into_iter()
+        .map(|label| label.chars().count())
+        .max()
+        .unwrap_or(0);
+    4 + longest + 3
 }
 
 impl Menu {
@@ -57,13 +77,49 @@ impl Menu {
                 let (first, end) = span(&heights, selected.unwrap_or(0), FULLSCREEN_ROWS);
                 entries[first..end].concat()
             }
-            Menu::Mentions { paths, selected } => {
-                let heights = vec![1; paths.len()];
-                let (first, end) = span(&heights, selected.unwrap_or(0), FULLSCREEN_ROWS);
-                (first..end)
-                    .map(|index| mention(&paths[index], Some(index) == *selected))
+            Menu::Mentions { .. } | Menu::Choices { .. } => {
+                let rows = self.single_rows(width);
+                let heights = vec![1; rows.len()];
+                let selected = self.selected().unwrap_or(0);
+                let (first, end) = span(&heights, selected, FULLSCREEN_ROWS);
+                rows[first..end].to_vec()
+            }
+        }
+    }
+
+    /// The selected entry of a list.
+    fn selected(&self) -> Option<usize> {
+        match self {
+            Menu::Commands { selected, .. }
+            | Menu::Mentions { selected, .. }
+            | Menu::Choices { selected, .. } => *selected,
+            Menu::NoMatch(_) => None,
+        }
+    }
+
+    /// The rows of a list whose entries take one row each, marked; none for the others.
+    fn single_rows(&self, width: usize) -> Vec<String> {
+        match self {
+            Menu::Mentions {
+                suggestions,
+                selected,
+            } => {
+                let longest = mentions::longest_label(suggestions);
+                suggestions
+                    .iter()
+                    .enumerate()
+                    .map(|(index, suggestion)| {
+                        let row = mentions::row(suggestion, longest, width);
+                        format!("{}{row}", marker(Some(index) == *selected))
+                    })
                     .collect()
             }
+            Menu::Choices { choices, selected } => choices
+                .iter()
+                .enumerate()
+                .map(|(index, choice)| format!("{}{choice}", marker(Some(index) == *selected)))
+                .collect(),
+            Menu::Commands { .. } | Menu::NoMatch(_) => Vec::new(),
         }
     }
 
@@ -92,9 +148,10 @@ impl Menu {
                 });
                 (lines, size)
             }
-            Menu::Mentions { paths, selected } => {
-                let lines = classic_window(paths.len(), *selected, size, |index, _| {
-                    vec![mention(&paths[index], Some(index) == *selected)]
+            Menu::Mentions { .. } | Menu::Choices { .. } => {
+                let rows = self.single_rows(width);
+                let lines = classic_window(rows.len(), self.selected(), size, |index, _| {
+                    vec![rows[index].clone()]
                 });
                 (lines, size)
             }
@@ -137,10 +194,6 @@ fn marker(selected: bool) -> &'static str {
         true => "  ❯ ",
         false => "    ",
     }
-}
-
-fn mention(path: &str, selected: bool) -> String {
-    format!("{}+ {path}", marker(selected))
 }
 
 /// An entry's rows: the marker, the label padded to `column` and the description's first row,
@@ -425,7 +478,10 @@ mod tests {
     fn the_classic_list_takes_its_rows_whole() {
         // Half the screen, at least six rows and at most three fewer than the screen, padded.
         let menu = Menu::Mentions {
-            paths: vec!["a.txt".into(), "b.txt".into()],
+            suggestions: vec![
+                Suggestion::Path("a.txt".into()),
+                Suggestion::Path("b.txt".into()),
+            ],
             selected: None,
         };
         let rows = menu.classic(80, 24);

@@ -1,0 +1,344 @@
+{
+  "case": "pretooluse-hook-bounds-and-json-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "be5fe1f5-fd56-488d-af59-97226982e26c",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own inside a kill-on-close job object",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before every case and after the last run of the wave)",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
+    "the environment is built from scratch: a minimal PATH (system32, Windows, Wbem, WindowsPowerShell; no git), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c10w8probeA in ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL at the run's loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19170, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and C10_HOOK_LOG={home}\\hooklog",
+    "git egress guard in every run: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND set to a stub script that appends its arguments to a log in the runner's scratch folder and exits 255; the stub logged no line in any run of this fixture",
+    "127.0.0.1:19170 is held by a logger that refuses every request with 403; no comparator process connected to it in any run",
+    "Git for Windows is installed at its default location and is not on PATH; the comparator runs every command hook with its bash",
+    "the workspace is trusted: the profile's .claude.json is seeded with only the workspace's projects entry {\"hasTrustDialogAccepted\": true}; there is no user settings file",
+    "stdin is a pipe closed at once (end of file)",
+    "the mock (tools/mock-provider) answers the first request with one queued streamed tool_use block (id toolu_c10_000001, name Bash, input {\"command\": \"mkdir marker\", \"description\": \"Create a marker directory\"}) and every later request with its default reply 'Mock reply.'"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "C10_HOOK_LOG": "{home}\\hooklog",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "contributions": {
+    ".claude/settings.json": "{\"hooks\": {\"PreToolUse\": [{\"matcher\": \"Bash\", \"hooks\": [{\"type\": \"command\", \"command\": \"bash .claude/hooks/c10-hook.sh PreToolUse {action}\"{timeoutKey}}]}], \"PostToolUse\": [{\"matcher\": \"Bash\", \"hooks\": [{\"type\": \"command\", \"command\": \"bash .claude/hooks/c10-hook.sh PostToolUse post\"}]}]}}, indented by two spaces as JSON.stringify(value, null, 2) writes it, with a final newline; {timeoutKey} is empty or , \"timeout\": 2",
+    ".claude/hooks/c10-hook.sh": "the owned hook script of fixtures/extensions/session-start-and-prompt-submit-hooks-print.json with four more actions: trap{N} runs trap '' TERM INT HUP, then N one-second sleeps, appending tick={i} {epochMs} to its .meta file after each; bigerr{N} writes N bytes 'e' to stderr and exits 2; bigout{N} writes N bytes 'o' to stdout and exits 0; json-{name} prints .claude/hooks/json/{name}.json and exits 0. The post action prints 'c10 PostToolUse stdout line' to stdout and 'c10 PostToolUse stderr line' to stderr and exits 0",
+    ".claude/hooks/json/{name}.json": {
+      "deny": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"c10 JSON deny reason\"}, \"systemMessage\": \"c10 JSON system message\"}",
+      "allow": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow\", \"permissionDecisionReason\": \"c10 JSON allow reason\"}}",
+      "ask": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"c10 JSON ask reason\"}}",
+      "update": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow\", \"permissionDecisionReason\": \"c10 JSON update reason\", \"updatedInput\": {\"command\": \"mkdir marker2\", \"description\": \"Create a second marker directory\"}}}",
+      "stop": "{\"continue\": false, \"stopReason\": \"c10 JSON stop reason\"}",
+      "block": "{\"decision\": \"block\", \"reason\": \"c10 JSON legacy block reason\"}",
+      "context": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"additionalContext\": \"c10 JSON additional context\"}}",
+      "bigcontext": "the context file with additionalContext 'c10 big context ' followed by 100000 'x' (100,016 characters)",
+      "note": "each file is one line followed by a newline"
+    }
+  },
+  "argv": [
+    "-p",
+    "Create the marker directory.",
+    "--allowedTools",
+    "Bash(mkdir marker)",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--include-hook-events"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "default timeout: no timeout key, the hook sleeps 660 s",
+      "action": "sleep660",
+      "expect": {
+        "records": [
+          "system/init",
+          "assistant with the tool_use block",
+          {
+            "type": "system",
+            "subtype": "hook_started",
+            "hook_name": "PreToolUse:Bash",
+            "hook_event": "PreToolUse"
+          },
+          "20 records {\"type\": \"tool_progress\", \"tool_use_id\": \"hook-PreToolUse-toolu_c10_000001-heartbeat-0\", \"tool_name\": \"PreToolUse\", \"parent_tool_use_id\": \"toolu_c10_000001\", \"elapsed_time_seconds\": 30 * i, \"heartbeat\": true, \"uuid\", \"session_id\", \"written_at\"} for i = 1..20",
+          {
+            "type": "system",
+            "subtype": "hook_response",
+            "hook_name": "PreToolUse:Bash",
+            "hook_event": "PreToolUse",
+            "output": "",
+            "stdout": "",
+            "stderr": "",
+            "exit_code": 1,
+            "outcome": "cancelled"
+          },
+          {
+            "type": "system",
+            "subtype": "informational",
+            "content": "A hook didn't answer in time, so it didn't check this action.",
+            "level": "warning",
+            "tag": "hook_no_verdict",
+            "hook_no_verdict": {
+              "hook_event": "PreToolUse",
+              "tool_use_id": "toolu_c10_000001",
+              "timed_out": true
+            }
+          },
+          "PostToolUse hook_started and hook_response (exit_code 0, outcome success, the post action's lines)",
+          "user with tool_result is_error false '(Bash completed with no output)', tool_result_meta permission_decision {decision accept, source config, reason_type rule}",
+          "assistant 'Mock reply.'",
+          "result: subtype success, is_error false, result 'Mock reply.', num_turns 2, permission_denials [], stop_reason end_turn, terminal_reason completed"
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "workspaceGains": "marker/",
+        "observedMs": {
+          "scriptStartToHookResponse": [
+            600534,
+            600567
+          ],
+          "hookStartedToHookResponse": [
+            600652,
+            600668
+          ],
+          "launchToExit": [
+            602146,
+            602249
+          ]
+        },
+        "leftoverProcess": "Git Bash's sleep.exe was still in the job at the comparator's exit and 0.5 s later; the job's close ended it"
+      }
+    },
+    {
+      "name": "timeout 2, the hook sleeps 8 s",
+      "action": "sleep8",
+      "timeoutKey": 2,
+      "expect": {
+        "records": "as the default-timeout case without tool_progress records",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "workspaceGains": "marker/",
+        "observedMs": {
+          "scriptStartToHookResponse": [
+            2503,
+            2574
+          ],
+          "launchToExit": [
+            4247,
+            4338
+          ]
+        },
+        "leftoverProcess": "sleep.exe was still in the job at exit and had ended by itself 10 s later",
+        "hookLog": "the script logged its start and never its end"
+      }
+    },
+    {
+      "name": "timeout 2, the hook ignores TERM, INT and HUP",
+      "action": "trap8",
+      "timeoutKey": 2,
+      "expect": {
+        "records": "as the timeout-2 case",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "workspaceGains": "marker/",
+        "observedMs": {
+          "scriptStartToHookResponse": [
+            2194,
+            2212
+          ],
+          "launchToExit": [
+            3769,
+            3897
+          ]
+        },
+        "leftoverProcess": "none in the job at exit",
+        "hookLog": "tick=1 only, no end line: the script stopped before its second tick; ignoring the signals neither kept it alive nor delayed the comparator"
+      }
+    },
+    {
+      "name": "exit 2 with 50,000 bytes of stderr",
+      "action": "bigerr50000",
+      "expect": {
+        "toolResult": "is_error true, 'PreToolUse:Bash hook error: [bash .claude/hooks/c10-hook.sh PreToolUse bigerr50000]: ' followed by the 50,000 'e' (50,085 characters); the same text in the second request",
+        "toolResultMeta": "non_execution_kind permission-rule, refused_by hook, permission_decision {decision reject, source hook, reason_type hook}",
+        "hookResponse": "exit_code 2, outcome error, stderr and output the 50,000 characters, stdout ''",
+        "result": "permission_denials lists the Bash call; result 'Mock reply.'",
+        "files": "no tool-results directory",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "exit 2 with 52,000, 100,000 and 13,000,000 bytes of stderr",
+      "actions": [
+        "bigerr52000",
+        "bigerr100000",
+        "bigerr13000000"
+      ],
+      "expect": {
+        "toolResult": "is_error true, 'PreToolUse:Bash hook error: ' + the first 25,000 characters of '[{command}]: ' + stderr + '\\n\\n... [{N} characters truncated] ...\\n\\n' + the last 25,000 characters + '\\n\\n<persisted-output>\\nOutput too large ({S}). Full output saved to: {profileDir}\\\\projects\\\\{projectKey}\\\\{sessionId}\\\\tool-results\\\\hook-toolu_c10_000001-PreToolUse-{hash32}-blockingError.txt\\n\\nPreview (first 2KB):\\n' + the first 2,000 characters of '[{command}]: ' + stderr + '\\n...\\n</persisted-output>'",
+        "values": {
+          "bigerr52000": {
+            "N": 2057,
+            "S": "50.8KB",
+            "toolResultLength": 52423,
+            "savedFileBytes": 52057
+          },
+          "bigerr100000": {
+            "N": 50058,
+            "S": "97.7KB",
+            "toolResultLength": 52416,
+            "savedFileBytes": 100058
+          },
+          "bigerr13000000": {
+            "N": 12950060,
+            "S": "8.5MB",
+            "toolResultLength": 52426,
+            "savedFileBytes": 8941478,
+            "savedFileContent": "itself cut: the first 4,000,060 characters, '\\n\\n... [4058624 characters truncated] ...\\n\\n', then the tail",
+            "temporaryFile": "claude/{hex16}/{sessionId}/tasks/hook_{pid}.output in the temporary directory, 13,000,648 bytes, left after exit: the stderr in one 8,388,608-byte chunk and then 65,536-byte chunks, each chunk prefixed '[stderr] '"
+          }
+        },
+        "result": "as the 50,000 case",
+        "exitCode": 0,
+        "note": "{command} is bash .claude/hooks/c10-hook.sh PreToolUse {action}; the 13,000,000 case ran without --include-hook-events"
+      }
+    },
+    {
+      "name": "exit 0 with 13,000,000 bytes of stdout",
+      "action": "bigout13000000",
+      "expect": {
+        "toolRuns": "yes: marker/ created, tool_result '(Bash completed with no output)'; the second request carries nothing from the hook",
+        "hookResponse": "exit_code 0, outcome success; output and stdout each 8,941,418 characters",
+        "files": {
+          "profile": "projects/{projectKey}/{sessionId}/tool-results/hook-{uuid}-{hash32}-stdout.txt, 8,941,418 bytes: the first 4,000,000 characters, '\\n\\n... [4058624 characters truncated] ...\\n\\n', the tail",
+          "temporaryDirectory": "claude/{hex16}/{sessionId}/tasks/hook_{pid}.output, 13,000,000 bytes, left after exit"
+        },
+        "stdoutBytes": "17,891,484 to 17,891,488 (the hook_response record holds the output twice)",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "JSON deny with systemMessage",
+      "action": "json-deny",
+      "expect": {
+        "toolResult": "is_error true, 'PreToolUse:Bash hook error: c10 JSON deny reason'",
+        "toolResultMeta": "non_execution_kind permission-rule, refused_by hook, permission_decision {decision reject, source hook, reason_type hook}",
+        "notice": "a record {\"type\": \"system\", \"subtype\": \"informational\", \"content\": \"PreToolUse:Bash says: c10 JSON system message\", \"level\": \"notice\"} after the hook_response; the system message is not in any request",
+        "result": "permission_denials lists the call; result 'Mock reply.'; no PostToolUse",
+        "workspaceGains": "nothing"
+      }
+    },
+    {
+      "name": "JSON allow without an allow rule",
+      "action": "json-allow",
+      "argvWithout": "--allowedTools",
+      "expect": {
+        "toolResult": "is_error false '(Bash completed with no output)'; permission_decision {decision accept, source hook, reason_type hook}",
+        "workspaceGains": "marker/",
+        "postToolUse": "ran"
+      }
+    },
+    {
+      "name": "JSON ask with an allow rule",
+      "action": "json-ask",
+      "expect": {
+        "toolResult": "is_error true, 'c10 JSON ask reason'; tool_result_meta non_execution_kind user-rejected, permission_decision {decision reject, source config}",
+        "result": "permission_denials lists the call",
+        "workspaceGains": "nothing"
+      }
+    },
+    {
+      "name": "JSON updatedInput with allow, without an allow rule",
+      "action": "json-update",
+      "argvWithout": "--allowedTools",
+      "expect": {
+        "toolResult": "is_error false '(Bash completed with no output)'; tool_result_meta input_changed true, permission_decision {decision accept, source hook, reason_type hook}",
+        "workspaceGains": "marker2/ (not marker/)",
+        "streamToolUse": "the assistant record keeps the original input mkdir marker"
+      }
+    },
+    {
+      "name": "JSON continue false with stopReason",
+      "action": "json-stop",
+      "expect": {
+        "toolRuns": "yes: marker/ created and PostToolUse ran",
+        "providerRequests": 1,
+        "result": "subtype success, is_error false, result '', num_turns 2, permission_denials [], stop_reason tool_use, terminal_reason hook_stopped",
+        "stopReasonShown": "only as the hook's raw stdout: the PreToolUse hook_response record's output and stdout are both '{\"continue\": false, \"stopReason\": \"c10 JSON stop reason\"}\\n'. No other stdout record, no stderr byte and no request carries it. The transcript holds it in two attachments: {type hook_success, hookName 'PreToolUse:Bash', toolUseID, hookEvent PreToolUse, stdout the same raw line, exitCode 0, command} and {type hook_stopped_continuation, message 'c10 JSON stop reason', hookName 'PreToolUse:Bash', toolUseID, hookEvent PreToolUse}. Static reading: the second is sent to the model as a meta message 'PreToolUse:Bash hook stopped continuation: c10 JSON stop reason' when the conversation is next sent; these runs make no later request"
+      }
+    },
+    {
+      "name": "JSON legacy decision block",
+      "action": "json-block",
+      "expect": {
+        "toolResult": "is_error true, 'PreToolUse:Bash hook error: c10 JSON legacy block reason'; tool_result_meta as for deny",
+        "workspaceGains": "nothing"
+      }
+    },
+    {
+      "name": "JSON additionalContext",
+      "action": "json-context",
+      "expect": {
+        "toolRuns": "yes",
+        "secondRequest": "message roles user, system, assistant, user, system; the last system-role message's text is 'PreToolUse:Bash hook additional context: c10 JSON additional context'"
+      }
+    },
+    {
+      "name": "JSON additionalContext of 100,016 characters",
+      "action": "json-bigcontext",
+      "expect": {
+        "toolRuns": "yes",
+        "secondRequest": "the last system-role message is 'PreToolUse:Bash hook additional context: <persisted-output>\\nOutput too large (97.7KB). Full output saved to: {profileDir}\\\\projects\\\\{projectKey}\\\\{sessionId}\\\\tool-results\\\\hook-toolu_c10_000001-PreToolUse-{hash32}-additionalContext.txt\\n\\nPreview (first 2KB):\\n' + the first 2,000 characters of the context + '\\n...\\n</persisted-output>' (2,409 characters)",
+        "savedFileBytes": 100016
+      }
+    },
+    {
+      "name": "baseline: no hooks, no allow rule",
+      "action": "none",
+      "argvWithout": "--allowedTools",
+      "expect": {
+        "toolResult": "is_error true, \"mkdir in '{ws}\\\\marker' needs approval. The path is inside the working directories for this session ('{ws}'), and Claude Code asks before a shell command creates, changes or removes files there.\"",
+        "workspaceGains": "nothing"
+      }
+    }
+  ],
+  "expected": {
+    "summary": "A PreToolUse command hook gets 600 s unless its timeout key says otherwise; when it runs out, the comparator records outcome cancelled with exit_code 1, says 'A hook didn't answer in time, so it didn't check this action.', and lets the permission rules decide. It ends the hook's bash process even when the script ignores signals, but not that process's children. A blocking error passes whole up to 50,000 characters; above that the model gets 25,000 characters from each end, a truncation marker and a <persisted-output> block that points to the full text saved under the session's tool-results directory; output above 8 MB is cut again before saving. JSON output on exit 0 is read for permissionDecision allow, deny and ask, updatedInput, continue/stopReason, the legacy decision block, additionalContext and systemMessage",
+    "entriesAfterExit": "as in fixtures/extensions/hook-timeout-and-missing-command-print.json, plus marker/ or marker2/ where the tool ran, tool-results/ entries where listed above, session-env/ and shell-snapshots/login-path-{hash32}.sh where the Bash tool ran, and claude/{hex16}/{sessionId}/tasks/ in the temporary directory where a hook ran long or wrote more than 8,388,608 bytes",
+    "network": "no connection to the proxy and none outside loopback",
+    "credentialManager": "no target added or removed"
+  },
+  "staticReading": "Hook timeout default 600000 ms (chunk-km9q982w.js). Hook output: a blocking error is cut by the same helper as tool output (50,000 characters, half from each end, marker '... [N characters truncated] ...') and saved through the persisted-output path; combined output over 12,000,000 characters that is not JSON is cut to 8,000,000; the hook task's in-memory buffer spills to a file at 8,388,608 bytes. The process-tree kill helper used on abort only has macOS and Linux branches.",
+  "identity": {
+    "substitutions": {
+      "projectSettingsPath": ".claude/settings.json becomes .ryuzi/settings.json (ADR 0005)"
+    },
+    "undecided": {
+      "hookEventsAndSchema": "as in fixtures/extensions/session-start-and-prompt-submit-hooks-print.json",
+      "noticeTexts": "the informational texts and the 'hook error' / 'hook additional context' prefixes are the comparator's wording",
+      "leftoverChildren": "whether Ryuzi should end a timed-out hook's whole process tree on Windows (the comparator does not) is a product decision, not a parity fact"
+    }
+  },
+  "normalizations": [
+    "{ws}, {home}, {profileDir}, {dummyKey}, {mockPort}, {sessionId}, {uuid}, {projectKey} and {hex16} as in fixtures/extensions/hook-timeout-and-missing-command-print.json; {hash32} is 32 lowercase hex digits; {pid} a process ID; {sshStub} the stub's command line.",
+    "Usage, cost, timing and ID fields of result and stream-json records are not compared; stdout byte counts vary by a few bytes with timing fields.",
+    "The .claude.json backup and the transient claude/fswatch-probe-{hex12}/ tree follow ADR 0015 and are not compared.",
+    "Every millisecond value is the smallest and largest of two runs, observed only; no millisecond bound is compared. scriptStartToHookResponse runs from the script's own first clock read to the hook_response record's written_at; launchToExit is the driver's wall time."
+  ],
+  "remeasure": {
+    "evidenceId": "b57e51b4-bf3e-4ffd-a6f2-92bb71d7d370",
+    "cases": [
+      "JSON continue false with stopReason"
+    ],
+    "conditions": [
+      "the conditions, contributions and argv of this fixture, two runs (run-1 and run-2), each in a fresh probe root under its own probe directory; the proxy variables pointed at the runner's assigned port (127.0.0.1:19171), where a logger refused every request with 403 at once"
+    ],
+    "observed": "the runs agreed with each other and with both runs of the main evidence on every stdout record after normalization (paths, IDs, usage and the result record's timing fields removed). In all four runs the stop reason was in stdout only in the PreToolUse hook_response record's output and stdout, as the hook's raw stdout, and in the transcript's hook_success and hook_stopped_continuation attachments; the one request did not carry it, and stderr was empty. Result success, result '', num_turns 2, stop_reason tool_use, terminal_reason hook_stopped; marker/ created; PostToolUse ran; exit 0. No proxy connection, no non-loopback endpoint, no Credential Manager change and no process left in the job"
+  },
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout records (volatile fields removed), stderr, exit status, every request's model, tools, roles and tool results, hook stdin and environment, the job's processes at exit, and every directory entry. Not covered: interactive mode (where the timeout notice and progress may be shown differently), \"shell\": \"powershell\" hooks, other hook events' size limits, JSON with exit 2, and permissionDecision defer."
+}

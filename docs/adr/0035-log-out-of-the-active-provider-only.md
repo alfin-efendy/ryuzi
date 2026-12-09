@@ -15,5 +15,6 @@ Rationale: in a client with several Providers, a command with no argument should
 ## Consequences
 
 - P07's next cycle changes bare `ryuzi auth logout` from every Provider to the active one, adds bare `/logout`, and words `/logout <provider>`'s row with the line above in place of `Logged out of <Name>`. P11 follows the same rule.
-- Not decided here: what a bare logout does when several Providers are connected and none is active (no Active Model, and the resolver gives none). P07's next cycle proposes it for a later decision, and until then that case stays unverified.
+- Owner edit, 2026-12-09, under delegation (carried from the wave 7 report by the [wave 8 report](../../.scratch/full-product/waves/w8.md#decisions)): when several Providers are connected and none is active (no Active Model, and the resolver gives none), a bare `/logout` or `ryuzi auth logout` disconnects nothing. It lists the connected Providers, each with its ID, and says to use `ryuzi auth logout <provider-id>` or `/logout <provider-id>`. `ryuzi auth logout` then exits 1. Rationale: with no active Provider there is no "access the user is using now" to undo, and choosing one, or all, would remove access the user did not name. P07's next cycle words the list in its clearance and tests both forms.
+- Not covered by that edit: one connected Provider with none active in a build with several Providers, and a bare logout with no Provider connected. P07's next cycle proposes them, and until a ruling they stay unverified.
 - ADR 0014's Consequences point here.

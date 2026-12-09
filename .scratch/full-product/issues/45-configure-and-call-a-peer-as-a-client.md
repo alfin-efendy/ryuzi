@@ -30,3 +30,7 @@ Contract tracks: [C09](09-characterize-settings-and-policy.md), [C11](11-charact
 Additional prerequisites: M3, M4; controlled peer.
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
+
+## Comments
+
+- 2026-12-09, owner rulings under delegation: the owner edit of [ADR 0037](../../../docs/adr/0037-keep-protocol-keys-and-substitute-product-values.md) fixes the MCP client's `_meta` key (`ryuzi/toolUseId`), the `server/discover` probe and `.mcp.json` (parity), and the user and local scopes (Ryuzi's profile state). [ADR 0046](../../../docs/adr/0046-keep-the-comparators-extension-vocabulary-under-ryuzis-names.md) (D44) gives the servers Ryuzi starts `RYUZI=1` and `RYUZI_ENTRYPOINT`.

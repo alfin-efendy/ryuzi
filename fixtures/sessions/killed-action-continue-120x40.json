@@ -1,0 +1,138 @@
+{
+  "case": "killed-action-continue-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "21dad7ad-deb0-4916-8cc2-50aa9cf8677e",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the conditions of resume-picker-and-continue-120x40.json: fresh seeded profile (completed onboarding, approved key, trusted empty workspaces), loopback mock",
+    "the profile's settings.json allows exactly the Bash commands `echo started >> counter.txt && ping -n 30 127.0.0.1`, `echo started >> counter.txt` and `ping -n 30 127.0.0.1`. Interactive sessions start in auto mode, which sets a bare `Bash` rule aside; with only that rule the Action waited on auto mode's unreachable safety check (a first batch, deleted and not evidence), so the exact rules are used",
+    "the mock answers the first claude-opus-5-5 request with one queued tool_use block (Bash, id toolu_c06w8_000001, command `echo started >> counter.txt && ping -n 30 127.0.0.1`, description `Count and wait`) and every later one with 'Next reply.'; any other request gets 'Next reply.' too",
+    "launch 1: no arguments; 'Count and wait.' and Enter; once the Bash row shows, wait 2.5 s, then the harness ends the whole process tree (TerminateJobObject: claude.exe, Git Bash and ping together)",
+    "launch 2: --continue; 'Next prompt.' and Enter; then Ctrl+C twice"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--continue"],
+  "stdinUtf8": null,
+  "summary": "A session whose process was killed while a Bash Action ran is reopened with --continue. The transcript shows the call with 'No result recorded for 1 call' and 'Interrupted · What should Claude do instead?'. The next prompt sends the call with a synthetic error result that says its outcome is unknown, then a synthetic 'No response requested.'. The Action is not run again.",
+  "launches": [
+    {
+      "n": 1,
+      "label": "kill-during-tool",
+      "workingDirectory": "ws-a",
+      "argv": [],
+      "steps": [
+        {
+          "input": { "text": "Count and wait.", "keys": ["Enter"], "waitFor": "ping -n 30" },
+          "rowsWhileRunning": {
+            "10": "❯ Count and wait.",
+            "12": "● Counting and waiting · {elapsed}",
+            "13": "  ⎿  $ echo started >> counter.txt && ping -n 30 127.0.0.1 ({elapsed} · {n} lines)",
+            "14": "     (ctrl+b to run in background)",
+            "34": "{spinner} {verb}… ({elapsed} · ↓ 20 tokens)",
+            "37": "❯ ",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "requests": [
+            "claude-haiku-5-5 session-title request (as resume-picker-and-continue-120x40.json launch 1)",
+            "claude-opus-5-5 with header S1: [user: reminder, 'Count and wait.'], [system]"
+          ],
+          "counterLines": ["started"]
+        },
+        {
+          "input": { "terminate": "the whole process tree" },
+          "sessionFileAfterKill": {
+            "records": 27,
+            "order": [
+              "mode, permission-mode, atis-latch, api-request-route and file-history-snapshot in this order, with tools-used among them at a position that differed between the runs",
+              "user 'Count and wait.' (parentUuid null)",
+              "attachments environment, model, deferred_tools_delta, agent_listing_delta, skill_listing, auto_mode, session_context, date, remote_session_change, prompt_snapshot (one chain)",
+              "api-request-shape", "api-request-blob", "api-request-blob", "api-request",
+              "assistant: tool_use Bash toolu_c06w8_000001, stop_reason tool_use, parent the prompt_snapshot attachment",
+              "last-prompt 'Count and wait.', leafUuid the tool_use assistant",
+              "mode", "permission-mode", "atis-latch", "api-request-route"
+            ],
+            "note": "no tool result, no turn_duration record and no cost-state; the last four records were written while the Action ran, before the kill"
+          }
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "label": "continue",
+      "workingDirectory": "ws-a",
+      "argv": ["--continue"],
+      "steps": [
+        {
+          "input": { "waitFor": "shift+tab to cycle" },
+          "rows": {
+            "1": "{logo} {productName} v{version}",
+            "2": "{logo} {activeModelLabel} · {billingLabel}",
+            "3": "{logo} ~\\ws-a",
+            "6": "❯ Count and wait.",
+            "8": "  No result recorded for 1 call",
+            "9": "  ⎿  $ echo started >> counter.txt && ping -n 30 127.0.0.1",
+            "10": "  ⎿  Interrupted · What should Claude do instead?",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}"
+          },
+          "timedRows": {
+            "35": "'{padTo118}◐ medium · /effort' before the effort notice expires; blank after it",
+            "39": "'  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents' before the suffix expires; '  ⏵⏵ auto mode on (shift+tab to cycle)' after it"
+          },
+          "note": "the auto-mode notice is not shown in this launch. The killed call is drawn as resume shows an Esc-interrupted call (esc-during-tool-call-120x40.json), with no output and no command result",
+          "requests": 0
+        },
+        {
+          "input": { "text": "Next prompt.", "keys": ["Enter"], "waitFor": "Next reply." },
+          "rows": {
+            "12": "❯ Next prompt.",
+            "14": "● Next reply.",
+            "16": "✻ {verb} for 0s · done {clock}"
+          },
+          "requests": [
+            "claude-opus-5-5 only (no title request), header S1: [user: reminder, 'Count and wait.'], [system], [assistant: tool_use Bash toolu_c06w8_000001], [user: tool_result toolu_c06w8_000001, is_error true, content '{interruptedToolResult}'], [assistant: 'No response requested.'], [user: 'Next prompt.']"
+          ],
+          "counterLines": ["started"],
+          "actionRunsAgain": false
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true },
+          "exitCode": 0,
+          "mainScreenRows": { "1": "Resume this session with:", "2": "claude --resume {S1}" },
+          "sessionFile": {
+            "records": 47,
+            "appended": 20,
+            "appendedOrder": [
+              "tools-used, api-request-route, file-history-snapshot and api-request-route (records without a uuid; their order is not compared)",
+              "user (synthetic): parent the tool_use assistant; tool_result toolu_c06w8_000001, is_error true, content '{interruptedToolResult}'; toolUseResult '{interruptedToolResult}'; toolDenialKind 'interrupted'; sourceToolAssistantUUID the tool_use assistant",
+              "api-request-blob (assistant 'No response requested.')", "api-request-blob (user 'Next prompt.')", "api-request",
+              "assistant (synthetic): parent the synthetic user; model '<synthetic>', stop_reason stop_sequence, 'No response requested.', isApiErrorMessage false",
+              "user 'Next prompt.': parent the synthetic assistant",
+              "assistant 'Next reply.'", "attachment prompt_snapshot", "system turn_duration (isMeta false)",
+              "last-prompt 'Next prompt.', leafUuid the turn_duration record",
+              "mode", "permission-mode", "atis-latch", "api-request-route", "cost-state", "cost-state"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "interruptedToolResult": "[Tool call interrupted: the session ended before this call's result was recorded, so its outcome is unknown. Check whether it took effect before relying on it or running it again.]",
+  "normalizations": [
+    "Substitute {S1}, {profile}, {mockPort}, the dummy key, the product name, version, model and billing labels, {clock}, {verb}, {elapsed}, {n} and the animated logo and spinner cells.",
+    "Rows are 0-based. As in clear-and-export-120x40.json, the composer prompt is ❯ followed by a no-break space (U+00A0), the '⎿' result rows put a space and a no-break space after '⎿', and transcript rows use an ordinary space after ❯, ● and ✻. Rows 35 and 39 are timed from the composer's first frame (timedEffects of clear-and-export-120x40.json) and compared in either form.",
+    "Records without a uuid (api-request-route, tools-used, atis-latch) are compared by kind and count, not by exact position; the uuid chain is compared in order.",
+    "The kill time is not compared: launch 1 ended 12873 and 12981 ms after the launch (2 runs, evidence 21dad7ad-deb0-4916-8cc2-50aa9cf8677e)."
+  ],
+  "coverage": "Two runs agreed on every compared value, including every screen row after the normalizations. The harness ends the whole process tree, unlike print-killed-action.json, where only claude.exe is ended. --resume <id> after an interactive kill and a kill during a held stream are not covered; Esc during a held stream and during a tool call are in esc-interrupt-resume-120x40.json."
+}
