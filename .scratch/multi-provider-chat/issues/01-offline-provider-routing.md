@@ -28,6 +28,15 @@ Blocked by: D0, M0 (F04–F05 contracts), M1. The M1 item is satisfied by [ADR 0
 - [P06-model-origin-display.json](../../full-product/clearances/P06-model-origin-display.json): C09's model-origin-display fixture, ADR 0005 and ADR 0018.
 - [P06-offline-tests.json](../../full-product/clearances/P06-offline-tests.json): test infrastructure, no comparator contract.
 
+Wave 9 cycle (2026-12-09, workflow under owner delegation), seven entries, each cleared on its own file. D0 is approved for all seven, and ADR 0029 covers M1. The cycle builds on P08's wave 9 branch `p08/w9-p08-merge-main-and-verify` at `e92eb24`, which passed its checks there and whose integration is pending with the owner. That branch carries `main` at `c6633a9`, which integrates this ticket's wave 7 branch as `219958a`. Predecessors: none. M0: each entry is cleared on the fixtures and accepted ADRs its clearance lists, with no open C-track measurement in its scope:
+- [P06-single-resolver.json](../../full-product/clearances/P06-single-resolver.json): ADR 0036 (D33), ADR 0001, ADR 0010 and ADR 0020; the missing-key case of the print fixture `input-and-value-errors.json`; evidence `9ee8894d`, `b3e62910` and `cf36ea9b`. It restates [P06-cli-resolution.json](../../full-product/clearances/P06-cli-resolution.json) and [P06-selection-states.json](../../full-product/clearances/P06-selection-states.json).
+- [P06-login-rule.json](../../full-product/clearances/P06-login-rule.json): ADR 0036 and the design's routing table.
+- [P06-print-submit.json](../../full-product/clearances/P06-print-submit.json): P05's print fixtures and P08's stream-json clearances.
+- [P06-checks-6-and-7.json](../../full-product/clearances/P06-checks-6-and-7.json): records only, on P06-chunk-stream.json and P06-model-origin-display.json.
+- [P06-finding-11.json](../../full-product/clearances/P06-finding-11.json): code and records with no change of behaviour.
+- [P06-finding-8.json](../../full-product/clearances/P06-finding-8.json): P05's records only.
+- [P06-regression-parity.json](../../full-product/clearances/P06-regression-parity.json): the eight integrated entries' clearances and evidence `cf36ea9b`.
+
 Contract tracks: [C04](../../full-product/issues/04-characterize-provider-access-and-selection.md), [C05](../../full-product/issues/05-characterize-turn-streaming-and-interruption.md) and, for the model origin display, [C09](../../full-product/issues/09-characterize-settings-and-policy.md). Use the [delivery map](../../../plans/README.md) to check the prerequisites. Each entry's clearance is recorded under Blocked by above. Exercise the [multi-provider acceptance scenario](../spec.md) by recording requests at each Provider, not just reading UI labels.
 
 ## Implementation scope
