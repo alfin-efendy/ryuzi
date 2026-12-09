@@ -182,7 +182,8 @@
     "{productDescription} and {productUrl} stand for the clientInfo description and websiteUrl strings, which are recorded verbatim in the evidence.",
     "Usage, cost, timing, uuid and session_id fields of the records are not compared.",
     "Times in the peer log and the comparator's MCP log are not compared. The peer's connect, disconnect, read-error and client-side stream-end records are compared as an unordered set, because two sockets close at once at exit.",
-    "The client port of each connection is not compared."
+    "The client port of each connection is not compared.",
+    "MCP log lines are compared between the runs with digits normalized (a check run on the capture after export): equal in order in every case."
   ],
   "coverage": "Two runs per case in separate fresh profiles agreed on stdout records (volatile fields removed), stderr, exit status, every provider request's model, tool names, roles and tool_results, every peer log record (times and client ports removed; connection set-up and teardown as a set) and every directory entry except the transient file-watch probe. Not covered: a server whose initialize POST is refused (the comparator's legacy HTTP+SSE fallback), batched JSON-RPC, resumption with Last-Event-ID, an HTTPS URL, interactive mode, and the JSON and text output formats."
 }

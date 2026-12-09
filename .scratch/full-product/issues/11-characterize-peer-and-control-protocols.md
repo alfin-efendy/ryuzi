@@ -43,6 +43,7 @@ Wave 9 assignments, measured as entries 7 onwards:
 - [x] A Streamable HTTP MCP server (type http) on loopback via `--mcp-config`, in print mode piped, with the mock sending a tool_use. Record initialize, the request headers (Mcp-Session-Id, MCP-Protocol-Version, Accept, User-Agent), notifications/initialized, tools/list, tools/call, and the session DELETE at exit. tools/mcp-peer gains a loopback HTTP mode with its own fmt, clippy and tests: entry 7. No DELETE is sent.
 - [x] An HTTP server answering a POST with a text/event-stream response, and a GET stream carrying server notifications (list_changed). Print mode, piped: entry 8.
 - [x] The legacy SSE transport (type sse): the GET endpoint event and POSTs to the message URL. Print mode, piped: entry 9.
+- [x] HTTP faults: connection refused, 404 for an expired session, 500, malformed JSON, and a slow server. Record the tool_result, stderr and exit status. Print mode, piped: entry 10. A dropped connection and a 500 over the legacy transport are added.
 
 ### Probe conditions
 
@@ -136,6 +137,15 @@ Wave 9 entries (7 onwards) share the conditions above, with these differences:
    - Headers: the `POST`s carry `Accept: application/json, text/event-stream` and `Content-Type: application/json`, and `mcp-protocol-version: 2025-11-25` after `initialize`. There is no `server/discover` and never an `mcp-session-id` header.
    - Output: entry 7's records and `tool_result`, empty stderr, exit 0. The MCP log has the SSE transport lines, without the connectivity check and options lines of type http.
    - Negative path: at exit the stream is closed and the `POST` connection reset, with no other request. The fallback from type http to this transport when `initialize` is rejected is in the modules (gate `tengu_mcp_legacy_sse_fallback`) and not measured.
+10. **HTTP faults, print.** [mcp-http-faults-print](../../../fixtures/protocols/mcp-http-faults-print.json), evidence `7b851f09-dd3d-4ab2-8d0c-e9dd38541aeb`.
+    - Invocation: entry 7's with `--allowedTools mcp__peer__echo`; the peer's fault hits the first `tools/call`, and a second `tool_use` shows the recovery where the case has one.
+    - Connection refused (nothing listens on the port): `system/init` marks `peer` `failed` and lists no MCP tool, and the first request's system-role message names the server with its `ECONNREFUSED` text as failed to connect. The `tool_use` makes one more connection attempt, refused the same way (observed 388 to 399 ms after the `tool_use` record), and the call gets `<tool_use_error>Error: No such tool available: mcp__peer__echo</tool_use_error>`.
+    - 404 `Session not found` (-32001) for the session: the client starts a new session (`server/discover`, `initialize`, `notifications/initialized`, `GET`) and retries the call there with id 1 and `progressToken` 1, so the `tool_result` is `echo: hello 1`. A second new session is set up at the same time and never used. No `tools/list` and no `DELETE`. The next request adds a system-role message saying `peer` is still connecting.
+    - 500: the `tool_result` is the error `Error POSTing to endpoint: mcp-peer status 500`, or `Error POSTing to endpoint (HTTP 500): mcp-peer status 500` over the legacy transport. The session or stream is kept, and the next call succeeds on it.
+    - Malformed JSON body: the error `tool_result` "The connection to MCP server \"peer\" was closed because a message from the server was too large or could not be parsed, so the result of tool \"echo\" was not read. …". The transport is closed and reconnected at once in a new session; the call is not retried; the next request adds the still-connecting message.
+    - Slow server: within the entry's `timeout` (1500 ms against 5000) the call succeeds. Past it (6000 ms against 3000) the `tool_result` is "MCP server \"peer\" tool \"echo\" timed out after 3s", and the client posts `notifications/cancelled` with `requestId` 2 and reason `SdkError: Request timed out` in the same session (observed 3014 to 3016 ms after the call); the next call succeeds.
+    - Dropped connection: the error `tool_result` `ECONNRESET: The socket connection was closed unexpectedly. …`; the session is kept and the next call succeeds on a new connection.
+    - Output: stderr is empty, every run exits 0 with a success result, and no fault sends a `DELETE`. The MCP log names each fault, such as "MCP session expired (server no longer recognizes session ID), triggering reconnection", "Closing transport (malformed JSON-RPC message (response truncated))" and "Connection reset - server may have crashed or restarted".
 
 ### Not covered
 

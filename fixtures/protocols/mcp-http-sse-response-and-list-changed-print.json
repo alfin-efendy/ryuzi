@@ -100,7 +100,8 @@
   },
   "normalizations": [
     "As in mcp-http-client-lifecycle-print: {root}, {peerPort}, {dummyKey}, {mockPort}; usage, cost, timing, uuid and session_id fields are not compared; the peer's connection set-up and teardown records are compared as an unordered set; client ports are not compared.",
-    "The 1000 ms between the call and its answer is the peer's fault, not a comparator timing; it is not compared."
+    "The 1000 ms between the call and its answer is the peer's fault, not a comparator timing; it is not compared.",
+    "MCP log lines are compared between the runs with digits normalized (a check run on the capture after export): equal in order in every case."
   ],
   "coverage": "Two runs per case in separate fresh profiles agreed on stdout records (volatile fields removed), stderr, exit status, every provider request's model, tool names, roles and tool_results, every peer log record (times and client ports removed; connection set-up and teardown as a set) and every directory entry except the transient file-watch probe. Not covered: list_changed for prompts or resources, a notification sent while no call is open, a tool removed by the change, a progress or log notification inside a POST's event stream, and an event stream that ends without an answer."
 }
