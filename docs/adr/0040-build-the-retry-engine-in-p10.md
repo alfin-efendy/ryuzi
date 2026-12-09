@@ -1,0 +1,23 @@
+# Build ADR 0009's retry engine in P10, and clear P08's error display without the 401 retries
+
+Accepted 2026-12-09 under owner delegation, as an owner ruling. Source: D38 in the [wave 8 report](../../.scratch/full-product/waves/w8.md#decisions), finding 1. Kind: delivery scope, like [ADR 0030](0030-close-p03s-m1-scope-in-the-default-renderer.md) and [ADR 0032](0032-close-p04s-m1-scope-in-the-default-renderer.md). It changes no product behavior, so it is neither parity nor a deliberate difference. Everything it moves stays required for M2 and for full parity.
+
+[ADR 0009](0009-retry-only-before-response-content.md) makes Ryuzi's retries before response content parity: the comparator retries to the same destination with a byte-identical request, waits min(500·2^(n−1), 32000) ms plus 0–25%, makes up to 10 retries, and retries a 401 the same way. No ticket has built that retry engine.
+
+- [P08](../../.scratch/full-product/issues/22-stream-an-anthropic-reply.md)'s wave 8 cycle (`p08/w8-p08-parity-interactive-no-content` at `9717927`, not integrated) recorded six clearances. Its fifth, `P08-e3-120x40` (E3 at 120x40: reply rendering, three prompts, the thinking display and the 400 display), leaves out [the persistent 401](../../fixtures/terminal/error-401-120x40.json) (evidence `b2536fc3-7e97-44eb-a910-b74caab29f98`). There the retry row runs to `attempt 10/10` before `Invalid API key · Fix external API key`, and Ryuzi has no engine to draw it: it shows a 401 at once as `∷ API Error: 401 <message>`. P08 reported `blocked`, so no check ran on its cycle.
+- [The invalid key in print mode](../../fixtures/print/invalid-key-401.json) (`ef6cd06c-f10f-4ede-b5c8-e7202ae848f0`) and [529/500 before streaming](../../fixtures/print/retry-before-stream.json) (`5788674f-5fec-4724-9528-e722033fbf10`) need the same engine. [Ticket 20](../../.scratch/full-product/issues/20-read-and-emit-a-single-print-result.md) names them for P08 and P10.
+- [P10](../../.scratch/full-product/issues/24-bound-and-interrupt-a-turn.md)'s interrupts during a retry wait need it too: [Esc during a retry wait](../../fixtures/terminal/esc-during-retry-wait-120x40.json) (`d6407e41-aa8f-49d6-a3cf-2fe6d7abc973`), [the print interrupt during a retry wait](../../fixtures/print/interrupt-during-retry-wait.json) (`87f6fad0-50d9-421f-a2ba-3e730f466a17`), [Esc during a 401 retry](../../fixtures/terminal/esc-during-401-retry-120x40.json) (`c9c42bc0-e589-4151-bfc3-d0577c07a017`) and [Esc in the first and second 401 wait](../../fixtures/terminal/esc-during-first-and-second-401-wait-120x40.json) (`694b91d0-ea05-43dc-811f-408890afe199`).
+
+**P10 builds the retry engine.** It covers which failures before response content are retried, the waits, the attempt limit, the retry rows and notices, the stream-json `system/api_retry` records, and the result after the last attempt. P10 clears it against `error-401-120x40.json`, `print/invalid-key-401.json` and `print/retry-before-stream.json`, and against the interrupts during a retry wait above.
+
+**P08's entry 5 clears without the 401 display.** `P08-e3-120x40` may clear its other rows as recorded. Its 401 display is P10's, and stays required for M2 under P10. P08 builds no retry. Until P10 delivers the engine, a failure before response content ends the Turn at once, as P08's records describe.
+
+Rationale: P08's entries (stream-json, the interactive reply display and ADR 0039's follow-up) do not depend on retries. Holding them back for the engine stopped the critical path in wave 8 and skipped seven implement nodes (finding 1). P10 bounds and interrupts a Turn, and a retry wait is a bound the user can interrupt: the interrupt fixtures above already need the engine. One ticket that builds both the waits and their interrupts keeps the two consistent.
+
+## Consequences
+
+- ADR 0009's rules are unchanged; only the ticket that delivers them moves.
+- C05's other fixtures of retries before response content need the same engine, so they clear with P10 as well: 429 and the unified rate-limit headers, `retry-after`, `x-should-retry`, connection errors before a response, the retry notice on a terminal stderr, the interactive retry before streaming, and typing during a retry wait. No P08 clearance claims any of them.
+- The [delivery map](../../plans/README.md)'s M2 needs P10 with the retry engine. Tickets 22 and 24 record the move.
+- P08's next cycle reports the 401 display as moved here, not as blocked. Its checks then run on its six entries (wave 8 report, frontier item 1).
+- ADR 0009's Consequences point here.

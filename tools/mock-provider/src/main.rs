@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 const USAGE: &str = "usage: mock-provider [--addr 127.0.0.1:0] [--log FILE] [--reply TEXT] \
 [--tick-ms N] [--manual-ticks] [--events FILE] [--queue-events FILE]... \
-[--target-model MODEL] [--respond PLAN]...";
+[--target-model MODEL] [--respond PLAN]... [--no-request-id] [--header NAME=VALUE]...";
 
 struct Config {
     addr: SocketAddr,
@@ -29,6 +29,10 @@ struct Config {
     queued: Vec<Vec<String>>,
     target_model: Option<String>,
     plans: Vec<Plan>,
+    /// Whether Messages responses carry a `request-id` header.
+    request_id: bool,
+    /// Headers that every Messages response carries after `request-id`.
+    headers: Vec<(String, String)>,
 }
 
 /// How one targeted Messages request is answered. Plans are used in order;
@@ -45,6 +49,18 @@ enum Plan {
     /// Close the connection after reading the request, before the status line.
     Close,
     /// Like `Close`, but abortive: the connection ends with a TCP reset.
+    Reset,
+    /// Like `Drop`, but the connection ends with a TCP reset in place of the
+    /// event with this index; index 0 resets right after the status line.
+    ResetAt(usize),
+}
+
+/// How a stream that a plan cuts short ends its connection.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Ending {
+    /// An orderly close (FIN).
+    Close,
+    /// A TCP reset (RST), sent when the last handle is dropped.
     Reset,
 }
 
@@ -126,6 +142,8 @@ fn parse_args(args: Vec<String>) -> Result<Config, String> {
         queued: Vec::new(),
         target_model: None,
         plans: Vec::new(),
+        request_id: true,
+        headers: Vec::new(),
     };
     let mut args = args.into_iter();
     while let Some(flag) = args.next() {
@@ -158,6 +176,13 @@ fn parse_args(args: Vec<String>) -> Result<Config, String> {
             }
             "--target-model" => config.target_model = Some(value()?),
             "--respond" => config.plans.push(parse_plan(&value()?)?),
+            "--no-request-id" => config.request_id = false,
+            "--header" => {
+                let pair = value()?;
+                let header = parse_header(&pair)
+                    .ok_or_else(|| format!("--header {pair}: expected NAME=VALUE"))?;
+                config.headers.push(header);
+            }
             "-h" | "--help" => return Err("help requested".to_owned()),
             other => return Err(format!("unknown argument {other}")),
         }
@@ -190,8 +215,9 @@ fn parse_plan(spec: &str) -> Result<Plan, String> {
         "drop" => Ok(Plan::Drop(number(arg)?)),
         "close" if arg.is_none() => Ok(Plan::Close),
         "reset" if arg.is_none() => Ok(Plan::Reset),
+        "reset" => Ok(Plan::ResetAt(number(arg)?)),
         _ => Err(format!(
-            "--respond {spec}: expected reply[:TEXT], status:CODE[;NAME=VALUE]..., drop:N, close or reset"
+            "--respond {spec}: expected reply[:TEXT], status:CODE[;NAME=VALUE]..., drop:N, close, reset or reset:N"
         )),
     }
 }
@@ -342,6 +368,7 @@ fn respond(
     shared: &Shared,
 ) -> (u16, usize, bool) {
     let body = String::from_utf8_lossy(&request.body);
+    let id = request_id(shared, seq);
     let result = match (request.method.as_str(), path) {
         ("POST", "/v1/messages") => {
             let model = json_string_field(&body, "model").unwrap_or_else(|| "unknown".to_owned());
@@ -363,7 +390,7 @@ fn respond(
             };
             match plan {
                 Plan::Status(status, headers) => {
-                    write_json(writer, status, seq, &error_body(status), &headers).map(|_| status)
+                    write_json(writer, status, &id, &error_body(status), &headers).map(|_| status)
                 }
                 Plan::Close => {
                     log_dropped(shared, seq, 0);
@@ -371,38 +398,42 @@ fn respond(
                     return (0, 0, false);
                 }
                 Plan::Reset => {
-                    // The reset is sent when the caller drops the last handle.
                     log_dropped(shared, seq, 0);
-                    if let Err(error) = set_linger_zero(writer) {
-                        eprintln!("mock-provider: cannot arm a reset: {error}");
-                    }
+                    end_connection(writer, Ending::Reset);
                     return (0, 0, false);
                 }
-                Plan::Drop(_) | Plan::Reply(_) if json_bool_field(&body, "stream") == Some(true) => {
-                    let drop_at = match plan {
-                        Plan::Drop(index) => Some(index),
+                Plan::Drop(_) | Plan::ResetAt(_) | Plan::Reply(_)
+                    if json_bool_field(&body, "stream") == Some(true) =>
+                {
+                    let cut_at = match plan {
+                        Plan::Drop(index) => Some((index, Ending::Close)),
+                        Plan::ResetAt(index) => Some((index, Ending::Reset)),
                         _ => None,
                     };
-                    return stream_reply(writer, shared, seq, &model, reply, targeted, drop_at);
+                    return stream_reply(writer, shared, seq, &model, reply, targeted, cut_at);
                 }
-                Plan::Drop(_) => {
+                Plan::Drop(_) | Plan::ResetAt(_) => {
+                    let ending = match plan {
+                        Plan::ResetAt(_) => Ending::Reset,
+                        _ => Ending::Close,
+                    };
                     log_dropped(shared, seq, 0);
-                    let _ = writer.shutdown(Shutdown::Both);
+                    end_connection(writer, ending);
                     return (0, 0, false);
                 }
                 Plan::Reply(_) => {
                     let message = message_json(seq, &model, reply);
-                    write_json(writer, 200, seq, &message, &[]).map(|_| 200)
+                    write_json(writer, 200, &id, &message, &[]).map(|_| 200)
                 }
             }
         }
         ("POST", "/v1/messages/count_tokens") => {
-            write_json(writer, 200, seq, "{\"input_tokens\":12}", &[]).map(|_| 200)
+            write_json(writer, 200, &id, "{\"input_tokens\":12}", &[]).map(|_| 200)
         }
         _ => write_json(
             writer,
             404,
-            seq,
+            &id,
             "{\"type\":\"error\",\"error\":{\"type\":\"not_found_error\",\"message\":\"mock-provider: no route\"}}",
             &[],
         )
@@ -421,7 +452,7 @@ fn stream_reply(
     model: &str,
     reply: &str,
     targeted: bool,
-    drop_at: Option<usize>,
+    cut_at: Option<(usize, Ending)>,
 ) -> (u16, usize, bool) {
     // Only targeted requests are held or take a queued script; side requests
     // such as session titles get the plain reply at once.
@@ -439,7 +470,8 @@ fn stream_reply(
     let total = events.len();
     let head = format!(
         "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream; charset=utf-8\r\ncache-control: no-cache\r\n\
-request-id: req_mock_{seq:06}\r\ntransfer-encoding: chunked\r\nconnection: keep-alive\r\n\r\n"
+{}transfer-encoding: chunked\r\nconnection: keep-alive\r\n\r\n",
+        request_id(shared, seq)
     );
     if writer
         .write_all(head.as_bytes())
@@ -454,9 +486,9 @@ request-id: req_mock_{seq:06}\r\ntransfer-encoding: chunked\r\nconnection: keep-
             log_closed(shared, seq, written);
             return (200, written, false);
         }
-        if drop_at == Some(written) {
+        if let Some((_, ending)) = cut_at.filter(|&(index, _)| index == written) {
             log_dropped(shared, seq, written);
-            let _ = writer.shutdown(Shutdown::Both);
+            end_connection(writer, ending);
             return (200, written, false);
         }
         let data = format!("{event}\n\n");
@@ -477,13 +509,13 @@ request-id: req_mock_{seq:06}\r\ntransfer-encoding: chunked\r\nconnection: keep-
         );
         written += 1;
     }
-    if drop_at.is_some_and(|index| index >= total) {
+    if let Some((_, ending)) = cut_at.filter(|&(index, _)| index >= total) {
         if !wait_tick(shared, writer, held) {
             log_closed(shared, seq, written);
             return (200, written, false);
         }
         log_dropped(shared, seq, written);
-        let _ = writer.shutdown(Shutdown::Both);
+        end_connection(writer, ending);
         return (200, written, false);
     }
     let done = writer
@@ -528,6 +560,21 @@ fn peer_closed(stream: &TcpStream) -> bool {
     };
     let _ = stream.set_nonblocking(false);
     closed
+}
+
+/// Ends a connection that a plan cuts short. A reset is sent when the caller
+/// drops the last handle to the socket.
+fn end_connection(writer: &TcpStream, ending: Ending) {
+    match ending {
+        Ending::Close => {
+            let _ = writer.shutdown(Shutdown::Both);
+        }
+        Ending::Reset => {
+            if let Err(error) = set_linger_zero(writer) {
+                eprintln!("mock-provider: cannot arm a reset: {error}");
+            }
+        }
+    }
 }
 
 /// Turns on SO_LINGER with a zero timeout, so closing the socket sends a TCP
@@ -698,10 +745,26 @@ fn message_json(seq: u64, model: &str, reply: &str) -> String {
     )
 }
 
+/// The `request-id` header line of the response to request `seq`, or nothing
+/// with `--no-request-id`, followed by the `--header` lines.
+fn request_id(shared: &Shared, seq: u64) -> String {
+    let id = match shared.config.request_id {
+        true => format!("request-id: req_mock_{seq:06}\r\n"),
+        false => String::new(),
+    };
+    let extra: String = shared
+        .config
+        .headers
+        .iter()
+        .map(|(name, value)| format!("{name}: {value}\r\n"))
+        .collect();
+    id + &extra
+}
+
 fn write_json(
     writer: &mut TcpStream,
     status: u16,
-    seq: u64,
+    request_id: &str,
     body: &str,
     extra: &[(String, String)],
 ) -> io::Result<()> {
@@ -710,7 +773,7 @@ fn write_json(
         .map(|(name, value)| format!("{name}: {value}\r\n"))
         .collect();
     let head = format!(
-        "HTTP/1.1 {status} {}\r\ncontent-type: application/json\r\nrequest-id: req_mock_{seq:06}\r\n{extra}content-length: {}\r\nconnection: keep-alive\r\n\r\n",
+        "HTTP/1.1 {status} {}\r\ncontent-type: application/json\r\n{request_id}{extra}content-length: {}\r\nconnection: keep-alive\r\n\r\n",
         reason(status),
         body.len()
     );
@@ -866,10 +929,11 @@ mod tests {
         assert_eq!(parse_plan("drop:3"), Ok(Plan::Drop(3)));
         assert_eq!(parse_plan("close"), Ok(Plan::Close));
         assert_eq!(parse_plan("reset"), Ok(Plan::Reset));
+        assert_eq!(parse_plan("reset:1"), Ok(Plan::ResetAt(1)));
         assert!(parse_plan("status").is_err());
         assert!(parse_plan("drop:x").is_err());
         assert!(parse_plan("close:1").is_err());
-        assert!(parse_plan("reset:1").is_err());
+        assert!(parse_plan("reset:x").is_err());
         assert!(parse_plan("hang").is_err());
     }
 
@@ -1015,6 +1079,46 @@ mod tests {
     }
 
     #[test]
+    fn responses_carry_a_request_id_unless_told_not_to() {
+        let shared = shared_with(&["--respond", "status:529"]);
+        assert!(answer_stream(&shared, 1, "main").contains("\r\nrequest-id: req_mock_000001\r\n"));
+        assert!(answer_stream(&shared, 2, "main").contains("\r\nrequest-id: req_mock_000002\r\n"));
+        let shared = shared_with(&["--no-request-id", "--respond", "status:529"]);
+        for (seq, stream) in [(1, true), (2, true), (3, false)] {
+            let response = answer(&shared, seq, "main", stream);
+            let (head, _) = response.split_once("\r\n\r\n").unwrap();
+            assert!(!head.to_ascii_lowercase().contains("request-id"), "{head}");
+        }
+    }
+
+    #[test]
+    fn header_options_add_lines_after_the_request_id() {
+        let shared = shared_with(&[
+            "--no-request-id",
+            "--header",
+            "request-id=",
+            "--header",
+            "x-amzn-requestid=amzn-1",
+            "--respond",
+            "status:529;retry-after=1",
+        ]);
+        for (seq, stream) in [(1, true), (2, true), (3, false)] {
+            let response = answer(&shared, seq, "main", stream);
+            let (head, _) = response.split_once("\r\n\r\n").unwrap();
+            assert!(
+                head.contains("\r\nrequest-id: \r\nx-amzn-requestid: amzn-1\r\n"),
+                "{head}"
+            );
+            assert_eq!(head.matches("request-id").count(), 1, "{head}");
+        }
+        let shared = shared_with(&["--header", "x-amzn-requestid=amzn-2"]);
+        let head = answer_stream(&shared, 7, "main");
+        assert!(head.contains("\r\nrequest-id: req_mock_000007\r\nx-amzn-requestid: amzn-2\r\n"));
+        assert!(parse_args(vec!["--header".into(), "bad name=1".into()]).is_err());
+        assert!(parse_args(vec!["--header".into(), "novalue".into()]).is_err());
+    }
+
+    #[test]
     fn a_close_plan_answers_no_byte() {
         let shared = shared_with(&["--respond", "close", "--respond", "close"]);
         assert_eq!(answer(&shared, 1, "main", true), "");
@@ -1042,6 +1146,41 @@ mod tests {
         assert!(received.is_empty());
         assert_eq!(error.kind(), io::ErrorKind::ConnectionReset);
         assert!(answer(&shared, 2, "main", true).starts_with("HTTP/1.1 200 OK\r\n"));
+    }
+
+    #[test]
+    fn a_reset_at_plan_resets_the_stream_in_place_of_an_event() {
+        let shared = Arc::new(shared_with(&["--tick-ms", "200", "--respond", "reset:1"]));
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut server, _) = listener.accept().unwrap();
+        let server_shared = Arc::clone(&shared);
+        let serving = thread::spawn(move || {
+            let request = Request {
+                method: "POST".to_owned(),
+                target: "/v1/messages".to_owned(),
+                headers: Vec::new(),
+                body: br#"{"model":"main","stream":true}"#.to_vec(),
+            };
+            respond(&request, "/v1/messages", 1, &mut server, &server_shared)
+        });
+        // Read event 0 during the tick before the reset, so the reset cannot
+        // discard it unread.
+        let mut received = Vec::new();
+        let mut buffer = [0u8; 4096];
+        let error = loop {
+            match io::Read::read(&mut client, &mut buffer) {
+                Ok(0) => panic!("orderly end of stream instead of a reset"),
+                Ok(n) => received.extend_from_slice(&buffer[..n]),
+                Err(error) => break error,
+            }
+        };
+        let outcome = serving.join().unwrap();
+        let text = String::from_utf8(received).unwrap();
+        assert_eq!(outcome, (200, 1, false));
+        assert!(text.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(text.contains("event: message_start") && !text.contains("content_block_start"));
+        assert_eq!(error.kind(), io::ErrorKind::ConnectionReset);
     }
 
     #[test]

@@ -1,8 +1,8 @@
 //! A Workspace's project settings file, `.ryuzi/settings.json` (ADR 0005), read only as far as
 //! opening the Workspace needs: whether it parses and whether it sets environment variables, and
 //! in print mode its environment values and the number of its allow rules. Also the user settings
-//! file, `settings.json` in the global data directory (ADR 0004), as far as its `tui` setting, and
-//! in print mode the `model` setting of the local, project and user settings files.
+//! file, `settings.json` in the global data directory (ADR 0004), as far as its `tui` and `model`
+//! settings, and the `model` setting of the local, project and user settings files.
 
 use std::fs;
 use std::io;
@@ -42,20 +42,52 @@ pub fn set_user_renderer(renderer: Renderer) -> io::Result<()> {
 
 /// As `set_user_renderer`, in the settings file `file`. A missing directory for it is made.
 fn set_renderer_in(file: &Path, renderer: Renderer) -> io::Result<()> {
+    change(file, |settings| {
+        // A file whose tui already names the renderer is not written
+        // (fixtures/terminal/tui-noops-120x40.json).
+        let before = settings.get("tui").cloned();
+        set_tui(settings, renderer);
+        settings.get("tui") != before.as_ref()
+    })
+}
+
+/// Sets `model` in the user settings file, as /model saves the default for new sessions, and
+/// keeps every other key in its place.
+pub fn set_user_model(model: &str) -> io::Result<()> {
+    match user_settings_file() {
+        Some(file) => set_model_in(&file, model),
+        None => Ok(()),
+    }
+}
+
+/// As `set_user_model`, in the settings file `file`.
+fn set_model_in(file: &Path, model: &str) -> io::Result<()> {
+    change(file, |settings| {
+        settings.insert("model".into(), model.into());
+        true
+    })
+}
+
+/// Applies `edit` to the JSON object in the settings file `file`, or to an empty one when there
+/// is no file, and writes the result when `edit` returns true. A file that is not a JSON object
+/// is left as it is, and the error is of the kind `InvalidData`. A missing directory is made.
+fn change(file: &Path, edit: impl FnOnce(&mut Map<String, Value>) -> bool) -> io::Result<()> {
     let mut settings = match fs::read(file) {
         Ok(bytes) => match serde_json::from_slice(&bytes) {
             Ok(Value::Object(settings)) => settings,
             _ => {
-                return Err(io::Error::other(format!(
-                    "{}: not a JSON object",
-                    file.display()
-                )))
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("{}: not a JSON object", file.display()),
+                ))
             }
         },
         Err(error) if error.kind() == io::ErrorKind::NotFound => Map::new(),
         Err(error) => return Err(error),
     };
-    set_tui(&mut settings, renderer);
+    if !edit(&mut settings) {
+        return Ok(());
+    }
     let mut text = serde_json::to_string_pretty(&settings)?;
     text.push('\n');
     if let Some(directory) = file.parent() {
@@ -72,7 +104,8 @@ fn set_tui(settings: &mut Map<String, Value>, renderer: Renderer) {
     settings.insert("tui".into(), value.into());
 }
 
-fn user_settings_file() -> Option<PathBuf> {
+/// The user settings file, `settings.json` in the global data directory.
+pub fn user_settings_file() -> Option<PathBuf> {
     Some(profile::data_dir()?.join("settings.json"))
 }
 
@@ -277,6 +310,36 @@ mod tests {
             fs::read_to_string(&file).unwrap(),
             "{\n  \"tui\": \"default\"\n}\n"
         );
+    }
+
+    #[test]
+    fn setting_the_model_makes_the_file_replaces_the_value_in_place_or_appends_it() {
+        let scratch = profile::tests::Scratch::new("model-setting");
+        let file = scratch.0.join(".ryuzi").join("settings.json");
+        let read = || fs::read_to_string(&file).unwrap();
+        set_model_in(&file, "claude-sonnet-4-6").unwrap();
+        assert_eq!(read(), "{\n  \"model\": \"claude-sonnet-4-6\"\n}\n");
+        fs::write(
+            &file,
+            r#"{"theme": "auto", "model": "a", "cleanupPeriodDays": 30}"#,
+        )
+        .unwrap();
+        set_model_in(&file, "openai::org/model").unwrap();
+        assert_eq!(
+            read(),
+            "{\n  \"theme\": \"auto\",\n  \"model\": \"openai::org/model\",\n  \
+             \"cleanupPeriodDays\": 30\n}\n"
+        );
+        fs::write(&file, r#"{"theme": "auto"}"#).unwrap();
+        set_model_in(&file, "b").unwrap();
+        assert_eq!(read(), "{\n  \"theme\": \"auto\",\n  \"model\": \"b\"\n}\n");
+        // A file that is not a JSON object is left as it is.
+        for text in ["[\"model\"]", "{\"model\": "] {
+            fs::write(&file, text).unwrap();
+            let error = set_model_in(&file, "c").unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{text}");
+            assert_eq!(read(), text);
+        }
     }
 
     #[test]

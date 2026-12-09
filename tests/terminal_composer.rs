@@ -4,8 +4,9 @@
 //! and 80x24, resizing with a draft, and the lone-Esc hold with its Esc-key pairs.
 //!
 //! Rows that depend on an Active Model (header row 2's labels, the effort notice, the mode footer
-//! and its agents suffix, the auto-mode notice) wait for M2 and M4 (ADR 0018) and are blank here;
-//! submitting a draft waits for M2 (ADR 0007), so Enter leaves a draft that is not a command.
+//! and its agents suffix, the auto-mode notice) wait for M2 and M4 (ADR 0018) and are blank here.
+//! Enter submits a draft that is not a command (P06); the probe's profile selects no Model, so the
+//! prompt is echoed with the no-model row and nothing is sent (ADR 0010 part 2).
 //!
 //! The pseudo-console tests build the harness with Cargo and need the inbox Windows console
 //! host, so they run only when asked for: `cargo test -- --ignored`.
@@ -27,6 +28,8 @@ const EDITOR_HINT: &str = "ctrl+g to edit in Notepad";
 const ESC_HINT: &str = "esc again to clear";
 const CTRL_C_HINT: &str = "  Press Ctrl-C again to exit";
 const PASTE_HINT: &str = "  paste again to expand";
+/// The result row of a prompt submitted with no Active Model.
+const NO_MODEL: &str = "  ⎿ \u{a0}No model selected · Run /model to choose one";
 /// The classic settings file, as /tui classic leaves it.
 const CLASSIC: &str = "{\n  \"theme\": \"auto\",\n  \"tui\": \"default\"\n}\n";
 
@@ -205,13 +208,23 @@ fn timed(since: i64, period: i64, at: i64) -> Option<bool> {
 }
 
 /// A launch's profile and temporary directory after it exits: the seed with
-/// hasUsedBackslashReturn, and nothing else (ADR 0015, ADR 0019).
-fn assert_profile_after_editing(probe: &Probe, settings: bool, context: &str) {
+/// hasUsedBackslashReturn, the prompt history of the `submitted` prompts, and nothing else
+/// (ADR 0015, ADR 0019).
+fn assert_profile_after_editing(probe: &Probe, settings: bool, submitted: &[&str], context: &str) {
     let mut expected = vec![".ryuzi.json".to_string()];
+    if !submitted.is_empty() {
+        expected.push("history.jsonl".into());
+    }
     if settings {
         expected.push("settings.json".into());
     }
     assert_eq!(tree(&probe.profile), expected, "{context}: profile");
+    let history: Vec<String> = probe
+        .history()
+        .iter()
+        .map(|record| record["display"].str().to_owned())
+        .collect();
+    assert_eq!(history, submitted, "{context}: prompt history");
     assert_eq!(
         probe.global_state()["hasUsedBackslashReturn"],
         Json::Bool(true),
@@ -242,8 +255,6 @@ fn composer_editing_in_the_fullscreen_renderer() {
         let mut steps = vec![composer()];
         steps.extend(edits.iter().map(|edit| edit.step.clone()));
         steps.extend([
-            // Enter on a draft that is not a command and has no trailing backslash.
-            keys("enter", &["Enter"]),
             sleep("paste-hint-over", 8000),
             keys("clear-1", &["Ctrl+C"]),
             sleep("window-1", 1000),
@@ -309,14 +320,8 @@ fn composer_editing_in_the_fullscreen_renderer() {
             assert_drawn_cursor(screen, draft_top + edit.cursor.0, edit.cursor.1, &step);
         }
 
-        // Enter leaves the draft as it is; the paste hint ends 8.0 s after the paste.
+        // The paste hint ends 8.0 s after the paste.
         let last = &edits.last().unwrap();
-        let enter = capture.screen("enter");
-        assert_rows(
-            enter,
-            &fullscreen_rows(size, &shown, &last.draft, None, PASTE_HINT)[3..],
-            &format!("{context}: Enter"),
-        );
         let over = capture.screen("paste-hint-over");
         assert!(capture.snapshot_time("paste-hint-over") - block > 8300);
         assert_screen(
@@ -338,21 +343,24 @@ fn composer_editing_in_the_fullscreen_renderer() {
             &format!("{context}: hint window over"),
         );
 
-        // Shift+Enter as a win32 record reaches the shell as a plain Enter, which inserts no newline.
-        // The comparator submits the draft there; submitting waits for M2 (ADR 0007).
-        let shift = vec!["❯\u{a0}shift".to_string()];
+        // Shift+Enter as a win32 record reaches the shell as a plain Enter, which inserts no newline
+        // and submits the draft, as on the comparator; with no Active Model nothing is sent.
+        let submitted = |mut rows: Vec<(usize, String)>| {
+            rows.extend([(6, "❯ shift".to_string()), (7, NO_MODEL.to_string())]);
+            rows
+        };
         assert_screen(
             capture.screen("shift-enter"),
-            &fullscreen_rows(size, &shown, &shift, None, ""),
+            &submitted(fullscreen_rows(size, &shown, &empty, None, "")),
             &format!("{context}: Shift+Enter"),
         );
-        assert_drawn_cursor(capture.screen("shift-enter"), size.1 - 3, 7, &context);
+        assert_drawn_cursor(capture.screen("shift-enter"), size.1 - 3, 2, &context);
 
         // CSI 13;2u inserts a newline, which shows the editor hint again.
         let kitty = vec!["❯\u{a0}kitty".to_string(), String::new()];
         assert_screen(
             capture.screen("kitty-newline"),
-            &fullscreen_rows(size, &shown, &kitty, Some(EDITOR_HINT), ""),
+            &submitted(fullscreen_rows(size, &shown, &kitty, Some(EDITOR_HINT), "")),
             &format!("{context}: CSI 13;2u"),
         );
         assert_drawn_cursor(capture.screen("kitty-newline"), size.1 - 3, 2, &context);
@@ -360,7 +368,7 @@ fn composer_editing_in_the_fullscreen_renderer() {
         // Ctrl+C clears the draft, ends the editor hint at once and arms exit.
         assert_screen(
             capture.screen("ctrl-c-1"),
-            &fullscreen_rows(size, &shown, &empty, None, CTRL_C_HINT),
+            &submitted(fullscreen_rows(size, &shown, &empty, None, CTRL_C_HINT)),
             &format!("{context}: Ctrl+C on the two-line draft"),
         );
 
@@ -370,7 +378,7 @@ fn composer_editing_in_the_fullscreen_renderer() {
         assert!(capture.transcript().is_empty(), "{context}: main screen");
         assert_eq!(after["cursor"]["row"].integer(), 0, "{context}");
         assert_eq!(after["cursor"]["col"].integer(), 0, "{context}");
-        assert_profile_after_editing(&probe, false, &context);
+        assert_profile_after_editing(&probe, false, &["shift"], &context);
         probe.assert_no_provider_request();
     }
 }
@@ -505,7 +513,6 @@ fn composer_editing_in_the_classic_renderer() {
         let mut steps = vec![composer()];
         steps.extend(edits.iter().map(|edit| edit.step.clone()));
         steps.extend([
-            keys("enter", &["Enter"]),
             sleep("paste-hint-over", 8000),
             keys("clear-1", &["Ctrl+C"]),
             sleep("window-1", 1000),
@@ -599,7 +606,7 @@ fn composer_editing_in_the_classic_renderer() {
         );
         assert_eq!(after["cursor"]["row"].integer(), 9, "{context}");
         assert_eq!(after["cursor"]["col"].integer(), 0, "{context}");
-        assert_profile_after_editing(&probe, true, &context);
+        assert_profile_after_editing(&probe, true, &[], &context);
         assert_eq!(
             fs::read_to_string(probe.profile.join("settings.json")).unwrap(),
             CLASSIC,

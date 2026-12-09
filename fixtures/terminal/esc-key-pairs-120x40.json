@@ -1,0 +1,85 @@
+{
+  "case": "esc-key-pairs-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "fdaa395f-2af3-44f8-a838-582c20b9ab9d",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the probe directories, environment and seeded onboarding of fixtures/terminal/lone-esc-hold-120x40.json: trusted workspace, default fullscreen renderer, program run directly in the pseudo console. ANTHROPIC_BASE_URL points at a loopback mock provider on an ephemeral 127.0.0.1 port replying 'ok' (only the Enter pairs that submit reach it); HTTPS_PROXY and HTTP_PROXY point at a loopback logger that resets every connection and logged none",
+    "one launch per run, three runs in fresh profiles (gap-fs/r01, r02 and r03 of evidenceId), holding the serial probe lock. The composer idles 2.5 s after its first frame; then two passes over nine keys and eleven gaps, 198 trials per run. Each trial: 'hello world' typed in one write, 0.4 s of quiet and a snapshot ('pre'), the pair, 0.4 s of quiet and a snapshot ('post'), then Esc, 0.3 s, Ctrl+C, which clears the draft (and closes the model picker where meta-p opened it), 1.2 s and a snapshot ('reset'). Every input comes less than 5 s after the previous one",
+    "the pair is Esc followed by a second key, as win32-input-mode records (Esc: CSI 27;1;27;1;0;1 _ CSI 27;1;27;0;0;1 _). Second keys: the letters b, f, d and p, the full stop, Backspace, Enter, Esc and Left. 'one write' sends both keys' records in a single write; every other gap sends Esc, waits the requested gap (0, 10, 25, 35, 40, 45, 50, 75, 100 or 150 ms) in the harness's pump loop, then sends the second key. The gap that counts is the measured one, between the two writes on the harness clock",
+    "valid trials only: a trial is excluded when the draft before it was not exactly 'hello world', its reset did not empty the draft, the typed text or the reset was answered more than 80 ms late, or the first output after the pair came more than 40 ms after both the second write and the 50 ms hold (meta-f and meta-d at the draft's end draw nothing and are not held to that). Such trials ran while the comparator read nothing for 0.1-6.9 s, as other tasks' probes loaded the machine: 19 trials of r01, 15 of r02 and 3 of r03 (37 of 594), listed in _ana/gap-stall.json. 557 trials are valid",
+    "re-measurement (evidence 948dc576-60f8-44bb-b86a-f59406a27b59): the same seed, steps, keys and gaps in two more fresh profiles (gap-fs/r01 and r02 of that evidence), each run holding the serial probe lock; all 396 trials are valid by the same criteria (_ana/gap-stall-fs.json). Two runs of the /model picker of fixtures/terminal/esc-in-pickers-120x40.json (pk-model/r01 and r02) give the picker that meta-p is compared with (_ana/picker.json)"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "before": {
+    "rows": { "37": "❯ hello world", "39": "  ⏵⏵ auto mode on (shift+tab to cycle)" },
+    "drawnCursor": { "row": 37, "column": 13 }
+  },
+  "expected": {
+    "rule": "Esc followed by a letter (b, f, d, p), Backspace or Enter is read as one Alt (meta) key when the second key is read before the input reader's 50 ms incomplete-escape hold flushes the Esc; otherwise as Escape, then the key. Esc followed by a full stop, Esc or Left is never one key: the second key ends the hold at once and the Esc is read as Escape before it, at every gap",
+    "boundary": "the boundary is the hold's timer, not a fixed gap. For the joinable keys, every valid trial with a measured gap of 44 ms or less was read as one key, and every valid trial of 52 ms or more as Escape then the key, except trials whose hold had not flushed the Esc yet when the second key was read: one Enter trial at 55 ms in evidenceId (r02, first pass), and five in the re-measurement 948dc576 (Enter at 53, 54, 55 and 56 ms, Backspace at 53 ms; r01 first pass, r02 both passes). In each of those six, nothing was output between the two writes, and the first output, the meta key's effect, came 56-62 ms after the Esc; a flushed Esc's hint came 52-65 ms after it in both evidence directories. Every valid trial at a requested gap of 75 ms or more (measured 82 ms or more) was Escape then the key. The wave 5 runs of meta-b (fixtures/terminal/esc-meta-pair-gaps-120x40.json) found the same",
+    "outcomes": {
+      "b": {
+        "oneKey": { "name": "meta-b, backward word", "rows": { "37": "❯ hello world" }, "drawnCursor": { "row": 37, "column": 8 }, "note": "nothing inserted, no hint" },
+        "escapeThenKey": { "rows": { "35": "{padTo100}esc again to clear", "37": "❯ hello worldb" }, "drawnCursor": { "row": 37, "column": 14 } }
+      },
+      "f": {
+        "oneKey": { "name": "meta-f, forward word: at the draft's end nothing moves", "rows": { "37": "❯ hello world" }, "drawnCursor": { "row": 37, "column": 13 }, "note": "nothing inserted, no hint, nothing drawn" },
+        "escapeThenKey": { "rows": { "35": "{padTo100}esc again to clear", "37": "❯ hello worldf" }, "drawnCursor": { "row": 37, "column": 14 } }
+      },
+      "d": {
+        "oneKey": { "name": "meta-d, delete word forward: at the draft's end nothing is deleted", "rows": { "37": "❯ hello world" }, "drawnCursor": { "row": 37, "column": 13 }, "note": "nothing inserted, no hint, nothing drawn" },
+        "escapeThenKey": { "rows": { "35": "{padTo100}esc again to clear", "37": "❯ hello worldd" }, "drawnCursor": { "row": 37, "column": 14 } }
+      },
+      "p": {
+        "oneKey": { "name": "meta-p, the model picker", "rows": { "26": "{ruleFullWidth}" }, "picker": "rows 27-39 are those of the model picker of fixtures/terminal/esc-in-pickers-120x40.json ('  Select model' in row 27), in place of the composer", "note": "no hint; the reset (Esc, then Ctrl+C) leaves an empty composer. Row 26 is the plain rule '─', where /model draws '{upperRuleFullWidth}' ('▔'); rows 27-39, the buffer and the hidden cursor (row 39, column 78) are those of /model (_ana/picker.json of evidence 948dc576: 22 meta-p trials against two /model runs)" },
+        "escapeThenKey": { "rows": { "35": "{padTo100}esc again to clear", "37": "❯ hello worldp" }, "drawnCursor": { "row": 37, "column": 14 } }
+      },
+      "backspace": {
+        "oneKey": { "name": "meta-Backspace, delete word backward", "rows": { "37": "❯ hello" }, "drawnCursor": { "row": 37, "column": 8 }, "note": "no hint" },
+        "escapeThenKey": { "rows": { "35": "{padTo100}esc again to clear", "37": "❯ hello worl" }, "drawnCursor": { "row": 37, "column": 12 } }
+      },
+      "enter": {
+        "oneKey": { "name": "meta-Enter, a newline", "rows": { "34": "{padTo93}ctrl+g to edit in Notepad", "36": "❯ hello world", "37": "" }, "drawnCursor": { "row": 37, "column": 2 }, "note": "the draft gets a second, empty line and the editor hint of fixtures/terminal/composer-editing-120x40.json; nothing is submitted" },
+        "escapeThenKey": { "rows": { "35": "{padTo100}esc again to clear", "37": "❯ " }, "note": "Escape arms the clear hint, then Enter submits 'hello world': the transcript gains '❯ hello world', '● ok' and the spinner's done row, and the mock receives the request. The hint is still drawn 0.4 s after Enter" }
+      },
+      "fullStop": {
+        "always": { "rows": { "35": "{padTo100}esc again to clear", "37": "❯ hello world." }, "drawnCursor": { "row": 37, "column": 14 } },
+        "timing": "with a measured gap under 50 ms the hint is drawn 3-12 ms after the full stop's write: the full stop ends the hold at once"
+      },
+      "esc": {
+        "always": { "rows": { "37": "❯ " }, "drawnCursor": { "row": 37, "column": 2 }, "note": "two Escapes: the first arms the clear hint, the second clears the draft, as Esc twice in fixtures/terminal/lone-esc-hold-120x40.json; what history.jsonl keeps from these trials was not analysed" },
+        "timing": "with a measured gap under 50 ms the hint is drawn 2-7 ms after the second Esc's write (the second Esc ends the first one's hold) and the draft is cleared 54-61 ms after it (the second Esc's own hold); with a gap of 52 ms or more the hint comes 52-57 ms after the first Esc"
+      },
+      "left": {
+        "always": { "rows": { "35": "{padTo100}esc again to clear", "37": "❯ hello world" }, "drawnCursor": { "row": 37, "column": 12 }, "note": "Escape, then Left moves the cursor one cell; never meta-Left (backward word, which would put the cursor at column 8)" },
+        "timing": "with a measured gap under 50 ms the hint is drawn 2-9 ms after Left's write"
+      }
+    },
+    "byGap": {
+      "note": "valid trials of evidenceId over three runs and two passes (6 per cell when none is excluded); measured gaps in ms; J = read as one key, E = Escape then the key. The re-measurement's table (two runs, 4 per cell) is _ana/gap-table-fs.json of evidence 948dc576",
+      "b": [["one write", "0", "6 J"], [0, "0-1", "6 J"], [10, "11-25", "6 J"], [25, "39-40", "6 J"], [35, "38-42", "6 J"], [40, "41-54", "5 J at 41-43, 1 E at 54"], [45, "53-54", "6 E"], [50, "53-54", "6 E"], [75, "85-87", "6 E"], [100, "100-116", "6 E"], [150, "151-165", "6 E"]],
+      "f": [["one write", "0", "5 J"], [0, "0-1", "5 J"], [10, "11-25", "5 J"], [25, "25-41", "5 J"], [35, "39-41", "5 J"], [40, "41-54", "1 J at 41, 4 E at 53-54"], [45, "53-54", "5 E"], [50, "53-54", "5 E"], [75, "87-89", "6 E"], [100, "100-104", "5 E"], [150, "162-165", "5 E"]],
+      "d": [["one write", "0", "5 J"], [0, "0-1", "5 J"], [10, "10-25", "5 J"], [25, "26-40", "5 J"], [35, "38-42", "5 J"], [40, "41-54", "3 J at 41-42, 2 E at 53-54"], [45, "53-55", "5 E"], [50, "53-54", "6 E"], [75, "83-88", "6 E"], [100, "100-104", "5 E"], [150, "152-165", "6 E"]],
+      "p": [["one write", "0", "6 J"], [0, "0", "6 J"], [10, "24-26", "6 J"], [25, "25-40", "6 J"], [35, "39-41", "6 J"], [40, "41-54", "3 J at 41, 2 E at 53-54"], [45, "53-56", "5 E"], [50, "53-55", "5 E"], [75, "84-87", "5 E"], [100, "101-105", "5 E"], [150, "160-165", "5 E"]],
+      "backspace": [["one write", "0", "5 J"], [0, "0-1", "6 J"], [10, "11-26", "5 J"], [25, "25-40", "5 J"], [35, "38-44", "6 J"], [40, "40-42", "6 J"], [45, "53-54", "6 E"], [50, "53-54", "6 E"], [75, "84-88", "6 E"], [100, "101-105", "6 E"], [150, "150-166", "6 E"]],
+      "enter": [["one write", "0", "6 J"], [0, "0", "6 J"], [10, "23-25", "6 J"], [25, "26-41", "6 J"], [35, "37-41", "6 J"], [40, "40-53", "5 J at 40-41, 1 E at 53"], [45, "52-54", "6 E"], [50, "53-55", "4 E, 1 J at 55"], [75, "85-89", "5 E"], [100, "101-115", "6 E"], [150, "151-164", "6 E"]],
+      "fullStop": "66 E at 0-164 ms",
+      "esc": "61 two Escapes at 0-164 ms",
+      "left": "63 E at 0-164 ms"
+    },
+    "negativePath": "a lone Esc is the Escape key after the hold (fixtures/terminal/lone-esc-hold-120x40.json); the escapeThenKey outcomes show the same hint",
+    "exit": "Ctrl+C twice after the last trial exits 0 with the terminal restored as in fixtures/terminal/exit-paths.json"
+  },
+  "staticReading": "the input reader keeps a trailing ESC as an incomplete sequence and flushes it as Escape when 50 ms pass with no more input. A held ESC followed by a letter or digit is parsed as meta with that key (/^\\x1b([a-zA-Z0-9])$/); ESC CR is meta-Return, ESC DEL meta-Backspace. A full stop is not in that class, so ESC '.' is Escape then '.'. In the composer, meta-b and meta-f move by word, meta-d deletes a word forward, meta-Backspace a word backward, meta-Return inserts a newline; in the chat context meta-p opens the model picker. Two ESCs and ESC with a cursor key were read as separate keys in every trial; the reader's code for those two cases was not traced",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/lone-esc-hold-120x40.json; {padToN} pads with spaces so that the text after it starts at cell N (counted from 0). The composer prompt is ❯ followed by U+00A0, compared as a space; trailing spaces are ignored. Row 35 also shows the effort notice or nothing when no hint is drawn; it is compared only for the hint. The snapshot compared is the one 0.4 s after the second key.",
+    "The outcome is compared per trial against the measured gap and the hold: one key when the second key is read before the hold flushes the Esc, Escape then the key otherwise. The comparator was one key at every measured gap of 44 ms or less; from 52 ms it was Escape then the key, except at 53-56 ms when its hold had not flushed yet. So a trial at 44 ms or less matches only as one key, one at 52-56 ms matches either way, and one at 57 ms or more only as Escape then the key; 45-51 ms was not measured. Timings are observed minimum-maximum values with evidenceId, unless another evidence ID is named, not compared."
+  ],
+  "correction": "the version verified at fdf77c3 gave the meta-p picker as rows 26-39 of the /model picker of fixtures/terminal/esc-in-pickers-120x40.json, whose row 26 is '{upperRuleFullWidth}'. An independent verifier (evidence eec6f2b2-8984-41b7-a0d2-74d9c0f47ead) found row 26 of the meta-p picker to be '{ruleFullWidth}', with rows 27-39, the buffer and the cursor the same; the re-measurement (evidence 948dc576-60f8-44bb-b86a-f59406a27b59) found the same in all 22 valid meta-p trials against two /model runs, as do the meta-p trials of evidenceId. The re-measurement also found five more trials at 53-56 ms read as one key, now listed in boundary; every other outcome, row and hint is unchanged",
+  "coverage": "Three runs of 198 trials in evidenceId and two in the re-measurement 948dc576 (396 trials, all valid); every valid trial's outcome matched the rule as stated, and the valid trials of each key and outcome left the same draft, drawn cursor, hint and picker state (_ana/gap-rows.json of evidenceId, _ana/gap-rows-fs.json of 948dc576). Not covered: Windows Terminal itself, the classic renderer (fixtures/terminal/esc-key-pairs-classic-120x40.json), other keys after Esc (digits, capitals, Tab, other cursor and function keys), measured gaps of 45-51 ms, which the harness's pump loop did not produce in either directory, and Esc pairs in dialogs or pickers. Extends fixtures/terminal/esc-meta-pair-gaps-120x40.json (meta-b only) to the other keys."
+}

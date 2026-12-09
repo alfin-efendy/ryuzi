@@ -1,0 +1,119 @@
+{
+  "case": "bash-failures-print",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "4f3775bf-0be8-41d4-8bad-065c41551064",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own, in a kill-on-close job object",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "the conditions of authorization/dont-ask-and-bypass-print.json (fresh directories, environment, git egress guard, refusing logger on the node's assigned port 127.0.0.1:19110, trusted workspace, no settings file, stdin at end of file). The Bash tool runs Git for Windows' bash from its default location",
+    "every case passes --allowedTools Bash, so each call runs without a prompt",
+    "the mock (tools/mock-provider --queue-events queue-1.sse) answers the first request with one six-event Bash tool_use turn (the case's input below) and every later request with 'Mock reply.'",
+    "1 s after the comparator exits, the driver lists the processes it started that are still running, then closes the job"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--queue-events", "queue-1.sse"]
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-p", "Run the failing command.", "--allowedTools", "Bash", "--output-format", "json"],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "nonzero exit with stderr",
+      "argv": ["-p", "Run the failing command.", "--allowedTools", "Bash", "--output-format", "json"],
+      "toolUse": { "id": "toolu_c08_080701", "name": "Bash", "input": { "command": "echo c08-out; echo c08-err >&2; exit 3", "description": "Fail on purpose" } },
+      "expect": {
+        "secondRequestToolResult": { "type": "tool_result", "content": "Exit code 3\nc08-out\nc08-err", "is_error": true, "tool_use_id": "toolu_c08_080701" },
+        "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 2, "result": "Mock reply.", "permission_denials": [] },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "processesLeft": []
+      }
+    },
+    {
+      "name": "timeout input that expires",
+      "argv": ["-p", "Run the slow command.", "--allowedTools", "Bash", "--output-format", "json"],
+      "toolUse": { "id": "toolu_c08_080702", "name": "Bash", "input": { "command": "sleep 8; echo c08-late", "timeout": 1500, "description": "Wait past the timeout" } },
+      "expect": {
+        "secondRequestToolResult": { "type": "tool_result", "content": "Exit code 143\nCommand timed out after 1s", "is_error": true, "tool_use_id": "toolu_c08_080702" },
+        "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 2, "result": "Mock reply.", "permission_denials": [] },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "processesLeft": [],
+        "note": "the command is killed at the timeout, not moved to the background: c08-late is never printed and nothing is left running. The 1500 ms timeout is shown rounded down to whole seconds. The run took 2.46 s to 2.47 s from launch to exit (observed minimum and maximum of the two runs, not compared)"
+      }
+    },
+    {
+      "name": "output beyond the result limit",
+      "argv": ["-p", "Run the long command.", "--allowedTools", "Bash", "--output-format", "json"],
+      "toolUse": { "id": "toolu_c08_080703", "name": "Bash", "input": { "command": "seq 1 40000", "description": "Print many lines" } },
+      "expect": {
+        "secondRequestToolResult": {
+          "tool_use_id": "toolu_c08_080703",
+          "type": "tool_result",
+          "content": "<persisted-output>\nOutput too large (223.5KB). Full output saved to: {profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\{id9}.txt\n\nPreview (first 2KB):\n{previewLines}...\n</persisted-output>",
+          "is_error": false
+        },
+        "previewLines": "lines 1 to 527 of the output, each ending in LF: exactly its first 2000 bytes",
+        "savedFile": "projects/{projectKey}/{sessionId}/tool-results/{id9}.txt in the profile holds the whole output (228894 bytes)",
+        "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 2, "result": "Mock reply.", "permission_denials": [] },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "processesLeft": []
+      }
+    },
+    {
+      "name": "run_in_background",
+      "argv": ["-p", "Run the background command.", "--allowedTools", "Bash", "--output-format", "json"],
+      "toolUse": { "id": "toolu_c08_080704", "name": "Bash", "input": { "command": "sleep 20; echo c08-bg-done", "run_in_background": true, "description": "Wait in the background" } },
+      "expect": {
+        "secondRequestToolResult": {
+          "tool_use_id": "toolu_c08_080704",
+          "type": "tool_result",
+          "content": "Command running in background with ID: {taskId}. Output is being written to: {temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output. You will be notified when it completes. To check interim output, use Read on that file path.",
+          "is_error": false
+        },
+        "thirdRequest": "when the command exits, a third request to claude-opus-5-5 repeats the history and adds a user message: a system-reminder that marks it as an automated background-task event, not user input, followed by <task-notification> with <task-id>{taskId}</task-id>, <tool-use-id>toolu_c08_080704</tool-use-id>, <output-file>{the same path}</output-file>, <status>completed</status> and <summary>Background command \"Wait in the background\" completed (exit code 0)</summary>",
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 1,
+          "result": "Mock reply.",
+          "permission_denials": [],
+          "origin": { "kind": "task-notification", "producer": "session-task", "runId": "{runId}" }
+        },
+        "stdoutKeys": "27: the 26 keys of print/json-result.json with origin inserted after fast_mode_disabled_reason",
+        "outputFile": "tasks/{taskId}.output under the temporary directory holds 'c08-bg-done\\n\\n[exited with code 0]\\n'",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "processesLeft": [],
+        "note": "print mode waits for the background command: the process exits only after the notification turn, 21.15 s to 21.32 s after launch (observed minimum and maximum of the two runs, not compared). The printed result is the notification turn's, not the first turn's"
+      }
+    }
+  ],
+  "expected": {
+    "rule": "With --allowedTools Bash every call runs. A nonzero exit is an error result 'Exit code {n}' followed by stdout and then stderr; a timeout kills the command and reports exit code 143; output over the limit is saved in the profile and replaced by a 2 KB preview; a background command returns at once and, in print mode, holds the process until it ends and its notification turn has been answered.",
+    "providerRequests": "2 per run (3 for run_in_background), all to claude-opus-5-5, each offering the 14 tool names of authorization/bash-default-deny-print.json and no safeguards member",
+    "toolResultKeyOrder": "type, content, is_error, tool_use_id for an error result; tool_use_id, type, content, is_error for the others; cache_control follows",
+    "files": {
+      "workspace": "no entries in any case",
+      "profile": "the entries of print/json-result.json plus session-env/, session-env/{sessionId}/, shell-snapshots/ and shell-snapshots/login-path-{hex32}.sh; the large-output case adds projects/{projectKey}/{sessionId}/, its tool-results/ folder and the saved file; the background case adds .last-cleanup",
+      "temporaryDirectory": ["claude/", "claude/{hex16}/", "claude/{hex16}/{sessionId}/", "claude/{hex16}/{sessionId}/started/", "claude/{hex16}/{sessionId}/tasks/", "and, in the background case, claude/{hex16}/{sessionId}/tasks/{taskId}.output"],
+      "credentialManager": "no target added or removed"
+    },
+    "processesLeft": "none in any case: every process the comparator started had ended 1 s after it exited",
+    "staticReading": "chunk-apeq4vjx.js also holds 'Command did not complete within its {n}s timeout and was moved to the background (ID: …)' and 'Command was moved to the background (ID: …) after running for {n}s'; neither occurred here. chunk-wfknskkg.js builds the persisted-output text, with a 'Preview (start and end)' form and an 'Output exceeded the {limit} persist limit' form that did not occur"
+  },
+  "normalizations": [
+    "{profile} and {temp} are the run's profile and temporary directories, as absolute paths with backslashes; {projectKey} is the workspace path with every non-alphanumeric character replaced by '-'; {sessionId} is a UUID; {hex16} and {hex32} are lowercase hex digits; {id9} and {taskId} are 9 random lowercase letters and digits; {runId} is a random identifier.",
+    "The tool_result object is compared without its cache_control member. Usage, cost, timing and ID fields of the result object are not compared."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout (volatile fields and origin.runId removed), stderr, exit status, every request's model, tool names, roles and tool_results, every directory entry and the processes left. Not covered: the output-size threshold itself (only 223.5 KB was measured), a timeout above the maximum, a background command that outlives a longer wait, a command that is killed while running in print mode, and output on stderr only."
+}

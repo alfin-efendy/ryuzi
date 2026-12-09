@@ -1,0 +1,920 @@
+{
+ "case": "warmup-marketplace-record-120x40",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "43c5b924-c44d-453c-b6a5-bc19eee4b0ef",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "fresh profile, home, app data, temporary and workspace directories for each run, all in one run directory under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH (System32, Windows, Wbem, WindowsPowerShell), plus Git for Windows' cmd directory where a case says git is on PATH; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a refusing loopback logger on the node's assigned proxy port (measured: 127.0.0.1:19110), which answers every connection with 403; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok')",
+  "seeded onboarding: before launch 1 the probe wrote the profile's .claude.json (hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters in customApiKeyResponses.approved, and hasTrustDialogAccepted true for the repository root, keyed by the path with forward slashes) and settings.json ({\"theme\": \"auto\"}). No onboarding screen or trust dialog was shown",
+  "API key profile without a claude.ai account; default model and effort; ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset",
+  "keys are win32-input-mode records; typed text is sent in one write",
+  "a probe watcher polled the profile's top level, sessions/ and backups/ and the temporary directory's claude/ tree about once a millisecond in every launch (as in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc)",
+  "git is on the comparator's PATH (Git for Windows' cmd directory, git version 2.50.1.windows.1), and GIT_SSH_COMMAND names a local stub (Git for Windows' sh running a one-line script) that appends its arguments to a log in the run directory, prints an error and exits 255, so that git's SSH transport opens no connection",
+  "the repositories and launch folders of the two fixtures in 'repositories', made as those fixtures say",
+  "a load monitor sampled the machine's CPU use every 0.5 s and counted the pseudo-console harness processes every second; other probe nodes shared the machine, so the counts include their runs"
+ ],
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [],
+ "stdinUtf8": null,
+ "summary": "whether the warm-up launch (launch 1) of the wave 6 git fixtures records the official plugin marketplace attempt before it exits, with and without concurrent CPU load, and whether the measured launch's empty proxy events depend on that record",
+ "repositories": {
+  "gitc": "mention-list-git-commits-120x40.json (repository with two commits, launched at its root)",
+  "sub": "git-subfolder-and-worktree-120x40.json (repository subfolder: launched in repo\\sub)"
+ },
+ "variants": {
+  "quiet": "launch 1: the composer, 8 s idle, Ctrl+C twice; no load from this probe",
+  "load": "as quiet, with 16 busy-loop processes (one per logical processor) started 1 s before launch 1 and stopped after it exited; CPU use stayed at 100% through launch 1",
+  "late": "launch 1: the composer, 0.3 s idle, a file snapshot of the observed folders, then Ctrl+C twice; the snapshot delays the Ctrl+C to 949-1441 ms after the composer's first frame, after the record (617-724 ms). Evidence 6f5815a0-889b-4893-b896-d60a936e710e. These are the wave 7 'short' runs measured again: in mk-<repository>-short-1 and -2 of evidenceId the Ctrl+C likewise came 1304-1531 ms after the first frame, after the record (591-733 ms), with the same compared values",
+  "early": "launch 1: the composer, then Ctrl+C twice 0.3 s after its first frame, with no snapshot in between; the Ctrl+C came 342-384 ms after the first frame, before any record. Evidence 6f5815a0-889b-4893-b896-d60a936e710e",
+  "none": "no launch 1: the measured launch is the seeded profile's first start"
+ },
+ "timedRule": "launch 1 records the attempt only if its Ctrl+C comes after the record. The record came 632-793 ms after the composer's first frame in the quiet runs (Ctrl+C at 8446-8467 ms), 617-724 ms in the late runs (Ctrl+C at 949-1441 ms) and 5288-8552 ms with every logical processor busy (Ctrl+C at 8508-8992 ms), in each run before its Ctrl+C. In 'early' the Ctrl+C came 342-384 ms after the first frame: launch 1 exited with no officialMarketplace* key in .claude.json, and the measured launch made the attempt itself, as in 'none' (record 629-691 ms after its first frame). How far launch 1 got before that exit (proxy events, SSH commands) depends on the timing; it is given per run under observed and not compared",
+ "staticReading": "at start the comparator runs the official marketplace auto-install unless CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL is set (then it records fail reason policy_blocked) or .claude.json already holds a record that rules it out: installed, policy_blocked, 10 or more attempts, or a next retry time still in the future. It first fetches the marketplace from downloads.claude.ai; when that fails and git is unavailable it records git_unavailable. With git it clones anthropics/claude-plugins-official from github.com over HTTPS and, when that fails, over SSH (git@github.com), which does not use HTTPS_PROXY; on failure it records unknown. Each failure records officialMarketplaceAutoInstallAttempted true, the retry count n, the attempt time and a next retry time 3,600,000 ms x 2^n later (at most 7 days)",
+ "cases": [
+  {
+   "repository": "gitc",
+   "variant": "quiet",
+   "runs": [
+    "mk-gitc-quiet-1",
+    "mk-gitc-quiet-2"
+   ],
+   "launch 1 (warm-up)": {
+    "proxyEvents": [
+     "CONNECT downloads.claude.ai:443",
+     "CONNECT github.com:443"
+    ],
+    "sshCommands": [
+     "-G -o SendEnv=GIT_PROTOCOL git@github.com",
+     "git@github.com git-upload-pack 'anthropics/claude-plugins-official.git'"
+    ],
+    "recorded": {
+     "attempted": true,
+     "installed": false,
+     "failReason": "unknown",
+     "retryCount": 1,
+     "nextRetryAfterAttemptMs": 7200000
+    },
+    "stateAfter": {
+     "attempted": true,
+     "installed": false,
+     "failReason": "unknown",
+     "retryCount": 1,
+     "nextRetryAfterAttemptMs": 7200000
+    }
+   },
+   "launch 2 (measured)": {
+    "proxyEvents": [],
+    "sshCommands": [],
+    "recorded": null,
+    "stateAfter": {
+     "attempted": true,
+     "installed": false,
+     "failReason": "unknown",
+     "retryCount": 1,
+     "nextRetryAfterAttemptMs": 7200000
+    }
+   },
+   "observed": {
+    "launch1": {
+     "proxyEventAtMs": [
+      116,
+      426
+     ],
+     "sshCommandAtMs": [
+      549,
+      766
+     ],
+     "recordAtMs": [
+      632,
+      793
+     ],
+     "ctrlCAtMs": [
+      8446,
+      8457
+     ],
+     "cpuPercentMean": [
+      18.1,
+      31.0
+     ],
+     "pseudoConsoleHarnessProcesses": [
+      2,
+      4
+     ]
+    },
+    "measured": {
+     "ctrlCAtMs": [
+      29327,
+      29335
+     ],
+     "cpuPercentMean": [
+      21.6,
+      25.4
+     ],
+     "pseudoConsoleHarnessProcesses": [
+      2,
+      5
+     ]
+    }
+   },
+   "measuredFiles": {}
+  },
+  {
+   "repository": "gitc",
+   "variant": "load",
+   "runs": [
+    "mk-gitc-load-1",
+    "mk-gitc-load-2"
+   ],
+   "launch 1 (warm-up)": {
+    "proxyEvents": [
+     "CONNECT downloads.claude.ai:443",
+     "CONNECT github.com:443"
+    ],
+    "sshCommands": [
+     "-G -o SendEnv=GIT_PROTOCOL git@github.com",
+     "git@github.com git-upload-pack 'anthropics/claude-plugins-official.git'"
+    ],
+    "recorded": {
+     "attempted": true,
+     "installed": false,
+     "failReason": "unknown",
+     "retryCount": 1,
+     "nextRetryAfterAttemptMs": 7200000
+    },
+    "stateAfter": {
+     "attempted": true,
+     "installed": false,
+     "failReason": "unknown",
+     "retryCount": 1,
+     "nextRetryAfterAttemptMs": 7200000
+    }
+   },
+   "launch 2 (measured)": {
+    "proxyEvents": [],
+    "sshCommands": [],
+    "recorded": null,
+    "stateAfter": {
+     "attempted": true,
+     "installed": false,
+     "failReason": "unknown",
+     "retryCount": 1,
+     "nextRetryAfterAttemptMs": 7200000
+    }
+   },
+   "observed": {
+    "launch1": {
+     "proxyEventAtMs": [
+      3029,
+      6038
+     ],
+     "sshCommandAtMs": [
+      6404,
+      8492
+     ],
+     "recordAtMs": [
+      7613,
+      8552
+     ],
+     "ctrlCAtMs": [
+      8518,
+      8992
+     ],
+     "cpuPercentMean": [
+      100.0,
+      100.0
+     ],
+     "pseudoConsoleHarnessProcesses": [
+      2,
+      4
+     ]
+    },
+    "measured": {
+     "ctrlCAtMs": [
+      29270,
+      29324
+     ],
+     "cpuPercentMean": [
+      22.3,
+      24.1
+     ],
+     "pseudoConsoleHarnessProcesses": [
+      2,
+      5
+     ]
+    }
+   },
+   "measuredFiles": {}
+  },
+  {
+   "repository": "gitc",
+   "variant": "late",
+   "evidenceId": "6f5815a0-889b-4893-b896-d60a936e710e",
+   "runs": [
+    "mk-gitc-late-1",
+    "mk-gitc-late-2"
+   ],
+   "launch 1 (warm-up)": {
+    "proxyEvents": [
+     "CONNECT downloads.claude.ai:443",
+     "CONNECT github.com:443"
+    ],
+    "sshCommands": [
+     "-G -o SendEnv=GIT_PROTOCOL git@github.com",
+     "git@github.com git-upload-pack 'anthropics/claude-plugins-official.git'"
+    ],
+    "recorded": {
+     "attempted": true,
+     "installed": false,
+     "failReason": "unknown",
+     "retryCount": 1,
+     "nextRetryAfterAttemptMs": 7200000
+    },
+    "stateAfter": {
+     "attempted": true,
+     "installed": false,
+     "failReason": "unknown",
+     "retryCount": 1,
+     "nextRetryAfterAttemptMs": 7200000
+    }
+   },
+   "launch 2 (measured)": {
+    "proxyEvents": [],
+    "sshCommands": [],
+    "recorded": null,
+    "stateAfter": {
+     "attempted": true,
+     "installed": false,
+     "failReason": "unknown",
+     "retryCount": 1,
+     "nextRetryAfterAttemptMs": 7200000
+    }
+   },
+   "observed": {
+    "launch1": {
+     "proxyEventAtMs": [
+      121,
+      456
+     ],
+     "sshCommandAtMs": [
+      533,
+      699
+     ],
+     "recordAtMs": [
+      637,
+      724
+     ],
+     "ctrlCAtMs": [
+      1280,
+      1441
+     ],
+     "cpuPercentMean": [
+      29.4,
+      36.6
+     ],
+     "pseudoConsoleHarnessProcesses": [
+      2,
+      2
+     ]
+    },
+    "measured": {
+     "ctrlCAtMs": [
+      29299,
+      29327
+     ],
+     "cpuPercentMean": [
+      16.8,
+      25.4
+     ],
+     "pseudoConsoleHarnessProcesses": [
+      1,
+      2
+     ]
+    }
+   },
+   "measuredFiles": {}
+  },
+  {
+   "repository": "gitc",
+   "variant": "early",
+   "evidenceId": "6f5815a0-889b-4893-b896-d60a936e710e",
+   "runs": [
+    "mk-gitc-early-1",
+    "mk-gitc-early-2"
+   ],
+   "launch 1 (warm-up)": {
+    "recorded": null,
+    "stateAfter": null
+   },
+   "launch 2 (measured)": {
+    "proxyEvents": [
+     "CONNECT downloads.claude.ai:443",
+     "CONNECT github.com:443"
+    ],
+    "sshCommands": [
+     "-G -o SendEnv=GIT_PROTOCOL git@github.com",
+     "git@github.com git-upload-pack 'anthropics/claude-plugins-official.git'"
+    ],
+    "recorded": {
+     "attempted": true,
+     "installed": false,
+     "failReason": "unknown",
+     "retryCount": 1,
+     "nextRetryAfterAttemptMs": 7200000
+    },
+    "stateAfter": {
+     "attempted": true,
+     "installed": false,
+     "failReason": "unknown",
+     "retryCount": 1,
+     "nextRetryAfterAttemptMs": 7200000
+    }
+   },
+   "observed": {
+    "launch1": {
+     "proxyEventsPerRun": {
+      "mk-gitc-early-1": [
+       "CONNECT downloads.claude.ai:443",
+       "CONNECT github.com:443"
+      ],
+      "mk-gitc-early-2": [
+       "CONNECT downloads.claude.ai:443",
+       "CONNECT github.com:443"
+      ]
+     },
+     "sshCommandsPerRun": {
+      "mk-gitc-early-1": [],
+      "mk-gitc-early-2": []
+     },
+     "proxyEventAtMs": [
+      124,
+      439
+     ],
+     "ctrlCAtMs": [
+      342,
+      377
+     ],
+     "cpuPercentMean": [
+      22.6,
+      35.8
+     ],
+     "pseudoConsoleHarnessProcesses": [
+      2,
+      2
+     ]
+    },
+    "measured": {
+     "proxyEventAtMs": [
+      130,
+      409
+     ],
+     "sshCommandAtMs": [
+      535,
+      669
+     ],
+     "recordAtMs": [
+      631,
+      691
+     ],
+     "ctrlCAtMs": [
+      29299,
+      29390
+     ],
+     "cpuPercentMean": [
+      18.0,
+      24.2
+     ],
+     "pseudoConsoleHarnessProcesses": [
+      1,
+      2
+     ]
+    }
+   },
+   "measuredFiles": {}
+  },
+  {
+   "repository": "gitc",
+   "variant": "none",
+   "runs": [
+    "mk-gitc-none-1",
+    "mk-gitc-none-2"
+   ],
+   "launch 2 (measured)": {
+    "proxyEvents": [
+     "CONNECT downloads.claude.ai:443",
+     "CONNECT github.com:443"
+    ],
+    "sshCommands": [
+     "-G -o SendEnv=GIT_PROTOCOL git@github.com",
+     "git@github.com git-upload-pack 'anthropics/claude-plugins-official.git'"
+    ],
+    "recorded": {
+     "attempted": true,
+     "installed": false,
+     "failReason": "unknown",
+     "retryCount": 1,
+     "nextRetryAfterAttemptMs": 7200000
+    },
+    "stateAfter": {
+     "attempted": true,
+     "installed": false,
+     "failReason": "unknown",
+     "retryCount": 1,
+     "nextRetryAfterAttemptMs": 7200000
+    }
+   },
+   "observed": {
+    "measured": {
+     "proxyEventAtMs": [
+      121,
+      389
+     ],
+     "sshCommandAtMs": [
+      535,
+      620
+     ],
+     "recordAtMs": [
+      615,
+      639
+     ],
+     "ctrlCAtMs": [
+      29267,
+      29295
+     ],
+     "cpuPercentMean": [
+      25.7,
+      28.9
+     ],
+     "pseudoConsoleHarnessProcesses": [
+      5,
+      8
+     ]
+    }
+   },
+   "measuredFiles": {
+    "profile": [
+     "added plugins",
+     "added plugins/marketplaces",
+     "added sessions"
+    ],
+    "temp": [
+     "added claude"
+    ]
+   }
+  },
+  {
+   "repository": "sub",
+   "variant": "quiet",
+   "runs": [
+    "mk-sub-quiet-1",
+    "mk-sub-quiet-2"
+   ],
+   "launch 1 (warm-up)": {
+    "proxyEvents": [
+     "CONNECT downloads.claude.ai:443",
+     "CONNECT github.com:443"
+    ],
+    "sshCommands": [
+     "-G -o SendEnv=GIT_PROTOCOL git@github.com",
+     "git@github.com git-upload-pack 'anthropics/claude-plugins-official.git'"
+    ],
+    "recorded": {
+     "attempted": true,
+     "installed": false,
+     "failReason": "unknown",
+     "retryCount": 1,
+     "nextRetryAfterAttemptMs": 7200000
+    },
+    "stateAfter": {
+     "attempted": true,
+     "installed": false,
+     "failReason": "unknown",
+     "retryCount": 1,
+     "nextRetryAfterAttemptMs": 7200000
+    }
+   },
+   "launch 2 (measured)": {
+    "proxyEvents": [],
+    "sshCommands": [],
+    "recorded": null,
+    "stateAfter": {
+     "attempted": true,
+     "installed": false,
+     "failReason": "unknown",
+     "retryCount": 1,
+     "nextRetryAfterAttemptMs": 7200000
+    }
+   },
+   "observed": {
+    "launch1": {
+     "proxyEventAtMs": [
+      114,
+      427
+     ],
+     "sshCommandAtMs": [
+      610,
+      682
+     ],
+     "recordAtMs": [
+      691,
+      706
+     ],
+     "ctrlCAtMs": [
+      8459,
+      8467
+     ],
+     "cpuPercentMean": [
+      20.7,
+      28.9
+     ],
+     "pseudoConsoleHarnessProcesses": [
+      2,
+      4
+     ]
+    },
+    "measured": {
+     "ctrlCAtMs": [
+      41141,
+      41251
+     ],
+     "cpuPercentMean": [
+      21.5,
+      22.5
+     ],
+     "pseudoConsoleHarnessProcesses": [
+      2,
+      4
+     ]
+    }
+   },
+   "measuredFiles": {}
+  },
+  {
+   "repository": "sub",
+   "variant": "load",
+   "runs": [
+    "mk-sub-load-1",
+    "mk-sub-load-2"
+   ],
+   "launch 1 (warm-up)": {
+    "proxyEvents": [
+     "CONNECT downloads.claude.ai:443",
+     "CONNECT github.com:443"
+    ],
+    "sshCommands": [
+     "-G -o SendEnv=GIT_PROTOCOL git@github.com",
+     "git@github.com git-upload-pack 'anthropics/claude-plugins-official.git'"
+    ],
+    "recorded": {
+     "attempted": true,
+     "installed": false,
+     "failReason": "unknown",
+     "retryCount": 1,
+     "nextRetryAfterAttemptMs": 7200000
+    },
+    "stateAfter": {
+     "attempted": true,
+     "installed": false,
+     "failReason": "unknown",
+     "retryCount": 1,
+     "nextRetryAfterAttemptMs": 7200000
+    }
+   },
+   "launch 2 (measured)": {
+    "proxyEvents": [],
+    "sshCommands": [],
+    "recorded": null,
+    "stateAfter": {
+     "attempted": true,
+     "installed": false,
+     "failReason": "unknown",
+     "retryCount": 1,
+     "nextRetryAfterAttemptMs": 7200000
+    }
+   },
+   "observed": {
+    "launch1": {
+     "proxyEventAtMs": [
+      879,
+      3302
+     ],
+     "sshCommandAtMs": [
+      4402,
+      6772
+     ],
+     "recordAtMs": [
+      5288,
+      6946
+     ],
+     "ctrlCAtMs": [
+      8508,
+      8570
+     ],
+     "cpuPercentMean": [
+      100.0,
+      100.0
+     ],
+     "pseudoConsoleHarnessProcesses": [
+      2,
+      3
+     ]
+    },
+    "measured": {
+     "ctrlCAtMs": [
+      41116,
+      41196
+     ],
+     "cpuPercentMean": [
+      21.2,
+      25.5
+     ],
+     "pseudoConsoleHarnessProcesses": [
+      3,
+      8
+     ]
+    }
+   },
+   "measuredFiles": {}
+  },
+  {
+   "repository": "sub",
+   "variant": "late",
+   "evidenceId": "6f5815a0-889b-4893-b896-d60a936e710e",
+   "runs": [
+    "mk-sub-late-1",
+    "mk-sub-late-2"
+   ],
+   "launch 1 (warm-up)": {
+    "proxyEvents": [
+     "CONNECT downloads.claude.ai:443",
+     "CONNECT github.com:443"
+    ],
+    "sshCommands": [
+     "-G -o SendEnv=GIT_PROTOCOL git@github.com",
+     "git@github.com git-upload-pack 'anthropics/claude-plugins-official.git'"
+    ],
+    "recorded": {
+     "attempted": true,
+     "installed": false,
+     "failReason": "unknown",
+     "retryCount": 1,
+     "nextRetryAfterAttemptMs": 7200000
+    },
+    "stateAfter": {
+     "attempted": true,
+     "installed": false,
+     "failReason": "unknown",
+     "retryCount": 1,
+     "nextRetryAfterAttemptMs": 7200000
+    }
+   },
+   "launch 2 (measured)": {
+    "proxyEvents": [],
+    "sshCommands": [],
+    "recorded": null,
+    "stateAfter": {
+     "attempted": true,
+     "installed": false,
+     "failReason": "unknown",
+     "retryCount": 1,
+     "nextRetryAfterAttemptMs": 7200000
+    }
+   },
+   "observed": {
+    "launch1": {
+     "proxyEventAtMs": [
+      116,
+      380
+     ],
+     "sshCommandAtMs": [
+      526,
+      601
+     ],
+     "recordAtMs": [
+      617,
+      621
+     ],
+     "ctrlCAtMs": [
+      949,
+      1340
+     ],
+     "cpuPercentMean": [
+      24.6,
+      28.3
+     ],
+     "pseudoConsoleHarnessProcesses": [
+      2,
+      2
+     ]
+    },
+    "measured": {
+     "ctrlCAtMs": [
+      41295,
+      41332
+     ],
+     "cpuPercentMean": [
+      12.9,
+      15.4
+     ],
+     "pseudoConsoleHarnessProcesses": [
+      1,
+      3
+     ]
+    }
+   },
+   "measuredFiles": {}
+  },
+  {
+   "repository": "sub",
+   "variant": "early",
+   "evidenceId": "6f5815a0-889b-4893-b896-d60a936e710e",
+   "runs": [
+    "mk-sub-early-1",
+    "mk-sub-early-2"
+   ],
+   "launch 1 (warm-up)": {
+    "recorded": null,
+    "stateAfter": null
+   },
+   "launch 2 (measured)": {
+    "proxyEvents": [
+     "CONNECT downloads.claude.ai:443",
+     "CONNECT github.com:443"
+    ],
+    "sshCommands": [
+     "-G -o SendEnv=GIT_PROTOCOL git@github.com",
+     "git@github.com git-upload-pack 'anthropics/claude-plugins-official.git'"
+    ],
+    "recorded": {
+     "attempted": true,
+     "installed": false,
+     "failReason": "unknown",
+     "retryCount": 1,
+     "nextRetryAfterAttemptMs": 7200000
+    },
+    "stateAfter": {
+     "attempted": true,
+     "installed": false,
+     "failReason": "unknown",
+     "retryCount": 1,
+     "nextRetryAfterAttemptMs": 7200000
+    }
+   },
+   "observed": {
+    "launch1": {
+     "proxyEventsPerRun": {
+      "mk-sub-early-1": [
+       "CONNECT downloads.claude.ai:443",
+       "CONNECT github.com:443"
+      ],
+      "mk-sub-early-2": [
+       "CONNECT downloads.claude.ai:443",
+       "CONNECT github.com:443"
+      ]
+     },
+     "sshCommandsPerRun": {
+      "mk-sub-early-1": [
+       "-G -o SendEnv=GIT_PROTOCOL git@github.com"
+      ],
+      "mk-sub-early-2": []
+     },
+     "proxyEventAtMs": [
+      132,
+      408
+     ],
+     "sshCommandAtMs": [
+      547,
+      547
+     ],
+     "ctrlCAtMs": [
+      343,
+      384
+     ],
+     "cpuPercentMean": [
+      21.4,
+      30.2
+     ],
+     "pseudoConsoleHarnessProcesses": [
+      2,
+      2
+     ]
+    },
+    "measured": {
+     "proxyEventAtMs": [
+      124,
+      400
+     ],
+     "sshCommandAtMs": [
+      540,
+      634
+     ],
+     "recordAtMs": [
+      629,
+      656
+     ],
+     "ctrlCAtMs": [
+      41339,
+      41401
+     ],
+     "cpuPercentMean": [
+      15.0,
+      15.8
+     ],
+     "pseudoConsoleHarnessProcesses": [
+      2,
+      2
+     ]
+    }
+   },
+   "measuredFiles": {}
+  },
+  {
+   "repository": "sub",
+   "variant": "none",
+   "runs": [
+    "mk-sub-none-1",
+    "mk-sub-none-2"
+   ],
+   "launch 2 (measured)": {
+    "proxyEvents": [
+     "CONNECT downloads.claude.ai:443",
+     "CONNECT github.com:443"
+    ],
+    "sshCommands": [
+     "-G -o SendEnv=GIT_PROTOCOL git@github.com",
+     "git@github.com git-upload-pack 'anthropics/claude-plugins-official.git'"
+    ],
+    "recorded": {
+     "attempted": true,
+     "installed": false,
+     "failReason": "unknown",
+     "retryCount": 1,
+     "nextRetryAfterAttemptMs": 7200000
+    },
+    "stateAfter": {
+     "attempted": true,
+     "installed": false,
+     "failReason": "unknown",
+     "retryCount": 1,
+     "nextRetryAfterAttemptMs": 7200000
+    }
+   },
+   "observed": {
+    "measured": {
+     "proxyEventAtMs": [
+      130,
+      1748
+     ],
+     "sshCommandAtMs": [
+      561,
+      2202
+     ],
+     "recordAtMs": [
+      636,
+      2241
+     ],
+     "ctrlCAtMs": [
+      41079,
+      42069
+     ],
+     "cpuPercentMean": [
+      17.4,
+      36.4
+     ],
+     "pseudoConsoleHarnessProcesses": [
+      3,
+      8
+     ]
+    }
+   },
+   "measuredFiles": {
+    "profile": [
+     "added plugins",
+     "added plugins/marketplaces",
+     "added sessions"
+    ],
+    "temp": [
+     "added claude"
+    ]
+   },
+   "measuredTransientFiles": [
+    "profile: plugins/marketplace-move-{hex12}.lock",
+    "temp: claude-ssh-config-{id}"
+   ]
+  }
+ ],
+ "precondition": "The measured launches of the fixtures that use a warm-up launch 1 (conditions) show empty proxyEvents only because launch 1 recorded the marketplace attempt in .claude.json before it exited, with a next retry time after the measured launch's start (timedRule). In every run here whose launch 1 recorded it (quiet, load and late), the measured launch opened no proxy connection and ran no SSH command. Without that record ('none', and 'early', whose Ctrl+C came first), the measured launch made the attempt itself: CONNECT downloads.claude.ai:443 and CONNECT github.com:443 at the proxy and two SSH commands, while every row, selection and drawn cursor of the fixtures' steps stayed the same. In the quiet runs launch 1 recorded the attempt 632-793 ms after the composer's first frame; with every logical processor busy it took 5288-8552 ms, against Ctrl+C at 8508-8992 ms, so the 8 s idle is not a safe margin under load (in the wave 6 verification, R2's run sub-1 did not meet it under load)",
+ "normalizations": [
+  "Times in observed are ms from the composer's first frame (the output chunk that first holds 'auto mode on'), on the watcher's clock; harness times are mapped to it with the watcher's /sync post. They are the smallest and largest values of the case's runs, observed, not compared, and not bounds.",
+  "proxyEvents lists the CONNECT requests the refusing logger answered with 403, in order. sshCommands lists the stub's arguments in order: git's '-G' query and then the clone's 'git-upload-pack' command.",
+  "recorded is the officialMarketplace* state the watcher first read with a new attempt time during the launch (null when the launch made no attempt); stateAfter is the state in .claude.json after the launch. nextRetryAfterAttemptMs is the next retry time minus the attempt time.",
+  "measuredFiles lists the measured launch's file changes as in the fixtures (profile, home, temp; .claude.json, its backups and the session files left out), without the files a launch added and removed again; measuredTransientFiles lists those, from any run of the case: whether a step's snapshot catches them depends on its timing, so they are observed, not compared ({hex12} and {id} vary).",
+  "The measured launch's rows, selections and drawn cursors were compared with the committed fixtures by check2.py in the driver/ of the case's evidence: rows inside pathDependentRows are left out, and a step read about 500 ms after it settled is compared with rowsAbout500msLater where the fixture gives it.",
+  "A case with its own evidenceId (late and early) rests on that evidence; the other cases rest on the fixture's evidenceId. In 'early', launch 1's recorded and stateAfter are compared (null: no officialMarketplace* key), and its proxy events and SSH commands are given per run under observed (proxyEventsPerRun, sshCommandsPerRun) and not compared; every SSH stub line of a run fell inside a launch's wall-clock window."
+ ],
+ "coverage": "Two runs of each repository and variant, each in its own fresh run directory (mk-<repository>-<variant>-1 and -2 of the case's evidence), agreed on every compared value of 'cases'; the times under 'observed', and launch 1's proxy events and SSH commands in 'early', are observed, not compared. The measured launch of all 16 runs of evidenceId and all 8 runs of 6f5815a0-889b-4893-b896-d60a936e710e agreed with the committed fixture it repeats on every row, selection and drawn cursor (normalizations). The wave 7 'short' case of evidenceId stated launch 1's record and the measured launch's empty proxyEvents as fixed values; they hold only when the Ctrl+C comes after the record, so it is replaced by 'late' and 'early'. In the independent verification 19920cd3-86f3-469e-bf16-31519860ba15 of the short case, launch 1's Ctrl+C came 316-318 ms after the first frame; launch 1 made both CONNECTs (in gitc also both SSH commands) and exited without a record, and launch 2 made the attempt itself, as in 'early'. Other probe nodes ran on the machine at the same time. Unverified: launch 1 under load in the case without git (fixtures with git_unavailable record it after a single refused CONNECT), a Ctrl+C between launch 1's last SSH command and the record, a slower network refusal, and what git's own ssh would have reached in the wave 6 evidence, whose runs had no stub"
+}

@@ -1,0 +1,108 @@
+{
+  "case": "composer-narrow-classic",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "8dcd4cb0-a2b3-4c4d-af68-d4b5bef45773",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the probe directories, environment and seeded onboarding of fixtures/terminal/lone-esc-hold-120x40.json, with the classic renderer selected by settings.json (\"tui\": \"default\"): trusted workspace, program run directly in the pseudo console, no connection opened (the loopback logger used as proxy and base URL logged none)",
+    "two workspace paths: a short one of 34 characters ('…\\cnNNs\\rNN\\ws') and the 170-character path of fixtures/terminal/header-path-overflow.json ('…\\cnNNl\\rNN\\ws-ppp…')",
+    "one launch per run with no input until the exit: the composer's first frame, a snapshot 2.5 s after it and one 10.8-10.9 s after it, then Ctrl+C twice. Two runs per size and path, each in a fresh profile: cn70s and cn70l at 70x24, cn60s and cn60l at 60x20, cn40s and cn40l at 40x20 (r01 and r02 of evidenceId)"
+  ],
+  "sizes": [{ "columns": 70, "rows": 24 }, { "columns": 60, "rows": 20 }, { "columns": 40, "rows": 20 }],
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "rules": {
+      "header": "the classic header of fixtures/terminal/classic-header-path.json, from row 0 of the main screen: at 70 and 60 columns three rows, '{logo} {productName} v{version}', '{logo} {activeModelLabel} · {billingLabel}', '{logo} {workspace}'. At 40 columns four rows, as in the fullscreen header at 40 columns (fixtures/terminal/composer-narrow-widths.json): the name and version with 11 spaces in place of the logo, then the model, the billing label and the path beside the logo",
+      "path": "cut to max(columns − 15, 20) cells as in the fullscreen header: the short path is whole at 70 and 60 columns (34 cells) and cut at 40; the long path keeps its first columns − 16 characters, then '…' (55 cells at 70 columns, 45 at 60, 25 at 40)",
+      "notice": "the auto-mode notice rows of the fullscreen renderer at the same width (fixtures/terminal/composer-narrow-widths.json), one blank row below the header",
+      "frame": "below the notice and one blank row: a full-width rule, the prompt row with the drawn cursor at column 2, a full-width rule and the footer row",
+      "footerAndEffort": "in the first frame the footer is '  ⏵⏵ auto mode on' with the effort notice on the same row, ending at cell columns − 2. When the footer gains ' (shift+tab to cycle) · ← for agents' (70 and 60 columns) or ' (shift+tab to cycle)' (40 columns), the effort notice moves to a row of its own below the footer, at the same cells, and the frame grows by one row. When the effort notice expires the row is removed, and at 70 and 60 columns the agents suffix is erased just after it; the frame is back to four rows with the footer '  ⏵⏵ auto mode on (shift+tab to cycle)'",
+      "timed": "observed with evidenceId, not compared: the footer suffix and the effort row's move came 89-121 ms after the first frame; the effort row was removed 9970-9980 ms after it, and the agents suffix erased 9999-10012 ms after it (70 and 60 columns)"
+    },
+    "70x24": {
+      "buffer": "main",
+      "firstFrame": {
+        "0": "{logo} {productName} v{version}",
+        "1": "{logo} {activeModelLabel} · {billingLabel}",
+        "2": "{logo} {workspace}",
+        "4": "▎ Auto mode is now {productName}'s default permission mode.",
+        "5": "▎ Auto mode lets {assistantName} handle permission prompts automatically.",
+        "6": "▎ {assistantName} checks each tool call for risky actions and prompt injection",
+        "7": "▎ before executing, runs the ones it assesses as lower-risk, and",
+        "8": "▎ blocks the rest.",
+        "9": "▎ {permissionModesDocsUrl}",
+        "11": "{ruleFullWidth}",
+        "12": "❯ ",
+        "13": "{ruleFullWidth}",
+        "14": "  ⏵⏵ auto mode on{padTo50}◐ medium · /effort"
+      },
+      "at2.5s": { "14": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents", "15": "{padTo50}◐ medium · /effort" },
+      "at10.8s": { "14": "  ⏵⏵ auto mode on (shift+tab to cycle)", "15": "" },
+      "workspaceLong": "{workspace[0:54]}…"
+    },
+    "60x20": {
+      "buffer": "main",
+      "firstFrame": {
+        "0": "{logo} {productName} v{version}",
+        "1": "{logo} {activeModelLabel} · {billingLabel}",
+        "2": "{logo} {workspace}",
+        "4": "▎ Auto mode is now {productName}'s default permission mode.",
+        "5": "▎ Auto mode lets {assistantName} handle permission prompts",
+        "6": "▎ automatically. {assistantName} checks each tool call for risky",
+        "7": "▎ actions and prompt injection before executing, runs the",
+        "8": "▎ ones it assesses as lower-risk, and blocks the rest.",
+        "9": "▎ {permissionModesDocsUrl}",
+        "11": "{ruleFullWidth}",
+        "12": "❯ ",
+        "13": "{ruleFullWidth}",
+        "14": "  ⏵⏵ auto mode on{padTo40}◐ medium · /effort"
+      },
+      "at2.5s": { "14": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents", "15": "{padTo40}◐ medium · /effort" },
+      "at10.8s": { "14": "  ⏵⏵ auto mode on (shift+tab to cycle)", "15": "" },
+      "workspaceLong": "{workspace[0:44]}…"
+    },
+    "40x20": {
+      "buffer": "main",
+      "firstFrame": {
+        "0": "{pad11}{productName} v{version}",
+        "1": "{logo} {activeModelLabel}",
+        "2": "{logo} {billingLabel}",
+        "3": "{logo} {workspace[0:24]}…",
+        "5": "▎ Auto mode is now {productName}'s default",
+        "6": "▎ permission mode.",
+        "7": "▎ Auto mode lets {assistantName} handle",
+        "8": "▎ permission prompts automatically.",
+        "9": "▎ {assistantName} checks each tool call for risky",
+        "10": "▎ actions and prompt injection before",
+        "11": "▎ executing, runs the ones it assesses",
+        "12": "▎ as lower-risk, and blocks the rest.",
+        "13": "▎ {permissionModesDocsUrl[0:38]}",
+        "14": "▎ {permissionModesDocsUrl[38:]}",
+        "16": "{ruleFullWidth}",
+        "17": "❯ ",
+        "18": "{ruleFullWidth}",
+        "19": "  ⏵⏵ auto mode on{padTo20}◐ medium · /effort"
+      },
+      "at2.5s": {
+        "rows": { "0": "{logo} {billingLabel}", "1": "{logo} {workspace[0:24]}…", "3": "▎ Auto mode is now {productName}'s default", "12": "▎ {permissionModesDocsUrl[38:]}", "14": "{ruleFullWidth}", "15": "❯ ", "16": "{ruleFullWidth}", "17": "  ⏵⏵ auto mode on (shift+tab to cycle)", "18": "{padTo20}◐ medium · /effort", "19": "" },
+        "note": "the output no longer fits the 20 rows: the screen scrolled two rows, the notice and frame rows are those of the first frame two rows higher, and the frame's extra row is the effort row. The harness counted two lines of scrollback (the name-and-version row and the model row)"
+      },
+      "at10.8s": {
+        "rows": { "0": "{logo} {activeModelLabel}", "1": "{logo} {billingLabel}", "2": "{logo} {workspace[0:24]}…", "4": "▎ Auto mode is now {productName}'s default", "13": "▎ {permissionModesDocsUrl[38:]}", "15": "{ruleFullWidth}", "16": "❯ ", "17": "{ruleFullWidth}", "18": "  ⏵⏵ auto mode on (shift+tab to cycle)", "19": "" },
+        "note": "when the effort row is removed the screen is repainted from its top row in one write and shows the header from its model row, one row lower than at 2.5 s; row 19 stays blank. The harness's scrollback count stays at two lines"
+      },
+      "workspaceLong": "{workspace[0:24]}…, the same cut as the short path"
+    },
+    "drawnCursor": "the inverse cell after '❯ ', column 2 of the prompt row, at every size and snapshot",
+    "exit": "Ctrl+C twice exits 0 at every size, the classic frame staying on the main screen with the Ctrl+C hint, as in fixtures/terminal/exit-paths.json"
+  },
+  "negativePath": "the fullscreen renderer at the same sizes keeps the effort notice on a row of its own above the frame from the first frame (fixtures/terminal/composer-narrow-widths.json), and at 120 columns the classic footer row holds both the suffix and the effort notice (fixtures/terminal/composer-editing-classic-120x40.json)",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/first-run-120x40.json; {padToN} pads with spaces so that the text after it starts at cell N (counted from 0), {pad11} is 11 spaces, {workspace[a:b]} and {permissionModesDocsUrl[a:b]} are slices by characters. The composer prompt is ❯ followed by U+00A0, compared as a space; trailing spaces are ignored. The rows of the long path differ from those of the short path only in the path row.",
+    "Rows are those of the snapshots at the first frame, 2.5 s and 10.8-10.9 s after it; 'at2.5s' and 'at10.8s' list the rows that changed, and at 40x20 also rows that moved. Byte sequences and timing are not compared."
+  ],
+  "coverage": "Two runs per size and path in separate fresh profiles agreed on every snapshot (visible rows with the run label normalized, buffer, drawn cursor, process state and exit code). Not covered: Windows Terminal itself, widths between the measured ones, heights other than those listed, drafts, keys and dialogs at these widths. Widths below 40 in the classic renderer are in fixtures/terminal/widths-below-40.json. What each run left: the profile's .claude.json, settings.json, one backup and an empty sessions/; an empty claude/ in the temporary directory; home and workspace unchanged."
+}

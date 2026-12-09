@@ -1,0 +1,11 @@
+# Third-party notices
+
+This file lists third-party code adapted into Ryuzi's sources, with its license notice, and third-party behavior that Ryuzi's sources reproduce without using the third party's code.
+
+## Adapted code
+
+None.
+
+## Behavior matched
+
+- **Fuse.js** (<https://github.com/krisk/Fuse>), Apache License 2.0, by Kiro Risk. `src/domain/fuzzy.rs` ranks the command menu as the comparator's matcher does. That matcher is the comparator's own code, not Fuse.js, but it scores as Fuse.js does: a bitap grade of errors over the pattern's length plus the distance over 100, a floor of 0.001, `Number.EPSILON` for an exact match, a field-length norm of 1 / sqrt(words) rounded to three decimals, and an item score that multiplies each text's grade raised to its weight times its norm. No Fuse.js code is included or adapted, so its license text is not reproduced here.

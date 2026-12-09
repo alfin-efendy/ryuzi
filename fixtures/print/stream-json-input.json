@@ -1,0 +1,839 @@
+{
+  "case": "print-stream-json-input",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "64ccb11c-c4ea-4e87-81dd-5b18a8fe70c9",
+  "remeasurement": {
+    "evidenceId": "866da4de-56f6-4963-8a22-164dd8f7d711",
+    "why": "the independent verifier of 056edb2 (evidence f6f9d984-21a5-494c-b3b4-3fce051cd045) found only claude/ in the temporary directory of its run sjin1-two-user-records-1, which exited 1026.7 ms after start; the earlier version of this fixture listed claude/fswatch-probe-{hex12}/ and its probe file as always present",
+    "conditions": "the conditions above, with the same driver, the same mock and conpty-capture sources and a probe root of its own; every variant ran three times in separate fresh profiles, up to eight runs at a time",
+    "runs": {
+      "one-user-record": [
+        "fix-sjin-one-1",
+        "fix-sjin-one-2",
+        "fix-sjin-one-3"
+      ],
+      "two-user-records": [
+        "fix-sjin-two-1",
+        "fix-sjin-two-2",
+        "fix-sjin-two-3"
+      ],
+      "malformed-line": [
+        "fix-sjin-malformed-1",
+        "fix-sjin-malformed-2",
+        "fix-sjin-malformed-3"
+      ],
+      "user-record-then-malformed-line": [
+        "fix-sjin-record-then-malformed-1",
+        "fix-sjin-record-then-malformed-2",
+        "fix-sjin-record-then-malformed-3"
+      ],
+      "no-record": [
+        "fix-sjin-empty-1",
+        "fix-sjin-empty-2",
+        "fix-sjin-empty-3"
+      ]
+    },
+    "observedExitMs": {
+      "one-user-record": [
+        718,
+        765,
+        800
+      ],
+      "two-user-records": [
+        769,
+        754,
+        734
+      ],
+      "malformed-line": [
+        467,
+        439,
+        420
+      ],
+      "user-record-then-malformed-line": [
+        473,
+        451,
+        480
+      ],
+      "no-record": [
+        468,
+        433,
+        430
+      ]
+    },
+    "result": "every run matched every compared value of its variant (stdout records, stderr, exit status, request count, responses and request history) and the compared entries of its files group; the second request of two-user-records followed the first response by 61-66 ms. All 15 runs left claude/fswatch-probe-{hex12}/ and its probe file in the temporary directory",
+    "control": "runs fix-sjinslow-one-1 and fix-sjinslow-one-2: the one-user-record input with the reply released on 250 ms ticks, otherwise the same conditions; exit 0 after 2346 and 2315 ms, and the temporary directory held only claude/"
+  },
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor (checked before each run); the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
+    "the environment is built from scratch: SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS, a minimal PATH (system32, Windows, Wbem, WindowsPowerShell), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w7AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19150 and NO_COLOR=1; ProgramFiles is not set",
+    "127.0.0.1:19150 is owned by the probe for the whole session; it logs and refuses every connection, and it logged none during any print run",
+    "the comparator runs in its own hidden console with Ctrl+C processing enabled, inside a job object that ends it if the driver stops; stdin is piped, carries the variant's bytes and is then closed (the whole input is written in one write before the close); stdout and stderr are piped separately",
+    "the loopback mock is tools/mock-provider as changed on this branch (main's status, close and reset plans plus the reset:N plan), built outside the repository; it applies its --respond plans, in order, to requests for claude-opus-5-5. No print run requested any other model",
+    "the mock answers its first targeted request with 'Hello world.' and its second with 'Goodbye world.', each as seven SSE events released without delay; the no-record variant's plan has only the first reply"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}"
+  },
+  "argv": [
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+  ],
+  "stdinUtf8": "see variants",
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "{providerPlan}"
+    ]
+  },
+  "expected": {
+    "recordFormat": "a user record is {\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":TEXT}} on one line; the prompt comes only from stdin, no prompt argument is given",
+    "malformedInput": "a line that is not JSON ends the process at once with exit 1 and one stderr line, 'Error parsing streaming input line (type={type or unknown}, {length} chars): {error name}'; nothing is written to stdout and no request is sent, even for valid records before it in the same read",
+    "emptyInput": "stdin closed with no record: exit 0, no stdout, no stderr, no request",
+    "staticRule": "chunk-f1f52pf1.js: a line that fails to parse goes to exitOnFatalInput, which writes the message with console.error, drains the write queue for up to 2000 ms and calls process.exit(1); the message is built by the function that names the line's type (from a \"type\":\"...\" match), its length and the error's name"
+  },
+  "variants": [
+    {
+      "variant": "one-user-record",
+      "stdinUtf8": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Say hello.\"}}\n",
+      "stdin": "one user record, LF",
+      "providerPlan": [
+        "--respond",
+        "reply:Hello world.",
+        "--respond",
+        "reply:Goodbye world."
+      ],
+      "runs": [
+        "sjin-one-1",
+        "sjin-one-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_mock_000001",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000001"
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "end_turn",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0.00014800000000000002,
+              "usage": {
+                "input_tokens": 12,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 5,
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 5,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00014800000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "Hello world.",
+              "ttft_ms": "{ms}",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid}",
+              "ttft_stream_ms": "{ms}",
+              "time_to_request_ms": "{ms}",
+              "first_content_frame_ms": "{ms}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 5,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00014800000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 1,
+        "responses": [
+          200
+        ],
+        "requestHistory": [
+          [
+            {
+              "role": "user",
+              "text": [
+                "{systemReminder}",
+                "Say hello."
+              ]
+            },
+            {
+              "role": "system",
+              "text": [
+                "{environment}"
+              ]
+            }
+          ]
+        ],
+        "observedExitMs": [
+          743,
+          742
+        ]
+      }
+    },
+    {
+      "variant": "two-user-records",
+      "stdinUtf8": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Say hello.\"}}\n{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Say goodbye.\"}}\n",
+      "stdin": "two user records, each followed by LF",
+      "providerPlan": [
+        "--respond",
+        "reply:Hello world.",
+        "--respond",
+        "reply:Goodbye world."
+      ],
+      "runs": [
+        "sjin-two-1",
+        "sjin-two-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_mock_000001",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000001"
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "end_turn",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0.00014800000000000002,
+              "usage": {
+                "input_tokens": 12,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 5,
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 5,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00014800000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "Hello world.",
+              "ttft_ms": "{ms}",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid}",
+              "ttft_stream_ms": "{ms}",
+              "time_to_request_ms": "{ms}",
+              "first_content_frame_ms": "{ms}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 5,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00014800000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_mock_000002",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Goodbye world."
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000002"
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "end_turn",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0.00029600000000000004,
+              "usage": {
+                "input_tokens": 12,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 5,
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {
+                "claude-opus-5-5": {
+                  "inputTokens": 24,
+                  "outputTokens": 10,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00029600000000000004,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "Goodbye world.",
+              "ttft_ms": "{ms}",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid}",
+              "ttft_stream_ms": "{ms}",
+              "time_to_request_ms": "{ms}",
+              "first_content_frame_ms": "{ms}",
+              "queued_turn_count": 0,
+              "result_index": 1,
+              "model_usage_since_last_result": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 5,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00014800000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 2,
+        "responses": [
+          200,
+          200
+        ],
+        "requestHistory": [
+          [
+            {
+              "role": "user",
+              "text": [
+                "{systemReminder}",
+                "Say hello."
+              ]
+            },
+            {
+              "role": "system",
+              "text": [
+                "{environment}"
+              ]
+            }
+          ],
+          [
+            {
+              "role": "user",
+              "text": [
+                "{systemReminder}",
+                "Say hello."
+              ]
+            },
+            {
+              "role": "system",
+              "text": [
+                "{environment}"
+              ]
+            },
+            {
+              "role": "assistant",
+              "text": [
+                "Hello world."
+              ]
+            },
+            {
+              "role": "user",
+              "text": [
+                "Say goodbye."
+              ]
+            }
+          ]
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            75,
+            90
+          ]
+        },
+        "observedExitMs": [
+          1021,
+          841
+        ],
+        "turns": "each record runs as its own Turn, one after the other: each Turn writes its own system/init, assistant and result records; the second result has result_index 1 and a total_cost_usd that includes the first Turn",
+        "secondRequest": "sent after the first Turn's result; its history holds the first prompt, the first reply and the second prompt (with cache_control on the new user text block)"
+      }
+    },
+    {
+      "variant": "malformed-line",
+      "stdinUtf8": "this is not json\n",
+      "stdin": "the line 'this is not json', LF",
+      "providerPlan": [
+        "--respond",
+        "reply:Hello world.",
+        "--respond",
+        "reply:Goodbye world."
+      ],
+      "runs": [
+        "sjin-malformed-1",
+        "sjin-malformed-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "Error parsing streaming input line (type=unknown, 16 chars): SyntaxError\n",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "responses": [],
+        "observedExitMs": [
+          575,
+          569
+        ],
+        "note": "no stdout record at all, not even system/init; the line's length (16) and the JSON.parse error's name are named, and the type is 'unknown' because no \"type\" field was found"
+      }
+    },
+    {
+      "variant": "user-record-then-malformed-line",
+      "stdinUtf8": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Say hello.\"}}\nthis is not json\n",
+      "stdin": "one user record, LF, then 'this is not json', LF, in the same write",
+      "providerPlan": [
+        "--respond",
+        "reply:Hello world.",
+        "--respond",
+        "reply:Goodbye world."
+      ],
+      "runs": [
+        "sjin-record-then-malformed-1",
+        "sjin-record-then-malformed-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "Error parsing streaming input line (type=unknown, 16 chars): SyntaxError\n",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "responses": [],
+        "observedExitMs": [
+          637,
+          956
+        ],
+        "note": "the valid record before the malformed line is not run: no request, no system/init; the profile gets projects/{projectKey}/memory/ but no session file"
+      }
+    },
+    {
+      "variant": "no-record",
+      "stdinUtf8": "",
+      "stdin": "nothing; stdin is closed at once",
+      "providerPlan": [
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "sjin-empty-1",
+        "sjin-empty-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 0,
+        "responses": [],
+        "observedExitMs": [
+          813,
+          638
+        ],
+        "note": "exit 0 with empty stdout and stderr: no system/init, no result record"
+      }
+    }
+  ],
+  "files": {
+    "per variant": {
+      "one-user-record and two-user-records": {
+        "profile": [
+          ".claude.json",
+          "backups/",
+          "backups/.claude.json.backup.{epochMs}",
+          "plugins/",
+          "plugins/store/",
+          "plugins/store/cc-plugin-agents-md_builtin-{hash}.json",
+          "projects/",
+          "projects/{projectKey}/",
+          "projects/{projectKey}/memory/",
+          "projects/{projectKey}/{sessionId}.jsonl",
+          "sessions/"
+        ],
+        "temporary directory": [
+          "claude/"
+        ],
+        "temporary directory, only in some runs (timing-dependent, not compared)": [
+          "claude/fswatch-probe-{hex12}/",
+          "claude/fswatch-probe-{hex12}/probe"
+        ],
+        "workspace": "no entries",
+        "app data (Roaming and Local)": "no entries",
+        "home": "no entries outside the probe directories",
+        "credentialManager": "no target added or removed"
+      },
+      "malformed-line and no-record": {
+        "profile": [
+          ".claude.json",
+          "backups/",
+          "backups/.claude.json.backup.{epochMs}",
+          "sessions/"
+        ],
+        "temporary directory": [
+          "claude/"
+        ],
+        "temporary directory, only in some runs (timing-dependent, not compared)": [
+          "claude/fswatch-probe-{hex12}/",
+          "claude/fswatch-probe-{hex12}/probe"
+        ],
+        "workspace": "no entries",
+        "app data (Roaming and Local)": "no entries",
+        "home": "no entries outside the probe directories",
+        "credentialManager": "no target added or removed"
+      },
+      "user-record-then-malformed-line": {
+        "profile": [
+          ".claude.json",
+          "backups/",
+          "backups/.claude.json.backup.{epochMs}",
+          "projects/",
+          "projects/{projectKey}/",
+          "projects/{projectKey}/memory/",
+          "sessions/"
+        ],
+        "temporary directory": [
+          "claude/"
+        ],
+        "temporary directory, only in some runs (timing-dependent, not compared)": [
+          "claude/fswatch-probe-{hex12}/",
+          "claude/fswatch-probe-{hex12}/probe"
+        ],
+        "workspace": "no entries",
+        "app data (Roaming and Local)": "no entries",
+        "home": "no entries outside the probe directories",
+        "credentialManager": "no target added or removed"
+      }
+    },
+    "note": "claude/fswatch-probe-{hex12}/ is a file-watch probe. Static reading (chunk-yx01g0pp.js): the probe makes that directory and its probe file, rewrites the file every 100 ms until the watcher reports a change or 1500 ms pass, waits 200 ms, closes the watcher and removes the directory; a process that exits before the removal leaves it behind. Observed: present in all 10 runs of evidenceId and all 15 runs of the re-measurement (exits 420-800 ms); absent in the verifier's run sjin1-two-user-records-1 (evidence f6f9d984-21a5-494c-b3b4-3fce051cd045, exit 1026.7 ms; the verifier's other eleven runs of this fixture had it, exits 385.8-790.1 ms) and in both control runs of the re-measurement (exits 2315 and 2346 ms). Present in run sjin-two-1 of evidenceId at 1021 ms, so the exit time alone does not decide it"
+  },
+  "normalizations": [
+    "{sessionId}, {uuid}, {isoTime}, \"{ms}\", {projectKey}, {epochMs}, {hash} and {packageVersion} are as in print/retry-before-stream.json. {mockPort} is the mock's loopback port, chosen per run. {hex12} is 12 lowercase hex digits.",
+    "msg_mock_{seq} and req_mock_{seq} are the mock's own ids; {seq} counts the mock's requests from 1, zero-padded to six digits.",
+    "retry_delay_ms and the request gaps are jittered; compare them against the delay rule, not as exact values. A gap is measured on the mock's clock from the end of one response to the next request, so it adds the client's scheduling time to the wait.",
+    "Every observed* value is per run, in the order of the variant's runs; observed values are not compared.",
+    "{systemReminder} is the user message's leading <system-reminder> text block and {environment} the environment text block; requestHistory lists each message's role and text blocks in order."
+  ],
+  "coverage": "Each variant ran twice in separate fresh profiles (evidenceId) and three more times in the re-measurement (remeasurement.evidenceId); all runs agreed on stdout records, stderr, exit status, request count, responses, request history and the compared profile and temporary-directory entries. Not covered: records written one at a time with the process waiting in between (here all input arrives in one write), a malformed line after a record that is already running, control_request records, other record types and --replay-user-messages."
+}

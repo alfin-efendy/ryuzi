@@ -9,10 +9,14 @@ mod terminal;
 use std::ffi::OsString;
 use std::fmt;
 use std::io::{self, IsTerminal, Write};
+use std::path::Path;
 use std::process::ExitCode;
+
+use serde_json::{json, Map, Value};
 
 use super::print;
 use crate::adapters::output::temporary;
+use crate::application::chat::{Access, Source};
 
 /// The commit `build.rs` found in the package's git metadata; empty for a build without it.
 const BUILD_COMMIT: &str = env!("RYUZI_BUILD_COMMIT");
@@ -24,8 +28,12 @@ pub enum Invocation {
         verbose: bool,
     },
     Help,
-    /// No arguments: the interactive shell.
-    Interactive,
+    /// No arguments, only `--disable-slash-commands`, or only `--model` and its value: the
+    /// interactive shell, with or without its commands, and the Model the option names.
+    Interactive {
+        slash_commands: bool,
+        model: Option<String>,
+    },
     /// One prompt, answered on stdout without a session.
     Print(PrintOptions),
     /// A start-up check of an option failed, of one hidden from help or of print mode's input
@@ -44,6 +52,16 @@ pub enum Invocation {
     /// a prompt, from the argument or stdin, a hosted-service use (ADR 0022).
     Environment {
         prompt: Option<String>,
+    },
+    /// `auth status`: each Provider's access, as JSON or, with `text`, as lines.
+    AuthStatus {
+        text: bool,
+    },
+    /// `auth logout`: of the Provider `provider` names, or of every Provider, answered as text
+    /// or, with `json`, as JSON.
+    AuthLogout {
+        provider: Option<String>,
+        json: bool,
     },
     /// Not implemented yet; it must not report success.
     Unsupported,
@@ -131,7 +149,20 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
     let args: Option<Vec<&str>> = args.iter().map(|arg| arg.to_str()).collect();
     let version = |verbose| Ok(Invocation::Version { verbose });
     match args.as_deref() {
-        Some([]) => Ok(Invocation::Interactive),
+        Some([]) => Ok(Invocation::Interactive {
+            slash_commands: true,
+            model: None,
+        }),
+        Some(["--disable-slash-commands"]) => Ok(Invocation::Interactive {
+            slash_commands: false,
+            model: None,
+        }),
+        Some(["--model", model]) if !model.is_empty() && !model.starts_with('-') => {
+            Ok(Invocation::Interactive {
+                slash_commands: true,
+                model: Some(model.to_string()),
+            })
+        }
         Some(["--version" | "-v" | "-V"]) => version(false),
         // Only a version flag followed by --verbose adds the commit; the reverse order does not.
         Some(["--version" | "-v" | "-V", "--verbose"]) => version(true),
@@ -140,6 +171,11 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
         Some(["--version", "--help"] | ["--help", "--version"]) => version(false),
         Some(["--version", operand]) if !operand.starts_with('-') => version(false),
         Some(["--help" | "-h"]) => Ok(Invocation::Help),
+        Some(["auth", "status"] | ["auth", "status", "--json"]) => {
+            Ok(Invocation::AuthStatus { text: false })
+        }
+        Some(["auth", "status", "--text"]) => Ok(Invocation::AuthStatus { text: true }),
+        Some(["auth", "logout", rest @ ..]) => Ok(auth_logout(rest)),
         // An unknown option does not stop the parser: a version option after it still answers,
         // and help is looked for among the unknown arguments before any of them is reported.
         Some([option, "--version"]) if is_unknown_option(option) => version(false),
@@ -304,6 +340,110 @@ fn invalid_choice(
         value: value.to_owned(),
         choices,
     })
+}
+
+/// `auth logout` with `rest` after it: an optional Provider and `--json`, in either order.
+fn auth_logout(rest: &[&str]) -> Invocation {
+    let json = rest.contains(&"--json");
+    let operands: Vec<&str> = rest
+        .iter()
+        .copied()
+        .filter(|arg| *arg != "--json")
+        .collect();
+    match operands[..] {
+        [] => Invocation::AuthLogout {
+            provider: None,
+            json,
+        },
+        [provider] if !provider.starts_with('-') => Invocation::AuthLogout {
+            provider: Some(provider.to_owned()),
+            json,
+        },
+        _ => Invocation::Unsupported,
+    }
+}
+
+/// `auth status`'s answer and exit status: each Provider's `access`, with the global data
+/// directory `config`. JSON in two-space indentation, after the comparator's
+/// (fixtures/access/auth-status-no-key.json and auth-status-env-key.json), with one entry per
+/// Provider in place of its single account (ADR 0001, ADR 0014); or, with `text`, one line per
+/// Provider with access (auth-status-text.json, without the proxy line: Ryuzi's client uses no
+/// proxy). Status 1 when no Provider has access. A key is never printed.
+pub fn auth_status(access: &[Access], config: Option<&Path>, text: bool) -> (String, u8) {
+    let source = |access: &Access| match &access.source {
+        Ok(Some(Source::Environment(variable))) => Some(variable.clone()),
+        Ok(Some(Source::Saved)) => Some("/login managed key".to_owned()),
+        _ => None,
+    };
+    let logged_in = access.iter().any(|access| source(access).is_some());
+    let status = if logged_in { 0 } else { 1 };
+    if text {
+        let mut lines = String::new();
+        for access in access {
+            match (&access.source, source(access)) {
+                (_, Some(source)) => {
+                    lines.push_str(&format!("{} API key: {source}\n", access.name))
+                }
+                (Err(error), None) => lines.push_str(&format!("{}: {error}\n", access.name)),
+                _ => {}
+            }
+        }
+        if !logged_in {
+            lines.push_str("Not logged in. Run /login in ryuzi to authenticate.\n");
+        }
+        return (lines, status);
+    }
+    let providers: Vec<Value> = access
+        .iter()
+        .map(|access| {
+            let source = source(access);
+            let mut entry = Map::new();
+            entry.insert("id".into(), json!(access.id));
+            entry.insert("name".into(), json!(access.name));
+            entry.insert("loggedIn".into(), json!(source.is_some()));
+            let method = if source.is_some() { "api_key" } else { "none" };
+            entry.insert("authMethod".into(), json!(method));
+            entry.insert("loginExpiresAt".into(), Value::Null);
+            if let Some(source) = source {
+                entry.insert("apiKeySource".into(), json!(source));
+            }
+            if let Err(error) = &access.source {
+                entry.insert("error".into(), json!(error.to_string()));
+            }
+            Value::Object(entry)
+        })
+        .collect();
+    let state = json!({
+        "loggedIn": logged_in,
+        "analyticsDisabled": true,
+        "configDirectory": config.map(|dir| dir.display().to_string()),
+        "providers": providers,
+    });
+    let mut text = serde_json::to_string_pretty(&state).unwrap_or_default();
+    text.push('\n');
+    (text, status)
+}
+
+/// `auth logout`'s answer for the Providers named `names`, in the comparator's words
+/// (fixtures/access/auth-logout-no-credential.json): a line each, or with `json` one object.
+pub fn logged_out(names: &[String], json: bool) -> String {
+    let lines: Vec<String> = names
+        .iter()
+        .map(|name| format!("Successfully logged out from your {name} account."))
+        .collect();
+    match json {
+        true => format!("{}\n", json!({ "message": lines.join(" ") })),
+        false => lines.iter().map(|line| format!("{line}\n")).collect(),
+    }
+}
+
+/// Writes `text` to stdout as [`answer`] does, and ends with `status`.
+pub fn answer_with(text: &str, status: u8) -> ExitCode {
+    let written = answer(text);
+    match status {
+        0 => written,
+        _ => ExitCode::from(status),
+    }
 }
 
 /// Ends an invocation this build does not answer yet: never a success, and nothing on stdout.

@@ -296,6 +296,100 @@ fn print_temporary_root_follows_ryuzi_tmpdir_then_temp_then_tmp() {
     assert_eq!(count, 4, "the fixture's cases without CLAUDE_TMPDIR");
 }
 
+/// ADR 0031: without `RYUZI_TMPDIR`, TEMP or TMP, an empty value counting as unset, `ryuzi/` goes
+/// where the comparator's `claude/` goes, in `temp` under `SystemRoot`, else under `windir`, made
+/// with a missing `temp/`. With neither, the comparator uses `undefined\temp` in the working
+/// directory, which ADR 0031 leaves to an owner edit: Ryuzi makes no `ryuzi/`. `SystemRoot` and
+/// `windir` name empty directories beside the observed ones, or are unset, as the fixture states.
+/// Stdout, stderr and the exit status are not compared: under these variables neither side's
+/// socket layer can open a connection, and ADR 0031 decides only where `ryuzi/` goes.
+#[cfg(windows)]
+#[test]
+fn print_temporary_root_without_temp_or_tmp_is_temp_in_systemroot_then_windir() {
+    let fixture = common::fixture("print/temporary-root-without-temp-or-tmp.json");
+    let model = fixture["comparatorEnvironment"]["ANTHROPIC_MODEL"].str();
+    let mut count = 0;
+    for case in fixture["cases"].array() {
+        count += 1;
+        let name = case["name"].str();
+        let dirs = FreshDirs::new();
+        let placed = |placeholder: &str| match placeholder {
+            "{sysroot}" | "{windir}" => {
+                let dir = dirs.harness().join(&placeholder[1..placeholder.len() - 1]);
+                std::fs::create_dir_all(&dir).unwrap();
+                dir
+            }
+            "workspace" => dirs.workspace.clone(),
+            other if other.starts_with("the run's own temp directory") => dirs.dir("temp").into(),
+            other => panic!("{name}: no directory for {other:?}"),
+        };
+        let (sysroot, windir) = (placed("{sysroot}"), placed("{windir}"));
+        if let Some(precondition) = case.get("precondition") {
+            assert_eq!(precondition.str(), r"{sysroot}\temp exists and is empty");
+            std::fs::create_dir(sysroot.join("temp")).unwrap();
+        }
+        let mock = MockProvider::start(dirs.harness(), "Mock reply.");
+        let mut command = dirs.command(&fixture["argv"].strings());
+        command
+            .env_remove("TMPDIR")
+            .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+            .env("ANTHROPIC_BASE_URL", mock.base_url())
+            .env("ANTHROPIC_MODEL", model);
+        let Json::Object(variables) = &case["environment"] else {
+            panic!("{name}: environment")
+        };
+        for (variable, value) in variables {
+            match value.str() {
+                "absent" => command.env_remove(variable),
+                value => command.env(
+                    variable,
+                    value
+                        .replace("{sysroot}", &sysroot.to_string_lossy())
+                        .replace("{windir}", &windir.to_string_lossy()),
+                ),
+            };
+        }
+        feed(&mut command, fixture["stdinUtf8"].str());
+        mock.finish();
+
+        match case["claudeDirectoryUnder"].str() {
+            r"{sysroot}\temp" => assert_eq!(
+                common::entries_of(&sysroot),
+                ["temp/", "temp/ryuzi/"],
+                "{name}"
+            ),
+            r"{windir}\temp" => assert_eq!(
+                common::entries_of(&windir),
+                ["temp/", "temp/ryuzi/"],
+                "{name}"
+            ),
+            r"workspace\undefined\temp" => {
+                for dir in [&sysroot, &windir] {
+                    assert!(common::entries_of(dir).is_empty(), "{name}: {dir:?}");
+                }
+            }
+            other => panic!("{name}: claude/ under {other}"),
+        }
+        for empty in case["emptyAfterExit"].strings() {
+            let dir = placed(&empty);
+            let entries = common::entries_of(&dir);
+            assert!(entries.is_empty(), "{name}: {empty} {entries:?}");
+        }
+        dirs.assert_untouched();
+    }
+    assert_eq!(count, 5, "the fixture's cases");
+}
+
+/// Test infrastructure (`P05-test-root-drive-root.json`): the root every test's fresh directories
+/// are made in is never a drive root, as `Scratch` in the profile adapter's unit tests requires.
+/// Creating a drive root that exists writes nothing.
+#[test]
+#[should_panic(expected = "is a drive root")]
+fn test_root_refuses_a_drive_root() {
+    let drive = common::test_root().ancestors().last().unwrap().to_owned();
+    common::vetted_root(drive);
+}
+
 /// `-p` with stdin at EOF and no prompt argument: the input error, and no request, whether or not
 /// a model is configured.
 #[test]
@@ -623,8 +717,9 @@ fn print_boundaries_stay_non_successful_without_a_request() {
 /// `ANTHROPIC_MODEL` (`print-model-full-id.json`): the reply from one request. The full ID is sent
 /// unchanged. The qualified ID goes to the Provider it names, print mode's Anthropic adapter
 /// (ADR 0008), which is sent the Model ID after the first `::` (ADR 0001), where the comparator
-/// sends the whole string. Then the compositions this cycle's differential measured (evidence
-/// 8072996c): `--model` before `-p`, with JSON output, and without a value. Last, the pinned
+/// sends the whole string. Then the compositions of `print-model-option-forms.json`: `--model`
+/// without a value, before `-p`, with JSON output, and a qualified ID with the prompt on stdin.
+/// The JSON result carries ADR 0020's values where the comparator's come from its catalog. Last, the pinned
 /// aliases and unknown IDs: with no built-in alias or catalog, Ryuzi sends them unchanged and warns
 /// about nothing (ADR 0001, ADR 0003), which is not parity.
 #[test]
@@ -653,30 +748,42 @@ fn print_model_option_sends_the_selected_id_to_its_provider() {
         run.assert_entries(&shape["expected"]);
     }
 
-    let id = "claude-sonnet-4-6";
-    let prompt = "Reply with one line.";
-    let line = shape["stdinUtf8"].str();
-    let run = Run::with(&strings(&["--model", id, "-p"]), line, None);
-    run.assert_streams(&shape["expected"]);
-    assert_eq!(run.stdout(), shape["expected"]["stdoutUtf8"].str());
-    run.assert_request_with(&shape, id, line);
-    run.assert_entries(&shape["expected"]);
-
+    let forms = common::fixture("selection/print-model-option-forms.json");
     let json = common::fixture("print/json-result.json");
-    let argv = strings(&["-p", prompt, "--model", id, "--output-format", "json"]);
-    let run = Run::with(&argv, "", None);
-    run.assert_streams(&json["expected"]);
-    assert_json_result(run.stdout(), &json["expected"]["stdoutJsonTemplate"], id);
-    run.assert_request_with(&shape, id, prompt);
-    run.assert_entries(&shape["expected"]);
+    let mut previous: Option<&Json> = None;
+    for case in forms["cases"].array() {
+        let argv = case["argv"].strings();
+        let stdin = case["stdinUtf8"].str();
+        let expected = match &case["expected"] {
+            Json::String(_) => previous.expect("a case to refer to"),
+            expected => expected,
+        };
+        previous = Some(expected);
+        let run = Run::with(&argv, stdin, None);
+        let context = format!("{argv:?} {stdin:?}");
 
-    let missing = common::fixture("cli/missing-model-value.json");
-    let run = Run::with(&strings(&["-p", "--model"]), line, None);
-    run.assert_streams(&missing["expected"]);
-    assert_eq!(run.stdout(), "");
-    run.assert_no_request();
-    run.dirs.assert_untouched();
+        run.assert_streams(expected);
+        let Some(request) = expected["requests"].array().first() else {
+            assert_eq!(run.stdout(), expected["stdoutUtf8"].str(), "{context}");
+            run.assert_no_request();
+            run.dirs.assert_untouched();
+            continue;
+        };
+        let sent = request["model"].str();
+        let model = sent.strip_prefix("anthropic::").unwrap_or(sent);
+        let prompt = request["lastUserText"].str();
+        match expected.get("stdoutJsonTemplate") {
+            Some(_) => {
+                let template = &json["expected"]["stdoutJsonTemplate"];
+                assert_json_result(run.stdout(), template, model);
+            }
+            None => assert_eq!(run.stdout(), expected["stdoutUtf8"].str(), "{context}"),
+        }
+        run.assert_request_with(&shape, model, prompt);
+        run.assert_entries(&shape["expected"]);
+    }
 
+    let prompt = "Reply with one line.";
     let aliases = common::fixture("selection/print-model-alias-and-unknown.json");
     let template = aliases["argvTemplate"].strings();
     let unknown = &aliases["unknownId"]["value"];
@@ -696,99 +803,76 @@ fn print_model_option_sends_the_selected_id_to_its_provider() {
     }
 }
 
-/// The `model` setting in a trusted workspace with the prompt on stdin: the local file wins over
-/// the project file and the project file over the user file (`model-precedence-print.json`'s six
-/// cases), `ANTHROPIC_MODEL` wins over the settings (`env-model-120x40.json`, ADR 0020), and
-/// `--model` over both. The fixture measured the six cases untrusted with a prompt argument; this
-/// cycle's differential measured these conditions (evidence 8072996c). The files stay unchanged.
+/// The `model` setting in a trusted workspace with the prompt on stdin, as
+/// `model-precedence-print.json`'s `trustedPromptOnStdin` and `emptyModelValues` measure it: the
+/// local file wins over the project file and the project file over the user file,
+/// `ANTHROPIC_MODEL` wins over the settings and `--model` over both, an empty `ANTHROPIC_MODEL`
+/// counts as unset, and the variable or the option wins over an empty local model. The cases
+/// where the comparator sends its built-in default are the next test's. The files stay unchanged.
 /// With a local file in the trusted workspace, the home directory gains the global git ignore file
-/// with the local file's rule, as `settings-merge-print.json` and `permission-local-rules-print.json`
-/// measured it with git absent and `XDG_CONFIG_HOME` unset, in Ryuzi's names (ADR 0004, ADR 0005).
+/// with the local file's rule, as the fixture measured it with git absent and `XDG_CONFIG_HOME`
+/// unset, in Ryuzi's names (ADR 0004, ADR 0005).
 #[test]
 fn print_model_setting_local_over_project_over_user_under_the_variable_and_the_option() {
     let shape = common::fixture("print/stdin-text.json");
     let expected = &shape["expected"];
-    let line = shape["stdinUtf8"].str();
     let fixture = common::fixture("settings/model-precedence-print.json");
-    let sources = &fixture["sources"];
-    let files = |present: &[&str]| -> Vec<(String, String)> {
-        present
-            .iter()
-            .map(|source| {
-                let content = format!("{}\n", sources[*source]["content"].to_text());
-                (source.to_string(), content)
-            })
-            .collect()
-    };
-    let check = |argv: &[&str], model: Option<&str>, present: &[&str], sent: &str| {
-        let settings = files(present);
-        let argv = strings(argv);
+    let mut count = 0;
+    for case in trusted_precedence_cases(&fixture) {
+        if !case.configured {
+            continue;
+        }
+        count += 1;
+        let (argv, model, settings) = (&case.argv, &case.model, &case.settings);
         let env = [("XDG_CONFIG_HOME", None)];
         let run = Run::launch(
-            &argv,
-            line,
-            model,
+            argv,
+            &case.stdin,
+            model.as_deref(),
             &env,
             StderrReader::Piped,
-            &settings,
+            settings,
             true,
         );
         let context = format!("{argv:?} {model:?} {settings:?}");
 
         run.assert_streams(expected);
         assert_eq!(run.stdout(), expected["stdoutUtf8"].str(), "{context}");
-        run.assert_request_with(&shape, sent, line);
-        let home: &[&str] = match present.contains(&"local") {
-            true => &[".config/", ".config/git/", ".config/git/ignore"],
-            false => &[],
+        run.assert_request_with(&shape, &case.sent, &case.stdin);
+        let home: &[&str] = match case.ignore {
+            Some(_) => &[".config/", ".config/git/", ".config/git/ignore"],
+            None => &[],
         };
-        run.assert_settings_untouched(&settings, true, &["ryuzi/"], home);
-        if !home.is_empty() {
-            let ignore = run.dirs.dir("home").join(r".config\git\ignore");
-            let text = std::fs::read_to_string(ignore).unwrap();
-            assert_eq!(text, "**/.ryuzi/settings.local.json\n", "{context}");
+        run.assert_settings_untouched(settings, true, &["ryuzi/"], home);
+        if let Some(rule) = &case.ignore {
+            let file = run.dirs.dir("home").join(r".config\git\ignore");
+            let text = std::fs::read_to_string(file).unwrap();
+            assert_eq!(&text, rule, "{context}");
         }
-    };
-
-    for case in fixture["cases"].array() {
-        let present = case["present"].strings();
-        let present: Vec<&str> = present.iter().map(String::as_str).collect();
-        check(&["-p"], None, &present, case["requestModel"].str());
     }
-    let variable = "claude-opus-5-5";
-    let all = ["user", "project", "local"];
-    check(&["-p"], Some(variable), &all, variable);
-    check(&["-p"], Some(variable), &["user"], variable);
-    let flag = "claude-sonnet-4-6";
-    check(&["-p", "--model", flag], Some(variable), &all, flag);
+    assert_eq!(count, 13, "the answered cases");
 }
 
 /// An empty `model` in a settings file wins the merge over the lower files' models and leaves no
-/// Model: the local file's over the project file's, and the project file's over the user file's,
-/// in a trusted workspace with the prompt on stdin. The comparator answers these with its
-/// built-in default (evidence 6a809cc2), which ADR 0020 replaces with its line. So nothing is sent
-/// and no entry is made, not even the global git ignore file that a trusted local file gains in an
-/// answered run.
+/// Model: the local file's over the project file's (s11), and the project file's over the user
+/// file's (s13), in a trusted workspace with the prompt on stdin. The comparator answers these
+/// with its built-in default (`model-precedence-print.json`, `emptyModelValues`), which ADR 0020
+/// replaces with its line. So nothing is sent and no entry is made, not even the global git ignore
+/// file that the comparator writes in s11 while it answers.
 #[test]
 fn print_an_empty_model_setting_hides_the_lower_files() {
-    let shape = common::fixture("print/stdin-text.json");
-    let line = shape["stdinUtf8"].str();
     let fixture = common::fixture("settings/model-precedence-print.json");
-    let content = |source: &str| format!("{}\n", fixture["sources"][source]["content"].to_text());
-    let empty = || "{\"model\":\"\"}\n".to_owned();
-    let cases = [
-        [("local", empty()), ("project", content("project"))],
-        [("project", empty()), ("user", content("user"))],
-    ];
-    for case in cases {
-        let settings: Vec<(String, String)> = case
-            .into_iter()
-            .map(|(source, content)| (source.to_owned(), content))
-            .collect();
+    let mut count = 0;
+    for case in trusted_precedence_cases(&fixture) {
+        if case.configured {
+            continue;
+        }
+        count += 1;
+        let settings = case.settings;
         let run = Run::launch(
-            &strings(&["-p"]),
-            line,
-            None,
+            &case.argv,
+            &case.stdin,
+            case.model.as_deref(),
             &[("XDG_CONFIG_HOME", None)],
             StderrReader::Piped,
             &settings,
@@ -802,33 +886,47 @@ fn print_an_empty_model_setting_hides_the_lower_files() {
         run.assert_no_request();
         run.assert_settings_untouched(&settings, true, &[], &[]);
     }
+    assert_eq!(count, 2, "s11 and s13");
 }
 
 /// Without `RYUZI_CONFIG_DIR`, the user settings file is `settings.json` in `.ryuzi` in the home
 /// directory, the global data directory that ADR 0004 maps from the comparator's `~/.claude/`.
 /// A `settings.json` in the home directory itself is not read, and with `RYUZI_CONFIG_DIR` set the
-/// home's `.ryuzi` is not read either. The file holds `model-precedence-print.json`'s user model;
-/// the workspace is untrusted and holds no settings. The comparator was not run without its config
-/// directory (its probes set `CLAUDE_CONFIG_DIR`), so this follows ADR 0004 and is not measured.
+/// home's `.ryuzi` is not read either: the cases of `user-settings-home-print.json`, in an
+/// untrusted workspace with no other settings. Where the comparator sends its built-in default,
+/// Ryuzi gives ADR 0020's line.
 #[test]
 fn print_reads_the_user_model_from_ryuzi_in_home_without_a_profile_override() {
     let shape = common::fixture("print/stdin-text.json");
     let expected = &shape["expected"];
-    let line = shape["stdinUtf8"].str();
+    let fixture = common::fixture("settings/user-settings-home-print.json");
+    let argv = fixture["argv"].strings();
+    let line = fixture["stdinUtf8"].str();
+    // The fixture's file holds model-precedence-print.json's user model.
     let precedence = common::fixture("settings/model-precedence-print.json");
     let user = &precedence["sources"]["user"]["content"];
     let content = format!("{}\n", user.to_text());
+    let holding = format!("holding {}", user.to_text().replace(':', ": "));
+    assert!(fixture["conditions"]
+        .strings()
+        .iter()
+        .any(|condition| condition.contains(&holding)));
     let in_ryuzi: &[&str] = &[".ryuzi/", ".ryuzi/settings.json"];
-    // The file's place, whether `RYUZI_CONFIG_DIR` is set, the home's entries and whether the
-    // file is read.
-    let cases: [(&str, bool, &[&str], bool); 3] = [
-        ("home user", false, in_ryuzi, true),
-        ("home", false, &["settings.json"], false),
-        ("home user", true, in_ryuzi, false),
-    ];
-    for (source, profile_override, home, read) in cases {
+    let in_home: &[&str] = &["settings.json"];
+    let mut count = 0;
+    for case in fixture["cases"].array() {
+        count += 1;
+        // The file's place in Ryuzi's names, and the home's entries.
+        let (source, home) = match case["file"].str() {
+            r"{home}\.claude\settings.json" => ("home user", in_ryuzi),
+            r"{home}\settings.json" => ("home", in_home),
+            other => panic!("no place for {other}"),
+        };
+        let profile_override = case
+            .get("environment")
+            .is_some_and(|env| env.get("CLAUDE_CONFIG_DIR").is_some());
+        let read = case["requestModel"].str() == user["model"].str();
         let settings = [(source.to_owned(), content.clone())];
-        let argv = strings(&["-p"]);
         let env: &[(&str, Option<&str>)] = match profile_override {
             true => &[],
             false => &[("RYUZI_CONFIG_DIR", None)],
@@ -857,6 +955,7 @@ fn print_reads_the_user_model_from_ryuzi_in_home_without_a_profile_override() {
             run.assert_settings_untouched(&settings, false, &[], home);
         }
     }
+    assert_eq!(count, 3, "the fixture's cases");
 }
 
 /// ADR 0006 withholds only untrusted values that change where a request goes or its credentials,
@@ -865,6 +964,7 @@ fn print_reads_the_user_model_from_ryuzi_in_home_without_a_profile_override() {
 /// of `untrusted-project-values.json` without `ANTHROPIC_MODEL`. In the latter, the project's
 /// model goes with its header, the allow-rule notice comes only untrusted, and the JSON result is
 /// keyed by that model. The mock replies with text, so there is one request (the tool loop is M4).
+/// Last, the cases of `provider-qualified-model-print.json`, a project's `anthropic::<id>`.
 #[test]
 fn print_applies_an_untrusted_workspaces_same_provider_model() {
     let shape = common::fixture("print/stdin-text.json");
@@ -933,13 +1033,71 @@ fn print_applies_an_untrusted_workspaces_same_provider_model() {
         let seeded = if trust { vec![key] } else { vec![] };
         layout.assert_untouched(&seeded, name);
     }
+
+    // A provider-qualified project model, untrusted and trusted (`provider-qualified-model-print.json`).
+    // The comparator sends the whole string and keys the JSON result by it; Ryuzi sends the Model ID
+    // after `anthropic::` to the Anthropic adapter and keys the result by the ID it sends, with the
+    // same canonicalModel (P05-model-option.json's split, not parity).
+    let qualified = common::fixture("settings/provider-qualified-model-print.json");
+    let cases = qualified["cases"].array();
+    let usage = cases
+        .iter()
+        .find_map(|case| case["expect"].get("stdoutJson"))
+        .expect("a JSON case");
+    let Json::Object(usage) = &usage["modelUsage"] else {
+        panic!("modelUsage")
+    };
+    let [(whole, entry)] = usage.as_slice() else {
+        panic!("one model")
+    };
+    let sent = whole
+        .strip_prefix("anthropic::")
+        .expect("an anthropic:: ID");
+    assert_eq!(entry["canonicalModel"].str(), sent);
+    let settings = vec![(
+        "project".to_owned(),
+        format!("{{\"model\":{}}}\n", quote(whole)),
+    )];
+    let expected = &qualified["expected"];
+    for case in cases {
+        let name = case["name"].str();
+        let argv = case.get("argv").unwrap_or(&qualified["argv"]).strings();
+        let stdin = case
+            .get("stdinUtf8")
+            .unwrap_or(&qualified["stdinUtf8"])
+            .str();
+        let trusted = case["trusted"].bool();
+        let run = Run::launch(
+            &argv,
+            stdin,
+            None,
+            &[],
+            StderrReader::Piped,
+            &settings,
+            trusted,
+        );
+
+        assert_eq!(run.stderr(), expected["stderrUtf8"].str(), "{name}");
+        assert_eq!(
+            run.output.status.code().map(i64::from),
+            Some(expected["exitCode"].integer()),
+            "{name}"
+        );
+        match case["expect"].get("stdoutJson") {
+            Some(_) => assert_json_result(run.stdout(), template, sent),
+            None => assert_eq!(run.stdout(), case["expect"]["stdoutUtf8"].str(), "{name}"),
+        }
+        let prompt = if stdin.is_empty() { &argv[1] } else { stdin };
+        run.assert_request_with(&shape, sent, prompt);
+        run.assert_settings_untouched(&settings, trusted, &["ryuzi/"], &[]);
+    }
 }
 
 /// ADR 0020's line under the Provider settings not yet tested, with no Model: an empty key, an
 /// unset base URL, an `https://` base URL and an empty `ANTHROPIC_MODEL`. Ryuzi checks the Model
 /// before the Provider's settings, so each gets the line, sends nothing and leaves no entry. The
 /// input errors and the stream-json requirement still come first, with their own effects, under
-/// the same settings, as on the comparator (evidence 8072996c).
+/// the same settings, as on the comparator (`input-checks-before-provider-settings.json`).
 #[test]
 fn print_reports_a_missing_model_after_the_input_checks_and_before_the_provider_settings() {
     let line = format!("{}\n", no_model_line());
@@ -1005,6 +1163,31 @@ fn print_reports_a_missing_model_after_the_input_checks_and_before_the_provider_
             assert_eq!(run.stdout(), expect["stdoutUtf8"].str(), "{argv:?} {env:?}");
             run.assert_no_request();
             run.assert_effects(entries);
+        }
+    }
+
+    // The four cases `input-checks-before-provider-settings.json` measures, with no Model and with
+    // its control's.
+    let order = common::fixture("print/input-checks-before-provider-settings.json");
+    let control = order["controls"]["environment"]["ANTHROPIC_MODEL"].str();
+    for case in order["cases"].array() {
+        let argv = case["argv"].strings();
+        let Json::Object(environment) = &case["environment"] else {
+            panic!("environment")
+        };
+        let env: Vec<(&str, Option<&str>)> = environment
+            .iter()
+            .map(|(name, value)| (name.as_str(), Some(value.str())))
+            .collect();
+        let expect = &case["expect"];
+        assert_eq!(expect["entries"].str(), "initialized");
+        for model in [None, Some(control)] {
+            let run = Run::with_env(&argv, case["stdinUtf8"].str(), model, &env);
+
+            run.assert_streams(expect);
+            assert_eq!(run.stdout(), expect["stdoutUtf8"].str(), "{argv:?} {env:?}");
+            run.assert_no_request();
+            run.assert_effects(initialized);
         }
     }
 }
@@ -2025,6 +2208,87 @@ fn settings_file(dirs: &FreshDirs, source: &str) -> PathBuf {
         "local" => dirs.workspace.join(r".ryuzi\settings.local.json"),
         other => panic!("no settings source {other}"),
     }
+}
+
+/// A trusted case of `model-precedence-print.json`'s `trustedPromptOnStdin` or `emptyModelValues`
+/// record, with Ryuzi's names.
+struct TrustedPrecedence {
+    argv: Vec<String>,
+    stdin: String,
+    /// `ANTHROPIC_MODEL`, when the case sets it.
+    model: Option<String>,
+    /// The settings files placed, each a source and its content.
+    settings: Vec<(String, String)>,
+    /// The model the comparator sends.
+    sent: String,
+    /// Whether one of the case's sources names `sent`. A model that none names is the
+    /// comparator's built-in default, which ADR 0020 replaces with its line.
+    configured: bool,
+    /// The home's git ignore text the comparator leaves, with Ryuzi's local file name.
+    ignore: Option<String>,
+}
+
+fn trusted_precedence_cases(fixture: &Json) -> Vec<TrustedPrecedence> {
+    let sources = &fixture["sources"];
+    let mut cases = Vec::new();
+    for name in ["trustedPromptOnStdin", "emptyModelValues"] {
+        let record = &fixture[name];
+        for case in record["cases"].array() {
+            let argv = case.get("argv").unwrap_or(&record["argv"]).strings();
+            let model = case
+                .get("environment")
+                .map(|env| env["ANTHROPIC_MODEL"].str().to_owned());
+            let settings: Vec<(String, String)> = match case.get("present") {
+                Some(present) => present
+                    .strings()
+                    .into_iter()
+                    .map(|source| {
+                        let content =
+                            format!("{}\n", sources[source.as_str()]["content"].to_text());
+                        (source, content)
+                    })
+                    .collect(),
+                None => {
+                    let Json::Object(files) = &case["files"] else {
+                        panic!("{name}: files")
+                    };
+                    files
+                        .iter()
+                        .map(|(source, id)| {
+                            (source.clone(), format!("{{\"model\":{}}}\n", id.to_text()))
+                        })
+                        .collect()
+                }
+            };
+            let sent = case["requestModel"].str().to_owned();
+            let configured = argv.contains(&sent)
+                || model.as_ref() == Some(&sent)
+                || settings
+                    .iter()
+                    .any(|(_, content)| content.contains(&quote(&sent)));
+            let local = settings.iter().any(|(source, _)| source == "local");
+            let ignore = match case.get("homeGitIgnore") {
+                Some(Json::Null) => None,
+                Some(rule) => Some(rule.str().replace("/.claude/", "/.ryuzi/")),
+                None => local.then(|| "**/.ryuzi/settings.local.json\n".to_owned()),
+            };
+            assert_eq!(
+                ignore.is_some(),
+                local,
+                "{name}: the rule follows the local file"
+            );
+            cases.push(TrustedPrecedence {
+                argv,
+                stdin: record["stdinUtf8"].str().to_owned(),
+                model,
+                settings,
+                sent,
+                configured,
+                ignore,
+            });
+        }
+    }
+    cases
 }
 
 /// The global state file in the profile directory (ADR 0004).
