@@ -390,13 +390,10 @@ fn usage_object(usage: &Usage) -> String {
 /// A result's model usage of `usage` for `model`. ADR 0020: no cost, and no context window or
 /// output limit without a model listing, which this Provider does not read; the Provider's
 /// registry ID; the Model ID as sent; and the comparator's own cost basis for a model with no
-/// known price. The cache writes by duration count as the comparator splits them (chunk-48dbct1s.js):
-/// the one-hour writes up to the cache-creation count, then the five-minute writes up to the rest.
+/// known price. The cache writes by duration are the counted ones, each request's capped by its
+/// own cache-creation count as the comparator counts them (chunk-48dbct1s.js, IKn).
 fn model_usage(model: &str, usage: &Usage) -> String {
     let zero = || "0".to_owned();
-    let created = usage.cache_creation_input_tokens;
-    let one_hour = usage.cache_creation_1h_tokens.min(created);
-    let five_minutes = usage.cache_creation_5m_tokens.min(created - one_hour);
     object(&[(
         model,
         object(&[
@@ -406,7 +403,10 @@ fn model_usage(model: &str, usage: &Usage) -> String {
                 "cacheReadInputTokens",
                 usage.cache_read_input_tokens.to_string(),
             ),
-            ("cacheCreationInputTokens", created.to_string()),
+            (
+                "cacheCreationInputTokens",
+                usage.cache_creation_input_tokens.to_string(),
+            ),
             ("webSearchRequests", usage.web_search_requests.to_string()),
             ("costUSD", zero()),
             ("contextWindow", zero()),
@@ -414,9 +414,12 @@ fn model_usage(model: &str, usage: &Usage) -> String {
             ("thinkingTokens", usage.thinking_tokens.to_string()),
             (
                 "cacheCreationEphemeral5mInputTokens",
-                five_minutes.to_string(),
+                usage.counted_5m_tokens.to_string(),
             ),
-            ("cacheCreationEphemeral1hInputTokens", one_hour.to_string()),
+            (
+                "cacheCreationEphemeral1hInputTokens",
+                usage.counted_1h_tokens.to_string(),
+            ),
             ("canonicalModel", string(model)),
             ("provider", string("anthropic")),
             ("costBasis", string("unknown")),
@@ -585,7 +588,7 @@ mod tests {
 
     /// fixtures/print/stream-json-usage-and-request-id.json: the result's usage with the
     /// comparator's values where the Provider said nothing, and with what it said; the model
-    /// usage's cache writes by duration, split as the comparator splits them.
+    /// usage's cache writes by duration as counted, the usage's as reported.
     #[test]
     fn a_results_usage_reports_what_the_provider_said_about_serving_it() {
         assert_eq!(
@@ -602,6 +605,8 @@ mod tests {
             web_fetch_requests: 2,
             cache_creation_1h_tokens: 2,
             cache_creation_5m_tokens: 1,
+            counted_1h_tokens: 2,
+            counted_5m_tokens: 1,
             service_tier: Some("priority".into()),
             inference_geo: Some("us".into()),
             speed: Some("fast".into()),
@@ -614,25 +619,34 @@ mod tests {
             model_usage("m", &rich),
             r#"{"m":{"inputTokens":21,"outputTokens":9,"cacheReadInputTokens":5,"cacheCreationInputTokens":3,"webSearchRequests":1,"costUSD":0,"contextWindow":0,"maxOutputTokens":0,"thinkingTokens":4,"cacheCreationEphemeral5mInputTokens":1,"cacheCreationEphemeral1hInputTokens":2,"canonicalModel":"m","provider":"anthropic","costBasis":"unknown"}}"#
         );
-        // The one-hour writes count up to the cache-creation count, the five-minute ones up to
-        // the rest (chunk-48dbct1s.js).
-        let split = |created, one_hour, five_minutes| {
-            let usage = Usage {
-                cache_creation_input_tokens: created,
-                cache_creation_1h_tokens: one_hour,
-                cache_creation_5m_tokens: five_minutes,
-                ..Usage::default()
-            };
-            let json = model_usage("m", &usage);
-            let value: Value = serde_json::from_str(&json).unwrap();
-            (
-                value["m"]["cacheCreationEphemeral1hInputTokens"].as_u64(),
-                value["m"]["cacheCreationEphemeral5mInputTokens"].as_u64(),
-            )
+        // Two requests, the second with more one-hour writes than its cache-creation count: the
+        // usage reports the writes as summed, the model usage as each request counted them
+        // (evidence 99829239-4ecb-4eff-95c9-c75187536876, j12 and j13).
+        let turn = Usage {
+            cache_creation_input_tokens: 5,
+            cache_creation_1h_tokens: 6,
+            cache_creation_5m_tokens: 2,
+            counted_1h_tokens: 4,
+            counted_5m_tokens: 1,
+            ..Usage::default()
         };
-        assert_eq!(split(3, 5, 1), (Some(3), Some(0)));
-        assert_eq!(split(3, 1, 5), (Some(1), Some(2)));
-        assert_eq!(split(0, 1, 1), (Some(0), Some(0)));
+        let usage: Value = serde_json::from_str(&usage_object(&turn)).unwrap();
+        assert_eq!(
+            (
+                usage["cache_creation"]["ephemeral_1h_input_tokens"].as_u64(),
+                usage["cache_creation"]["ephemeral_5m_input_tokens"].as_u64(),
+            ),
+            (Some(6), Some(2))
+        );
+        let model: Value = serde_json::from_str(&model_usage("m", &turn)).unwrap();
+        assert_eq!(
+            (
+                model["m"]["cacheCreationInputTokens"].as_u64(),
+                model["m"]["cacheCreationEphemeral5mInputTokens"].as_u64(),
+                model["m"]["cacheCreationEphemeral1hInputTokens"].as_u64(),
+            ),
+            (Some(5), Some(1), Some(4))
+        );
     }
 
     #[test]

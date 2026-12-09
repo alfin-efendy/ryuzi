@@ -29,14 +29,34 @@ pub struct Usage {
     /// The cache-creation tokens written to the one-hour and to the five-minute cache.
     pub cache_creation_1h_tokens: u64,
     pub cache_creation_5m_tokens: u64,
+    /// The cache writes by duration as model usage counts them: each request's one-hour writes up
+    /// to its cache-creation count, then its five-minute writes up to the rest (chunk-48dbct1s.js,
+    /// IKn), added up over requests (chunk-apeq4vjx.js, hTo). `count_cache_writes` sets them for
+    /// one request.
+    pub counted_1h_tokens: u64,
+    pub counted_5m_tokens: u64,
     /// The service tier, inference region and speed the Provider names.
     pub service_tier: Option<String>,
     pub inference_geo: Option<String>,
     pub speed: Option<String>,
 }
 
-/// The usage of two requests, as the comparator adds them up (chunk-apeq4vjx.js): the counts
-/// summed, and the later request's service tier, inference region and speed.
+impl Usage {
+    /// Counts one request's cache writes by duration as model usage counts them, from that
+    /// request's own counts: the one-hour writes up to the cache-creation count, then the
+    /// five-minute writes up to what is left of it.
+    pub fn count_cache_writes(&mut self) {
+        let created = self.cache_creation_input_tokens;
+        self.counted_1h_tokens = self.cache_creation_1h_tokens.min(created);
+        self.counted_5m_tokens = self
+            .cache_creation_5m_tokens
+            .min(created - self.counted_1h_tokens);
+    }
+}
+
+/// The usage of two requests, as the comparator adds them up (chunk-apeq4vjx.js, hWt and hTo): the
+/// counts summed, each request's counted cache writes too, and the later request's service tier,
+/// inference region and speed.
 impl Add for Usage {
     type Output = Usage;
 
@@ -54,6 +74,8 @@ impl Add for Usage {
                 + other.cache_creation_1h_tokens,
             cache_creation_5m_tokens: self.cache_creation_5m_tokens
                 + other.cache_creation_5m_tokens,
+            counted_1h_tokens: self.counted_1h_tokens + other.counted_1h_tokens,
+            counted_5m_tokens: self.counted_5m_tokens + other.counted_5m_tokens,
             service_tier: other.service_tier,
             inference_geo: other.inference_geo,
             speed: other.speed,
@@ -190,6 +212,8 @@ mod tests {
             web_fetch_requests: 7,
             cache_creation_1h_tokens: 8,
             cache_creation_5m_tokens: 9,
+            counted_1h_tokens: 3,
+            counted_5m_tokens: 0,
             service_tier: Some("priority".into()),
             inference_geo: Some("us".into()),
             speed: Some("fast".into()),
@@ -198,6 +222,7 @@ mod tests {
             input_tokens: 10,
             web_search_requests: 1,
             cache_creation_5m_tokens: 1,
+            counted_5m_tokens: 1,
             inference_geo: Some("eu".into()),
             ..Usage::default()
         };
@@ -213,10 +238,42 @@ mod tests {
                 web_fetch_requests: 7,
                 cache_creation_1h_tokens: 8,
                 cache_creation_5m_tokens: 10,
+                counted_1h_tokens: 3,
+                counted_5m_tokens: 1,
                 service_tier: None,
                 inference_geo: Some("eu".into()),
                 speed: None,
             }
+        );
+    }
+
+    /// Model usage counts a request's one-hour writes up to its cache-creation count and its
+    /// five-minute writes up to the rest, request by request, so two requests count more than
+    /// their summed counts would allow when one of them reports more writes than its
+    /// cache-creation count (evidence 99829239-4ecb-4eff-95c9-c75187536876, j12 to j16).
+    #[test]
+    fn cache_writes_are_counted_up_to_each_requests_cache_creation_count() {
+        let request = |created, one_hour, five_minutes| {
+            let mut usage = Usage {
+                cache_creation_input_tokens: created,
+                cache_creation_1h_tokens: one_hour,
+                cache_creation_5m_tokens: five_minutes,
+                ..Usage::default()
+            };
+            usage.count_cache_writes();
+            usage
+        };
+        let counted = |usage: &Usage| (usage.counted_1h_tokens, usage.counted_5m_tokens);
+        assert_eq!(counted(&request(3, 2, 1)), (2, 1));
+        assert_eq!(counted(&request(3, 5, 1)), (3, 0));
+        assert_eq!(counted(&request(3, 1, 5)), (1, 2));
+        assert_eq!(counted(&request(2, 4, 1)), (2, 0));
+        assert_eq!(counted(&request(0, 1, 1)), (0, 0));
+        let turn = request(3, 2, 1) + request(2, 4, 1);
+        assert_eq!(counted(&turn), (4, 1));
+        assert_eq!(
+            (turn.cache_creation_1h_tokens, turn.cache_creation_5m_tokens),
+            (6, 2)
         );
     }
 

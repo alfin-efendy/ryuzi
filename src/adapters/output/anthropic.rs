@@ -597,10 +597,10 @@ impl Stream {
     }
 
     /// Takes what a usage object of message_start or message_delta reports, as the comparator
-    /// updates a reply's usage (chunk-apeq4vjx.js): a member it leaves out or sets to null keeps
-    /// the earlier value, and so does an input, cache-read or cache-creation count of 0. Without
-    /// a cache-creation count, the cache writes by duration give it when they add up to more than
-    /// 0; only then are they taken.
+    /// updates a reply's usage (chunk-apeq4vjx.js, wwe): a member it leaves out or sets to null
+    /// keeps the earlier value, and so does an input, cache-read or cache-creation count of 0. The
+    /// cache writes by duration are taken whenever they add up to more than 0, and then, without a
+    /// cache-creation count, their sum gives it. Model usage's count of those writes follows.
     fn count(&mut self, usage: &Value) {
         let count = |value: &Value| value.as_u64();
         let positive = |name: &str| count(&usage[name]).filter(|&tokens| tokens > 0);
@@ -657,6 +657,7 @@ impl Stream {
                 *field = value;
             }
         }
+        reported.count_cache_writes();
     }
 
     /// The complete reply to a request for `model`. The message is complete once message_stop
@@ -764,6 +765,8 @@ mod tests {
                 web_search_requests: 1,
                 cache_creation_1h_tokens: 2,
                 cache_creation_5m_tokens: 1,
+                counted_1h_tokens: 2,
+                counted_5m_tokens: 1,
                 service_tier: Some("priority".into()),
                 inference_geo: Some("us".into()),
                 ..Usage::default()
@@ -793,8 +796,8 @@ mod tests {
                 ..kept.clone()
             }
         );
-        // Without a cache-creation count, the writes by duration give it; they are taken only
-        // when they add up to more than 0.
+        // The writes by duration are taken whenever they add up to more than 0; without a
+        // cache-creation count, their sum gives it.
         assert_eq!(
             usage(
                 start,
@@ -803,7 +806,27 @@ mod tests {
             Usage {
                 cache_creation_input_tokens: 7,
                 cache_creation_1h_tokens: 7,
+                counted_1h_tokens: 7,
                 ..kept.clone()
+            }
+        );
+        // With a cache-creation count, the writes are taken as given, and model usage counts the
+        // one-hour writes up to it and the five-minute writes up to the rest (evidence
+        // 99829239-4ecb-4eff-95c9-c75187536876, j14).
+        assert_eq!(
+            usage(
+                r#"{"input_tokens":21,"cache_creation_input_tokens":2,"cache_read_input_tokens":4,"output_tokens":2,"cache_creation":{"ephemeral_1h_input_tokens":4,"ephemeral_5m_input_tokens":1}}"#,
+                r#"{"output_tokens":9}"#
+            ),
+            Usage {
+                input_tokens: 21,
+                output_tokens: 9,
+                cache_creation_input_tokens: 2,
+                cache_read_input_tokens: 4,
+                cache_creation_1h_tokens: 4,
+                cache_creation_5m_tokens: 1,
+                counted_1h_tokens: 2,
+                ..Usage::default()
             }
         );
         assert_eq!(
