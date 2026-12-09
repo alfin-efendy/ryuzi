@@ -89,23 +89,15 @@ impl SelectedModel {
     /// The Model a launch's configuration names (`--model`, `ANTHROPIC_MODEL` or a settings
     /// file), which is user configuration (ADR 0001): resolved among the Providers of `offers`,
     /// and when none of them offers it, among `unread`, the known Providers the user has no access
-    /// to yet. Their catalogs are unread, so each offers any ID, and an ID they share is ambiguous.
+    /// to yet, each with what it offers before its catalog is read: any ID when it takes any, so
+    /// that an ID two of them take is ambiguous.
     pub fn resolve_configured(
         &self,
         offers: &[Offer],
-        unread: &[&str],
+        unread: &[Offer],
     ) -> Result<ModelRef, Unresolved> {
         match self.resolve(offers) {
-            Err(Unresolved::Unknown(_) | Unresolved::NoProvider(_)) => {
-                let unread: Vec<Offer> = unread
-                    .iter()
-                    .map(|provider| Offer {
-                        provider,
-                        models: None,
-                    })
-                    .collect();
-                self.resolve(&unread)
-            }
+            Err(Unresolved::Unknown(_) | Unresolved::NoProvider(_)) => self.resolve(unread),
             resolved => resolved,
         }
     }
@@ -255,7 +247,14 @@ mod tests {
             },
         ];
         let configured = |selected: &str, unread: &[&str]| {
-            SelectedModel::parse(selected).resolve_configured(&offers, unread)
+            let unread: Vec<Offer> = unread
+                .iter()
+                .map(|provider| Offer {
+                    provider,
+                    models: None,
+                })
+                .collect();
+            SelectedModel::parse(selected).resolve_configured(&offers, &unread)
         };
         // A Provider with access decides first, an ambiguous ID included.
         assert_eq!(
@@ -291,5 +290,36 @@ mod tests {
             Err(Unresolved::NoProvider("nowhere".into()))
         );
         assert_eq!(configured("", &["anthropic"]), Err(Unresolved::Empty));
+    }
+
+    /// A Provider that offers only what its catalog lists offers no bare ID before that catalog
+    /// is read, so a bare launch ID goes to the Provider that takes any ID, unambiguously, and the
+    /// other is named by the qualified form (ADR 0036; the OpenAI Provider, P09).
+    #[test]
+    fn an_unlisted_provider_offers_no_bare_id_before_its_catalog_is_read() {
+        let none: [String; 0] = [];
+        let unread = [
+            ANTHROPIC,
+            Offer {
+                provider: "openai",
+                models: Some(&none),
+            },
+        ];
+        let configured =
+            |selected: &str| SelectedModel::parse(selected).resolve_configured(&[], &unread);
+        assert_eq!(
+            configured("claude-haiku-4-5"),
+            on("anthropic", "claude-haiku-4-5")
+        );
+        assert_eq!(configured("openai::gpt-mock"), on("openai", "gpt-mock"));
+        let alone = [unread[1]];
+        assert_eq!(
+            SelectedModel::parse("gpt-mock").resolve_configured(&[], &alone),
+            Err(Unresolved::Unknown("gpt-mock".into()))
+        );
+        assert_eq!(
+            SelectedModel::parse("openai::gpt-mock").resolve(&alone),
+            on("openai", "gpt-mock")
+        );
     }
 }

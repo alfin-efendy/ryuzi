@@ -7,17 +7,23 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::{env, process::ExitCode};
 
-use adapters::input::cli::{self, Invocation};
+use adapters::input::cli::{self, Invocation, OutputFormat};
 use adapters::input::{print, selection, tui};
 use adapters::output::anthropic::{Anthropic, Event};
 use adapters::output::credentials::{Memory, Protected};
+use adapters::output::openai::OpenAi;
 use adapters::output::profile::{self, GlobalState};
 use adapters::output::{git_ignore, repository, settings, temporary};
 use application::chat::{Chat, LogoutError, Provider};
 use application::model::ModelSources;
 use application::workspace::{Opening, Profile};
 use domain::session::Message;
+use domain::turn::{Reply, TurnError};
 use domain::workspace::{ProjectValues, TrustRoot};
+
+/// How print mode sends the history and the prompt to its Model, reporting the stream's events
+/// for stream-json records.
+type Converse = Box<dyn FnMut(&[Message], &mut dyn FnMut(Event)) -> Result<Reply, TurnError>>;
 
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
@@ -29,12 +35,14 @@ fn main() -> ExitCode {
             model,
         }) => match open_workspace() {
             Some(opening) => {
-                // The shell has the environment's Provider even without a key, as the
-                // comparator shows a configured model before any login. Saved credentials are
-                // read at launch; the environment's key only once the user approves it.
+                // The shell has the build's Providers even without a key, as the comparator
+                // shows a configured model before any login. Saved credentials are read at
+                // launch; the environment's Anthropic key only once the user approves it.
                 let anthropic = Arc::new(Anthropic::new(|name| env::var(name).ok()));
+                let openai = Arc::new(OpenAi::new(|name| env::var(name).ok()));
                 let key = environment_key(&anthropic);
-                let chat = Chat::new(vec![anthropic], Box::new(Protected::open()));
+                let providers: Vec<Arc<dyn Provider>> = vec![anthropic, openai];
+                let chat = Chat::new(providers, Box::new(Protected::open()));
                 // A `--model` that names no Model ends the launch before the shell opens.
                 if let Some(Err(unresolved)) =
                     model.as_deref().map(|model| chat.resolve_configured(model))
@@ -65,9 +73,10 @@ fn main() -> ExitCode {
                     .map(|(_, value)| value.clone())
                     .or_else(|| env::var(name).ok())
             };
-            // ADR 0020: no built-in default. Print mode reaches only the Anthropic adapter
-            // (ADR 0008), so a Model on another Provider is not supported yet. It selects as the
-            // shell does, without consent (ADR 0010).
+            // ADR 0020: no built-in default. Print mode has the Anthropic adapter (ADR 0008) and
+            // the OpenAI adapter, each configured from the environment, and selects as the shell
+            // does, without consent (ADR 0010). A Model of the OpenAI Provider answers in text or
+            // JSON; the stream-json formats with it are not supported yet.
             let sources = ModelSources {
                 option: options.model.take(),
                 environment: var("ANTHROPIC_MODEL"),
@@ -76,31 +85,45 @@ fn main() -> ExitCode {
                     .unwrap_or_default(),
             };
             let anthropic = Anthropic::from_vars(var).map(Arc::new);
-            let mut chat = chat_with(anthropic.clone());
+            let openai = OpenAi::from_vars(var).map(Arc::new);
+            let mut chat = chat_with(anthropic.clone(), openai.clone());
+            let stream_json = options.records || options.output == OutputFormat::StreamJson;
             let provider = match sources.pick() {
                 None => Err(print::Unconfigured::NoModel),
                 Some((selected, _)) => chat
                     .choose_headless(&selected)
                     .ok()
-                    .zip(anthropic)
-                    .map(|(model, provider)| (provider, model.id))
+                    .and_then(|model| {
+                        let id = model.id.clone();
+                        let converse: Converse = match model.provider.as_str() {
+                            Anthropic::PROVIDER => {
+                                let anthropic = anthropic?;
+                                Box::new(move |messages, event| {
+                                    anthropic.converse(&id, messages, event)
+                                })
+                            }
+                            OpenAi::PROVIDER if !stream_json => {
+                                let openai = openai?;
+                                Box::new(move |messages, _| openai.converse(&id, messages))
+                            }
+                            _ => return None,
+                        };
+                        Some((model, converse))
+                    })
                     .ok_or(print::Unconfigured::Unsupported),
             };
             let mut ignore_local_settings = print_ignores_local_settings();
             print::run(
                 options,
                 &notices,
-                provider.map(|(provider, model)| {
-                    let send = {
-                        let model = model.clone();
-                        move |messages: &[Message], event: &mut dyn FnMut(Event)| {
-                            // Housekeeping, as on the comparator, once before the run's first
-                            // request: a failure does not stop the turn.
-                            if std::mem::take(&mut ignore_local_settings) {
-                                let _ = git_ignore::ignore_local_settings();
-                            }
-                            provider.converse(&model, messages, event)
+                provider.map(|(model, mut converse)| {
+                    let send = move |messages: &[Message], event: &mut dyn FnMut(Event)| {
+                        // Housekeeping, as on the comparator, once before the run's first
+                        // request: a failure does not stop the turn.
+                        if std::mem::take(&mut ignore_local_settings) {
+                            let _ = git_ignore::ignore_local_settings();
                         }
+                        converse(messages, event)
                     };
                     (model, send)
                 }),
@@ -187,10 +210,11 @@ fn access_chat() -> Chat {
     chat
 }
 
-/// Print mode's chat with the Anthropic adapter as the environment configures it (ADR 0008), if
-/// given, with the environment's key, if any, kept in memory only (ADR 0010) and access added
-/// without a request (ADR 0021) when there is a key. A saved key is not read in print mode yet.
-fn chat_with(anthropic: Option<Arc<Anthropic>>) -> Chat {
+/// Print mode's chat with the Anthropic adapter (ADR 0008) and the OpenAI adapter as the
+/// environment configures them, those given, each with the environment's key kept in memory
+/// only (ADR 0010) and access added without a request (ADR 0021). A saved key is not read in
+/// print mode yet.
+fn chat_with(anthropic: Option<Arc<Anthropic>>, openai: Option<Arc<OpenAi>>) -> Chat {
     let mut providers: Vec<Arc<dyn Provider>> = Vec::new();
     let mut store = Memory::default();
     if let Some(anthropic) = anthropic {
@@ -199,8 +223,14 @@ fn chat_with(anthropic: Option<Arc<Anthropic>>) -> Chat {
         }
         providers.push(anthropic);
     }
+    if let Some(openai) = openai {
+        if let Some(credential) = openai.credential() {
+            store = store.with(OpenAi::PROVIDER, credential);
+        }
+        providers.push(openai);
+    }
     let mut chat = Chat::new(providers, Box::new(store));
-    let _ = chat.login(Anthropic::PROVIDER);
+    let _ = chat.login_all();
     chat
 }
 

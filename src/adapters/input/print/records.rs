@@ -10,27 +10,30 @@ use std::time::Instant;
 
 use serde_json::Value;
 
-use super::{cli, fail, json_line, model_usage, object, string, uuid_v4, Turn, CONNECTION_DROPPED};
+use super::{cli, connection_dropped, fail, json_line, model_usage, object, string, uuid_v4, Turn};
 use crate::adapters::output::anthropic::{Block, Event, Part};
 use crate::adapters::output::process;
+use crate::domain::model::ModelRef;
 use crate::domain::session::Message;
 use crate::domain::turn::{is_blank, is_whitespace, Reply, TurnError, Usage};
 
-/// One run's records: its session, the Model ID as sent, and the results written so far with
-/// their usage.
+/// One run's records: its session, the Model ID as sent and its Provider, and the results written
+/// so far with their usage.
 pub struct Records {
     session: String,
     model: String,
+    provider: String,
     cwd: String,
     results: usize,
     total: Usage,
 }
 
 impl Records {
-    pub fn new(model: String) -> Records {
+    pub fn new(model: ModelRef) -> Records {
         Records {
             session: uuid_v4(),
-            model,
+            model: model.id,
+            provider: model.provider,
             cwd: env::current_dir()
                 .map(|cwd| cwd.display().to_string())
                 .unwrap_or_default(),
@@ -108,28 +111,31 @@ impl Records {
                 }
             }
         });
-        let usage = match &outcome {
-            Ok(reply) => &reply.usage,
-            Err(TurnError::Dropped(usage)) => usage,
+        let (usage, ended) = match &outcome {
+            Ok(reply) => (&reply.usage, Ok(reply)),
+            Err(TurnError::Dropped { usage, gateway }) => {
+                (usage.as_ref(), Err(connection_dropped(gateway)))
+            }
             Err(error) => return Err(fail(error)),
         };
         self.total = std::mem::take(&mut self.total) + usage.clone();
-        if outcome.is_err() {
-            self.synthetic();
+        if let Err(message) = &ended {
+            self.synthetic(message);
         }
         let turn = Turn {
             session: &self.session,
             model: &self.model,
+            provider: &self.provider,
             usage,
             total: &self.total,
             index: self.results,
             started,
         };
-        let mut members = turn.result(outcome.as_ref().ok());
+        let mut members = turn.result(ended.as_ref().map(|reply| *reply).map_err(String::as_str));
         members.extend([
             (
                 "model_usage_since_last_result",
-                model_usage(&self.model, usage),
+                model_usage(&self.model, &self.provider, usage),
             ),
             ("written_at", string(&now())),
         ]);
@@ -238,17 +244,15 @@ impl Records {
         write(&object(&members));
     }
 
-    /// The comparator's synthetic assistant record for a dropped connection.
-    fn synthetic(&self) {
+    /// The comparator's synthetic assistant record for a dropped connection, holding its
+    /// `message`.
+    fn synthetic(&self, message: &str) {
         let zeros = r#"{"web_search_requests":0,"web_fetch_requests":0}"#;
         let cache = r#"{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0}"#;
         let usage = format!(
             r#"{{"output_tokens_details":null,"input_tokens":0,"output_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"server_tool_use":{zeros},"service_tier":null,"cache_creation":{cache},"inference_geo":null,"iterations":null,"speed":null,"fallback_credit":null}}"#
         );
-        let content = format!(
-            r#"[{{"type":"text","text":{}}}]"#,
-            string(CONNECTION_DROPPED)
-        );
+        let content = format!(r#"[{{"type":"text","text":{}}}]"#, string(message));
         let message = object(&[
             ("diagnostics", "null".to_owned()),
             ("id", string(&uuid_v4())),

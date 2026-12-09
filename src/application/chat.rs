@@ -18,6 +18,11 @@ pub trait Provider: Send + Sync {
     fn name(&self) -> &str;
     /// Logs in with `credential` and reads the Provider's catalog.
     fn connect(&self, credential: &Credential) -> Result<Catalog, String>;
+    /// What the Provider offers before a login reads its catalog: by default any Model ID, as a
+    /// Provider that takes any ID it is given does.
+    fn unread(&self) -> Catalog {
+        Catalog::default()
+    }
     /// Sends `request` and reports each part of the streamed reply as it arrives.
     fn stream(
         &self,
@@ -420,14 +425,22 @@ impl Chat {
 
     /// The Model a launch's configuration names (`--model`, `ANTHROPIC_MODEL` or a settings
     /// file): among the Providers the user has access to, and otherwise among the chat's other
-    /// Providers, as the comparator shows the model its configuration names before any login
-    /// (evidence 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa, x-model-no-key).
+    /// Providers, with what each offers before its catalog is read, as the comparator shows the
+    /// model its configuration names before any login (evidence
+    /// 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa, x-model-no-key).
     pub fn resolve_configured(&self, selected: &str) -> Result<ModelRef, Unresolved> {
-        let unread: Vec<&str> = self
+        let unread: Vec<(&str, Catalog)> = self
             .providers
             .iter()
-            .map(|provider| provider.id())
-            .filter(|id| !self.has_access(id))
+            .filter(|provider| !self.has_access(provider.id()))
+            .map(|provider| (provider.id(), provider.unread()))
+            .collect();
+        let unread: Vec<Offer> = unread
+            .iter()
+            .map(|(provider, catalog)| Offer {
+                provider,
+                models: catalog.models.as_deref(),
+            })
             .collect();
         SelectedModel::parse(selected).resolve_configured(&self.offers(), &unread)
     }

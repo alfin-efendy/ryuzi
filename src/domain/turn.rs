@@ -168,8 +168,12 @@ pub enum TurnError {
     /// or the response's body when it names none.
     Answered { status: u16, message: String },
     /// The connection ended after the response started and before the message was complete; holds
-    /// the usage the Provider reported. The Turn is not re-sent (ADR 0009).
-    Dropped(Box<Usage>),
+    /// the usage the Provider reported and the setting that names the Provider's gateway, which
+    /// the message points the user to. The Turn is not re-sent (ADR 0009).
+    Dropped {
+        usage: Box<Usage>,
+        gateway: &'static str,
+    },
     /// The Provider's settings cannot make a valid request, so nothing was sent; holds the
     /// message that says which setting to fix.
     Invalid(String),

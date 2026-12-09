@@ -3,12 +3,13 @@
 //! with its own User-Agent and sends no other client's headers (ADR 0017); the user's own
 //! `ANTHROPIC_CUSTOM_HEADERS` are sent after them.
 
-use std::io::{self, BufRead, Read};
+use std::io::Read;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
 use super::http::{self, Endpoint};
+use super::sse::read_events;
 use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
 use crate::domain::session::Message;
 use crate::domain::turn::{reminder, Reply, Timeline, TurnError, Usage};
@@ -252,6 +253,15 @@ fn failed(reason: String) -> TurnError {
     TurnError::Failed(reason)
 }
 
+/// A Turn whose stream ended before its message was complete, with the usage reported until
+/// then; its message names the variable the base URL comes from.
+fn dropped(usage: Usage) -> TurnError {
+    TurnError::Dropped {
+        usage: Box::new(usage),
+        gateway: "ANTHROPIC_BASE_URL",
+    }
+}
+
 /// `ANTHROPIC_CUSTOM_HEADERS`: one `Name: value` pair per line, at LF or CRLF. A line without a
 /// colon, with a name that is not an HTTP token, or naming a header the adapter sets itself is
 /// skipped. A value that keeps a line break (a lone CR) refuses the variable with the
@@ -351,54 +361,6 @@ fn request_id<'a>(header: impl Fn(&str) -> Option<&'a str>) -> Option<String> {
 fn error_message(body: &str) -> Option<String> {
     let body: Value = serde_json::from_str(body).ok()?;
     body["error"]["message"].as_str().map(str::to_owned)
-}
-
-/// Calls `apply` with the data of each server-sent event, in order, until the body ends or
-/// `apply` reports that the reply is complete or failed. Lines are read as UTF-8, any invalid
-/// sequence replaced. A connection cut by a reset or in the middle of a chunk ends the body like
-/// an orderly close: the stream then says whether its message was complete. Any other read error
-/// fails the Turn with its reason.
-fn read_events(
-    mut body: Box<dyn BufRead>,
-    mut apply: impl FnMut(&str) -> Result<bool, TurnError>,
-) -> Result<(), TurnError> {
-    let mut data = String::new();
-    let mut bytes = Vec::new();
-    loop {
-        bytes.clear();
-        let read = match body.read_until(b'\n', &mut bytes) {
-            Ok(read) => read,
-            Err(error) if is_cut(&error) => 0,
-            Err(error) => return Err(failed(format!("the reply stream broke off: {error}"))),
-        };
-        let line = String::from_utf8_lossy(&bytes);
-        let text = line.trim_end_matches(['\r', '\n']);
-        if read == 0 || text.is_empty() {
-            if !data.is_empty() && apply(&data)? {
-                return Ok(());
-            }
-            data.clear();
-            if read == 0 {
-                return Ok(());
-            }
-        } else if let Some(value) = text.strip_prefix("data:") {
-            if !data.is_empty() {
-                data.push('\n');
-            }
-            data.push_str(value.strip_prefix(' ').unwrap_or(value));
-        }
-        // `event:` names repeat the data's `type`; comments and other fields are ignored.
-    }
-}
-
-/// Whether a read error means the connection was cut: reset or aborted by the peer, or closed in
-/// the middle of a chunk.
-fn is_cut(error: &io::Error) -> bool {
-    use io::ErrorKind::{BrokenPipe, ConnectionAborted, ConnectionReset, UnexpectedEof};
-    matches!(
-        error.kind(),
-        ConnectionReset | ConnectionAborted | BrokenPipe | UnexpectedEof
-    )
 }
 
 /// A reply being assembled from its stream events.
@@ -667,7 +629,7 @@ impl Stream {
     fn finish(self, model: &str) -> Result<Reply, TurnError> {
         let complete = self.complete || (self.stop_reason_last && !self.in_block);
         let (true, Some(first_event)) = (complete, self.first_event) else {
-            return Err(TurnError::Dropped(Box::new(self.usage)));
+            return Err(dropped(self.usage));
         };
         Ok(Reply {
             model: model.to_owned(),
@@ -687,6 +649,8 @@ impl Stream {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{self, BufRead};
+
     use super::*;
 
     fn events(wire: &'static str) -> Result<Reply, TurnError> {
@@ -968,7 +932,7 @@ mod tests {
             output_tokens: 1,
             ..Usage::default()
         };
-        assert_eq!(result.unwrap_err(), TurnError::Dropped(Box::new(usage)));
+        assert_eq!(result.unwrap_err(), dropped(usage));
         let broken = std::io::BufReader::new(Failing(
             Some(b"data: {\"type\":\"message_start\",\"message\":{\"usage\":{}}}\n\n"),
             io::ErrorKind::ConnectionReset,
@@ -978,11 +942,8 @@ mod tests {
             stream.apply(event, &mut |_| {}, &mut |_| {})
         })
         .unwrap();
-        assert_eq!(
-            stream.finish("m").unwrap_err(),
-            TurnError::Dropped(Box::default())
-        );
-        assert_eq!(events("").unwrap_err(), TurnError::Dropped(Box::default()));
+        assert_eq!(stream.finish("m").unwrap_err(), dropped(Usage::default()));
+        assert_eq!(events("").unwrap_err(), dropped(Usage::default()));
     }
 
     /// Once message_delta has given a stop reason, with no block open and no content event after
@@ -1045,7 +1006,7 @@ mod tests {
             ] {
                 assert_eq!(
                     read(wire.clone(), cut).map(|reply| reply.text),
-                    Err(TurnError::Dropped(Box::new(usage.clone()))),
+                    Err(dropped(usage.clone())),
                     "cut {cut}: {wire}"
                 );
             }
@@ -1088,7 +1049,7 @@ mod tests {
         ] {
             assert_eq!(
                 read(Failing(Some(start), kind)),
-                Err(TurnError::Dropped(Box::default())),
+                Err(dropped(Usage::default())),
                 "{kind:?}"
             );
         }
