@@ -42,8 +42,13 @@ pub struct Step(String);
 
 /// Waits until `text` is visible, then lets the output settle.
 pub fn wait_for(label: &str, text: &str) -> Step {
+    wait_for_within(label, text, 20_000)
+}
+
+/// Waits up to `timeout_ms` until `text` is visible, then lets the output settle.
+pub fn wait_for_within(label: &str, text: &str, timeout_ms: u64) -> Step {
     Step(format!(
-        r#"{{"label": {}, "waitFor": {}, "timeoutMs": 20000, "required": true}}"#,
+        r#"{{"label": {}, "waitFor": {}, "timeoutMs": {timeout_ms}, "required": true}}"#,
         quote(label),
         quote(text)
     ))
