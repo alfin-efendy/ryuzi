@@ -108,13 +108,14 @@
           { "type": "tool_result", "content": "The connection to MCP server \"peer\" was closed because a message from the server was too large or could not be parsed, so the result of tool \"echo\" was not read. The tool may have run: check whether it did before running it again. If its result may have been too large, ask for less data when you run it again.", "is_error": true, "tool_use_id": "toolu_c11_000001" },
           [{ "type": "text", "text": "echo: hello 2" }]
         ],
-        "peer": "the client closes the transport (the GET stream ends) and connects again at once: server/discover, initialize (answered with mcp-peer-session-2), notifications/initialized and GET /mcp. The failed call is not retried. For the second tool_use it sends tools/call id 1 (hello 2) and tools/list id 2 on two new connections, both in session 2. No DELETE",
+        "peer": "the client closes the transport (the GET stream ends) and connects again at once: server/discover, initialize (answered with mcp-peer-session-2), notifications/initialized and GET /mcp. The failed call is not retried. For the second tool_use it sends tools/call id 1 (hello 2), then tools/list id 2, both in session 2, on one or two new connections: the number depends on timing and is not compared (normalizations). No DELETE",
         "providerRequests": "three; from the second on, the 'still connecting' system-role message of the expired-session case follows the first tool_result",
         "mcpLog": "'Closing transport (malformed JSON-RPC message (response truncated))', 'HTTP connection closed after 0s (with errors)', 'http transport closed — reconnecting (attempt 1/5)', 'Tool 'echo' failed after 0s: Connection closed', the second connection's lines, 'Reconnected (attempt 1)'",
         "records": ["system/init", "assistant", "user", "assistant", "user", "assistant", "result/success"],
         "stderrUtf8": "",
         "exitCode": 0
-      }
+      },
+      "observed": "tools/call id 1 and tools/list id 2 went on two new connections in 25 of 27 runs: both runs of 7b851f09-dd3d-4ab2-8d0c-e9dd38541aeb, four of the five runs of 3b89fdd1-a2e2-4bc3-a286-1a1a25efde55 and 19 of the 20 runs of 8894b0c5-b6c2-4b40-9d3b-d15112fb5f1b. They went one after the other on one new connection in 3b89fdd1's run e10-malformed-b and 8894b0c5's run 18. In every run tools/call reached the peer first. Not compared"
     },
     {
       "name": "slow server within the timeout",
@@ -179,8 +180,18 @@
   "normalizations": [
     "As in mcp-http-client-lifecycle-print: {root}, {peerPort}, {dummyKey}, {mockPort}; usage, cost, timing, uuid and session_id fields are not compared; the peer's connection set-up and teardown records are compared as an unordered set; client ports are not compared. {refusedPort} is the refused port.",
     "Expired session: each request with its own answer is compared as a multiset without connection and sequence numbers, and the requests of each session in order; the number of connections (three in one run, two in the other) is not compared.",
+    "Malformed answer: after the second session's GET /mcp, a connection the client opens is named {new} in place of its number, the set-up and teardown records of those connections are compared as a set, and each answer is compared right after its own request, since the two requests can be in flight together. The number of those connections (one or two) is not compared; the order of the requests, connections 1 and 2 and every other record are compared as in the other cases.",
     "The delays of the slow cases are the peer's faults; the times to the cancellation and to the second connection attempt are observations.",
     "MCP log lines are compared between the runs with digits normalized: equal in order in every case, and equal as a multiset for the expired session."
   ],
-  "coverage": "Two runs per case in separate fresh profiles agreed on stdout records (volatile fields removed), stderr, exit status, every provider request's model, tool names, roles and tool_results, every peer log record (with the expired-session normalization above) and every directory entry except the transient file-watch probe. Not covered: faults at initialize or tools/list (including the legacy fallback on a rejected initialize), a 404 or 405 on the GET stream, a server that ends the GET stream, repeated faults and the reconnection limit (the log counts attempts out of 5 and terminal errors out of 3), a 401 (entry 12), an event-stream answer that breaks off, a slow server with no timeout set, and a timeout over the legacy transport."
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout records (volatile fields removed), stderr, exit status, every provider request's model, tool names, roles and tool_results, every peer log record (with the expired-session and malformed-answer normalizations above) and every directory entry except the transient file-watch probe. The malformed-answer case was re-measured in 20 more runs (remeasure). Not covered: faults at initialize or tools/list (including the legacy fallback on a rejected initialize), a 404 or 405 on the GET stream, a server that ends the GET stream, repeated faults and the reconnection limit (the log counts attempts out of 5 and terminal errors out of 3), a 401 (entry 12), an event-stream answer that breaks off, a slow server with no timeout set, and a timeout over the legacy transport.",
+  "remeasure": {
+    "evidenceId": "8894b0c5-b6c2-4b40-9d3b-d15112fb5f1b",
+    "cases": ["malformed JSON answer"],
+    "conditions": [
+      "the conditions, peer arguments, server entry, argv and two queued tool_use turns of this case, with the main evidence's driver: 20 runs, each in fresh profile, home, app data, temporary and workspace directories under the probe root; HTTPS_PROXY and HTTP_PROXY at a refusing logger on 127.0.0.1:19161; the git egress guard and the BROWSER stub; tools/mcp-peer and tools/mock-provider built from 6f343b6 (tools/ unchanged since a668551)"
+    ],
+    "observed": "every run matched every expectation of this case with the corrected peer statement: the records, both tool_results, the result, the 'still connecting' message in requests 2 and 3, the peer's requests and sessions, the 45 MCP log lines in the same order, empty stderr and exit 0. The 20 runs agree with each other under the malformed-answer normalization, and with it the peer logs of all 20 runs, of the check's five runs (3b89fdd1-a2e2-4bc3-a286-1a1a25efde55) and of the main evidence's two runs are equal. Run 18 used one new connection for tools/call id 1 and tools/list id 2, and the other 19 runs used two. Nothing reached the proxy logger from the comparator, every socket was loopback, no stub ran, and the Credential Manager kept its 41 target names",
+    "correction": "the version of 6f343b6 said the second tool_use's tools/call id 1 and tools/list id 2 go 'on two new connections', and the malformed-answer case had no normalization of its own, so the connection numbers were compared. The check 3b89fdd1-a2e2-4bc3-a286-1a1a25efde55 found one new connection in its run e10-malformed-b. The number depends on timing, and this fixture now says 'on one or two new connections' and does not compare it"
+  }
 }
