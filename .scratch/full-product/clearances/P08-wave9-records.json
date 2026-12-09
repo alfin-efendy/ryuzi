@@ -1,0 +1,47 @@
+{
+  "ticket": "P08",
+  "entry": "Records for P08's wave 9 cycle: main (c6633a9) merged into the wave 8 branch with its conflicts resolved, the six wave 8 clearances and the four wave 7 clearances compared again on the merged code, the P03 and P04 default-renderer entries the resolution touched compared again, ADR 0040's move of the 401 display to P10, finding 14's handover kept, and P08's queue for C05 left with ticket 05.",
+  "seam": "S1, S2, S3 and S6 as the cited clearances state",
+  "conditions": "Merge (8a7c1aa): main at c6633a9 into p08/w8-p08-parity-interactive-no-content at 9717927. Conflicts in src/adapters/input/tui.rs, tui/keys.rs, tui/view.rs and this ticket were resolved keeping both sides: P03's wave 8 behavior (wrap::words and wrap::cells by grapheme cells, joined.rs writing a row the frame leaves blank whole, the emoji rows, the editor names, Composer::set_typing in the event loop), P04's wave 8 behavior (the menu window, the presentation layering, ADR 0038's rows) and P08's paging (Shell::input takes the raw width, the composer's text width is computed inside it, and Frame::room and scroll_bounds share the draft's shown rows and footer through Frame::shown_draft); keys.rs keeps PageUp and PageDown with main's doc line on ESC pairs; the ticket keeps both comment blocks. The merged tree passed cargo fmt --check, cargo clippy --all-targets --locked -- -D warnings and cargo test --locked (logs/test-merge.log). Comparison on the merged code, evidence c4c32d80-bcd5-4efb-a1a4-d12f539b7211, with the comparator (sha256 22c67de30d21ccd540329b9c81d045f023338be79ebfbce700be8656bae44a9a, checked before the first and after the last probe) and Ryuzi's release build of 59b14d2, using wave 8's drivers (evidence 84d6d299-1239-40a5-8921-59d29076ec92) retargeted to this cycle's probe root, proxy port 127.0.0.1:19200 and git stub. Print mode, piped: 49 cases, 51 comparator and Ryuzi pairs, every record matched after the fixtures' normalizations and the decided values (0 mismatches), text output byte for byte: P08.json (groups A, B and I, and group U for stream-json-usage-and-request-id.json), P08-stream-json-input.json (group C, nine malformed lines and two records), P08-fix-round-c9084acf.json (b-thinking-carried-estimate and group T: the last signature_delta and any JSON number as a carried estimate), P08-init-adr-0037.json (system/init of every stream-json pair), P08-no-content-follow-up.json (group N, all 17 variants of no-content-block-follow-up.json, the follow-up request included). P08-dropped-stream.json (group E, Ryuzi only, as before): the six cut streams gave the same exit, stderr, records and requests as wave 8's runs after IDs and times. P08-live-ollama.json and P08-wave8-records.json: group F (f-live-sj and f-live-input against ryuzi-ollama, exit 0, no stderr, the records' keys as in wave 8) and the live lanes cargo test --test stream_json -- --ignored and --test print -- --ignored, passed at 1209b1b. Interactive, under tools/conpty-capture with the serial lock (08:23:05 to 08:38:49 +07:00), one run per program: P08-e1-80x24.json (md80, long80, stream80) and P08-e3-120x40.json (md120, long120, three120, think120, err400), and P08-no-content-follow-up.json's interactive cases (noblock120, noblock3x120): 0 transcript differences and 0 composer or footer differences at every step after wave 8's normalizations. Timing observed, not compared as bounds: think120's 'Thinking for' 7 s on the comparator and 8 s on Ryuzi, and 'thought for' 2 s on both (wave 8 observed 6 s and 8 s on the comparator; the fixture's ticks set them). P03 and P04 regression with the drivers of evidence 108484ee-320c-4c87-bceb-956f4b9e3ce8 and 7529eb10-e9c5-4154-b006-5251d9e0d179, retargeted the same way: the composer and emoji rows (zwj-draft-m at 120x40, tall-80x24, tall-120x40, tall-mid-80x24) gave 0 differing items, zwj-draft-m with the same 16 allowed items as 108484ee's report; the menu and the @ list (menu120, menu80, mention80, filemention120) gave DIFF 0 in every step with 7529eb10's match and mask counts. The ignored pseudo-console lane at 59b14d2 under the serial lock (07:48:29 to 08:22:15): terminal_shell 11, terminal_model 5, terminal_access 7, terminal_composer 8, terminal_default_renderer 13, terminal_discovery 15, terminal_exit 6 and terminal_help 11, all passed. ADR 0040 (D38): P08-e3-120x40.json now records error-401-120x40.json as moved to P10, not blocked; P08 builds no retry. P05-uncleared-boundaries.json stays as 888ede8 wrote it (blob 446455b, wave 7 report finding 14): its two stream-json argument lists are P08's, so it must not reach main before P08 passes; this cycle does not change it. P08's queue for C05 (the max_tokens follow-up's LF, the hint's blank cells, a whitespace-only text block beside visible text, the session file after a follow-up) is ticket 05's open Measurement item, carried over at the wave 8 integration and measured by this wave's C05 node; this cycle adds nothing to it and relies on no new observation from it.",
+  "evidence": {
+    "F05": [
+      "evidence c4c32d80-bcd5-4efb-a1a4-d12f539b7211",
+      "evidence 84d6d299-1239-40a5-8921-59d29076ec92",
+      "evidence 108484ee-320c-4c87-bceb-956f4b9e3ce8",
+      "evidence 7529eb10-e9c5-4154-b006-5251d9e0d179",
+      "docs/adr/0040-build-the-retry-engine-in-p10.md",
+      ".scratch/full-product/waves/w8.md"
+    ]
+  },
+  "gates": [
+    "D0",
+    "M1"
+  ],
+  "predecessors": [
+    "P06 (verified on p06/w7-p06-offline-routing-and-consent at bda50d0, code e413f0f, evidence cf36ea9b-91af-4e49-8525-f345a1740034; carried by main at 36a5cc9)"
+  ],
+  "builtOn": "p08/w8-p08-parity-interactive-no-content at 9717927, with main at c6633a9 merged (8a7c1aa)",
+  "testName": [
+    "stream_json_against_the_local_ollama_server",
+    "stream_json_input_against_the_local_ollama_server",
+    "print_stdin_text_against_the_local_ollama_server",
+    "a_prompt_streams_from_the_local_ollama_server_at_120x40"
+  ],
+  "read": [
+    ".scratch/full-product/waves/w8.md",
+    ".scratch/full-product/clearances/P05-uncleared-boundaries.json",
+    "docs/adr/0040-build-the-retry-engine-in-p10.md"
+  ],
+  "tests": [
+    "tests/stream_json.rs",
+    "tests/print.rs",
+    "tests/terminal_live.rs"
+  ],
+  "source": [
+    "src/adapters/input/tui.rs",
+    "src/adapters/input/tui/keys.rs",
+    "src/adapters/input/tui/view.rs"
+  ],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-09)"
+}

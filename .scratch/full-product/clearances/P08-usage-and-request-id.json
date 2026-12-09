@@ -1,0 +1,48 @@
+{
+  "ticket": "P08",
+  "entry": "Print mode's stream-json records with the usage and request IDs of C05's fixtures/print/stream-json-usage-and-request-id.json, all five variants: the result's usage members beyond the four counts (message-start-usage-with-extra-fields, wave 8's u00) and the request ID from x-amzn-requestid when request-id is missing or empty (only-x-amzn-requestid, wave 8's u03), with no-request-id-header, empty-request-id-header and request-id-and-x-amzn-requestid.",
+  "seam": "S1 and S3 (tools/mock-provider at ANTHROPIC_BASE_URL with the fixture's provider arguments)",
+  "conditions": "ryuzi -p --output-format stream-json --verbose with 'Say hello.' and LF on piped stdin, in fresh directories, with a dummy key and ANTHROPIC_MODEL=claude-opus-5-5, against the mock with each variant's providerArgs. Usage: the reply's usage starts at zero and each usage object of message_start and then message_delta updates it as the comparator's update does (static: chunk-apeq4vjx.js; the fixture's expected values): input_tokens, cache_read_input_tokens and cache_creation_input_tokens are taken only when the object gives a number above 0; without a cache-creation count, cache_creation's ephemeral_1h_input_tokens plus ephemeral_5m_input_tokens give it when they add up to more than 0, and only then are the two durations taken; output_tokens, output_tokens_details.thinking_tokens, server_tool_use.web_search_requests and web_fetch_requests are taken whenever given; service_tier, inference_geo and speed are taken whenever given as strings; a member left out or null keeps the earlier value, and unknown members (extra_field) are dropped. The assistant record's message.usage stays message_start's usage object as sent, as P08.json clears. The result's usage holds input_tokens, cache_creation_input_tokens, cache_read_input_tokens, output_tokens, output_tokens_details {thinking_tokens}, server_tool_use {web_search_requests, web_fetch_requests}, service_tier, cache_creation {ephemeral_1h_input_tokens, ephemeral_5m_input_tokens}, inference_geo, iterations [], speed and fallback_credit null, in that order, with the comparator's values where the Provider named none ('standard', '' and 'standard'); for the variant that is 21, 3, 5, 9, {0}, {1, 0}, 'priority', {2, 1}, 'us', [], 'standard', null. Two requests of one Turn (ADR 0039's follow-up) add their counts and keep the later request's service_tier, inference_geo and speed (static: hWt, chunk-apeq4vjx.js). modelUsage and model_usage_since_last_result count webSearchRequests and thinkingTokens, and split the cache writes as the comparator does (static: chunk-48dbct1s.js, hTo and IKn): cacheCreationEphemeral1hInputTokens is the 1h writes capped at cacheCreationInputTokens, cacheCreationEphemeral5mInputTokens the 5m writes capped at what is left; for the variant 2 (1h) and 1 (5m), with webSearchRequests 1. Request ID: the response's request-id header, else its x-amzn-requestid, a header with an empty value naming none (static: chunk-19h2agpx.js); the assistant record's request_id is 'amzn-req-c05w8' with only x-amzn-requestid, req_mock_000001 with both, and left out with neither or an empty request-id. Differential, evidence c4c32d80-bcd5-4efb-a1a4-d12f539b7211 (group U, u00 to u04, one comparator run and one Ryuzi run of each variant): the comparator (sha256 22c67de30d21ccd540329b9c81d045f023338be79ebfbce700be8656bae44a9a, checked before the first and after the last run) and Ryuzi's release build of 59b14d2, each run in fresh directories under the probe root, a scrubbed environment, HTTPS_PROXY and HTTP_PROXY at a refusing logger on 127.0.0.1:19200 that logged no connection, NO_PROXY=127.0.0.1,localhost and the git egress guard (its stub logged nothing). All five variants matched: exit 0, empty stderr, the same record kinds, one request each, and every record value equal after the fixture's normalizations and ADR 0020's and ADR 0037's decided values (0 mismatches). Wave 8's mismatches in the same variants (evidence 84d6d299-1239-40a5-8921-59d29076ec92, u00 and u03 at 6866442) are gone. Not measured, so not claimed: a request whose 1h or 5m writes exceed its cache-creation count within a Turn of two requests (Ryuzi caps the Turn's sums, the comparator each request's counts; the same whenever no request exceeds), iterations and fallback_credit other than [] and null (Ryuzi writes those two values; the fixture's stream gives neither), a usage member of another JSON type than the fixture's (Ryuzi ignores a count that is not a whole number and a service value that is not a string), usage in message_start that is not an object, a request-id on an error response, other ID headers (x-request-id, cf-ray), and usage when the stream is cut (the fixture's coverage leaves out the same).",
+  "evidence": {
+    "F05": [
+      "fixtures/print/stream-json-usage-and-request-id.json",
+      "evidence 51c71dfe-daf7-47d6-bb02-83575a9cad7d",
+      "evidence bf92ba65-e557-4248-bdfe-83acbb59df0b",
+      "evidence 9f033c52-8cc7-475a-8b00-23f95bb96706",
+      "evidence 84d6d299-1239-40a5-8921-59d29076ec92",
+      "evidence c4c32d80-bcd5-4efb-a1a4-d12f539b7211"
+    ]
+  },
+  "gates": [
+    "D0"
+  ],
+  "predecessors": [
+    "P06 (verified on p06/w7-p06-offline-routing-and-consent at bda50d0, code e413f0f, evidence cf36ea9b-91af-4e49-8525-f345a1740034; carried by main at 36a5cc9)"
+  ],
+  "builtOn": "p08/w8-p08-parity-interactive-no-content at 9717927, with main at c6633a9 merged (8a7c1aa)",
+  "testName": [
+    "stream_json_result_usage_keeps_the_members_beyond_the_four_counts",
+    "stream_json_request_id_falls_back_to_x_amzn_requestid",
+    "a_replys_usage_takes_each_usage_object_as_the_comparator_does",
+    "the_request_id_falls_back_to_x_amzn_requestid",
+    "usage_sums_its_counts_and_keeps_the_later_requests_service",
+    "a_results_usage_reports_what_the_provider_said_about_serving_it"
+  ],
+  "read": [
+    "fixtures/print/stream-json-usage-and-request-id.json"
+  ],
+  "tests": [
+    "tests/stream_json.rs",
+    "src/adapters/output/anthropic.rs",
+    "src/domain/turn.rs",
+    "src/adapters/input/print.rs"
+  ],
+  "source": [
+    "src/domain/turn.rs",
+    "src/adapters/output/anthropic.rs",
+    "src/adapters/input/print.rs",
+    "src/adapters/input/print/records.rs"
+  ],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-09)"
+}
