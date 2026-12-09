@@ -37,6 +37,11 @@ Observe a partial Turn, interrupt it, then submit another.
   - the blank cells of the scroll hint, seen in the 80x24 long-reply rows and not described;
   - a whitespace-only text block's record and display when the reply also has visible text;
   - the session file after a follow-up.
+- [ ] Queued by [P03](18-edit-a-draft-and-leave-the-terminal-clean.md) on 2026-12-09, in wave 9 (its differential `694b6f36-cf78-48de-b5e2-598987e0358d`, cases zwj-wide-m and zwj-hard-m, runs r01 and r02). [P03-wrap-cells.json](../clearances/P03-wrap-cells.json) relies on these observations of a reply's rows, and no fixture records them. Characterize them interactively at 120x40 and at another width:
+  - A word longer than the row after another word starts on that word's row unless that takes more rows: 'ab ' and 130 'x' give '● ab ' and 115 'x', then 15 'x'; 113 'w' and 130 'y' put the 'y' on the next rows, 118 and 12. A wide character that does not fit starts the next row: 'ws ' and 70 U+6F22 give 57, then 13.
+  - Spaces are kept as they are ('one  two   three'), and the space after an exactly full row is dropped (118 'z' and ' tail').
+  - A sequence with a zero-width joiner in a row's last two cells: on the harness the comparator's row shows the joiner and the second emoji after the first, and Ryuzi's the first alone (P03 narrows it).
+  - Leading spaces, tabs and the markdown the comparator renders in a reply were not run.
 
 ### Probe conditions
 
