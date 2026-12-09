@@ -75,7 +75,7 @@
         "observed": "Esc 309-312 ms after Up: first output (mouse-mode resets) 51-54 ms, the cursor move and title reset 71-74 ms, exit 72-89 ms after the write, in 10 of 10 launches; Down and Up are drawn 3-5 ms after their writes"
       }
     },
-    "hold": "the classic renderer shows the same hold as the fullscreen renderer: a lone Esc takes effect about 50 ms after its write in every context, while the other keys are drawn within 2-19 ms"
+    "hold": "the classic renderer shows the same hold as the fullscreen renderer: in every context where a lone Esc draws something, its first output came 51-69 ms after its write (observed minimum-maximum over the contexts above, evidenceId, not compared), while the other keys are drawn within 2-19 ms"
   },
   "staticReading": "both renderers read keys through the same input reader, whose incomplete-escape hold is 50 ms",
   "normalizations": [

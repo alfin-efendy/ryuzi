@@ -1,0 +1,150 @@
+{
+  "case": "import-paths-and-cycles-print",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "e434e588-cb76-4d2b-8884-961711752fff",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "directories, environment, proxy guard and mock as in prompt-sources-print.json; argv ['-p', 'Reply with one line.']; stdin at end of file",
+    "the workspace {ws} is {home}\\ws, or {home}\\proj\\ws where a case says so; no .claude.json is seeded (an untrusted workspace) unless a case seeds one",
+    "an import line is literal text in the instruction file; {homeFs} and {wsFs} are {home} and {ws} written with forward slashes, as the import text holds them",
+    "the probe text marker(tag) and {instructionsReminder} as in instruction-files-print.json; each source is listed as path, label kind and text"
+  ],
+  "provider": { "tool": "tools/mock-provider", "reply": "Mock reply." },
+  "argv": ["-p", "Reply with one line."],
+  "cases": [
+    {
+      "name": "imports that leave the workspace, not approved",
+      "workspace": "{home}\\proj\\ws",
+      "files": {
+        "{ws}\\CLAUDE.md": "marker(ws-CLAUDE.md) + 'Parent-relative import: @../outside-rel.md\\nAbsolute import outside: @{homeFs}/proj/outside-abs.md\\nTilde import: @~/tilde.md\\n'",
+        "{home}\\proj\\outside-rel.md": "marker(outside-rel.md)",
+        "{home}\\proj\\outside-abs.md": "marker(outside-abs.md)",
+        "{home}\\tilde.md": "marker(tilde.md)"
+      },
+      "instructionSources": [
+        { "path": "{ws}\\CLAUDE.md", "label": "project", "content": "the file's text unchanged, its three import lines included" }
+      ],
+      "omitted": ["{home}\\proj\\outside-rel.md", "{home}\\proj\\outside-abs.md", "{home}\\tilde.md: '~' is the per-run home, which lies outside the workspace"],
+      "note": "a parent-relative path, an absolute path and a '~/' path are each dropped when the target lies outside the working directory, with no notice in the request, on stdout or on stderr"
+    },
+    {
+      "name": "imports that leave the workspace, approved",
+      "workspace": "{home}\\proj\\ws",
+      "seed": { "{profile}\\.claude.json": { "projects": { "{wsFs}": { "hasClaudeMdExternalIncludesApproved": true, "hasClaudeMdExternalIncludesWarningShown": true } } } },
+      "files": "as in the previous case",
+      "instructionSources": [
+        { "path": "{ws}\\CLAUDE.md", "label": "project", "content": "the file's text unchanged, its three import lines included" },
+        { "path": "{home}\\proj\\outside-rel.md", "label": "project", "content": "marker(outside-rel.md)" },
+        { "path": "{home}\\proj\\outside-abs.md", "label": "project", "content": "marker(outside-abs.md)" },
+        { "path": "{home}\\tilde.md", "label": "project", "content": "marker(tilde.md)" }
+      ],
+      "note": "with the project's external-imports approval in the profile, all three load as project sources in the order of the import lines, each with its absolute path"
+    },
+    {
+      "name": "path forms inside the workspace",
+      "files": {
+        "{ws}\\CLAUDE.md": "marker(ws-CLAUDE.md) + 'Dot-slash import: @./docs/dot.md\\nAbsolute import, forward slashes: @{wsFs}/docs/abs-fwd.md\\nAbsolute import, backslashes: @{ws}\\\\docs\\\\abs-back.md\\n'",
+        "{ws}\\docs\\dot.md": "marker(docs-dot.md)",
+        "{ws}\\docs\\abs-fwd.md": "marker(docs-abs-fwd.md)",
+        "{ws}\\docs\\abs-back.md": "marker(docs-abs-back.md)"
+      },
+      "instructionSources": [
+        { "path": "{ws}\\CLAUDE.md", "label": "project", "content": "the file's text unchanged" },
+        { "path": "{ws}\\docs\\dot.md", "label": "project", "content": "marker(docs-dot.md)" },
+        { "path": "{ws}\\docs\\abs-fwd.md", "label": "project", "content": "marker(docs-abs-fwd.md)" }
+      ],
+      "omitted": ["{ws}\\docs\\abs-back.md: an absolute path written with backslashes is not imported (by static reading, a backslash ends the import path unless it escapes a space, so only the drive letter and colon remain)"],
+      "note": "'./' and an absolute path with forward slashes import; the sent path uses backslashes"
+    },
+    {
+      "name": "code, comments and fragments",
+      "files": {
+        "{ws}\\CLAUDE.md": "marker(ws-CLAUDE.md) + '\\n```\\nFenced import: @docs/fenced.md\\n```\\n\\n    Indented import: @docs/indented.md\\n\\n<!-- Comment import: @docs/comment.md -->\\n\\nFragment import: @docs/fragment.md#section\\n'",
+        "{ws}\\docs\\fenced.md": "marker(docs-fenced.md)",
+        "{ws}\\docs\\indented.md": "marker(docs-indented.md)",
+        "{ws}\\docs\\comment.md": "marker(docs-comment.md)",
+        "{ws}\\docs\\fragment.md": "marker(docs-fragment.md)"
+      },
+      "instructionSources": [
+        { "path": "{ws}\\CLAUDE.md", "label": "project", "content": "marker(ws-CLAUDE.md) + '\\n```\\nFenced import: @docs/fenced.md\\n```\\n\\n    Indented import: @docs/indented.md\\n\\nFragment import: @docs/fragment.md#section\\n'" },
+        { "path": "{ws}\\docs\\fragment.md", "label": "project", "content": "marker(docs-fragment.md)" }
+      ],
+      "omitted": [
+        "{ws}\\docs\\fenced.md: an import inside a fenced code block is not followed",
+        "{ws}\\docs\\indented.md: an import inside an indented code block is not followed",
+        "{ws}\\docs\\comment.md: an import inside an HTML comment is not followed"
+      ],
+      "note": "the HTML comment line and the blank line after it are removed from the sent text of CLAUDE.md; the code blocks are sent unchanged. A '#' and what follows it are dropped from the import path, so '@docs/fragment.md#section' imports docs\\fragment.md"
+    },
+    {
+      "name": "an import cycle and a self-import",
+      "files": {
+        "{ws}\\CLAUDE.md": "marker(ws-CLAUDE.md) + 'Cycle start: @cyc/a.md\\nSelf import: @CLAUDE.md\\n'",
+        "{ws}\\cyc\\a.md": "marker(cyc-a.md) + 'Next: @b.md\\n'",
+        "{ws}\\cyc\\b.md": "marker(cyc-b.md) + 'Back: @a.md\\n'"
+      },
+      "instructionSources": [
+        { "path": "{ws}\\CLAUDE.md", "label": "project", "content": "the file's text unchanged" },
+        { "path": "{ws}\\cyc\\a.md", "label": "project", "content": "marker(cyc-a.md) + 'Next: @b.md\\n'" },
+        { "path": "{ws}\\cyc\\b.md", "label": "project", "content": "marker(cyc-b.md) + 'Back: @a.md\\n'" }
+      ],
+      "note": "each file is sent once: the import back to a.md and the self-import of CLAUDE.md are dropped silently; one request, exit 0"
+    },
+    {
+      "name": "imports in the user file",
+      "files": {
+        "{profile}\\CLAUDE.md": "marker(user-CLAUDE.md) + 'User tilde import: @~/tilde-user.md\\nUser absolute import: @{homeFs}/shared/user-abs.md\\nUser relative import: @rel-user.md\\n'",
+        "{home}\\tilde-user.md": "marker(tilde-user.md)",
+        "{home}\\shared\\user-abs.md": "marker(user-abs.md)",
+        "{profile}\\rel-user.md": "marker(profile-rel-user.md)",
+        "{ws}\\CLAUDE.md": "marker(ws-CLAUDE.md)"
+      },
+      "instructionSources": [
+        { "path": "{profile}\\CLAUDE.md", "label": "user", "content": "the file's text unchanged" },
+        { "path": "{home}\\tilde-user.md", "label": "user", "content": "marker(tilde-user.md)" },
+        { "path": "{home}\\shared\\user-abs.md", "label": "user", "content": "marker(user-abs.md)" },
+        { "path": "{profile}\\rel-user.md", "label": "user", "content": "marker(profile-rel-user.md)" },
+        { "path": "{ws}\\CLAUDE.md", "label": "project", "content": "marker(ws-CLAUDE.md)" }
+      ],
+      "note": "the user file's imports load from outside the workspace without approval, keep the user label and come right after the user file, before the project sources; a relative import resolves against the profile directory"
+    }
+  ],
+  "expected": {
+    "everyCase": {
+      "providerRequests": 1,
+      "requestPath": "/v1/messages?beta=true",
+      "model": "claude-opus-5-5",
+      "messageRoles": ["user", "system"],
+      "messages[0]": ["{instructionsReminder}", "{attributionReminder}", "the prompt"],
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "workspaceAfterExit": "unchanged",
+      "profileAfterExit": "the entries of instruction-files-print.json (in the approved case the seeded .claude.json is rewritten in place and the backup is added; its content after the run was not compared); no instruction file is created or changed",
+      "temporaryDirectoryAfterExit": ["claude/"]
+    },
+    "rules": [
+      "An importing file is sent with its text unchanged (import lines included), except that a block-level HTML comment and the blank line after it are removed; each imported file follows as its own source in the order its import line appears (imports-and-rules-print.json).",
+      "A project file's import whose target lies outside the working directory is dropped unless the project's external-imports approval is set in the profile; the user file's imports are not limited.",
+      "A file already loaded is not loaded again, so a cycle ends silently."
+    ]
+  },
+  "negativePath": "Imports outside the workspace (parent-relative, absolute, '~'), imports in fenced or indented code or in an HTML comment, an absolute path with backslashes, a cycle back to a loaded file and a self-import are all dropped with no notice: one request, 'Mock reply.', empty stderr, exit 0.",
+  "staticReading": "The approval is the project's hasClaudeMdExternalIncludesApproved flag in the profile's .claude.json. By static reading, the interactive mode shows an external-imports dialog that sets it; that dialog was not measured, and print mode never asks. A '~/' path resolves against the home directory (here the per-run home, from USERPROFILE).",
+  "ryuziDifference": {
+    "adr": "docs/adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md, docs/adr/0004-own-profile-and-environment-namespace.md and docs/adr/0005-project-settings-under-ryuzi-directory.md",
+    "decided": [
+      "Imports keep the comparator's syntax, depth limit and silent drops (ADR 0026); these cases give the rules for paths outside the workspace, code, comments, fragments and cycles that ADR 0026 left to static reading. Ryuzi's importing files are AGENTS.md, ~/.ryuzi/AGENTS.md and the other counterparts of ADR 0026."
+    ],
+    "undecided": [
+      "Where Ryuzi keeps the external-imports approval and how a user gives it. ADR 0026 makes the import rules parity but names no counterpart of the comparator's hasClaudeMdExternalIncludesApproved flag in .claude.json or of its approval dialog; without one, the 'approved' case has no Ryuzi path."
+    ]
+  },
+  "normalizations": [
+    "{home}, {ws}, {profile}, {projectKey}, {sessionId}, {epochMs} and {hex12} as in instruction-files-print.json; {homeFs} and {wsFs} are the same paths with forward slashes inside the import text.",
+    "Every probe file ends with one LF, which is kept in the sent text; bundled wording is not recorded."
+  ],
+  "coverage": "Two runs per case (run-1 and run-2), each in a fresh home under its own probe directory, agreed on stdout, stderr, exit status, the request count, every block's kind and order, and every instruction source's path, label kind and text (the sent CLAUDE.md text compared byte for byte). No listener appeared on the proxy port, the Credential Manager target names did not change, and the comparator's sha256 matched the pin before the first and after the last run. Not measured: the interactive external-imports dialog, an import from CLAUDE.local.md or a rules file to outside the workspace, a symbolic link, an import naming a directory, a non-.md target, an inline HTML comment, a quoted or escaped path with spaces, and a '~' path when HOME and USERPROFILE differ."
+}

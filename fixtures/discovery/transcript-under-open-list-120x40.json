@@ -1,0 +1,1098 @@
+{
+ "case": "transcript-under-open-list-120x40",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "cc10048e-9c91-40ed-97b7-9f74f472ee06",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "fresh profile, home, app data, temporary and workspace directories for each run, all in one run directory under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH (System32, Windows, Wbem, WindowsPowerShell) without git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a refusing loopback logger on the node's assigned proxy port (measured: 127.0.0.1:19150), which answers every connection with 403; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok')",
+  "git egress guard in every launch, although git is not on PATH: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a stub that logs its arguments in the run directory and exits 255; the stub logged nothing in any run",
+  "seeded onboarding: before launch 1 the probe wrote the profile's .claude.json (hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters in customApiKeyResponses.approved, and hasTrustDialogAccepted true for the workspace, keyed by the path with forward slashes) and settings.json ({\"theme\": \"auto\"}). No onboarding screen or trust dialog was shown",
+  "launch 1 of every run is the seeded profile's first start: the composer, 8 s idle, then Ctrl+C twice. In it the comparator tried the official plugin marketplace through the proxy (CONNECT downloads.claude.ai:443), which the logger refused; git is not on PATH, so it recorded the attempt in .claude.json with fail reason git_unavailable and a next retry 7,200,000 ms after it. The measured launches are relaunches into that profile within that time; none opened a proxy connection (fixtures/discovery/warmup-marketplace-record-120x40.json gives the precondition)",
+  "API key profile without a claude.ai account; default model and effort; ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset",
+  "keys are win32-input-mode records; typed text is sent in one write",
+  "a probe watcher polled the profile's top level, sessions/ and backups/ and the temporary directory's claude/ tree about once a millisecond in every launch (as in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc); a load monitor sampled CPU use, and other probe nodes ran on the machine at the same time",
+  "the workspace is not a git repository and holds README.md, notes.txt, alpha.txt, alpine/one.txt and docs/guide.md",
+  "the mock answers every request with a streamed 'ok'",
+  "the terminal is 120x40 from launch 1 on; the default (fullscreen) renderer"
+ ],
+ "size": {"columns": 120, "rows": 40},
+ "argv": [],
+ "stdinUtf8": null,
+ "contributions": {},
+ "summary": "the fullscreen transcript while the menu, the @ list, a filtered menu and the no-match row are open, after 6, 9, 12 and 20 unknown commands, as the transcript grows past the screen",
+ "observed": {
+  "notices": "each unknown command adds '∷ Unknown command: /nosuchthingN' and a blank row; the transcript fills down from the header (rows 1-3) to row 34, the row above the composer's upper rule being row 36",
+  "overflow": "from the 16th notice on the transcript scrolls so that the newest notice stays on row 34: after 16 the header's first row has left (its other rows on rows 0-1, rows 2-3 blank, notice 1 on row 4); from 17 on rows 0-1 are blank and each notice moves the others up two rows; after 20 the header and notices 1-3 have left the screen and notices 4-20 sit on rows 2-34",
+  "underAList": "an open list (the '/' menu, the '@' list, the '/he' menu: five entry rows on rows 31-35) is drawn over the transcript's rows 30-35, row 30 left blank above it; the transcript does not move, so after 20 notices notices 18-20 (rows 30, 32, 34) are hidden while the list is open and drawn again when Esc closes it. The no-match row ('/zqq') covers rows 34-35 (row 34 blank), hiding notice 20. After 6, 9 and 12 notices the transcript ends above row 30 and nothing is hidden",
+  "keys": "Down and Up move the '/' menu's selection inside the window, and the '@' list opens with nothing selected: Down selects + alpha.txt, a second Down + alpine\\; Esc closes the '/' menu, the '@' list and the '/he' menu (the draft stays), and Esc on the no-match row changes nothing, in every round"
+ },
+ "staticReading": "The fullscreen layout keeps the transcript in a scroll viewport with the composer in a bottom slot (chunk-7efwbsvy.js); where the list is placed relative to that viewport was not traced in this pass, so the overlay is observed only",
+ "launches": [
+  {
+   "name": "launch 2",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "u01",
+     "input": {"text": "/nosuchthing1", "readAfterMs": 300},
+     "draft": "/nosuchthing1",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/nosuchthing1\"", "37": "❯ /nosuchthing1"},
+     "drawnCursor": {"row": 37, "column": 15}
+    },
+    {
+     "label": "u01s",
+     "input": {"keys": ["Enter"], "readAfterMs": 400},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"6": "∷ Unknown command: /nosuchthing1", "35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "u02",
+     "input": {"text": "/nosuchthing2", "readAfterMs": 300},
+     "draft": "/nosuchthing2",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/nosuchthing2\"", "37": "❯ /nosuchthing2"},
+     "drawnCursor": {"row": 37, "column": 15}
+    },
+    {
+     "label": "u02s",
+     "input": {"keys": ["Enter"], "readAfterMs": 400},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"8": "∷ Unknown command: /nosuchthing2", "35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "u03",
+     "input": {"text": "/nosuchthing3", "readAfterMs": 300},
+     "draft": "/nosuchthing3",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/nosuchthing3\"", "37": "❯ /nosuchthing3"},
+     "drawnCursor": {"row": 37, "column": 15}
+    },
+    {
+     "label": "u03s",
+     "input": {"keys": ["Enter"], "readAfterMs": 400},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"10": "∷ Unknown command: /nosuchthing3", "35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "u04",
+     "input": {"text": "/nosuchthing4", "readAfterMs": 300},
+     "draft": "/nosuchthing4",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/nosuchthing4\"", "37": "❯ /nosuchthing4"},
+     "drawnCursor": {"row": 37, "column": 15}
+    },
+    {
+     "label": "u04s",
+     "input": {"keys": ["Enter"], "readAfterMs": 400},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"12": "∷ Unknown command: /nosuchthing4", "35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "u05",
+     "input": {"text": "/nosuchthing5", "readAfterMs": 300},
+     "draft": "/nosuchthing5",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/nosuchthing5\"", "37": "❯ /nosuchthing5"},
+     "drawnCursor": {"row": 37, "column": 15}
+    },
+    {
+     "label": "u05s",
+     "input": {"keys": ["Enter"], "readAfterMs": 400},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"14": "∷ Unknown command: /nosuchthing5", "35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "u06",
+     "input": {"text": "/nosuchthing6", "readAfterMs": 300},
+     "draft": "/nosuchthing6",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/nosuchthing6\"", "37": "❯ /nosuchthing6"},
+     "drawnCursor": {"row": 37, "column": 15}
+    },
+    {
+     "label": "u06s",
+     "input": {"keys": ["Enter"], "readAfterMs": 400},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"16": "∷ Unknown command: /nosuchthing6", "35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r1a",
+     "input": {"text": "/", "readAfterMs": 1000},
+     "draft": "/",
+     "selected": "/add-dir",
+     "rowsChanged": {
+      "31": "  ❯ /add-dir                    Add a working directory",
+      "32": "    /auto-mode-setup            Teach auto mode about your environment",
+      "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+      "34": "    /background                 Send this session to the background and free the terminal",
+      "35": "    /branch                     Create a branch of the current conversation at this point",
+      "37": "❯ /"
+     },
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r1b",
+     "input": {"keys": ["Down"]},
+     "draft": "/",
+     "selected": "/auto-mode-setup",
+     "rowsChanged": {
+      "31": "    /add-dir                    Add a working directory",
+      "32": "  ❯ /auto-mode-setup            Teach auto mode about your environment"
+     },
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r1c",
+     "input": {"keys": ["Down"]},
+     "draft": "/",
+     "selected": "/autocompact",
+     "rowsChanged": {
+      "32": "    /auto-mode-setup            Teach auto mode about your environment",
+      "33": "  ❯ /autocompact                Set how full the context gets before auto-summarizing"
+     },
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r1d",
+     "input": {"keys": ["Up"]},
+     "draft": "/",
+     "selected": "/auto-mode-setup",
+     "rowsChanged": {
+      "32": "  ❯ /auto-mode-setup            Teach auto mode about your environment",
+      "33": "    /autocompact                Set how full the context gets before auto-summarizing"
+     },
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r1e",
+     "input": {"keys": ["Esc"]},
+     "draft": "/",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": ""},
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r1g",
+     "input": {"text": "@", "afterDraft": "", "readAfterMs": 1500},
+     "draft": "@",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    + alpha.txt",
+      "32": "    + alpine\\",
+      "33": "    + docs\\",
+      "34": "    + notes.txt",
+      "35": "    + README.md",
+      "37": "❯ @"
+     },
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r1h",
+     "input": {"keys": ["Down"]},
+     "draft": "@",
+     "selected": "+ alpha.txt",
+     "rowsChanged": {"31": "  ❯ + alpha.txt"},
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r1i",
+     "input": {"keys": ["Down"]},
+     "draft": "@",
+     "selected": "+ alpine\\",
+     "rowsChanged": {"31": "    + alpha.txt", "32": "  ❯ + alpine\\"},
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r1j",
+     "input": {"keys": ["Esc"]},
+     "draft": "@",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": ""},
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r1l",
+     "input": {"text": "/he", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/he",
+     "selected": "/help",
+     "rowsChanged": {
+      "31": "  ❯ /help                       Show help and available commands",
+      "32": "    /theme                      Change the theme",
+      "33": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "34": "                                {bundledSkillDescription '/doctor' line 2}",
+      "35": "    /rewind                     Restore earlier code, conversation, or both",
+      "37": "❯ /he"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "r1m",
+     "input": {"keys": ["Esc"]},
+     "draft": "/he",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": ""},
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "r1o",
+     "input": {"text": "/zqq", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/zqq",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/zqq\"", "37": "❯ /zqq"},
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "r1p",
+     "input": {"keys": ["Esc"]},
+     "draft": "/zqq",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "u07",
+     "input": {"text": "/nosuchthing7", "afterDraft": "", "readAfterMs": 300},
+     "draft": "/nosuchthing7",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/nosuchthing7\"", "37": "❯ /nosuchthing7"},
+     "drawnCursor": {"row": 37, "column": 15}
+    },
+    {
+     "label": "u07s",
+     "input": {"keys": ["Enter"], "readAfterMs": 400},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"18": "∷ Unknown command: /nosuchthing7", "35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "u08",
+     "input": {"text": "/nosuchthing8", "readAfterMs": 300},
+     "draft": "/nosuchthing8",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/nosuchthing8\"", "37": "❯ /nosuchthing8"},
+     "drawnCursor": {"row": 37, "column": 15}
+    },
+    {
+     "label": "u08s",
+     "input": {"keys": ["Enter"], "readAfterMs": 400},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"20": "∷ Unknown command: /nosuchthing8", "35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "u09",
+     "input": {"text": "/nosuchthing9", "readAfterMs": 300},
+     "draft": "/nosuchthing9",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/nosuchthing9\"", "37": "❯ /nosuchthing9"},
+     "drawnCursor": {"row": 37, "column": 15}
+    },
+    {
+     "label": "u09s",
+     "input": {"keys": ["Enter"], "readAfterMs": 400},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"22": "∷ Unknown command: /nosuchthing9", "35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r2a",
+     "input": {"text": "/", "readAfterMs": 1000},
+     "draft": "/",
+     "selected": "/add-dir",
+     "rowsChanged": {
+      "31": "  ❯ /add-dir                    Add a working directory",
+      "32": "    /auto-mode-setup            Teach auto mode about your environment",
+      "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+      "34": "    /background                 Send this session to the background and free the terminal",
+      "35": "    /branch                     Create a branch of the current conversation at this point",
+      "37": "❯ /"
+     },
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r2b",
+     "input": {"keys": ["Down"]},
+     "draft": "/",
+     "selected": "/auto-mode-setup",
+     "rowsChanged": {
+      "31": "    /add-dir                    Add a working directory",
+      "32": "  ❯ /auto-mode-setup            Teach auto mode about your environment"
+     },
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r2c",
+     "input": {"keys": ["Down"]},
+     "draft": "/",
+     "selected": "/autocompact",
+     "rowsChanged": {
+      "32": "    /auto-mode-setup            Teach auto mode about your environment",
+      "33": "  ❯ /autocompact                Set how full the context gets before auto-summarizing"
+     },
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r2d",
+     "input": {"keys": ["Up"]},
+     "draft": "/",
+     "selected": "/auto-mode-setup",
+     "rowsChanged": {
+      "32": "  ❯ /auto-mode-setup            Teach auto mode about your environment",
+      "33": "    /autocompact                Set how full the context gets before auto-summarizing"
+     },
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r2e",
+     "input": {"keys": ["Esc"]},
+     "draft": "/",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": ""},
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r2g",
+     "input": {"text": "@", "afterDraft": "", "readAfterMs": 1500},
+     "draft": "@",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    + alpha.txt",
+      "32": "    + alpine\\",
+      "33": "    + docs\\",
+      "34": "    + notes.txt",
+      "35": "    + README.md",
+      "37": "❯ @"
+     },
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r2h",
+     "input": {"keys": ["Down"]},
+     "draft": "@",
+     "selected": "+ alpha.txt",
+     "rowsChanged": {"31": "  ❯ + alpha.txt"},
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r2i",
+     "input": {"keys": ["Down"]},
+     "draft": "@",
+     "selected": "+ alpine\\",
+     "rowsChanged": {"31": "    + alpha.txt", "32": "  ❯ + alpine\\"},
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r2j",
+     "input": {"keys": ["Esc"]},
+     "draft": "@",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": ""},
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r2l",
+     "input": {"text": "/he", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/he",
+     "selected": "/help",
+     "rowsChanged": {
+      "31": "  ❯ /help                       Show help and available commands",
+      "32": "    /theme                      Change the theme",
+      "33": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "34": "                                {bundledSkillDescription '/doctor' line 2}",
+      "35": "    /rewind                     Restore earlier code, conversation, or both",
+      "37": "❯ /he"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "r2m",
+     "input": {"keys": ["Esc"]},
+     "draft": "/he",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": ""},
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "r2o",
+     "input": {"text": "/zqq", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/zqq",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/zqq\"", "37": "❯ /zqq"},
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "r2p",
+     "input": {"keys": ["Esc"]},
+     "draft": "/zqq",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "u10",
+     "input": {"text": "/nosuchthing10", "afterDraft": "", "readAfterMs": 300},
+     "draft": "/nosuchthing10",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/nosuchthing10\"", "37": "❯ /nosuchthing10"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "u10s",
+     "input": {"keys": ["Enter"], "readAfterMs": 400},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"24": "∷ Unknown command: /nosuchthing10", "35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "u11",
+     "input": {"text": "/nosuchthing11", "readAfterMs": 300},
+     "draft": "/nosuchthing11",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/nosuchthing11\"", "37": "❯ /nosuchthing11"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "u11s",
+     "input": {"keys": ["Enter"], "readAfterMs": 400},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"26": "∷ Unknown command: /nosuchthing11", "35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "u12",
+     "input": {"text": "/nosuchthing12", "readAfterMs": 300},
+     "draft": "/nosuchthing12",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/nosuchthing12\"", "37": "❯ /nosuchthing12"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "u12s",
+     "input": {"keys": ["Enter"], "readAfterMs": 400},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"28": "∷ Unknown command: /nosuchthing12", "35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r3a",
+     "input": {"text": "/", "readAfterMs": 1000},
+     "draft": "/",
+     "selected": "/add-dir",
+     "rowsChanged": {
+      "31": "  ❯ /add-dir                    Add a working directory",
+      "32": "    /auto-mode-setup            Teach auto mode about your environment",
+      "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+      "34": "    /background                 Send this session to the background and free the terminal",
+      "35": "    /branch                     Create a branch of the current conversation at this point",
+      "37": "❯ /"
+     },
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r3b",
+     "input": {"keys": ["Down"]},
+     "draft": "/",
+     "selected": "/auto-mode-setup",
+     "rowsChanged": {
+      "31": "    /add-dir                    Add a working directory",
+      "32": "  ❯ /auto-mode-setup            Teach auto mode about your environment"
+     },
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r3c",
+     "input": {"keys": ["Down"]},
+     "draft": "/",
+     "selected": "/autocompact",
+     "rowsChanged": {
+      "32": "    /auto-mode-setup            Teach auto mode about your environment",
+      "33": "  ❯ /autocompact                Set how full the context gets before auto-summarizing"
+     },
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r3d",
+     "input": {"keys": ["Up"]},
+     "draft": "/",
+     "selected": "/auto-mode-setup",
+     "rowsChanged": {
+      "32": "  ❯ /auto-mode-setup            Teach auto mode about your environment",
+      "33": "    /autocompact                Set how full the context gets before auto-summarizing"
+     },
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r3e",
+     "input": {"keys": ["Esc"]},
+     "draft": "/",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": ""},
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r3g",
+     "input": {"text": "@", "afterDraft": "", "readAfterMs": 1500},
+     "draft": "@",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    + alpha.txt",
+      "32": "    + alpine\\",
+      "33": "    + docs\\",
+      "34": "    + notes.txt",
+      "35": "    + README.md",
+      "37": "❯ @"
+     },
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r3h",
+     "input": {"keys": ["Down"]},
+     "draft": "@",
+     "selected": "+ alpha.txt",
+     "rowsChanged": {"31": "  ❯ + alpha.txt"},
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r3i",
+     "input": {"keys": ["Down"]},
+     "draft": "@",
+     "selected": "+ alpine\\",
+     "rowsChanged": {"31": "    + alpha.txt", "32": "  ❯ + alpine\\"},
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r3j",
+     "input": {"keys": ["Esc"]},
+     "draft": "@",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": ""},
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r3l",
+     "input": {"text": "/he", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/he",
+     "selected": "/help",
+     "rowsChanged": {
+      "31": "  ❯ /help                       Show help and available commands",
+      "32": "    /theme                      Change the theme",
+      "33": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "34": "                                {bundledSkillDescription '/doctor' line 2}",
+      "35": "    /rewind                     Restore earlier code, conversation, or both",
+      "37": "❯ /he"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "r3m",
+     "input": {"keys": ["Esc"]},
+     "draft": "/he",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": ""},
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "r3o",
+     "input": {"text": "/zqq", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/zqq",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/zqq\"", "37": "❯ /zqq"},
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "r3p",
+     "input": {"keys": ["Esc"]},
+     "draft": "/zqq",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "u13",
+     "input": {"text": "/nosuchthing13", "afterDraft": "", "readAfterMs": 300},
+     "draft": "/nosuchthing13",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/nosuchthing13\"", "37": "❯ /nosuchthing13"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "u13s",
+     "input": {"keys": ["Enter"], "readAfterMs": 400},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"30": "∷ Unknown command: /nosuchthing13", "35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "u14",
+     "input": {"text": "/nosuchthing14", "readAfterMs": 300},
+     "draft": "/nosuchthing14",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/nosuchthing14\"", "37": "❯ /nosuchthing14"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "u14s",
+     "input": {"keys": ["Enter"], "readAfterMs": 400},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"32": "∷ Unknown command: /nosuchthing14", "35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "u15",
+     "input": {"text": "/nosuchthing15", "readAfterMs": 300},
+     "draft": "/nosuchthing15",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/nosuchthing15\"", "37": "❯ /nosuchthing15"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "u15s",
+     "input": {"keys": ["Enter"], "readAfterMs": 400},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"34": "∷ Unknown command: /nosuchthing15", "35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "u16",
+     "input": {"text": "/nosuchthing16", "readAfterMs": 300},
+     "draft": "/nosuchthing16",
+     "selected": null,
+     "rowsChanged": {"34": "", "35": "  No commands match \"/nosuchthing16\"", "37": "❯ /nosuchthing16"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "u16s",
+     "input": {"keys": ["Enter"], "readAfterMs": 400},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "0": "{logo} {activeModelLabel} · {billingLabel}",
+      "1": "{logo} {workspace}",
+      "2": "",
+      "3": "",
+      "4": "∷ Unknown command: /nosuchthing1",
+      "6": "∷ Unknown command: /nosuchthing2",
+      "8": "∷ Unknown command: /nosuchthing3",
+      "10": "∷ Unknown command: /nosuchthing4",
+      "12": "∷ Unknown command: /nosuchthing5",
+      "14": "∷ Unknown command: /nosuchthing6",
+      "16": "∷ Unknown command: /nosuchthing7",
+      "18": "∷ Unknown command: /nosuchthing8",
+      "20": "∷ Unknown command: /nosuchthing9",
+      "22": "∷ Unknown command: /nosuchthing10",
+      "24": "∷ Unknown command: /nosuchthing11",
+      "26": "∷ Unknown command: /nosuchthing12",
+      "28": "∷ Unknown command: /nosuchthing13",
+      "30": "∷ Unknown command: /nosuchthing14",
+      "32": "∷ Unknown command: /nosuchthing15",
+      "34": "∷ Unknown command: /nosuchthing16",
+      "35": "",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "u17",
+     "input": {"text": "/nosuchthing17", "readAfterMs": 300},
+     "draft": "/nosuchthing17",
+     "selected": null,
+     "rowsChanged": {"34": "", "35": "  No commands match \"/nosuchthing17\"", "37": "❯ /nosuchthing17"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "u17s",
+     "input": {"keys": ["Enter"], "readAfterMs": 400},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "0": "",
+      "1": "",
+      "2": "∷ Unknown command: /nosuchthing1",
+      "4": "∷ Unknown command: /nosuchthing2",
+      "6": "∷ Unknown command: /nosuchthing3",
+      "8": "∷ Unknown command: /nosuchthing4",
+      "10": "∷ Unknown command: /nosuchthing5",
+      "12": "∷ Unknown command: /nosuchthing6",
+      "14": "∷ Unknown command: /nosuchthing7",
+      "16": "∷ Unknown command: /nosuchthing8",
+      "18": "∷ Unknown command: /nosuchthing9",
+      "20": "∷ Unknown command: /nosuchthing10",
+      "22": "∷ Unknown command: /nosuchthing11",
+      "24": "∷ Unknown command: /nosuchthing12",
+      "26": "∷ Unknown command: /nosuchthing13",
+      "28": "∷ Unknown command: /nosuchthing14",
+      "30": "∷ Unknown command: /nosuchthing15",
+      "32": "∷ Unknown command: /nosuchthing16",
+      "34": "∷ Unknown command: /nosuchthing17",
+      "35": "",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "u18",
+     "input": {"text": "/nosuchthing18", "readAfterMs": 300},
+     "draft": "/nosuchthing18",
+     "selected": null,
+     "rowsChanged": {"34": "", "35": "  No commands match \"/nosuchthing18\"", "37": "❯ /nosuchthing18"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "u18s",
+     "input": {"keys": ["Enter"], "readAfterMs": 400},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "2": "∷ Unknown command: /nosuchthing2",
+      "4": "∷ Unknown command: /nosuchthing3",
+      "6": "∷ Unknown command: /nosuchthing4",
+      "8": "∷ Unknown command: /nosuchthing5",
+      "10": "∷ Unknown command: /nosuchthing6",
+      "12": "∷ Unknown command: /nosuchthing7",
+      "14": "∷ Unknown command: /nosuchthing8",
+      "16": "∷ Unknown command: /nosuchthing9",
+      "18": "∷ Unknown command: /nosuchthing10",
+      "20": "∷ Unknown command: /nosuchthing11",
+      "22": "∷ Unknown command: /nosuchthing12",
+      "24": "∷ Unknown command: /nosuchthing13",
+      "26": "∷ Unknown command: /nosuchthing14",
+      "28": "∷ Unknown command: /nosuchthing15",
+      "30": "∷ Unknown command: /nosuchthing16",
+      "32": "∷ Unknown command: /nosuchthing17",
+      "34": "∷ Unknown command: /nosuchthing18",
+      "35": "",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "u19",
+     "input": {"text": "/nosuchthing19", "readAfterMs": 300},
+     "draft": "/nosuchthing19",
+     "selected": null,
+     "rowsChanged": {"34": "", "35": "  No commands match \"/nosuchthing19\"", "37": "❯ /nosuchthing19"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "u19s",
+     "input": {"keys": ["Enter"], "readAfterMs": 400},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "2": "∷ Unknown command: /nosuchthing3",
+      "4": "∷ Unknown command: /nosuchthing4",
+      "6": "∷ Unknown command: /nosuchthing5",
+      "8": "∷ Unknown command: /nosuchthing6",
+      "10": "∷ Unknown command: /nosuchthing7",
+      "12": "∷ Unknown command: /nosuchthing8",
+      "14": "∷ Unknown command: /nosuchthing9",
+      "16": "∷ Unknown command: /nosuchthing10",
+      "18": "∷ Unknown command: /nosuchthing11",
+      "20": "∷ Unknown command: /nosuchthing12",
+      "22": "∷ Unknown command: /nosuchthing13",
+      "24": "∷ Unknown command: /nosuchthing14",
+      "26": "∷ Unknown command: /nosuchthing15",
+      "28": "∷ Unknown command: /nosuchthing16",
+      "30": "∷ Unknown command: /nosuchthing17",
+      "32": "∷ Unknown command: /nosuchthing18",
+      "34": "∷ Unknown command: /nosuchthing19",
+      "35": "",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "u20",
+     "input": {"text": "/nosuchthing20", "readAfterMs": 300},
+     "draft": "/nosuchthing20",
+     "selected": null,
+     "rowsChanged": {"34": "", "35": "  No commands match \"/nosuchthing20\"", "37": "❯ /nosuchthing20"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "u20s",
+     "input": {"keys": ["Enter"], "readAfterMs": 400},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "2": "∷ Unknown command: /nosuchthing4",
+      "4": "∷ Unknown command: /nosuchthing5",
+      "6": "∷ Unknown command: /nosuchthing6",
+      "8": "∷ Unknown command: /nosuchthing7",
+      "10": "∷ Unknown command: /nosuchthing8",
+      "12": "∷ Unknown command: /nosuchthing9",
+      "14": "∷ Unknown command: /nosuchthing10",
+      "16": "∷ Unknown command: /nosuchthing11",
+      "18": "∷ Unknown command: /nosuchthing12",
+      "20": "∷ Unknown command: /nosuchthing13",
+      "22": "∷ Unknown command: /nosuchthing14",
+      "24": "∷ Unknown command: /nosuchthing15",
+      "26": "∷ Unknown command: /nosuchthing16",
+      "28": "∷ Unknown command: /nosuchthing17",
+      "30": "∷ Unknown command: /nosuchthing18",
+      "32": "∷ Unknown command: /nosuchthing19",
+      "34": "∷ Unknown command: /nosuchthing20",
+      "35": "",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r4a",
+     "input": {"text": "/", "readAfterMs": 1000},
+     "draft": "/",
+     "selected": "/add-dir",
+     "rowsChanged": {
+      "30": "",
+      "31": "  ❯ /add-dir                    Add a working directory",
+      "32": "    /auto-mode-setup            Teach auto mode about your environment",
+      "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+      "34": "    /background                 Send this session to the background and free the terminal",
+      "35": "    /branch                     Create a branch of the current conversation at this point",
+      "37": "❯ /"
+     },
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r4b",
+     "input": {"keys": ["Down"]},
+     "draft": "/",
+     "selected": "/auto-mode-setup",
+     "rowsChanged": {
+      "31": "    /add-dir                    Add a working directory",
+      "32": "  ❯ /auto-mode-setup            Teach auto mode about your environment"
+     },
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r4c",
+     "input": {"keys": ["Down"]},
+     "draft": "/",
+     "selected": "/autocompact",
+     "rowsChanged": {
+      "32": "    /auto-mode-setup            Teach auto mode about your environment",
+      "33": "  ❯ /autocompact                Set how full the context gets before auto-summarizing"
+     },
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r4d",
+     "input": {"keys": ["Up"]},
+     "draft": "/",
+     "selected": "/auto-mode-setup",
+     "rowsChanged": {
+      "32": "  ❯ /auto-mode-setup            Teach auto mode about your environment",
+      "33": "    /autocompact                Set how full the context gets before auto-summarizing"
+     },
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r4e",
+     "input": {"keys": ["Esc"]},
+     "draft": "/",
+     "selected": null,
+     "rowsChanged": {
+      "30": "∷ Unknown command: /nosuchthing18",
+      "31": "",
+      "32": "∷ Unknown command: /nosuchthing19",
+      "33": "",
+      "34": "∷ Unknown command: /nosuchthing20",
+      "35": ""
+     },
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r4g",
+     "input": {"text": "@", "afterDraft": "", "readAfterMs": 1500},
+     "draft": "@",
+     "selected": null,
+     "rowsChanged": {
+      "30": "",
+      "31": "    + alpha.txt",
+      "32": "    + alpine\\",
+      "33": "    + docs\\",
+      "34": "    + notes.txt",
+      "35": "    + README.md",
+      "37": "❯ @"
+     },
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r4h",
+     "input": {"keys": ["Down"]},
+     "draft": "@",
+     "selected": "+ alpha.txt",
+     "rowsChanged": {"31": "  ❯ + alpha.txt"},
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r4i",
+     "input": {"keys": ["Down"]},
+     "draft": "@",
+     "selected": "+ alpine\\",
+     "rowsChanged": {"31": "    + alpha.txt", "32": "  ❯ + alpine\\"},
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r4j",
+     "input": {"keys": ["Esc"]},
+     "draft": "@",
+     "selected": null,
+     "rowsChanged": {
+      "30": "∷ Unknown command: /nosuchthing18",
+      "31": "",
+      "32": "∷ Unknown command: /nosuchthing19",
+      "33": "",
+      "34": "∷ Unknown command: /nosuchthing20",
+      "35": ""
+     },
+     "drawnCursor": {"row": 37, "column": 3}
+    },
+    {
+     "label": "r4l",
+     "input": {"text": "/he", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/he",
+     "selected": "/help",
+     "rowsChanged": {
+      "30": "",
+      "31": "  ❯ /help                       Show help and available commands",
+      "32": "    /theme                      Change the theme",
+      "33": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "34": "                                {bundledSkillDescription '/doctor' line 2}",
+      "35": "    /rewind                     Restore earlier code, conversation, or both",
+      "37": "❯ /he"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "r4m",
+     "input": {"keys": ["Esc"]},
+     "draft": "/he",
+     "selected": null,
+     "rowsChanged": {
+      "30": "∷ Unknown command: /nosuchthing18",
+      "31": "",
+      "32": "∷ Unknown command: /nosuchthing19",
+      "33": "",
+      "34": "∷ Unknown command: /nosuchthing20",
+      "35": ""
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "r4o",
+     "input": {"text": "/zqq", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/zqq",
+     "selected": null,
+     "rowsChanged": {"34": "", "35": "  No commands match \"/zqq\"", "37": "❯ /zqq"},
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "r4p",
+     "input": {"keys": ["Esc"]},
+     "draft": "/zqq",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 6}
+    }
+   ],
+   "files": {
+    "profile": [
+     "added history.jsonl",
+     "added projects",
+     "added projects/{projectKey}",
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": [
+    "/nosuchthing1",
+    "/nosuchthing2",
+    "/nosuchthing3",
+    "/nosuchthing4",
+    "/nosuchthing5",
+    "/nosuchthing6",
+    "/nosuchthing7",
+    "/nosuchthing8",
+    "/nosuchthing9",
+    "/nosuchthing10",
+    "/nosuchthing11",
+    "/nosuchthing12",
+    "/nosuchthing13",
+    "/nosuchthing14",
+    "/nosuchthing15",
+    "/nosuchthing16",
+    "/nosuchthing17",
+    "/nosuchthing18",
+    "/nosuchthing19",
+    "/nosuchthing20"
+   ],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  }
+ ],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-120x40.json: in built-in descriptions {productName} stands for the product name, {assistantName} for the assistant's name, {activeModelLabel} for the active model's label and {instructionsFile} for the instructions file's name (ADR 0001); in this fixture every occurrence of the assistant's name in a description is {assistantName}, as in fixtures/discovery/menu-and-mention-list-40x20.json, and 'Anthropic' is recorded as shown. {productName[0:k]}… is the product name cut after k characters with '…'. {bundledSkillDescription '/name' line k} stands for the k-th row of a bundled skill's description and ' cut' marks a row that ends with '…'; that text is not copied. {ruleFullWidth} is a rule of '─' across the whole width. {workspace} is the launch folder and {runDir} the run directory, both with backslashes; {workspace[0:n]}… is the launch folder cut after n characters with '…', as in fixtures/terminal/classic-header-path.json. {logo}, {version}, {activeModelLabel} and {billingLabel} in header rows follow fixtures/terminal/relaunch-trusted-workspace.json.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), as in fixtures/terminal/composer-editing-120x40.json; prompt echoes in the transcript use an ordinary space. drawnCursor is the single inverse cell the comparator draws as its cursor.",
+  "Step inputs: text is typed in one write at the cursor. keys are sent in order, gapMs apart when given; repeat n sends the key n times, one press at a time once the screen has settled (200 ms of quiet). A reading is taken readAfterMs (500 when not given) after the output that followed the input settled: 400 ms of quiet, or 1500 ms for an Enter that submits. An input {} is a reading with no other input, readAfterMs after the previous reading.",
+  "afterDraft \"\" means the driver first deleted the previous draft with End, then Backspace presses (at least two more than its length) and checked that the composer was empty in both runs before typing; clearDraft marks a reading after such a deletion with no other input.",
+  "startRows gives the whole screen at the composer before the launch's first step, with startDrawnCursor. Each step's rowsChanged lists the rows of the whole screen that differ from the previous reading (from startRows for the first step), after the substitutions; '' marks a row that became blank, and unlisted rows are unchanged. rowsChangedAfterEachPress does the same after each press of a repeat.",
+  "The effort notice, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json; the effort notice row is listed only when a list row or notice holds it, and footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch added, modified or removed, read from the step snapshots and the watcher; timedTemp lists the file-watch probe claude/fswatch-probe-{hex12}/ and its file probe. Both are timed effects, observed but not compared (ADR 0015); sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {hex12} and gives the order of the writes.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
+  "proxyEvents lists the connections the refusing logger received during the launch; empty means none. They depend on launch 1 having recorded the marketplace attempt (conditions).",
+  "historyAfterLaunch gives the display field of every line of the profile's history.jsonl after the launch, oldest first, read from the copies conpty-capture keeps; null means the file did not exist.",
+  "A step's draft and selected are read from its rows: draft is the text after the composer's prompt on its first row (null when no composer is drawn), including an argument hint drawn after the typed text (the drawn cursor marks where the typed text ends), selected the label of the list entry drawn with '  ❯ ' (null when none)."
+ ],
+ "coverage": "Two runs, each in its own fresh run directory (ov-1 and ov-2 of this evidence), agreed on every listed row, drawn cursor, history line, exit status, file change, mock request and proxy event of every listed launch after the normalizations."
+}

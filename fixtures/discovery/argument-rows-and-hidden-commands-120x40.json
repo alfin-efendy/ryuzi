@@ -1,0 +1,1572 @@
+{
+ "case": "argument-rows-and-hidden-commands-120x40",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "1ca81cb8-f3e9-4886-a334-a3dd9ed7ddf8",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "fresh profile, home, app data, temporary and workspace directories for each run, all in one run directory under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH (System32, Windows, Wbem, WindowsPowerShell) without git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a refusing loopback logger on the node's assigned proxy port (measured: 127.0.0.1:19150), which answers every connection with 403; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok')",
+  "git egress guard in every launch, although git is not on PATH: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a stub that logs its arguments in the run directory and exits 255; the stub logged nothing in any run",
+  "seeded onboarding: before launch 1 the probe wrote the profile's .claude.json (hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters in customApiKeyResponses.approved, and hasTrustDialogAccepted true for the workspace, keyed by the path with forward slashes) and settings.json ({\"theme\": \"auto\"}). No onboarding screen or trust dialog was shown",
+  "launch 1 of every run is the seeded profile's first start: the composer, 8 s idle, then Ctrl+C twice. In it the comparator tried the official plugin marketplace through the proxy (CONNECT downloads.claude.ai:443), which the logger refused; git is not on PATH, so it recorded the attempt in .claude.json with fail reason git_unavailable and a next retry 7,200,000 ms after it. The measured launches are relaunches into that profile within that time; none opened a proxy connection (fixtures/discovery/warmup-marketplace-record-120x40.json gives the precondition)",
+  "API key profile without a claude.ai account; default model and effort; ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset",
+  "keys are win32-input-mode records; typed text is sent in one write",
+  "a probe watcher polled the profile's top level, sessions/ and backups/ and the temporary directory's claude/ tree about once a millisecond in every launch (as in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc); a load monitor sampled CPU use, and other probe nodes ran on the machine at the same time",
+  "the workspace is not a git repository and holds README.md, notes.txt, alpha.txt, alpine/one.txt and docs/guide.md",
+  "the mock answers every request with a streamed 'ok'",
+  "the terminal is 120x40 from launch 1 on; the default (fullscreen) renderer",
+  "launch 2 types /tu, /mc, /plu, /conf, /fas, /col, /eff, /mod, /resu, /them, /outp, /perm, each with Tab, Down, Down, Up and Tab, then '/tui c', '/tui ' with Down and Tab, and '/color ' then 'p'",
+  "launch 3 types /agents, /AGENTS, /Agents, /agent, /heapdump, /HEAPDUMP, /pro-trial-expired, /workflow-launch-exec, /__remote-workflow, /sandbox, /SANDBOX, /vim, /version, /design-consent, /usage-credits, /voice, /session, /remote, /install-slack-app, /rate-limit-options, /limit-reset, /extra-usage, /upgrade, /advisor, /stub",
+  "launches 4-8 each type one of /agents, /pro-trial-expired, /workflow-launch-exec, /__remote-workflow, /sandbox and press Enter, read 4 s and 6 s later, then press Esc; /heapdump is typed in launch 3 but never run (its dump folder search can leave the probe root on this machine)"
+ ],
+ "size": {"columns": 120, "rows": 40},
+ "argv": [],
+ "stdinUtf8": null,
+ "contributions": {},
+ "summary": "the argument rows after Tab completes a name, each hidden built-in typed exactly, and Enter on five hidden built-ins, one per launch",
+ "observed": {
+  "argumentRows": "Tab on a filter completes the name with a space and draws its argument rows, nothing selected; Down selects the first row, Down the second, Up the first again; Tab writes the selected value: '/tui classic', '/mcp reconnect ' (then the row 'all   Servers that failed or need sign-in'), '/plugins list' (from '/plu', led by /plugin (plugins); then the row 'list   List installed plugins'), '/config autoCompact=' (then 'autoCompact=true' and 'autoCompact=false'), '/color red', '/effort low', '/model default'. Names without rows (/fast, /resume, /theme, /output-style, /permissions) keep their draft on Down, Up and Tab. '/tui c' lists 'classic' unselected; '/color p' lists purple and pink",
+  "hiddenRows": "hidden built-ins are listed only for their exact name, in any case, as the first entry and selected: '/agents', '/AGENTS' and '/Agents' show '/agents' with '(removed) Ask {assistantName} to create/manage subagents, or edit .claude/agents/' before /list-agents; '/agent' leads with /list-agents and shows no /agents. '/heapdump' and '/HEAPDUMP', '/pro-trial-expired', '/workflow-launch-exec', '/__remote-workflow' (two rows), '/sandbox' and '/SANDBOX' show a single entry. '/vim', '/design-consent', '/usage-credits', '/voice', '/remote', '/install-slack-app', '/rate-limit-options', '/limit-reset', '/extra-usage', '/upgrade' and '/advisor' draw the no-match row; '/version', '/session' and '/stub' list other commands unselected",
+  "hiddenEnter": "one per launch. Enter on /agents prints '⎿  The /agents wizard has been removed.' and its guidance; /pro-trial-expired replaces the composer with a dialog ('Your {productName} trial has ended.', '1. Upgrade to Max or Ultra' selected, '2. Add funds to continue with usage credits'), which Esc closes, leaving '❯ /pro-trial-expired' alone in the transcript; /workflow-launch-exec prints that no launch handoff is pending and nothing was executed; /__remote-workflow prints 'error[not-remote-session]' and that CLAUDE_CODE_REMOTE is not set; /sandbox prints 'Sandboxing only works on macOS, Linux, and WSL2.'. Each is written to history.jsonl and the session transcript; none makes a request. /heapdump was typed in launch 3 but not run"
+ },
+ "staticReading": "A command's argument completions replace the menu while the draft is the name and arguments; Tab writes the selected completion. Hidden commands are left out of the fuzzy index; one is added as the first entry only when the lowercased query equals its name or display name and no listed command has that name. The /heapdump description names the Desktop as the dump's place; its folder search can reach folders outside the profile and the probe root, so it was not run.",
+ "launches": [
+  {
+   "name": "launch 2: argument rows after Tab",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "atu1",
+     "input": {"text": "/tu", "readAfterMs": 800},
+     "draft": "/tu",
+     "selected": "/tui",
+     "rowsChanged": {
+      "31": "  ❯ /tui                        Set the terminal UI renderer (classic | fullscreen)",
+      "32": "    /terminal-setup             Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)",
+      "33": "    /auto-mode-setup            Teach auto mode about your environment",
+      "34": "    /status                     Show version, account, model, MCP servers, and setup warnings",
+      "35": "    /statusline                 Set up the status line",
+      "37": "❯ /tu"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "atu2",
+     "input": {"keys": ["Tab"], "readAfterMs": 1000},
+     "draft": "/tui  [classic|fullscreen]",
+     "selected": null,
+     "rowsChanged": {
+      "31": "",
+      "32": "",
+      "33": "",
+      "34": "    classic",
+      "35": "    fullscreen",
+      "37": "❯ /tui  [classic|fullscreen]"
+     },
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "atu3",
+     "input": {"keys": ["Down"]},
+     "draft": "/tui  [classic|fullscreen]",
+     "selected": "classic",
+     "rowsChanged": {"34": "  ❯ classic"},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "atu4",
+     "input": {"keys": ["Down"]},
+     "draft": "/tui  [classic|fullscreen]",
+     "selected": "fullscreen",
+     "rowsChanged": {"34": "    classic", "35": "  ❯ fullscreen"},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "atu5",
+     "input": {"keys": ["Up"]},
+     "draft": "/tui  [classic|fullscreen]",
+     "selected": "classic",
+     "rowsChanged": {"34": "  ❯ classic", "35": "    fullscreen"},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "atu6",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "/tui classic",
+     "selected": null,
+     "rowsChanged": {"34": "", "35": "", "37": "❯ /tui classic"},
+     "drawnCursor": {"row": 37, "column": 14}
+    },
+    {
+     "label": "amc1",
+     "input": {"text": "/mc", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/mc",
+     "selected": "/mcp",
+     "rowsChanged": {
+      "31": "  ❯ /mcp                        Manage MCP servers",
+      "32": "    /fewer-permission-prompts   {bundledSkillDescription '/fewer-permission-prompts' line 1}",
+      "33": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "34": "                                {bundledSkillDescription '/doctor' line 2}",
+      "35": "    /claude-api                 {bundledSkillDescription '/claude-api' line 1}",
+      "37": "❯ /mc"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "amc2",
+     "input": {"keys": ["Tab"], "readAfterMs": 1000},
+     "draft": "/mcp  [reconnect|enable|disable (<server>|all)]",
+     "selected": null,
+     "rowsChanged": {
+      "31": "",
+      "32": "",
+      "33": "    reconnect   Reconnect a server",
+      "34": "    enable      Turn a server on",
+      "35": "    disable     Turn a server off",
+      "37": "❯ /mcp  [reconnect|enable|disable (<server>|all)]"
+     },
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "amc3",
+     "input": {"keys": ["Down"]},
+     "draft": "/mcp  [reconnect|enable|disable (<server>|all)]",
+     "selected": "reconnect",
+     "rowsChanged": {"33": "  ❯ reconnect   Reconnect a server"},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "amc4",
+     "input": {"keys": ["Down"]},
+     "draft": "/mcp  [reconnect|enable|disable (<server>|all)]",
+     "selected": "enable",
+     "rowsChanged": {"33": "    reconnect   Reconnect a server", "34": "  ❯ enable      Turn a server on"},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "amc5",
+     "input": {"keys": ["Up"]},
+     "draft": "/mcp  [reconnect|enable|disable (<server>|all)]",
+     "selected": "reconnect",
+     "rowsChanged": {"33": "  ❯ reconnect   Reconnect a server", "34": "    enable      Turn a server on"},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "amc6",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "/mcp reconnect",
+     "selected": null,
+     "rowsChanged": {"33": "", "34": "", "35": "    all   Servers that failed or need sign-in", "37": "❯ /mcp reconnect"},
+     "drawnCursor": {"row": 37, "column": 17}
+    },
+    {
+     "label": "aplu1",
+     "input": {"text": "/plu", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/plu",
+     "selected": "/plugin (plugins)",
+     "rowsChanged": {
+      "32": "  ❯ /plugin (plugins)           Manage {productName} plugins",
+      "33": "    /plugin-authoring           {bundledSkillDescription '/plugin-authoring' line 1}",
+      "34": "    /reload-plugins             Activate pending plugin changes in the current session",
+      "35": "    /code-review                {bundledSkillDescription '/code-review' line 1}",
+      "37": "❯ /plu"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "aplu2",
+     "input": {"keys": ["Tab"], "readAfterMs": 1000},
+     "draft": "/plugins",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    list          List installed plugins",
+      "32": "    enable        Turn on an installed plugin",
+      "33": "    disable       Turn off an installed plugin",
+      "34": "    install       Install a plugin from a marketplace",
+      "35": "    uninstall     Remove an installed plugin",
+      "37": "❯ /plugins"
+     },
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "aplu3",
+     "input": {"keys": ["Down"]},
+     "draft": "/plugins",
+     "selected": "list",
+     "rowsChanged": {"31": "  ❯ list          List installed plugins"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "aplu4",
+     "input": {"keys": ["Down"]},
+     "draft": "/plugins",
+     "selected": "enable",
+     "rowsChanged": {"31": "    list          List installed plugins", "32": "  ❯ enable        Turn on an installed plugin"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "aplu5",
+     "input": {"keys": ["Up"]},
+     "draft": "/plugins",
+     "selected": "list",
+     "rowsChanged": {"31": "  ❯ list          List installed plugins", "32": "    enable        Turn on an installed plugin"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "aplu6",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "/plugins list",
+     "selected": null,
+     "rowsChanged": {
+      "31": "",
+      "32": "",
+      "33": "",
+      "34": "",
+      "35": "    list   List installed plugins",
+      "37": "❯ /plugins list"
+     },
+     "drawnCursor": {"row": 37, "column": 15}
+    },
+    {
+     "label": "aconf1",
+     "input": {"text": "/conf", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/conf",
+     "selected": "/config",
+     "rowsChanged": {
+      "31": "  ❯ /config                     Open settings",
+      "32": "    /update-config              {bundledSkillDescription '/update-config' line 1}",
+      "33": "    /context                    Show what fills the context",
+      "34": "    /resume                     Resume a previous session",
+      "35": "    /code-review                {bundledSkillDescription '/code-review' line 1}",
+      "37": "❯ /conf"
+     },
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "aconf2",
+     "input": {"keys": ["Tab"], "readAfterMs": 1000},
+     "draft": "/config  [key=value]",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    autoCompact=             true | false",
+      "32": "    autoConnectIde=          true | false",
+      "33": "    autoScroll=              true | false",
+      "34": "    checkpoints=             true | false",
+      "35": "    copyFullResponse=        true | false",
+      "37": "❯ /config  [key=value]"
+     },
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "aconf3",
+     "input": {"keys": ["Down"]},
+     "draft": "/config  [key=value]",
+     "selected": "autoCompact=",
+     "rowsChanged": {"31": "  ❯ autoCompact=             true | false"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "aconf4",
+     "input": {"keys": ["Down"]},
+     "draft": "/config  [key=value]",
+     "selected": "autoConnectIde=",
+     "rowsChanged": {"31": "    autoCompact=             true | false", "32": "  ❯ autoConnectIde=          true | false"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "aconf5",
+     "input": {"keys": ["Up"]},
+     "draft": "/config  [key=value]",
+     "selected": "autoCompact=",
+     "rowsChanged": {"31": "  ❯ autoCompact=             true | false", "32": "    autoConnectIde=          true | false"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "aconf6",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "/config autoCompact=",
+     "selected": null,
+     "rowsChanged": {
+      "31": "",
+      "32": "",
+      "33": "",
+      "34": "    autoCompact=true",
+      "35": "    autoCompact=false",
+      "37": "❯ /config autoCompact="
+     },
+     "drawnCursor": {"row": 37, "column": 22}
+    },
+    {
+     "label": "afas1",
+     "input": {"text": "/fas", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/fas",
+     "selected": "/fast",
+     "rowsChanged": {"34": "", "35": "  ❯ /fast                       Toggle fast mode ({activeModelLabel})", "37": "❯ /fas"},
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "afas2",
+     "input": {"keys": ["Tab"], "readAfterMs": 1000},
+     "draft": "/fast  [on|off]",
+     "selected": null,
+     "rowsChanged": {"35": "", "37": "❯ /fast  [on|off]"},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "afas3",
+     "input": {"keys": ["Down"]},
+     "draft": "/fast  [on|off]",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "afas4",
+     "input": {"keys": ["Down"]},
+     "draft": "/fast  [on|off]",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "afas5",
+     "input": {"keys": ["Up"]},
+     "draft": "/fast  [on|off]",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "afas6",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "/fast  [on|off]",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "acol1",
+     "input": {"text": "/col", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/col",
+     "selected": "/color",
+     "rowsChanged": {
+      "32": "  ❯ /color                      Set the prompt bar color for this session",
+      "33": "    /dataviz                    {bundledSkillDescription '/dataviz' line 1}",
+      "34": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "35": "                                {bundledSkillDescription '/doctor' line 2}",
+      "37": "❯ /col"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "acol2",
+     "input": {"keys": ["Tab"], "readAfterMs": 1000},
+     "draft": "/color  [red|blue|green|yellow|purple|orange|pink|cyan|default]",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    red",
+      "32": "    blue",
+      "33": "    green",
+      "34": "    yellow",
+      "35": "    purple",
+      "37": "❯ /color  [red|blue|green|yellow|purple|orange|pink|cyan|default]"
+     },
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "acol3",
+     "input": {"keys": ["Down"]},
+     "draft": "/color  [red|blue|green|yellow|purple|orange|pink|cyan|default]",
+     "selected": "red",
+     "rowsChanged": {"31": "  ❯ red"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "acol4",
+     "input": {"keys": ["Down"]},
+     "draft": "/color  [red|blue|green|yellow|purple|orange|pink|cyan|default]",
+     "selected": "blue",
+     "rowsChanged": {"31": "    red", "32": "  ❯ blue"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "acol5",
+     "input": {"keys": ["Up"]},
+     "draft": "/color  [red|blue|green|yellow|purple|orange|pink|cyan|default]",
+     "selected": "red",
+     "rowsChanged": {"31": "  ❯ red", "32": "    blue"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "acol6",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "/color red",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "", "37": "❯ /color red"},
+     "drawnCursor": {"row": 37, "column": 12}
+    },
+    {
+     "label": "aeff1",
+     "input": {"text": "/eff", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/eff",
+     "selected": "/effort",
+     "rowsChanged": {
+      "33": "  ❯ /effort                     Set the model's effort level",
+      "34": "    /code-review                {bundledSkillDescription '/code-review' line 1}",
+      "35": "    /simplify                   {bundledSkillDescription '/simplify' line 1}",
+      "37": "❯ /eff"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "aeff2",
+     "input": {"keys": ["Tab"], "readAfterMs": 1000},
+     "draft": "/effort  [low|medium|high|xhigh|max|auto|ultracode [on|off]]",
+     "selected": null,
+     "rowsChanged": {
+      "32": "    low         Quick, straightforward implementation with minimal overhead",
+      "33": "    medium      Balanced approach with standard implementation and testing",
+      "34": "    high        Comprehensive implementation with extensive testing and documentation",
+      "35": "    xhigh       Deeper reasoning than high, just below maximum (on supported models)",
+      "37": "❯ /effort  [low|medium|high|xhigh|max|auto|ultracode [on|off]]"
+     },
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "aeff3",
+     "input": {"keys": ["Down"]},
+     "draft": "/effort  [low|medium|high|xhigh|max|auto|ultracode [on|off]]",
+     "selected": "low",
+     "rowsChanged": {"32": "  ❯ low         Quick, straightforward implementation with minimal overhead"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "aeff4",
+     "input": {"keys": ["Down"]},
+     "draft": "/effort  [low|medium|high|xhigh|max|auto|ultracode [on|off]]",
+     "selected": "medium",
+     "rowsChanged": {
+      "32": "    low         Quick, straightforward implementation with minimal overhead",
+      "33": "  ❯ medium      Balanced approach with standard implementation and testing"
+     },
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "aeff5",
+     "input": {"keys": ["Up"]},
+     "draft": "/effort  [low|medium|high|xhigh|max|auto|ultracode [on|off]]",
+     "selected": "low",
+     "rowsChanged": {
+      "32": "  ❯ low         Quick, straightforward implementation with minimal overhead",
+      "33": "    medium      Balanced approach with standard implementation and testing"
+     },
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "aeff6",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "/effort low",
+     "selected": null,
+     "rowsChanged": {"32": "", "33": "", "34": "", "35": "", "37": "❯ /effort low"},
+     "drawnCursor": {"row": 37, "column": 13}
+    },
+    {
+     "label": "amod1",
+     "input": {"text": "/mod", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/mod",
+     "selected": "/model",
+     "rowsChanged": {
+      "31": "  ❯ /model                      Switch model (currently {activeModelLabel})",
+      "32": "    /auto-mode-setup            Teach auto mode about your environment",
+      "33": "    /code-review                {bundledSkillDescription '/code-review' line 1}",
+      "34": "    /plugin-authoring           {bundledSkillDescription '/plugin-authoring' line 1}",
+      "35": "    /effort                     Set the model's effort level",
+      "37": "❯ /mod"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "amod2",
+     "input": {"keys": ["Tab"], "readAfterMs": 1000},
+     "draft": "/model  [model]",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    default   Use the default model (currently {activeModelLabel}) · $4/$20 per Mtok",
+      "32": "    opus      {activeModelLabel} · Best for everyday, complex tasks · $4/$20 per Mtok",
+      "33": "    fable     Fable 5.2 · Most capable for your hardest and longest-running tasks · $8/$40 per Mtok",
+      "34": "    sonnet    Sonnet 5.5 · Efficient for routine tasks · $2/$10 per Mtok",
+      "35": "    haiku     Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts over 100k)",
+      "37": "❯ /model  [model]"
+     },
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "amod3",
+     "input": {"keys": ["Down"]},
+     "draft": "/model  [model]",
+     "selected": "default",
+     "rowsChanged": {"31": "  ❯ default   Use the default model (currently {activeModelLabel}) · $4/$20 per Mtok"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "amod4",
+     "input": {"keys": ["Down"]},
+     "draft": "/model  [model]",
+     "selected": "opus",
+     "rowsChanged": {
+      "31": "    default   Use the default model (currently {activeModelLabel}) · $4/$20 per Mtok",
+      "32": "  ❯ opus      {activeModelLabel} · Best for everyday, complex tasks · $4/$20 per Mtok"
+     },
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "amod5",
+     "input": {"keys": ["Up"]},
+     "draft": "/model  [model]",
+     "selected": "default",
+     "rowsChanged": {
+      "31": "  ❯ default   Use the default model (currently {activeModelLabel}) · $4/$20 per Mtok",
+      "32": "    opus      {activeModelLabel} · Best for everyday, complex tasks · $4/$20 per Mtok"
+     },
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "amod6",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "/model default",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "", "37": "❯ /model default"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "aresu1",
+     "input": {"text": "/resu", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/resu",
+     "selected": "/resume",
+     "rowsChanged": {
+      "31": "  ❯ /resume                     Resume a previous session",
+      "32": "    /deep-research              [dynamic workflow] {bundledSkillDescription '/deep-research' line 1}",
+      "33": "                                                   {bundledSkillDescription '/deep-research' line 2}",
+      "34": "    /clear                      Start a new session with empty context; loops carry over, and the old one stays in",
+      "35": "                                /resume",
+      "37": "❯ /resu"
+     },
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "aresu2",
+     "input": {"keys": ["Tab"], "readAfterMs": 1000},
+     "draft": "/resume  [session ID or search term]",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "", "37": "❯ /resume  [session ID or search term]"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "aresu3",
+     "input": {"keys": ["Down"]},
+     "draft": "/resume  [session ID or search term]",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "aresu4",
+     "input": {"keys": ["Down"]},
+     "draft": "/resume  [session ID or search term]",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "aresu5",
+     "input": {"keys": ["Up"]},
+     "draft": "/resume  [session ID or search term]",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "aresu6",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "/resume  [session ID or search term]",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "athem1",
+     "input": {"text": "/them", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/them",
+     "selected": "/theme",
+     "rowsChanged": {
+      "32": "  ❯ /theme                      Change the theme",
+      "33": "    /update-config              {bundledSkillDescription '/update-config' line 1}",
+      "34": "    /code-review                {bundledSkillDescription '/code-review' line 1}",
+      "35": "    /plugin-authoring           {bundledSkillDescription '/plugin-authoring' line 1}",
+      "37": "❯ /them"
+     },
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "athem2",
+     "input": {"keys": ["Tab"], "readAfterMs": 1000},
+     "draft": "/theme",
+     "selected": null,
+     "rowsChanged": {"32": "", "33": "", "34": "", "35": "", "37": "❯ /theme"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "athem3",
+     "input": {"keys": ["Down"]},
+     "draft": "/theme",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "athem4",
+     "input": {"keys": ["Down"]},
+     "draft": "/theme",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "athem5",
+     "input": {"keys": ["Up"]},
+     "draft": "/theme",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "athem6",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "/theme",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "aoutp1",
+     "input": {"text": "/outp", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/outp",
+     "selected": "/output-style",
+     "rowsChanged": {
+      "33": "  ❯ /output-style               List output styles or switch to one",
+      "34": "    /logout                     Sign out from your Anthropic account",
+      "35": "    /dataviz                    {bundledSkillDescription '/dataviz' line 1}",
+      "37": "❯ /outp"
+     },
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "aoutp2",
+     "input": {"keys": ["Tab"], "readAfterMs": 1000},
+     "draft": "/output-style  [style]",
+     "selected": null,
+     "rowsChanged": {"33": "", "34": "", "35": "", "37": "❯ /output-style  [style]"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "aoutp3",
+     "input": {"keys": ["Down"]},
+     "draft": "/output-style  [style]",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "aoutp4",
+     "input": {"keys": ["Down"]},
+     "draft": "/output-style  [style]",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "aoutp5",
+     "input": {"keys": ["Up"]},
+     "draft": "/output-style  [style]",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "aoutp6",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "/output-style  [style]",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "aperm1",
+     "input": {"text": "/perm", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/perm",
+     "selected": "/permissions",
+     "rowsChanged": {
+      "32": "  ❯ /permissions                Manage allow and deny tool permission rules",
+      "33": "    /fewer-permission-prompts   {bundledSkillDescription '/fewer-permission-prompts' line 1}",
+      "34": "    /terminal-setup             Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)",
+      "35": "    /update-config              {bundledSkillDescription '/update-config' line 1}",
+      "37": "❯ /perm"
+     },
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "aperm2",
+     "input": {"keys": ["Tab"], "readAfterMs": 1000},
+     "draft": "/permissions",
+     "selected": null,
+     "rowsChanged": {"32": "", "33": "", "34": "", "35": "", "37": "❯ /permissions"},
+     "drawnCursor": {"row": 37, "column": 15}
+    },
+    {
+     "label": "aperm3",
+     "input": {"keys": ["Down"]},
+     "draft": "/permissions",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 15}
+    },
+    {
+     "label": "aperm4",
+     "input": {"keys": ["Down"]},
+     "draft": "/permissions",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 15}
+    },
+    {
+     "label": "aperm5",
+     "input": {"keys": ["Up"]},
+     "draft": "/permissions",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 15}
+    },
+    {
+     "label": "aperm6",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "/permissions",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 15}
+    },
+    {
+     "label": "tc1",
+     "input": {"text": "/tui c", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/tui c",
+     "selected": null,
+     "rowsChanged": {"35": "    classic", "37": "❯ /tui c"},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "tq1",
+     "input": {"text": "/tui ", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/tui  [classic|fullscreen]",
+     "selected": null,
+     "rowsChanged": {"34": "    classic", "35": "    fullscreen", "37": "❯ /tui  [classic|fullscreen]"},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "tq2",
+     "input": {"keys": ["Down"]},
+     "draft": "/tui  [classic|fullscreen]",
+     "selected": "classic",
+     "rowsChanged": {"34": "  ❯ classic"},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "tq3",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "/tui classic",
+     "selected": null,
+     "rowsChanged": {"34": "", "35": "", "37": "❯ /tui classic"},
+     "drawnCursor": {"row": 37, "column": 14}
+    },
+    {
+     "label": "cq1",
+     "input": {"text": "/color ", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/color  [red|blue|green|yellow|purple|orange|pink|cyan|default]",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    red",
+      "32": "    blue",
+      "33": "    green",
+      "34": "    yellow",
+      "35": "    purple",
+      "37": "❯ /color  [red|blue|green|yellow|purple|orange|pink|cyan|default]"
+     },
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "cq2",
+     "input": {"text": "p", "readAfterMs": 800},
+     "draft": "/color p",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "    purple", "35": "    pink", "37": "❯ /color p"},
+     "drawnCursor": {"row": 37, "column": 10}
+    }
+   ],
+   "files": {},
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": null,
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  },
+  {
+   "name": "launch 3: hidden names typed",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "x01",
+     "input": {"text": "/agents", "readAfterMs": 800},
+     "draft": "/agents",
+     "selected": "/agents",
+     "rowsChanged": {
+      "31": "  ❯ /agents                     (removed) Ask {assistantName} to create/manage subagents, or edit .claude/agents/",
+      "32": "    /list-agents                List subagents, teammates, and other {assistantName} sessions you can message",
+      "33": "    /batch                      {bundledSkillDescription '/batch' line 1}",
+      "34": "    /claude-api                 {bundledSkillDescription '/claude-api' line 1}",
+      "35": "    /run-skill-generator        {bundledSkillDescription '/run-skill-generator' line 1}",
+      "37": "❯ /agents"
+     },
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "x02",
+     "input": {"text": "/AGENTS", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/AGENTS",
+     "selected": "/agents",
+     "rowsChanged": {"37": "❯ /AGENTS"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "x03",
+     "input": {"text": "/Agents", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/Agents",
+     "selected": "/agents",
+     "rowsChanged": {"37": "❯ /Agents"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "x04",
+     "input": {"text": "/agent", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/agent",
+     "selected": "/list-agents",
+     "rowsChanged": {
+      "31": "  ❯ /list-agents                List subagents, teammates, and other {assistantName} sessions you can message",
+      "32": "    /claude-api                 {bundledSkillDescription '/claude-api' line 1}",
+      "34": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "35": "                                {bundledSkillDescription '/doctor' line 2}",
+      "37": "❯ /agent"
+     },
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "x05",
+     "input": {"text": "/heapdump", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/heapdump",
+     "selected": "/heapdump",
+     "rowsChanged": {
+      "31": "",
+      "32": "",
+      "33": "",
+      "34": "",
+      "35": "  ❯ /heapdump                   Dump the JS heap to the Desktop; on Linux with no Desktop folder, the home directory",
+      "37": "❯ /heapdump"
+     },
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "x06",
+     "input": {"text": "/HEAPDUMP", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/HEAPDUMP",
+     "selected": "/heapdump",
+     "rowsChanged": {"37": "❯ /HEAPDUMP"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "x07",
+     "input": {"text": "/pro-trial-expired", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/pro-trial-expired",
+     "selected": "/pro-trial-expired",
+     "rowsChanged": {
+      "35": "  ❯ /pro-trial-expired          Options shown when the Pro plan {productName} trial has ended",
+      "37": "❯ /pro-trial-expired"
+     },
+     "drawnCursor": {"row": 37, "column": 20}
+    },
+    {
+     "label": "x08",
+     "input": {"text": "/workflow-launch-exec", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/workflow-launch-exec",
+     "selected": "/workflow-launch-exec",
+     "rowsChanged": {
+      "35": "  ❯ /workflow-launch-exec       Execute a server-launched workflow handoff (workflow_launch event sessions only)",
+      "37": "❯ /workflow-launch-exec"
+     },
+     "drawnCursor": {"row": 37, "column": 23}
+    },
+    {
+     "label": "x09",
+     "input": {"text": "/__remote-workflow", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/__remote-workflow",
+     "selected": "/__remote-workflow",
+     "rowsChanged": {
+      "34": "  ❯ /__remote-workflow          Run the workflow script delivered in this session environment (server-launched",
+      "35": "                                sessions only)",
+      "37": "❯ /__remote-workflow"
+     },
+     "drawnCursor": {"row": 37, "column": 20}
+    },
+    {
+     "label": "x10",
+     "input": {"text": "/sandbox", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/sandbox",
+     "selected": "/sandbox",
+     "rowsChanged": {
+      "34": "",
+      "35": "  ❯ /sandbox                    ◯ sandbox disabled (⏎ to configure)",
+      "37": "❯ /sandbox"
+     },
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "x11",
+     "input": {"text": "/SANDBOX", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/SANDBOX",
+     "selected": "/sandbox",
+     "rowsChanged": {"37": "❯ /SANDBOX"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "x12",
+     "input": {"text": "/vim", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/vim",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/vim\"", "37": "❯ /vim"},
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "x13",
+     "input": {"text": "/version", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/version",
+     "selected": null,
+     "rowsChanged": {
+      "33": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "34": "                                {bundledSkillDescription '/doctor' line 2}",
+      "35": "    /status                     Show version, account, model, MCP servers, and setup warnings",
+      "37": "❯ /version"
+     },
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "x14",
+     "input": {"text": "/design-consent", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/design-consent",
+     "selected": null,
+     "rowsChanged": {"33": "", "34": "", "35": "  No commands match \"/design-consent\"", "37": "❯ /design-consent"},
+     "drawnCursor": {"row": 37, "column": 17}
+    },
+    {
+     "label": "x15",
+     "input": {"text": "/usage-credits", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/usage-credits",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/usage-credits\"", "37": "❯ /usage-credits"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "x16",
+     "input": {"text": "/voice", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/voice",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/voice\"", "37": "❯ /voice"},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "x17",
+     "input": {"text": "/session", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/session",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    /tasks                      View and manage this session's background work",
+      "32": "    /debug                      {bundledSkillDescription '/debug' line 1}",
+      "33": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "34": "                                {bundledSkillDescription '/doctor' line 2}",
+      "35": "    /fork                       Copy this conversation into a new background session and keep working here",
+      "37": "❯ /session"
+     },
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "x18",
+     "input": {"text": "/remote", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/remote",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "  No commands match \"/remote\"", "37": "❯ /remote"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "x19",
+     "input": {"text": "/install-slack-app", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/install-slack-app",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/install-slack-app\"", "37": "❯ /install-slack-app"},
+     "drawnCursor": {"row": 37, "column": 20}
+    },
+    {
+     "label": "x20",
+     "input": {"text": "/rate-limit-options", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/rate-limit-options",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/rate-limit-options\"", "37": "❯ /rate-limit-options"},
+     "drawnCursor": {"row": 37, "column": 21}
+    },
+    {
+     "label": "x21",
+     "input": {"text": "/limit-reset", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/limit-reset",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/limit-reset\"", "37": "❯ /limit-reset"},
+     "drawnCursor": {"row": 37, "column": 14}
+    },
+    {
+     "label": "x22",
+     "input": {"text": "/extra-usage", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/extra-usage",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/extra-usage\"", "37": "❯ /extra-usage"},
+     "drawnCursor": {"row": 37, "column": 14}
+    },
+    {
+     "label": "x23",
+     "input": {"text": "/upgrade", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/upgrade",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/upgrade\"", "37": "❯ /upgrade"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "x24",
+     "input": {"text": "/advisor", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/advisor",
+     "selected": null,
+     "rowsChanged": {"35": "  No commands match \"/advisor\"", "37": "❯ /advisor"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "x25",
+     "input": {"text": "/stub", "afterDraft": "", "readAfterMs": 800},
+     "draft": "/stub",
+     "selected": null,
+     "rowsChanged": {
+      "35": "    /subtask                    Send a subagent off with your full context; its result comes back here",
+      "37": "❯ /stub"
+     },
+     "drawnCursor": {"row": 37, "column": 7}
+    }
+   ],
+   "files": {},
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": null,
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  },
+  {
+   "name": "launch 4: /agents with Enter",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "r1",
+     "input": {"text": "/agents", "readAfterMs": 1000},
+     "draft": "/agents",
+     "selected": "/agents",
+     "rowsChanged": {
+      "31": "  ❯ /agents                     (removed) Ask {assistantName} to create/manage subagents, or edit .claude/agents/",
+      "32": "    /list-agents                List subagents, teammates, and other {assistantName} sessions you can message",
+      "33": "    /batch                      {bundledSkillDescription '/batch' line 1}",
+      "34": "    /claude-api                 {bundledSkillDescription '/claude-api' line 1}",
+      "35": "    /run-skill-generator        {bundledSkillDescription '/run-skill-generator' line 1}",
+      "37": "❯ /agents"
+     },
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "r2",
+     "input": {"keys": ["Enter"], "readAfterMs": 4000},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "6": "❯ /agents",
+      "7": "  ⎿  The /agents wizard has been removed.",
+      "9": "     Ask {assistantName} to create or update subagents for you (e.g. \"create a code-reviewer subagent that ...\"),",
+      "10": "     or edit the files directly:",
+      "11": "       • .claude/agents/       (this project)",
+      "12": "       • ~/.claude/agents/     (all projects)",
+      "14": "     Docs: https://code.claude.com/docs/en/sub-agents",
+      "31": "",
+      "32": "",
+      "33": "",
+      "34": "",
+      "35": "",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r3",
+     "input": {"readAfterMs": 2000},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r4",
+     "input": {"keys": ["Esc"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    }
+   ],
+   "files": {
+    "profile": [
+     "added history.jsonl",
+     "added projects",
+     "added projects/{projectKey}",
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": ["/agents"],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  },
+  {
+   "name": "launch 5: /pro-trial-expired with Enter",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "r1",
+     "input": {"text": "/pro-trial-expired", "readAfterMs": 1000},
+     "draft": "/pro-trial-expired",
+     "selected": "/pro-trial-expired",
+     "rowsChanged": {
+      "35": "  ❯ /pro-trial-expired          Options shown when the Pro plan {productName} trial has ended",
+      "37": "❯ /pro-trial-expired"
+     },
+     "drawnCursor": {"row": 37, "column": 20}
+    },
+    {
+     "label": "r2",
+     "input": {"keys": ["Enter"], "readAfterMs": 4000},
+     "draft": null,
+     "selected": "1. Upgrade to Max or Ultra",
+     "rowsChanged": {
+      "32": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+      "33": "    Your {productName} trial has ended.",
+      "34": "  What do you want to do?",
+      "35": "",
+      "36": "  ❯ 1. Upgrade to Max or Ultra",
+      "37": "    2. Add funds to continue with usage credits",
+      "38": "",
+      "39": "  Enter to confirm · Esc to cancel"
+     },
+     "drawnCursor": {"inverse": []}
+    },
+    {
+     "label": "r3",
+     "input": {"readAfterMs": 2000},
+     "draft": null,
+     "selected": "1. Upgrade to Max or Ultra",
+     "rowsChanged": {},
+     "drawnCursor": {"inverse": []}
+    },
+    {
+     "label": "r4",
+     "input": {"keys": ["Esc"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "6": "❯ /pro-trial-expired",
+      "32": "",
+      "33": "",
+      "34": "",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": ["/agents", "/pro-trial-expired"],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  },
+  {
+   "name": "launch 6: /workflow-launch-exec with Enter",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "r1",
+     "input": {"text": "/workflow-launch-exec", "readAfterMs": 1000},
+     "draft": "/workflow-launch-exec",
+     "selected": "/workflow-launch-exec",
+     "rowsChanged": {
+      "35": "  ❯ /workflow-launch-exec       Execute a server-launched workflow handoff (workflow_launch event sessions only)",
+      "37": "❯ /workflow-launch-exec"
+     },
+     "drawnCursor": {"row": 37, "column": 23}
+    },
+    {
+     "label": "r2",
+     "input": {"keys": ["Enter"], "readAfterMs": 4000},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "6": "❯ /workflow-launch-exec",
+      "7": "  ⎿  workflow-launch-exec: no pending launch handoff for this invocation (expected when a restored session replays the",
+      "8": "     dispatch turn); nothing executed.",
+      "35": "",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r3",
+     "input": {"readAfterMs": 2000},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r4",
+     "input": {"keys": ["Esc"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": ["/agents", "/pro-trial-expired", "/workflow-launch-exec"],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  },
+  {
+   "name": "launch 7: /__remote-workflow with Enter",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "r1",
+     "input": {"text": "/__remote-workflow", "readAfterMs": 1000},
+     "draft": "/__remote-workflow",
+     "selected": "/__remote-workflow",
+     "rowsChanged": {
+      "34": "  ❯ /__remote-workflow          Run the workflow script delivered in this session environment (server-launched",
+      "35": "                                sessions only)",
+      "37": "❯ /__remote-workflow"
+     },
+     "drawnCursor": {"row": 37, "column": 20}
+    },
+    {
+     "label": "r2",
+     "input": {"keys": ["Enter"], "readAfterMs": 4000},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "6": "❯ /__remote-workflow",
+      "7": "  ⎿  remote-workflow: error[not-remote-session]: this command only runs inside a remote (CCR) session",
+      "8": "     (CLAUDE_CODE_REMOTE is not set). Use the Workflow tool locally.",
+      "34": "",
+      "35": "",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r3",
+     "input": {"readAfterMs": 2000},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r4",
+     "input": {"keys": ["Esc"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": ["/agents", "/pro-trial-expired", "/workflow-launch-exec", "/__remote-workflow"],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  },
+  {
+   "name": "launch 8: /sandbox with Enter",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "r1",
+     "input": {"text": "/sandbox", "readAfterMs": 1000},
+     "draft": "/sandbox",
+     "selected": "/sandbox",
+     "rowsChanged": {"35": "  ❯ /sandbox                    ◯ sandbox disabled (⏎ to configure)", "37": "❯ /sandbox"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "r2",
+     "input": {"keys": ["Enter"], "readAfterMs": 4000},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"6": "❯ /sandbox", "7": "  ⎿  Sandboxing only works on macOS, Linux, and WSL2.", "35": "", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r3",
+     "input": {"readAfterMs": 2000},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r4",
+     "input": {"keys": ["Esc"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": ["/agents", "/pro-trial-expired", "/workflow-launch-exec", "/__remote-workflow", "/sandbox"],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  }
+ ],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-120x40.json: in built-in descriptions {productName} stands for the product name, {assistantName} for the assistant's name, {activeModelLabel} for the active model's label and {instructionsFile} for the instructions file's name (ADR 0001); in this fixture every occurrence of the assistant's name in a description is {assistantName}, as in fixtures/discovery/menu-and-mention-list-40x20.json, and 'Anthropic' is recorded as shown. {productName[0:k]}… is the product name cut after k characters with '…'. {bundledSkillDescription '/name' line k} stands for the k-th row of a bundled skill's description and ' cut' marks a row that ends with '…'; that text is not copied. {ruleFullWidth} is a rule of '─' across the whole width. {workspace} is the launch folder and {runDir} the run directory, both with backslashes; {workspace[0:n]}… is the launch folder cut after n characters with '…', as in fixtures/terminal/classic-header-path.json. {logo}, {version}, {activeModelLabel} and {billingLabel} in header rows follow fixtures/terminal/relaunch-trusted-workspace.json.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), as in fixtures/terminal/composer-editing-120x40.json; prompt echoes in the transcript use an ordinary space. drawnCursor is the single inverse cell the comparator draws as its cursor.",
+  "Step inputs: text is typed in one write at the cursor. keys are sent in order, gapMs apart when given; repeat n sends the key n times, one press at a time once the screen has settled (200 ms of quiet). A reading is taken readAfterMs (500 when not given) after the output that followed the input settled: 400 ms of quiet, or 1500 ms for an Enter that submits. An input {} is a reading with no other input, readAfterMs after the previous reading.",
+  "afterDraft \"\" means the driver first deleted the previous draft with End, then Backspace presses (at least two more than its length) and checked that the composer was empty in both runs before typing; clearDraft marks a reading after such a deletion with no other input.",
+  "startRows gives the whole screen at the composer before the launch's first step, with startDrawnCursor. Each step's rowsChanged lists the rows of the whole screen that differ from the previous reading (from startRows for the first step), after the substitutions; '' marks a row that became blank, and unlisted rows are unchanged. rowsChangedAfterEachPress does the same after each press of a repeat.",
+  "The effort notice, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json; the effort notice row is listed only when a list row or notice holds it, and footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch added, modified or removed, read from the step snapshots and the watcher; timedTemp lists the file-watch probe claude/fswatch-probe-{hex12}/ and its file probe. Both are timed effects, observed but not compared (ADR 0015); sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {hex12} and gives the order of the writes.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
+  "proxyEvents lists the connections the refusing logger received during the launch; empty means none. They depend on launch 1 having recorded the marketplace attempt (conditions).",
+  "historyAfterLaunch gives the display field of every line of the profile's history.jsonl after the launch, oldest first, read from the copies conpty-capture keeps; null means the file did not exist.",
+  "A step's draft and selected are read from its rows: draft is the text after the composer's prompt on its first row (null when no composer is drawn), including an argument hint drawn after the typed text (the drawn cursor marks where the typed text ends), selected the label of the list entry drawn with '  ❯ ' (null when none)."
+ ],
+ "coverage": "Two runs, each in its own fresh run directory (ah-1 and ah-2 of this evidence), agreed on every listed row, drawn cursor, history line, exit status, file change, mock request and proxy event of every listed launch after the normalizations."
+}
