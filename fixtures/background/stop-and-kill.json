@@ -53,5 +53,5 @@
     "{short}, {S}, {pid}, {projectKey}, {name}, {ago} and {size} are substituted. Times are not compared.",
     "Transcript record counts are not compared; that the file remains and that attach shows the conversation are."
   ],
-  "coverage": "Two lifecycle and two attach runs agreed. Not covered: stop during a held Turn (rm-piped.json covers removal during one), a stop that cannot be confirmed, stop of a session with a worktree (bg-worktree-permission.json), and a session started by another service."
+  "coverage": "Two lifecycle and two attach runs agreed. Stop of a session with a worktree is in bg-worktree-permission.json, and `--bg --resume` of a stopped session in bg-resume.json. Not covered: stop during a held Turn (rm-piped.json covers removal during one), a stop that cannot be confirmed, and a session started by another service."
 }

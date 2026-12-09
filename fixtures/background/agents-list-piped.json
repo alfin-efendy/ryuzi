@@ -34,7 +34,14 @@
     },
     "exitedOnItsOwn": {
       "withoutAll": { "id": "{short}", "cwd": "{ws}", "kind": "background", "startedAt": "{jobCreatedMs}", "sessionId": "{S}", "name": "c12 probe greeting", "state": "working" },
-      "note": "4 s after the session process was terminated from outside: the job is {state 'crashed', detail 'exit 222; respawning'}, sessions/{pid}.json is left behind with status 'idle', and the list shows the session without pid and status but with state 'working', with and without --all. The service's restart after 10 s was not observed (the session was removed first)."
+      "note": "4 s after the session process was terminated from outside: the job is {state 'crashed', detail 'exit 222; respawning'}, sessions/{pid}.json is left behind with status 'idle', and the list shows the session without pid and status but with state 'working', with and without --all. In these runs the session was removed before the service restarted it; see afterRestart."
+    },
+    "afterRestart": {
+      "evidenceId": "c5f2f3de-4143-4429-bc9c-e60cf48d480d",
+      "condition": "crash runs: `--bg \"Say hello.\"` (mock without held streams, reply 'Hello from the mock.'), the Turn finished, then the session process terminated from outside (TerminateProcess with code 0xC0DE); `agents --json` every 2 s for 18 s",
+      "at2to8s": { "id": "{short}", "cwd": "{ws}", "kind": "background", "startedAt": "{jobCreatedMs}", "sessionId": "{S}", "name": "c12 probe greeting", "state": "working" },
+      "from10s": { "pid": "{newSessionPid}", "id": "{short}", "cwd": "{ws}", "kind": "background", "startedAt": "{newSessionStartMs}", "sessionId": "{S}", "name": "c12 probe greeting", "status": "idle", "state": "working" },
+      "note": "the service started a new pty host and session process 9.98 to 10.09 s after the termination (both runs), running `claude.exe --resume {profile}\\projects\\{projectKey}\\{S}.jsonl` at 200x50; the roster entry's attempt becomes 2; the job becomes {state 'running', detail '', tempo 'idle'}. No model request is made by the restart. `logs` afterwards replays the resumed conversation ('Say hello.', 'Hello from the mock.', the done line) without the crash notice; `stop` and `rm` then behave as for any running session."
     },
     "idleWithoutPrompt": { "id": "{short}", "name": "{short}", "status": "idle", "state": "blocked", "note": "a session started by `--bg` without a prompt (negatives runs)" },
     "order": "ascending startedAt; stopped and running entries mix by that value",
@@ -49,5 +56,5 @@
     "{short}, {S}, {sessionPid}, {sessionStartMs}, {jobCreatedMs} and {ws} (a JSON string with doubled backslashes) are substituted; values are compared after substitution, key order included.",
     "The interactive `claude agents` list on a terminal is not part of this case."
   ],
-  "coverage": "Two lifecycle runs and two negatives runs agreed on every listing. Not covered: the interactive list and its columns on a terminal, --cwd and the other filters, interactive (non-background) sessions in the list, sessions of several workspaces, a session waiting on a permission prompt (bg-worktree-permission.json), and the state after the service's automatic restart of a crashed session."
+  "coverage": "Two lifecycle runs and two negatives runs agreed on every listing; two crash runs (evidence c5f2f3de-4143-4429-bc9c-e60cf48d480d) agreed on afterRestart. A session waiting on a permission prompt is listed in bg-worktree-permission.json, copies made by --bg --resume in bg-resume.json. Not covered: the interactive list and its columns on a terminal, --cwd and the other filters, interactive (non-background) sessions in the list, sessions of several workspaces, and a session that keeps crashing after its restart."
 }

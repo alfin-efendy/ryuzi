@@ -54,5 +54,5 @@
   "normalizations": [
     "{short}, {S}, {pid}, {hash} and {projectKey} are substituted. Times are not compared."
   ],
-  "coverage": "Two lifecycle runs agreed. Not covered: whether `--resume` still lists a removed session's conversation, rm of a session with a worktree (bg-worktree-permission.json), and the --discard-unpushed and --force-remove-worktree options."
+  "coverage": "Two lifecycle runs agreed. rm of a session with a worktree, including the refusal for uncommitted changes, is in bg-worktree-permission.json. Not covered: whether `--resume` still lists a removed session's conversation, and the --discard-unpushed and --force-remove-worktree options."
 }

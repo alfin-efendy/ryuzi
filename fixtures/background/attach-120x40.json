@@ -167,5 +167,5 @@
     "{rule120} is 120 '─', {rule99} 99 '─', {pad100} 100 spaces. {spinnerGlyph}, {spinnerVerb}, {verb}, {n}, {clock}, {tip}, {ago} and {size} vary; the '◐ medium · /effort' hint at row 35 is timed and may be absent.",
     "{short}, {S}, {profile}, {projectKey}, {mockPort} and the dummy key are substituted. The window title before the first frame of launch 2 is the executable path and is not compared."
   ],
-  "coverage": "Two runs agreed on every screen row, buffer, exit status and agents listing after the normalizations. Not covered: detaching with ←, Ctrl+C or Ctrl+B d, attach while the session waits on a permission prompt (bg-worktree-permission.json), attach by name, two clients attached at once, a resize while attached, and resuming from the picker with Enter."
+  "coverage": "Two runs agreed on every screen row, buffer, exit status and agents listing after the normalizations. Attach while the session waits on a permission prompt is in bg-worktree-permission.json. Not covered: detaching with ←, Ctrl+C or Ctrl+B d, attach by name, two clients attached at once, a resize while attached, and resuming from the picker with Enter."
 }

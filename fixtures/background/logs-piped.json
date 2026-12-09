@@ -104,5 +104,5 @@
     "{rule200} is 200 '─'; {rule179} is 179 '─'; {rule172} is 172 '─'. {spinnerGlyph} {spinnerVerb} (an animated glyph and a random gerund), {verb}, {n} and {clock} vary. Byte counts are observations.",
     "{short} and its prefix are substituted; the prompt text and the mock's replies are the fixture's own."
   ],
-  "coverage": "Two lifecycle runs agreed on every exit status, stderr and rendered row after the normalizations. Not covered: logs on a terminal (stdout a console), a session whose screen has scrolled more than its buffer, an ambiguous prefix or name, names with spaces, and logs of a session waiting on a permission prompt (bg-worktree-permission.json)."
+  "coverage": "Two lifecycle runs agreed on every exit status, stderr and rendered row after the normalizations. Not covered: logs on a terminal (stdout a console), a session whose screen has scrolled more than its buffer, an ambiguous prefix or name, and names with spaces. Logs of a session waiting on a permission prompt are in bg-worktree-permission.json."
 }
