@@ -721,11 +721,14 @@ pub fn echo(command: &str) -> [String; 4] {
 /// the right edge. The consent panel takes the frame's place, and a running Turn's spinner and a
 /// blank row come before it.
 pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> {
-    // A panel's leading blank row keeps the fullscreen transcript off its rule; inline, the
-    // panel starts at its rule.
+    // A panel's leading blank rows keep the fullscreen transcript off its rule; inline, the panel
+    // starts at its rule.
     if let Some(panel) = &frame.panel {
-        let blank = panel.first().is_some_and(String::is_empty);
-        return panel[usize::from(blank)..].to_vec();
+        return panel
+            .iter()
+            .skip_while(|row| row.is_empty())
+            .cloned()
+            .collect();
     }
     let mut rows = Vec::new();
     if let Some(spinner) = &frame.spinner {

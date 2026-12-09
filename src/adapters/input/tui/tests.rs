@@ -2236,9 +2236,10 @@ fn choice_two_saves_a_rule_for_the_commands_first_word() {
 /// first call made it, the second and third name `{ws}\marker`. Choice 2 runs the second call and
 /// adds that folder to the Session's working directories: the next request carries the
 /// environment update after the result, and later requests keep it, and nothing is saved. The
-/// third call prompts again. While it is open the transcript keeps a blank row above the prompt's
-/// rule and scrolls up to do so, one row less than the comparator's two because Ryuzi's prompt has
-/// no auto-mode choice (ADR 0025); after Esc it returns to its place, and nothing is sent.
+/// third call prompts again. While it is open the transcript is scrolled up two rows, its rows the
+/// comparator's (first prompt on row 4, tool row on row 22), with the comparator's blank row above
+/// the prompt and the row of the auto-mode choice Ryuzi leaves out (ADR 0025) blank under it; after
+/// Esc it returns to its place, and nothing is sent.
 #[test]
 fn choice_two_for_a_path_adds_the_folder_for_the_session() {
     let mut boot = Boot::default();
@@ -2272,11 +2273,11 @@ fn choice_two_for_a_path_adds_the_folder_for_the_session() {
     shell.enter("Once more.");
     shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
     let screen = shell.screen();
-    assert_eq!(screen[5], "❯ Create the marker directory.");
-    assert_eq!(screen[21], "❯ Once more.");
-    assert_blinking(&screen[23], "Creating a marker directory");
-    assert_eq!(screen[24], "  ⎿  $ mkdir -p marker");
-    assert_eq!(screen[25], "");
+    assert_eq!(screen[4], "❯ Create the marker directory.");
+    assert_eq!(screen[20], "❯ Once more.");
+    assert_blinking(&screen[22], "Creating a marker directory");
+    assert_eq!(screen[23], "  ⎿  $ mkdir -p marker");
+    assert_eq!(screen[24..=25], ["", ""]);
     assert_eq!(screen[26], "─".repeat(WIDTH));
     assert_eq!(screen[36], choice(r"D:\p\ws\marker"));
     shell.key(Key::Esc);

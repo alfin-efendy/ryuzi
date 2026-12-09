@@ -1030,10 +1030,11 @@ impl Conversation {
 /// rule, the tool's title and the call's description, the command between dashed rules, the
 /// question, the numbered choices with the focused one marked, and the key hint. Ryuzi has no
 /// auto-mode choice, so No is choice 3 (ADR 0025), and no amend input yet, so the hint names Esc
-/// only. A file change asks to make the edit to its file; its preview is P22's. A blank row comes
-/// first: the transcript above the prompt keeps one blank row before its rule, and scrolls up when
-/// it would reach it, as the comparator's does (P20 differential, evidence
-/// 61488211-c61f-4abc-af5f-506be06e21b6, bash-repeat-approval-120x40's third prompt).
+/// only. A file change asks to make the edit to its file; its preview is P22's. Two blank rows
+/// come first: the comparator's transcript keeps one blank row above its prompt's rule and scrolls
+/// up when it would reach it (P20 differential, evidence 61488211-c61f-4abc-af5f-506be06e21b6,
+/// bash-repeat-approval-120x40's third prompt), and the row of the auto-mode choice Ryuzi leaves
+/// out stays blank above the prompt, so the transcript keeps the comparator's rows (ADR 0025).
 fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
     let call = &prompt.call;
     let text = |key: &str| call.text(key).unwrap_or_default().to_owned();
@@ -1042,7 +1043,7 @@ fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
             .file_name()
             .map_or(path.to_owned(), |name| name.to_string_lossy().into_owned())
     };
-    let mut rows = vec![String::new(), "─".repeat(width)];
+    let mut rows = vec![String::new(), String::new(), "─".repeat(width)];
     let question = match call.name.as_str() {
         "Bash" => {
             rows.push(" Bash command".to_owned());
