@@ -211,9 +211,7 @@
   },
   "identity": {
     "substitutions": [],
-    "undecided": {
-      "folderGrant": "choice 2 of the outside Write grants the folder for the session; whether Ryuzi offers a folder grant there is not decided"
-    }
+    "undecided": {}
   },
   "normalizations": [
     "Placeholders as in authorization/bash-prompt-amend-120x40.json; {root} is the run directory (the workspace's parent and the home), 40 characters here, so {root}\\outside is 48.",

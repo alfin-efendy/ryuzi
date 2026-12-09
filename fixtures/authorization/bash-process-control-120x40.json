@@ -16,7 +16,7 @@
     "the conditions of authorization/bash-prompt-amend-120x40.json (fresh directories, environment, seeded onboarding and trust, settings.json {\"theme\": \"auto\"}), except that HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19130, held by a logger that answers every request with 403 and forwards nothing",
     "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a probe-owned stub that logs its arguments and exits 255. PATH holds only the Windows system folders; the Bash tool runs the system's Git for Windows bash. The stub logged no line in any run",
     "the mock (tools/mock-provider) answers the claude-opus-5-5 requests in order with: Bash toolu_c08_090551 {\"command\": \"echo c08-start; sleep 40; echo c08-bg-done\", \"description\": \"Wait forty seconds\"}; text 'Moved.'; text 'Notified.'; Bash toolu_c08_090552 'echo c08-max' with timeout 700000; Bash toolu_c08_090553 'echo c08-err-only >&2'; Bash toolu_c08_090554 \"head -c 30001 /dev/zero | tr '\\\\0' x\"; Bash toolu_c08_090555 'sleep 25'; text 'Checks done.'; Bash toolu_c08_090556 {\"command\": \"sleep 60; echo c08-bg-late\", \"description\": \"Wait in the background\", \"run_in_background\": true}; text 'Started.'. Title requests get 'ok'",
-    "a watcher polled the Windows process list about once a second for command lines holding 'sleep 40', 'sleep 60', 'c08-start' or 'c08-bg-late'"
+    "a watcher polled the Windows process list (a PowerShell query, then a 0.5 s wait, repeated) for command lines holding 'sleep 40', 'sleep 60', 'c08-start' or 'c08-bg-late'"
   ],
   "provider": {
     "tool": "tools/mock-provider",
@@ -188,7 +188,7 @@
         "keys": ["Enter"]
       },
       "exitCode": 0,
-      "note": "'Exit and stop tasks' exits with code 0 and prints the resume hint ('Resume this session with:' / 'claude --permission-mode default --allowedTools Bash --resume {sessionId}'). The background task is killed: its output file holds '\\n[killed]\\n'. The watcher last saw 'sleep 60' 0.32–0.72 s before the comparator exited and never after (polls about 1 s apart); the capture's job object would also end it at exit, so the watcher alone does not show who ended it"
+      "note": "'Exit and stop tasks' exits with code 0 and prints the resume hint ('Resume this session with:' / 'claude --permission-mode default --allowedTools Bash --resume {sessionId}'). The background task is killed: its output file holds '\\n[killed]\\n'. The watcher last saw 'sleep 60' 0.32–0.72 s before the comparator exited and never after (each poll a PowerShell query followed by a 0.5 s wait); the capture's job object would also end it at exit, so the watcher alone does not show who ended it"
     }
   ],
   "expected": {
@@ -220,10 +220,7 @@
   },
   "identity": {
     "substitutions": [],
-    "undecided": {
-      "backgroundTasks": "ctrl+b, the task panel and the exit dialog are the comparator's; whether Ryuzi moves commands to the background is not decided",
-      "moveToBackground": "choice 2 ('Move to background and exit') hands the session to a background process; not measured (see coverage)"
-    }
+    "undecided": {}
   },
   "normalizations": [
     "Placeholders as in authorization/bash-prompt-amend-120x40.json and authorization/bash-process-control-print.json; {taskId} is the task's nine-character ID; {temp} the run's temporary directory; {hex16} and {sessionId} as in authorization/bash-failures-120x40.json; {boxRule114} is '─' times 114, {spaces114} 114 spaces and {padTo117} the spaces that put '│' in column 117; {spinner} is the running spinner row.",

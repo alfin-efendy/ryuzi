@@ -109,7 +109,7 @@
         "after Down": { "34": "     1. Yes, auto-accept edits", "35": "   ❯ 2. Yes, manually approve edits" },
         "after Shift+Tab": { "11": "● Approved Claude's plan", "18": "● Coding done.", "39": "  ⏵⏵ accept edits on (shift+tab to cycle){agentsSuffix}" }
       },
-      "expect": "Shift+Tab approves into acceptEdits whatever the focus: the footer is '⏵⏵ accept edits on', not the manual mode that Enter on choice 2 gives. Same tool_result as choice 1"
+      "expect": "Shift+Tab approves into acceptEdits with the focus on choice 2 as on choice 1: the footer is '⏵⏵ accept edits on', not the manual mode that Enter on choice 2 gives. Same tool_result as choice 1"
     },
     {
       "name": "feedback typed on choice 3, then Shift+Tab (w9-e1-feedback)",
@@ -163,9 +163,12 @@
   },
   "identity": {
     "substitutions": ["{assistantName} in 'Here is Claude's plan:', 'Tell Claude what to change', 'Approved Claude's plan' becomes Ryuzi's (ADR 0025, ADR 0003)."],
+    "decided": {
+      "planDialog": "ADR 0041 (D39): Ryuzi's 'Ready to code?' offers the comparator's choices in its order without 'Yes, and use auto mode', so 'Yes, manually approve edits' then 'Tell Claude what to change'; the plan file lives in plans\\ under Ryuzi's profile, named by the comparator's rule"
+    },
     "undecided": {
-      "planMode": "whether Ryuzi offers plan mode and its dialog is not decided (ADR 0041 records the comparator's behavior for the parity reference only)",
-      "planFilePath": "as authorization/plan-mode-120x40.json"
+      "noAutoBranch": "ADR 0041's Consequences leave open whether a later ruling adopts the branch measured here, where 'Yes, auto-accept edits' is choice 1 and Shift+Tab approves into acceptEdits",
+      "autoModeNotice": "row 35's 'auto mode disabled by settings' after choice 2 names a mode Ryuzi does not offer (ADR 0025); whether Ryuzi draws anything there is not decided"
     }
   },
   "normalizations": [

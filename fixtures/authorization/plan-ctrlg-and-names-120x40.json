@@ -14,7 +14,7 @@
   "stdinUtf8": null,
   "conditions": [
     "the conditions of authorization/plan-dialog-no-auto-120x40.json (auto mode disabled in settings.json, the probe-owned mock with plan-path substitution, refusing logger on 127.0.0.1:19130, git egress guard)",
-    "ctrl+g cases: VISUAL names a probe-owned batch-file stub ({editorStub}, file name edstub.cmd) that appends its arguments to a log, waits about 2 s (ping -n 3 to 127.0.0.1), appends the line '3. Step added by the editor stub.' to the file named by its first argument with cmd's echo (CRLF line end) and exits 0; the failing stub (edfail.cmd) logs its arguments, waits about 1 s (ping -n 2) and exits 3 without touching the file. EDITOR is not set",
+    "ctrl+g cases: VISUAL names a probe-owned batch-file stub ({editorStub}, file name edstub.cmd) that appends its arguments to a log, waits with ping -n 3 to 127.0.0.1, appends the line '3. Step added by the editor stub.' to the file named by its first argument with cmd's echo (CRLF line end) and exits 0; the failing stub (edfail.cmd) logs its arguments, waits with ping -n 2 to 127.0.0.1 and exits 3 without touching the file. EDITOR is not set",
     "queued replies for the ctrl+g case: Write toolu_c08_090251 (the plan of authorization/plan-dialog-no-auto-120x40.json to the plan file), ExitPlanMode toolu_c08_090252, text 'Coding done.'; for the failing editor: Write toolu_c08_090253, ExitPlanMode toolu_c08_090254"
   ],
   "provider": {
@@ -139,9 +139,12 @@
   },
   "identity": {
     "substitutions": ["{assistantName} in 'Approved Claude's plan' and 'Rejected Claude's plan:' becomes Ryuzi's (ADR 0025, ADR 0003)."],
+    "decided": {
+      "planFile": "ADR 0041 (D39): the plan file lives in plans\\ under Ryuzi's profile and is named by the comparator's rule (a slug of the first prompt, then random words); the ctrl+g row opens P03's editor on it, named by P03's editor rules"
+    },
     "undecided": {
-      "planMode": "as authorization/plan-dialog-no-auto-120x40.json",
-      "planFileName": "the word lists and the name rule are the comparator's; Ryuzi's plan file layout is not decided"
+      "noAutoBranch": "as authorization/plan-dialog-no-auto-120x40.json",
+      "wordLists": "the adjective, verb and noun lists the random words come from are the comparator's; which lists Ryuzi draws from is not decided"
     }
   },
   "normalizations": [
