@@ -274,7 +274,7 @@
       "row": 37,
       "column": 8
      },
-     "note": "the common prefix 'src' is no longer than the query, so Tab inserts the selected entry 'src\\' with no space and closes the list. No suggestion follows for '@src\\', since the tracked paths use '/' (outside git the same Tab keeps the list open: fixtures/discovery/mention-list-80x24.json)"
+     "note": "the common prefix 'src' is no longer than the query, so Tab inserts the selected entry 'src\\' and one space, so the drawn cursor is on the cell after the space, and closes the list (corrected in wave 9: fixtures/discovery/mention-folder-insert-git-120x40.json, evidence 9aed815f-5ed5-434b-a323-8bcdd12e8ad0). No suggestion follows for '@src\\', since the tracked paths use '/' (outside git the same Tab keeps the list open: fixtures/discovery/mention-list-80x24.json)"
     },
     {
      "input": {
@@ -532,7 +532,7 @@
       "row": 37,
       "column": 8
      },
-     "note": "the common prefix 'src' is no longer than the query, so Tab inserts the selected entry 'src\\' with no space and closes the list. No suggestion follows for '@src\\', since the tracked paths use '/' (outside git the same Tab keeps the list open: fixtures/discovery/mention-list-80x24.json)"
+     "note": "the common prefix 'src' is no longer than the query, so Tab inserts the selected entry 'src\\' and one space, so the drawn cursor is on the cell after the space, and closes the list (corrected in wave 9: fixtures/discovery/mention-folder-insert-git-120x40.json, evidence 9aed815f-5ed5-434b-a323-8bcdd12e8ad0). No suggestion follows for '@src\\', since the tracked paths use '/' (outside git the same Tab keeps the list open: fixtures/discovery/mention-list-80x24.json)"
     },
     {
      "input": {
