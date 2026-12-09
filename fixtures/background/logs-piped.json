@@ -1,0 +1,108 @@
+{
+  "case": "logs-piped",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "84768e7b-f228-4a37-bd27-e5a576bb8a64",
+  "platform": "Windows",
+  "host": "piped: stdin a pipe closed at once, stdout and stderr pipes, the process in a hidden console of its own",
+  "conditions": [
+    "the conditions of bg-launch-piped.json; one session started with `--bg \"Say hello.\"`, whose claude-opus-5-5 stream is held until the driver releases its 9 events",
+    "'during the Turn' is 1.5 s after the held request arrived; 'after the Turn' is 3 s after the session reported idle"
+  ],
+  "argv": ["logs", "{short}"],
+  "stdinUtf8": "",
+  "summary": "`logs` writes the session's current terminal screen as a VT replay of the worker's 200x50 pseudo terminal, in truecolor even with NO_COLOR=1, and exits 0. An id, a unique id prefix or the session's name selects the session; a name match is announced on stderr. Without the service or the session it fails with exit 1.",
+  "expected": {
+    "duringTurn": {
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "stdout": "begins with ESC[2J ESC[m ESC[H ESC[2J ESC[K and draws the whole screen with 24-bit SGR colors (ESC[38;2;r;g;bm); 13577 to 15874 bytes",
+      "renderedAt": { "columns": 200, "rows": 50 },
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Say hello.",
+        "44": "{spinnerGlyph} {spinnerVerb}…",
+        "46": "{rule200}",
+        "47": "❯",
+        "48": "{rule200}",
+        "49": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents · esc to interrupt"
+      },
+      "cursor": { "row": 47, "col": 2 },
+      "otherRows": "blank"
+    },
+    "byPrefix": { "argv": ["logs", "{first 4 characters of short}"], "exitCode": 0, "stderrUtf8": "", "stdout": "the same screen as by id" },
+    "afterTurn": {
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "stdout": "34132 to 34200 bytes; the same prefix",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Say hello.",
+        "8": "● Hello from the mock.",
+        "10": "✻ {verb} for {n}s · done {clock}",
+        "46": "{rule179} c12 probe greeting ─",
+        "47": "❯",
+        "48": "{rule200}",
+        "49": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+      },
+      "cursor": { "row": 47, "col": 2 }
+    },
+    "byName": {
+      "argv": ["logs", "greeting"],
+      "afterTurn": { "exitCode": 0, "stdout": "the same screen as by id", "stderrUtf8": "Session {short} · c12 probe greeting\n" },
+      "duringTurn": { "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "No session matching 'greeting'. Run 'claude agents' to list running sessions.\n", "note": "the session is still named 'Say hello.' until the label request" }
+    },
+    "wordOfThePrompt": {
+      "argv": ["logs", "hello"],
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "No session name matches 'hello'.\nThe task text of 1 session has it:\n  {short}  Say hello.\nUse the id, or a session name.\n"
+    },
+    "twoWords": {
+      "argv": ["logs", "probe", "greeting"],
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "warning: extra arguments ignored: greeting\nNo session matching 'probe'. Run 'claude agents' to list running sessions.\nA name must be the only argument. Put a name with spaces in quotes.\n"
+    },
+    "afterStop": {
+      "serviceRunning": { "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "Couldn't read logs for {short} — session not found — it may have already ended\n" },
+      "serviceExited": { "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "Couldn't read logs for {short} — connect ENOENT \\\\.\\pipe\\cc-daemon-*-control\n", "note": "the comparator prints '*' in place of the pipe nonce" }
+    },
+    "afterSessionProcessDied": {
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "rows": {
+        "0": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "1": " ▝▝   ▝▝   ~\\ws",
+        "4": "❯ Fourth task.",
+        "6": "● Fourth reply from the mock.",
+        "8": "✻ {verb} for {n}s · done {clock}",
+        "44": "{rule179} c12 probe greeting ─",
+        "45": "❯",
+        "46": "[session crashed (exit 222)]{rule172}",
+        "47": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents",
+        "48": "[restarting this session in 10 seconds — anything typed before then is lost]"
+      },
+      "cursor": { "row": 49, "col": 0 },
+      "note": "4 s after the session process was terminated with code 0xC0DE (222 is its low byte); the service writes the two notices into the replay. Two rows have scrolled out."
+    },
+    "afterRm": { "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "No session matching '{short}'. Run 'claude agents' to list running sessions.\n" }
+  },
+  "negativePaths": [
+    { "argv": ["logs"], "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "Usage: claude logs <id|name>\n" },
+    { "argv": ["logs", "abc12345"], "when": "no such session", "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "No session matching 'abc12345'. Run 'claude agents' to list running sessions.\n" },
+    { "argv": ["logs", "--bogus", "abc12345"], "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "warning: extra arguments ignored: abc12345\nunknown option '--bogus'\nUsage: claude logs <id|name>\n" },
+    { "argv": ["logs", "abc12345"], "environment": "CLAUDE_CODE_DISABLE_AGENT_VIEW=1", "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "'logs' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n" }
+  ],
+  "static": "The logs handler, the name and prefix resolution and their messages ('No session name matches', 'The task text of', 'A name must be the only argument', 'Couldn't read logs for') are in chunk-06334fgv.js; 'session not found — it may have already ended' in chunk-1wrt1neb.js; the crash and restart notices in chunk-dmyq58fg.js.",
+  "normalizations": [
+    "The replay is rendered with a VT screen model at 200x50 (driver/vt.py in the evidence); rows are 0-based and trailing blanks are trimmed.",
+    "{rule200} is 200 '─'; {rule179} is 179 '─'; {rule172} is 172 '─'. {spinnerGlyph} {spinnerVerb} (an animated glyph and a random gerund), {verb}, {n} and {clock} vary. Byte counts are observations.",
+    "{short} and its prefix are substituted; the prompt text and the mock's replies are the fixture's own."
+  ],
+  "coverage": "Two lifecycle runs agreed on every exit status, stderr and rendered row after the normalizations. Not covered: logs on a terminal (stdout a console), a session whose screen has scrolled more than its buffer, an ambiguous prefix or name, names with spaces, and logs of a session waiting on a permission prompt (bg-worktree-permission.json)."
+}

@@ -1,0 +1,53 @@
+{
+  "case": "agents-list-piped",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "84768e7b-f228-4a37-bd27-e5a576bb8a64",
+  "platform": "Windows",
+  "host": "piped: stdin a pipe closed at once, stdout and stderr pipes, the process in a hidden console of its own",
+  "conditions": [
+    "the conditions of bg-launch-piped.json: fresh probe root and seeded profile per run, the same scrubbed environment and held mock",
+    "sessions started with `--bg \"Say hello.\"` and later prompts in the same profile; states reached by releasing the held stream, `stop`, `kill`, `rm`, and by terminating the session process from outside (TerminateProcess with code 0xC0DE) to make one exit on its own"
+  ],
+  "argv": ["agents", "--json"],
+  "stdinUtf8": "",
+  "summary": "Piped, `claude agents` refuses and points at --json. `agents --json` prints a JSON array of the profile's sessions sorted by startedAt: a running background session with pid, status and state; a stopped or crashed one without pid and status. Without --all a stopped session is left out.",
+  "expected": {
+    "agentsPiped": {
+      "argv": ["agents"],
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "'claude agents' requires an interactive terminal (output is piped or redirected) — use 'claude agents --json' for a machine-readable list.\n",
+      "note": "the same with no session and while one is running"
+    },
+    "noSession": { "argv": ["agents", "--json"], "alsoArgv": ["agents", "--json", "--all"], "exitCode": 0, "stdoutUtf8": "[]\n", "stderrUtf8": "" },
+    "format": "a JSON array indented by two spaces, one object per session, then a newline; stderr empty, exit 0",
+    "running": {
+      "duringTurn": { "pid": "{sessionPid}", "id": "{short}", "cwd": "{ws}", "kind": "background", "startedAt": "{sessionStartMs}", "sessionId": "{S}", "name": "Say hello.", "status": "busy", "state": "working" },
+      "afterTurn": { "pid": "{sessionPid}", "id": "{short}", "cwd": "{ws}", "kind": "background", "startedAt": "{sessionStartMs}", "sessionId": "{S}", "name": "c12 probe greeting", "status": "idle", "state": "working" },
+      "note": "--all gives the same entry. {sessionStartMs} is the session process's startedAt from sessions/{pid}.json. The name is the prompt until the label request names the session."
+    },
+    "stopped": {
+      "withoutAll": "[]\n",
+      "withAll": { "id": "{short}", "cwd": "{ws}", "kind": "background", "startedAt": "{jobCreatedMs}", "sessionId": "{S}", "name": "c12 probe greeting", "state": "stopped" },
+      "note": "after `stop` or `kill`: no pid and no status, and startedAt is the job's createdAt. The entry stays after the service has exited (read from jobs/{short}/state.json)."
+    },
+    "exitedOnItsOwn": {
+      "withoutAll": { "id": "{short}", "cwd": "{ws}", "kind": "background", "startedAt": "{jobCreatedMs}", "sessionId": "{S}", "name": "c12 probe greeting", "state": "working" },
+      "note": "4 s after the session process was terminated from outside: the job is {state 'crashed', detail 'exit 222; respawning'}, sessions/{pid}.json is left behind with status 'idle', and the list shows the session without pid and status but with state 'working', with and without --all. The service's restart after 10 s was not observed (the session was removed first)."
+    },
+    "idleWithoutPrompt": { "id": "{short}", "name": "{short}", "status": "idle", "state": "blocked", "note": "a session started by `--bg` without a prompt (negatives runs)" },
+    "order": "ascending startedAt; stopped and running entries mix by that value",
+    "removed": "after `rm`, the session is in neither list"
+  },
+  "negativePaths": [
+    { "argv": ["agents", "--json"], "environment": "CLAUDE_CODE_DISABLE_AGENT_VIEW=1", "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "'claude agents --json' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n" },
+    { "argv": ["agents", "--json", "--bogus"], "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "error: unknown option '--bogus'\n" }
+  ],
+  "static": "The piped refusal is in chunk-6cmfpxzf.js (agentsCommandHandler); the JSON printer in chunk-2jcy6e18.js; the command and its options (--json, --all, --cwd and others) are registered in chunk-sk23fbq3.js.",
+  "normalizations": [
+    "{short}, {S}, {sessionPid}, {sessionStartMs}, {jobCreatedMs} and {ws} (a JSON string with doubled backslashes) are substituted; values are compared after substitution, key order included.",
+    "The interactive `claude agents` list on a terminal is not part of this case."
+  ],
+  "coverage": "Two lifecycle runs and two negatives runs agreed on every listing. Not covered: the interactive list and its columns on a terminal, --cwd and the other filters, interactive (non-background) sessions in the list, sessions of several workspaces, a session waiting on a permission prompt (bg-worktree-permission.json), and the state after the service's automatic restart of a crashed session."
+}

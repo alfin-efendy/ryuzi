@@ -1,0 +1,58 @@
+{
+  "case": "rm-piped",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "84768e7b-f228-4a37-bd27-e5a576bb8a64",
+  "platform": "Windows",
+  "host": "piped: stdin a pipe closed at once, stdout and stderr pipes, the process in a hidden console of its own",
+  "conditions": [
+    "the conditions of bg-launch-piped.json",
+    "running: a third session ('Third task.') whose claude-opus-5-5 stream is held, 1.5 s after the request arrived",
+    "exited: the two stopped sessions of stop-and-kill.json, and a fourth session ('Fourth task.') whose session process was terminated from outside 4 s earlier (job state 'crashed')"
+  ],
+  "argv": ["rm", "{short}"],
+  "stdinUtf8": "",
+  "summary": "`rm` does not refuse a running session: it ends the process tree, deletes the job and prints 'removed {short}'. On a stopped or crashed session it deletes the job the same way. The conversation file is kept; the session leaves every agents list.",
+  "expected": {
+    "running": {
+      "exitCode": 0,
+      "stdoutUtf8": "removed {short}\n",
+      "stderrUtf8": "",
+      "processes": "the pty host, headless conhost and session process were last seen between 111 and 10 ms before the command's exit; the mock logged the held stream as closed by the client with 0 events written",
+      "profile": [
+        "jobs/{short}/ and daemon/gateway-routed/{short} are deleted; sessions/{pid}.json and its .key are removed",
+        "projects/{projectKey}/{S}.jsonl is kept",
+        "daemon.log: 'bg settled {short} (killed)'"
+      ],
+      "agentsJsonAll": "the session is not listed"
+    },
+    "stopped": {
+      "exitCode": 0,
+      "stdoutUtf8": "removed {short}\n",
+      "stderrUtf8": "",
+      "profile": "jobs/{short}/ and daemon/gateway-routed/{short} are deleted; the transcript is kept"
+    },
+    "crashed": {
+      "exitCode": 0,
+      "stdoutUtf8": "removed {short}\n",
+      "stderrUtf8": "",
+      "profile": "jobs/{short}/ and sessions/{pid}.json are deleted; sessions/{pid}.{hash}.key of the dead process is left behind; the transcript is kept"
+    },
+    "afterRemoval": {
+      "agentsJsonAll": "[]\n once every session is removed",
+      "rmAgain": { "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "No session matching '{short}'\n" },
+      "logs": { "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "No session matching '{short}'. Run 'claude agents' to list running sessions.\n" },
+      "service": "with no session left it exits within 2.0 and 4.0 s (2 s polling), as after stop"
+    }
+  },
+  "negativePaths": [
+    { "argv": ["rm", "abc12345"], "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "No session matching 'abc12345'\n" },
+    { "argv": ["rm"], "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "Usage: claude rm <id> [--discard-unpushed <commit>@<worktree-id>] [--force-remove-worktree <worktree-id>]\n" },
+    { "argv": ["rm", "abc12345"], "environment": "CLAUDE_CODE_DISABLE_AGENT_VIEW=1", "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "'rm' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n" }
+  ],
+  "static": "The rm handler and its worktree messages ('removed', 'kept {short} — its worktree is still at', --discard-unpushed and --force-remove-worktree) are in chunk-06334fgv.js.",
+  "normalizations": [
+    "{short}, {S}, {pid}, {hash} and {projectKey} are substituted. Times are not compared."
+  ],
+  "coverage": "Two lifecycle runs agreed. Not covered: whether `--resume` still lists a removed session's conversation, rm of a session with a worktree (bg-worktree-permission.json), and the --discard-unpushed and --force-remove-worktree options."
+}
