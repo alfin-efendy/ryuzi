@@ -1,9 +1,12 @@
 //! Keys from the console's virtual-terminal input: the text the console host sends while the
 //! shell reads in raw VT mode (input mode 0x0208), parsed into the keys and pastes the shell acts
-//! on. A lone ESC is held as an incomplete sequence for [`ESCAPE_HOLD`]; a letter or digit, CR or
-//! DEL that arrives within the hold joins it as a meta key, as the comparator's reader does, and
-//! any other character ends the hold at once (fixtures/terminal/lone-esc-hold-120x40.json,
-//! esc-meta-pair-gaps-120x40.json, esc-key-pairs-120x40.json).
+//! on. A lone ESC is held as an incomplete sequence for [`ESCAPE_HOLD`], and a key that arrives
+//! within the hold may join it as a meta key. The comparator was measured joining the lowercase
+//! letters but v, the capitals A B D F P T Y Z, the digits, Tab, CR and DEL, and ending the hold
+//! at once at a full stop, ESC or Left (fixtures/terminal/lone-esc-hold-120x40.json,
+//! esc-meta-pair-gaps-120x40.json, esc-key-pairs-120x40.json,
+//! esc-key-pairs-more-keys-120x40.json). The keys not measured follow the same rule: every ASCII
+//! letter and digit joins, and any other character ends the hold.
 
 use std::time::Duration;
 
@@ -36,7 +39,7 @@ pub enum Key {
     CtrlEnd,
     PageUp,
     PageDown,
-    /// ESC followed by a letter or digit within the hold: Alt (meta) and that character.
+    /// ESC followed by a letter, digit or Tab within the hold: Alt (meta) and that character.
     Meta(char),
     /// ESC CR within the hold.
     MetaEnter,
@@ -179,7 +182,7 @@ fn escape(text: &str) -> Parsed {
         },
         '\r' => key(2, Key::MetaEnter),
         '\x7f' => key(2, Key::MetaBackspace),
-        c if c.is_ascii_alphanumeric() => key(2, Key::Meta(c)),
+        c if c.is_ascii_alphanumeric() || c == '\t' => key(2, Key::Meta(c)),
         // Any other character, ESC included, ends the hold at once: Escape, then that character.
         _ => key(1, Key::Esc),
     }
@@ -326,19 +329,23 @@ mod tests {
     }
 
     #[test]
-    fn only_a_letter_digit_return_or_delete_joins_a_held_escape() {
-        // fixtures/terminal/esc-key-pairs-120x40.json: a full stop, Esc or Left after Esc ends
-        // the hold at once, and the Esc is the Escape key before it.
-        let pairs = [
-            ("\x1bB", vec![Key::Meta('B')]),
-            ("\x1b5", vec![Key::Meta('5')]),
-            ("\x1b.", vec![Key::Esc, Key::Char('.')]),
-            ("\x1bé", vec![Key::Esc, Key::Char('é')]),
-            ("\x1b\x1b[D", vec![Key::Esc, Key::Left]),
-        ];
+    fn only_measured_keys_join_a_held_escape() {
+        // Joining: b, f, d, p, CR and DEL (fixtures/terminal/esc-key-pairs-120x40.json); the
+        // other lowercase letters but v, the capitals A B D F P T Y Z, the digits and Tab
+        // (esc-key-pairs-more-keys-120x40.json). A full stop, Esc or Left ends the hold at once,
+        // and the Esc is the Escape key before it (esc-key-pairs-120x40.json).
+        let mut pairs: Vec<(String, Vec<Key>)> = "abcdefghijklmnopqrstuwxyzABDFPTYZ0123456789"
+            .chars()
+            .map(|c| (format!("\x1b{c}"), vec![Key::Meta(c)]))
+            .collect();
+        pairs.extend([
+            ("\x1b\t".to_owned(), vec![Key::Meta('\t')]),
+            ("\x1b.".to_owned(), vec![Key::Esc, Key::Char('.')]),
+            ("\x1b\x1b[D".to_owned(), vec![Key::Esc, Key::Left]),
+        ]);
         for (text, expected) in pairs {
             let expected: Vec<Input> = expected.into_iter().map(Input::Key).collect();
-            assert_eq!(keys(text), expected, "{text:?}");
+            assert_eq!(keys(&text), expected, "{text:?}");
         }
         assert_eq!(keys("\x1b\r"), [Input::Key(Key::MetaEnter)]);
         assert_eq!(keys("\x1b\x7f"), [Input::Key(Key::MetaBackspace)]);

@@ -1,23 +1,29 @@
 //! The composer between keys: the draft, the windows in which a second Ctrl+C, Ctrl+D or Esc
-//! acts, the timed hints, the command menu and the @ list it offers, and the commands it runs
-//! before a Turn exists. Timings follow fixtures/terminal/exit-paths.json,
+//! acts, the timed hints, the command menu, a command's choices and the @ list it offers, and
+//! the commands it runs before a Turn exists. Timings follow fixtures/terminal/exit-paths.json,
 //! composer-editing-120x40.json and lone-esc-hold-120x40.json; the lists follow
 //! fixtures/discovery (slash-menu-120x40.json, filter-and-help.json, aliases.json,
-//! esc-in-filtered-menu.json, unknown-command.json, mention-list-80x24.json and
-//! mention-list-git-commits-120x40.json). Submitting a draft that is not a command, and the
-//! commands Ryuzi does not run yet, wait for M2 (ADR 0007).
+//! esc-in-filtered-menu.json, unknown-command.json, argument-commands.json,
+//! mention-list-80x24.json, mention-list-git-commits-120x40.json, menu-keys-120x40.json,
+//! mention-keys-120x40.json and agent-mentions-120x40.json). Submitting a draft that is not a
+//! command, and the commands Ryuzi does not run yet, wait for M2 (ADR 0007).
 
 use std::env;
 use std::fmt::Debug;
 use std::path::Path;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::Arc;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use super::draft::{self, Draft};
 use super::keys::{Input, Key};
-use super::menu::{Item, Menu};
+use super::mentions::{self, Token};
+use super::menu::{self, Item, Menu};
 use super::view::Entry;
-use crate::domain::command::{self, Catalog, Command, Found};
-use crate::domain::mention::{self, Token};
+use crate::domain::agent::Agent;
+use crate::domain::command::{self, Catalog, Command, Found, Listing, Origin};
+use crate::domain::mention::{self, Suggestion};
 use crate::domain::renderer::Renderer;
 
 /// What a lone '/' submitted with the menu closed adds to the transcript.
@@ -37,6 +43,8 @@ const PASTE_LIMIT: usize = 800;
 /// the screen's rows less this many.
 const PASTE_BREAKS: usize = 2;
 const PASTE_ROWS_KEPT: usize = 10;
+/// While the index is read, the composer looks for it this often.
+const INDEX_POLL: Duration = Duration::from_millis(10);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ExitKey {
@@ -87,25 +95,74 @@ enum List {
     NoMatch,
     Mentions {
         token: Token,
-        paths: Vec<String>,
+        suggestions: Vec<Suggestion>,
+        selected: Option<usize>,
+    },
+    /// The values the argument of the command in the draft takes.
+    Choices {
+        choices: &'static [&'static str],
         selected: Option<usize>,
     },
 }
 
 /// Where the @ list finds paths. The shell gives the composer the Workspace's files.
-pub trait Paths: Debug {
+pub trait Paths: Debug + Send + Sync {
     /// The entries a bare '@' lists.
     fn top_level(&self) -> Vec<String>;
-    /// The index a query searches.
+    /// The index a query searches; it may take a while in a large Workspace.
     fn index(&self) -> mention::Index;
 }
 
-/// The source of the @ list's paths, and the index a query searches, read the first time a
-/// query needs it.
+/// The index of the @ list: not read yet, being read on a worker thread, or read.
+#[derive(Debug)]
+enum Reading {
+    Idle,
+    Pending(Receiver<mention::Index>),
+    Done(mention::Index),
+}
+
+/// The source of the @ list's paths, and the index a query searches, read on a worker thread
+/// that the first '@' starts, so that no key waits for it. A query before the index is read
+/// finds only agents; the composer makes its list again when the index arrives.
 #[derive(Debug)]
 struct Files {
-    source: Box<dyn Paths>,
-    index: Option<mention::Index>,
+    source: Arc<dyn Paths>,
+    index: Reading,
+}
+
+impl Files {
+    /// Starts reading the index, the first time.
+    fn start(&mut self) {
+        if !matches!(self.index, Reading::Idle) {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        let source = Arc::clone(&self.source);
+        let worker = thread::Builder::new()
+            .name("mention-index".into())
+            .spawn(move || sender.send(source.index()));
+        self.index = match worker {
+            Ok(_) => Reading::Pending(receiver),
+            Err(_) => Reading::Done(self.source.index()),
+        };
+    }
+
+    /// Takes the index if the worker has read it; whether it arrived now.
+    fn poll(&mut self) -> bool {
+        let Reading::Pending(receiver) = &self.index else {
+            return false;
+        };
+        self.index = match receiver.try_recv() {
+            Ok(index) => Reading::Done(index),
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => Reading::Done(mention::Index::default()),
+        };
+        true
+    }
+
+    fn pending(&self) -> bool {
+        matches!(self.index, Reading::Pending(_))
+    }
 }
 
 #[derive(Debug, Default)]
@@ -117,8 +174,13 @@ pub struct Composer {
     /// The placeholder of the last long paste, and when it was pasted.
     paste_hint: Option<(String, Instant)>,
     pastes: usize,
+    /// The number and text of the last placeholder pasted, which a paste of the same text expands
+    /// while it is the draft's highest-numbered placeholder.
+    last_paste: Option<(usize, String)>,
     catalog: Catalog,
     files: Option<Files>,
+    /// The agents the @ list offers.
+    agents: Vec<Agent>,
     list: Option<List>,
     /// Esc closed the list; it stays closed until the draft's text changes.
     dismissed: bool,
@@ -130,6 +192,11 @@ pub struct Composer {
     browsing: Option<Browse>,
     /// A Turn is running: Enter keeps a prompt in the draft.
     busy: bool,
+    /// More characters typed in the same write follow the next key.
+    typing: bool,
+    /// The draft's text before the characters of the write being typed, whose list is made
+    /// after the last of them.
+    owed: Option<String>,
 }
 
 /// A history entry shown in place of the draft: its place counted from the newest (1), its
@@ -147,11 +214,16 @@ impl Composer {
         Composer {
             catalog,
             files: paths.map(|source| Files {
-                source,
-                index: None,
+                source: Arc::from(source),
+                index: Reading::Idle,
             }),
             ..Composer::default()
         }
+    }
+
+    /// The composer, offering `agents` in the @ list too.
+    pub fn with_agents(self, agents: Vec<Agent>) -> Composer {
+        Composer { agents, ..self }
     }
 
     pub fn draft(&self) -> &Draft {
@@ -169,11 +241,20 @@ impl Composer {
         self.list = None;
     }
 
+    /// Whether more characters typed in the same write follow the next key. Text typed in one
+    /// write is one change, as the comparator reads it: the list is made again after its last
+    /// character, from the list open before the write (evidence
+    /// c248d0ad-740f-4286-9035-b8d30907ff42, atopen2120).
+    pub fn set_typing(&mut self, more: bool) {
+        self.typing = more;
+    }
+
     /// Acts on `input` at `now`, on a screen `rows` high whose draft wraps at `width` cells.
     pub fn handle(&mut self, input: Input, now: Instant, width: usize, rows: usize) -> Vec<Effect> {
         self.expire(now);
         let lines = self.draft.lines();
         let before = self.draft.text();
+        let held = std::mem::take(&mut self.typing) && matches!(input, Input::Key(Key::Char(_)));
         let (effects, refresh) = match input {
             Input::Key(key) => match self.list_key(key) {
                 Some(taken) => taken,
@@ -184,7 +265,10 @@ impl Composer {
                 (Vec::new(), true)
             }
         };
-        if refresh {
+        if refresh && held {
+            self.owed.get_or_insert(before);
+        } else if refresh {
+            let before = self.owed.take().unwrap_or(before);
             let edited = self.draft.text() != before;
             if edited {
                 self.dismissed = false;
@@ -359,11 +443,23 @@ impl Composer {
             (
                 Key::Up | Key::Down,
                 List::Mentions {
-                    paths, selected, ..
+                    suggestions,
+                    selected,
+                    ..
                 },
             ) => {
-                *selected = Some(step(*selected, paths.len(), down));
+                *selected = Some(step(*selected, suggestions.len(), down));
                 Some((Vec::new(), false))
+            }
+            (Key::Up | Key::Down, List::Choices { choices, selected }) => {
+                *selected = Some(step(*selected, choices.len(), down));
+                Some((Vec::new(), false))
+            }
+            // Tab inserts the selected choice, or the first, with no space after it.
+            (Key::Tab, List::Choices { choices, selected }) => {
+                let choice = choices[selected.unwrap_or(0)];
+                self.draft.insert(choice);
+                Some((Vec::new(), true))
             }
             // Tab with nothing selected completes the first entry.
             (Key::Tab, List::Commands { found, selected }) => {
@@ -396,7 +492,7 @@ impl Composer {
     fn choose(&mut self, found: Found) -> Vec<Effect> {
         let command = self.catalog.get(found.index).clone();
         let typed = self.typed(&found);
-        if let Some(effects) = self.run(&command, &typed, "") {
+        if let Some(effects) = self.run(&command, &typed, "", &format!("/{typed}")) {
             return effects;
         }
         self.draft.clear();
@@ -419,56 +515,69 @@ impl Composer {
     }
 
     /// Tab or Enter in the @ list. Tab replaces the query with the suggestions' longest common
-    /// prefix when that is longer, and keeps the list; otherwise the selected path, or the first,
-    /// replaces the query, followed by a space.
+    /// prefix when that is longer, and keeps the list; otherwise the selected suggestion, or the
+    /// first, replaces the query, followed by a space: a path, or an agent's label in quotes.
     fn complete_mention(&mut self, tab: bool) -> (Vec<Effect>, bool) {
         let Some(List::Mentions {
             token,
-            paths,
+            suggestions,
             selected,
         }) = self.list.take()
         else {
             return (Vec::new(), false);
         };
-        let prefix = mention::common_prefix(&paths);
+        let prefix = mentions::common_prefix(&suggestions);
         if tab && prefix.chars().count() > token.query.chars().count() {
             let text = match token.quoted {
                 true => prefix,
-                false => mention::replacement(&prefix, false),
+                false => mentions::replacement(&prefix, false),
             };
             self.draft.replace_before_cursor(token.start, &text);
-            self.list = mention::token(self.draft.chars(), self.draft.cursor()).map(|token| {
-                List::Mentions {
+            let (chars, cursor) = (self.draft.chars(), self.draft.cursor());
+            self.list = mentions::token(chars, cursor)
+                .or_else(|| mentions::continued(chars, cursor))
+                .map(|token| List::Mentions {
                     token,
-                    paths,
+                    suggestions,
                     selected,
-                }
-            });
+                });
             return (Vec::new(), false);
         }
-        let path = &paths[selected.unwrap_or(0)];
+        let chosen = suggestions[selected.unwrap_or(0)].text();
         let text = match token.quoted {
-            true => format!("{path}\" "),
-            false => mention::replacement(path, true),
+            true => format!("{chosen}\" "),
+            false => mentions::replacement(&chosen, true),
         };
         self.draft.replace_before_cursor(token.start, &text);
         (Vec::new(), true)
     }
 
     /// Makes the list again from the draft: the command menu while the draft is '/' and a word,
-    /// the @ list while the cursor ends an @ token. A selection is kept when the list is the
-    /// same, unless the text was `edited`.
+    /// a command's choices while it is the command's name and a space, the @ list while the
+    /// cursor ends an @ token, or, while the @ list is open, a word it goes on listing for. A
+    /// selection is kept when the list is the same, unless the text was `edited`.
     fn refresh(&mut self, edited: bool) {
         let old = self.list.take();
         if self.dismissed {
             return;
         }
         let text = self.draft.text();
+        let open = matches!(old, Some(List::Mentions { .. }));
         let list = match command_query(&text) {
             Some(query) => self.commands(query),
-            None => match mention::token(self.draft.chars(), self.draft.cursor()) {
-                Some(token) => self.mentions(token),
-                None => None,
+            None => match self.choices(&text) {
+                Some(choices) => Some(choices),
+                None => match mentions::token(self.draft.chars(), self.draft.cursor()) {
+                    Some(token) => self.mentions(token),
+                    // An empty word, as after a bare '@', closes the list.
+                    None if open => {
+                        match mentions::continued(self.draft.chars(), self.draft.cursor()) {
+                            Some(token) if !token.query.is_empty() => self.mentions(token),
+                            _ => None,
+                        }
+                    }
+                    None => None,
+                },
             },
         };
         self.list = match (list, old) {
@@ -480,20 +589,30 @@ impl Composer {
                 }),
             ) if !edited && found == was => Some(List::Commands { found, selected }),
             (
-                Some(List::Mentions { token, paths, .. }),
                 Some(List::Mentions {
-                    paths: was,
+                    token, suggestions, ..
+                }),
+                Some(List::Mentions {
+                    suggestions: was,
                     selected,
                     ..
                 }),
             ) if !edited => {
-                let selected = selected.and_then(|at| paths.iter().position(|p| *p == was[at]));
+                let selected =
+                    selected.and_then(|at| suggestions.iter().position(|s| *s == was[at]));
                 Some(List::Mentions {
                     token,
-                    paths,
+                    suggestions,
                     selected,
                 })
             }
+            (
+                Some(List::Choices { choices, .. }),
+                Some(List::Choices {
+                    choices: was,
+                    selected,
+                }),
+            ) if !edited && choices == was => Some(List::Choices { choices, selected }),
             (list, _) => list,
         };
     }
@@ -520,18 +639,38 @@ impl Composer {
         }
     }
 
+    /// The choices of the command the draft names, with the cursor after its name and a space.
+    fn choices(&self, text: &str) -> Option<List> {
+        let name = text.strip_prefix('/')?.strip_suffix(' ')?;
+        if name.is_empty() || self.draft.cursor() != text.chars().count() {
+            return None;
+        }
+        let choices = self.catalog.find(name)?.choices();
+        (!choices.is_empty()).then_some(List::Choices {
+            choices,
+            selected: None,
+        })
+    }
+
+    /// The @ list for `token`: a bare '@' lists the launch folder's entries and the agents, a
+    /// query the paths of the index and the agents that match it. The first '@' starts reading
+    /// the index.
     fn mentions(&mut self, token: Token) -> Option<List> {
         let files = self.files.as_mut()?;
-        let paths = match token.query.is_empty() {
-            true => files.source.top_level(),
-            false => files
-                .index
-                .get_or_insert_with(|| files.source.index())
-                .search(&token.query),
+        files.start();
+        files.poll();
+        let suggestions = match (token.query.is_empty(), &files.index) {
+            (true, _) => mention::listing(files.source.top_level(), &self.agents),
+            (false, Reading::Done(index)) => {
+                mention::suggestions(index, &self.agents, &token.query)
+            }
+            (false, _) => {
+                mention::suggestions(&mention::Index::default(), &self.agents, &token.query)
+            }
         };
-        (!paths.is_empty()).then_some(List::Mentions {
+        (!suggestions.is_empty()).then_some(List::Mentions {
             token,
-            paths,
+            suggestions,
             selected: None,
         })
     }
@@ -572,7 +711,7 @@ impl Composer {
             return Vec::new();
         }
         match self.catalog.find(name).cloned() {
-            Some(command) => self.run(&command, name, args).unwrap_or_default(),
+            Some(command) => self.run(&command, name, args, text).unwrap_or_default(),
             None => {
                 let notice = match self.catalog.suggest(name) {
                     Some(meant) => format!("Unknown command: /{name}. Did you mean /{meant}?"),
@@ -592,13 +731,48 @@ impl Composer {
         }
     }
 
-    /// Runs `command`, typed as `typed` with `args`, and keeps the line in the history; `None`
-    /// for a command Ryuzi does not run yet.
-    fn run(&mut self, command: &Command, typed: &str, args: &str) -> Option<Vec<Effect>> {
+    /// Runs `command`, typed as `typed` with `args`, and keeps `entered`, the line as the user
+    /// entered it, in the history; `None` for a command Ryuzi does not run yet. The transcript
+    /// shows the line as '/name args'. A command that only serves the comparator's vendor-hosted
+    /// service adds a notice that it is not available (ADR 0038, ADR 0022), followed by its
+    /// arguments when the comparator never lists it, and a value outside a command's choices is
+    /// refused under the line (evidence ce804774-6b60-4c80-8277-94b3ffea864b, spaces120).
+    fn run(
+        &mut self,
+        command: &Command,
+        typed: &str,
+        args: &str,
+        entered: &str,
+    ) -> Option<Vec<Effect>> {
         let line = match args.is_empty() {
             true => format!("/{typed}"),
             false => format!("/{typed} {args}"),
         };
+        let history = Effect::History(entered.to_owned());
+        if command.hosted() {
+            let notice = format!("/{} is not available in Ryuzi.", command.name);
+            let mut effects = vec![history, Effect::Transcript(Entry::Notice(notice))];
+            // The comparator's refusal of a command it never lists names the arguments in a
+            // second notice, as for an unknown name.
+            if command.listing() == Listing::Never && !args.is_empty() {
+                let notice = format!("Args from /{typed}: {args}");
+                effects.push(Effect::Transcript(Entry::Notice(notice)));
+            }
+            self.draft.clear();
+            self.list = None;
+            return Some(effects);
+        }
+        if let Some(refusal) = command.refusal(args) {
+            self.draft.clear();
+            self.list = None;
+            return Some(vec![
+                history,
+                Effect::Transcript(Entry::Submitted {
+                    line,
+                    result: vec![refusal],
+                }),
+            ]);
+        }
         let effect = match (command.name.as_str(), args) {
             ("exit", _) => Effect::Exit,
             ("tui", "classic") => Effect::Switch(Renderer::Classic, line.clone()),
@@ -622,10 +796,11 @@ impl Composer {
         };
         self.draft.clear();
         self.list = None;
-        Some(vec![Effect::History(line), effect])
+        Some(vec![history, effect])
     }
 
-    /// The open list as the view draws it.
+    /// The open list as the view draws it. A user's or project's command shows where it comes
+    /// from after its description, and the description column follows the listed names.
     pub fn menu(&self) -> Option<Menu> {
         match self.list.as_ref()? {
             List::Commands { found, selected } => Some(Menu::Commands {
@@ -637,23 +812,42 @@ impl Composer {
                             Some(alias) => format!("/{} ({alias})", command.name),
                             None => format!("/{}", command.name),
                         };
-                        Item {
-                            label,
-                            description: command.shown_description(),
-                        }
+                        let description = match command.origin {
+                            Origin::User => format!("{} (user)", command.description),
+                            Origin::Project => format!("{} (project)", command.description),
+                            Origin::Local | Origin::Prompt => command.description.clone(),
+                        };
+                        Item { label, description }
                     })
                     .collect(),
                 selected: *selected,
-                column: self.catalog.column(),
+                column: self.column(),
             }),
             List::NoMatch => Some(Menu::NoMatch(self.draft.text())),
             List::Mentions {
-                paths, selected, ..
+                suggestions,
+                selected,
+                ..
             } => Some(Menu::Mentions {
-                paths: paths.clone(),
+                suggestions: suggestions.clone(),
+                selected: *selected,
+            }),
+            List::Choices { choices, selected } => Some(Menu::Choices {
+                choices: choices.iter().map(|choice| (*choice).to_owned()).collect(),
                 selected: *selected,
             }),
         }
+    }
+
+    /// The description column of the command menu, from the names the unfiltered menu lists.
+    fn column(&self) -> usize {
+        let labels: Vec<String> = self
+            .catalog
+            .listed()
+            .iter()
+            .map(|found| format!("/{}", self.catalog.get(found.index).name))
+            .collect();
+        menu::column(labels.iter().map(String::as_str))
     }
 
     /// The argument hint shown after the draft while it is a command's name and one space, as
@@ -667,9 +861,29 @@ impl Composer {
         self.catalog.find(name)?.hint.clone()
     }
 
-    /// Inserts a paste, or a placeholder for it when it is long.
+    /// Inserts a paste, or a placeholder for it when it is long. A paste of the last placeholder's
+    /// text, while that placeholder is the draft's highest-numbered, expands it in place instead,
+    /// the cursor after the text, with or without the hint showing
+    /// (fixtures/terminal/second-paste-expand-120x40.json).
     fn paste(&mut self, text: &str, now: Instant, rows: usize) {
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        let repeated = self
+            .last_paste
+            .as_ref()
+            .filter(|(_, last)| *last == text)
+            .map(|(number, _)| *number);
+        let highest = self
+            .draft
+            .placeholders()
+            .into_iter()
+            .max_by_key(|(_, _, number)| *number);
+        if let (Some(number), Some((start, end, highest))) = (repeated, highest) {
+            if highest == number {
+                self.draft.replace(start, end, &text);
+                self.last_paste = None;
+                return;
+            }
+        }
         let breaks = text.matches('\n').count();
         let most = PASTE_BREAKS.min(rows.saturating_sub(PASTE_ROWS_KEPT));
         if text.chars().count() <= PASTE_LIMIT && breaks <= most {
@@ -680,10 +894,16 @@ impl Composer {
         let placeholder = draft::placeholder(self.pastes, breaks);
         self.draft.insert(&placeholder);
         self.paste_hint = Some((placeholder, now));
+        self.last_paste = Some((self.pastes, text));
     }
 
-    /// Ends the windows and hints whose time is over.
+    /// Ends the windows and hints whose time is over, and makes the list again when the index
+    /// it waited for has arrived.
     pub fn expire(&mut self, now: Instant) {
+        // Mid-write, the list is made after the write's last character.
+        if self.files.as_mut().is_some_and(Files::poll) && self.owed.is_none() {
+            self.refresh(false);
+        }
         let over = |since: Option<Instant>, period| since.filter(|since| now < *since + period);
         self.exit = self.exit.filter(|(_, since)| now < *since + EXIT_WINDOW);
         self.esc = over(self.esc, ESC_WINDOW);
@@ -703,6 +923,10 @@ impl Composer {
             self.paste_hint
                 .as_ref()
                 .map(|(_, since)| *since + PASTE_HINT),
+            self.files
+                .as_ref()
+                .filter(|files| files.pending())
+                .map(|_| Instant::now() + INDEX_POLL),
         ]
         .into_iter()
         .flatten()
@@ -751,12 +975,34 @@ fn editor_name() -> String {
     named_editor(env::var("VISUAL").ok(), env::var("EDITOR").ok())
 }
 
-/// The editor command is VISUAL if it is not empty, else EDITOR if it is not empty, else
-/// 'start /wait notepad'. Its name comes from a table by the whole command, lowercased and
-/// trimmed; else by the base name of its first space-separated word, lowercased; else it is that
-/// lowercased base name with its first letter capitalized, or the whole command so when it has no
-/// base name (fixtures/terminal/editor-name-hint-120x40.json).
+/// The editor command is VISUAL, trimmed, if that is not empty, else EDITOR so, else
+/// 'start /wait notepad', as the comparator reads both variables (evidence
+/// 23c1c301-3413-49af-9558-f92eb274c377, ide-x-vscode-trail and ide-y-*). Its name comes from the
+/// IDE table by the whole command (fixtures/terminal/editor-ide-name-hint-120x40.json); else from
+/// a table by the whole command, lowercased; else by the base name of its first space-separated
+/// word, lowercased; else it is that lowercased base name with its first letter capitalized, or
+/// the whole command so when it has no base name (fixtures/terminal/editor-name-hint-120x40.json).
 fn named_editor(visual: Option<String>, editor: Option<String>) -> String {
+    const IDES: [(&str, &str); 18] = [
+        ("cursor", "Cursor"),
+        ("windsurf", "Devin Desktop"),
+        ("vscode", "VS Code"),
+        ("intellij", "IntelliJ IDEA"),
+        ("pycharm", "PyCharm"),
+        ("webstorm", "WebStorm"),
+        ("phpstorm", "PhpStorm"),
+        ("rubymine", "RubyMine"),
+        ("clion", "CLion"),
+        ("goland", "GoLand"),
+        ("rider", "Rider"),
+        ("datagrip", "DataGrip"),
+        ("appcode", "AppCode"),
+        ("dataspell", "DataSpell"),
+        ("aqua", "Aqua"),
+        ("gateway", "Gateway"),
+        ("fleet", "Fleet"),
+        ("androidstudio", "Android Studio"),
+    ];
     const NAMES: [(&str, &str); 12] = [
         ("code", "VS Code"),
         ("cursor", "Cursor"),
@@ -777,12 +1023,18 @@ fn named_editor(visual: Option<String>, editor: Option<String>) -> String {
             .find(|(name, _)| *name == key)
             .map(|(_, shown)| shown)
     };
-    let command = [visual, editor]
-        .into_iter()
+    let values = [visual, editor];
+    let command = values
+        .iter()
         .flatten()
+        .map(String::as_str)
+        .map(trimmed)
         .find(|value| !value.is_empty())
-        .unwrap_or_else(|| "start /wait notepad".into());
-    if let Some(shown) = look_up(&command.trim().to_lowercase()) {
+        .unwrap_or("start /wait notepad");
+    if let Some((_, shown)) = IDES.iter().find(|(key, _)| *key == command) {
+        return (*shown).to_owned();
+    }
+    if let Some(shown) = look_up(&command.to_lowercase()) {
         return (*shown).to_owned();
     }
     let first = command.split(' ').next().unwrap_or_default();
@@ -803,10 +1055,19 @@ fn named_editor(visual: Option<String>, editor: Option<String>) -> String {
     }
 }
 
+/// `value` without the whitespace at either end that JavaScript's trim removes, as the comparator
+/// trims what it reads from the environment: Unicode's white space but U+0085, and U+FEFF (a
+/// static reading).
+fn trimmed(value: &str) -> &str {
+    value.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::domain::command::Origin;
+    use std::sync::{Arc, Condvar, Mutex};
+    use std::thread;
 
     const WIDTH: usize = 116;
 
@@ -985,6 +1246,63 @@ mod tests {
     }
 
     #[test]
+    fn a_typed_command_keeps_its_line_in_the_history_as_typed() {
+        // Evidence ce804774-6b60-4c80-8277-94b3ffea864b, spaces120: with two spaces after the
+        // name, the comparator's history.jsonl keeps '/color  mauve' and '/upgrade  now' as typed,
+        // as it keeps an unknown name's line, while its transcript shows '❯ /color mauve'. Under
+        // its refusal of /upgrade, a command it never lists, it adds the arguments in a second
+        // notice.
+        let start = Instant::now();
+        let mut composer = fresh();
+        let enter = |composer: &mut Composer, text: &str| {
+            typed(composer, text, start);
+            press(composer, Key::Enter, start)
+        };
+        let notice = |text: &str| Effect::Transcript(Entry::Notice(text.into()));
+        assert_eq!(
+            enter(&mut composer, "/color  mauve"),
+            [
+                Effect::History("/color  mauve".into()),
+                Effect::Transcript(Entry::Submitted {
+                    line: "/color mauve".into(),
+                    result: vec!["\"mauve\" isn't an available color. Options: red, blue, green, yellow, purple, orange, pink, cyan, default".into()],
+                }),
+            ]
+        );
+        assert_eq!(
+            enter(&mut composer, "/upgrade  now"),
+            [
+                Effect::History("/upgrade  now".into()),
+                notice("/upgrade is not available in Ryuzi."),
+                notice("Args from /upgrade: now"),
+            ]
+        );
+        assert_eq!(
+            enter(&mut composer, "/upgrade"),
+            [
+                Effect::History("/upgrade".into()),
+                notice("/upgrade is not available in Ryuzi."),
+            ]
+        );
+        // A hosted command the comparator lists and runs gives only ADR 0038's line.
+        assert_eq!(
+            enter(&mut composer, "/radio  extra   spaces"),
+            [
+                Effect::History("/radio  extra   spaces".into()),
+                notice("/radio is not available in Ryuzi."),
+            ]
+        );
+        assert_eq!(
+            enter(&mut composer, "/tui  classic"),
+            [
+                Effect::History("/tui  classic".into()),
+                Effect::Switch(Renderer::Classic, "/tui classic".into()),
+            ]
+        );
+        assert!(composer.draft().is_empty());
+    }
+
+    #[test]
     fn long_pastes_become_numbered_placeholders() {
         let start = Instant::now();
         let mut composer = fresh();
@@ -1029,9 +1347,48 @@ mod tests {
             Menu::Commands {
                 items, selected, ..
             } => selected.map(|at| items[at].label.clone()),
-            Menu::Mentions { paths, selected } => selected.map(|at| paths[at].clone()),
+            Menu::Mentions {
+                suggestions,
+                selected,
+            } => selected.map(|at| suggestions[at].text()),
+            Menu::Choices { choices, selected } => selected.map(|at| choices[at].clone()),
             Menu::NoMatch(draft) => Some(format!("no match for {draft}")),
         }
+    }
+
+    #[test]
+    fn the_description_column_follows_the_listed_names_only() {
+        // Four cells, the longest '/name' the unfiltered menu lists, three cells: 23 for the
+        // built-in ones ('/auto-mode-setup', slash-menu-120x40.json), 28 with the project command
+        // '/frontend:forms:field' (project-commands-120x40.json). A hidden command such as
+        // '/workflow-launch-exec' (21 cells) leaves it, also while an exact query lists it
+        // (ADR 0038, evidence 72a1d676 hidden120).
+        let start = Instant::now();
+        let column = |composer: &Composer| match composer.menu() {
+            Some(Menu::Commands { column, .. }) => column,
+            other => panic!("no command menu: {other:?}"),
+        };
+        let mut composer = fresh();
+        typed(&mut composer, "/", start);
+        assert_eq!(column(&composer), 23);
+        typed(&mut composer, "workflow-launch-exec", start);
+        assert_eq!(
+            selected(&composer).as_deref(),
+            Some("/workflow-launch-exec")
+        );
+        assert_eq!(column(&composer), 23);
+        let project = Command {
+            name: "frontend:forms:field".into(),
+            description: "Project".into(),
+            aliases: Vec::new(),
+            hint: None,
+            origin: Origin::Project,
+            fullscreen_only: false,
+        };
+        let catalog = Catalog::new(Vec::new(), vec![project], false);
+        let mut composer = Composer::new(catalog, None);
+        typed(&mut composer, "/", start);
+        assert_eq!(column(&composer), 28);
     }
 
     #[test]
@@ -1416,10 +1773,11 @@ mod tests {
         assert_eq!(
             composer.menu(),
             Some(Menu::Mentions {
-                paths: vec!["src\\".into()],
+                suggestions: vec![Suggestion::Path("src\\".into())],
                 selected: None
             })
         );
+        indexed(&mut composer);
         press(&mut composer, Key::Backspace, start);
         typed(&mut composer, "look @app", start);
         assert_eq!(selected(&composer), None);
@@ -1430,6 +1788,158 @@ mod tests {
         assert_eq!(selected(&composer).as_deref(), Some("src/app/util.rs"));
         press(&mut composer, Key::Enter, start);
         assert_eq!(composer.draft().text(), "look @src/app/util.rs ");
+        assert_eq!(composer.menu(), None);
+    }
+
+    /// Paths whose index waits until the test opens its gate, as reading a large Workspace
+    /// takes a while.
+    #[derive(Debug)]
+    struct Gated(Arc<(Mutex<bool>, Condvar)>);
+
+    impl Paths for Gated {
+        fn top_level(&self) -> Vec<String> {
+            Vec::new()
+        }
+
+        fn index(&self) -> mention::Index {
+            let (open, opened) = &*self.0;
+            let closed = open.lock().unwrap();
+            let wait = Duration::from_secs(5);
+            drop(
+                opened
+                    .wait_timeout_while(closed, wait, |open| !*open)
+                    .unwrap(),
+            );
+            mention::Index::new(vec!["README.md".into()])
+        }
+    }
+
+    #[test]
+    fn the_first_query_does_not_wait_for_the_index() {
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
+        let catalog = Catalog::new(Vec::new(), Vec::new(), false);
+        let mut composer = Composer::new(catalog, Some(Box::new(Gated(gate.clone()))));
+        let start = Instant::now();
+        typed(&mut composer, "@READ", start);
+        assert!(
+            start.elapsed() < Duration::from_secs(1),
+            "the first query waited for the index"
+        );
+        assert_eq!(composer.menu(), None, "no file rows before the index");
+        assert!(
+            composer.deadline().is_some(),
+            "the composer polls for the index"
+        );
+        let (open, opened) = &*gate;
+        *open.lock().unwrap() = true;
+        opened.notify_all();
+        let until = Instant::now() + Duration::from_secs(5);
+        while composer.menu().is_none() && Instant::now() < until {
+            thread::sleep(Duration::from_millis(10));
+            composer.expire(Instant::now());
+        }
+        assert_eq!(
+            composer.menu(),
+            Some(Menu::Mentions {
+                suggestions: vec![Suggestion::Path("README.md".into())],
+                selected: None
+            })
+        );
+    }
+
+    /// Waits for the index the first '@' started reading.
+    fn indexed(composer: &mut Composer) {
+        let until = Instant::now() + Duration::from_secs(5);
+        while composer.files.as_ref().is_some_and(Files::pending) && Instant::now() < until {
+            thread::sleep(Duration::from_millis(1));
+            composer.expire(Instant::now());
+        }
+        assert!(!composer.files.as_ref().is_some_and(Files::pending));
+    }
+
+    /// Types `text` in one write: each key but the last is followed by more of the write.
+    fn written(composer: &mut Composer, text: &str, at: Instant) {
+        let count = text.chars().count();
+        for (index, c) in text.chars().enumerate() {
+            composer.set_typing(index + 1 < count);
+            press(composer, Key::Char(c), at);
+        }
+    }
+
+    /// A composer over a README.md and src\app\, with its index read and `draft` typed in one
+    /// write.
+    fn written_over_paths(draft: &str, start: Instant) -> Composer {
+        let paths = Listed(vec![
+            "README.md",
+            "src\\",
+            "src\\app\\",
+            "src\\app\\main.rs",
+        ]);
+        let catalog = Catalog::new(Vec::new(), Vec::new(), false);
+        let mut composer = Composer::new(catalog, Some(Box::new(paths)));
+        typed(&mut composer, "@", start);
+        indexed(&mut composer);
+        press(&mut composer, Key::Backspace, start);
+        written(&mut composer, draft, start);
+        composer
+    }
+
+    fn readme() -> Option<Menu> {
+        Some(Menu::Mentions {
+            suggestions: vec![Suggestion::Path("README.md".into())],
+            selected: None,
+        })
+    }
+
+    #[test]
+    fn an_at_word_typed_in_one_write_goes_on_listing_while_the_list_is_open() {
+        // Evidence c248d0ad-740f-4286-9035-b8d30907ff42, atopen2120 and gitwt120: with the @
+        // list open, '@READ' typed in one write lists the paths for 'READ', though its '@'
+        // follows a path; typed with no list open it lists nothing.
+        let start = Instant::now();
+        for open in ["@src\\app\\", "@src"] {
+            let mut composer = written_over_paths(open, start);
+            assert!(composer.menu().is_some(), "{open}");
+            written(&mut composer, "@READ", start);
+            assert_eq!(composer.menu(), readme(), "{open}@READ");
+            press(&mut composer, Key::Down, start);
+            press(&mut composer, Key::Enter, start);
+            assert_eq!(composer.draft().text(), format!("{open}@README.md "));
+        }
+        let composer = written_over_paths("@src\\app\\@READ", start);
+        assert_eq!(composer.menu(), None);
+        let composer = written_over_paths("x@src", start);
+        assert_eq!(composer.menu(), None);
+    }
+
+    #[test]
+    fn a_bare_at_sign_after_a_path_closes_the_list() {
+        // Evidence c248d0ad, atopen2120: '@' typed alone after '@src\app\' closes the list, and
+        // so does '@src\app\@' typed in one write; the next key does not open it again.
+        let start = Instant::now();
+        let mut composer = written_over_paths("@src\\app\\", start);
+        written(&mut composer, "@", start);
+        assert_eq!(composer.menu(), None);
+        written(&mut composer, "R", start);
+        assert_eq!(composer.menu(), None);
+        let composer = written_over_paths("@src\\app\\@", start);
+        assert_eq!(composer.menu(), None);
+    }
+
+    #[test]
+    fn a_word_typed_in_one_write_after_a_space_lists_without_an_at_sign() {
+        // A static reading of the comparator's word rule, not measured: with the list open, a
+        // space and a word typed in one write list the paths for the word, and the chosen path
+        // replaces the word with no '@'. A space typed alone closes the list.
+        let start = Instant::now();
+        let mut composer = written_over_paths("@src", start);
+        written(&mut composer, " READ", start);
+        assert_eq!(composer.menu(), readme());
+        press(&mut composer, Key::Down, start);
+        press(&mut composer, Key::Enter, start);
+        assert_eq!(composer.draft().text(), "@src README.md ");
+        let mut composer = written_over_paths("@src", start);
+        written(&mut composer, " ", start);
         assert_eq!(composer.menu(), None);
     }
 
@@ -1465,6 +1975,241 @@ mod tests {
         assert_eq!(name(Some(r"C:\bin\subl.exe -w"), None), "Subl.exe");
         assert_eq!(name(Some(r"C:\Tools\HX.EXE"), None), "Hx.exe");
         assert_eq!(name(Some(r"C:\bin\Subl"), None), "Sublime Text");
+    }
+
+    #[test]
+    fn an_ide_command_is_named_from_the_ide_table_first() {
+        // fixtures/terminal/editor-ide-name-hint-120x40.json: the whole command, exactly.
+        let name = |visual: Option<&str>, editor: Option<&str>| {
+            named_editor(visual.map(Into::into), editor.map(Into::into))
+        };
+        assert_eq!(name(Some("vscode"), None), "VS Code");
+        assert_eq!(name(None, Some("intellij")), "IntelliJ IDEA");
+        assert_eq!(name(Some("androidstudio"), None), "Android Studio");
+        assert_eq!(name(None, Some("goland")), "GoLand");
+        assert_eq!(name(Some("cursor"), None), "Cursor");
+        // In other letter case, or with arguments, it is not found there.
+        assert_eq!(name(Some("IntelliJ"), None), "Intellij");
+        assert_eq!(name(Some("pycharm --wait"), None), "Pycharm");
+    }
+
+    #[test]
+    fn visual_and_editor_are_trimmed_and_a_blank_one_is_unset() {
+        // The comparator trims VISUAL and EDITOR when it reads them, and a blank value is unset
+        // (evidence 23c1c301-3413-49af-9558-f92eb274c377, ide-x-vscode-trail and ide-y-*).
+        let name = |visual: Option<&str>, editor: Option<&str>| {
+            named_editor(visual.map(Into::into), editor.map(Into::into))
+        };
+        assert_eq!(name(Some("vscode "), None), "VS Code");
+        assert_eq!(name(Some(" intellij"), None), "IntelliJ IDEA");
+        assert_eq!(name(Some("   "), Some("intellij")), "IntelliJ IDEA");
+        assert_eq!(name(None, Some("androidstudio  ")), "Android Studio");
+        assert_eq!(name(Some("\t\r\n"), Some(" ")), "Notepad");
+        assert_eq!(name(Some(" pycharm --wait "), None), "Pycharm");
+        // JavaScript's trim: U+FEFF goes and U+0085 stays (a static reading).
+        assert_eq!(name(Some("\u{feff}vscode\u{3000}"), None), "VS Code");
+        assert_eq!(name(Some("vscode\u{85}"), None), "Vscode\u{85}");
+        assert_eq!(name(Some("code\u{85}"), None), "Code\u{85}");
+    }
+
+    #[test]
+    fn meta_tab_and_capitals_change_nothing() {
+        // fixtures/terminal/esc-key-pairs-more-keys-120x40.json, withinHold.
+        let start = Instant::now();
+        let mut composer = fresh();
+        typed(&mut composer, "hello world", start);
+        for pair in [
+            "\x1b\t", "\x1bB", "\x1bD", "\x1bF", "\x1bP", "\x1b5", "\x1bt",
+        ] {
+            assert!(feed(&mut composer, pair, start).is_empty(), "{pair:?}");
+            assert_eq!(composer.draft().text(), "hello world", "{pair:?}");
+            assert_eq!(composer.draft().cursor(), 11, "{pair:?}");
+            assert_eq!(composer.notice(), None, "{pair:?}");
+        }
+    }
+
+    #[test]
+    fn meta_d_and_meta_backspace_in_the_middle_of_a_draft() {
+        // fixtures/terminal/esc-key-pairs-more-keys-120x40.json, kp-mid.
+        let start = Instant::now();
+        let cases = [
+            (9, "\x1bd", "hello bra new world", 9),
+            (9, "\x1b\x7f", "hello ve new world", 6),
+            (6, "\x1bd", "hello  new world", 6),
+            (6, "\x1b\x7f", "brave new world", 0),
+            (11, "\x1bd", "hello brave world", 11),
+            (11, "\x1b\x7f", "hello  new world", 6),
+        ];
+        for (rights, pair, text, cursor) in cases {
+            let mut composer = fresh();
+            typed(&mut composer, "hello brave new world", start);
+            press(&mut composer, Key::Home, start);
+            for _ in 0..rights {
+                press(&mut composer, Key::Right, start);
+            }
+            feed(&mut composer, pair, start);
+            assert_eq!(composer.draft().text(), text, "{rights} {pair:?}");
+            assert_eq!(composer.draft().cursor(), cursor, "{rights} {pair:?}");
+            assert_eq!(composer.notice(), None, "{rights} {pair:?}");
+        }
+    }
+
+    #[test]
+    fn esc_on_a_draft_typed_after_an_armed_exit_runs_beside_it() {
+        // fixtures/terminal/esc-after-armed-exit-120x40.json.
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        for (arm, hint) in [
+            (Key::CtrlD, "  Press Ctrl-D again to exit"),
+            (Key::CtrlC, "  Press Ctrl-C again to exit"),
+        ] {
+            let armed = || {
+                let mut composer = fresh();
+                press(&mut composer, arm, start);
+                typed(&mut composer, "abc", at(110));
+                assert_eq!(composer.footer(), Some(hint));
+                composer
+            };
+            // esc2: the hint beside the exit hint, then the clear into history.
+            let mut composer = armed();
+            assert!(press(&mut composer, Key::Esc, at(250)).is_empty());
+            assert_eq!(composer.notice().as_deref(), Some("esc again to clear"));
+            assert_eq!(composer.footer(), Some(hint));
+            assert_eq!(composer.draft().text(), "abc");
+            let effects = press(&mut composer, Key::Esc, at(500));
+            assert_eq!(effects, [Effect::History("abc".into())]);
+            assert_eq!(composer.notice(), None);
+            assert_eq!(composer.footer(), Some(hint));
+            // again: Ctrl+D with the draft deletes nothing; Ctrl+C exits.
+            for esc in [true, false] {
+                let mut composer = armed();
+                if esc {
+                    press(&mut composer, Key::Esc, at(250));
+                }
+                let effects = press(&mut composer, arm, at(500));
+                match arm {
+                    Key::CtrlC => assert_eq!(effects, [Effect::Exit]),
+                    _ => {
+                        assert!(effects.is_empty());
+                        assert_eq!(composer.draft().text(), "abc");
+                    }
+                }
+            }
+            // none: each window ends on its own, the exit hint first.
+            let mut composer = armed();
+            press(&mut composer, Key::Esc, at(250));
+            composer.expire(at(810));
+            assert_eq!(composer.footer(), None);
+            assert_eq!(composer.notice().as_deref(), Some("esc again to clear"));
+            composer.expire(at(1060));
+            assert_eq!(composer.notice(), None);
+            assert_eq!(composer.draft().text(), "abc");
+        }
+    }
+
+    /// The pastes P, Q and R of second-paste-expand-120x40.json: `count` lines '{prefix} one'
+    /// on, with CR breaks.
+    fn pasted(prefix: &str, count: usize) -> String {
+        let lines: Vec<String> = ["one", "two", "three", "four", "five"][..count]
+            .iter()
+            .map(|n| format!("{prefix} {n}"))
+            .collect();
+        lines.join("\r")
+    }
+
+    #[test]
+    fn a_repeated_paste_expands_the_last_placeholder_in_place() {
+        // fixtures/terminal/second-paste-expand-120x40.json, ph2-same.
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let (p, q, r) = (pasted("pasted", 5), pasted("other", 5), pasted("third", 4));
+        let mut composer = fresh();
+        let paste = |composer: &mut Composer, text: &str, ms| {
+            composer.handle(Input::Paste(text.into()), at(ms), WIDTH, ROWS);
+        };
+        typed(&mut composer, "ab ", start);
+        paste(&mut composer, &p, 0);
+        assert_eq!(composer.draft().text(), "ab [Pasted text #1 +4 lines]");
+        assert_eq!(composer.footer(), Some("  paste again to expand"));
+        paste(&mut composer, &p, 700);
+        let expanded_p = "ab pasted one\npasted two\npasted three\npasted four\npasted five";
+        assert_eq!(composer.draft().text(), expanded_p);
+        assert_eq!(composer.draft().cursor(), expanded_p.chars().count());
+        assert_eq!(composer.footer(), None);
+        paste(&mut composer, &q, 1700);
+        assert_eq!(
+            composer.draft().text(),
+            format!("{expanded_p}[Pasted text #2 +4 lines]")
+        );
+        assert_eq!(composer.footer(), Some("  paste again to expand"));
+        paste(&mut composer, &q, 2200);
+        let expanded_q =
+            format!("{expanded_p}other one\nother two\nother three\nother four\nother five");
+        assert_eq!(composer.draft().text(), expanded_q);
+        paste(&mut composer, &r, 2700);
+        assert_eq!(
+            composer.draft().text(),
+            format!("{expanded_q}[Pasted text #3 +3 lines]")
+        );
+        // The hint ends on its own after 8 s; the placeholder stays.
+        composer.expire(at(11_800));
+        assert_eq!(composer.footer(), None);
+        assert!(composer
+            .draft()
+            .text()
+            .ends_with("[Pasted text #3 +3 lines]"));
+    }
+
+    #[test]
+    fn a_repeat_expands_only_the_last_placeholder_while_it_is_the_highest() {
+        // fixtures/terminal/second-paste-expand-120x40.json, ph2-diff and ph2-late.
+        let start = Instant::now();
+        let (p, q) = (pasted("pasted", 5), pasted("other", 5));
+        let paste = |composer: &mut Composer, text: &str, at: Instant| {
+            composer.handle(Input::Paste(text.into()), at, WIDTH, ROWS);
+        };
+        let mut composer = fresh();
+        typed(&mut composer, "ab ", start);
+        paste(&mut composer, &p, start);
+        paste(&mut composer, &q, start);
+        // P equals #1's text, but the last placeholder pasted is #2.
+        paste(&mut composer, &p, start);
+        assert_eq!(
+            composer.draft().text(),
+            "ab [Pasted text #1 +4 lines][Pasted text #2 +4 lines][Pasted text #3 +4 lines]"
+        );
+        paste(&mut composer, &p, start);
+        let expanded = "ab [Pasted text #1 +4 lines][Pasted text #2 +4 lines]pasted one\n\
+                        pasted two\npasted three\npasted four\npasted five";
+        assert_eq!(composer.draft().text(), expanded);
+        assert_eq!(composer.footer(), None);
+        // Q equals #2's text, but the last placeholder pasted, #3, is gone.
+        paste(&mut composer, &q, start);
+        assert_eq!(
+            composer.draft().text(),
+            format!("{expanded}[Pasted text #4 +4 lines]")
+        );
+
+        // ph2-late: the repeat expands after the hint has ended, in place, not at the cursor.
+        let mut composer = fresh();
+        typed(&mut composer, "ab ", start);
+        paste(&mut composer, &p, start);
+        let late = start + Duration::from_secs(9);
+        composer.expire(late);
+        assert_eq!(composer.footer(), None);
+        paste(&mut composer, &p, late);
+        let expanded = "ab pasted one\npasted two\npasted three\npasted four\npasted five";
+        assert_eq!(composer.draft().text(), expanded);
+        typed(&mut composer, " x", late);
+        paste(&mut composer, &q, late);
+        typed(&mut composer, " y", late);
+        assert_eq!(composer.footer(), Some("  paste again to expand"));
+        paste(&mut composer, &q, late);
+        let expanded =
+            format!("{expanded} xother one\nother two\nother three\nother four\nother five");
+        assert_eq!(composer.draft().text(), format!("{expanded} y"));
+        assert_eq!(composer.draft().cursor(), expanded.chars().count());
+        assert_eq!(composer.footer(), None);
     }
 
     #[test]

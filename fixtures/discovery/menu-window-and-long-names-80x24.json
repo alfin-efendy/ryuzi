@@ -1,0 +1,1775 @@
+{
+ "case": "menu-window-and-long-names-80x24",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "c2f96453-4693-4139-b164-752fab9c2dde",
+ "earlierEvidence": {
+  "a0920dbf-753d-4c1a-88e9-9ffa6f41bf00": "the first measurement (wave 8, runs win80-1 and win80-2), made with the same driver and writers. Every listed value agrees with this evidence's, and windowModel reproduces every position of its runs too"
+ },
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "fresh profile, home, app data, temporary and workspace directories for each run, all in one run directory under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH (System32, Windows, Wbem, WindowsPowerShell) without git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a refusing loopback logger on the node's assigned proxy port (measured: 127.0.0.1:19151), which answers every connection with 403; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok')",
+  "git egress guard in every launch, although git is not on PATH: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a stub that logs its arguments in the run directory and exits 255; the stub logged nothing in any run",
+  "seeded onboarding: before launch 1 the probe wrote the profile's .claude.json (hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters in customApiKeyResponses.approved, and hasTrustDialogAccepted true for the workspace, keyed by the path with forward slashes) and settings.json ({\"theme\": \"auto\"}). No onboarding screen or trust dialog was shown",
+  "launch 1 of every run is the seeded profile's first start: the composer, 8 s idle, then Ctrl+C twice. In it the comparator tried the official plugin marketplace through the proxy (CONNECT downloads.claude.ai:443), which the logger refused; git is not on PATH, so it recorded the attempt in .claude.json with fail reason git_unavailable and a next retry 7,200,000 ms after it. The measured launches are relaunches into that profile within that time; none opened a proxy connection (fixtures/discovery/warmup-marketplace-record-120x40.json gives the precondition)",
+  "API key profile without a claude.ai account; default model and effort; ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset",
+  "keys are win32-input-mode records; typed text is sent in one write",
+  "a probe watcher polled the profile's top level, sessions/ and backups/ and the temporary directory's claude/ tree about once a millisecond in every launch (as in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc); a load monitor sampled CPU use, and other probe nodes ran on the machine at the same time",
+  "the workspace is not a git repository and holds README.md, notes.txt, alpha.txt, alpine/one.txt and docs/guide.md",
+  "the mock answers every request with a streamed 'ok'",
+  "the terminal is 80x24 from launch 1 on; the default (fullscreen) renderer",
+  "the profile's commands/ holds probe-command-with-a-long-name.md (30-character name) from launch 1 on; probe-command-whose-name-runs-past-the-held-column.md (50-character name) is added before launch 3"
+ ],
+ "size": {"columns": 80, "rows": 24},
+ "argv": [],
+ "stdinUtf8": null,
+ "contributions": {
+  "profile/commands/probe-command-with-a-long-name.md": "---\ndescription: User command with a 30-character name\n---\nSay hello.\n",
+  "profile/commands/probe-command-whose-name-runs-past-the-held-column.md (before launch 3)": "---\ndescription: User command with a 50-character name\n---\nSay long.\n"
+ },
+ "summary": "the command menu's window, description column and long labels in the default renderer: the whole menu walked with Down after a 30-character and then a 50-character user command, with the window model checked at every position",
+ "layout": "the list window is rows 15-19 above the composer's top rule on row 20, the composer on row 21 and the footer on row 23",
+ "rules": {
+  "window": "five rows. When entry N is selected, up to two rows of the entries just above it are kept (an entry that does not fit whole is left out), the window is filled downward with whole entries, and then, if rows remain, it is filled from above with whole entries. Entries are never drawn in part, so the window may hold fewer than five rows. windowModel states it as the algorithm",
+  "descriptionColumn": "4 + the longest command name (with its '/') + 3, held at two fifths of the width plus 4 (36 at 80 columns) when that is smaller: the 30-character name gives 36, the 50-character name 36",
+  "labelCut": "a label longer than the column allows (the column less 4 for the pointer area and 2 for the gap) is cut from its start: '…' followed by the end of the name"
+ },
+ "windowModel": "with heights h[i] (1 or 2 rows) of every entry and selected index N: D = max(0, N-5); consider entries D..N+5; k = N, H = N+1, A = 0, B = h[N]; while k > D and B < 5 and A + h[k-1] <= 2: k -= 1, A += h[k], B += h[k]; then while H <= N+5, H < the number of entries and B + h[H] <= 5: B += h[H], H += 1; then while k > D and B + h[k-1] <= 5: k -= 1, B += h[k]. The window draws entries k..H-1. A counts the rows kept above the selection by the first loop, and B every row drawn, those kept rows included",
+ "staticReading": "the suggestion list (pinned build) gives the overlay list five rows and passes every entry's height (two when its description is longer than the row, otherwise one) to the window loop above. The name column's width is the menu's widest label + 5 when that is at most floor(0.4 x columns), and otherwise floor(0.4 x columns) + the pointer's width (2); the list's 2-cell padding puts the description 2 cells after that width, so at the longest name + 7 or at floor(0.4 x columns) + 4. A label wider than the column less 4 is cut from its start when it holds '/' or '\\', otherwise at its end",
+ "launches": [
+  {
+   "name": "launch 2: the 30-character user command",
+   "descriptionColumn": 36,
+   "entries": [
+    {"label": "/add-dir", "rows": ["    /add-dir                        Add a working directory"]},
+    {
+     "label": "/auto-mode-setup",
+     "rows": ["    /auto-mode-setup                Teach auto mode about your environment"]
+    },
+    {
+     "label": "/autocompact",
+     "rows": [
+      "    /autocompact                    Set how full the context gets before",
+      "                                    auto-summarizing"
+     ]
+    },
+    {
+     "label": "/background",
+     "rows": [
+      "    /background                     Send this session to the background and",
+      "                                    free the terminal"
+     ]
+    },
+    {
+     "label": "/branch",
+     "rows": [
+      "    /branch                         Create a branch of the current",
+      "                                    conversation at this point"
+     ]
+    },
+    {
+     "label": "/btw",
+     "rows": [
+      "    /btw                            Ask a side question without interrupting",
+      "                                    {assistantName}"
+     ]
+    },
+    {"label": "/bug", "rows": ["    /bug                            Report a bug or share your session"]},
+    {
+     "label": "/cd",
+     "rows": [
+      "    /cd                             Move this session to a new working",
+      "                                    directory"
+     ]
+    },
+    {
+     "label": "/clear",
+     "rows": [
+      "    /clear                          Start a new session with empty context;",
+      "                                    loops carry over, and the old one stays i…"
+     ]
+    },
+    {
+     "label": "/color",
+     "rows": ["    /color                          Set the prompt bar color for this session"]
+    },
+    {
+     "label": "/compact",
+     "rows": [
+      "    /compact                        Free up context by summarizing the",
+      "                                    conversation so far"
+     ]
+    },
+    {"label": "/config", "rows": ["    /config                         Open settings"]},
+    {"label": "/context", "rows": ["    /context                        Show what fills the context"]},
+    {
+     "label": "/copy",
+     "rows": [
+      "    /copy                           Copy the last response to clipboard (/copy",
+      "                                    2 for the one before)"
+     ]
+    },
+    {
+     "label": "/diff",
+     "rows": [
+      "    /diff                           Toggle the diff panel showing uncommitted",
+      "                                    changes"
+     ]
+    },
+    {"label": "/effort", "rows": ["    /effort                         Set the model's effort level"]},
+    {"label": "/exit", "rows": ["    /exit                           Exit the CLI"]},
+    {
+     "label": "/export",
+     "rows": ["    /export                         Export this session to a file or clipboard"]
+    },
+    {"label": "/fast", "rows": ["    /fast                           Toggle fast mode ({activeModelLabel})"]},
+    {
+     "label": "/feedback",
+     "rows": ["    /feedback                       Send feedback to Anthropic or report a bug"]
+    },
+    {
+     "label": "/focus",
+     "rows": [
+      "    /focus                          Toggle focus view: just your prompt,",
+      "                                    summary, and response"
+     ]
+    },
+    {
+     "label": "/fork",
+     "rows": [
+      "    /fork                           Copy this conversation into a new",
+      "                                    background session and keep working here"
+     ]
+    },
+    {
+     "label": "/goal",
+     "rows": ["    /goal                           Set a goal {assistantName} checks before stopping"]
+    },
+    {"label": "/help", "rows": ["    /help                           Show help and available commands"]},
+    {
+     "label": "/hooks",
+     "rows": ["    /hooks                          View hook configurations for tool events"]
+    },
+    {"label": "/ide", "rows": ["    /ide                            Manage IDE integrations and show status"]},
+    {
+     "label": "/keybindings",
+     "rows": ["    /keybindings                    Open your keyboard shortcuts file"]
+    },
+    {
+     "label": "/list-agents",
+     "rows": [
+      "    /list-agents                    List subagents, teammates, and other",
+      "                                    {assistantName} sessions you can message"
+     ]
+    },
+    {"label": "/login", "rows": ["    /login                          Switch Anthropic accounts"]},
+    {"label": "/logout", "rows": ["    /logout                         Sign out from your Anthropic account"]},
+    {"label": "/mcp", "rows": ["    /mcp                            Manage MCP servers"]},
+    {
+     "label": "/memory",
+     "rows": ["    /memory                         Edit {instructionsFile} files and memory settings"]
+    },
+    {
+     "label": "/mobile",
+     "rows": [
+      "    /mobile                         Show QR code to download the {assistantName} mobile",
+      "                                    app"
+     ]
+    },
+    {
+     "label": "/model",
+     "rows": ["    /model                          Switch model (currently {activeModelLabel})"]
+    },
+    {
+     "label": "/output-style",
+     "rows": ["    /output-style                   List output styles or switch to one"]
+    },
+    {
+     "label": "/permissions",
+     "rows": [
+      "    /permissions                    Manage allow and deny tool permission",
+      "                                    rules"
+     ]
+    },
+    {"label": "/plan", "rows": ["    /plan                           Turn on plan mode or view the plan"]},
+    {"label": "/plugin", "rows": ["    /plugin                         Manage {productName} plugins"]},
+    {
+     "label": "/powerup",
+     "rows": [
+      "    /powerup                        Learn {productName} features in short",
+      "                                    lessons"
+     ]
+    },
+    {
+     "label": "/radio",
+     "rows": ["    /radio                          Listen to {assistantName} FM lo-fi radio"]
+    },
+    {"label": "/recap", "rows": ["    /recap                          Generate a one-line session recap now"]},
+    {"label": "/release-notes", "rows": ["    /release-notes                  View release notes"]},
+    {
+     "label": "/reload-plugins",
+     "rows": [
+      "    /reload-plugins                 Activate pending plugin changes in the",
+      "                                    current session"
+     ]
+    },
+    {
+     "label": "/reload-skills",
+     "rows": [
+      "    /reload-skills                  Pick up skills added or changed on disk",
+      "                                    during this session"
+     ]
+    },
+    {"label": "/rename", "rows": ["    /rename                         Rename the current conversation"]},
+    {"label": "/resume", "rows": ["    /resume                         Resume a previous session"]},
+    {
+     "label": "/rewind",
+     "rows": [
+      "    /rewind                         Restore earlier code, conversation, or",
+      "                                    both"
+     ]
+    },
+    {
+     "label": "/scroll-speed",
+     "rows": ["    /scroll-speed                   Adjust mouse wheel scroll speed"]
+    },
+    {"label": "/skills", "rows": ["    /skills                         List available skills"]},
+    {
+     "label": "/status",
+     "rows": [
+      "    /status                         Show version, account, model, MCP servers,",
+      "                                    and setup warnings"
+     ]
+    },
+    {
+     "label": "/stickers",
+     "rows": ["    /stickers                       Check {productName} sticker availability"]
+    },
+    {
+     "label": "/subtask",
+     "rows": [
+      "    /subtask                        Send a subagent off with your full",
+      "                                    context; its result comes back here"
+     ]
+    },
+    {
+     "label": "/tasks",
+     "rows": [
+      "    /tasks                          View and manage this session's background",
+      "                                    work"
+     ]
+    },
+    {
+     "label": "/terminal-setup",
+     "rows": [
+      "    /terminal-setup                 Check terminal setup (Shift+Enter already",
+      "                                    works in Windows Terminal 1.25 or later)"
+     ]
+    },
+    {"label": "/theme", "rows": ["    /theme                          Change the theme"]},
+    {
+     "label": "/tui",
+     "rows": [
+      "    /tui                            Set the terminal UI renderer (classic |",
+      "                                    fullscreen)"
+     ]
+    },
+    {
+     "label": "/usage",
+     "rows": [
+      "    /usage                          Show session cost, plan usage, and",
+      "                                    activity stats"
+     ]
+    },
+    {
+     "label": "/workflows",
+     "rows": ["    /workflows                      Browse running and completed workflows"]
+    },
+    {
+     "label": "…robe-command-with-a-long-name",
+     "rows": [
+      "    …robe-command-with-a-long-name  User command with a 30-character name",
+      "                                    (user)"
+     ]
+    },
+    {
+     "label": "/batch",
+     "rows": [
+      "    /batch                          {bundledSkillDescription '/batch' line 1}",
+      "                                    {bundledSkillDescription '/batch' line 2}"
+     ]
+    },
+    {
+     "label": "/claude-api",
+     "rows": [
+      "    /claude-api                     {bundledSkillDescription '/claude-api' line 1}",
+      "                                    {bundledSkillDescription '/claude-api' line 2}"
+     ]
+    },
+    {
+     "label": "/code-review",
+     "rows": ["    /code-review                    {bundledSkillDescription '/code-review' line 1}"]
+    },
+    {
+     "label": "/dataviz",
+     "rows": ["    /dataviz                        {bundledSkillDescription '/dataviz' line 1}"]
+    },
+    {
+     "label": "/debug",
+     "rows": [
+      "    /debug                          {bundledSkillDescription '/debug' line 1}",
+      "                                    {bundledSkillDescription '/debug' line 2}"
+     ]
+    },
+    {
+     "label": "/deep-research",
+     "rows": [
+      "    /deep-research                  [dynamic workflow] {bundledSkillDescription '/deep-research' line 1}",
+      "                                                       {bundledSkillDescription '/deep-research' line 2 cut}"
+     ]
+    },
+    {
+     "label": "/doctor",
+     "rows": [
+      "    /doctor                         {bundledSkillDescription '/doctor' line 1}",
+      "                                    {bundledSkillDescription '/doctor' line 2 cut}"
+     ]
+    },
+    {
+     "label": "/fewer-permission-prompts",
+     "rows": [
+      "    /fewer-permission-prompts       {bundledSkillDescription '/fewer-permission-prompts' line 1}",
+      "                                    {bundledSkillDescription '/fewer-permission-prompts' line 2}"
+     ]
+    },
+    {
+     "label": "/init",
+     "rows": [
+      "    /init                           Initialize a new {instructionsFile} file with",
+      "                                    codebase documentation"
+     ]
+    },
+    {
+     "label": "/insights",
+     "rows": [
+      "    /insights                       Generate a report analyzing your {assistantName}",
+      "                                    Code sessions"
+     ]
+    },
+    {
+     "label": "/loop",
+     "rows": [
+      "    /loop                           {bundledSkillDescription '/loop' line 1}",
+      "                                    {bundledSkillDescription '/loop' line 2}"
+     ]
+    },
+    {
+     "label": "/plugin-authoring",
+     "rows": [
+      "    /plugin-authoring               {bundledSkillDescription '/plugin-authoring' line 1}",
+      "                                    {bundledSkillDescription '/plugin-authoring' line 2}"
+     ]
+    },
+    {
+     "label": "/run",
+     "rows": [
+      "    /run                            {bundledSkillDescription '/run' line 1}",
+      "                                    {bundledSkillDescription '/run' line 2}"
+     ]
+    },
+    {
+     "label": "/run-skill-generator",
+     "rows": [
+      "    /run-skill-generator            {bundledSkillDescription '/run-skill-generator' line 1}",
+      "                                    {bundledSkillDescription '/run-skill-generator' line 2}"
+     ]
+    },
+    {
+     "label": "/security-review",
+     "rows": [
+      "    /security-review                {bundledSkillDescription '/security-review' line 1}",
+      "                                    {bundledSkillDescription '/security-review' line 2}"
+     ]
+    },
+    {
+     "label": "/simplify",
+     "rows": [
+      "    /simplify                       {bundledSkillDescription '/simplify' line 1}",
+      "                                    {bundledSkillDescription '/simplify' line 2}"
+     ]
+    },
+    {"label": "/statusline", "rows": ["    /statusline                     Set up the status line"]},
+    {
+     "label": "/team-onboarding",
+     "rows": [
+      "    /team-onboarding                Help teammates ramp on {productName} with a",
+      "                                    guide from your usage"
+     ]
+    },
+    {
+     "label": "/update-config",
+     "rows": [
+      "    /update-config                  {bundledSkillDescription '/update-config' line 1}",
+      "                                    {bundledSkillDescription '/update-config' line 2}"
+     ]
+    },
+    {
+     "label": "/verify",
+     "rows": ["    /verify                         {bundledSkillDescription '/verify' line 1}"]
+    },
+    {
+     "label": "/workflow-authoring",
+     "rows": [
+      "    /workflow-authoring             {bundledSkillDescription '/workflow-authoring' line 1}",
+      "                                    {bundledSkillDescription '/workflow-authoring' line 2}"
+     ]
+    }
+   ],
+   "entryRowCounts": {"one": 38, "two": 42},
+   "steps": [
+    {
+     "input": {"text": "/"},
+     "rows": {
+      "rowRange": [15, 23],
+      "16": "  ❯ /add-dir                        Add a working directory",
+      "17": "    /auto-mode-setup                Teach auto mode about your environment",
+      "18": "    /autocompact                    Set how full the context gets before",
+      "19": "                                    auto-summarizing",
+      "20": "{ruleFullWidth}",
+      "21": "❯ /",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 21, "column": 3}
+    },
+    {
+     "input": {"keys": ["Up"]},
+     "rows": {
+      "rowRange": [15, 23],
+      "15": "    /update-config                  {bundledSkillDescription '/update-config' line 1}",
+      "16": "                                    {bundledSkillDescription '/update-config' line 2}",
+      "17": "    /verify                         {bundledSkillDescription '/verify' line 1}",
+      "18": "  ❯ /workflow-authoring             {bundledSkillDescription '/workflow-authoring' line 1}",
+      "19": "                                    {bundledSkillDescription '/workflow-authoring' line 2}",
+      "20": "{ruleFullWidth}",
+      "21": "❯ /",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 21, "column": 3}
+    },
+    {
+     "input": {"keys": ["Down"]},
+     "rows": {
+      "rowRange": [15, 23],
+      "16": "  ❯ /add-dir                        Add a working directory",
+      "17": "    /auto-mode-setup                Teach auto mode about your environment",
+      "18": "    /autocompact                    Set how full the context gets before",
+      "19": "                                    auto-summarizing",
+      "20": "{ruleFullWidth}",
+      "21": "❯ /",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 21, "column": 3}
+    },
+    {
+     "input": {"keys": ["Down"], "repeat": 81},
+     "selectedAfterEachPress": [
+      "/auto-mode-setup",
+      "/autocompact",
+      "/background",
+      "/branch",
+      "/btw",
+      "/bug",
+      "/cd",
+      "/clear",
+      "/color",
+      "/compact",
+      "/config",
+      "/context",
+      "/copy",
+      "/diff",
+      "/effort",
+      "/exit",
+      "/export",
+      "/fast",
+      "/feedback",
+      "/focus",
+      "/fork",
+      "/goal",
+      "/help",
+      "/hooks",
+      "/ide",
+      "/keybindings",
+      "/list-agents",
+      "/login",
+      "/logout",
+      "/mcp",
+      "/memory",
+      "/mobile",
+      "/model",
+      "/output-style",
+      "/permissions",
+      "/plan",
+      "/plugin",
+      "/powerup",
+      "/radio",
+      "/recap",
+      "/release-notes",
+      "/reload-plugins",
+      "/reload-skills",
+      "/rename",
+      "/resume",
+      "/rewind",
+      "/scroll-speed",
+      "/skills",
+      "/status",
+      "/stickers",
+      "/subtask",
+      "/tasks",
+      "/terminal-setup",
+      "/theme",
+      "/tui",
+      "/usage",
+      "/workflows",
+      "…robe-command-with-a-long-name",
+      "/batch",
+      "/claude-api",
+      "/code-review",
+      "/dataviz",
+      "/debug",
+      "/deep-research",
+      "/doctor",
+      "/fewer-permission-prompts",
+      "/init",
+      "/insights",
+      "/loop",
+      "/plugin-authoring",
+      "/run",
+      "/run-skill-generator",
+      "/security-review",
+      "/simplify",
+      "/statusline",
+      "/team-onboarding",
+      "/update-config",
+      "/verify",
+      "/workflow-authoring",
+      "/add-dir",
+      "/auto-mode-setup"
+     ],
+     "windowAfterEachPress": [
+      [0, 2],
+      [0, 2],
+      [1, 3],
+      [3, 4],
+      [4, 6],
+      [5, 7],
+      [6, 8],
+      [7, 9],
+      [8, 10],
+      [9, 12],
+      [9, 12],
+      [11, 13],
+      [11, 13],
+      [13, 15],
+      [14, 17],
+      [15, 19],
+      [15, 19],
+      [15, 19],
+      [17, 20],
+      [17, 20],
+      [20, 22],
+      [21, 24],
+      [22, 26],
+      [22, 26],
+      [22, 26],
+      [24, 27],
+      [25, 28],
+      [27, 30],
+      [28, 31],
+      [28, 31],
+      [29, 32],
+      [30, 33],
+      [31, 34],
+      [33, 36],
+      [33, 36],
+      [34, 37],
+      [36, 39],
+      [36, 39],
+      [38, 41],
+      [39, 42],
+      [39, 42],
+      [39, 42],
+      [42, 44],
+      [43, 45],
+      [44, 47],
+      [44, 47],
+      [45, 48],
+      [47, 50],
+      [47, 50],
+      [49, 51],
+      [50, 52],
+      [50, 52],
+      [52, 54],
+      [53, 55],
+      [54, 56],
+      [55, 57],
+      [56, 58],
+      [57, 59],
+      [57, 59],
+      [59, 61],
+      [60, 62],
+      [61, 63],
+      [61, 63],
+      [62, 64],
+      [64, 65],
+      [65, 66],
+      [66, 67],
+      [67, 68],
+      [68, 69],
+      [69, 70],
+      [70, 71],
+      [71, 72],
+      [72, 73],
+      [73, 75],
+      [74, 76],
+      [75, 77],
+      [76, 78],
+      [77, 79],
+      [77, 79],
+      [0, 2],
+      [0, 2]
+     ],
+     "note": "windowAfterEachPress gives the first and last entry drawn, as indices into entries (0-based); the selected entry and every window agree with windowModel at every position, the open menu, Up and Down included"
+    },
+    {
+     "input": {"keys": ["Esc"]},
+     "rows": {
+      "rowRange": [15, 23],
+      "20": "{ruleFullWidth}",
+      "21": "❯ /",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 21, "column": 3}
+    },
+    {
+     "input": {"text": "/probe", "afterDraft": ""},
+     "rows": {
+      "rowRange": [15, 23],
+      "18": "  ❯ …robe-command-with-a-long-name  User command with a 30-character name",
+      "19": "                                    (user)",
+      "20": "{ruleFullWidth}",
+      "21": "❯ /probe",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 21, "column": 8}
+    },
+    {
+     "input": {"text": "/he", "afterDraft": ""},
+     "rows": {
+      "rowRange": [15, 23],
+      "16": "  ❯ /help                           Show help and available commands",
+      "17": "    /theme                          Change the theme",
+      "18": "    /doctor                         {bundledSkillDescription '/doctor' line 1}",
+      "19": "                                    {bundledSkillDescription '/doctor' line 2 cut}",
+      "20": "{ruleFullWidth}",
+      "21": "❯ /he",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 21, "column": 5}
+    }
+   ],
+   "filledFromAbove": [
+    {
+     "afterPress": "o2",
+     "selected": "/workflow-authoring",
+     "window": [77, 79],
+     "rows": {
+      "rowRange": [15, 19],
+      "15": "    /update-config                  {bundledSkillDescription '/update-config' line 1}",
+      "16": "                                    {bundledSkillDescription '/update-config' line 2}",
+      "17": "    /verify                         {bundledSkillDescription '/verify' line 1}",
+      "18": "  ❯ /workflow-authoring             {bundledSkillDescription '/workflow-authoring' line 1}",
+      "19": "                                    {bundledSkillDescription '/workflow-authoring' line 2}"
+     }
+    },
+    {
+     "afterPress": "w#3",
+     "selected": "/background",
+     "window": [1, 3],
+     "rows": {
+      "rowRange": [15, 19],
+      "15": "    /auto-mode-setup                Teach auto mode about your environment",
+      "16": "    /autocompact                    Set how full the context gets before",
+      "17": "                                    auto-summarizing",
+      "18": "  ❯ /background                     Send this session to the background and",
+      "19": "                                    free the terminal"
+     }
+    },
+    {
+     "afterPress": "w#11",
+     "selected": "/config",
+     "window": [9, 12],
+     "rows": {
+      "rowRange": [15, 19],
+      "15": "    /color                          Set the prompt bar color for this session",
+      "16": "    /compact                        Free up context by summarizing the",
+      "17": "                                    conversation so far",
+      "18": "  ❯ /config                         Open settings",
+      "19": "    /context                        Show what fills the context"
+     }
+    },
+    {
+     "afterPress": "w#18",
+     "selected": "/fast",
+     "window": [15, 19],
+     "rows": {
+      "rowRange": [15, 19],
+      "15": "    /effort                         Set the model's effort level",
+      "16": "    /exit                           Exit the CLI",
+      "17": "    /export                         Export this session to a file or clipboard",
+      "18": "  ❯ /fast                           Toggle fast mode ({activeModelLabel})",
+      "19": "    /feedback                       Send feedback to Anthropic or report a bug"
+     }
+    },
+    {
+     "afterPress": "w#20",
+     "selected": "/focus",
+     "window": [17, 20],
+     "rows": {
+      "rowRange": [15, 19],
+      "15": "    /export                         Export this session to a file or clipboard",
+      "16": "    /fast                           Toggle fast mode ({activeModelLabel})",
+      "17": "    /feedback                       Send feedback to Anthropic or report a bug",
+      "18": "  ❯ /focus                          Toggle focus view: just your prompt,",
+      "19": "                                    summary, and response"
+     }
+    },
+    {
+     "afterPress": "w#25",
+     "selected": "/ide",
+     "window": [22, 26],
+     "rows": {
+      "rowRange": [15, 19],
+      "15": "    /goal                           Set a goal {assistantName} checks before stopping",
+      "16": "    /help                           Show help and available commands",
+      "17": "    /hooks                          View hook configurations for tool events",
+      "18": "  ❯ /ide                            Manage IDE integrations and show status",
+      "19": "    /keybindings                    Open your keyboard shortcuts file"
+     }
+    },
+    {
+     "afterPress": "w#33",
+     "selected": "/model",
+     "window": [31, 34],
+     "rows": {
+      "rowRange": [15, 19],
+      "15": "    /memory                         Edit {instructionsFile} files and memory settings",
+      "16": "    /mobile                         Show QR code to download the {assistantName} mobile",
+      "17": "                                    app",
+      "18": "  ❯ /model                          Switch model (currently {activeModelLabel})",
+      "19": "    /output-style                   List output styles or switch to one"
+     }
+    },
+    {
+     "afterPress": "w#36",
+     "selected": "/plan",
+     "window": [34, 37],
+     "rows": {
+      "rowRange": [15, 19],
+      "15": "    /output-style                   List output styles or switch to one",
+      "16": "    /permissions                    Manage allow and deny tool permission",
+      "17": "                                    rules",
+      "18": "  ❯ /plan                           Turn on plan mode or view the plan",
+      "19": "    /plugin                         Manage {productName} plugins"
+     }
+    },
+    {
+     "afterPress": "w#42",
+     "selected": "/reload-plugins",
+     "window": [39, 42],
+     "rows": {
+      "rowRange": [15, 19],
+      "15": "    /radio                          Listen to {assistantName} FM lo-fi radio",
+      "16": "    /recap                          Generate a one-line session recap now",
+      "17": "    /release-notes                  View release notes",
+      "18": "  ❯ /reload-plugins                 Activate pending plugin changes in the",
+      "19": "                                    current session"
+     }
+    },
+    {
+     "afterPress": "w#47",
+     "selected": "/scroll-speed",
+     "window": [45, 48],
+     "rows": {
+      "rowRange": [15, 19],
+      "15": "    /resume                         Resume a previous session",
+      "16": "    /rewind                         Restore earlier code, conversation, or",
+      "17": "                                    both",
+      "18": "  ❯ /scroll-speed                   Adjust mouse wheel scroll speed",
+      "19": "    /skills                         List available skills"
+     }
+    },
+    {
+     "afterPress": "w#52",
+     "selected": "/tasks",
+     "window": [50, 52],
+     "rows": {
+      "rowRange": [15, 19],
+      "15": "    /stickers                       Check {productName} sticker availability",
+      "16": "    /subtask                        Send a subagent off with your full",
+      "17": "                                    context; its result comes back here",
+      "18": "  ❯ /tasks                          View and manage this session's background",
+      "19": "                                    work"
+     }
+    },
+    {
+     "afterPress": "w#59",
+     "selected": "/batch",
+     "window": [57, 59],
+     "rows": {
+      "rowRange": [15, 19],
+      "15": "    /workflows                      Browse running and completed workflows",
+      "16": "    …robe-command-with-a-long-name  User command with a 30-character name",
+      "17": "                                    (user)",
+      "18": "  ❯ /batch                          {bundledSkillDescription '/batch' line 1}",
+      "19": "                                    {bundledSkillDescription '/batch' line 2}"
+     }
+    },
+    {
+     "afterPress": "w#64",
+     "selected": "/deep-research",
+     "window": [62, 64],
+     "rows": {
+      "rowRange": [15, 19],
+      "15": "    /dataviz                        {bundledSkillDescription '/dataviz' line 1}",
+      "16": "    /debug                          {bundledSkillDescription '/debug' line 1}",
+      "17": "                                    {bundledSkillDescription '/debug' line 2}",
+      "18": "  ❯ /deep-research                  [dynamic workflow] {bundledSkillDescription '/deep-research' line 1}",
+      "19": "                                                       {bundledSkillDescription '/deep-research' line 2 cut}"
+     }
+    },
+    {
+     "afterPress": "w#79",
+     "selected": "/workflow-authoring",
+     "window": [77, 79],
+     "rows": {
+      "rowRange": [15, 19],
+      "15": "    /update-config                  {bundledSkillDescription '/update-config' line 1}",
+      "16": "                                    {bundledSkillDescription '/update-config' line 2}",
+      "17": "    /verify                         {bundledSkillDescription '/verify' line 1}",
+      "18": "  ❯ /workflow-authoring             {bundledSkillDescription '/workflow-authoring' line 1}",
+      "19": "                                    {bundledSkillDescription '/workflow-authoring' line 2}"
+     }
+    }
+   ],
+   "files": {},
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "mockRequests": [],
+   "proxyEvents": []
+  },
+  {
+   "name": "launch 3: the 50-character user command added",
+   "descriptionColumn": 36,
+   "entries": [
+    {"label": "/add-dir", "rows": ["    /add-dir                        Add a working directory"]},
+    {
+     "label": "/auto-mode-setup",
+     "rows": ["    /auto-mode-setup                Teach auto mode about your environment"]
+    },
+    {
+     "label": "/autocompact",
+     "rows": [
+      "    /autocompact                    Set how full the context gets before",
+      "                                    auto-summarizing"
+     ]
+    },
+    {
+     "label": "/background",
+     "rows": [
+      "    /background                     Send this session to the background and",
+      "                                    free the terminal"
+     ]
+    },
+    {
+     "label": "/branch",
+     "rows": [
+      "    /branch                         Create a branch of the current",
+      "                                    conversation at this point"
+     ]
+    },
+    {
+     "label": "/btw",
+     "rows": [
+      "    /btw                            Ask a side question without interrupting",
+      "                                    {assistantName}"
+     ]
+    },
+    {"label": "/bug", "rows": ["    /bug                            Report a bug or share your session"]},
+    {
+     "label": "/cd",
+     "rows": [
+      "    /cd                             Move this session to a new working",
+      "                                    directory"
+     ]
+    },
+    {
+     "label": "/clear",
+     "rows": [
+      "    /clear                          Start a new session with empty context;",
+      "                                    loops carry over, and the old one stays i…"
+     ]
+    },
+    {
+     "label": "/color",
+     "rows": ["    /color                          Set the prompt bar color for this session"]
+    },
+    {
+     "label": "/compact",
+     "rows": [
+      "    /compact                        Free up context by summarizing the",
+      "                                    conversation so far"
+     ]
+    },
+    {"label": "/config", "rows": ["    /config                         Open settings"]},
+    {"label": "/context", "rows": ["    /context                        Show what fills the context"]},
+    {
+     "label": "/copy",
+     "rows": [
+      "    /copy                           Copy the last response to clipboard (/copy",
+      "                                    2 for the one before)"
+     ]
+    },
+    {
+     "label": "/diff",
+     "rows": [
+      "    /diff                           Toggle the diff panel showing uncommitted",
+      "                                    changes"
+     ]
+    },
+    {"label": "/effort", "rows": ["    /effort                         Set the model's effort level"]},
+    {"label": "/exit", "rows": ["    /exit                           Exit the CLI"]},
+    {
+     "label": "/export",
+     "rows": ["    /export                         Export this session to a file or clipboard"]
+    },
+    {"label": "/fast", "rows": ["    /fast                           Toggle fast mode ({activeModelLabel})"]},
+    {
+     "label": "/feedback",
+     "rows": ["    /feedback                       Send feedback to Anthropic or report a bug"]
+    },
+    {
+     "label": "/focus",
+     "rows": [
+      "    /focus                          Toggle focus view: just your prompt,",
+      "                                    summary, and response"
+     ]
+    },
+    {
+     "label": "/fork",
+     "rows": [
+      "    /fork                           Copy this conversation into a new",
+      "                                    background session and keep working here"
+     ]
+    },
+    {
+     "label": "/goal",
+     "rows": ["    /goal                           Set a goal {assistantName} checks before stopping"]
+    },
+    {"label": "/help", "rows": ["    /help                           Show help and available commands"]},
+    {
+     "label": "/hooks",
+     "rows": ["    /hooks                          View hook configurations for tool events"]
+    },
+    {"label": "/ide", "rows": ["    /ide                            Manage IDE integrations and show status"]},
+    {
+     "label": "/keybindings",
+     "rows": ["    /keybindings                    Open your keyboard shortcuts file"]
+    },
+    {
+     "label": "/list-agents",
+     "rows": [
+      "    /list-agents                    List subagents, teammates, and other",
+      "                                    {assistantName} sessions you can message"
+     ]
+    },
+    {"label": "/login", "rows": ["    /login                          Switch Anthropic accounts"]},
+    {"label": "/logout", "rows": ["    /logout                         Sign out from your Anthropic account"]},
+    {"label": "/mcp", "rows": ["    /mcp                            Manage MCP servers"]},
+    {
+     "label": "/memory",
+     "rows": ["    /memory                         Edit {instructionsFile} files and memory settings"]
+    },
+    {
+     "label": "/mobile",
+     "rows": [
+      "    /mobile                         Show QR code to download the {assistantName} mobile",
+      "                                    app"
+     ]
+    },
+    {
+     "label": "/model",
+     "rows": ["    /model                          Switch model (currently {activeModelLabel})"]
+    },
+    {
+     "label": "/output-style",
+     "rows": ["    /output-style                   List output styles or switch to one"]
+    },
+    {
+     "label": "/permissions",
+     "rows": [
+      "    /permissions                    Manage allow and deny tool permission",
+      "                                    rules"
+     ]
+    },
+    {"label": "/plan", "rows": ["    /plan                           Turn on plan mode or view the plan"]},
+    {"label": "/plugin", "rows": ["    /plugin                         Manage {productName} plugins"]},
+    {
+     "label": "/powerup",
+     "rows": [
+      "    /powerup                        Learn {productName} features in short",
+      "                                    lessons"
+     ]
+    },
+    {
+     "label": "/radio",
+     "rows": ["    /radio                          Listen to {assistantName} FM lo-fi radio"]
+    },
+    {"label": "/recap", "rows": ["    /recap                          Generate a one-line session recap now"]},
+    {"label": "/release-notes", "rows": ["    /release-notes                  View release notes"]},
+    {
+     "label": "/reload-plugins",
+     "rows": [
+      "    /reload-plugins                 Activate pending plugin changes in the",
+      "                                    current session"
+     ]
+    },
+    {
+     "label": "/reload-skills",
+     "rows": [
+      "    /reload-skills                  Pick up skills added or changed on disk",
+      "                                    during this session"
+     ]
+    },
+    {"label": "/rename", "rows": ["    /rename                         Rename the current conversation"]},
+    {"label": "/resume", "rows": ["    /resume                         Resume a previous session"]},
+    {
+     "label": "/rewind",
+     "rows": [
+      "    /rewind                         Restore earlier code, conversation, or",
+      "                                    both"
+     ]
+    },
+    {
+     "label": "/scroll-speed",
+     "rows": ["    /scroll-speed                   Adjust mouse wheel scroll speed"]
+    },
+    {"label": "/skills", "rows": ["    /skills                         List available skills"]},
+    {
+     "label": "/status",
+     "rows": [
+      "    /status                         Show version, account, model, MCP servers,",
+      "                                    and setup warnings"
+     ]
+    },
+    {
+     "label": "/stickers",
+     "rows": ["    /stickers                       Check {productName} sticker availability"]
+    },
+    {
+     "label": "/subtask",
+     "rows": [
+      "    /subtask                        Send a subagent off with your full",
+      "                                    context; its result comes back here"
+     ]
+    },
+    {
+     "label": "/tasks",
+     "rows": [
+      "    /tasks                          View and manage this session's background",
+      "                                    work"
+     ]
+    },
+    {
+     "label": "/terminal-setup",
+     "rows": [
+      "    /terminal-setup                 Check terminal setup (Shift+Enter already",
+      "                                    works in Windows Terminal 1.25 or later)"
+     ]
+    },
+    {"label": "/theme", "rows": ["    /theme                          Change the theme"]},
+    {
+     "label": "/tui",
+     "rows": [
+      "    /tui                            Set the terminal UI renderer (classic |",
+      "                                    fullscreen)"
+     ]
+    },
+    {
+     "label": "/usage",
+     "rows": [
+      "    /usage                          Show session cost, plan usage, and",
+      "                                    activity stats"
+     ]
+    },
+    {
+     "label": "/workflows",
+     "rows": ["    /workflows                      Browse running and completed workflows"]
+    },
+    {
+     "label": "…ame-runs-past-the-held-column",
+     "rows": [
+      "    …ame-runs-past-the-held-column  User command with a 50-character name",
+      "                                    (user)"
+     ]
+    },
+    {
+     "label": "…robe-command-with-a-long-name",
+     "rows": [
+      "    …robe-command-with-a-long-name  User command with a 30-character name",
+      "                                    (user)"
+     ]
+    },
+    {
+     "label": "/batch",
+     "rows": [
+      "    /batch                          {bundledSkillDescription '/batch' line 1}",
+      "                                    {bundledSkillDescription '/batch' line 2}"
+     ]
+    },
+    {
+     "label": "/claude-api",
+     "rows": [
+      "    /claude-api                     {bundledSkillDescription '/claude-api' line 1}",
+      "                                    {bundledSkillDescription '/claude-api' line 2}"
+     ]
+    },
+    {
+     "label": "/code-review",
+     "rows": ["    /code-review                    {bundledSkillDescription '/code-review' line 1}"]
+    },
+    {
+     "label": "/dataviz",
+     "rows": ["    /dataviz                        {bundledSkillDescription '/dataviz' line 1}"]
+    },
+    {
+     "label": "/debug",
+     "rows": [
+      "    /debug                          {bundledSkillDescription '/debug' line 1}",
+      "                                    {bundledSkillDescription '/debug' line 2}"
+     ]
+    },
+    {
+     "label": "/deep-research",
+     "rows": [
+      "    /deep-research                  [dynamic workflow] {bundledSkillDescription '/deep-research' line 1}",
+      "                                                       {bundledSkillDescription '/deep-research' line 2 cut}"
+     ]
+    },
+    {
+     "label": "/doctor",
+     "rows": [
+      "    /doctor                         {bundledSkillDescription '/doctor' line 1}",
+      "                                    {bundledSkillDescription '/doctor' line 2 cut}"
+     ]
+    },
+    {
+     "label": "/fewer-permission-prompts",
+     "rows": [
+      "    /fewer-permission-prompts       {bundledSkillDescription '/fewer-permission-prompts' line 1}",
+      "                                    {bundledSkillDescription '/fewer-permission-prompts' line 2}"
+     ]
+    },
+    {
+     "label": "/init",
+     "rows": [
+      "    /init                           Initialize a new {instructionsFile} file with",
+      "                                    codebase documentation"
+     ]
+    },
+    {
+     "label": "/insights",
+     "rows": [
+      "    /insights                       Generate a report analyzing your {assistantName}",
+      "                                    Code sessions"
+     ]
+    },
+    {
+     "label": "/loop",
+     "rows": [
+      "    /loop                           {bundledSkillDescription '/loop' line 1}",
+      "                                    {bundledSkillDescription '/loop' line 2}"
+     ]
+    },
+    {
+     "label": "/plugin-authoring",
+     "rows": [
+      "    /plugin-authoring               {bundledSkillDescription '/plugin-authoring' line 1}",
+      "                                    {bundledSkillDescription '/plugin-authoring' line 2}"
+     ]
+    },
+    {
+     "label": "/run",
+     "rows": [
+      "    /run                            {bundledSkillDescription '/run' line 1}",
+      "                                    {bundledSkillDescription '/run' line 2}"
+     ]
+    },
+    {
+     "label": "/run-skill-generator",
+     "rows": [
+      "    /run-skill-generator            {bundledSkillDescription '/run-skill-generator' line 1}",
+      "                                    {bundledSkillDescription '/run-skill-generator' line 2}"
+     ]
+    },
+    {
+     "label": "/security-review",
+     "rows": [
+      "    /security-review                {bundledSkillDescription '/security-review' line 1}",
+      "                                    {bundledSkillDescription '/security-review' line 2}"
+     ]
+    },
+    {
+     "label": "/simplify",
+     "rows": [
+      "    /simplify                       {bundledSkillDescription '/simplify' line 1}",
+      "                                    {bundledSkillDescription '/simplify' line 2}"
+     ]
+    },
+    {"label": "/statusline", "rows": ["    /statusline                     Set up the status line"]},
+    {
+     "label": "/team-onboarding",
+     "rows": [
+      "    /team-onboarding                Help teammates ramp on {productName} with a",
+      "                                    guide from your usage"
+     ]
+    },
+    {
+     "label": "/update-config",
+     "rows": [
+      "    /update-config                  {bundledSkillDescription '/update-config' line 1}",
+      "                                    {bundledSkillDescription '/update-config' line 2}"
+     ]
+    },
+    {
+     "label": "/verify",
+     "rows": ["    /verify                         {bundledSkillDescription '/verify' line 1}"]
+    },
+    {
+     "label": "/workflow-authoring",
+     "rows": [
+      "    /workflow-authoring             {bundledSkillDescription '/workflow-authoring' line 1}",
+      "                                    {bundledSkillDescription '/workflow-authoring' line 2}"
+     ]
+    }
+   ],
+   "entryRowCounts": {"one": 38, "two": 43},
+   "steps": [
+    {
+     "input": {"text": "/"},
+     "rows": {
+      "rowRange": [15, 23],
+      "16": "  ❯ /add-dir                        Add a working directory",
+      "17": "    /auto-mode-setup                Teach auto mode about your environment",
+      "18": "    /autocompact                    Set how full the context gets before",
+      "19": "                                    auto-summarizing",
+      "20": "{ruleFullWidth}",
+      "21": "❯ /",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 21, "column": 3}
+    },
+    {
+     "input": {"keys": ["Up"]},
+     "rows": {
+      "rowRange": [15, 23],
+      "15": "    /update-config                  {bundledSkillDescription '/update-config' line 1}",
+      "16": "                                    {bundledSkillDescription '/update-config' line 2}",
+      "17": "    /verify                         {bundledSkillDescription '/verify' line 1}",
+      "18": "  ❯ /workflow-authoring             {bundledSkillDescription '/workflow-authoring' line 1}",
+      "19": "                                    {bundledSkillDescription '/workflow-authoring' line 2}",
+      "20": "{ruleFullWidth}",
+      "21": "❯ /",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 21, "column": 3}
+    },
+    {
+     "input": {"keys": ["Down"]},
+     "rows": {
+      "rowRange": [15, 23],
+      "16": "  ❯ /add-dir                        Add a working directory",
+      "17": "    /auto-mode-setup                Teach auto mode about your environment",
+      "18": "    /autocompact                    Set how full the context gets before",
+      "19": "                                    auto-summarizing",
+      "20": "{ruleFullWidth}",
+      "21": "❯ /",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 21, "column": 3}
+    },
+    {
+     "input": {"keys": ["Down"], "repeat": 82},
+     "selectedAfterEachPress": [
+      "/auto-mode-setup",
+      "/autocompact",
+      "/background",
+      "/branch",
+      "/btw",
+      "/bug",
+      "/cd",
+      "/clear",
+      "/color",
+      "/compact",
+      "/config",
+      "/context",
+      "/copy",
+      "/diff",
+      "/effort",
+      "/exit",
+      "/export",
+      "/fast",
+      "/feedback",
+      "/focus",
+      "/fork",
+      "/goal",
+      "/help",
+      "/hooks",
+      "/ide",
+      "/keybindings",
+      "/list-agents",
+      "/login",
+      "/logout",
+      "/mcp",
+      "/memory",
+      "/mobile",
+      "/model",
+      "/output-style",
+      "/permissions",
+      "/plan",
+      "/plugin",
+      "/powerup",
+      "/radio",
+      "/recap",
+      "/release-notes",
+      "/reload-plugins",
+      "/reload-skills",
+      "/rename",
+      "/resume",
+      "/rewind",
+      "/scroll-speed",
+      "/skills",
+      "/status",
+      "/stickers",
+      "/subtask",
+      "/tasks",
+      "/terminal-setup",
+      "/theme",
+      "/tui",
+      "/usage",
+      "/workflows",
+      "…ame-runs-past-the-held-column",
+      "…robe-command-with-a-long-name",
+      "/batch",
+      "/claude-api",
+      "/code-review",
+      "/dataviz",
+      "/debug",
+      "/deep-research",
+      "/doctor",
+      "/fewer-permission-prompts",
+      "/init",
+      "/insights",
+      "/loop",
+      "/plugin-authoring",
+      "/run",
+      "/run-skill-generator",
+      "/security-review",
+      "/simplify",
+      "/statusline",
+      "/team-onboarding",
+      "/update-config",
+      "/verify",
+      "/workflow-authoring",
+      "/add-dir",
+      "/auto-mode-setup"
+     ],
+     "windowAfterEachPress": [
+      [0, 2],
+      [0, 2],
+      [1, 3],
+      [3, 4],
+      [4, 6],
+      [5, 7],
+      [6, 8],
+      [7, 9],
+      [8, 10],
+      [9, 12],
+      [9, 12],
+      [11, 13],
+      [11, 13],
+      [13, 15],
+      [14, 17],
+      [15, 19],
+      [15, 19],
+      [15, 19],
+      [17, 20],
+      [17, 20],
+      [20, 22],
+      [21, 24],
+      [22, 26],
+      [22, 26],
+      [22, 26],
+      [24, 27],
+      [25, 28],
+      [27, 30],
+      [28, 31],
+      [28, 31],
+      [29, 32],
+      [30, 33],
+      [31, 34],
+      [33, 36],
+      [33, 36],
+      [34, 37],
+      [36, 39],
+      [36, 39],
+      [38, 41],
+      [39, 42],
+      [39, 42],
+      [39, 42],
+      [42, 44],
+      [43, 45],
+      [44, 47],
+      [44, 47],
+      [45, 48],
+      [47, 50],
+      [47, 50],
+      [49, 51],
+      [50, 52],
+      [50, 52],
+      [52, 54],
+      [53, 55],
+      [54, 56],
+      [55, 57],
+      [56, 58],
+      [57, 59],
+      [57, 59],
+      [59, 60],
+      [60, 62],
+      [61, 63],
+      [62, 64],
+      [62, 64],
+      [63, 65],
+      [65, 66],
+      [66, 67],
+      [67, 68],
+      [68, 69],
+      [69, 70],
+      [70, 71],
+      [71, 72],
+      [72, 73],
+      [73, 74],
+      [74, 76],
+      [75, 77],
+      [76, 78],
+      [77, 79],
+      [78, 80],
+      [78, 80],
+      [0, 2],
+      [0, 2]
+     ],
+     "note": "windowAfterEachPress gives the first and last entry drawn, as indices into entries (0-based); the selected entry and every window agree with windowModel at every position, the open menu, Up and Down included"
+    },
+    {
+     "input": {"keys": ["Esc"]},
+     "rows": {
+      "rowRange": [15, 23],
+      "20": "{ruleFullWidth}",
+      "21": "❯ /",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 21, "column": 3}
+    },
+    {
+     "input": {"text": "/probe", "afterDraft": ""},
+     "rows": {
+      "rowRange": [15, 23],
+      "16": "  ❯ …robe-command-with-a-long-name  User command with a 30-character name",
+      "17": "                                    (user)",
+      "18": "    …ame-runs-past-the-held-column  User command with a 50-character name",
+      "19": "                                    (user)",
+      "20": "{ruleFullWidth}",
+      "21": "❯ /probe",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 21, "column": 8}
+    },
+    {
+     "input": {"text": "/whose", "afterDraft": ""},
+     "rows": {
+      "rowRange": [15, 23],
+      "16": "  ❯ …ame-runs-past-the-held-column  User command with a 50-character name",
+      "17": "                                    (user)",
+      "18": "    /doctor                         {bundledSkillDescription '/doctor' line 1}",
+      "19": "                                    {bundledSkillDescription '/doctor' line 2 cut}",
+      "20": "{ruleFullWidth}",
+      "21": "❯ /whose",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 21, "column": 8}
+    },
+    {
+     "input": {"text": "/he", "afterDraft": ""},
+     "rows": {
+      "rowRange": [15, 23],
+      "16": "  ❯ /help                           Show help and available commands",
+      "17": "    …ame-runs-past-the-held-column  User command with a 50-character name",
+      "18": "                                    (user)",
+      "19": "    /theme                          Change the theme",
+      "20": "{ruleFullWidth}",
+      "21": "❯ /he",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 21, "column": 5}
+    }
+   ],
+   "filledFromAbove": [
+    {
+     "afterPress": "o2",
+     "selected": "/workflow-authoring",
+     "window": [78, 80],
+     "rows": {
+      "rowRange": [15, 19],
+      "15": "    /update-config                  {bundledSkillDescription '/update-config' line 1}",
+      "16": "                                    {bundledSkillDescription '/update-config' line 2}",
+      "17": "    /verify                         {bundledSkillDescription '/verify' line 1}",
+      "18": "  ❯ /workflow-authoring             {bundledSkillDescription '/workflow-authoring' line 1}",
+      "19": "                                    {bundledSkillDescription '/workflow-authoring' line 2}"
+     }
+    },
+    {
+     "afterPress": "w#3",
+     "selected": "/background",
+     "window": [1, 3],
+     "rows": {
+      "rowRange": [15, 19],
+      "15": "    /auto-mode-setup                Teach auto mode about your environment",
+      "16": "    /autocompact                    Set how full the context gets before",
+      "17": "                                    auto-summarizing",
+      "18": "  ❯ /background                     Send this session to the background and",
+      "19": "                                    free the terminal"
+     }
+    },
+    {
+     "afterPress": "w#11",
+     "selected": "/config",
+     "window": [9, 12],
+     "rows": {
+      "rowRange": [15, 19],
+      "15": "    /color                          Set the prompt bar color for this session",
+      "16": "    /compact                        Free up context by summarizing the",
+      "17": "                                    conversation so far",
+      "18": "  ❯ /config                         Open settings",
+      "19": "    /context                        Show what fills the context"
+     }
+    },
+    {
+     "afterPress": "w#18",
+     "selected": "/fast",
+     "window": [15, 19],
+     "rows": {
+      "rowRange": [15, 19],
+      "15": "    /effort                         Set the model's effort level",
+      "16": "    /exit                           Exit the CLI",
+      "17": "    /export                         Export this session to a file or clipboard",
+      "18": "  ❯ /fast                           Toggle fast mode ({activeModelLabel})",
+      "19": "    /feedback                       Send feedback to Anthropic or report a bug"
+     }
+    },
+    {
+     "afterPress": "w#20",
+     "selected": "/focus",
+     "window": [17, 20],
+     "rows": {
+      "rowRange": [15, 19],
+      "15": "    /export                         Export this session to a file or clipboard",
+      "16": "    /fast                           Toggle fast mode ({activeModelLabel})",
+      "17": "    /feedback                       Send feedback to Anthropic or report a bug",
+      "18": "  ❯ /focus                          Toggle focus view: just your prompt,",
+      "19": "                                    summary, and response"
+     }
+    },
+    {
+     "afterPress": "w#25",
+     "selected": "/ide",
+     "window": [22, 26],
+     "rows": {
+      "rowRange": [15, 19],
+      "15": "    /goal                           Set a goal {assistantName} checks before stopping",
+      "16": "    /help                           Show help and available commands",
+      "17": "    /hooks                          View hook configurations for tool events",
+      "18": "  ❯ /ide                            Manage IDE integrations and show status",
+      "19": "    /keybindings                    Open your keyboard shortcuts file"
+     }
+    },
+    {
+     "afterPress": "w#33",
+     "selected": "/model",
+     "window": [31, 34],
+     "rows": {
+      "rowRange": [15, 19],
+      "15": "    /memory                         Edit {instructionsFile} files and memory settings",
+      "16": "    /mobile                         Show QR code to download the {assistantName} mobile",
+      "17": "                                    app",
+      "18": "  ❯ /model                          Switch model (currently {activeModelLabel})",
+      "19": "    /output-style                   List output styles or switch to one"
+     }
+    },
+    {
+     "afterPress": "w#36",
+     "selected": "/plan",
+     "window": [34, 37],
+     "rows": {
+      "rowRange": [15, 19],
+      "15": "    /output-style                   List output styles or switch to one",
+      "16": "    /permissions                    Manage allow and deny tool permission",
+      "17": "                                    rules",
+      "18": "  ❯ /plan                           Turn on plan mode or view the plan",
+      "19": "    /plugin                         Manage {productName} plugins"
+     }
+    },
+    {
+     "afterPress": "w#42",
+     "selected": "/reload-plugins",
+     "window": [39, 42],
+     "rows": {
+      "rowRange": [15, 19],
+      "15": "    /radio                          Listen to {assistantName} FM lo-fi radio",
+      "16": "    /recap                          Generate a one-line session recap now",
+      "17": "    /release-notes                  View release notes",
+      "18": "  ❯ /reload-plugins                 Activate pending plugin changes in the",
+      "19": "                                    current session"
+     }
+    },
+    {
+     "afterPress": "w#47",
+     "selected": "/scroll-speed",
+     "window": [45, 48],
+     "rows": {
+      "rowRange": [15, 19],
+      "15": "    /resume                         Resume a previous session",
+      "16": "    /rewind                         Restore earlier code, conversation, or",
+      "17": "                                    both",
+      "18": "  ❯ /scroll-speed                   Adjust mouse wheel scroll speed",
+      "19": "    /skills                         List available skills"
+     }
+    },
+    {
+     "afterPress": "w#52",
+     "selected": "/tasks",
+     "window": [50, 52],
+     "rows": {
+      "rowRange": [15, 19],
+      "15": "    /stickers                       Check {productName} sticker availability",
+      "16": "    /subtask                        Send a subagent off with your full",
+      "17": "                                    context; its result comes back here",
+      "18": "  ❯ /tasks                          View and manage this session's background",
+      "19": "                                    work"
+     }
+    },
+    {
+     "afterPress": "w#59",
+     "selected": "…robe-command-with-a-long-name",
+     "window": [57, 59],
+     "rows": {
+      "rowRange": [15, 19],
+      "15": "    /workflows                      Browse running and completed workflows",
+      "16": "    …ame-runs-past-the-held-column  User command with a 50-character name",
+      "17": "                                    (user)",
+      "18": "  ❯ …robe-command-with-a-long-name  User command with a 30-character name",
+      "19": "                                    (user)"
+     }
+    },
+    {
+     "afterPress": "w#65",
+     "selected": "/deep-research",
+     "window": [63, 65],
+     "rows": {
+      "rowRange": [15, 19],
+      "15": "    /dataviz                        {bundledSkillDescription '/dataviz' line 1}",
+      "16": "    /debug                          {bundledSkillDescription '/debug' line 1}",
+      "17": "                                    {bundledSkillDescription '/debug' line 2}",
+      "18": "  ❯ /deep-research                  [dynamic workflow] {bundledSkillDescription '/deep-research' line 1}",
+      "19": "                                                       {bundledSkillDescription '/deep-research' line 2 cut}"
+     }
+    },
+    {
+     "afterPress": "w#80",
+     "selected": "/workflow-authoring",
+     "window": [78, 80],
+     "rows": {
+      "rowRange": [15, 19],
+      "15": "    /update-config                  {bundledSkillDescription '/update-config' line 1}",
+      "16": "                                    {bundledSkillDescription '/update-config' line 2}",
+      "17": "    /verify                         {bundledSkillDescription '/verify' line 1}",
+      "18": "  ❯ /workflow-authoring             {bundledSkillDescription '/workflow-authoring' line 1}",
+      "19": "                                    {bundledSkillDescription '/workflow-authoring' line 2}"
+     }
+    }
+   ],
+   "files": {},
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "mockRequests": [],
+   "proxyEvents": []
+  }
+ ],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-120x40.json: in built-in descriptions {productName} stands for the product name, {assistantName} for the assistant's name, {activeModelLabel} for the active model's label and {instructionsFile} for the instructions file's name (ADR 0001); in this fixture every occurrence of the assistant's name in a description is {assistantName}, as in fixtures/discovery/menu-and-mention-list-40x20.json, and 'Anthropic' is recorded as shown. {productName[0:k]}… is the product name cut after k characters with '…'. {bundledSkillDescription '/name' line k} stands for the k-th row of a bundled skill's description and ' cut' marks a row that ends with '…'; that text is not copied. {ruleFullWidth} is a rule of '─' across the whole width. {workspace} is the launch folder and {runDir} the run directory, both with backslashes; {workspace[0:n]}… is the launch folder cut after n characters with '…', as in fixtures/terminal/classic-header-path.json. {logo}, {version}, {activeModelLabel} and {billingLabel} in header rows follow fixtures/terminal/relaunch-trusted-workspace.json.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), as in fixtures/terminal/composer-editing-120x40.json; prompt echoes in the transcript use an ordinary space. drawnCursor is the single inverse cell the comparator draws as its cursor.",
+  "Step inputs: text is typed in one write at the cursor. afterDraft \"\" means the driver first deleted the draft that the previous step left with Backspace presses (two more than its length) and typed the text into the empty composer. keys are sent in order; repeat n sends the key n times, one press at a time once the screen has settled (200 ms of quiet). Rows are read about 500 ms after the output that followed the input settled (400 ms of quiet), unless readAfterMs says otherwise.",
+  "The effort notice, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json; the effort notice row is listed only when a list row or notice holds it, and footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch added, modified or removed, read from the step snapshots and the watcher; timedTemp lists the file-watch probe claude/fswatch-probe-{hex12}/ and its file probe. Both are timed effects, observed but not compared (ADR 0015); sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {hex12} and gives the order of the writes.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
+  "proxyEvents lists the connections the refusing logger received during the launch; empty means none. They depend on launch 1 having recorded the marketplace attempt (conditions).",
+  "entries gives each entry's rows as drawn unselected (four spaces before the label); the selected entry is drawn with '  ❯ ' instead. filledFromAbove lists the positions where more than two rows above the selected entry are drawn, with their window rows."
+ ],
+ "coverage": "Two runs, each in its own fresh run directory (win80-1 and win80-2 of this evidence), agreed on every listed row, drawn cursor, selection, window, file change, mock request and proxy event of both measured launches after the normalizations, and the window model matched every position of both runs. The earlier evidence (earlierEvidence) agrees with these runs on every listed value. No request was made. Unverified: widths other than 80 for this case (the narrow sizes are in fixtures/discovery/menu-and-mention-list-70x24.json and its siblings), and the classic renderer, whose list follows another rule (fixtures/discovery/classic-renderer-120x40.json)."
+}
