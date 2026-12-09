@@ -40,6 +40,13 @@ Wave 5 assignments, measured as entries 1 to 8:
 - [x] Interactive 120x40, an Edit `tool_use` on an existing workspace file: the diff preview rows; deny leaves the file unchanged, approve changes only the target: entry 7.
 - [x] Print, piped, a Read `tool_use` for a file outside the workspace but inside the run's root: entry 8.
 
+Raised by P20 (wave 9), open:
+
+- [ ] A tool use's input conformed to its tool's schema before the stream-json assistant record, `permission_denials` and the next request see it: a streamed `{description, command}` reported and sent back as `{command, description}`, and an Edit gaining `replace_all: false`, last in `permission_denials` and first in the next request's `tool_use` block (P20 differential, evidence dc630df2-1c9b-4607-a3f3-59644dfdd214, cases e1-deny-json, e4-edit-norule and e7-stream-json-tool). Measure the stream-json record of an Edit, other tools' defaults and an input member the schema does not name.
+- [ ] Print, piped, default mode, no rule: the `tool_result` of a Bash command other than `mkdir` (a read-only command such as `echo` or `ls`, a command with no path target such as `ping`, and `touch`, `rm`, `mv` and `cp` inside the workspace), and whether acceptEdits runs those file commands. P20 asks for every command but `mkdir` with the ask-rule text until then.
+- [ ] Print, stream-json: the user record of a denied call, of a refused one (`--disallowedTools`) and of a Write, Edit or Read that ran (`tool_use_result` and `tool_result_meta`), and the permission decision's `source` for a project, local or `--allowedTools` rule.
+- [ ] Interactive 120x40: Shift+Tab's mode cycle and footers when the session starts in the default mode with no auto mode available, as Ryuzi's always does (ADR 0025).
+
 ### Probe conditions
 
 All entries share these conditions, unless an entry says otherwise:

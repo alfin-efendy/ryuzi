@@ -20,6 +20,7 @@
     "helpRow": "root help's --permission-mode row still prints the comparator's choices, auto included, until P01's help takes ADR 0025's re-wrapped row; the parser already refuses auto. Unverified.",
     "unmeasuredCommands": "the needs-approval text is characterized for mkdir only. Other commands no rule covers are asked for with the generic 'Ryuzi requested permissions to use Bash, but you haven't granted it yet.' (the ask-rule text), and acceptEdits auto-allows mkdir, touch, rm, rmdir, mv and cp whose path arguments lie in the workspace; only mkdir is measured. A read-only command list (echo, ls and the like) is not implemented: such commands ask. Bash failures, stderr and exit codes are P24's."
   },
+  "differential": "evidence dc630df2-1c9b-4607-a3f3-59644dfdd214 (batch b1: 26 print cases, one run per side, comparator hash checked before and after, refusing proxy 127.0.0.1:19240, git egress guard with no stub line, no Credential Manager change). Every case matched with ADR 0025's identity substitution, after the fix in 151ab6c that conforms a tool use's input to its schema (order and defaults, Edit's replace_all first in the next request), except ADR 0025's deliberate differences: dontAsk's guidance prose after its first sentence, the --permission-mode parser error without auto, and plan mode without the hosted check.",
   "bootstrap": false,
   "clearedBy": "workflow under owner delegation (2026-12-09)"
 }

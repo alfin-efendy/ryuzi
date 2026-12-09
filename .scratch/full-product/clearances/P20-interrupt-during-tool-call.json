@@ -15,7 +15,8 @@
   "narrowed": {
     "timing": "the delays after the control event (17-18 ms to the tool_result record, 64-65 ms to exit in the fixture) are observations and are not compared.",
     "textOutput": "text and JSON output during an interrupted tool call are not measured; Ryuzi writes the same result shape in JSON output and the last reply's text in text output. Unverified.",
-    "interactive": "esc-during-tool-call-120x40 is recorded in P20-interactive-prompts.json with what this cycle delivers of the shell."
+    "interactive": "esc-during-tool-call-120x40 is recorded in P20-interactive-prompts.json with what this cycle delivers of the shell.",
+    "differential": "no comparator differential ran for the print interrupt this cycle: the test raises Ctrl+Break for the run's process group, which the comparator's runtime would take as a termination, and a helper that raises Ctrl+C inside the comparator's own console was not built. The records match the fixture (evidence 90461d06-3149-4ae2-bfe3-14f4660f8477) in print_interrupt_during_a_tool_call_rejects_it_and_stops_the_turn. Unverified as a differential."
   },
   "bootstrap": false,
   "clearedBy": "workflow under owner delegation (2026-12-09)"
