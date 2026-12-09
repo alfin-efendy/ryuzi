@@ -107,7 +107,7 @@ Wave 9 assignments, measured as entries 42 to 49 (comparator only; the C09 re-ve
 - [x] Ask rules for Edit, Write and other tools at the prompt (120x40) and in print mode: `--allowed-tools` and `--disallowed-tools` against ask rules, several calls in one response, and acceptEdits, plan and bypass modes with ask rules (P20): entry 45.
 - [x] Rule forms not yet measured, print: Write, NotebookEdit, Glob and Grep rules, the compound operators `;`, `||`, `|` and `$( )`, wildcard positions, and `--allowed-tools` against a settings deny: entry 46.
 - [x] WebFetch domain rules in print mode with the domain check off (ADR 0042): wildcard domains, host names without a dot and the http upgrade (P25): entry 47.
-- [ ] P06's queue, at 120x40: the key order of a user file rewritten by `/model` and by `/permissions` add, the origin notice alone on row 5 and the same layout in the Ctrl+O view, and Ctrl+C, Ctrl+D and paste in that view: entry 48.
+- [x] P06's queue, at 120x40: the key order of a user file rewritten by `/model` and by `/permissions` add, the origin notice alone on row 5 and the same layout in the Ctrl+O view, and Ctrl+C, Ctrl+D and paste in that view: entry 48.
 - [ ] Hooks and MCP servers before trust, print and 120x40: project hooks and `.mcp.json` servers in an untrusted workspace, and what starts after trust is granted (P28, P31): entry 49.
 
 ### Probe conditions
@@ -697,6 +697,22 @@ All entries share these conditions, unless an entry says otherwise:
    - Two runs per case in fresh profiles agreed on every snapshot's rows and inverse spans, a visible cursor, the exit status, every request and tool result, print stdout and stderr, the settings files and every entry added. Print run times: 0.48 to 1.46 s, observed minimum and maximum over both runs.
    - Not measured: Tab to amend, project and local ask rules for file tools, NotebookEdit, an allow against an ask for the same file tool, untrusted workspaces, and No at the second of two prompts.
    - Hygiene: the host name in the copied session files and the account name in the shell snapshots of the eight interactive Bash cases (the comparator's install path) were replaced, as `REDACTIONS.md` lists.
+48. **P06's queue: key order on rewrite, the origin notice's row and the detailed view, 120x40.** [settings-key-order-and-detailed-view-120x40](../../../fixtures/settings/settings-key-order-and-detailed-view-120x40.json), evidence `702f0772-818a-450e-85a4-e79d8ee96f05`.
+   - Invocation: interactive at 120x40, trusted and onboarded, no arguments. Each case runs `/model claude-opus-4-6`, a `/permissions` add of `Bash(echo c09)` to the user file, or Ctrl+O followed by Ctrl+C, Ctrl+D or a paste.
+   - Preconditions, 10 cases: user files written byte for byte in one line, one holding `c09Unknown`, `theme`, `model`, `env` (`C09_B` before `C09_A`) and `permissions` (`ask` before `allow`, or `ask` alone). A project file names `claude-haiku-4-5`, which starts in manual mode, or `claude-opus-4-6`, which starts in auto mode.
+   - Observed, key order: each rewrite writes the user file once as two-space JSON with a final LF. The keys become `env`, `permissions`, `model`, `theme`, then the unknown `c09Unknown`; `{"theme", "model"}` becomes `{"model", "theme"}`. Inside `permissions`, an existing `allow` comes before an existing `ask`, and an `allow` added after a lone `ask` goes last. Inside `env` the order is kept. This is observed, not traced to code.
+   - Observed, `/model`: it prints `Set model to Opus 4.6 and saved as your default for new sessions`, and before saving sends one request to `claude-opus-4-6` with no tools and one message, `Hi`, not streamed.
+   - Observed, origin notice: with a project model of `claude-haiku-4-5`, `▎ Using Haiku 4.5 (from .claude\settings.json) · /model` is alone on row 5, in the normal view, in the Ctrl+O view and after returning. With `claude-opus-4-6` in auto mode, the auto notice takes rows 5 to 8 and row 9 reads `  1 more notice hidden (ctrl+o to expand)`. The Ctrl+O view then shows `  Using Opus 4.6 (from .claude\settings.json) · /model` on row 10, with no bar.
+   - Observed, detailed view: the footer reads `Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts` with `verbose` right-aligned.
+     - Ctrl+C returns to the normal view and keeps a draft; a second Ctrl+C clears it.
+     - Ctrl+D once, or twice 300 ms apart, does nothing.
+     - A bracketed paste changes nothing, and the composer is empty on return.
+     - The session stays open in every case.
+   - Static reading: none needed beyond P06's; the key order is stated as observed.
+   - Negative path: Ctrl+C with an empty draft, both Ctrl+D presses and the paste in the detailed view.
+   - Two runs per case in fresh profiles agreed on every snapshot's rows and inverse spans, a visible cursor, the exit status, every request, the settings files and their change sequence, and every entry added. The footer suffix and row 35's effort indicator are timed.
+   - Not measured: rewrites of the project and local files, other writers, nested unknown keys, a file with comments or a byte order mark, Ctrl+D with a draft in the detailed view, and the notepad key.
+   - Hygiene: the host name in the copied session files was replaced with `<host>`, as `REDACTIONS.md` lists.
 46. **Rule forms not yet measured, print.** [permission-rule-forms-more-print](../../../fixtures/settings/permission-rule-forms-more-print.json), evidence `c02789df-cec9-4c00-ac2f-47890a6e84eb`.
    - Invocation: `-p "Run the rule checks." --output-format json`, stdin at end of file, with or without `--allowedTools` or `--allowed-tools`. The mock queues one call: a Write, a Read then a NotebookEdit, a Glob, a Grep or a Bash command.
    - Preconditions, 37 cases: rules in the user or project file or on the command line, in a trusted workspace. `{home}\outside\notes.txt`, `{workspace}\src\a.txt`, `{workspace}\secret\data.txt`, `{workspace}\top.txt` and the notebook `{workspace}\nb\c.ipynb` exist.
