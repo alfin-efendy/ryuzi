@@ -2295,6 +2295,57 @@ mod tests {
         assert_eq!(name(Some("code\u{85}"), None), "Code\u{85}");
     }
 
+    /// The hint row of a two-line draft at 120x40 whose notice is `notice`, as the fullscreen
+    /// frame draws it: its text without the blank cells around it, and its first and last drawn
+    /// cells.
+    fn hint_row(notice: &str) -> (String, usize, usize) {
+        use super::super::view::{DraftView, Frame};
+        use ratatui::buffer::Buffer;
+        use ratatui::layout::Rect;
+        use ratatui::widgets::Widget;
+        let area = Rect::new(0, 0, 120, 40);
+        let mut buffer = Buffer::empty(area);
+        let mut text = Draft::default();
+        text.insert("a\n");
+        let frame = Frame {
+            workspace: "w",
+            draft: DraftView::new(&text, 120),
+            notice: Some(notice.into()),
+            ..Default::default()
+        };
+        (&frame).render(area, &mut buffer);
+        let row: String = (0..120u16).map(|x| buffer[(x, 34)].symbol()).collect();
+        let drawn: Vec<usize> = (0..120u16)
+            .filter(|x| buffer[(*x, 34)].symbol() != " ")
+            .map(usize::from)
+            .collect();
+        (row.trim().to_owned(), drawn[0], drawn[drawn.len() - 1])
+    }
+
+    #[test]
+    fn every_case_of_the_trim_and_ide_key_fixture() {
+        // fixtures/terminal/editor-name-trim-and-ide-keys-120x40.json: each case's variables give
+        // its hint, laid out to end at its cells. U+0085 is not trimmed, takes no cell and is not
+        // drawn; a VISUAL of U+0085 alone hides EDITOR.
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../fixtures/terminal/editor-name-trim-and-ide-keys-120x40.json"
+        ))
+        .unwrap();
+        let cases = fixture["cases"].as_array().unwrap();
+        let keys = fixture["ideKeys"].as_array().unwrap();
+        assert_eq!((cases.len(), keys.len()), (10, 15));
+        for case in cases.iter().chain(keys) {
+            let variable = |name: &str| case["env"].get(name).and_then(|v| v.as_str()).map(String::from);
+            let context = format!("{}", case["env"]);
+            let name = named_editor(variable("VISUAL"), variable("EDITOR"));
+            let (shown, first, last) = hint_row(&format!("ctrl+g to edit in {name}"));
+            assert_eq!(shown, case["hint"].as_str().unwrap(), "{context}");
+            let cells = case["cells"].as_array().unwrap();
+            let cells = (cells[0].as_u64().unwrap() as usize, cells[1].as_u64().unwrap() as usize);
+            assert_eq!((first, last), cells, "{context}");
+        }
+    }
+
     #[test]
     fn meta_tab_and_capitals_change_nothing() {
         // fixtures/terminal/esc-key-pairs-more-keys-120x40.json, withinHold.

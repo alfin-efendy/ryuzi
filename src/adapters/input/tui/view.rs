@@ -1121,6 +1121,85 @@ mod tests {
     }
 
     #[test]
+    fn the_draft_area_scrolls_around_its_middle_row() {
+        // fixtures/terminal/tall-draft-middle-row.json: every step at both sizes, Up from the last
+        // line and Down back; the view depends only on the cursor's line.
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../fixtures/terminal/tall-draft-middle-row.json"
+        ))
+        .unwrap();
+        for (width, height, lines, key) in [(80, 24, 12, "steps80x24"), (120, 40, 20, "steps120x40")]
+        {
+            let lower = usize::from(height) - 2;
+            let upper = lower - draft_area(usize::from(height)) - 1;
+            let ruled = |label: &str| match label {
+                "plain" => rule(usize::from(width)),
+                head => format!("{head}{}", rule(usize::from(width) - wrap::cells(head))),
+            };
+            let steps = fixture["expected"][key].as_array().unwrap();
+            assert_eq!(steps.len(), 2 * lines - 1, "{key}");
+            for step in steps {
+                let context = format!("{width}x{height} {}", step["at"]);
+                let line = step["cursorLine"].as_u64().unwrap() as usize;
+                let frame = Frame {
+                    workspace: "w",
+                    draft: DraftView::new(&tall(lines, line), usize::from(width)),
+                    ..Default::default()
+                };
+                let (rows, inverse) = drawn(&frame, width, height);
+                let (first, last) = step["shown"].as_str().unwrap().split_once('–').unwrap();
+                let (first, last): (usize, usize) = (first.parse().unwrap(), last.parse().unwrap());
+                assert_eq!(rows[upper], ruled(step["upperRule"].as_str().unwrap()), "{context}");
+                for (row, n) in (upper + 1..lower).zip(first..=last) {
+                    let text = match n {
+                        1 => "❯\u{a0}line 01".to_owned(),
+                        n => format!("  line {n:02}"),
+                    };
+                    assert_eq!(rows[row], text, "{context}: row {row}");
+                }
+                assert_eq!(last + 1 - first, lower - upper - 1, "{context}");
+                assert_eq!(rows[lower], ruled(step["lowerRule"].as_str().unwrap()), "{context}");
+                let cursor = step["cursor"].as_array().unwrap();
+                let cursor = (
+                    cursor[0].as_u64().unwrap() as usize,
+                    cursor[1].as_u64().unwrap() as usize,
+                );
+                assert_eq!(inverse, [cursor], "{context}");
+            }
+        }
+    }
+
+    #[test]
+    fn notices_and_rules_are_measured_in_grapheme_cells() {
+        // As wrap.rs measures text, by the comparator's count of whole graphemes
+        // (fixtures/terminal/emoji-sequences-draft-transcript-header-120x40.json: two cells for a
+        // sequence with a zero-width joiner or a skin tone), not by its characters' widths.
+        let woman = "\u{1f469}\u{200d}\u{1f4bb}";
+        let thumb = "\u{1f44d}\u{1f3fd}";
+        let hint = format!("ctrl+g to edit in {woman}");
+        assert_eq!(ending_at(&hint, 118), format!("{}{hint}", " ".repeat(98)));
+        let hint = format!("ctrl+g to edit in x{thumb}y");
+        assert_eq!(ending_at(&hint, 118), format!("{}{hint}", " ".repeat(96)));
+        // The classic footer row pads its notice by the same count.
+        let frame = Frame {
+            workspace: "w",
+            draft: DraftView::new(&draft(""), 40),
+            notice: Some(format!("in {woman}")),
+            ..Default::default()
+        };
+        assert_eq!(
+            classic_frame(40, 24, &frame)[3],
+            format!("{}in {woman}", " ".repeat(33))
+        );
+        // Narrow, wide and combined characters count as before.
+        assert_eq!(
+            labelled_rule(20, Some("↑ 5 more")),
+            format!("─── ↑ 5 more {}", rule(7))
+        );
+        assert_eq!(ending_at("漢字 e\u{301}", 8), "  漢字 e\u{301}");
+    }
+
+    #[test]
     fn the_ctrl_c_hint_wraps_at_narrow_widths_and_moves_the_frame_up() {
         // fixtures/terminal/ctrl-c-hint-narrow-widths.json.
         let cases: [(u16, &[&str]); 7] = [
