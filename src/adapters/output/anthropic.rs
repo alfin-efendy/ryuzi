@@ -10,7 +10,7 @@ use serde_json::{json, Map, Value};
 
 use super::http::{self, Endpoint};
 use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
-use crate::application::tools::ToolSpec;
+use crate::application::tools::{conform, ToolSpec};
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
 use crate::domain::session::Message;
 use crate::domain::turn::{reminder, Reply, Timeline, TurnError, Usage};
@@ -221,6 +221,7 @@ impl Anthropic {
             });
         }
         let mut stream = Stream::new(sent, model, request_id);
+        stream.tools = request.tools.to_vec();
         read_events(body, |data| stream.apply(data, delta, event))?;
         stream.finish(model)
     }
@@ -392,9 +393,28 @@ fn block(content: &Content) -> Value {
             signature,
         } => json!({"type": "thinking", "thinking": thinking, "signature": signature}),
         Content::ToolUse(call) => {
-            json!({"type": "tool_use", "id": call.id, "name": call.name, "input": call.input})
+            json!({"type": "tool_use", "id": call.id, "name": call.name, "input": echoed(call)})
         }
         Content::ToolResult(result) => tool_result(result),
+    }
+}
+
+/// A tool use's input as the comparator sends it back in the history: as conformed, except that
+/// an Edit's `replace_all` comes first (P20 differential: `{replace_all, file_path, old_string,
+/// new_string}` where the denial lists `{file_path, old_string, new_string, replace_all}`).
+fn echoed(call: &ToolUse) -> Map<String, Value> {
+    match (call.name.as_str(), call.input.get("replace_all")) {
+        ("Edit", Some(all)) => {
+            let mut input = Map::new();
+            input.insert("replace_all".to_owned(), all.clone());
+            for (name, value) in &call.input {
+                if name != "replace_all" {
+                    input.insert(name.clone(), value.clone());
+                }
+            }
+            input
+        }
+        _ => call.input.clone(),
     }
 }
 
@@ -510,6 +530,8 @@ struct Stream {
     block: Option<Streaming>,
     /// The completed blocks, in order.
     content: Vec<Content>,
+    /// The tools the request offered, whose schemas a tool use's input is conformed to.
+    tools: Vec<ToolSpec>,
     /// Whether a content block of any type has started and not stopped.
     in_block: bool,
     stop_reason: Option<String>,
@@ -556,6 +578,7 @@ impl Stream {
             started_usage: None,
             block: None,
             content: Vec::new(),
+            tools: Vec::new(),
             in_block: false,
             stop_reason: None,
             stop_reason_last: false,
@@ -697,7 +720,7 @@ impl Stream {
                                 text => serde_json::from_str::<Map<String, Value>>(text)
                                     .unwrap_or_default(),
                             };
-                            let call = ToolUse { id, name, input };
+                            let call = conform(&ToolUse { id, name, input }, &self.tools);
                             delta(Delta::ToolUse(call.clone()));
                             self.content.push(Content::ToolUse(call.clone()));
                             Block::ToolUse(call)

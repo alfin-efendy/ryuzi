@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+use serde_json::{Map, Value};
+
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
 use crate::domain::permission::{Ask, Call, Decision, Denial, Grant, Mode, Places, Policy, Source};
 use crate::domain::session::Message;
@@ -34,9 +36,9 @@ pub const TOOLS: [ToolSpec; 4] = [
     },
     ToolSpec {
         name: "Edit",
-        description: "Replaces one exact occurrence of a string in a file that was read in this \
-                      session.",
-        schema: r#"{"type":"object","properties":{"file_path":{"type":"string","description":"The absolute path of the file"},"old_string":{"type":"string","description":"The text to replace"},"new_string":{"type":"string","description":"The text to put in its place"}},"required":["file_path","old_string","new_string"],"additionalProperties":false}"#,
+        description: "Replaces an exact string in a file that was read in this session: one \
+                      occurrence, or every occurrence with replace_all.",
+        schema: r#"{"type":"object","properties":{"file_path":{"type":"string","description":"The absolute path of the file"},"old_string":{"type":"string","description":"The text to replace"},"new_string":{"type":"string","description":"The text to put in its place"},"replace_all":{"type":"boolean","default":false,"description":"Replace every occurrence of old_string"}},"required":["file_path","old_string","new_string"],"additionalProperties":false}"#,
     },
     ToolSpec {
         name: "Read",
@@ -49,6 +51,45 @@ pub const TOOLS: [ToolSpec; 4] = [
         schema: r#"{"type":"object","properties":{"file_path":{"type":"string","description":"The absolute path of the file"},"content":{"type":"string","description":"The file's whole content"}},"required":["file_path","content"],"additionalProperties":false}"#,
     },
 ];
+
+/// `call` as the comparator's input parsing leaves it, before its records, its decision and its
+/// next request see it: the members its tool's schema names in the schema's order, a default the
+/// schema gives for a missing member added in its place, then any other member as streamed
+/// (P20 differential, evidence in the clearance: a streamed `{description, command}` is reported
+/// as `{command, description}`, and an Edit gains `replace_all: false`). A tool Ryuzi does not
+/// run is left as streamed.
+pub fn conform(call: &ToolUse, tools: &[ToolSpec]) -> ToolUse {
+    let Some(tool) = tools.iter().find(|tool| tool.name == call.name) else {
+        return call.clone();
+    };
+    let Ok(Value::Object(schema)) = serde_json::from_str::<Value>(tool.schema) else {
+        return call.clone();
+    };
+    let Some(Value::Object(properties)) = schema.get("properties") else {
+        return call.clone();
+    };
+    let mut input = Map::new();
+    for (name, property) in properties {
+        match (call.input.get(name), property.get("default")) {
+            (Some(value), _) => {
+                input.insert(name.clone(), value.clone());
+            }
+            (None, Some(default)) => {
+                input.insert(name.clone(), default.clone());
+            }
+            (None, None) => {}
+        }
+    }
+    for (name, value) in &call.input {
+        if !input.contains_key(name) {
+            input.insert(name.clone(), value.clone());
+        }
+    }
+    ToolUse {
+        input,
+        ..call.clone()
+    }
+}
 
 /// The result a call the user refused or interrupted gets (ADR 0025).
 pub const REJECTED: &str = "The user doesn't want to proceed with this tool use. The tool use \
@@ -343,21 +384,28 @@ impl<E: Effects> Actions<E> {
                     Ok(text) => text,
                     Err(error) => return failed(error.to_string()),
                 };
+                let all = call
+                    .input
+                    .get("replace_all")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
                 match text.matches(old).count() {
                     0 => failed(format!(
                         "String to replace not found in file.\nString: {old}"
                     )),
-                    1 => match self.effects.write(&path, &text.replacen(old, new, 1)) {
-                        Ok(()) => {
-                            let text = format!(
-                                "The file {} has been updated successfully. (file state is \
+                    count if count == 1 || all => {
+                        match self.effects.write(&path, &text.replace(old, new)) {
+                            Ok(()) => {
+                                let text = format!(
+                                    "The file {} has been updated successfully. (file state is \
                                  current in your context — no need to Read it back)",
-                                path.display()
-                            );
-                            (ran(text, None), Report::Ran { grant, shell: None })
+                                    path.display()
+                                );
+                                (ran(text, None), Report::Ran { grant, shell: None })
+                            }
+                            Err(error) => failed(error.to_string()),
                         }
-                        Err(error) => failed(error.to_string()),
-                    },
+                    }
                     many => failed(format!(
                         "Found {many} matches of the string to replace, but replace_all is \
                          false. To replace all occurrences, set replace_all to true. To replace \
@@ -705,6 +753,33 @@ mod tests {
             actions.check(&glob),
             Check::Refuse(_, Report::Refused)
         ));
+    }
+
+    /// The input is put in its schema's order with the schema's defaults, other members after it
+    /// as streamed; a tool Ryuzi does not run is left alone.
+    #[test]
+    fn a_calls_input_is_conformed_to_its_schema() {
+        let input = |call: &ToolUse| serde_json::Value::Object(call.input.clone()).to_string();
+        let bash = call(
+            "t1",
+            "Bash",
+            r#"{"description": "d", "extra": 1, "command": "c"}"#,
+        );
+        assert_eq!(
+            input(&conform(&bash, &TOOLS)),
+            r#"{"command":"c","description":"d","extra":1}"#
+        );
+        let edit = call(
+            "t2",
+            "Edit",
+            r#"{"new_string": "b", "file_path": "f", "old_string": "a"}"#,
+        );
+        assert_eq!(
+            input(&conform(&edit, &TOOLS)),
+            r#"{"file_path":"f","old_string":"a","new_string":"b","replace_all":false}"#
+        );
+        let glob = call("t3", "Glob", r#"{"pattern": "*", "path": "."}"#);
+        assert_eq!(conform(&glob, &TOOLS), glob);
     }
 
     /// A call that needs approval runs once the user says yes; a no rejects it and stops the Turn

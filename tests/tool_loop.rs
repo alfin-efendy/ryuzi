@@ -1575,6 +1575,70 @@ fn print_interrupt_during_a_tool_call_rejects_it_and_stops_the_turn() {
     assert!(dirs.entries("workspace").is_empty());
 }
 
+/// The comparator conforms a tool use's input to its tool's schema before its records, its
+/// denials and its next request see it (P20 differential, evidence
+/// dc630df2-1c9b-4607-a3f3-59644dfdd214, cases e1-deny-json, e4-edit-norule and
+/// e7-stream-json-tool): a streamed `{description, command}` becomes `{command, description}`,
+/// and an Edit gains `replace_all: false`, last in the denial and first in the next request.
+#[test]
+fn print_conforms_a_tool_uses_input_to_its_schema() {
+    let streamed = r#"{"description": "Create a marker directory", "command": "mkdir marker"}"#;
+    let setup = Setup {
+        trusted: true,
+        ..Setup::default()
+    };
+    let json = [
+        "-p",
+        "Create the marker directory.",
+        "--output-format",
+        "json",
+    ];
+    let run = ToolRun::new(&json, &setup, |_| {
+        vec![tool_use_script("msg_t1", "toolu_t1", "Bash", streamed)]
+    });
+    let conformed = r#"{"command":"mkdir marker","description":"Create a marker directory"}"#;
+    let denial = run.result()["permission_denials"].array()[0].clone();
+    assert_eq!(denial["tool_input"].to_text(), conformed);
+    let echo = run.bodies()[1]["messages"].array()[1]["content"].array()[0].clone();
+    assert_eq!(echo["input"].to_text(), conformed);
+
+    let files = Setup {
+        trusted: true,
+        files: vec![("ws/src/a.txt", "alpha\n")],
+        ..Setup::default()
+    };
+    let run = ToolRun::new(&json, &files, |ws| {
+        let path = quote(&ws.join(r"src\a.txt").to_string_lossy());
+        vec![
+            tool_use_script(
+                "msg_t1",
+                "toolu_t1",
+                "Read",
+                &format!("{{\"file_path\": {path}}}"),
+            ),
+            tool_use_script(
+                "msg_t2",
+                "toolu_t2",
+                "Edit",
+                &format!(
+                    "{{\"file_path\": {path}, \"old_string\": \"alpha\", \"new_string\": \"beta\"}}"
+                ),
+            ),
+        ]
+    });
+    let denial = run.result()["permission_denials"].array()[0].clone();
+    assert_eq!(
+        names(&denial["tool_input"]),
+        ["file_path", "old_string", "new_string", "replace_all"]
+    );
+    assert_eq!(denial["tool_input"]["replace_all"], Json::Bool(false));
+    let echo = run.bodies()[2]["messages"].array()[3]["content"].array()[0].clone();
+    assert_eq!(
+        names(&echo["input"]),
+        ["replace_all", "file_path", "old_string", "new_string"]
+    );
+}
+
 /// The Bash tool is found where the comparator looks for Git Bash; without it Bash is not
 /// offered. This guards the lane's own precondition, so a machine without Git for Windows fails
 /// here first with a clear message.
