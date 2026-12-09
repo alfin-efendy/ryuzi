@@ -38,6 +38,12 @@ Wave 7 assignments, measured as entries 1 to 6:
 - [x] Print, piped: `--input-format stream-json --output-format stream-json --verbose` with control_request records (initialize, interrupt during a held stream, set_permission_mode) and an unknown subtype. Record the control_response records and their correlation by request_id: entry 5. The entry adds the opposite direction, `can_use_tool` with `--permission-prompt-tool stdio`.
 - [x] Print, piped, mock Bash tool_use: `--permission-prompt-tool` naming the test peer's tool, with allow and with deny replies. Record the control call's arguments and the outcome: entry 6. The test peer is [tools/mcp-peer](../../../tools/mcp-peer/README.md).
 
+Wave 9 assignments, measured as entries 7 onwards:
+
+- [x] A Streamable HTTP MCP server (type http) on loopback via `--mcp-config`, in print mode piped, with the mock sending a tool_use. Record initialize, the request headers (Mcp-Session-Id, MCP-Protocol-Version, Accept, User-Agent), notifications/initialized, tools/list, tools/call, and the session DELETE at exit. tools/mcp-peer gains a loopback HTTP mode with its own fmt, clippy and tests: entry 7. No DELETE is sent.
+- [x] An HTTP server answering a POST with a text/event-stream response, and a GET stream carrying server notifications (list_changed). Print mode, piped: entry 8.
+- [x] The legacy SSE transport (type sse): the GET endpoint event and POSTs to the message URL. Print mode, piped: entry 9.
+
 ### Probe conditions
 
 All entries share these conditions, unless an entry says otherwise:
@@ -53,6 +59,14 @@ All entries share these conditions, unless an entry says otherwise:
 - Runs and agreement: every case ran twice in separate fresh probe roots. After normalizing paths, the project key, UUIDs, ports, times, backup and session file names, the dummy key and the messaging pipe name, the runs agreed on stdout records without volatile keys, stderr, exit status, every request's model, tool names, roles and `tool_result`s, every peer log line without times, and every directory entry except the transient file-watch probe. For entries 4 and 5 they agreed on every transcript line in order; the order of the two reader threads' end-of-file markers and the profile's `.last-cleanup` (from the 5000 ms housekeeping timer of F05) are not compared. A control case for the restart rule (entry 2) was added after the first batch and ran as a batch of its own. One pilot run of entry 5's wrong-id case checked the driver and was deleted.
 - Cleanup: no Credential Manager entry was created or removed (41 target names before and after each batch), no process was left behind, and no connection left loopback. The probe roots were removed after export.
 - Hygiene: every capture was scanned for the account name, host name, home path and real-profile names. No identity term matched. In entry 5's re-measurement one profile term matched, and it is also the name of a skill that the comparator bundles; the runs had fresh profiles and homes, so the match is comparator content (the capture's REDACTIONS.md). Nothing was redacted. Each capture holds the run directories, the driver (`driver/`), the guard log, the batch logs and a `PROBE.md` with the agreement check.
+
+Wave 9 entries (7 onwards) share the conditions above, with these differences:
+
+- Proxy: the runner's port is `127.0.0.1:19160`, held by the same refusing logger. The key's suffix is `-c11w9probeA`.
+- Egress guards: `GIT_ALLOW_PROTOCOL=file`, `GIT_TERMINAL_PROMPT=0`, `GIT_SSH_COMMAND` at a logging stub that exits 255, and `BROWSER` at a logging stub that exits 0. Both stubs are in the root's `stubs/` folder; a run that started one has its log in the capture.
+- Peer: [mcp-peer](../../../tools/mcp-peer/README.md)'s HTTP mode (`--listen 127.0.0.1:0`), started by the driver before the comparator and stopped after it exits, and named by URL in `--mcp-config`. It logs every request with its headers in arrival order and name case, every response, every stream event and every connection.
+- Network: the socket watch covers the comparator process itself as well as its descendants. The wave 7 driver watched descendants only (comment of 2026-12-09 below).
+- Agreement: the peer's connection set-up and teardown records (connect, disconnect, read errors, client-side stream ends) are compared as an unordered set, because sockets close at once at exit; every other peer record is compared in order without times and client ports.
 
 ### Entries
 
@@ -103,6 +117,25 @@ All entries share these conditions, unless an entry says otherwise:
    - Built-in name: `--permission-prompt-tool Bash` removes Bash from the tools, so the call gets "No such tool available: Bash. …"; exit 0.
    - Rules first: with `--allowedTools "Bash(mkdir marker)"` the rule allows the call, and the prompt tool is never called.
    - Offer: with a prompt tool, requests add `AskUserQuestion` to C08's 14 tools, and `system/init` adds `AskUserQuestion`, `EnterPlanMode` and `ExitPlanMode`. The prompt tool itself is hidden from the model and from `system/init`.
+7. **Streamable HTTP client lifecycle, print.** [mcp-http-client-lifecycle-print](../../../fixtures/protocols/mcp-http-client-lifecycle-print.json), evidence `5c27eb2f-17cc-45da-8677-a2001f58c750`.
+   - Invocation: entry 1's, with `{"mcpServers": {"peer": {"type": "http", "url": "http://127.0.0.1:{peerPort}/mcp"}}}`, with and without `--allowedTools mcp__peer__echo`. Mode: default. Preconditions: the peer in HTTP mode with sessions and a `GET` stream; the mock sends entry 1's `tool_use`.
+   - Start-up, all before the first Provider request: `POST /mcp` `server/discover` with headers `mcp-method: server/discover` and `mcp-protocol-version: 2026-07-28`; `POST` `initialize` (entry 1's body, byte for byte) with neither MCP header, answered with `mcp-session-id: mcp-peer-session-1`; `POST` `notifications/initialized` (202); `GET /mcp` with `Accept: text/event-stream`, held open; then, on a second connection, `POST` `tools/list`. Every request after `initialize` carries `mcp-protocol-version: 2025-11-25` and `mcp-session-id: mcp-peer-session-1`.
+   - Headers: every `POST` sends `Accept: application/json, text/event-stream` and `Content-Type: application/json`, and every request `Accept-Encoding: identity` and `User-Agent: claude-code/2.1.337 (sdk-cli)`. Order and name case are in the fixture.
+   - Call: entry 1's `tools/call` on the second connection, answered `application/json`; records, `tool_result`, the denial without a rule, the deferred offer and `system/init` are entry 1's.
+   - Exit: no `DELETE` and no other request. The peer reads a reset on the `POST` connection and end of stream on the `GET`'s. `terminateSession` appears in the modules only at its definition. Stderr is empty and the exit status is 0. The MCP log adds the transport lines: the proxy variables as seen, `timeoutMs` 60000, a loopback connectivity check, `protocolEra` `legacy` and "HTTP connection closed after 0s (cleanly)".
+   - Negative paths: a stateless server (no session ID, `GET` answered 405 `Allow: POST, DELETE`) gets the same requests on one connection without `mcp-session-id`, and the 405 is not retried; the outcome is unchanged. Without the rule, no `tools/call` is sent.
+8. **POST answered as an event stream, and list_changed, print.** [mcp-http-sse-response-and-list-changed-print](../../../fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json), evidence `5c27eb2f-17cc-45da-8677-a2001f58c750`.
+   - Invocation: entry 7's with `--allowedTools mcp__peer__echo`. Preconditions: the peer sends `notifications/tools/list_changed` on every open stream when the call arrives, before answering it 1000 ms later, and lists `echo` and `approve` from then on; four variants: undeclared (`tools.listChanged` false), declared (true), declared with `POST`s answered as `text/event-stream`, and declared over the legacy transport.
+   - Event-stream answers: one `message` event per answer, then the chunked end; the client reads each answer from its stream, and the requests, connections and outcome are the declared JSON case's.
+   - Declared: the client sends `tools/list` (id 3) on a new connection as soon as the event arrives, while the call is still open, and the MCP log says "Received tools/list_changed notification, refreshing tools". The next Provider request adds, after the `tool_result`, a system-role message announcing `mcp__peer__approve` as a deferred tool now available via ToolSearch. `system/init` and the 14 tool definitions are unchanged; no stream-json record reports the change.
+   - Negative path: undeclared, the notification is ignored: no `tools/list`, no MCP log line, no added message. Both handlers in the modules register only when `tools.listChanged` is declared (or under two conditions these cases do not meet).
+   - Output: every variant exits 0 with empty stderr and `echo: hello 1` as the `tool_result`.
+9. **Legacy SSE transport, print.** [mcp-sse-legacy-print](../../../fixtures/protocols/mcp-sse-legacy-print.json), evidence `5c27eb2f-17cc-45da-8677-a2001f58c750`.
+   - Invocation: entry 7's with `{"type": "sse", "url": "http://127.0.0.1:{peerPort}/sse"}` and `--allowedTools mcp__peer__echo`.
+   - Exchange: `GET /sse` (`Accept: text/event-stream`, `Accept-Encoding: identity`, `User-Agent`, no MCP header) receives the `endpoint` event `/messages?sessionId=legacy-1`. On a second connection the client posts `initialize` (entry 1's body), `notifications/initialized`, `tools/list` and `tools/call` to that URL; each `POST` gets 202 `Accepted` and every answer arrives as a `message` event on the stream.
+   - Headers: the `POST`s carry `Accept: application/json, text/event-stream` and `Content-Type: application/json`, and `mcp-protocol-version: 2025-11-25` after `initialize`. There is no `server/discover` and never an `mcp-session-id` header.
+   - Output: entry 7's records and `tool_result`, empty stderr, exit 0. The MCP log has the SSE transport lines, without the connectivity check and options lines of type http.
+   - Negative path: at exit the stream is closed and the `POST` connection reset, with no other request. The fallback from type http to this transport when `initialize` is rejected is in the modules (gate `tengu_mcp_legacy_sse_fallback`) and not measured.
 
 ### Not covered
 
