@@ -369,3 +369,42 @@ Extend M1's `ryuzi` binary, command registry and Ratatui shell; do not create a 
   - The serial lock: other nodes held it from 17:49 to 20:51 (+07:00), so the stream cases and the lane ran after this comment's first version (`a7f7116`). This comment was updated with their results; scripts/serial.ps1 took the lock, ran both, and released it.
   - Redaction: evidence `e7879162`'s export scanned all 81 runs, ignoring letter case, for the account name, the host name, the home path and a list of real-profile terms. No run held real-profile content. 59 replacements of the host name, account name or home path were made in boot records, session files, environment records and logs, as REDACTIONS.md records. A second scan of the exported directory found none of these values. The scan list was kept outside the evidence directory and deleted after the scan. Evidence `baaeb9b4`'s export did the same for its 4 runs and logs: no real-profile content, 14 replacements, and none of the values found by the second scan. Its scan list was made again and deleted after the scan.
   - Integrated: pending until the owner integrates the branch.
+- 2026-12-10, fix round after the independent parity check, workflow under owner delegation. No code, test, fixture or clearance changed. This comment is the only change.
+  - The parity check, evidence `be9e9516-6ab2-484b-a091-deee3f01066b`, checked `5d793d1` (code `424e491`). It matched all ten P06 clearances but gave the verdict incomplete, for regression cases it did not compare:
+    - the cases whose fixtures compare millisecond bounds, which need the serial lock; other nodes held the lock from 22:03 to 01:17 (+07:00);
+    - six on-every-attempt retry variants and four batching variants with timed stdin writes, which its driver did not run.
+  - This round compared those cases, evidence `e185b149-391d-422b-b295-eb9d4b97d9a7`, checking the same commit `5d793d1` (Ryuzi's release build; `--version --verbose` names that commit). It used the retargeted drivers of `be9e9516`, themselves `1fc68baf`'s, and set each result beside the baseline those drivers use. Nothing differed from a baseline.
+    - Under the serial lock, session 1 from 02:00:27 to 03:20:58 and session 2 from 03:53:37 to 03:53:59 (+07:00):
+      - P08's 10 interactive cases (md120, long120, md80, long80, three120, think120, err400, stream80, noblock120, noblock3x120; P08-e1-80x24, P08-e3-120x40 and the interactive no-content follow-up) match step by step: 0 row, style, visible-cursor, mode and final-state differences. They have the same steps and set-apart rows as `1fc68baf`, equal file effects and history, and both targets exit 0.
+      - P03's 15 timed cases: 0 differing items, the same as `108484ee`.
+      - The 30 serial P03 cases of `7529eb10`'s p3b driver: the same steps and differing lines as `7529eb10`. Session 1 could not start conctrld and conkill, because their console-mode wrapper, tests/terminal_exit.rs built from HEAD, was not in the driver's build folder. Session 2 ran both.
+      - P04's dismiss120, long80 and long120: the same as `7529eb10`.
+      - P07's key-ctrl-c: the same as `ef56fdbc`. Both targets exit by themselves with code 1, with gaps of 790 and 786 ms between the Ctrl+C writes, and the compared screens are equal.
+      - terminal_live (P08-live-interactive) passes, and so does the pseudo-console lane: all 77 (terminal_shell 11, terminal_model 6, terminal_access 7, terminal_composer 8, terminal_default_renderer 13, terminal_discovery 15, terminal_exit 6, terminal_help 11).
+    - Print, three targets (comparator, HEAD, base `e92eb24`), no lock needed:
+      - The six on-every-attempt variants of print/connection-reset-after-response-start.json:
+        - HEAD equals base in each: masked stdout and stderr, exit status, request bodies and file listings.
+        - The comparator agrees with the fixture: exit 1, 12 requests, and in text mode the same bytes.
+        - Ryuzi sends one request, as ADR 0009 and P08-dropped-stream.json set it.
+      - The four timed-write variants of print/stream-json-input-batching.json, with the schedules of that fixture's driver (evidence `d44326a3`):
+        - In this round's driver, a wait not met within 15 s is recorded and the schedule goes on. The comparator met every wait within 0.6 s.
+        - HEAD equals base in each.
+        - Ryuzi reads stdin to its end before its first Turn, which P08-stream-json-input.json leaves unclaimed and C05 holds as queued.
+      - In every print case, the comparator's differences from HEAD equal its differences from base.
+    - Not re-run by this round: P01's stderr-closed variants whose reader closes after a first read. P01's own S1 harness covers them; in `be9e9516` it ran at this HEAD, and every Ryuzi check passed.
+    - Tests at `5d793d1`, with RYUZI_TEST_ROOT, TEMP and TMP under the probe root and provider and session variables removed:
+      - `cargo fmt --check` and `cargo clippy --all-targets --locked --offline -- -D warnings` are clean.
+      - `cargo test --locked --offline` passes: 329 unit, 4 cli_auth, 23 cli_root, 1 cli_version, 28 print (1 ignored), 21 stream_json (2 ignored), 2 terminal_discovery and 1 terminal_shell.
+      - The live Ollama lane passes: print 1 and stream_json 2.
+    - Hygiene:
+      - The comparator's SHA-256 matched the pin before the first probe and after the last (03:54:50).
+      - Credential Manager had 41 target names throughout.
+      - The git stub never ran, and no process was left.
+      - The refusing logger on the node's assigned port recorded 50 lines: 43 `CONNECT downloads.claude.ai:443` and 7 `POST /v1/messages`. All fall strictly inside comparator runs' time windows, and none inside any of Ryuzi's 69. This attribution rests on timing, because the logger has no process IDs. Each CONNECT comes 0.57-0.67 s after a comparator launch. The POSTs come from comparator runs whose cleared drivers point its base URL at the proxy, the same pattern `1fc68baf` and `be9e9516` recorded.
+    - Redaction:
+      - The export replaced the host name in 83 places and dummy keys in 519, and withheld 18 comparator session key files.
+      - The account name and home path were not found, and no real-profile content was found.
+      - A second scan found none of these values.
+      - The scan list was kept outside the evidence directory and deleted after the scan.
+  - Still unverified, unchanged from the comment above: the two-Provider paths through the live binary, and the JSON and stream-json display of a refused prompt (queued for C01).
+  - Integrated: pending until the owner integrates the branch.
