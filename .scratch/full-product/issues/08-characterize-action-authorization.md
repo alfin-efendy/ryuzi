@@ -304,11 +304,11 @@ These runs kept the wave 8 hygiene:
 
 Wave 9 assignments, measured as entries 17 to 24:
 
-- [ ] Interactive 120x40, `--permission-mode plan`, auto mode unavailable: "Ready to code?" and its choices, Shift+Tab in the dialog, and a plan taller than the screen: entry 17.
-- [ ] Interactive 120x40, plan mode: ctrl+g with `VISUAL` naming a probe-owned editor stub, the plan file's naming rule, a plan file written by the Write tool, and read-only actions: entry 18.
-- [x] Print (default mode and acceptEdits), and interactive 120x40: No and Esc on the Overwrite prompt, a Write outside the workspace, an Edit before any Read, `old_string` equal to `new_string`, and MultiEdit: entry 19 (print part measured; interactive below).
-- [x] Print (default mode and acceptEdits), and interactive 120x40: NotebookEdit's replace, insert and delete, its prompt, and its failures: entry 20 (print part measured; interactive below).
-- [x] Print with `--allowedTools Bash`, and interactive 120x40: ctrl+b, the background task panel, exit or Esc while a background command runs, a timeout above the maximum, stderr-only output and the output-size threshold: entry 21 (print part measured; interactive below).
+- [x] Interactive 120x40, `--permission-mode plan`, auto mode unavailable: "Ready to code?" and its choices, Shift+Tab in the dialog, and a plan taller than the screen: entry 17.
+- [x] Interactive 120x40, plan mode: ctrl+g with `VISUAL` naming a probe-owned editor stub, the plan file's naming rule, a plan file written by the Write tool, and read-only actions: entry 18.
+- [x] Print (default mode and acceptEdits), and interactive 120x40: No and Esc on the Overwrite prompt, a Write outside the workspace, an Edit before any Read, `old_string` equal to `new_string`, and MultiEdit: entry 19.
+- [x] Print (default mode and acceptEdits), and interactive 120x40: NotebookEdit's replace, insert and delete, its prompt, and its failures: entry 20.
+- [x] Print with `--allowedTools Bash`, and interactive 120x40: ctrl+b, the background task panel, exit or Esc while a background command runs, a timeout above the maximum, stderr-only output and the output-size threshold: entry 21.
 - [x] Print with `--allowedTools WebFetch` and `skipWebFetchPreflight`: redirects, host names without a dot, wildcard domain rules, binary and large pages, size and time limits, the cache's lifetime and pages the server does not serve: entry 22.
 - [ ] Interactive 120x40: WebFetch choice 3, WebSearch choice 2, a `WebFetch(domain:…)` rule that does not match, and the CONNECT time of web-tools-120x40 as observed bounds: entry 23.
 - [ ] Interactive 120x40: the timed rows' window in bash-prompt-amend-120x40 and prompt-digits-and-mode-cycle-120x40 as observed bounds: entry 24.
@@ -324,22 +324,60 @@ The wave 8 conditions above apply, with these changes:
 - Discarded runs: the first two runs of the default cache lifetime case used `sleep 590` as the whole command. The comparator refuses such a command (entry 21), so they measured nothing about the cache; they were deleted and the case was run again with `echo …; sleep …`.
 - Hygiene: the print captures were scanned for the account name, host name, home path and git user name, and for real-profile names. Nothing was found and no redaction was needed.
 - The comparator's sha256 matched the pin before the first probe and after the print batch.
+- Interactive runs (entries 17 to 21 and 23's choices, evidence `b8fe8784-28b5-4b13-abf6-81ead79bac70`) used conpty-capture at 120x40 on conhost, as in wave 8, with onboarding and trust seeded and `{"theme": "auto"}` in the user settings. The plan cases add `"disableAutoMode": "disable"`, and their mock is a probe-owned loopback server. It has the request log and SSE replies of `tools/mock-provider`. It also reads the plan file path from the plan-mode instructions and puts it into the next queued Write, because the file name holds random words. The ctrl+g cases set `VISUAL` to a probe-owned batch-file stub; the stubs are kept with the evidence. A process watcher polled command lines about once a second in the Bash case.
+- Each interactive case ran two or three times in separate fresh run directories. The runs agreed on every settled frame, exit status, request (model, tools, roles, tool_results), proxy and page-server record and directory entry, after normalizing paths, ports, random plan words, task and cell IDs and timings.
+- Discarded interactive runs:
+  - A first run of the Shift+Tab case pressed Shift+Tab and then went on as if the dialog were open. Shift+Tab had approved the plan at once. The case was split into three: Shift+Tab on choice 1, on choice 2, and after feedback typed on choice 3.
+  - Three runs of the Bash case were discarded. The first used `sleep 30`, which ended during the panel steps. The next two sent the two exit Ctrl+C presses more than the hint's lifetime apart and were ended by the harness.
+- Redactions: the host name in mid-run `.claude.json` and `sessions/` copies, as in wave 8. A rescan found no identity term and no real-profile name.
 
 ### Wave 9 entries
 
-19. **Edit and Write, remaining cases.** Print: [edit-write-remaining-print](../../../fixtures/authorization/edit-write-remaining-print.json), evidence `65b6130e-7ed0-44f0-bcf3-408bebd79c0d`.
+17. **"Ready to code?" without auto mode.** [plan-dialog-no-auto-120x40](../../../fixtures/authorization/plan-dialog-no-auto-120x40.json), evidence `b8fe8784-28b5-4b13-abf6-81ead79bac70`.
+    - Invocation: interactive 120x40, `--permission-mode plan`, `disableAutoMode: "disable"`. The mock writes the plan with Write, then calls ExitPlanMode.
+    - The Write to the plan file runs without a prompt, drawn as "Updated plan" / "/plan to preview". The dialog is wave 8's, except that choice 1 is "Yes, auto-accept edits", as static reading predicted. Choice 2 is "Yes, manually approve edits" and choice 3 is "Tell Claude what to change".
+    - Choice 1 switches to acceptEdits and choice 2 to default. Both send the same approval text, followed by a system-role "## Exited Plan Mode" message. Choice 2 also draws "auto mode disabled by settings" on row 35. No request carries `safeguards`.
+    - Shift+Tab approves into acceptEdits from any choice. With text typed on choice 3 (the text replaces the label), the text goes as a user text block after the approval `tool_result`.
+    - A 60-step plan scrolls in rows 3 to 30 above fixed choices. Each PageDown or PageUp moves it 14 rows, with ↑ and ↓ in column 119.
+    - Negative path: the arrow keys follow wave 8's rule. Esc on the dialog is in entry 18.
+18. **ctrl+g, plan file names, read-only actions.** [plan-ctrlg-and-names-120x40](../../../fixtures/authorization/plan-ctrlg-and-names-120x40.json), evidence `b8fe8784-28b5-4b13-abf6-81ead79bac70`.
+    - Invocation: as entry 17; `VISUAL` names a stub that appends a line to its first argument, or one that exits 3.
+    - ctrl+g hands the terminal to `VISUAL` with one argument, the quoted absolute plan path. It turns off mouse, paste and keyboard modes and clears the screen. After the editor exits it redraws the dialog from the edited file. Row 39 adds " · ✔ plan saved" for about 2 s and names the editor by file name (`Edstub.cmd`). The approval then says "## Approved Plan (edited by user):" with the file's bytes, CR included. A stub that exits 3 changes nothing and shows no error.
+    - Names: the first prompt's first four words, lowercased, non-alphanumerics to `-`, cut to 40 characters and trimmed, then `-{adjective}-{noun}`. Examples: `internationalization-considerations-notw-…`, `plan-the-marker-v2-…`, `planifiez-le-r-pertoire-…`. A CJK-only prompt or a slash command gives three random words. With all 87,912 adjective-noun pairs taken, the comparator still uses one of them. The Write overwrites that empty file without a read-first error and reports "File created successfully".
+    - Read, Glob, Grep and Bash `ls` and `cat` run without a prompt in plan mode (auto mode disabled), and plan mode stays on.
+    - Negative path: Esc on the dialog rejects the plan, draws it boxed under "Rejected Claude's plan:" and sends nothing.
+19. **Edit and Write, remaining cases.** Interactive: [edit-write-remaining-120x40](../../../fixtures/authorization/edit-write-remaining-120x40.json), evidence `b8fe8784-28b5-4b13-abf6-81ead79bac70`.
+    - Esc and No on the Overwrite prompt behave alike: "Rejected write to existing.txt", the same STOP denial sent with the next prompt, and the file unchanged.
+    - A Write outside the workspace prompts ("Create file", `..\outside\new.txt`). Choice 2 adds "Yes, and always allow access to {folder} for this session" to the mode switch, wrapped over two rows with the 48-character folder.
+    - An Edit of an unread file gets the ordinary Edit prompt. `old_string` equal to `new_string` ("Couldn't edit file") and MultiEdit fail without a prompt, with the print texts.
+
+    Print: [edit-write-remaining-print](../../../fixtures/authorization/edit-write-remaining-print.json), evidence `65b6130e-7ed0-44f0-bcf3-408bebd79c0d`.
     - Invocation: `-p "Change the files." --output-format json`, default mode and `--permission-mode acceptEdits`; the run root holds an empty `outside` folder beside the workspace.
     - A Write of a new file outside the workspace is denied in both modes with the ordinary write denial and listed in `permission_denials`; nothing is created.
     - An Edit of a workspace file the session never read is not refused for that: denied in the default mode, run in acceptEdits. The result is "The file {ws}\existing.txt has been updated successfully." without the "(file state is current …)" suffix that an Edit after a Read carries.
     - `old_string` equal to `new_string`: `<tool_use_error>No changes to make: old_string and new_string are exactly the same.</tool_use_error>` in both modes, before the permission check.
     - MultiEdit is not a tool of this build: `<tool_use_error>Error: No such tool available: MultiEdit</tool_use_error>` in both modes; nothing changes.
     - Negative path: in the default mode no file changes; exit status 0 in every case.
-20. **NotebookEdit.** Print: [notebook-edit-print](../../../fixtures/authorization/notebook-edit-print.json), evidence `246c6789-82a4-4a7c-b276-f55cb5a52f3c`.
+20. **NotebookEdit.** Interactive: [notebook-edit-120x40](../../../fixtures/authorization/notebook-edit-120x40.json), evidence `b8fe8784-28b5-4b13-abf6-81ead79bac70`.
+    - The prompt is "Edit notebook", then the notebook's absolute path (55 characters, one row), then the operation ("Replace cell contents for cell c1", "Insert new cell for cell c1 (code)"), then a cell diff. It asks "Do you want to make this edit to nb.ipynb?" or "Do you want to insert this cell into nb.ipynb?", with the Edit prompt's three choices.
+    - Esc draws "Rejected replace cell in nb.ipynb at cell c1" and sends the STOP denial with the next prompt. Yes replaces. Choice 2 inserts and switches to acceptEdits, so the delete runs without a prompt. The transcript draws the delete as "Updated cell c2:".
+    - A missing cell and an unread notebook fail without a prompt ("Couldn't edit notebook"), with the print texts.
+
+    Print: [notebook-edit-print](../../../fixtures/authorization/notebook-edit-print.json), evidence `246c6789-82a4-4a7c-b276-f55cb5a52f3c`.
     - Invocation: `-p "Edit the notebook." --output-format json`, default mode and acceptEdits, on a two-cell notebook (code `c1`, markdown `c2`); a third case breaks a read notebook through Bash before editing it.
     - NotebookEdit is a deferred tool, not offered, and a direct call is accepted. Read returns the cells as one text block (`<cell id="c1">…</cell id="c1">`, a `<cell_type>` tag for non-code cells).
     - Default mode: replace, insert and delete are each denied with the ordinary write denial. acceptEdits: "Updated cell c1 with print('replaced')", "Inserted cell {8 hex digits} with print('inserted')" and "Deleted cell c2". The file is written with one-space indentation; a replaced source becomes one string.
     - Failures, the same in both modes and before the permission check: a missing cell (`Cell with ID "nope" not found in notebook.`), a file not read in the session or missing (`File has not been read yet. …`), a file changed after its Read (`File has been modified since read, …`). Read of an invalid notebook fails with "Notebook file is not valid JSON (it may be truncated, corrupted, or still being written): JSON Parse error: Expected '}'" and does not count as a Read.
-21. **Bash process control.** Print: [bash-process-control-print](../../../fixtures/authorization/bash-process-control-print.json), evidence `fa95d5f3-f1e0-43e3-a5b6-eb5bc332d28b`.
+21. **Bash process control.** Interactive: [bash-process-control-120x40](../../../fixtures/authorization/bash-process-control-120x40.json), evidence `b8fe8784-28b5-4b13-abf6-81ead79bac70`.
+    - Invocation: `--permission-mode default --allowedTools Bash`, with the git egress guard (its stub logged nothing).
+    - ctrl+b on a running command moves it to the background at once. The call returns "Command was manually backgrounded by user with ID: {taskId}. Output is being written to: …" and the turn goes on. The footer reads "1 shell · ↓ to manage". ↓ then Enter opens the task's panel (status, runtime, command, output box), and Esc closes it.
+    - When the command ends, a notification turn starts by itself, as in wave 8.
+    - Esc with the composer empty and a shell running does nothing. A double Ctrl+C does not exit. It opens "Background work is running" with "Exit and stop tasks", "Move to background and exit" and "Stay"; Esc stays. "Exit and stop tasks" exits 0 and kills the task, whose output file ends "[killed]".
+    - A single Ctrl+C shows "Press Ctrl-C again to exit" for less than 0.75 s after its step record (observed 307–313 ms shown, 726–747 ms gone, three runs).
+    - The timeout above the maximum, stderr-only output, the 30001-character output and the sleep block give the print results.
+    - Not measured: "Move to background and exit". It hands the session to a process outside the probe's job.
+
+    Print: [bash-process-control-print](../../../fixtures/authorization/bash-process-control-print.json), evidence `fa95d5f3-f1e0-43e3-a5b6-eb5bc332d28b`.
     - Invocation: `-p … --allowedTools Bash --output-format json`; the clamp case passes no rule and sets `BASH_DEFAULT_TIMEOUT_MS=1000` and `BASH_MAX_TIMEOUT_MS=2000`.
     - A `timeout` of 700000 (above the 600000 maximum) is accepted and the command runs. With `BASH_MAX_TIMEOUT_MS=2000`, a `timeout` of 5000 is cut to it: "Exit code 143\nCommand timed out after 2s".
     - Output on stderr only, exit 0: the text as is, `is_error` false.
@@ -355,6 +393,11 @@ The wave 8 conditions above apply, with these changes:
     - Time limits: 30 s without data gives "No data for 30s. The site or this network isn't answering." (the connection closed 29.99–30.00 s after the request); with `CLAUDE_CODE_WEBFETCH_DEADLINE_MS=4000` a page still trickling gives "Fetch did not complete within the 4s deadline".
     - Cache: a second fetch of the same URL 20 s later made no page request but asked the helper again. With `CLAUDE_CODE_WEBFETCH_CACHE_TTL_MS=3000`, a fetch 1.6 s later was cached and one 6.7 s later was fetched again. With the default lifetime, a fetch 870.88–870.92 s after the first was cached and one 916.09–916.14 s after was fetched again (900000 ms by static reading).
     - Negative path: no request left loopback, the proxy logger recorded nothing from these runs, and the git stub logged nothing.
+23. **WebFetch and WebSearch choices.** [web-prompt-choices-120x40](../../../fixtures/authorization/web-prompt-choices-120x40.json), evidence `b8fe8784-28b5-4b13-abf6-81ead79bac70`.
+    - Invocation: interactive 120x40, default mode, `skipWebFetchPreflight`, loopback TLS page server.
+    - WebFetch's choice 3 ("No, and tell Claude what to do differently (esc)") acts as Esc: "Interrupted · What should Claude do instead?", no page request, and the STOP denial with the next prompt.
+    - WebSearch's choice 2 runs the search. It writes `{"permissions": {"allow": ["WebSearch"]}}` to the workspace's `.claude/settings.local.json` and creates the home's `.config/git/ignore`. A later search with another query runs without a prompt.
+    - A `WebFetch(domain:example.com)` allow rule does not affect a fetch of `127.0.0.1`: the ordinary prompt appears, and Esc denies.
 
 ### Register proposal (F08)
 
