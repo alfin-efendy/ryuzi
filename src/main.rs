@@ -14,7 +14,7 @@ use adapters::output::credentials::{Memory, Protected};
 use adapters::output::openai::OpenAi;
 use adapters::output::profile::{self, GlobalState};
 use adapters::output::{git_ignore, repository, settings, temporary};
-use application::chat::{Chat, LogoutError, Provider};
+use application::chat::{Chat, Credential, LogoutError, Provider};
 use application::model::ModelSources;
 use application::workspace::{Opening, Profile};
 use domain::session::Message;
@@ -40,7 +40,11 @@ fn main() -> ExitCode {
                 // launch; the environment's Anthropic key only once the user approves it.
                 let anthropic = Arc::new(Anthropic::new(|name| env::var(name).ok()));
                 let openai = Arc::new(OpenAi::new(|name| env::var(name).ok()));
-                let key = environment_key(&anthropic);
+                let key = environment_key(
+                    Anthropic::PROVIDER,
+                    "ANTHROPIC_API_KEY",
+                    anthropic.credential(),
+                );
                 let providers: Vec<Arc<dyn Provider>> = vec![anthropic, openai];
                 let chat = Chat::new(providers, Box::new(Protected::open()));
                 // A `--model` that names no Model ends the launch before the shell opens.
@@ -187,24 +191,39 @@ fn main() -> ExitCode {
     }
 }
 
-/// The environment's key for the Anthropic adapter, when it is set and not blank.
-fn environment_key(anthropic: &Anthropic) -> Option<tui::EnvironmentKey> {
-    let credential = anthropic.credential()?;
+/// The key `credential` the environment variable `variable` gives `provider`, when it is set and
+/// not blank.
+fn environment_key(
+    provider: &'static str,
+    variable: &'static str,
+    credential: Option<Credential>,
+) -> Option<tui::EnvironmentKey> {
+    let credential = credential?;
     (!credential.secret().trim().is_empty()).then_some(tui::EnvironmentKey {
-        provider: Anthropic::PROVIDER,
-        variable: "ANTHROPIC_API_KEY",
+        provider,
+        variable,
         credential,
     })
 }
 
-/// The chat `auth status` and `auth logout` read: the build's Providers over the saved
-/// credentials, with the environment's key used without asking, as the comparator's
-/// `auth status` reports it (fixtures/access/auth-status-env-key.json). Nothing is sent.
+/// The chat `auth status` and `auth logout` read: the build's Providers, Anthropic then OpenAI,
+/// over the saved credentials, each with its environment key used without asking, as the
+/// comparator's `auth status` reports its key (fixtures/access/auth-status-env-key.json) and as
+/// print mode uses the OpenAI key. Nothing is sent.
 fn access_chat() -> Chat {
     let anthropic = Arc::new(Anthropic::new(|name| env::var(name).ok()));
-    let key = environment_key(&anthropic);
-    let mut chat = Chat::new(vec![anthropic], Box::new(Protected::open()));
-    if let Some(key) = key {
+    let openai = Arc::new(OpenAi::new(|name| env::var(name).ok()));
+    let keys = [
+        environment_key(
+            Anthropic::PROVIDER,
+            "ANTHROPIC_API_KEY",
+            anthropic.credential(),
+        ),
+        environment_key(OpenAi::PROVIDER, "OPENAI_API_KEY", openai.credential()),
+    ];
+    let providers: Vec<Arc<dyn Provider>> = vec![anthropic, openai];
+    let mut chat = Chat::new(providers, Box::new(Protected::open()));
+    for key in keys.into_iter().flatten() {
         chat.use_environment(key.provider, key.variable, key.credential);
     }
     chat
