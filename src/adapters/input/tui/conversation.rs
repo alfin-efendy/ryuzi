@@ -19,11 +19,11 @@ use crate::application::chat::{
     Chat, Credential, Delta, LoggedIn, LoginError, LogoutError, Outgoing,
 };
 use crate::application::tools::{
-    self, lasting_rule, run_turn, Actions, Answer, Cancel, Effects, Report, Step, INTERRUPTED,
+    self, run_turn, Actions, Answer, Cancel, Effects, Offer, Question, Report, Step, INTERRUPTED,
 };
 use crate::domain::action::{Content, ToolUse};
 use crate::domain::model::ModelRef;
-use crate::domain::permission::{Ask, Rule};
+use crate::domain::permission::Rule;
 use crate::domain::session::{Choice, Consent, Denied, Login, Message};
 use crate::domain::turn::{is_blank, TurnError};
 
@@ -75,8 +75,6 @@ pub struct Conversation {
     /// The Actions Turns run, with what saves a prompt's lasting rule; none when the shell
     /// offers no tools.
     actions: Option<(SharedActions, SaveRule)>,
-    /// The workspace, as the prompt names it.
-    working: String,
 }
 
 /// A Turn whose thread is sending its request and reading the reply.
@@ -287,7 +285,7 @@ pub(super) fn gerund(description: &str) -> String {
 enum Event {
     Delta(Delta),
     /// A call needs approval; the answer goes back on the sender.
-    Ask(ToolUse, Ask, Sender<Answer>),
+    Ask(ToolUse, Question, Sender<Answer>),
     /// The call is about to run.
     Running,
     /// The call ran or was refused.
@@ -296,49 +294,51 @@ enum Event {
     End(Result<Option<tools::Turn>, TurnError>),
 }
 
-/// The permission prompt: the call, why it needs approval, the focused choice, how many Downs
+/// The permission prompt: the call, what it is asked with, the focused choice, how many Downs
 /// past the last choice have not been undone by an Up yet, and where the answer goes.
 struct Prompt {
     call: ToolUse,
-    ask: Ask,
+    question: Question,
     focus: usize,
     past: usize,
     reply: Sender<Answer>,
 }
 
 impl Prompt {
-    /// The choices: Yes, the second choice (for a file change, acceptEdits for the Session), and
-    /// No. Ryuzi has no auto-mode choice (ADR 0025).
-    fn choices(&self, working: &str) -> Vec<(String, Answer)> {
-        let second = match (&self.ask, self.call.name.as_str()) {
-            (Ask::ShellPath { .. }, _) => (
-                format!("Yes, and always allow access to {working} from this project"),
-                Answer::Always,
-            ),
-            (ask @ Ask::Command(_), _) => match lasting_rule(ask) {
-                Some(rule) => (
-                    format!(
-                        "Yes, and don\u{2019}t ask again for: {}",
-                        rule.content.unwrap_or_default()
-                    ),
-                    Answer::Always,
-                ),
-                None => (String::new(), Answer::Yes),
-            },
-            (_, "Write" | "Edit") => (
+    /// The choices: Yes, the second choice its offer gives, and No. Ryuzi has no auto-mode choice
+    /// (ADR 0025). The second choice names the rule it saves, the directory it adds (the
+    /// command's path, or the folder that holds a path not made yet), or the switch to
+    /// acceptEdits (fixtures/authorization/bash-repeat-approval-120x40.json,
+    /// prompt-digits-and-mode-cycle-120x40.json).
+    fn choices(&self) -> Vec<(String, Answer)> {
+        let second = match &self.question.offer {
+            Offer::Directory(dir) => Some(format!(
+                "Yes, and always allow access to {} from this project",
+                dir.display()
+            )),
+            Offer::Rule(rule) => Some(format!(
+                "Yes, and don\u{2019}t ask again for: {}",
+                rule.content.as_deref().unwrap_or_default()
+            )),
+            Offer::AcceptEdits => Some(
                 "Yes, and switch to accept edits (auto-approve file edits and common file \
                  commands) for this session"
                     .to_owned(),
-                Answer::AcceptEdits,
             ),
-            _ => (String::new(), Answer::Yes),
+            Offer::Nothing => None,
         };
         let mut choices = vec![("Yes".to_owned(), Answer::Yes)];
-        if !second.0.is_empty() {
-            choices.push(second);
-        }
+        choices.extend(second.map(|label| (label, Answer::Always)));
         choices.push(("No".to_owned(), Answer::No));
         choices
+    }
+
+    /// Whether the focused choice is the rule's: the comparator's is an input holding the rule's
+    /// words, whose cursor cell it draws after them while it has focus (P20 differential, evidence
+    /// 61488211-c61f-4abc-af5f-506be06e21b6, bash-repeat-approval-120x40). Editing those words is
+    /// not offered yet.
+    fn rule_focused(&self) -> bool {
+        self.focus == 1 && matches!(self.question.offer, Offer::Rule(_))
     }
 }
 
@@ -381,7 +381,6 @@ impl Conversation {
             save,
             detailed: false,
             actions: None,
-            working: String::new(),
         }
     }
 
@@ -390,12 +389,6 @@ impl Conversation {
     pub fn with_actions(mut self, actions: SharedActions, save_rule: SaveRule) -> Conversation {
         if let Ok(shared) = actions.lock() {
             self.chat.offer(shared.offered());
-            self.working = shared
-                .places()
-                .working
-                .first()
-                .map(|dir| dir.display().to_string())
-                .unwrap_or_default();
         }
         self.actions = Some((actions, save_rule));
         self
@@ -431,7 +424,7 @@ impl Conversation {
             // (fixtures/authorization/bash-prompt-deny-120x40.json,
             // prompt-digits-and-mode-cycle-120x40.json).
             Some(Panel::Permission(prompt)) => {
-                let count = prompt.choices(&self.working).len();
+                let count = prompt.choices().len();
                 match key {
                     Key::Up if prompt.past > 0 => prompt.past -= 1,
                     Key::Up => prompt.focus = (prompt.focus + count - 1) % count,
@@ -522,14 +515,16 @@ impl Conversation {
         let Some(Panel::Permission(prompt)) = self.panel.take() else {
             return;
         };
-        let choices = prompt.choices(&self.working);
+        let choices = prompt.choices();
         let Some((_, answer)) = choices.get(index) else {
             self.panel = Some(Panel::Permission(prompt));
             return;
         };
         if *answer == Answer::Always {
-            if let (Some(rule), Some((_, save))) = (lasting_rule(&prompt.ask), &mut self.actions) {
-                save(&rule);
+            if let (Offer::Rule(rule), Some((_, save))) =
+                (&prompt.question.offer, &mut self.actions)
+            {
+                save(rule);
             }
         }
         if let Some(call) = self
@@ -811,11 +806,11 @@ impl Conversation {
                     running.received += text.chars().count();
                 }
                 Ok(Event::Delta(Delta::ToolUse(call))) => running.show(&call, Phase::Stopped, now),
-                Ok(Event::Ask(call, ask, reply)) => {
+                Ok(Event::Ask(call, question, reply)) => {
                     running.show(&call, Phase::Asking, now);
                     self.panel = Some(Panel::Permission(Prompt {
                         call,
-                        ask,
+                        question,
                         focus: 0,
                         past: 0,
                         reply,
@@ -855,7 +850,11 @@ impl Conversation {
             // them (fixtures/terminal/esc-during-tool-call-120x40.json).
             Ok(Some(turn)) if turn.stopped => {
                 let mut messages = turn.messages;
-                if let Some(Message::UserBlocks(blocks)) = messages.last_mut() {
+                let results = messages.iter_mut().rev().find_map(|message| match message {
+                    Message::UserBlocks(blocks) => Some(blocks),
+                    _ => None,
+                });
+                if let Some(blocks) = results {
                     blocks.push(Content::Text(format!("{INTERRUPTED}\n")));
                 }
                 self.chat.finish_with(messages);
@@ -982,11 +981,26 @@ impl Conversation {
     /// The open panel's rows on a screen `width` columns wide, from the overline down.
     pub fn panel(&self, width: usize) -> Option<Vec<String>> {
         match self.panel.as_ref()? {
-            Panel::Permission(prompt) => Some(permission_rows(prompt, &self.working, width)),
+            Panel::Permission(prompt) => Some(permission_rows(prompt, width)),
             Panel::Switch(switch) => Some(switch_rows(switch, width)),
             Panel::Providers { focus } => Some(self.provider_rows(*focus, width)),
             Panel::Key { name, secret, .. } => Some(key_rows(name, secret, width)),
         }
+    }
+
+    /// The cursor cell the open panel draws on a screen `width` columns wide, as its row from the
+    /// panel's first and its column: after the rule's words while the permission prompt's rule
+    /// choice has focus.
+    pub fn panel_cursor(&self, width: usize) -> Option<(usize, usize)> {
+        let Some(Panel::Permission(prompt)) = self.panel.as_ref() else {
+            return None;
+        };
+        if !prompt.rule_focused() {
+            return None;
+        }
+        let rows = permission_rows(prompt, width);
+        let row = rows.iter().position(|row| row.starts_with(" ❯ 2. "))?;
+        Some((row, wrap::cells(&rows[row])))
     }
 
     /// The login menu in the pattern of the comparator's login-method menu
@@ -1016,8 +1030,11 @@ impl Conversation {
 /// rule, the tool's title and the call's description, the command between dashed rules, the
 /// question, the numbered choices with the focused one marked, and the key hint. Ryuzi has no
 /// auto-mode choice, so No is choice 3 (ADR 0025), and no amend input yet, so the hint names Esc
-/// only. A file change asks to make the edit to its file; its preview is P22's.
-fn permission_rows(prompt: &Prompt, working: &str, width: usize) -> Vec<String> {
+/// only. A file change asks to make the edit to its file; its preview is P22's. A blank row comes
+/// first: the transcript above the prompt keeps one blank row before its rule, and scrolls up when
+/// it would reach it, as the comparator's does (P20 differential, evidence
+/// 61488211-c61f-4abc-af5f-506be06e21b6, bash-repeat-approval-120x40's third prompt).
+fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
     let call = &prompt.call;
     let text = |key: &str| call.text(key).unwrap_or_default().to_owned();
     let name = |path: &str| {
@@ -1025,7 +1042,7 @@ fn permission_rows(prompt: &Prompt, working: &str, width: usize) -> Vec<String> 
             .file_name()
             .map_or(path.to_owned(), |name| name.to_string_lossy().into_owned())
     };
-    let mut rows = vec!["─".repeat(width)];
+    let mut rows = vec![String::new(), "─".repeat(width)];
     let question = match call.name.as_str() {
         "Bash" => {
             rows.push(" Bash command".to_owned());
@@ -1057,7 +1074,7 @@ fn permission_rows(prompt: &Prompt, working: &str, width: usize) -> Vec<String> 
         }
     };
     rows.extend([String::new(), format!(" {question}")]);
-    for (index, (label, _)) in prompt.choices(working).iter().enumerate() {
+    for (index, (label, _)) in prompt.choices().iter().enumerate() {
         let marker = if index == prompt.focus { '❯' } else { ' ' };
         rows.push(format!(" {marker} {}. {label}", index + 1));
     }
@@ -1180,9 +1197,9 @@ fn start(outgoing: Outgoing, actions: Option<SharedActions>, now: Instant) -> Ru
                     &mut actions,
                     &messages,
                     &mut |wire| outgoing.continue_with(wire, &mut delta),
-                    &mut |call, why| {
+                    &mut |call, question| {
                         let (reply, answer) = mpsc::channel();
-                        match asks.send(Event::Ask(call.clone(), why.clone(), reply)) {
+                        match asks.send(Event::Ask(call.clone(), question.clone(), reply)) {
                             Ok(()) => answer.recv().unwrap_or(Answer::No),
                             Err(_) => Answer::No,
                         }

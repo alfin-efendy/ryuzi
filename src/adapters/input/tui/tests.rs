@@ -155,6 +155,30 @@ impl Shell<'_> {
     fn rows(&self, from: usize, to: usize) -> Vec<String> {
         self.screen()[from..=to].to_vec()
     }
+
+    /// The cells drawn in inverse video at 120x40, as (row, column).
+    fn inverse(&self) -> Vec<(usize, usize)> {
+        let (_, frame) = self.frame(None, WIDTH, HEIGHT);
+        let backend = TestBackend::new(WIDTH as u16, HEIGHT as u16);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal
+            .draw(|area| area.render_widget(&frame, area.area()))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let mut cells = Vec::new();
+        for y in 0..HEIGHT as u16 {
+            for x in 0..WIDTH as u16 {
+                let style = buffer[(x, y)].style();
+                if style
+                    .add_modifier
+                    .contains(ratatui::style::Modifier::REVERSED)
+                {
+                    cells.push((usize::from(y), usize::from(x)));
+                }
+            }
+        }
+        cells
+    }
 }
 
 fn user(text: &str) -> Message {
@@ -1891,12 +1915,25 @@ impl Effects for MemoryEffects {
         })
     }
 
-    fn read(&mut self, _path: &Path) -> io::Result<String> {
+    fn read(&mut self, _path: &Path) -> io::Result<Vec<u8>> {
         Err(io::ErrorKind::NotFound.into())
     }
 
-    fn write(&mut self, _path: &Path, _content: &str) -> io::Result<()> {
+    fn write(&mut self, _path: &Path, _content: &[u8]) -> io::Result<()> {
         Ok(())
+    }
+
+    fn exists(&self, path: &Path) -> bool {
+        self.is_dir(path)
+    }
+
+    /// A folder a command made: `mkdir -p {name}` makes `D:\p\ws\{name}`.
+    fn is_dir(&self, path: &Path) -> bool {
+        self.ran.lock().unwrap().iter().any(|command| {
+            command
+                .strip_prefix("mkdir -p ")
+                .is_some_and(|name| path == Path::new(r"D:\p\ws").join(name))
+        })
     }
 }
 
@@ -2169,6 +2206,7 @@ fn choice_two_saves_a_rule_for_the_commands_first_word() {
 
     shell.enter("Again.");
     shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    assert_eq!(shell.inverse(), [], "no cursor cell while Yes has focus");
     shell.key(Key::Down);
     let screen = shell.screen();
     assert_eq!(screen[35], "   1. Yes");
@@ -2177,6 +2215,9 @@ fn choice_two_saves_a_rule_for_the_commands_first_word() {
         " ❯ 2. Yes, and don\u{2019}t ask again for: ping *"
     );
     assert_eq!(screen[39], " Esc to cancel");
+    // The rule's words are an input whose cursor cell follows them while it has focus (P20
+    // differential, evidence 61488211-c61f-4abc-af5f-506be06e21b6: inverse at column 42).
+    assert_eq!(shell.inverse(), [(36, 42)]);
     shell.key(Key::Enter);
     shell.wait(|shell| !shell.conversation.busy());
     assert_eq!(record.rules(), ["Bash(ping *)"]);
@@ -2188,6 +2229,92 @@ fn choice_two_saves_a_rule_for_the_commands_first_word() {
     assert_eq!(screen[22], "❯ Once more.");
     assert_eq!(screen[24], "  Ran 1 shell command");
     assert_eq!(screen[26], "● Third done.");
+}
+
+/// fixtures/authorization/bash-repeat-approval-120x40.json, the path case (`mkdir -p marker`):
+/// the first prompt's choice 2 names the workspace, which holds the path not made yet; once the
+/// first call made it, the second and third name `{ws}\marker`. Choice 2 runs the second call and
+/// adds that folder to the Session's working directories: the next request carries the
+/// environment update after the result, and later requests keep it, and nothing is saved. The
+/// third call prompts again. While it is open the transcript keeps a blank row above the prompt's
+/// rule and scrolls up to do so, one row less than the comparator's two because Ryuzi's prompt has
+/// no auto-mode choice (ADR 0025); after Esc it returns to its place, and nothing is sent.
+#[test]
+fn choice_two_for_a_path_adds_the_folder_for_the_session() {
+    let mut boot = Boot::default();
+    let mkdir = |id: &str| bash_call(id, "mkdir -p marker", "Create a marker directory");
+    let turns = vec![
+        vec![mkdir("toolu_c08_000021")],
+        text("First done."),
+        vec![mkdir("toolu_c08_000022")],
+        text("Second done."),
+        vec![mkdir("toolu_c08_000023")],
+        text("Third done."),
+    ];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    let choice =
+        |dir: &str| format!("   2. Yes, and always allow access to {dir} from this project");
+    shell.enter("Create the marker directory.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    assert_eq!(shell.screen()[36], choice(r"D:\p\ws"));
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+
+    shell.enter("Again.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    assert_eq!(shell.screen()[36], choice(r"D:\p\ws\marker"));
+    shell.key(Key::Down);
+    assert_eq!(shell.inverse(), [], "no cursor cell for a folder");
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert!(record.rules().is_empty(), "nothing is saved");
+
+    shell.enter("Once more.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let screen = shell.screen();
+    assert_eq!(screen[5], "❯ Create the marker directory.");
+    assert_eq!(screen[21], "❯ Once more.");
+    assert_blinking(&screen[23], "Creating a marker directory");
+    assert_eq!(screen[24], "  ⎿  $ mkdir -p marker");
+    assert_eq!(screen[25], "");
+    assert_eq!(screen[26], "─".repeat(WIDTH));
+    assert_eq!(screen[36], choice(r"D:\p\ws\marker"));
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(screen[6], "❯ Create the marker directory.");
+    assert_eq!(screen[22], "❯ Once more.");
+    assert_eq!(
+        screen[24..=26],
+        [
+            "  Did not run 1 call",
+            "  ⎿ \u{a0}$ mkdir -p marker",
+            "  ⎿ \u{a0}Interrupted · What should Ryuzi do instead?",
+        ]
+    );
+    assert!(screen[27..=35].iter().all(String::is_empty), "{screen:#?}");
+    assert_eq!(record.ran(), ["mkdir -p marker", "mkdir -p marker"]);
+
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 5, "no request after Esc");
+    let update = Message::System(
+        "# Environment update\n - Additional working directories added:\n  - D:\\p\\ws\\marker"
+            .into(),
+    );
+    assert_eq!(requests[3].messages.last(), Some(&update));
+    assert!(matches!(
+        requests[3].messages[requests[3].messages.len() - 2],
+        Message::UserBlocks(_)
+    ));
+    let later = &requests[4].messages;
+    let at = later.iter().position(|message| *message == update).unwrap();
+    assert_eq!(
+        later[at + 1..],
+        [
+            Message::AssistantBlocks(text("Second done.")),
+            user("Once more.")
+        ]
+    );
 }
 
 /// fixtures/terminal/esc-during-tool-call-120x40.json: Esc while an allowed command runs ends it

@@ -13,7 +13,7 @@ use serde_json::{Map, Value};
 
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
 use crate::domain::permission::{
-    Ask, Call, Decision, Denial, Grant, Mode, Places, Policy, Rule, Source,
+    self, Ask, Call, Decision, Denial, Grant, Mode, Places, Policy, Rule, Source,
 };
 use crate::domain::session::Message;
 use crate::domain::turn::{Reply, TurnError};
@@ -98,6 +98,16 @@ pub const REJECTED: &str = "The user doesn't want to proceed with this tool use.
                             was rejected (eg. if it was a file edit, the new_string was NOT \
                             written to the file). STOP what you are doing and wait for the user \
                             to tell you how to proceed.";
+/// The result each later call of the same reply gets once a call was refused or interrupted: the
+/// comparator's cancellation text for a tool use that did not start (static reading of its
+/// bundle, chunk-apeq4vjx.js; not measured, queued for C08).
+pub const CANCELLED: &str = "The user doesn't want to take this action right now. STOP what you \
+                             are doing and wait for the user to tell you how to proceed.";
+/// The result a tool use gets when its reply stopped for another reason than tool use, so that
+/// every tool use in the history has its result: the text the comparator's request repair gives a
+/// tool use without one (static reading, chunk-apeq4vjx.js `ensureToolResultPairing`; not
+/// measured, queued for C08).
+pub const MISSING: &str = "[Tool result missing due to internal error]";
 /// The text that follows an interrupted tool call (ADR 0025).
 pub const INTERRUPTED: &str = "[Request interrupted by user for tool use]";
 /// A Bash call that printed nothing.
@@ -140,9 +150,14 @@ pub trait Effects {
     /// Runs `command` in the shell in `cwd` until it ends, or until `cancel` is set, when its
     /// whole process tree is ended.
     fn bash(&mut self, command: &str, cwd: &Path, cancel: &Cancel) -> Result<ShellRun, String>;
-    fn read(&mut self, path: &Path) -> io::Result<String>;
+    /// The bytes of the file at `path`.
+    fn read(&mut self, path: &Path) -> io::Result<Vec<u8>>;
     /// Writes `content` to `path`, making its folder if it is missing.
-    fn write(&mut self, path: &Path, content: &str) -> io::Result<()>;
+    fn write(&mut self, path: &Path, content: &[u8]) -> io::Result<()>;
+    /// Whether something exists at `path`.
+    fn exists(&self, path: &Path) -> bool;
+    /// Whether `path` is an existing directory.
+    fn is_dir(&self, path: &Path) -> bool;
 }
 
 /// What happened to a call, as records report it.
@@ -169,8 +184,34 @@ pub enum Check {
     Run(Grant),
     /// It is refused without asking: its result and how it is reported.
     Refuse(ToolResult, Report),
-    /// It needs approval for this reason.
-    Ask(Ask),
+    /// It needs approval.
+    Ask(Question),
+}
+
+/// What a call that needs approval is put to the user with: why it needs approval, and what the
+/// prompt's second choice offers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Question {
+    pub ask: Ask,
+    pub offer: Offer,
+}
+
+/// What a prompt's second choice does besides running the call
+/// (fixtures/authorization/bash-repeat-approval-120x40.json,
+/// prompt-digits-and-mode-cycle-120x40.json).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Offer {
+    /// Allows this rule from now on, saved in the workspace's local settings: for a command
+    /// without a path target, its first word with a wildcard, `Bash(ping *)`.
+    Rule(Rule),
+    /// Adds this directory to the Session's working directories, which the next request
+    /// announces: for a command that changes a path in a working directory, the path when it is
+    /// an existing directory, and otherwise the folder that holds it.
+    Directory(PathBuf),
+    /// Switches the Session to acceptEdits: for a file change.
+    AcceptEdits,
+    /// Nothing: the prompt has no second choice.
+    Nothing,
 }
 
 /// An answer to a call that needs approval.
@@ -180,12 +221,8 @@ pub enum Answer {
     Unanswerable,
     /// Run it.
     Yes,
-    /// Run it, and allow what [`lasting_rule`] names for its reason from now on; a reason with no
-    /// such rule allows this call only (fixtures/authorization/bash-repeat-approval-120x40.json).
+    /// Run it, and do what the question's [`Offer`] says.
     Always,
-    /// Run it, and switch the Session to acceptEdits (the Edit prompt's second choice,
-    /// fixtures/authorization/prompt-digits-and-mode-cycle-120x40.json).
-    AcceptEdits,
     /// Do not run it: the Turn stops, as after an interrupt.
     No,
 }
@@ -199,12 +236,20 @@ impl Effects for Box<dyn Effects + Send> {
         (**self).bash(command, cwd, cancel)
     }
 
-    fn read(&mut self, path: &Path) -> io::Result<String> {
+    fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {
         (**self).read(path)
     }
 
-    fn write(&mut self, path: &Path, content: &str) -> io::Result<()> {
+    fn write(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
         (**self).write(path, content)
+    }
+
+    fn exists(&self, path: &Path) -> bool {
+        (**self).exists(path)
+    }
+
+    fn is_dir(&self, path: &Path) -> bool {
+        (**self).is_dir(path)
     }
 }
 
@@ -217,19 +262,29 @@ pub enum Step<'a> {
     Answered(&'a ToolUse, &'a ToolResult, &'a Report),
 }
 
-/// The rule a prompt's second choice saves for a call that needs approval for `ask`: for a
-/// command without a path target, its first word with a wildcard, `Bash(ping *)`; none for a
-/// command that changes a path in a working directory, which that choice allows once
-/// (fixtures/authorization/bash-repeat-approval-120x40.json).
-pub fn lasting_rule(ask: &Ask) -> Option<Rule> {
-    let Ask::Command(part) = ask else {
+/// The rule a prompt's second choice saves for a command without a path target: its first word
+/// with a wildcard, `Bash(ping *)` (fixtures/authorization/bash-repeat-approval-120x40.json). A
+/// command whose text hides what it does gets none, since the rule would not allow it.
+fn lasting_rule(part: &str) -> Option<Rule> {
+    if permission::hidden(part) {
         return None;
-    };
+    }
     let word = part.split_whitespace().next()?;
     Some(Rule {
         tool: "Bash".to_owned(),
         content: Some(format!("{word} *")),
     })
+}
+
+/// The text of the system message that announces working directories added to the Session, as
+/// the comparator's next request carries it after the tool_result
+/// (fixtures/authorization/bash-repeat-approval-120x40.json, the path case).
+fn directories_added(dirs: &[PathBuf]) -> String {
+    let mut text = "# Environment update\n - Additional working directories added:".to_owned();
+    for dir in dirs {
+        text.push_str(&format!("\n  - {}", dir.display()));
+    }
+    text
 }
 
 /// The Actions of a Session: the policy and places calls are judged against, the effects they
@@ -251,6 +306,54 @@ impl<E: Effects> Actions<E> {
         }
     }
 
+    /// Whether `path` was read, or written, in this Session, ignoring case as Windows does.
+    fn was_read(&self, path: &Path) -> bool {
+        self.read
+            .iter()
+            .any(|known| permission::same_path(known, path))
+    }
+
+    /// The question a call that needs approval for `ask` is put with: what its prompt's second
+    /// choice offers.
+    fn question(&self, call: &ToolUse, ask: Ask) -> Question {
+        let offer = match (&ask, call.name.as_str()) {
+            (Ask::ShellPath { path, .. }, _) => {
+                let dir = match self.effects.is_dir(path) {
+                    true => path.clone(),
+                    false => path
+                        .parent()
+                        .map_or_else(|| path.clone(), Path::to_path_buf),
+                };
+                Offer::Directory(dir)
+            }
+            (Ask::Command(part), _) => lasting_rule(part).map_or(Offer::Nothing, Offer::Rule),
+            (_, "Write" | "Edit") => Offer::AcceptEdits,
+            _ => Offer::Nothing,
+        };
+        Question { ask, offer }
+    }
+
+    /// Does what an answer's offer says: saves its rule as a local one, adds its directory to the
+    /// working directories, or switches to acceptEdits. Returns the grant the call then runs
+    /// under, and the directory when it was new.
+    fn accept(&mut self, offer: &Offer) -> (Grant, Option<PathBuf>) {
+        match offer {
+            Offer::Rule(rule) => {
+                self.policy.allow(rule.clone(), Source::Local);
+                (Grant::Rule(Source::Local), None)
+            }
+            Offer::Directory(dir) => {
+                let added = self.places.add(dir.clone()).then(|| dir.clone());
+                (Grant::Rule(Source::Session), added)
+            }
+            Offer::AcceptEdits => {
+                self.set_mode(Mode::AcceptEdits);
+                (Grant::Mode, None)
+            }
+            Offer::Nothing => (Grant::Rule(Source::Session), None),
+        }
+    }
+
     pub fn mode(&self) -> Mode {
         self.policy.mode
     }
@@ -259,17 +362,12 @@ impl<E: Effects> Actions<E> {
         self.policy.mode = mode;
     }
 
-    pub fn policy_mut(&mut self) -> &mut Policy {
-        &mut self.policy
-    }
-
-    pub fn places(&self) -> &Places {
-        &self.places
-    }
-
     /// The tools offered: those Ryuzi runs, less any a deny rule disables, and Bash only with a
-    /// shell.
+    /// shell; none without a workspace to judge calls against.
     pub fn offered(&self) -> Vec<ToolSpec> {
+        if self.places.workspace().is_none() {
+            return Vec::new();
+        }
         TOOLS
             .into_iter()
             .filter(|tool| !self.policy.disables(tool.name))
@@ -311,7 +409,7 @@ impl<E: Effects> Actions<E> {
         };
         match decision {
             Decision::Allow(grant) => Check::Run(grant),
-            Decision::Ask(ask) => Check::Ask(ask),
+            Decision::Ask(ask) => Check::Ask(self.question(call, ask)),
             Decision::Deny(denial) => {
                 let text = denial_text(name, &denial);
                 Check::Refuse(ToolResult::not_run(&call.id, text), Report::Denied)
@@ -338,7 +436,9 @@ impl<E: Effects> Actions<E> {
         match (call.name.as_str(), path) {
             ("Bash", _) => {
                 let command = call.text("command").unwrap_or_default();
-                let cwd = self.places.working.first().cloned().unwrap_or_default();
+                let Some(cwd) = self.places.workspace().map(Path::to_path_buf) else {
+                    return failed("No working directory to run the command in".into());
+                };
                 match self.effects.bash(command, &cwd, cancel) {
                     Ok(run) if run.interrupted => {
                         (ToolResult::not_run(&call.id, REJECTED), Report::Rejected)
@@ -358,13 +458,13 @@ impl<E: Effects> Actions<E> {
                 }
             }
             ("Write", Some(path)) => {
-                if path.exists() && !self.read.contains(&path) {
+                if self.effects.exists(&path) && !self.was_read(&path) {
                     return failed(
                         "File has not been read yet. Read it first before writing to it.".into(),
                     );
                 }
                 let content = call.text("content").unwrap_or_default();
-                match self.effects.write(&path, content) {
+                match self.effects.write(&path, content.as_bytes()) {
                     Ok(()) => {
                         self.read.push(path.clone());
                         let text = format!(
@@ -378,8 +478,9 @@ impl<E: Effects> Actions<E> {
                 }
             }
             ("Read", Some(path)) => match self.effects.read(&path) {
-                Ok(text) => {
+                Ok(bytes) => {
                     self.read.push(path);
+                    let text = String::from_utf8_lossy(&bytes);
                     (
                         ran(numbered(&text), None),
                         Report::Ran { grant, shell: None },
@@ -388,15 +489,17 @@ impl<E: Effects> Actions<E> {
                 Err(_) => failed(format!("File does not exist. {}", path.display())),
             },
             ("Edit", Some(path)) => {
-                if !self.read.contains(&path) {
+                if !self.was_read(&path) {
                     return failed(
                         "File has not been read yet. Read it first before writing to it.".into(),
                     );
                 }
                 let old = call.text("old_string").unwrap_or_default();
                 let new = call.text("new_string").unwrap_or_default();
-                let text = match self.effects.read(&path) {
-                    Ok(text) => text,
+                // The edit works on the file's bytes, so that bytes that are not UTF-8 elsewhere
+                // in it are kept as they are.
+                let bytes = match self.effects.read(&path) {
+                    Ok(bytes) => bytes,
                     Err(error) => return failed(error.to_string()),
                 };
                 let all = call
@@ -404,12 +507,13 @@ impl<E: Effects> Actions<E> {
                     .get("replace_all")
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
-                match text.matches(old).count() {
+                match occurrences(&bytes, old.as_bytes()) {
                     0 => failed(format!(
                         "String to replace not found in file.\nString: {old}"
                     )),
                     count if count == 1 || all => {
-                        match self.effects.write(&path, &text.replace(old, new)) {
+                        let edited = replace_bytes(&bytes, old.as_bytes(), new.as_bytes());
+                        match self.effects.write(&path, &edited) {
                             Ok(()) => {
                                 let text = format!(
                                     "The file {} has been updated successfully. (file state is \
@@ -484,18 +588,67 @@ pub fn unanswered_text(tool: &str, ask: &Ask) -> String {
     }
 }
 
-/// A shell command's result text: what it printed, without trailing line breaks, stdout then
-/// stderr; or the no-output text.
+/// A shell command's result text, as the comparator maps its output (static reading of its
+/// bundle, chunk-apeq4vjx.js; P20 differential evidence 61488211-c61f-4abc-af5f-506be06e21b6,
+/// bash-repeat-approval-120x40, where ping's leading CRLF is dropped): stdout without its leading
+/// blank lines and trailing whitespace, then stderr trimmed, each when not empty; or the no-output
+/// text.
 fn shell_text(run: &ShellRun) -> String {
-    let trim = |text: &str| text.trim_end_matches(['\n', '\r']).to_owned();
-    let parts: Vec<String> = [trim(&run.stdout), trim(&run.stderr)]
-        .into_iter()
-        .filter(|part| !part.is_empty())
-        .collect();
+    let parts: Vec<&str> = [
+        without_leading_blank_lines(&run.stdout).trim_end(),
+        run.stderr.trim(),
+    ]
+    .into_iter()
+    .filter(|part| !part.is_empty())
+    .collect();
     match parts.is_empty() {
         true => NO_OUTPUT.to_owned(),
         false => parts.join("\n"),
     }
+}
+
+/// `text` from the line after its last blank line before the first visible character: the
+/// leading whitespace up to its last line break goes, the indentation of the first line stays.
+fn without_leading_blank_lines(text: &str) -> &str {
+    let leading = text.len() - text.trim_start().len();
+    match text[..leading].rfind('\n') {
+        Some(at) => &text[at + 1..],
+        None => text,
+    }
+}
+
+/// How many times `needle` occurs in `haystack` without overlapping; none for an empty needle.
+fn occurrences(haystack: &[u8], needle: &[u8]) -> usize {
+    if needle.is_empty() {
+        return 0;
+    }
+    let mut count = 0;
+    let mut at = 0;
+    while let Some(found) = find_bytes(&haystack[at..], needle) {
+        count += 1;
+        at += found + needle.len();
+    }
+    count
+}
+
+/// `haystack` with every non-overlapping occurrence of `needle` replaced by `with`.
+fn replace_bytes(haystack: &[u8], needle: &[u8], with: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(haystack.len());
+    let mut at = 0;
+    while let Some(found) = find_bytes(&haystack[at..], needle).filter(|_| !needle.is_empty()) {
+        out.extend_from_slice(&haystack[at..at + found]);
+        out.extend_from_slice(with);
+        at += found + needle.len();
+    }
+    out.extend_from_slice(&haystack[at..]);
+    out
+}
+
+/// Where `needle` first occurs in `haystack`.
+fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack
+        .windows(needle.len().max(1))
+        .position(|window| window == needle)
 }
 
 /// A file's lines numbered from 1, each number and its line joined by a tab, as the Read tool
@@ -526,14 +679,17 @@ pub struct Turn {
 
 /// Runs a Turn from `messages`, the history and the prompt: sends them, and while a reply stops
 /// for tool use, decides each of its calls before any effect, runs or refuses it, reports it to
-/// `observe`, and sends the results with the next request. A call that needs approval is put to
-/// `ask`. A call the user refuses, or one interrupted by `cancel`, gets the rejection, and the Turn
-/// stops there without another request.
+/// `observe`, and sends the results with the next request, followed by a system message naming
+/// any working directory an answer added. A call that needs approval is put to `ask`. A call the
+/// user refuses, or one interrupted by `cancel`, gets the rejection, each later call of the same
+/// reply gets the cancellation without running, and the Turn stops there without another request.
+/// Every tool use the Turn adds to the history has its result: a reply that holds tool uses but
+/// stopped for another reason ends the Turn with [`MISSING`] for each.
 pub fn run_turn<E: Effects>(
     actions: &mut Actions<E>,
     messages: &[Message],
     send: &mut dyn FnMut(&[Message]) -> Result<Reply, TurnError>,
-    ask: &mut dyn FnMut(&ToolUse, &Ask) -> Answer,
+    ask: &mut dyn FnMut(&ToolUse, &Question) -> Answer,
     observe: &mut dyn FnMut(Step<'_>),
     cancel: &Cancel,
 ) -> Result<Turn, TurnError> {
@@ -560,6 +716,13 @@ pub fn run_turn<E: Effects>(
         };
         added.extend(blocks.clone());
         if calls.is_empty() || !tool_use {
+            if !calls.is_empty() {
+                let missing = calls
+                    .iter()
+                    .map(|call| Content::ToolResult(ToolResult::not_run(&call.id, MISSING)))
+                    .collect();
+                added.push(Message::UserBlocks(missing));
+            }
             return Ok(Turn {
                 reply: turn,
                 messages: added,
@@ -570,8 +733,15 @@ pub fn run_turn<E: Effects>(
         total = Some(turn);
         wire.extend(blocks);
         let mut results = Vec::new();
+        let mut directories = Vec::new();
         let mut stopped = false;
         for call in &calls {
+            if stopped {
+                results.push(Content::ToolResult(ToolResult::not_run(
+                    &call.id, CANCELLED,
+                )));
+                continue;
+            }
             let mut run = |actions: &mut Actions<E>, grant| {
                 observe(Step::Running);
                 actions.run(call, grant, cancel)
@@ -579,22 +749,16 @@ pub fn run_turn<E: Effects>(
             let (result, report) = match actions.check(call) {
                 Check::Run(grant) => run(actions, grant),
                 Check::Refuse(result, report) => (result, report),
-                Check::Ask(why) => match ask(call, &why) {
+                Check::Ask(question) => match ask(call, &question) {
                     Answer::Unanswerable => (
-                        ToolResult::not_run(&call.id, unanswered_text(&call.name, &why)),
+                        ToolResult::not_run(&call.id, unanswered_text(&call.name, &question.ask)),
                         Report::Denied,
                     ),
                     Answer::Yes => run(actions, Grant::Rule(Source::Session)),
-                    Answer::Always => match lasting_rule(&why) {
-                        Some(rule) => {
-                            actions.policy_mut().allow(rule, Source::Local);
-                            run(actions, Grant::Rule(Source::Local))
-                        }
-                        None => run(actions, Grant::Rule(Source::Session)),
-                    },
-                    Answer::AcceptEdits => {
-                        actions.set_mode(Mode::AcceptEdits);
-                        run(actions, Grant::Mode)
+                    Answer::Always => {
+                        let (grant, added) = actions.accept(&question.offer);
+                        directories.extend(added);
+                        run(actions, grant)
                     }
                     Answer::No => (ToolResult::not_run(&call.id, REJECTED), Report::Rejected),
                 },
@@ -604,13 +768,13 @@ pub fn run_turn<E: Effects>(
             }
             observe(Step::Answered(call, &result, &report));
             results.push(Content::ToolResult(result));
-            if report == Report::Rejected {
-                stopped = true;
-                break;
-            }
+            stopped = report == Report::Rejected;
         }
-        let message = Message::UserBlocks(results);
-        added.push(message.clone());
+        let mut messages = vec![Message::UserBlocks(results)];
+        if !directories.is_empty() {
+            messages.push(Message::System(directories_added(&directories)));
+        }
+        added.extend(messages.iter().cloned());
         if stopped {
             return Ok(Turn {
                 reply: total.expect("a reply"),
@@ -619,7 +783,7 @@ pub fn run_turn<E: Effects>(
                 stopped: true,
             });
         }
-        wire.push(message);
+        wire.extend(messages);
     }
 }
 
@@ -631,10 +795,11 @@ mod tests {
     use std::collections::HashMap;
     use std::time::Instant;
 
-    /// Effects in memory: files, and a shell whose commands print nothing.
+    /// Effects in memory: files, folders, and a shell whose commands print nothing.
     #[derive(Default)]
     struct Memory {
-        files: HashMap<PathBuf, String>,
+        files: HashMap<PathBuf, Vec<u8>>,
+        folders: Vec<PathBuf>,
         commands: Vec<String>,
     }
 
@@ -652,16 +817,26 @@ mod tests {
             })
         }
 
-        fn read(&mut self, path: &Path) -> io::Result<String> {
+        /// The file at `path`, its name's case ignored as on Windows.
+        fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {
             self.files
-                .get(path)
-                .cloned()
+                .iter()
+                .find(|(file, _)| permission::same_path(file, path))
+                .map(|(_, bytes)| bytes.clone())
                 .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
         }
 
-        fn write(&mut self, path: &Path, content: &str) -> io::Result<()> {
+        fn write(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
             self.files.insert(path.to_path_buf(), content.to_owned());
             Ok(())
+        }
+
+        fn exists(&self, path: &Path) -> bool {
+            self.files.contains_key(path) || self.is_dir(path)
+        }
+
+        fn is_dir(&self, path: &Path) -> bool {
+            self.folders.iter().any(|folder| folder == path)
         }
     }
 
@@ -832,8 +1007,12 @@ mod tests {
                     sent += 1;
                     Ok(replies.pop().unwrap())
                 },
-                &mut |_, why| {
-                    assert_eq!(*why, Ask::Command("ping -n 1 127.0.0.1".into()));
+                &mut |_, question| {
+                    assert_eq!(question.ask, Ask::Command("ping -n 1 127.0.0.1".into()));
+                    assert_eq!(
+                        question.offer,
+                        Offer::Rule(Rule::parse("Bash(ping *)").unwrap())
+                    );
                     answer
                 },
                 &mut |_| {},
@@ -882,6 +1061,190 @@ mod tests {
             result.content,
             r"The file D:\p\ws\a.txt has been updated successfully. (file state is current in your context — no need to Read it back)"
         );
-        assert_eq!(memory.files[&file], "beta\n");
+        assert_eq!(memory.files[&file], b"beta\n");
+    }
+
+    /// An Edit replaces bytes, so bytes that are not UTF-8 elsewhere in the file are kept; a path
+    /// read in another case counts as read, as Windows paths ignore case.
+    #[test]
+    fn edit_keeps_other_bytes_and_ignores_the_paths_case() {
+        let mut memory = Memory::default();
+        let file = PathBuf::from(r"D:\p\ws\a.txt");
+        memory
+            .files
+            .insert(file.clone(), b"\xff alpha \xfe\n".to_vec());
+        let launch = Launch {
+            mode: Some(Mode::AcceptEdits),
+            ..Launch::default()
+        };
+        let mut actions = Actions::new(Policy::new(&launch, &[], true), places(), &mut memory);
+        let read = call("t1", "Read", r#"{"file_path": "D:\\P\\WS\\A.TXT"}"#);
+        actions.run(&read, Grant::Workspace, &Cancel::default());
+        let edit = call(
+            "t2",
+            "Edit",
+            r#"{"file_path": "D:\\p\\ws\\a.txt", "old_string": "alpha", "new_string": "beta"}"#,
+        );
+        let (result, _) = actions.run(&edit, Grant::Mode, &Cancel::default());
+        assert_eq!(result.outcome, Outcome::Ran(None), "{}", result.content);
+        assert_eq!(memory.files[&file], b"\xff beta \xfe\n");
+    }
+
+    /// A shell command's text drops stdout's leading blank lines and trailing whitespace, as ping's
+    /// leading CRLF goes; stderr is trimmed; nothing printed gives the no-output text.
+    #[test]
+    fn a_commands_text_drops_its_leading_blank_lines() {
+        let run = |stdout: &str, stderr: &str| ShellRun {
+            stdout: stdout.into(),
+            stderr: stderr.into(),
+            code: Some(0),
+            interrupted: false,
+        };
+        assert_eq!(
+            shell_text(&run("\r\nPinging 127.0.0.1\r\n    Minimum = 0ms\r\n", "")),
+            "Pinging 127.0.0.1\r\n    Minimum = 0ms"
+        );
+        assert_eq!(shell_text(&run(" \n\n  indented\n", "")), "  indented");
+        assert_eq!(shell_text(&run("out\n", "\n err \n")), "out\nerr");
+        assert_eq!(shell_text(&run("\r\n", " ")), NO_OUTPUT);
+    }
+
+    /// Once a call is refused, each later call of the same reply gets the cancellation without
+    /// running or being asked about, and the history pairs every tool use with its result.
+    #[test]
+    fn a_refused_call_cancels_the_rest_of_its_reply() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let first = call("t1", "Bash", r#"{"command": "ping -n 1 127.0.0.1"}"#);
+        let second = call("t2", "Bash", r#"{"command": "ping -n 2 127.0.0.1"}"#);
+        let mut replies = vec![reply(
+            vec![
+                Content::ToolUse(first.clone()),
+                Content::ToolUse(second.clone()),
+            ],
+            "tool_use",
+        )];
+        let mut asked = 0;
+        let turn = run_turn(
+            &mut actions,
+            &[Message::User("Ping.".into())],
+            &mut |_| Ok(replies.pop().unwrap()),
+            &mut |_, _| {
+                asked += 1;
+                Answer::No
+            },
+            &mut |_| {},
+            &Cancel::default(),
+        )
+        .unwrap();
+        assert!(turn.stopped);
+        assert_eq!(asked, 1);
+        assert!(memory.commands.is_empty());
+        assert_eq!(
+            turn.messages.last(),
+            Some(&Message::UserBlocks(vec![
+                Content::ToolResult(ToolResult::not_run("t1", REJECTED)),
+                Content::ToolResult(ToolResult::not_run("t2", CANCELLED)),
+            ]))
+        );
+    }
+
+    /// A reply that holds a tool use but stopped for another reason ends the Turn, with the
+    /// missing-result text for each tool use, so that the next prompt's request stays valid.
+    #[test]
+    fn a_tool_use_in_a_reply_that_stopped_otherwise_gets_a_result() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let bash = call("t1", "Bash", r#"{"command": "mkdir marker"}"#);
+        let mut replies = vec![reply(vec![Content::ToolUse(bash.clone())], "max_tokens")];
+        let turn = run_turn(
+            &mut actions,
+            &[Message::User("Make it.".into())],
+            &mut |_| Ok(replies.pop().unwrap()),
+            &mut |_, _| panic!("nothing is asked"),
+            &mut |_| {},
+            &Cancel::default(),
+        )
+        .unwrap();
+        assert!(!turn.stopped);
+        assert_eq!(
+            turn.messages,
+            [
+                Message::AssistantBlocks(vec![Content::ToolUse(bash)]),
+                Message::UserBlocks(vec![Content::ToolResult(ToolResult::not_run(
+                    "t1", MISSING
+                ))]),
+            ]
+        );
+        assert!(memory.commands.is_empty());
+    }
+
+    /// fixtures/authorization/bash-repeat-approval-120x40.json, the path case: choice 2 for a
+    /// command that changes a path in the workspace offers the folder that holds a path not made
+    /// yet, then the path itself once it is a folder; accepting it adds that folder to the
+    /// working directories, and the next request carries the environment update after the
+    /// result. A folder already added is not announced again.
+    #[test]
+    fn choice_two_for_a_path_adds_a_working_directory_and_announces_it() {
+        let mut memory = Memory::default();
+        let marker = PathBuf::from(r"D:\p\ws\marker");
+        let mkdir = call("t1", "Bash", r#"{"command": "mkdir -p marker"}"#);
+        {
+            let actions = Actions::new(Policy::default(), places(), &mut memory);
+            let Check::Ask(question) = actions.check(&mkdir) else {
+                panic!("mkdir needs approval")
+            };
+            assert_eq!(question.offer, Offer::Directory(PathBuf::from(r"D:\p\ws")));
+        }
+        memory.folders.push(marker.clone());
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let Check::Ask(question) = actions.check(&mkdir) else {
+            panic!("mkdir needs approval")
+        };
+        assert_eq!(question.offer, Offer::Directory(marker.clone()));
+        let mut replies = vec![
+            reply(vec![Content::Text("Second done.".into())], "end_turn"),
+            reply(vec![Content::ToolUse(mkdir.clone())], "tool_use"),
+        ];
+        let mut sent = Vec::new();
+        run_turn(
+            &mut actions,
+            &[Message::User("Again.".into())],
+            &mut |messages| {
+                sent.push(messages.to_vec());
+                Ok(replies.pop().unwrap())
+            },
+            &mut |_, _| Answer::Always,
+            &mut |_| {},
+            &Cancel::default(),
+        )
+        .unwrap();
+        let update = r"# Environment update
+ - Additional working directories added:
+  - D:\p\ws\marker";
+        assert_eq!(sent[1].last(), Some(&Message::System(update.into())));
+        assert!(matches!(sent[1][sent[1].len() - 2], Message::UserBlocks(_)));
+        assert_eq!(actions.places.working.len(), 2);
+        assert_eq!(
+            actions.accept(&Offer::Directory(marker)),
+            (Grant::Rule(Source::Session), None)
+        );
+    }
+
+    /// Without a workspace to judge calls against, no tool is offered and every call is refused.
+    #[test]
+    fn without_a_workspace_no_tool_is_offered() {
+        let mut memory = Memory::default();
+        let empty = Places {
+            working: vec![PathBuf::new()],
+            home: None,
+        };
+        let actions = Actions::new(Policy::default(), empty, &mut memory);
+        assert!(actions.offered().is_empty());
+        let read = call("t1", "Read", r#"{"file_path": "D:\\p\\ws\\a.txt"}"#);
+        assert!(matches!(
+            actions.check(&read),
+            Check::Refuse(_, Report::Refused)
+        ));
     }
 }

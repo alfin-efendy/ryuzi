@@ -193,14 +193,20 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
             model: None,
             permissions: Launch::default(),
         }),
-        Some(["--permission-mode", mode]) => Ok(Invocation::Interactive {
-            slash_commands: true,
-            model: None,
-            permissions: Launch {
-                mode: Some(permission_mode(mode)?),
-                ..Launch::default()
-            },
-        }),
+        // The shell starts in the default mode only: a session started in acceptEdits, plan,
+        // dontAsk or bypassPermissions has no fixture yet (ADR 0025's consequences;
+        // prompt-digits-and-mode-cycle-120x40.json leaves it uncovered).
+        Some(["--permission-mode", mode]) => match permission_mode(mode)? {
+            Mode::Default => Ok(Invocation::Interactive {
+                slash_commands: true,
+                model: None,
+                permissions: Launch {
+                    mode: Some(Mode::Default),
+                    ..Launch::default()
+                },
+            }),
+            _ => Ok(Invocation::Unsupported),
+        },
         Some(["--model", model]) if !model.is_empty() && !model.starts_with('-') => {
             Ok(Invocation::Interactive {
                 slash_commands: true,

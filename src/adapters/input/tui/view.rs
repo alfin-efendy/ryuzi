@@ -442,6 +442,8 @@ pub struct Frame<'a> {
     pub startup: Option<String>,
     pub spinner: Option<String>,
     pub panel: Option<Vec<String>>,
+    /// The cursor cell the panel draws, as its row from the panel's first and its column.
+    pub panel_cursor: Option<(usize, usize)>,
     pub detailed: bool,
     /// How many rows the transcript is scrolled up from its bottom.
     pub scroll: usize,
@@ -501,6 +503,14 @@ impl Widget for &Frame<'_> {
             }
             for (index, text) in bottom.iter().enumerate() {
                 put(top + index, text);
+            }
+            if let (Some(_), Some((row, column))) = (&self.panel, self.panel_cursor) {
+                let at = (u16::try_from(column), u16::try_from(top + row));
+                if let (Ok(x), Ok(y)) = at {
+                    if let Some(cell) = buf.cell_mut((area.x + x, area.y + y)) {
+                        cell.set_style(Style::default().add_modifier(Modifier::REVERSED));
+                    }
+                }
             }
             return;
         }
@@ -711,8 +721,11 @@ pub fn echo(command: &str) -> [String; 4] {
 /// the right edge. The consent panel takes the frame's place, and a running Turn's spinner and a
 /// blank row come before it.
 pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> {
+    // A panel's leading blank row keeps the fullscreen transcript off its rule; inline, the
+    // panel starts at its rule.
     if let Some(panel) = &frame.panel {
-        return panel.clone();
+        let blank = panel.first().is_some_and(String::is_empty);
+        return panel[usize::from(blank)..].to_vec();
     }
     let mut rows = Vec::new();
     if let Some(spinner) = &frame.spinner {

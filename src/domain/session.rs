@@ -17,6 +17,9 @@ pub enum Message {
     AssistantBlocks(Vec<Content>),
     /// A user message of content blocks: the results that answer tool uses, then any text.
     UserBlocks(Vec<Content>),
+    /// A system message in the history, such as the one that announces working directories added
+    /// during the Session.
+    System(String),
 }
 
 /// Why a request would be sent.

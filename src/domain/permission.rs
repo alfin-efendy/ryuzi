@@ -148,6 +148,25 @@ pub struct Places {
 }
 
 impl Places {
+    /// The workspace: the first working directory, unless it is missing or empty, when calls have
+    /// nothing to be judged against.
+    pub fn workspace(&self) -> Option<&Path> {
+        self.working
+            .first()
+            .map(PathBuf::as_path)
+            .filter(|dir| dir.components().next().is_some())
+    }
+
+    /// Adds `dir` to the working directories, unless one of them is already `dir`; whether it was
+    /// added.
+    pub fn add(&mut self, dir: PathBuf) -> bool {
+        let new = !self.working.iter().any(|known| same_path(known, &dir));
+        if new {
+            self.working.push(dir);
+        }
+        new
+    }
+
     /// The working directory that holds `path`, if one does.
     pub fn holding(&self, path: &Path) -> Option<&Path> {
         self.working
@@ -158,7 +177,7 @@ impl Places {
 
     /// `path` resolved against the workspace, `.` and `..` removed.
     pub fn resolve(&self, path: &Path) -> PathBuf {
-        let path = match (path.is_absolute(), self.working.first()) {
+        let path = match (path.is_absolute(), self.workspace()) {
             (false, Some(root)) => root.join(path),
             _ => path.to_path_buf(),
         };
@@ -312,7 +331,10 @@ impl Policy {
     /// A command: denied when a deny rule matches any of its parts, asked when an ask rule
     /// does, run in bypassPermissions, and otherwise run only when every part is allowed, by a
     /// rule or, for a file command in a working directory, by acceptEdits
-    /// (fixtures/settings/permission-rule-forms-print.json, the compound group).
+    /// (fixtures/settings/permission-rule-forms-print.json, the compound group). A rule with a
+    /// wildcard, and acceptEdits, allow only a part whose meaning its text shows: one with an
+    /// expansion, a substitution, a redirection to a file or a home-directory word is asked about
+    /// (see [`hidden`]), as the comparator's parser asks about commands it cannot check.
     fn decide_bash(&self, command: &str, places: &Places) -> Decision {
         let parts = split_command(command);
         let matching = |list: &[(Rule, Source)], part: &str| {
@@ -332,11 +354,15 @@ impl Policy {
         }
         let mut grant = None;
         for part in &parts {
-            if let Some(source) = matching(&self.allow, part) {
+            let hidden = hidden(part);
+            let allowed = find(&self.allow, &["Bash"], |content| {
+                bash_matches(content, part) && (!hidden || !has_wildcard(content))
+            });
+            if let Some(source) = allowed {
                 grant.get_or_insert(Grant::Rule(source));
                 continue;
             }
-            let Some((name, paths)) = file_command(part, places) else {
+            let Some((name, paths)) = file_command(part, places).filter(|_| !hidden) else {
                 return Decision::Ask(Ask::Command(part.clone()));
             };
             let held: Option<Vec<&Path>> = paths.iter().map(|path| places.holding(path)).collect();
@@ -453,37 +479,88 @@ fn start_mode(launch: &Launch, sources: &[(Source, &SourceSettings)]) -> Mode {
         .unwrap_or_default()
 }
 
-/// The parts of a compound command, split at `&&`, `||`, `;`, `|` and line breaks outside
-/// quotes, each trimmed; empty parts are left out.
-pub fn split_command(command: &str) -> Vec<String> {
-    let mut parts = Vec::new();
-    let mut current = String::new();
+/// How the shell reads one character of a command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Read {
+    /// Outside quotes, where operators, expansions and redirections act.
+    Bare,
+    /// A quote that opens or closes a quoted span, or a backslash that escapes the next character.
+    Mark,
+    /// Inside single quotes, or escaped: taken as written.
+    Literal,
+    /// Inside double quotes, where `$` and backquotes still expand.
+    Double,
+}
+
+/// Each character of `command` with how the shell reads it, and whether every quote was closed.
+fn lex(command: &str) -> (Vec<(char, Read)>, bool) {
+    let mut read = Vec::new();
     let mut quote: Option<char> = None;
     let mut chars = command.chars().peekable();
     while let Some(c) = chars.next() {
-        match (quote, c) {
-            (Some(open), c) if c == open => quote = None,
-            (Some(_), _) => {}
-            (None, '\'' | '"') => quote = Some(c),
-            (None, '&') if chars.peek() == Some(&'&') => {
-                chars.next();
-                parts.push(std::mem::take(&mut current));
+        let kind = match (quote, c) {
+            (Some(open), c) if c == open => {
+                quote = None;
+                Read::Mark
+            }
+            (Some('\''), _) => Read::Literal,
+            (Some(_), '\\') if matches!(chars.peek(), Some('$' | '`' | '"' | '\\' | '\n')) => {
+                read.push((c, Read::Mark));
+                let escaped = chars.next().expect("a peeked character");
+                read.push((escaped, Read::Literal));
                 continue;
             }
-            (None, '|') => {
-                if chars.peek() == Some(&'|') {
-                    chars.next();
+            (Some(_), _) => Read::Double,
+            (None, '\'' | '"') => {
+                quote = Some(c);
+                Read::Mark
+            }
+            (None, '\\') => {
+                read.push((c, Read::Mark));
+                if let Some(escaped) = chars.next() {
+                    read.push((escaped, Read::Literal));
                 }
-                parts.push(std::mem::take(&mut current));
                 continue;
             }
-            (None, ';' | '\n') => {
+            (None, _) => Read::Bare,
+        };
+        read.push((c, kind));
+    }
+    (read, quote.is_none())
+}
+
+/// The parts of a compound command, split at `&&`, `||`, `;`, `|`, a lone `&` and line breaks
+/// that the shell reads as operators (outside quotes and not escaped), each trimmed; empty parts
+/// are left out. The `&` of a redirection (`2>&1`, `&>file`) does not split.
+pub fn split_command(command: &str) -> Vec<String> {
+    let (read, _) = lex(command);
+    let mut parts = Vec::new();
+    let mut current = String::new();
+    let mut at = 0;
+    while at < read.len() {
+        let (c, kind) = read[at];
+        let next = read.get(at + 1).copied();
+        let bare = |entry: Option<(char, Read)>, wanted: char| entry == Some((wanted, Read::Bare));
+        let previous = at.checked_sub(1).map(|before| read[before]);
+        let operator = match (kind, c) {
+            (Read::Bare, '&') if bare(next, '&') => Some(2),
+            (Read::Bare, '&') if bare(next, '>') => None,
+            (Read::Bare, '&') if bare(previous, '>') || bare(previous, '<') => None,
+            (Read::Bare, '&') => Some(1),
+            (Read::Bare, '|') if bare(next, '|') || bare(next, '&') => Some(2),
+            (Read::Bare, '|' | ';' | '\n') => Some(1),
+            _ => None,
+        };
+        match operator {
+            Some(width) => {
                 parts.push(std::mem::take(&mut current));
-                continue;
+                at += width;
             }
-            _ => {}
+            None => {
+                current.push(c);
+                at += 1;
+            }
         }
-        current.push(c);
     }
     parts.push(current);
     parts
@@ -491,6 +568,77 @@ pub fn split_command(command: &str) -> Vec<String> {
         .map(|part| part.trim().to_owned())
         .filter(|part| !part.is_empty())
         .collect()
+}
+
+/// Whether one part of a command does something its text does not show, so that no wildcard rule
+/// and no mode may allow it: a `$` expansion or a backquote outside single quotes, a redirection to
+/// or from a file other than `/dev/null` (a descriptor copy such as `2>&1` is not one), a brace,
+/// a word that starts with `~` (the home directory), or a quote left open. The comparator parses
+/// commands and asks about those it cannot check (static reading, chunk-apeq4vjx.js: "Command
+/// contains unquoted variable expansion"; chunk-10hp9tet.js, command substitution as too complex).
+pub fn hidden(part: &str) -> bool {
+    let (read, closed) = lex(part);
+    if !closed {
+        return true;
+    }
+    for (at, &(c, kind)) in read.iter().enumerate() {
+        let expanding = matches!(kind, Read::Bare | Read::Double);
+        let next = read.get(at + 1).map(|(c, _)| *c);
+        match c {
+            '$' if expanding && next.is_some_and(|next| !next.is_whitespace()) => return true,
+            '`' if expanding => return true,
+            '{' | '}' if kind == Read::Bare => return true,
+            '~' if kind == Read::Bare => {
+                let starts = match at.checked_sub(1).map(|before| read[before]) {
+                    None => true,
+                    Some((before, Read::Bare)) => {
+                        before.is_whitespace() || matches!(before, '=' | ':')
+                    }
+                    Some(_) => false,
+                };
+                if starts {
+                    return true;
+                }
+            }
+            '<' | '>' if kind == Read::Bare && !harmless_redirection(&read, at) => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Whether the redirection whose operator starts at `at` copies or closes a descriptor
+/// (`>&2`, `2<&0`, `>&-`) or targets `/dev/null`, so that it touches no file.
+fn harmless_redirection(read: &[(char, Read)], at: usize) -> bool {
+    let mut next = at + 1;
+    // `>>` and `>|`, and the second character of `&>`.
+    while read
+        .get(next)
+        .is_some_and(|&(c, kind)| kind == Read::Bare && matches!(c, '>' | '|'))
+    {
+        next += 1;
+    }
+    if read.get(next) == Some(&('&', Read::Bare)) {
+        let target: String = read[next + 1..]
+            .iter()
+            .take_while(|(c, _)| !c.is_whitespace())
+            .map(|(c, _)| *c)
+            .collect();
+        return !target.is_empty() && (target == "-" || target.chars().all(|c| c.is_ascii_digit()));
+    }
+    let target: String = read[next..]
+        .iter()
+        .skip_while(|(c, _)| *c == ' ' || *c == '\t')
+        .take_while(|(c, kind)| !(c.is_whitespace() && *kind == Read::Bare))
+        .filter(|(_, kind)| *kind != Read::Mark)
+        .map(|(c, _)| *c)
+        .collect();
+    target == "/dev/null"
+}
+
+/// Whether a Bash rule's content has a wildcard, so that it may match text it does not spell out.
+fn has_wildcard(pattern: &str) -> bool {
+    pattern.contains('*')
 }
 
 /// Whether a Bash rule's content matches one part of a command. `*` matches any text; a trailing
@@ -540,6 +688,14 @@ fn file_command(part: &str, places: &Places) -> Option<(String, Vec<PathBuf>)> {
     if !FILE_COMMANDS.contains(&name.as_str()) {
         return None;
     }
+    // An option that carries its own value, such as `--target-directory=…`, may name a path the
+    // words below do not see.
+    if arguments
+        .iter()
+        .any(|argument| argument.starts_with('-') && argument.contains('='))
+    {
+        return None;
+    }
     let paths: Vec<PathBuf> = arguments
         .iter()
         .filter(|argument| !argument.starts_with('-'))
@@ -548,21 +704,18 @@ fn file_command(part: &str, places: &Places) -> Option<(String, Vec<PathBuf>)> {
     (!paths.is_empty()).then(|| (name.clone(), paths))
 }
 
-/// The words of a simple command, split at whitespace outside quotes, the quotes removed.
+/// The words of a simple command, split at whitespace the shell reads as a separator, the quotes
+/// and escaping backslashes removed.
 fn shell_words(part: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut current: Option<String> = None;
-    let mut quote: Option<char> = None;
-    for c in part.chars() {
-        match (quote, c) {
-            (Some(open), c) if c == open => quote = None,
-            (Some(_), c) => current.get_or_insert_with(String::new).push(c),
-            (None, '\'' | '"') => {
-                quote = Some(c);
+    for (c, kind) in lex(part).0 {
+        match kind {
+            Read::Bare if c.is_whitespace() => words.extend(current.take()),
+            Read::Mark => {
                 current.get_or_insert_with(String::new);
             }
-            (None, c) if c.is_whitespace() => words.extend(current.take()),
-            (None, c) => current.get_or_insert_with(String::new).push(c),
+            _ => current.get_or_insert_with(String::new).push(c),
         }
     }
     words.extend(current);
@@ -648,7 +801,7 @@ fn segment_matches(pattern: &str, segment: &str) -> bool {
     walk(&pattern, &segment)
 }
 
-/// Whether `path` lies in `dir`, ignoring case.
+/// Whether `path` lies in `dir`, ignoring case. An empty `dir` holds nothing.
 fn inside(path: &Path, dir: &Path) -> bool {
     let parts = |path: &Path| -> Vec<String> {
         normalize(path)
@@ -657,7 +810,13 @@ fn inside(path: &Path, dir: &Path) -> bool {
             .collect()
     };
     let (path, dir) = (parts(path), parts(dir));
-    path.len() >= dir.len() && path[..dir.len()] == dir[..]
+    !dir.is_empty() && path.len() >= dir.len() && path[..dir.len()] == dir[..]
+}
+
+/// Whether two paths name the same file, ignoring case as Windows does.
+pub fn same_path(one: &Path, other: &Path) -> bool {
+    let key = |path: &Path| normalize(path).to_string_lossy().to_lowercase();
+    key(one) == key(other)
 }
 
 /// `path` with `.` removed and `..` taken back, without touching the filesystem.
@@ -1037,6 +1196,166 @@ mod tests {
         assert_eq!(
             Policy::default().decide(Call::Read(&outside), &places),
             Decision::Ask(Ask::Read(outside))
+        );
+    }
+
+    /// A lone `&` runs what follows as a command of its own, so it splits like `;`; the `&` of a
+    /// redirection does not, and an escaped or quoted operator is an argument.
+    #[test]
+    fn a_background_ampersand_splits_and_escapes_do_not() {
+        assert_eq!(
+            split_command("mkdir x & python evil.py"),
+            ["mkdir x", "python evil.py"]
+        );
+        assert_eq!(
+            split_command("git status 2>&1 | cat"),
+            ["git status 2>&1", "cat"]
+        );
+        assert_eq!(split_command("make &> log.txt"), ["make &> log.txt"]);
+        assert_eq!(
+            split_command(r"git log \' ; rm -rf x ; echo \'"),
+            [r"git log \'", "rm -rf x", r"echo \'"]
+        );
+        assert_eq!(split_command(r"echo a\;b"), [r"echo a\;b"]);
+        assert_eq!(
+            shell_words(r#"mkdir a\ b "c d" 'e'"#),
+            ["mkdir", "a b", "c d", "e"]
+        );
+    }
+
+    #[test]
+    fn expansions_substitutions_redirections_and_home_words_are_hidden() {
+        for part in [
+            "rm -rf ~",
+            "rm -rf ~/x",
+            "cp a HOME=~",
+            "rm -rf $HOME",
+            "rm -rf \"$HOME\"",
+            "rm -rf ${HOME}",
+            "touch $(curl example.invalid)",
+            "git log `rm -rf x`",
+            "git log \"$(rm -rf x)\"",
+            "git status > ~/.bashrc",
+            "git status >> log.txt",
+            "cat < /etc/passwd",
+            "cat <<EOF",
+            "diff <(ls a) <(ls b)",
+            "rm -rf {.,..}/x",
+            "echo 'open",
+            "echo $'\\x41'",
+        ] {
+            assert!(hidden(part), "{part}");
+        }
+        for part in [
+            "git status",
+            "git log HEAD~1",
+            "echo '$HOME'",
+            "echo 'a > b'",
+            r"echo \$HOME",
+            "echo c08-err >&2",
+            "git status 2>&1",
+            "git status 2>/dev/null",
+            "echo cost $",
+            "mkdir -p marker",
+        ] {
+            assert!(!hidden(part), "{part}");
+        }
+    }
+
+    /// The bypasses a review found: neither a wildcard rule nor acceptEdits allows a part that
+    /// hides what it does, and a home-directory word is asked about as a command, not as a path in
+    /// the workspace. An exact rule, or one for the whole tool, still allows what it spells out.
+    #[test]
+    fn wildcard_rules_and_accept_edits_ask_about_hidden_parts() {
+        let places = places();
+        let accept = policy(
+            Launch {
+                mode: Some(Mode::AcceptEdits),
+                ..Launch::default()
+            },
+            &[],
+            true,
+        );
+        for command in [
+            "rm -rf ~",
+            "rm -rf $HOME",
+            "mkdir x & python evil.py",
+            "touch $(curl example.invalid)",
+            "mv --target-directory=D:/elsewhere x",
+            "rm -rf {.,..}/x",
+        ] {
+            assert!(
+                matches!(
+                    accept.decide(Call::Bash(command), &places),
+                    Decision::Ask(Ask::Command(_))
+                ),
+                "{command}"
+            );
+        }
+        assert_eq!(
+            accept.decide(Call::Bash("mkdir x && touch y"), &places),
+            Decision::Allow(Grant::Mode)
+        );
+        let git = policy(
+            Launch::default(),
+            &[(Source::User, allow(&["Bash(git *)", "Bash(git:*)"]))],
+            true,
+        );
+        for command in [
+            "git status & rm -rf ~",
+            "git log $(rm -rf ~)",
+            "git status > ~/.bashrc",
+            "git log `whoami`",
+            r"git log \' ; rm -rf ~ ; echo \'",
+        ] {
+            assert!(
+                matches!(
+                    git.decide(Call::Bash(command), &places),
+                    Decision::Ask(Ask::Command(_))
+                ),
+                "{command}"
+            );
+        }
+        assert_eq!(
+            git.decide(Call::Bash("git status 2>&1"), &places),
+            Decision::Allow(Grant::Rule(Source::User))
+        );
+        assert_eq!(
+            Policy::default().decide(Call::Bash("rm -rf ~"), &places),
+            Decision::Ask(Ask::Command("rm -rf ~".into()))
+        );
+        let exact = policy(
+            Launch::default(),
+            &[(
+                Source::User,
+                allow(&[
+                    "Bash(echo started >> counter.txt)",
+                    "Bash(ping -n 30 127.0.0.1)",
+                ]),
+            )],
+            true,
+        );
+        assert_eq!(
+            exact.decide(
+                Call::Bash("echo started >> counter.txt && ping -n 30 127.0.0.1"),
+                &places
+            ),
+            Decision::Allow(Grant::Rule(Source::User))
+        );
+        let whole = policy(
+            Launch {
+                allow: vec![rule("Bash")],
+                ..Launch::default()
+            },
+            &[],
+            true,
+        );
+        assert_eq!(
+            whole.decide(
+                Call::Bash("echo c08-out; echo c08-err >&2; exit 3"),
+                &places
+            ),
+            Decision::Allow(Grant::Rule(Source::CliArg))
         );
     }
 

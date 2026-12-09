@@ -203,10 +203,10 @@ struct Launched {
     permissions: permission::Launch,
 }
 
-/// The shell's Actions in `workspace`: the command line's permissions over the user, project and
-/// local settings files of the open (trusted) Workspace, judged against it and the home
-/// directory, with Git Bash and the local files (ADR 0025: the interactive default is the default
-/// mode).
+/// The shell's Actions in `workspace`: the rules of the user, project and local settings files of
+/// the open (trusted) Workspace, judged against it and the home directory, with Git Bash and the
+/// local files. The shell starts in the default mode (ADR 0025), whatever a `defaultMode` setting
+/// says: a session started in another mode has no fixture yet.
 fn shell_actions(workspace: &Path, launch: &permission::Launch) -> SharedActions {
     let sources = settings::permission_settings(workspace);
     let sources: Vec<_> = sources
@@ -219,7 +219,8 @@ fn shell_actions(workspace: &Path, launch: &permission::Launch) -> SharedActions
     };
     let effects: Box<dyn Effects + Send> =
         Box::new(tools::Local::new(|name| std::env::var(name).ok(), false));
-    let policy = Policy::new(launch, &sources, true);
+    let mut policy = Policy::new(launch, &sources, true);
+    policy.mode = permission::Mode::Default;
     Arc::new(Mutex::new(Actions::new(policy, places, effects)))
 }
 
@@ -648,6 +649,7 @@ struct Shown {
     startup: Option<String>,
     spinner: Option<String>,
     panel: Option<Vec<String>>,
+    panel_cursor: Option<(usize, usize)>,
     detailed: bool,
     scroll: usize,
     group: Option<Vec<String>>,
@@ -882,6 +884,7 @@ impl Shell<'_> {
             startup: self.conversation.startup(),
             spinner: self.conversation.spinner(Instant::now()),
             panel: self.conversation.panel(width),
+            panel_cursor: self.conversation.panel_cursor(width),
             detailed: self.conversation.detailed(),
             scroll: self.scroll,
             group: self.conversation.group(Instant::now(), width),
@@ -898,6 +901,7 @@ impl Shell<'_> {
             startup: shown.startup.clone(),
             spinner: shown.spinner.clone(),
             panel: shown.panel.clone(),
+            panel_cursor: shown.panel_cursor,
             detailed: shown.detailed,
             scroll: shown.scroll,
             group: shown.group.clone(),

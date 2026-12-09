@@ -350,6 +350,10 @@ fn request_body(request: &Outbound<'_>, follow_up: Option<&str>) -> String {
             Message::Assistant(reply) => ("assistant", vec![text(reply)]),
             Message::AssistantBlocks(content) => ("assistant", content.iter().map(block).collect()),
             Message::UserBlocks(content) => ("user", content.iter().map(block).collect()),
+            // A system message keeps its place in the history, as the comparator sends the
+            // working directories an answer added (fixtures/authorization/
+            // bash-repeat-approval-120x40.json, the path case).
+            Message::System(update) => ("system", vec![text(update)]),
         };
         match wire.last_mut() {
             Some((previous, joined)) if *previous == role => joined.extend(blocks),

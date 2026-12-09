@@ -86,13 +86,14 @@ impl Run {
 }
 
 /// The packaged binary in `dirs` with `argv`, a dummy key and `ANTHROPIC_MODEL`, its profile in
-/// the config directory.
+/// the config directory, behind the git egress guard, as its Bash tool may find git.
 fn command(dirs: &FreshDirs, argv: &[&str]) -> Command {
     let mut command = dirs.command(argv);
     command
         .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
         .env("ANTHROPIC_API_KEY", DUMMY_KEY)
-        .env("ANTHROPIC_MODEL", MODEL);
+        .env("ANTHROPIC_MODEL", MODEL)
+        .envs(dirs.git_guard());
     command
 }
 

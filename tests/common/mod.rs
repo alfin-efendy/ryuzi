@@ -84,6 +84,31 @@ impl FreshDirs {
         vars
     }
 
+    /// The git egress guard of the workflow's run conditions, for runs whose Bash tool may run
+    /// git: git may use only file remotes and never prompts, and its ssh command is a stub that
+    /// logs its arguments to `ssh.log` in the harness folder and fails. [`FreshDirs::ssh_log`]
+    /// reads the log.
+    pub fn git_guard(&self) -> Vec<(&'static str, String)> {
+        let forward = |path: &Path| path.to_string_lossy().replace('\\', "/");
+        let stub = self.harness().join("ssh-stub.sh");
+        let log = forward(&self.harness().join("ssh.log"));
+        fs::write(
+            &stub,
+            format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{log}'\nexit 255\n"),
+        )
+        .unwrap();
+        vec![
+            ("GIT_ALLOW_PROTOCOL", "file".into()),
+            ("GIT_TERMINAL_PROMPT", "0".into()),
+            ("GIT_SSH_COMMAND", format!("sh '{}'", forward(&stub))),
+        ]
+    }
+
+    /// What the git egress guard's ssh stub logged; empty when git never tried ssh.
+    pub fn ssh_log(&self) -> String {
+        fs::read_to_string(self.harness().join("ssh.log")).unwrap_or_default()
+    }
+
     /// The packaged binary with `args`, this environment and the workspace as its directory.
     pub fn command<S: AsRef<OsStr>>(&self, args: &[S]) -> Command {
         self.command_of(env!("CARGO_BIN_EXE_ryuzi"), args)

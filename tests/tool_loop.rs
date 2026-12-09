@@ -125,11 +125,13 @@ impl ToolRun {
             .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
             .env("ANTHROPIC_API_KEY", DUMMY_KEY)
             .env("ANTHROPIC_MODEL", MODEL)
-            .env("ANTHROPIC_BASE_URL", mock.base_url());
+            .env("ANTHROPIC_BASE_URL", mock.base_url())
+            .envs(dirs.git_guard());
         for (name, value) in &setup.env {
             command.env(name, value);
         }
         let output = feed(&mut command);
+        assert_eq!(dirs.ssh_log(), "", "git tried ssh");
         ToolRun {
             output,
             requests: mock.finish(),
@@ -1423,99 +1425,17 @@ fn stream_json_reports_a_tool_call_and_its_result() {
 /// print/interrupt-during-tool-call.json: a console interrupt while the allowed `ping` runs ends
 /// its process tree at once; the call gets the rejection, the interruption follows as its own user
 /// record, no further request is sent, and the result is an error during execution with the
-/// comparator's diagnostic, num_turns 3, the one request's usage and exit status 0. The interrupt
-/// is raised as Ctrl+Break for the run's own process group in the test's console, which Ryuzi
-/// takes as it takes Ctrl+C.
+/// comparator's diagnostic, num_turns 3, the one request's usage and exit status 0. As in the
+/// fixture, the run has a hidden console of its own, and a helper attaches to it and raises
+/// CTRL_C_EVENT for all of its processes while ping runs.
 #[cfg(windows)]
 #[test]
 fn print_interrupt_during_a_tool_call_rejects_it_and_stops_the_turn() {
-    use std::io::{BufRead, BufReader};
-    use std::os::windows::process::CommandExt;
-    use std::sync::mpsc;
-    use std::time::{Duration, Instant};
-
-    const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
-    const CTRL_BREAK_EVENT: u32 = 1;
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn GenerateConsoleCtrlEvent(event: u32, group: u32) -> i32;
-    }
-
     let fixture = common::fixture("print/interrupt-during-tool-call.json");
     let expected = fixture["expected"]["records"].array();
-    let argv = fixture["argv"].strings();
-    let dirs = FreshDirs::new();
-    fs::write(
-        settings_file(&dirs, "user"),
-        "{\"permissions\":{\"allow\":[\"Bash(ping -n 30 127.0.0.1)\",\"Bash(echo c05w3-marker)\"]}}\n",
-    )
-    .unwrap();
-    let script = tool_use_script(
-        "msg_c05w3_tool_ping",
-        "toolu_c05w3_000001",
-        "Bash",
-        &bash_input(
-            "ping -n 30 127.0.0.1",
-            "Ping the loopback address for thirty seconds",
-        ),
-    );
-    let queue = dirs.harness().join("tool_ping.sse");
-    fs::write(&queue, script).unwrap();
-    let queue = queue.to_string_lossy().into_owned();
-    let mock = MockProvider::start_with(dirs.harness(), &["--queue-events", &queue]);
-    // The fixture's minimal PATH of system folders, where ping is found.
-    let system = std::env::var("SystemRoot").expect("SystemRoot");
-    let path = format!(r"{system}\system32;{system};{system}\System32\Wbem");
-    let mut command = dirs.command(&argv);
-    command
-        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
-        .env("ANTHROPIC_API_KEY", DUMMY_KEY)
-        .env("ANTHROPIC_MODEL", MODEL)
-        .env("ANTHROPIC_BASE_URL", mock.base_url())
-        .env("PATH", path)
-        .creation_flags(CREATE_NEW_PROCESS_GROUP)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = command.spawn().expect("launch the packaged binary");
-    drop(child.stdin.take());
-    let (lines, received) = mpsc::channel();
-    let stdout = child.stdout.take().unwrap();
-    let reader = std::thread::spawn(move || {
-        for line in BufReader::new(stdout).lines() {
-            let Ok(line) = line else { break };
-            if lines.send(line).is_err() {
-                break;
-            }
-        }
-    });
-    let started = Instant::now();
-    let mut records = vec![];
-    while records.len() < 2 {
-        let line = received
-            .recv_timeout(Duration::from_secs(20))
-            .expect("the tool_use record");
-        records.push(Json::parse(&line));
-    }
-    assert_eq!(records[1]["type"].str(), "assistant");
-    // Let the command start, then interrupt it.
-    std::thread::sleep(Duration::from_millis(1500));
-    // SAFETY: raises Ctrl+Break for the child's process group in this process's console.
-    let raised = unsafe { GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, child.id()) };
-    assert_ne!(
-        raised, 0,
-        "this lane needs a console to raise Ctrl+Break in"
-    );
-    let status = child.wait().unwrap();
-    reader.join().unwrap();
-    records.extend(received.try_iter().map(|line| Json::parse(&line)));
-    let mut stderr = String::new();
-    std::io::Read::read_to_string(&mut child.stderr.take().unwrap(), &mut stderr).unwrap();
-
-    assert!(
-        started.elapsed() < Duration::from_secs(15),
-        "ping was not ended"
-    );
+    let run = console_event_during_ping(console::CTRL_C_EVENT);
+    let (records, status, stderr) = (&run.records, run.status, &run.stderr);
+    assert!(run.ended_in_time, "ping was not ended");
     assert_eq!(stderr, "");
     assert_eq!(status.code(), Some(0));
     let kinds: Vec<String> = records
@@ -1571,8 +1491,224 @@ fn print_interrupt_during_a_tool_call_rejects_it_and_stops_the_turn() {
     assert_eq!(names(result), order);
     assert_eq!(result["usage"]["input_tokens"].integer(), 12);
     assert_eq!(result["usage"]["output_tokens"].integer(), 5);
-    assert_eq!(mock.finish().len(), 1, "the tool result is not sent");
-    assert!(dirs.entries("workspace").is_empty());
+    assert_eq!(run.requests, 1, "the tool result is not sent");
+    assert!(run.workspace.is_empty());
+    assert_eq!(run.ssh_log, "");
+}
+
+/// Ctrl+Break while the allowed `ping` runs ends its tree and Ryuzi with status 0 and no record
+/// after the tool_use's, as the comparator's Ctrl+Break ends a print run
+/// (print/interrupt-held-stream.json; during a tool call this is not measured).
+#[cfg(windows)]
+#[test]
+fn print_ctrl_break_during_a_tool_call_ends_the_run_without_a_record() {
+    let run = console_event_during_ping(console::CTRL_BREAK_EVENT);
+    assert!(run.ended_in_time, "ping was not ended");
+    assert_eq!(run.stderr, "");
+    assert_eq!(run.status.code(), Some(0));
+    let kinds: Vec<&str> = run
+        .records
+        .iter()
+        .map(|record| record["type"].str())
+        .collect();
+    assert_eq!(kinds, ["system", "assistant"]);
+    assert_eq!(run.requests, 1);
+    assert!(run.workspace.is_empty());
+}
+
+/// A print run of print/interrupt-during-tool-call.json's argv and allow rules, interrupted by
+/// a console event while the allowed `ping` runs.
+#[cfg(windows)]
+struct Interrupted {
+    records: Vec<Json>,
+    status: std::process::ExitStatus,
+    stderr: String,
+    requests: usize,
+    workspace: Vec<String>,
+    /// Whether the run ended within 15 s of its start, long before ping's thirty seconds.
+    ended_in_time: bool,
+    /// What the git egress guard's ssh stub logged.
+    ssh_log: String,
+}
+
+/// Runs print/interrupt-during-tool-call.json's case with the run in a hidden console of its own
+/// and raises `event` for every process attached to that console 1.5 s after the tool_use record,
+/// from a helper process that attaches to it ([`console_event_helper`]).
+#[cfg(windows)]
+fn console_event_during_ping(event: u32) -> Interrupted {
+    use std::io::{BufRead, BufReader};
+    use std::os::windows::process::CommandExt;
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let fixture = common::fixture("print/interrupt-during-tool-call.json");
+    let argv = fixture["argv"].strings();
+    let dirs = FreshDirs::new();
+    fs::write(
+        settings_file(&dirs, "user"),
+        "{\"permissions\":{\"allow\":[\"Bash(ping -n 30 127.0.0.1)\",\"Bash(echo c05w3-marker)\"]}}\n",
+    )
+    .unwrap();
+    let script = tool_use_script(
+        "msg_c05w3_tool_ping",
+        "toolu_c05w3_000001",
+        "Bash",
+        &bash_input(
+            "ping -n 30 127.0.0.1",
+            "Ping the loopback address for thirty seconds",
+        ),
+    );
+    let queue = dirs.harness().join("tool_ping.sse");
+    fs::write(&queue, script).unwrap();
+    let queue = queue.to_string_lossy().into_owned();
+    let mock = MockProvider::start_with(dirs.harness(), &["--queue-events", &queue]);
+    // The fixture's minimal PATH of system folders, where ping is found.
+    let system = std::env::var("SystemRoot").expect("SystemRoot");
+    let path = format!(r"{system}\system32;{system};{system}\System32\Wbem");
+    let mut command = dirs.command(&argv);
+    command
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+        .env("ANTHROPIC_MODEL", MODEL)
+        .env("ANTHROPIC_BASE_URL", mock.base_url())
+        .env("PATH", path)
+        .envs(dirs.git_guard())
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().expect("launch the packaged binary");
+    drop(child.stdin.take());
+    let (lines, received) = mpsc::channel();
+    let stdout = child.stdout.take().unwrap();
+    let reader = std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines() {
+            let Ok(line) = line else { break };
+            if lines.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let started = Instant::now();
+    let mut records = vec![];
+    while records.len() < 2 {
+        let line = received
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the tool_use record");
+        records.push(Json::parse(&line));
+    }
+    assert_eq!(records[1]["type"].str(), "assistant");
+    // Let the command start, then raise the event in the run's console.
+    std::thread::sleep(Duration::from_millis(1500));
+    let helper = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "console_event_helper",
+            "--exact",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(console::HELPER, format!("{}:{event}", child.id()))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output()
+        .expect("run the console helper");
+    assert!(
+        helper.status.success(),
+        "the console helper failed: {}",
+        String::from_utf8_lossy(&helper.stderr)
+    );
+    let status = child.wait().unwrap();
+    reader.join().unwrap();
+    records.extend(received.try_iter().map(|line| Json::parse(&line)));
+    let mut stderr = String::new();
+    std::io::Read::read_to_string(&mut child.stderr.take().unwrap(), &mut stderr).unwrap();
+    Interrupted {
+        records,
+        status,
+        stderr,
+        ended_in_time: started.elapsed() < Duration::from_secs(15),
+        requests: mock.finish().len(),
+        workspace: dirs.entries("workspace"),
+        ssh_log: dirs.ssh_log(),
+    }
+}
+
+/// The console events and the helper that raises one in another process's console.
+#[cfg(windows)]
+mod console {
+    pub const CTRL_C_EVENT: u32 = 0;
+    pub const CTRL_BREAK_EVENT: u32 = 1;
+    /// The variable that makes [`super::console_event_helper`] act: `{pid}:{event}`.
+    pub const HELPER: &str = "RYUZI_TEST_CONSOLE_EVENT";
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn FreeConsole() -> i32;
+        fn AttachConsole(process: u32) -> i32;
+        fn SetConsoleCtrlHandler(handler: Option<extern "system" fn(u32) -> i32>, add: i32) -> i32;
+        fn GenerateConsoleCtrlEvent(event: u32, group: u32) -> i32;
+    }
+
+    /// Takes every console event, so that the helper outlives the one it raises.
+    extern "system" fn ignore(_event: u32) -> i32 {
+        1
+    }
+
+    /// Attaches to `process`'s console and raises `event` for every process attached to it.
+    pub fn raise(process: u32, event: u32) -> Result<(), String> {
+        let error = |what: &str| Err(format!("{what}: {}", std::io::Error::last_os_error()));
+        // SAFETY: detaching from this process's console, if any, and attaching to the target's;
+        // the handler is valid for the life of the process.
+        unsafe {
+            FreeConsole();
+            if AttachConsole(process) == 0 {
+                return error("AttachConsole");
+            }
+            SetConsoleCtrlHandler(Some(ignore), 1);
+            if GenerateConsoleCtrlEvent(event, 0) == 0 {
+                return error("GenerateConsoleCtrlEvent");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            FreeConsole();
+        }
+        Ok(())
+    }
+}
+
+/// Not a check of its own: the helper process [`console_event_during_ping`] starts, which raises
+/// a console event in the run's console when the helper variable names one, and does nothing
+/// otherwise.
+#[cfg(windows)]
+#[test]
+fn console_event_helper() {
+    let Ok(target) = std::env::var(console::HELPER) else {
+        return;
+    };
+    let (process, event) = target.split_once(':').expect("{pid}:{event}");
+    console::raise(process.parse().unwrap(), event.parse().unwrap()).unwrap();
+}
+
+/// The shell starts in the default mode only: `--permission-mode` alone with another mode is
+/// not supported yet, as no fixture covers a session started in it (ADR 0025's consequences).
+#[test]
+fn the_shell_refuses_to_start_in_another_mode() {
+    for mode in ["acceptEdits", "plan", "dontAsk", "bypassPermissions"] {
+        let dirs = FreshDirs::new();
+        let output = feed(
+            dirs.command(&["--permission-mode", mode])
+                .envs(dirs.git_guard()),
+        );
+        assert_eq!(output.status.code(), Some(1), "{mode}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            "ryuzi: unsupported invocation\n",
+            "{mode}"
+        );
+        assert!(output.stdout.is_empty(), "{mode}");
+    }
 }
 
 /// The comparator conforms a tool use's input to its tool's schema before its records, its
