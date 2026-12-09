@@ -32,6 +32,10 @@ Invoke a CLI option without its required value; expand to positional inputs, ali
   - `-p --model` with no value: `error: option '--model <model>' argument missing`, exit 1, no request (cited by `P05-model-option.json`).
   - `--model` composed with the other print options: `--model <ID> -p` with the prompt on stdin, `-p "<prompt>" --model <ID> --output-format json`, and a provider-qualified ID with the prompt on stdin (cited by `P05-model-option.json`).
   - The input checks before an unusable Provider setting, with no Model: `-p` with stdin at EOF and `-p ""` with an empty `ANTHROPIC_API_KEY`, whitespace-only stdin with an `https://` base URL, and `-p --output-format stream-json` with an `https://` base URL (cited by `P05-no-model-conditions.json`).
+- [ ] Queued by [P06](../../multi-provider-chat/issues/01-offline-provider-routing.md) on 2026-12-09. P06's wave 9 clearances `P06-single-resolver.json` and `P06-print-submit.json` narrow or cite these print-mode observations from P06's differential (evidence `e7879162-819e-4801-ace6-489df85bf935`), which no fixture records. Characterize them piped, with the conditions of [input and value errors](../../../fixtures/print/input-and-value-errors.json):
+  - `-p --output-format json` with `ANTHROPIC_API_KEY` unset (r-nokey-json): one JSON result with `is_error` true, `terminal_reason` `api_error`, `api_error` `no_credential` and `Not logged in · Please run /login` as `result`; empty stderr; exit 1; no request.
+  - `-p --output-format stream-json --verbose` with `ANTHROPIC_API_KEY` unset (r-nokey-sj): `system/init`, a synthetic assistant record (`error` `authentication_failed`, `api_error` `no_credential`) and that result; exit 1; no request.
+  - `-p --model openai::gpt-5` and `-p --model ::claude-sonnet-4-6` with the dummy key (r-model-openai, r-model-empty-provider): the whole ID is sent and the reply printed, exit 0. For `openai::gpt-5`, stderr has two lines: one saying the model isn't recognized and a `[claude-code:unrecognized_model]` record.
 
 ### Wave 1: root queries and single print results
 

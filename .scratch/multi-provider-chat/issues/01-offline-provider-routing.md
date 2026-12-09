@@ -50,8 +50,13 @@ Extend M1's `ryuzi` binary, command registry and Ratatui shell; do not create a 
 - [x] Cover an empty Session with and without an available Default Model, an empty-history Provider switch, and a same-Provider change. With existing history, remove the active credential or Model, then log in to a second Provider with a default: no auto-selection or content transfer. Cancelling a subsequent selection leaves the Active Model unset.
 - [x] Give both catalogs the synthetic ID `org/model`. A bare `--model org/model` must fail without changing the selection or sending a request. The qualified form `--model provider-b::org/model` selects one Provider and transmits only `org/model` on authorized submission. Include a model ID containing `::` to catch splitting the suffix twice. A headless choice without required consent must fail without sending history.
 - [x] After confirming a transfer, inject manual/automatic compaction, suggestion, fallback and delegated dispatch intents before the next prompt: both adapters record zero Session payloads. A same-Provider model change cannot release the wait. The first permitted transfer is the explicitly submitted prompt to the selected Provider; even afterward a helper targeting the other Provider is denied. Use synthetic intents, not a live task or compaction engine.
-- [ ] Release one stream chunk at a time. Use a Ratatui test backend to verify the first chunk is visible before the final chunk arrives and the completed stream yields one reply.
-- [ ] Show the Active Model and where it came from, moved here from P02 entry 7 by [ADR 0018](../../../docs/adr/0018-show-the-model-origin-with-the-active-model.md). Compare with the [model origin display](../../../fixtures/terminal/model-origin-display.json) (evidence `f5ede7c0-32b8-426b-91ee-f703951bfcf0`): the effective model on header row 2, the `1 more notice hidden (ctrl+o to expand)` row when the project file supplies the model, and the Ctrl+O view naming the file (`.ryuzi/settings.json`, ADR 0005). With `--model` or `ANTHROPIC_MODEL` no origin notice appears ([environment model](../../../fixtures/selection/env-model-120x40.json)). The model is shown as its ID, unchanged (ADR 0001).
+- [x] Release one stream part at a time. On a Ratatui test backend, verify that the first part shows before the last one arrives as the spinner row's `↓ <N> tokens`, that no reply text is drawn before its text block ends, and that the completed stream yields one reply. This follows the characterized contract ([stream with two chunks](../../../fixtures/terminal/stream-two-chunks-120x40.json): `firstChunkVisibleBeforeFinal` is false; [P06-chunk-stream](../../full-product/clearances/P06-chunk-stream.json)).
+- [x] Show the Active Model and where it came from, moved here from P02 entry 7 by [ADR 0018](../../../docs/adr/0018-show-the-model-origin-with-the-active-model.md). Compare with the [model origin display](../../../fixtures/terminal/model-origin-display.json) (evidence `f5ede7c0-32b8-426b-91ee-f703951bfcf0`) as [P06-model-origin-display](../../full-product/clearances/P06-model-origin-display.json) reads it:
+  - the effective model on header row 2;
+  - when the project file supplies the model and the origin notice is the only notice, that notice on row 5 (`▎ Using <id> (from .ryuzi\settings.json) · /model`, ADR 0005), in the composer and in the Ctrl+O view. There is no `1 more notice hidden (ctrl+o to expand)` row: the comparator adds it only below its auto-mode notice;
+  - with `--model`, `ANTHROPIC_MODEL` ([environment model](../../../fixtures/selection/env-model-120x40.json)), the local file or the user file, no origin notice.
+
+  The model is shown as its ID, unchanged (ADR 0001).
 - [x] With dependencies cached, `cargo test --offline` must pass without provider credentials. Real HTTP requests, Windows credential persistence, and live parity checks are separate work.
 
 ## Comments
@@ -292,3 +297,68 @@ Extend M1's `ryuzi` binary, command registry and Ratatui shell; do not create a 
   - The login rule follows reading (b), as ADR 0036 words it. After `/login`, a launch-configured Model without access stays if the newly active Provider serves it. Otherwise, in an empty Session, Ryuzi switches to that Provider's Default Model, from its listing or Provider settings, with one notice naming both Models. `a_configured_model_without_access_is_selected_and_sends_nothing_until_a_login`'s `Login::Kept` for `login("openai")` changes with it.
   - The design's selection table and CLI resolution paragraph, the [multi-provider spec](../spec.md) and ADR 0001 state it.
   - Checks 6 and 7 are unchanged by this ruling and stay to be reworded.
+- 2026-12-09, workflow under owner delegation: the seven wave 9 entries on `p06/w9-p06-single-resolver-print-submit`. The branch starts at P08's `p08/w9-p08-merge-main-and-verify` at `e92eb2485eff8d05d4f3c7b777c621cf6e6df8aa`, whose delivery passed its checks there and whose integration is pending. `main` (`c6633a9`) and this ticket's wave 7 branch (`8a1287d`) were already its ancestors, so no merge was made. This is not integration.
+  - Commits:
+    - `85a21723c13297edc8b0f67ab6dd948fe8a2c72f`: the seven clearances, and the restated P06-cli-resolution.json and P06-selection-states.json;
+    - `ab7b47c005c6735154a8e218fbc9ec963fc0a0fe`: failing tests. The resolver's new signature keeps the wave 7 rules among connected Providers, `Session::configure` is `todo!()`, the shell's launch error is dropped, and the wording for Providers without access is `todo!()`;
+    - `424e491233b1088a0b2d726b7fb07a25dd2d5ed4`: the implementation;
+    - `66e054896cbd0f3dc496817d4fded7c3b49b02d7`: finding 8's records;
+    - the commit that adds this comment: checks 6 and 7, the C01 queue item, the restated P06-dispatch-restriction.json and these records.
+  - What changed:
+    - One resolver, `SelectedModel::resolve(active, offers)`. `/model` reaches it through `Chat::resolve`; the shell's launch and print mode reach it through `Chat::choose_headless`, with no Provider active yet. `Chat::configure` and `Chat::resolve_configured` are gone.
+    - A launch-configured Model that only Providers without access list is the Session's Model until a login (`Session::configure`).
+    - A launch selection that names no Model opens the shell. A prompt is then refused with the resolver's words until a Model is selected.
+    - The login rule is `Session::login(provider, models, default)`, with `Login::Replaced`.
+    - Print mode goes through `Chat::submit`, `Outgoing::reply` and `Chat::finish` or `Chat::fail`. `Provider::stream` reports the stream's events and returns the reply, and the events moved to `domain::turn`. `choose_headless`'s `Refused` reason is reported.
+    - `Intent` and `Session::dispatch`'s unread `_intent` are removed; `Chat::helper` takes the recipient alone.
+    - `launched()` uses a `match`.
+    - The refusal's wording moved to `selection::denied`, with its doc comment citing `b3e62910` and `cf36ea9b`, as do the two test comments.
+  - Test first: at `ab7b47c`, run with `cargo test --locked --no-fail-fast` (logs/test-first-ab7b47c.log in evidence `e7879162-819e-4801-ace6-489df85bf935`):
+    - 12 of 329 unit tests failed, each for its own reason:
+      - the two selection wording tests reached the `todo!()`;
+      - the domain resolver tests got the wave 7 results (`Unknown` and `Ambiguous` where the active Provider or `NotConnected` was due);
+      - the Session's login test reached the `todo!()` in `configure`;
+      - the three Chat tests got `Unknown` or the wave 7 ambiguity;
+      - the four Ratatui tests got row 2 without the configured Model, 'No model selected · Run /model to choose one' in place of the launch error, or the wave 7 ambiguity wording.
+    - 2 of 28 print tests failed, both with `ryuzi: unsupported invocation` on stderr.
+    - The pseudo-console terminal_model lane at `ab7b47c` (logs/test-first-ab7b47c-terminal_model.log) failed 4 of 6, each for the expected reason: row 2 without the configured Model (two tests), the refusal 'No model selected · Run /model to choose one' for `--model nowhere::some-model`, and the login test's prompt unanswered at step 12. The origin tests passed.
+  - Checks at `66e0548` (code `424e491`), every provider and session variable removed, RYUZI_TEST_ROOT, TEMP and TMP under the probe root, the harness's proxy at a refusing guard on the node's assigned port:
+    - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` pass (logs/fmt-clippy-66e0548.log).
+    - `cargo test --locked` and `cargo test --offline --locked`: 329 unit, 4 cli_auth, 23 cli_root, 1 cli_version, 28 print (1 ignored), 21 stream_json (2 ignored), 2 terminal_discovery and 1 terminal_shell tests pass (logs/test-offline-66e0548.log).
+    - The pseudo-console lane at `424e491`, run outside the serial lock, because neither target compares millisecond bounds: terminal_model 6 and terminal_access 7 pass (logs/lane-424e491-terminal_model-access.log). The other terminal_* targets wait for the serial lock (below).
+  - Differential, evidence `e7879162-819e-4801-ace6-489df85bf935`, with Ryuzi's release build of `66e0548`, whose `--version --verbose` names that commit.
+    - Hygiene: the comparator's SHA-256 was `22c67de30d21ccd540329b9c81d045f023338be79ebfbce700be8656bae44a9a` before the first probe and after the last (logs/hygiene.log).
+    - Conditions: every run had fresh workspace, home, profile, app data, TEMP and TMP under the probe root, and an environment built from scratch. PATH held system folders only, with no git. The git egress guard was set, with `GIT_SSH_COMMAND` at a stub; the stub never ran. HTTPS_PROXY and HTTP_PROXY pointed at a refusing guard on the node's assigned port, with NO_PROXY=127.0.0.1,localhost, a dummy key or none, and a loopback mock provider.
+    - Print mode, piped (scripts/batch.py, groups R, P and S; scripts/pairs.py and compare.py):
+      - Entry 1, ADR 0036 in print mode:
+        - With `ANTHROPIC_API_KEY` unset (two runs), empty, or unset together with `ANTHROPIC_BASE_URL`, both targets wrote the same bytes: 'Not logged in · Please run /login' and LF on stdout, empty stderr, exit 1, no request. Their temporary directories held `ryuzi/` against `claude/` with its transient probe.
+        - The same in JSON and stream-json output: the comparator wrote a JSON result (`api_error` `no_credential`) and, in stream-json, `system/init`, a synthetic assistant record and that result. Ryuzi writes 'Error: Not logged in · Please run /login' on stderr. Both exit 1. Narrowed out (synthetic error records are P10's, ADR 0040) and queued for C01.
+        - `--model openai::gpt-5` and `--model ::claude-sonnet-4-6`: the comparator sent the whole ID and printed the reply, exit 0. Ryuzi wrote 'Error: Not logged in to provider: openai' or 'Error: A model is named as <provider>::<model> or <model>', exit 1, with nothing written. This is deliberate under ADR 0036 and ADR 0001, and queued for C01 as measurements.
+      - Entry 3, print mode through submit, all matched: P05's stdin-text, json-result, the four prompt-argument and text-format lists, the seven argument-list cases of input-and-value-errors and three model-precedence cases, and P08's stream-json records (one prompt, stream-json input with two records, and ADR 0039's follow-up in text, JSON and stream-json).
+        - Text output is byte for byte the same.
+        - JSON and stream-json records have no difference beyond the normalizations and decided values.
+        - Every request carries the same user and assistant messages; the second stream-json input request carries the first exchange.
+    - Interactive at 120x40 (idriver/, retargeted from cf36ea9b's driver, one run per target and case; regress.py sets this run's differing row pairs against cf36ea9b's):
+      - Entry 7, regression of the eight integrated entries: b-origin-project, b-origin-env, b-origin-flag, b-origin-user, x-origin-project-no-key, a-project-haiku, b-model-arg, b-two-prompts, x-model-no-key and x-no-key-prompt gave the same differing row pairs as cf36ea9b's runs. The only exceptions are the comparator's random tokens: the session ID in its resume hint, and its random completion verb against Ryuzi's 'Worked'. So header row 2, the origin notice on row 5 and the Ctrl+O view, the /model rows, the prompt, reply and completion rows, and the no-key rows 6 and 7 are unchanged. The stream cases (b-stream-one-line, b-stream-two-lines) need the serial lock, which other nodes held throughout this run (below).
+      - Entry 1 in the shell, x-model-unknown-provider-prompt (`--model nowhere::some-model`, one prompt):
+        - The comparator opens its shell with the ID and 'API Usage Billing' on row 2 and its not-recognized warning on row 5, and sends the prompt.
+        - Ryuzi opens its shell with the logo alone on row 2. It echoes the prompt on row 6 and refuses it on row 7 with 'Not logged in to provider: nowhere', and sends nothing.
+        - The shell opening is parity (also fixtures/selection/launch-model-unknown-qualified-alias-120x40.json); the refusal is deliberate (ADR 0036).
+      - Entry 2, Ryuzi only, x-login-keeps-configured: `--model claude-haiku-4-5` with no key shows 'claude-haiku-4-5 · API Usage Billing' on row 2. `/login anthropic` with a pasted key gives 'Logged in to Anthropic' and the saved-key row, with row 2 unchanged. The prompt went to the mock with model `claude-haiku-4-5`. The comparator's /login opens its own method menu (P07, P12), so there is no counterpart.
+    - Hygiene:
+      - The Credential Manager had 41 target names before and after every batch, none new and none removed.
+      - The guard logged no connection from a probe, only the driver's own liveness checks.
+      - No process was left, and no non-loopback endpoint was opened.
+  - Acceptance checks 6 and 7 are reworded to the cleared entries and checked. Their entries' tests pass at `424e491`: the Ratatui stream tests, and the Ratatui and pseudo-console origin tests. This cycle's regression matched the origin rows; the stream regression waits for the serial lock (below), and cf36ea9b's stream comparison stands until then.
+  - Queued for characterize: C01, the print-mode observations above (ticket 01, Measurement, last item).
+  - Unverified:
+    - Through the live binary, which has one Provider: the two-Provider paths, which are checked at S3 and on the Ratatui backend only. They are the consent panel, the login rule's switch and access-only branches, and the refusal naming several Providers.
+    - The JSON and stream-json display of a refused prompt.
+  - For Decide:
+    - ADR 0018's sentence 'When the project file supplies the model, row 9 reads `1 more notice hidden (ctrl+o to expand)` …' describes the fixture's Opus 4.6 case, where the comparator's auto-mode notice comes first. With the origin notice alone it is on row 5 (evidence `9073b279`).
+    - ADR 0031 and ADR 0019 citing `09c4fbb8` (the rest of finding 8).
+    - The reading of ADR 0036's 'Where the errors appear' this cycle applies: every launch selection that names no Model opens the shell, not only the measured single-Provider case (P06-single-resolver.json). The wave 7 rule ended the launch for a `--model` error.
+    - Check 5 names compaction, suggestion, fallback and delegated intents. Since finding 11's removal of `Intent`, its tests check one synthetic helper request, as every helper is checked alike.
+  - Pending the serial lock, which other nodes' lanes held from 17:49 until the end of this record (+07:00): the stream cases of entry 7 (and the stream rows of check 6), and the pseudo-console targets other than terminal_model and terminal_access. scripts/serial.ps1 takes the lock, runs both, and releases it.
+  - Redaction: the export scanned all 81 runs, ignoring letter case, for the account name, the host name, the home path and a list of real-profile terms. No run held real-profile content. 59 replacements of the host name, account name or home path were made in boot records, session files, environment records and logs, as REDACTIONS.md records. A second scan of the exported directory found none of these values. The scan list was kept outside the evidence directory and deleted after the scan.
+  - Integrated: pending until the owner integrates the branch.
