@@ -844,6 +844,57 @@ mod tests {
     }
 
     #[test]
+    fn the_off_for_setup_names_are_never_listed_and_serve_the_hosted_service() {
+        // fixtures/discovery/slash-args-row-120x40.json: the comparator refuses each of these
+        // names, typed in full, for want of its vendor's subscription, first-party API,
+        // nonessential traffic or feature flags (a static reading of its table), and never lists
+        // them. Ryuzi gives ADR 0038's line for each; /logout is Ryuzi's own (ADR 0035).
+        let catalog = Catalog::new(Vec::new(), Vec::new(), false);
+        let listed = names(&catalog, &catalog.listed());
+        for name in [
+            "advisor",
+            "artifact-capabilities",
+            "artifact-diagramming",
+            "artifacts",
+            "autofix-pr",
+            "chrome",
+            "claude-in-chrome",
+            "design",
+            "design-login",
+            "design-sync",
+            "desktop",
+            "import",
+            "install-github-app",
+            "install-slack-app",
+            "privacy-settings",
+            "rate-limit-options",
+            "remote-control",
+            "remote-env",
+            "schedule",
+            "skill-doctor",
+            "slides",
+            "teleport",
+            "ultrareview",
+            "upgrade",
+            "usage-credits",
+            "voice",
+            "web-setup",
+        ] {
+            let command = catalog.find(name).unwrap_or_else(|| panic!("/{name}"));
+            assert_eq!(
+                (command.listing(), command.hosted()),
+                (Listing::Never, true)
+            );
+            let found = names(&catalog, &catalog.search(name));
+            assert!(!found.contains(&name.to_string()), "/{name} in {found:?}");
+            assert!(!listed.contains(&name.to_string()), "/{name}");
+        }
+        assert_eq!(catalog.suggest("desig"), None);
+        assert!(!catalog.find("logout").unwrap().hosted());
+        assert_eq!(catalog.find("Upgrade"), None);
+    }
+
+    #[test]
     fn color_lists_its_choices_and_refuses_others() {
         let catalog = Catalog::new(Vec::new(), Vec::new(), false);
         let color = catalog.find("color").unwrap();

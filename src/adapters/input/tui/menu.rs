@@ -452,6 +452,89 @@ mod tests {
     }
 
     #[test]
+    fn descriptions_and_labels_are_measured_in_cells() {
+        // fixtures/discovery/menu-wide-descriptions-120x40.json and -80x24.json: from column 32,
+        // 86 cells a row at 120 columns and 46 at 80; a wide character is never split, and the
+        // second row ends with '…' once one more character and '…' would not fit.
+        let cjk = "漢字かなカナ".repeat(17);
+        let odd = format!("x{}", "漢".repeat(100));
+        let emoji = ["Emoji 👍 row ✨"; 14].join(" ");
+        let take = |text: &str, skip: usize, count: usize| -> String {
+            text.chars().skip(skip).take(count).collect()
+        };
+        let menu = |label: &str, description: &str| Menu::Commands {
+            items: items(&[(label, description)]),
+            selected: Some(0),
+            column: 32,
+        };
+        let pad = |label: &str| format!("  ❯ {label}{}", " ".repeat(28 - label.len()));
+        assert_eq!(
+            menu("/wide-cjk", &cjk).fullscreen(120),
+            [
+                format!("{}{}", pad("/wide-cjk"), take(&cjk, 0, 43)),
+                format!("{}{}…", " ".repeat(32), take(&cjk, 43, 42)),
+            ]
+        );
+        assert_eq!(
+            menu("/wide-odd", &odd).fullscreen(120),
+            [
+                format!("{}x{}", pad("/wide-odd"), "漢".repeat(42)),
+                format!("{}{}…", " ".repeat(32), "漢".repeat(42)),
+            ]
+        );
+        assert_eq!(
+            menu("/wide-emoji", &emoji).fullscreen(120),
+            [
+                format!(
+                    "{}{} Emoji",
+                    pad("/wide-emoji"),
+                    ["Emoji 👍 row ✨"; 5].join(" ")
+                ),
+                format!(
+                    "{}{} 👍 ro…",
+                    " ".repeat(32),
+                    ["👍 row ✨ Emoji"; 5].join(" ")
+                ),
+            ]
+        );
+        assert_eq!(
+            menu("/wide-short", "短い説明 👍 (user)").fullscreen(120),
+            [format!("{}短い説明 👍 (user)", pad("/wide-short"))]
+        );
+        assert_eq!(
+            menu("/wide-cjk", &cjk).fullscreen(80),
+            [
+                format!("{}{}", pad("/wide-cjk"), take(&cjk, 0, 23)),
+                format!("{}{}…", " ".repeat(32), take(&cjk, 23, 22)),
+            ]
+        );
+        assert_eq!(
+            menu("/wide-odd", &odd).fullscreen(80)[0],
+            format!("{}x{}", pad("/wide-odd"), "漢".repeat(22))
+        );
+        // A wide label takes its cells in the column and the padding.
+        assert_eq!(column(["/漢字", "/ab"]), 12);
+        let wide = Menu::Commands {
+            items: items(&[("/漢字", "Wide name")]),
+            selected: None,
+            column: 12,
+        };
+        assert_eq!(wide.fullscreen(80), ["    /漢字   Wide name"]);
+        // A counted classic list cuts an unselected description to one row, in cells too.
+        let mut many = vec![("/wide-cjk", cjk.as_str())];
+        many.extend(["/b", "/c", "/d", "/e", "/f", "/g"].map(|label| (label, "short")));
+        let classic = Menu::Commands {
+            items: items(&many),
+            selected: Some(1),
+            column: 32,
+        };
+        assert_eq!(
+            classic.classic(120, 10)[0],
+            format!("    /wide-cjk{}{}…", " ".repeat(19), take(&cjk, 0, 42))
+        );
+    }
+
+    #[test]
     fn the_no_match_row_wraps_four_cells_short_of_the_width() {
         // The comparator at 80 columns (evidence 72a1d676, long80): two cells in, as the list's
         // other rows.

@@ -88,4 +88,47 @@ mod tests {
         assert_eq!(kept.get("description"), Some("[unclosed"));
         assert_eq!(kept.get("argument-hint"), Some("<x>"));
     }
+
+    #[test]
+    fn only_top_level_keys_are_read_and_a_key_indented_under_a_value_fails_the_parse() {
+        // fixtures/discovery/front-matter-nesting-120x40.json, the command and agent files.
+        let read = |text: &str, key: &str| parse(text).get(key).map(str::to_owned);
+        let nested = "---\nmetadata:\n  description: Nested command description\n---\nBody.\n";
+        assert_eq!(read(nested, "description"), None);
+        let indented = "---\n  description: Indented command description\n---\nBody.\n";
+        assert_eq!(
+            read(indented, "description").as_deref(),
+            Some("Indented command description")
+        );
+        let mixed =
+            "---\nargument-hint: '[x]'\n  description: Mixed indent command description\n---\nB.\n";
+        assert_eq!(read(mixed, "description"), None);
+        assert_eq!(read(mixed, "argument-hint"), None);
+        let after = "---\ndescription: Top command description\n  argument-hint: '[x]'\n---\nB.\n";
+        assert_eq!(read(after, "description"), None);
+        let both = "---\ndescription: Top-level command description\nmetadata:\n  description: \
+                    Nested command description too\n---\nB.\n";
+        assert_eq!(
+            read(both, "description").as_deref(),
+            Some("Top-level command description")
+        );
+        let tab = "---\n\tdescription: Tab indented command description\n---\nB.\n";
+        assert_eq!(
+            read(tab, "description").as_deref(),
+            Some("Tab indented command description")
+        );
+        let all =
+            "---\n  name: fma-allindented\n  description: All-indented agent description\n---\n";
+        assert_eq!(read(all, "name").as_deref(), Some("fma-allindented"));
+        assert_eq!(
+            read(all, "description").as_deref(),
+            Some("All-indented agent description")
+        );
+        let tabbed = "---\nname: fma-tab\n\tdescription: Tab indented agent description\n---\n";
+        assert_eq!(read(tabbed, "name"), None);
+        let agent = "---\nname: fma-indented\n  description: Indented agent description\n---\n";
+        assert_eq!(read(agent, "name"), None);
+        // The body still follows the fence when the front matter fails.
+        assert_eq!(parse(mixed).body, "\nB.\n");
+    }
 }

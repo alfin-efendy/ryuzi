@@ -908,6 +908,12 @@ impl Composer {
             .filter(|(_, since)| now < *since + PASTE_HINT);
     }
 
+    /// The notices the composer has for the transcript, oldest first; taking them empties the
+    /// queue.
+    pub fn take_notices(&mut self) -> Vec<Entry> {
+        Vec::new()
+    }
+
     /// When the next window or hint ends.
     pub fn deadline(&self) -> Option<Instant> {
         [
@@ -1294,6 +1300,221 @@ mod tests {
             ]
         );
         assert!(composer.draft().is_empty());
+        // fixtures/discovery/history-line-as-typed-120x40.json: leading spaces stay in the
+        // history line, trailing ones do not.
+        assert_eq!(
+            enter(&mut composer, "  /tui fullscreen  "),
+            [
+                Effect::History("  /tui fullscreen".into()),
+                Effect::Switch(Renderer::Fullscreen, "/tui fullscreen".into()),
+            ]
+        );
+        assert_eq!(
+            enter(&mut composer, "  /nosuch  x  "),
+            [
+                Effect::History("  /nosuch  x".into()),
+                notice("Unknown command: /nosuch"),
+                notice("Args from unknown skill: x"),
+            ]
+        );
+    }
+
+    /// The comparator's off-for-setup commands besides /logout (fixtures/discovery/
+    /// slash-args-row-120x40.json, launches 2 to 5).
+    const OFF_FOR_SETUP: [&str; 27] = [
+        "advisor",
+        "artifact-capabilities",
+        "artifact-diagramming",
+        "artifacts",
+        "autofix-pr",
+        "chrome",
+        "claude-in-chrome",
+        "design",
+        "design-login",
+        "design-sync",
+        "desktop",
+        "import",
+        "install-github-app",
+        "install-slack-app",
+        "privacy-settings",
+        "rate-limit-options",
+        "remote-control",
+        "remote-env",
+        "schedule",
+        "skill-doctor",
+        "slides",
+        "teleport",
+        "ultrareview",
+        "upgrade",
+        "usage-credits",
+        "voice",
+        "web-setup",
+    ];
+
+    #[test]
+    fn each_refusal_names_its_arguments_with_secrets_masked() {
+        // slash-args-row-120x40.json: every off-for-setup name typed with an argument is refused
+        // (ADR 0038 gives Ryuzi's line in place of the reason) and the arguments follow, ends
+        // trimmed and secret-like text replaced. A line that holds a secret is kept out of the
+        // history.
+        let start = Instant::now();
+        let mut composer = fresh();
+        let enter = |composer: &mut Composer, text: &str| {
+            typed(composer, text, start);
+            press(composer, Key::Enter, start)
+        };
+        let notice = |text: &str| Effect::Transcript(Entry::Notice(text.into()));
+        for name in OFF_FOR_SETUP {
+            assert_eq!(
+                enter(&mut composer, &format!("/{name} x")),
+                [
+                    Effect::History(format!("/{name} x")),
+                    notice(&format!("/{name} is not available in Ryuzi.")),
+                    notice(&format!("Args from /{name}: x")),
+                ],
+                "/{name}"
+            );
+            assert_eq!(
+                enter(&mut composer, &format!("/{name}")),
+                [
+                    Effect::History(format!("/{name}")),
+                    notice(&format!("/{name} is not available in Ryuzi.")),
+                ],
+                "/{name}"
+            );
+        }
+        let key = ["sk-ant-", "PROBE0FAKE0TOKEN0000"].concat();
+        let github = ["ghp_", "PROBE0FAKE0TOKEN0000000000"].concat();
+        let aws = ["AKIA", "PROBEFAKE0000000"].concat();
+        for (arguments, shown) in [
+            (key.clone(), "<token>"),
+            ("Bearer PROBE0FAKE0TOKEN00".to_string(), "Bearer <token>"),
+            (github, "<token>"),
+            (aws, "<token>"),
+            (format!("key={key} rest"), "key=<token> rest"),
+        ] {
+            assert_eq!(
+                enter(&mut composer, &format!("/upgrade {arguments}")),
+                [
+                    notice("/upgrade is not available in Ryuzi."),
+                    notice(&format!("Args from /upgrade: {shown}")),
+                ],
+                "{arguments}"
+            );
+        }
+        assert_eq!(
+            enter(&mut composer, "/upgrade sk-short"),
+            [
+                Effect::History("/upgrade sk-short".into()),
+                notice("/upgrade is not available in Ryuzi."),
+                notice("Args from /upgrade: sk-short"),
+            ]
+        );
+        assert_eq!(
+            enter(&mut composer, &format!("/design {key}")),
+            [
+                notice("/design is not available in Ryuzi."),
+                notice("Args from /design: <token>"),
+            ]
+        );
+        assert_eq!(
+            enter(&mut composer, &format!("/nosuch {key}")),
+            [
+                notice("Unknown command: /nosuch"),
+                notice("Args from unknown skill: <token>"),
+            ]
+        );
+        // The name is looked up in its own case, and a hidden name is never suggested.
+        assert_eq!(
+            enter(&mut composer, "/Upgrade x"),
+            [
+                Effect::History("/Upgrade x".into()),
+                notice("Unknown command: /Upgrade"),
+                notice("Args from unknown skill: x"),
+            ]
+        );
+        assert_eq!(
+            enter(&mut composer, "/upgrade   a  b  "),
+            [
+                Effect::History("/upgrade   a  b".into()),
+                notice("/upgrade is not available in Ryuzi."),
+                notice("Args from /upgrade: a  b"),
+            ]
+        );
+        // A hidden exact-name built-in typed with an argument gets no arguments row.
+        let hidden = enter(&mut composer, "/agents now");
+        assert!(
+            !hidden.iter().any(|effect| matches!(
+                effect,
+                Effect::Transcript(Entry::Notice(text)) if text.starts_with("Args from")
+            )),
+            "{hidden:?}"
+        );
+    }
+
+    #[test]
+    fn an_index_worker_that_fails_is_reported_and_the_wait_backs_off() {
+        // Wave 8 finding 7: a worker that ends without an index leaves a notice, and while the
+        // read is pending the composer looks for it every 10 ms only at first.
+        #[derive(Debug)]
+        struct Failing;
+        impl Paths for Failing {
+            fn top_level(&self) -> Vec<String> {
+                Vec::new()
+            }
+            fn index(&self) -> mention::Index {
+                panic!("the probe's index fails")
+            }
+        }
+        #[derive(Debug)]
+        struct Hung(Arc<(Mutex<bool>, Condvar)>);
+        impl Paths for Hung {
+            fn top_level(&self) -> Vec<String> {
+                Vec::new()
+            }
+            fn index(&self) -> mention::Index {
+                let (lock, released) = &*self.0;
+                let mut done = lock.lock().unwrap();
+                while !*done {
+                    done = released.wait(done).unwrap();
+                }
+                mention::Index::default()
+            }
+        }
+        let start = Instant::now();
+        let catalog = || Catalog::new(Vec::new(), Vec::new(), false);
+        let mut composer = Composer::new(catalog(), Some(Box::new(Failing)));
+        typed(&mut composer, "@x", start);
+        let mut notices = Vec::new();
+        for step in 1..200 {
+            composer.expire(start + Duration::from_millis(10 * step));
+            notices.extend(composer.take_notices());
+            if !notices.is_empty() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(
+            notices,
+            [Entry::Notice(
+                "The @ list could not read the Workspace's files.".into()
+            )]
+        );
+        assert_eq!(composer.take_notices(), []);
+        assert_eq!(composer.deadline(), None);
+
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
+        let mut composer = Composer::new(catalog(), Some(Box::new(Hung(Arc::clone(&gate)))));
+        typed(&mut composer, "@x", start);
+        composer.expire(start);
+        assert_eq!(composer.deadline(), Some(start + INDEX_POLL));
+        let later = start + Duration::from_secs(5);
+        composer.expire(later);
+        let wait = composer.deadline().unwrap() - later;
+        assert!(wait > INDEX_POLL, "{wait:?}");
+        let (lock, released) = &*gate;
+        *lock.lock().unwrap() = true;
+        released.notify_all();
     }
 
     #[test]
