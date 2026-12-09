@@ -167,7 +167,8 @@ fn a_path_wider_than_the_screen_in_the_dialog_and_the_header() {
         let capture = probe.launch(&workspace, (columns, rows), &steps);
         let context = format!("a path of 170 characters at {size}");
 
-        // The dialog wraps the whole path by characters, columns - 2 to a row.
+        // The dialog wraps the whole path by cells, columns - 2 to a row: here one character
+        // each.
         let Json::Object(dialog) = &expected["trustDialog"][size.as_str()]["rows"] else {
             panic!("rows")
         };
@@ -211,9 +212,10 @@ fn a_path_wider_than_the_screen_in_the_dialog_and_the_header() {
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn a_dialog_path_with_wide_characters_breaks_by_cells() {
-    // The comparator's trust dialog at 120x40 (P03-wrap-cells.json, case trust-cjk): the path
-    // breaks at 118 cells by whole characters, a wide one that does not fit starting the next
-    // row, two rows below 'Accessing workspace:'. The rows follow this probe's own path.
+    // The comparator's trust dialog at 120x40 (evidence 694b6f36-cf78-48de-b5e2-598987e0358d, case
+    // trust-cjk): the path breaks at 118 cells by whole characters, a wide one that does not fit
+    // starting the next row, two rows below 'Accessing workspace:'. The rows follow this probe's
+    // own path.
     let probe = Probe::new();
     let workspace = probe.dir(&format!("ws-a{}", "\u{6f22}".repeat(60)));
     probe.seed_profile(&[]);
@@ -252,9 +254,10 @@ fn a_dialog_path_with_wide_characters_breaks_by_cells() {
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn a_reply_breaks_a_long_word_from_the_row_it_follows() {
-    // The comparator at 120x40 (P03-wrap-cells.json, case zwj-wide-m): a reply's word longer
-    // than the row starts on the row of the word before it unless that takes more rows, as a
-    // notice's does. Ryuzi answers only with a configured Model (ADR 0020, ADR 0036).
+    // The comparator at 120x40 (evidence 694b6f36-cf78-48de-b5e2-598987e0358d, case zwj-wide-m):
+    // a reply's word longer than the row starts on the row of the word before it unless that
+    // takes more rows, as a notice's does. Ryuzi answers only with a configured Model (ADR 0020,
+    // ADR 0036).
     let probe = Probe::new();
     let workspace = probe.dir("ws");
     probe.seed_profile(&[&workspace]);

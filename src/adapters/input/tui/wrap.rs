@@ -1,5 +1,5 @@
-//! Breaking text into rows: at words, for a dialog, a reply or a notice, or by character, for a
-//! path in a dialog. Words are measured in the cells of their whole graphemes as the comparator
+//! Breaking text into rows: at words, for a dialog's sentences, a reply or a notice, or by
+//! grapheme, for a path. Words are measured in the cells of their whole graphemes as the comparator
 //! counts them ([`draft::grapheme_cells`]), which is one per character for a dialog's text
 //! (fixtures/terminal/emoji-sequences-draft-transcript-header-120x40.json).
 
@@ -109,7 +109,9 @@ pub fn cells(text: &str) -> usize {
     text.graphemes(true).map(draft::grapheme_cells).sum()
 }
 
-/// `text` broken into rows of at most `width` cells, by whole graphemes.
+/// `text` broken into rows of at most `width` cells, by whole graphemes, a grapheme that does not
+/// fit starting the next row: a path in a dialog (the comparator's trust dialog at 120x40,
+/// evidence 694b6f36-cf78-48de-b5e2-598987e0358d, case trust-cjk) or in the header.
 pub fn graphemes(text: &str, width: usize) -> Vec<String> {
     let mut rows = vec![String::new()];
     let mut used = 0;
@@ -123,19 +125,6 @@ pub fn graphemes(text: &str, width: usize) -> Vec<String> {
         used += length;
     }
     rows
-}
-
-/// Breaks `text` into rows of exactly `width` characters, the last one shorter, without regard
-/// to spaces or separators.
-pub fn characters(text: &str, width: usize) -> Vec<String> {
-    let chars: Vec<char> = text.chars().collect();
-    if chars.is_empty() {
-        return vec![String::new()];
-    }
-    chars
-        .chunks(width.max(1))
-        .map(|chunk| chunk.iter().collect())
-        .collect()
 }
 
 #[cfg(test)]
@@ -231,12 +220,14 @@ mod tests {
     }
 
     #[test]
-    fn a_path_breaks_by_character() {
+    fn a_path_breaks_by_cells_without_regard_to_separators() {
         let path = format!(r"D:\{}", "x".repeat(99));
-        let rows = characters(&path, 78);
+        let rows = graphemes(&path, 78);
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].chars().count(), 78);
         assert_eq!(rows[1].chars().count(), 24);
-        assert_eq!(characters("", 5), [""]);
+        assert_eq!(graphemes("", 5), [""]);
+        // A wide character that does not fit starts the next row.
+        assert_eq!(graphemes("ab漢字", 3), ["ab", "漢", "字"]);
     }
 }

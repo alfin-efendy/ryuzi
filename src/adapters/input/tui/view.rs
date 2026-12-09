@@ -51,7 +51,7 @@ pub fn trust_dialog(
     let indent = |rows: Vec<String>| rows.into_iter().map(|row| format!(" {row}"));
     let mut rows = vec![String::new(), rule(width), " Accessing workspace:".into()];
     rows.push(String::new());
-    rows.extend(indent(wrap::characters(&workspace.to_string_lossy(), text)));
+    rows.extend(indent(wrap::graphemes(&workspace.to_string_lossy(), text)));
     rows.push(String::new());
     rows.extend(indent(wrap::words(SAFETY_CHECK, text)));
     rows.push(String::new());
@@ -76,7 +76,7 @@ pub fn trust_dialog(
     if let Some(repository) = repository {
         let repository = repository.to_string_lossy().replace('\\', "/");
         rows.push(" This folder is part of the repository at:".into());
-        rows.extend(indent(wrap::characters(&repository, text)));
+        rows.extend(indent(wrap::graphemes(&repository, text)));
         rows.extend(indent(wrap::words(SAYING_YES, text)));
         rows.push(String::new());
         yes = "Yes, I trust this folder and its repository";
@@ -157,10 +157,7 @@ pub fn settings_dialog(
     let indent = |rows: Vec<String>| rows.into_iter().map(|row| format!("  {row}"));
     let mut rows = vec![String::new(), rule(width), "  Settings Error".into()];
     rows.push(String::new());
-    rows.extend(indent(wrap::characters(
-        &error.file.to_string_lossy(),
-        text,
-    )));
+    rows.extend(indent(wrap::graphemes(&error.file.to_string_lossy(), text)));
     let problem = format!(
         "└ Invalid or malformed JSON (line {}, column {})",
         error.line, error.column
@@ -348,7 +345,9 @@ impl Entry {
     /// The entry's rows on a screen `width` columns wide. A notice's text wraps as the
     /// comparator wraps it, in a column [`NOTICE_MARGIN`] cells narrower than the screen that
     /// starts after the glyph's two cells; a result row wraps the same way five cells in, up to
-    /// the right edge. A reply wraps at words two cells in.
+    /// the right edge. A reply's lines wrap the same way two cells in, a word longer than the row
+    /// starting on the row of the word before it unless that takes more rows (the comparator at
+    /// 120x40, evidence 694b6f36-cf78-48de-b5e2-598987e0358d, case zwj-wide-m).
     pub fn rows(&self, width: usize) -> Vec<String> {
         match self {
             Entry::Notice(text) => wrap::hard(text, width.saturating_sub(NOTICE_MARGIN))
@@ -382,10 +381,7 @@ impl Entry {
             }
             Entry::Reply(text) => text
                 .split('\n')
-                .flat_map(|line| match line.is_empty() {
-                    true => vec![String::new()],
-                    false => wrap::words(line, width.saturating_sub(2).max(1)),
-                })
+                .flat_map(|line| wrap::hard(line, width.saturating_sub(2)))
                 .enumerate()
                 .map(|(index, row)| match index {
                     0 => format!("● {row}"),
@@ -1182,9 +1178,9 @@ mod tests {
 
     #[test]
     fn a_reply_breaks_a_long_word_from_the_row_it_follows_as_a_notice_does() {
-        // The comparator at 120x40 (evidence of P03-wrap-cells.json, case zwj-wide-m): a word
-        // longer than the row starts on the row of the word before it unless that takes more
-        // rows, and a wide character that does not fit starts the next row.
+        // The comparator at 120x40 (evidence 694b6f36-cf78-48de-b5e2-598987e0358d, case
+        // zwj-wide-m): a word longer than the row starts on the row of the word before it unless
+        // that takes more rows, and a wide character that does not fit starts the next row.
         let wide = "\u{6f22}";
         let reply = Entry::Reply(format!("ab {}\n\nws {}", "x".repeat(130), wide.repeat(70)));
         assert_eq!(
@@ -1211,11 +1207,11 @@ mod tests {
 
     #[test]
     fn a_dialog_path_breaks_by_cells() {
-        // The comparator's trust dialog at 120x40 (evidence of P03-wrap-cells.json, case
-        // trust-cjk): the path breaks at 118 cells by whole characters, a wide one that does not
-        // fit starting the next row.
+        // The comparator's trust dialog at 120x40 (evidence 694b6f36-cf78-48de-b5e2-598987e0358d,
+        // case trust-cjk): the path breaks at 118 cells by whole characters, a wide one that does
+        // not fit starting the next row.
         let wide = "\u{6f22}";
-        let prefix = format!(r"D:\{}\ws-a", "p".repeat(38));
+        let prefix = format!(r"D:\{}\ws-a", "p".repeat(35));
         assert_eq!(prefix.chars().count(), 43);
         let path = format!("{prefix}{}", wide.repeat(60));
         let rows = trust_dialog(120, Path::new(&path), &TrustRoot::Folder, false, 0, false);
