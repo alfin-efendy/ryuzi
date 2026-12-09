@@ -256,8 +256,9 @@ fn has_footer_row(draft_rows: usize, height: usize) -> bool {
 /// The most rows the fullscreen frame shows of the draft on a screen `height` rows high: half
 /// the screen less five (fixtures/terminal/tall-draft-footer.json: 7 at 24 rows, 15 at 40), and
 /// at least the three a short screen shows (paste-threshold-short-screens.json). A taller draft
-/// scrolls inside them, the cursor's row as near their middle as the draft allows (evidence
-/// 4b61f604-8c52-4460-972d-5a369d63eb93, tall-mid-80x24).
+/// scrolls inside them, the cursor's row as near their middle as the draft allows: the view
+/// starts at the cursor's row less half the area, pulled back at the draft's ends
+/// (fixtures/terminal/tall-draft-middle-row.json).
 fn draft_area(height: usize) -> usize {
     (height / 2).saturating_sub(5).max(3)
 }
@@ -411,7 +412,7 @@ fn labelled_rule(width: usize, label: Option<&str>) -> String {
     match label {
         Some(label) => {
             let head = format!("{RULE}{RULE}{RULE} {label} ");
-            format!("{head}{}", rule(width.saturating_sub(cells(&head))))
+            format!("{head}{}", rule(width.saturating_sub(wrap::cells(&head))))
         }
         None => rule(width),
     }
@@ -671,7 +672,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
     let left = frame.footer.unwrap_or_default();
     let footer = match &frame.notice {
         Some(notice) => {
-            let used = cells(left) + cells(notice);
+            let used = wrap::cells(left) + wrap::cells(notice);
             match width.saturating_sub(2).checked_sub(used) {
                 Some(pad) => format!("{left}{}{notice}", " ".repeat(pad)),
                 None => left.to_owned(),
@@ -696,14 +697,15 @@ fn inverse_at(text: &str, column: usize) -> String {
     format!("{text}\x1b[7m \x1b[27m")
 }
 
-/// `text` right-aligned to end at cell `end`.
+/// `text` right-aligned to end at cell `end`, measured as the draft measures text, by whole
+/// graphemes ([`wrap::cells`]).
 fn ending_at(text: &str, end: usize) -> String {
-    format!("{}{text}", " ".repeat(end.saturating_sub(cells(text))))
+    format!(
+        "{}{text}",
+        " ".repeat(end.saturating_sub(wrap::cells(text)))
+    )
 }
 
-fn cells(text: &str) -> usize {
-    text.chars().map(draft::cells).sum()
-}
 fn rule(width: usize) -> String {
     std::iter::repeat_n(RULE, width).collect()
 }
@@ -1128,7 +1130,8 @@ mod tests {
             "../../../../fixtures/terminal/tall-draft-middle-row.json"
         ))
         .unwrap();
-        for (width, height, lines, key) in [(80, 24, 12, "steps80x24"), (120, 40, 20, "steps120x40")]
+        for (width, height, lines, key) in
+            [(80, 24, 12, "steps80x24"), (120, 40, 20, "steps120x40")]
         {
             let lower = usize::from(height) - 2;
             let upper = lower - draft_area(usize::from(height)) - 1;
@@ -1149,7 +1152,11 @@ mod tests {
                 let (rows, inverse) = drawn(&frame, width, height);
                 let (first, last) = step["shown"].as_str().unwrap().split_once('–').unwrap();
                 let (first, last): (usize, usize) = (first.parse().unwrap(), last.parse().unwrap());
-                assert_eq!(rows[upper], ruled(step["upperRule"].as_str().unwrap()), "{context}");
+                assert_eq!(
+                    rows[upper],
+                    ruled(step["upperRule"].as_str().unwrap()),
+                    "{context}"
+                );
                 for (row, n) in (upper + 1..lower).zip(first..=last) {
                     let text = match n {
                         1 => "❯\u{a0}line 01".to_owned(),
@@ -1158,7 +1165,11 @@ mod tests {
                     assert_eq!(rows[row], text, "{context}: row {row}");
                 }
                 assert_eq!(last + 1 - first, lower - upper - 1, "{context}");
-                assert_eq!(rows[lower], ruled(step["lowerRule"].as_str().unwrap()), "{context}");
+                assert_eq!(
+                    rows[lower],
+                    ruled(step["lowerRule"].as_str().unwrap()),
+                    "{context}"
+                );
                 let cursor = step["cursor"].as_array().unwrap();
                 let cursor = (
                     cursor[0].as_u64().unwrap() as usize,
@@ -1451,7 +1462,7 @@ mod tests {
                 "     · Not logged in",
             ]
         );
-        assert!(failed.rows(80).iter().all(|row| cells(row) <= 80));
+        assert!(failed.rows(80).iter().all(|row| wrap::cells(row) <= 80));
 
         // Each result row wraps on its own, and the rows after the first start five cells in.
         let two = Entry::Submitted {

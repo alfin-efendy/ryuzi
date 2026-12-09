@@ -5,7 +5,10 @@
 //! queue, the editor name, the paste threshold on short screens and the /tui no-ops; and the C02
 //! wave 8 fixtures: emoji sequences in the draft, the transcript and the header, a tall draft's
 //! footer row, the Ctrl+C hint at narrow widths, a second paste, Esc after an armed exit, more
-//! keys after Esc and the editor name from the IDE table.
+//! keys after Esc and the editor name from the IDE table; and the C02 wave 9 fixtures: the tall
+//! draft's middle row, VISUAL and EDITOR trimming with the other IDE keys, and the blank row a
+//! reply frame writes whole. Every launch ends with Ctrl+C twice, written again when the harness
+//! stalled between the two presses (`exit_by_ctrl_c_twice_apart`).
 //!
 //! Rows that depend on an Active Model (header row 2's labels, the effort notice, the mode footer
 //! and its agents suffix, the auto-mode notice) wait for M2 and M4 (ADR 0018) and are blank here;
@@ -22,9 +25,9 @@ use std::os::windows::ffi::OsStrExt;
 use common::json::Json;
 use common::mock::MockProvider;
 use common::shell::{
-    assert_drawn_cursor, assert_restored, assert_rows, assert_screen, ending_at, forward,
-    inverse_cells, keys, keys_apart, paste, quick, raw, row, sleep, text, wait_exit, wait_for,
-    Capture, Probe, Step, LOGO, PRODUCT, VERSION,
+    assert_drawn_cursor, assert_restored, assert_rows, assert_screen, ending_at,
+    exit_by_ctrl_c_twice_apart, forward, inverse_cells, keys, keys_apart, paste, quick, raw, row,
+    sleep, text, wait_exit, wait_for, Capture, Probe, Step, LOGO, PRODUCT, VERSION,
 };
 
 const PROMPT: &str = "❯\u{a0}";
@@ -46,12 +49,11 @@ fn exit_steps() -> Vec<Step> {
     exit_steps_apart(300)
 }
 
-/// Ctrl+C twice, `gap_ms` apart, and the wait for the program to exit.
+/// Ctrl+C twice, `gap_ms` apart, and the wait for the program to exit, whose snapshot is
+/// labelled `exit`; written once more when the harness stalled between the two presses for
+/// longer than the exit window (`exit_by_ctrl_c_twice_apart`).
 fn exit_steps_apart(gap_ms: u64) -> Vec<Step> {
-    vec![
-        keys_apart("ctrl-c-twice", &["Ctrl+C", "Ctrl+C"], gap_ms),
-        wait_exit("exit"),
-    ]
+    exit_by_ctrl_c_twice_apart(gap_ms).to_vec()
 }
 
 /// `text` broken at spaces into rows of at most `width` characters, filled greedily.
@@ -1295,7 +1297,10 @@ fn editor_names_are_trimmed_and_every_ide_key_is_named() {
     // (U+FEFF and U+00A0 go, U+0085 stays and takes no cell), a blank one unset, and the IDE
     // table's other fifteen keys. Each case's hint row is compared by its text and cells.
     let fixture = common::fixture("terminal/editor-name-trim-and-ide-keys-120x40.json");
-    let cases = fixture["cases"].array().iter().chain(fixture["ideKeys"].array());
+    let cases = fixture["cases"]
+        .array()
+        .iter()
+        .chain(fixture["ideKeys"].array());
     for case in cases {
         let extra: Vec<(&'static str, String)> = ["VISUAL", "EDITOR"]
             .into_iter()
@@ -1320,7 +1325,11 @@ fn editor_names_are_trimmed_and_every_ide_key_is_named() {
         let cells = case["cells"].array();
         let (first, last) = (cells[0].integer() as usize, cells[1].integer() as usize);
         let hint = case["hint"].str();
-        assert_eq!(first + hint.chars().count() - 1, last, "{context}: the fixture");
+        assert_eq!(
+            first + hint.chars().count() - 1,
+            last,
+            "{context}: the fixture"
+        );
         let rows = [
             (34, format!("{}{hint}", " ".repeat(first))),
             (36, format!("{PROMPT}a")),
@@ -1766,6 +1775,7 @@ fn a_launch_survives_a_harness_stall_between_its_last_two_keys() {
     let capture = probe.launch(&workspace, SIZE, &steps);
     let times = capture.input_times("ctrl-c-twice");
     assert!(times[times.len() - 1] - times[0] >= 900, "{times:?}");
+    assert!(!capture.waited("exit-first"), "the stalled pair exited");
     assert_clean_exit(&capture, "after the stalled pair");
 }
 
@@ -2223,7 +2233,12 @@ fn the_reply_frame_after_a_plain_draft_writes_its_blank_row_whole() {
         format!("  {}", "z".repeat(14)),
     ];
     for (offset, text) in transcript.iter().enumerate() {
-        assert_eq!(&rows[echo + offset], text, "transcript row {}", echo + offset);
+        assert_eq!(
+            &rows[echo + offset],
+            text,
+            "transcript row {}",
+            echo + offset
+        );
     }
     let prompt = rows
         .iter()

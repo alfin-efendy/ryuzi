@@ -1044,9 +1044,9 @@ fn editor_name() -> String {
 }
 
 /// The editor command is VISUAL, trimmed, if that is not empty, else EDITOR so, else
-/// 'start /wait notepad', as the comparator reads both variables (evidence
-/// 23c1c301-3413-49af-9558-f92eb274c377, ide-x-vscode-trail and ide-y-*). Its name comes from the
-/// IDE table by the whole command (fixtures/terminal/editor-ide-name-hint-120x40.json); else from
+/// 'start /wait notepad', as the comparator reads both variables
+/// (fixtures/terminal/editor-name-trim-and-ide-keys-120x40.json). Its name comes from the IDE
+/// table by the whole command (fixtures/terminal/editor-ide-name-hint-120x40.json); else from
 /// a table by the whole command, lowercased; else by the base name of its first space-separated
 /// word, lowercased; else it is that lowercased base name with its first letter capitalized, or
 /// the whole command so when it has no base name (fixtures/terminal/editor-name-hint-120x40.json).
@@ -1124,8 +1124,9 @@ fn named_editor(visual: Option<String>, editor: Option<String>) -> String {
 }
 
 /// `value` without the whitespace at either end that JavaScript's trim removes, as the comparator
-/// trims what it reads from the environment: Unicode's white space but U+0085, and U+FEFF (a
-/// static reading).
+/// trims what it reads from the environment: Unicode's white space but U+0085, and U+FEFF
+/// (fixtures/terminal/editor-name-trim-and-ide-keys-120x40.json measured U+FEFF and U+00A0
+/// trimmed and U+0085 kept).
 fn trimmed(value: &str) -> &str {
     value.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
 }
@@ -2279,7 +2280,7 @@ mod tests {
     #[test]
     fn visual_and_editor_are_trimmed_and_a_blank_one_is_unset() {
         // The comparator trims VISUAL and EDITOR when it reads them, and a blank value is unset
-        // (evidence 23c1c301-3413-49af-9558-f92eb274c377, ide-x-vscode-trail and ide-y-*).
+        // (fixtures/terminal/editor-name-trim-and-ide-keys-120x40.json).
         let name = |visual: Option<&str>, editor: Option<&str>| {
             named_editor(visual.map(Into::into), editor.map(Into::into))
         };
@@ -2289,7 +2290,7 @@ mod tests {
         assert_eq!(name(None, Some("androidstudio  ")), "Android Studio");
         assert_eq!(name(Some("\t\r\n"), Some(" ")), "Notepad");
         assert_eq!(name(Some(" pycharm --wait "), None), "Pycharm");
-        // JavaScript's trim: U+FEFF goes and U+0085 stays (a static reading).
+        // JavaScript's trim: U+FEFF goes and U+0085 stays.
         assert_eq!(name(Some("\u{feff}vscode\u{3000}"), None), "VS Code");
         assert_eq!(name(Some("vscode\u{85}"), None), "Vscode\u{85}");
         assert_eq!(name(Some("code\u{85}"), None), "Code\u{85}");
@@ -2335,13 +2336,21 @@ mod tests {
         let keys = fixture["ideKeys"].as_array().unwrap();
         assert_eq!((cases.len(), keys.len()), (10, 15));
         for case in cases.iter().chain(keys) {
-            let variable = |name: &str| case["env"].get(name).and_then(|v| v.as_str()).map(String::from);
+            let variable = |name: &str| {
+                case["env"]
+                    .get(name)
+                    .and_then(|v| v.as_str())
+                    .map(String::from)
+            };
             let context = format!("{}", case["env"]);
             let name = named_editor(variable("VISUAL"), variable("EDITOR"));
             let (shown, first, last) = hint_row(&format!("ctrl+g to edit in {name}"));
             assert_eq!(shown, case["hint"].as_str().unwrap(), "{context}");
             let cells = case["cells"].as_array().unwrap();
-            let cells = (cells[0].as_u64().unwrap() as usize, cells[1].as_u64().unwrap() as usize);
+            let cells = (
+                cells[0].as_u64().unwrap() as usize,
+                cells[1].as_u64().unwrap() as usize,
+            );
             assert_eq!((first, last), cells, "{context}");
         }
     }
