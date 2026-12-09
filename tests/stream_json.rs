@@ -916,6 +916,59 @@ fn system_init_keeps_every_key_with_ryuzis_values() {
     assert_eq!(init["memory_paths"]["auto"], text(""));
 }
 
+/// `print/stream-json-usage-and-request-id.json`, variant message-start-usage-with-extra-fields
+/// (evidence 51c71dfe-daf7-47d6-bb02-83575a9cad7d): the assistant record copies message_start's
+/// usage object as sent, while the result's usage takes message_start's members and then
+/// message_delta's, with the members beyond the four counts (service tier, cache creation by
+/// duration, server tool use and inference region), and its model usage counts the web searches
+/// and the cache writes by duration.
+#[test]
+fn stream_json_result_usage_keeps_the_members_beyond_the_four_counts() {
+    usage_and_request_id_variants(&["message-start-usage-with-extra-fields"]);
+}
+
+/// The same fixture's request-id variants: request_id comes from the request-id header, else
+/// from x-amzn-requestid, and is left out without either value (an empty one names none).
+#[test]
+fn stream_json_request_id_falls_back_to_x_amzn_requestid() {
+    usage_and_request_id_variants(&[
+        "no-request-id-header",
+        "empty-request-id-header",
+        "only-x-amzn-requestid",
+        "request-id-and-x-amzn-requestid",
+    ]);
+}
+
+/// Runs the named variants of `print/stream-json-usage-and-request-id.json` and compares their
+/// records, request and entries with the fixture's.
+fn usage_and_request_id_variants(names: &[&str]) {
+    let fixture = common::fixture("print/stream-json-usage-and-request-id.json");
+    for name in names {
+        let variant = variant(&fixture, name);
+        let expected = &variant["expected"];
+        let run = run_variant(&fixture, variant);
+
+        assert_eq!(run.stderr, expected["stderrUtf8"].str(), "{name}");
+        assert_eq!(run.code, Some(0), "{name}: {}", run.stdout);
+        let records = run.records();
+        let templates = templates(expected);
+        let wanted: Vec<&str> = expected["records"]
+            .array()
+            .iter()
+            .map(|record| record["record"].str())
+            .collect();
+        assert_eq!(kinds(&records), wanted, "{name}");
+        let workspace = run.dirs.workspace.to_string_lossy().into_owned();
+        for (record, template) in records.iter().zip(&templates) {
+            assert_like(record, template, "", &workspace, &no_extra);
+        }
+        assert_one_session(&records);
+        assert_eq!(run.requests.len(), 1, "{name}");
+        assert_body(&run.bodies()[0], &[("user", fixture["stdinUtf8"].str())]);
+        run.assert_entries();
+    }
+}
+
 /// A server that sends no request-id header, as the local Ollama server does: the assistant
 /// records leave request_id out, so the thinking record's duration and display follow its
 /// timestamp (chunk-8r26603b.js adds the key only for a request ID the response gave).
