@@ -1,0 +1,269 @@
+{
+ "case": "front-matter-nesting-120x40",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "b185daf8-22d1-4e10-8edc-468b3fb983dd",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "fresh profile, home, app data, temporary and workspace directories for each run, all in one run directory under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH (System32, Windows, Wbem, WindowsPowerShell) without git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a refusing loopback logger on the node's assigned proxy port (measured: 127.0.0.1:19120), which answers every connection with 403; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok')",
+  "git egress guard in every launch, although git is not on PATH: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a stub that logs its arguments in the run directory and exits 255; the stub logged nothing in any run",
+  "seeded onboarding: before launch 1 the probe wrote the profile's .claude.json (hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters in customApiKeyResponses.approved, and hasTrustDialogAccepted true for every workspace folder, keyed by the path with forward slashes) and settings.json ({\"theme\": \"auto\"}). No onboarding screen or trust dialog was shown",
+  "launch 1 of every run is the seeded profile's first start: the composer, 8 s idle, then Ctrl+C twice. In it the comparator tried the official plugin marketplace through the proxy (CONNECT downloads.claude.ai:443); git is not on PATH, so the fail reason recorded is git_unavailable, which the logger refused, and recorded the attempt in .claude.json with a retry time. The measured launches are relaunches into that profile within that time (fixtures/discovery/warmup-marketplace-record-120x40.json gives the precondition)",
+  "API key profile without a claude.ai account; default model and effort; ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset",
+  "keys are win32-input-mode records; typed text is sent in one write unless a step's input says otherwise",
+  "a probe watcher polled the profile's top level, sessions/ and backups/ and the temporary directory's claude/ tree about once a millisecond in every launch (as in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc); a load monitor sampled CPU use, and other probe nodes ran on the machine at the same time",
+  "the mock answers every request with a streamed 'ok'",
+  "the terminal is 120x40 from launch 1 on; the default (fullscreen) renderer",
+  "the workspace is not a git repository and holds README.md, notes.txt, alpha.txt, alpine/one.txt and docs/guide.md, the files of fixtures/discovery/mention-keys-120x40.json",
+  "before launch 1 the probe wrote the user commands and agents listed under 'contributions' into the profile; nothing else was contributed"
+ ],
+ "size": {"columns": 120, "rows": 40},
+ "argv": [],
+ "stdinUtf8": null,
+ "contributions": {
+  "profile": {
+   "commands/fm-nested.md": "---\nmetadata:\n  description: Nested command description\n---\nBody first line nested.\n",
+   "commands/fm-indented.md": "---\n  description: Indented command description\n---\nBody first line indented.\n",
+   "commands/fm-mixed.md": "---\nargument-hint: '[x]'\n  description: Mixed indent command description\n---\nBody first line mixed.\n",
+   "commands/fm-after.md": "---\ndescription: Top command description\n  argument-hint: '[x]'\n---\nBody first line after.\n",
+   "commands/fm-both.md": "---\ndescription: Top-level command description\nmetadata:\n  description: Nested command description too\n---\nBody first line both.\n",
+   "commands/fm-tab.md": "---\n\tdescription: Tab indented command description\n---\nBody first line tab.\n",
+   "commands/fm-top.md": "---\ndescription: Plain command description\n---\nBody first line top.\n",
+   "agents/fma-nested.md": "---\nname: fma-nested\nmetadata:\n  description: Nested agent description\n---\nYou are a probe agent.\n",
+   "agents/fma-indented.md": "---\nname: fma-indented\n  description: Indented agent description\n---\nYou are a probe agent.\n",
+   "agents/fma-allindented.md": "---\n  name: fma-allindented\n  description: All-indented agent description\n---\nYou are a probe agent.\n",
+   "agents/fma-both.md": "---\nname: fma-both\ndescription: Top-level agent description\nmetadata:\n  description: Nested agent description too\n---\nYou are a probe agent.\n",
+   "agents/fma-tab.md": "---\nname: fma-tab\n\tdescription: Tab indented agent description\n---\nYou are a probe agent.\n",
+   "agents/fma-top.md": "---\nname: fma-top\ndescription: Plain agent description\n---\nYou are a probe agent.\n"
+  }
+ },
+ "summary": "user commands and user agents whose front matter nests 'description:' under another key, indents a top-level key with spaces or a tab, or mixes indented and top-level keys: the menu's description for each command and the @ list's agent row for each agent",
+ "observed": {
+  "commands": "menu descriptions: 'description:' nested under 'metadata:' is not read, and /fm-nested shows the body's first line ('Body first line nested.'). A front matter whose only key is indented two spaces is read as a top-level mapping: /fm-indented shows 'Indented command description'. A key indented under a top-level key with a plain value breaks the parse, and every key is lost: /fm-mixed (indented description after a top-level argument-hint) and /fm-after (a top-level description, then an indented argument-hint) both show the body's first line. With a top-level and a nested description, /fm-both shows the top-level one. A tab before the only key is read after the retry turns it into spaces: /fm-tab shows 'Tab indented command description'. Each description is followed by ' (user)'. '/fm-' lists /fm-tab, /fm-top, /fm-both, /fm-after and /fm-mixed in its window, /fm-tab selected",
+  "agents": "@ list agent rows: an agent row needs a top-level name and description after the parse. '@fma-nested' (description nested under metadata), '@fma-indented' (top-level name, indented description: the parse fails) and '@fma-tab' (top-level name, tab-indented description: the parse fails also after the retry) list no agent row, only absolute file paths. '@fma-allindented' (both keys indented the same) lists '* fma-allindented (agent)   All-indented agent description'; '@fma-both' lists the top-level description, and '@fma-top' the plain one. '@fma' lists the three agents fma-allindented, fma-both and fma-top, their descriptions at one column",
+  "pathRows": "the rows with absolute paths ('+ {runDir}\\\\profile\\\\agents\\\\…md' and the commands' files) depend on the run directory's path, as fixtures/discovery/agent-mentions-120x40.json found; they are recorded for this evidence's run directories ('fm-1' and 'fm-2' in one label folder) and were not compared across other run-directory forms"
+ },
+ "staticReading": "chunk-vat4xdyc.js, the front-matter reader: the block between the '---' lines is parsed as YAML; when that fails, it is parsed again (rrr) with its values quoted and each leading tab replaced by two spaces (and CRLF line ends made LF); when that fails too, a warning is logged and the front matter is empty. A user command's description is the front matter's top-level 'description', else the body's first line (fixtures/discovery/user-commands-120x40.json). An agent file is offered as an agent only with a top-level 'name' and 'description' (fixtures/discovery/agent-mentions-120x40.json); keys nested under another key are not read.",
+ "launches": [
+  {
+   "name": "launch 2: each '/fm-…' and '@fma-…', then '/fm-' and '@fma'",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "c-fm-nested",
+     "input": {"text": "/fm-nested", "readAfterMs": 1000},
+     "draft": "/fm-nested",
+     "selected": "/fm-nested",
+     "rowsChanged": {"35": "  ❯ /fm-nested                  Body first line nested. (user)", "37": "❯ /fm-nested"},
+     "drawnCursor": {"row": 37, "column": 12}
+    },
+    {
+     "label": "c-fm-indented",
+     "input": {"text": "/fm-indented", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/fm-indented",
+     "selected": "/fm-indented",
+     "rowsChanged": {
+      "34": "  ❯ /fm-indented                Indented command description (user)",
+      "35": "    /fm-nested                  Body first line nested. (user)",
+      "37": "❯ /fm-indented"
+     },
+     "drawnCursor": {"row": 37, "column": 14}
+    },
+    {
+     "label": "c-fm-mixed",
+     "input": {"text": "/fm-mixed", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/fm-mixed",
+     "selected": "/fm-mixed",
+     "rowsChanged": {"34": "", "35": "  ❯ /fm-mixed                   Body first line mixed. (user)", "37": "❯ /fm-mixed"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "c-fm-after",
+     "input": {"text": "/fm-after", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/fm-after",
+     "selected": "/fm-after",
+     "rowsChanged": {"35": "  ❯ /fm-after                   Body first line after. (user)", "37": "❯ /fm-after"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "c-fm-both",
+     "input": {"text": "/fm-both", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/fm-both",
+     "selected": "/fm-both",
+     "rowsChanged": {"35": "  ❯ /fm-both                    Top-level command description (user)", "37": "❯ /fm-both"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "c-fm-tab",
+     "input": {"text": "/fm-tab", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/fm-tab",
+     "selected": "/fm-tab",
+     "rowsChanged": {"35": "  ❯ /fm-tab                     Tab indented command description (user)", "37": "❯ /fm-tab"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "c-fm-top",
+     "input": {"text": "/fm-top", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/fm-top",
+     "selected": "/fm-top",
+     "rowsChanged": {"35": "  ❯ /fm-top                     Plain command description (user)", "37": "❯ /fm-top"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "c-all",
+     "input": {"text": "/fm-", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/fm-",
+     "selected": "/fm-tab",
+     "rowsChanged": {
+      "31": "  ❯ /fm-tab                     Tab indented command description (user)",
+      "32": "    /fm-top                     Plain command description (user)",
+      "33": "    /fm-both                    Top-level command description (user)",
+      "34": "    /fm-after                   Body first line after. (user)",
+      "35": "    /fm-mixed                   Body first line mixed. (user)",
+      "37": "❯ /fm-"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "a-fma-nested",
+     "input": {"text": "@fma-nested", "afterDraft": "", "readAfterMs": 1500},
+     "draft": "@fma-nested",
+     "selected": null,
+     "rowsChanged": {
+      "31": "",
+      "32": "",
+      "33": "",
+      "34": "    + {runDir}\\profile\\agents\\fma-nested.md",
+      "35": "    + {runDir}\\profile\\commands\\fm-nested.md",
+      "37": "❯ @fma-nested"
+     },
+     "drawnCursor": {"row": 37, "column": 13}
+    },
+    {
+     "label": "a-fma-indented",
+     "input": {"text": "@fma-indented", "afterDraft": "", "readAfterMs": 1500},
+     "draft": "@fma-indented",
+     "selected": null,
+     "rowsChanged": {
+      "33": "    + {runDir}\\profile\\agents\\fma-indented.md",
+      "34": "    + {runDir}\\profile\\agents\\fma-allindented.md",
+      "35": "    + {runDir}\\profile\\commands\\fm-indented.md",
+      "37": "❯ @fma-indented"
+     },
+     "drawnCursor": {"row": 37, "column": 15}
+    },
+    {
+     "label": "a-fma-allindented",
+     "input": {"text": "@fma-allindented", "afterDraft": "", "readAfterMs": 1500},
+     "draft": "@fma-allindented",
+     "selected": null,
+     "rowsChanged": {
+      "33": "",
+      "35": "    * fma-allindented (agent)   All-indented agent description",
+      "37": "❯ @fma-allindented"
+     },
+     "drawnCursor": {"row": 37, "column": 18}
+    },
+    {
+     "label": "a-fma-both",
+     "input": {"text": "@fma-both", "afterDraft": "", "readAfterMs": 1500},
+     "draft": "@fma-both",
+     "selected": null,
+     "rowsChanged": {
+      "33": "    + {runDir}\\profile\\agents\\fma-both.md",
+      "34": "    * fma-both (agent)   Top-level agent description",
+      "35": "    + {runDir}\\profile\\commands\\fm-both.md",
+      "37": "❯ @fma-both"
+     },
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "a-fma-tab",
+     "input": {"text": "@fma-tab", "afterDraft": "", "readAfterMs": 1500},
+     "draft": "@fma-tab",
+     "selected": null,
+     "rowsChanged": {
+      "33": "",
+      "34": "    + {runDir}\\profile\\agents\\fma-tab.md",
+      "35": "    + {runDir}\\profile\\commands\\fm-tab.md",
+      "37": "❯ @fma-tab"
+     },
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "a-fma-top",
+     "input": {"text": "@fma-top", "afterDraft": "", "readAfterMs": 1500},
+     "draft": "@fma-top",
+     "selected": null,
+     "rowsChanged": {
+      "33": "    + {runDir}\\profile\\agents\\fma-top.md",
+      "34": "    * fma-top (agent)   Plain agent description",
+      "35": "    + {runDir}\\profile\\commands\\fm-top.md",
+      "37": "❯ @fma-top"
+     },
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "a-all",
+     "input": {"text": "@fma", "afterDraft": "", "readAfterMs": 1500},
+     "draft": "@fma",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    + {runDir}\\profile\\commands\\fm-after.md",
+      "32": "    * fma-allindented (agent)   All-indented agent description",
+      "33": "    * fma-both (agent)          Top-level agent description",
+      "34": "    * fma-top (agent)           Plain agent description",
+      "35": "    + {runDir}\\profile\\agents\\fma-both.md",
+      "37": "❯ @fma"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    }
+   ],
+   "files": {},
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": null,
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  }
+ ],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-120x40.json: in built-in descriptions {productName} stands for the product name, {assistantName} for the assistant's name, {activeModelLabel} for the active model's label and {instructionsFile} for the instructions file's name (ADR 0001); in this fixture every occurrence of the assistant's name in a description is {assistantName}, as in fixtures/discovery/menu-and-mention-list-40x20.json, and 'Anthropic' is recorded as shown. {productName[0:k]}… is the product name cut after k characters with '…'. {bundledSkillDescription '/name' line k} stands for the k-th row of a bundled skill's description and ' cut' marks a row that ends with '…'; that text is not copied. {ruleFullWidth} is a rule of '─' across the whole width. {workspace} is the launch folder and {runDir} the run directory, both with backslashes; {workspace[0:n]}… is the launch folder cut after n characters with '…', as in fixtures/terminal/classic-header-path.json. {logo}, {version}, {activeModelLabel} and {billingLabel} in header rows follow fixtures/terminal/relaunch-trusted-workspace.json.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), as in fixtures/terminal/composer-editing-120x40.json; prompt echoes in the transcript use an ordinary space. drawnCursor is the single inverse cell the comparator draws as its cursor.",
+  "Step inputs: text is typed in one write at the cursor; with charGapMs it is sent as one write per character, charGapMs ms apart. writes lists separate writes of typed text: the first, then each afterMs ms after the previous one was written, without waiting for output in between. paste is pasted text, sent in one write between ESC [200~ and ESC [201~ (the comparator had turned bracketed paste on). keys are sent in order, gapMs apart when given; repeat n sends the key n times, one press at a time once the screen has settled (200 ms of quiet). A reading is taken readAfterMs (500 when not given) after the output that followed the input settled: 400 ms of quiet, or 1500 ms for an Enter that submits. An input {} is a reading with no other input, readAfterMs after the previous reading.",
+  "afterDraft \"\" means the driver first deleted the previous draft with Backspace presses (at least two more than its length) and checked that the composer was empty in both runs before typing; clearDraft marks a reading after such a deletion with no other input.",
+  "startRows gives the whole screen at the composer before the launch's first step, with startDrawnCursor. Each step's rowsChanged lists the rows of the whole screen that differ from the previous reading (from startRows for the first step), after the substitutions; '' marks a row that became blank, and unlisted rows are unchanged. rowsChangedAfterEachPress does the same after each press of a repeat.",
+  "The effort notice, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json; the effort notice row is listed only when a list row or notice holds it, and footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch added, modified or removed, read from the step snapshots and the watcher; timedTemp lists the file-watch probe claude/fswatch-probe-{hex12}/ and its file probe. Both are timed effects, observed but not compared (ADR 0015); sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {hex12} and gives the order of the writes.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
+  "proxyEvents lists the connections the refusing logger received during the launch; empty means none. They depend on launch 1 having recorded the marketplace attempt (conditions).",
+  "historyAfterLaunch gives the display field of every line of the profile's history.jsonl after the launch, oldest first, read from the copies conpty-capture keeps; null means the file did not exist.",
+  "A step's draft and selected are read from its rows: draft is the text after the composer's prompt on its first row (null when no composer is drawn), including an argument hint drawn after the typed text (the drawn cursor marks where the typed text ends), selected the label of the list entry drawn with '  ❯ ' (null when none).",
+  "In this fixture the identity placeholders are used in every row, not only in menu rows: the product name is {productName}, the assistant's name {assistantName} and the active model's label {activeModelLabel}."
+ ],
+ "coverage": "Two runs, each in its own fresh run directory (fm-1 and fm-2 of this evidence), agreed on every listed row, drawn cursor, history line, exit status, file change, mock request and proxy event of every listed launch after the normalizations."
+}
