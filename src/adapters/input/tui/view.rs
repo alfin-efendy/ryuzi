@@ -1181,6 +1181,59 @@ mod tests {
     }
 
     #[test]
+    fn a_reply_breaks_a_long_word_from_the_row_it_follows_as_a_notice_does() {
+        // The comparator at 120x40 (evidence of P03-wrap-cells.json, case zwj-wide-m): a word
+        // longer than the row starts on the row of the word before it unless that takes more
+        // rows, and a wide character that does not fit starts the next row.
+        let wide = "\u{6f22}";
+        let reply = Entry::Reply(format!("ab {}\n\nws {}", "x".repeat(130), wide.repeat(70)));
+        assert_eq!(
+            trimmed(&reply, 120),
+            [
+                format!("● ab {}", "x".repeat(115)),
+                format!("  {}", "x".repeat(15)),
+                String::new(),
+                format!("  ws {}", wide.repeat(57)),
+                format!("  {}", wide.repeat(13)),
+            ]
+        );
+        // A word that would take more rows started there starts the next row.
+        let later = Entry::Reply(format!("{} {}", "w".repeat(113), "y".repeat(130)));
+        assert_eq!(
+            trimmed(&later, 120),
+            [
+                format!("● {}", "w".repeat(113)),
+                format!("  {}", "y".repeat(118)),
+                format!("  {}", "y".repeat(12)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_dialog_path_breaks_by_cells() {
+        // The comparator's trust dialog at 120x40 (evidence of P03-wrap-cells.json, case
+        // trust-cjk): the path breaks at 118 cells by whole characters, a wide one that does not
+        // fit starting the next row.
+        let wide = "\u{6f22}";
+        let prefix = format!(r"D:\{}\ws-a", "p".repeat(38));
+        assert_eq!(prefix.chars().count(), 43);
+        let path = format!("{prefix}{}", wide.repeat(60));
+        let rows = trust_dialog(120, Path::new(&path), &TrustRoot::Folder, false, 0, false);
+        assert_eq!(rows[4], format!(" {prefix}{}", wide.repeat(37)));
+        assert_eq!(rows[5], format!(" {}", wide.repeat(23)));
+        assert_eq!(rows[6], "");
+        // The settings dialog's file, two cells further in.
+        let error = SettingsError {
+            file: PathBuf::from(format!(r"D:\{}", wide.repeat(70))),
+            line: 1,
+            column: 1,
+        };
+        let rows = settings_dialog(120, &error, 0, false);
+        assert_eq!(rows[4], format!(r"  D:\{}", wide.repeat(56)));
+        assert_eq!(rows[5], format!("  {}", wide.repeat(14)));
+    }
+
+    #[test]
     fn notices_and_rules_are_measured_in_grapheme_cells() {
         // As wrap.rs measures text, by the comparator's count of whole graphemes
         // (fixtures/terminal/emoji-sequences-draft-transcript-header-120x40.json: two cells for a

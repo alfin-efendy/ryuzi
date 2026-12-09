@@ -208,6 +208,97 @@ fn a_path_wider_than_the_screen_in_the_dialog_and_the_header() {
     }
 }
 
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_dialog_path_with_wide_characters_breaks_by_cells() {
+    // The comparator's trust dialog at 120x40 (P03-wrap-cells.json, case trust-cjk): the path
+    // breaks at 118 cells by whole characters, a wide one that does not fit starting the next
+    // row, two rows below 'Accessing workspace:'. The rows follow this probe's own path.
+    let probe = Probe::new();
+    let workspace = probe.dir(&format!("ws-a{}", "\u{6f22}".repeat(60)));
+    probe.seed_profile(&[]);
+    let mut steps = vec![
+        wait_for("dialog", "Accessing workspace:"),
+        sleep("shown", 500),
+    ];
+    steps.extend(exit_steps());
+    let capture = probe.launch(&workspace, SIZE, &steps);
+    let mut expected: Vec<String> = vec![String::new()];
+    let mut used = 0;
+    for c in workspace.to_string_lossy().chars() {
+        let cells = if c == '\u{6f22}' { 2 } else { 1 };
+        if used + cells > 118 {
+            expected.push(String::new());
+            used = 0;
+        }
+        expected.last_mut().unwrap().push(c);
+        used += cells;
+    }
+    assert!(expected.len() >= 2, "the path takes two rows");
+    let screen = capture.screen("shown");
+    let accessing = (0..SIZE.1)
+        .find(|index| row(screen, *index) == " Accessing workspace:")
+        .expect("the dialog");
+    let rows: Vec<(usize, String)> = expected
+        .iter()
+        .enumerate()
+        .map(|(offset, text)| (accessing + 2 + offset, format!(" {text}")))
+        .chain([(accessing + 2 + expected.len(), String::new())])
+        .collect();
+    assert_rows(screen, &rows, "the path's rows");
+    assert_eq!(capture.exit_code(), 1);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_reply_breaks_a_long_word_from_the_row_it_follows() {
+    // The comparator at 120x40 (P03-wrap-cells.json, case zwj-wide-m): a reply's word longer
+    // than the row starts on the row of the word before it unless that takes more rows, as a
+    // notice's does. Ryuzi answers only with a configured Model (ADR 0020, ADR 0036).
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let wide = "\u{6f22}";
+    let reply = format!("ab {}\n\nws {}", "x".repeat(130), wide.repeat(70));
+    let mock = MockProvider::start(&probe.dir("mock"), &reply);
+    let mut steps = vec![
+        composer(),
+        sleep("idle", 2500),
+        text("a", "a"),
+        keys("submit", &["Enter"]),
+        wait_for("reply", &wide.repeat(13)),
+        sleep("reply-w", 1000),
+    ];
+    steps.extend(exit_steps());
+    let extra = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", MODEL.to_owned()),
+    ];
+    let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
+    let screen = capture.screen("reply-w");
+    let rows: Vec<String> = (0..SIZE.1)
+        .map(|index| row(screen, index).replace('\u{a0}', " "))
+        .collect();
+    let echo = rows
+        .iter()
+        .position(|text| text == "❯ a")
+        .expect("the echo");
+    let transcript = [
+        String::new(),
+        format!("● ab {}", "x".repeat(115)),
+        format!("  {}", "x".repeat(15)),
+        String::new(),
+        format!("  ws {}", wide.repeat(57)),
+        format!("  {}", wide.repeat(13)),
+    ];
+    for (offset, text) in transcript.iter().enumerate() {
+        let index = echo + 1 + offset;
+        assert_eq!(&rows[index], text, "transcript row {index}");
+    }
+    mock.finish();
+    assert_eq!(capture.exit_code(), 0);
+}
+
 /// A grapheme of a workspace name: its text, the cells the header counts for it, and what the
 /// pseudo console showed for it in the comparator's header (header-emoji-and-combining-paths
 /// -120x40.json).
