@@ -32,10 +32,7 @@
     "trustQuestion": {
       "case": "session-accept-edits",
       "step": "add-trust",
-      "cursor": [
-        36,
-        4
-      ],
+      "cursor": "hidden",
       "rows": {
         "24": "{upperEighthBlockRule}",
         "25": "   Adding a new directory:",
@@ -53,10 +50,7 @@
     "addDialog": {
       "case": "session-accept-edits",
       "step": "add-dialog",
-      "cursor": [
-        39,
-        119
-      ],
+      "cursor": "hidden",
       "rows": {
         "28": "{upperEighthBlockRule}",
         "29": "  Add directory to workspace",
@@ -71,10 +65,7 @@
     "addedForSession": {
       "case": "session-accept-edits",
       "step": "add-done",
-      "cursor": [
-        39,
-        41
-      ],
+      "cursor": "hidden",
       "rows": {
         "6": "❯ /add-dir {home}\\extraA",
         "7": "  ⎿ \u00a0Added {home}\\extraA as a working directory for this",
@@ -84,10 +75,7 @@
     "acceptEditsInAddedDir": {
       "case": "session-accept-edits",
       "step": "changes",
-      "cursor": [
-        39,
-        119
-      ],
+      "cursor": "hidden",
       "rows": {
         "6": "❯ /add-dir {home}\\extraA",
         "7": "  ⎿ \u00a0Added {home}\\extraA as a working directory for this",
@@ -113,10 +101,7 @@
     "writeOutsideAddedDir": {
       "case": "session-accept-edits",
       "step": "write-b",
-      "cursor": [
-        39,
-        119
-      ],
+      "cursor": "hidden",
       "rows": {
         "21": "❯ Write note B.",
         "23": "{blinkDot} Write(~\\extraB\\note.txt)",
@@ -137,10 +122,7 @@
     "writeOutsideRejected": {
       "case": "session-accept-edits",
       "step": "esc-b",
-      "cursor": [
-        33,
-        16
-      ],
+      "cursor": "hidden",
       "rows": {
         "29": "❯ Write note B.",
         "31": "{blinkDot} Write(~\\extraB\\note.txt)",
@@ -155,10 +137,7 @@
     "rememberFocused": {
       "case": "remember-accept-edits",
       "step": "add-choice1",
-      "cursor": [
-        36,
-        3
-      ],
+      "cursor": "hidden",
       "rows": {
         "31": "  {home}\\extraA",
         "33": "  Claude Code will be able to read files in this directory and make edits when auto-accept edits is on.",
@@ -171,10 +150,7 @@
     "addedAndRemembered": {
       "case": "remember-accept-edits",
       "step": "add-done",
-      "cursor": [
-        39,
-        41
-      ],
+      "cursor": "hidden",
       "rows": {
         "6": "❯ /add-dir {home}\\extraA",
         "7": "  ⎿ \u00a0Added {home}\\extraA as a working directory and saved to",
@@ -184,10 +160,7 @@
     "manualModeWritePrompt": {
       "case": "session-default-mode",
       "step": "write-a",
-      "cursor": [
-        39,
-        119
-      ],
+      "cursor": "hidden",
       "rows": {
         "10": "❯ Write the note.",
         "12": "{blinkDot} Write(~\\extraA\\note.txt)",
@@ -207,10 +180,7 @@
     "manualModeWriteDone": {
       "case": "session-default-mode",
       "step": "yes",
-      "cursor": [
-        39,
-        119
-      ],
+      "cursor": "hidden",
       "rows": {
         "10": "❯ Write the note.",
         "12": "{blinkDot} Write(~\\extraA\\note.txt)",
@@ -227,10 +197,7 @@
     "dialogNoFocused": {
       "case": "dialog-no",
       "step": "add-choice2",
-      "cursor": [
-        37,
-        3
-      ],
+      "cursor": "hidden",
       "rows": {
         "31": "  {home}\\extraA",
         "33": "  Claude Code will be able to read files in this directory and make edits when auto-accept edits is on.",
@@ -243,10 +210,7 @@
     "dialogNoResult": {
       "case": "dialog-no",
       "step": "add-done",
-      "cursor": [
-        39,
-        38
-      ],
+      "cursor": "hidden",
       "rows": {
         "10": "❯ /add-dir {home}\\extraA",
         "11": "  ⎿ \u00a0Did not add {home}\\extraA as a working directory."
@@ -255,10 +219,7 @@
     "missingPath": {
       "case": "errors",
       "step": "missing",
-      "cursor": [
-        39,
-        119
-      ],
+      "cursor": "hidden",
       "rows": {
         "10": "❯ /add-dir {home}\\missing",
         "11": "  ⎿ \u00a0Path {home}\\missing was not found."
@@ -267,10 +228,7 @@
     "notADirectory": {
       "case": "errors",
       "step": "file",
-      "cursor": [
-        39,
-        119
-      ],
+      "cursor": "hidden",
       "rows": {
         "13": "❯ /add-dir {home}\\afile.txt",
         "14": "  ⎿ \u00a0{home}\\afile.txt is not a directory. Did you mean to add the parent",
@@ -280,10 +238,7 @@
     "workingDirectory": {
       "case": "errors",
       "step": "cwd",
-      "cursor": [
-        39,
-        119
-      ],
+      "cursor": "hidden",
       "rows": {
         "17": "❯ /add-dir {home}\\ws",
         "18": "  ⎿ \u00a0{home}\\ws is already the current working directory."
@@ -292,10 +247,7 @@
     "noArgumentForm": {
       "case": "errors",
       "step": "noarg",
-      "cursor": [
-        39,
-        119
-      ],
+      "cursor": "hidden",
       "rows": {
         "31": "{upperEighthBlockRule}",
         "32": "  Add directory to workspace",
@@ -308,10 +260,7 @@
     "noArgumentEsc": {
       "case": "errors",
       "step": "noarg-esc",
-      "cursor": [
-        39,
-        38
-      ],
+      "cursor": "hidden",
       "rows": {
         "20": "❯ /add-dir",
         "21": "  ⎿ \u00a0Did not add a working directory."
@@ -320,10 +269,7 @@
     "trustDeclined": {
       "case": "errors",
       "step": "decline-no",
-      "cursor": [
-        39,
-        38
-      ],
+      "cursor": "hidden",
       "rows": {
         "23": "❯ /add-dir {home}\\extraA",
         "24": "  ⎿ \u00a0Did not add {home}\\extraA as a working directory.",
@@ -336,10 +282,7 @@
     "noArgumentTyped": {
       "case": "noarg-typed",
       "step": "typed",
-      "cursor": [
-        39,
-        66
-      ],
+      "cursor": "hidden",
       "rows": {
         "30": "{upperEighthBlockRule}",
         "31": "  Add directory to workspace",
@@ -353,10 +296,7 @@
     "noArgumentAfterTrust": {
       "case": "noarg-typed",
       "step": "dialog",
-      "cursor": [
-        39,
-        38
-      ],
+      "cursor": "hidden",
       "rows": {
         "36": "{boxRule}",
         "37": "❯\u00a0",
@@ -367,10 +307,7 @@
     "noArgumentAdded": {
       "case": "noarg-typed",
       "step": "done",
-      "cursor": [
-        39,
-        38
-      ],
+      "cursor": "hidden",
       "rows": {
         "10": "❯ /add-dir",
         "11": "  ⎿ \u00a0Added {home}\\extraA as a working directory for this session ·",
@@ -564,7 +501,7 @@
   "normalizations": [
     "{home} is the probe root, {homeFwd} the same with forward slashes, {homeJson} with doubled backslashes, {homePosix} in Git Bash form, {profile} the configuration directory, {workspace} and {workspaceFwd} the workspace, {mockPort} a free loopback port chosen per run, {upperEighthBlockRule}, {boxRule} and {dashedRule} a row of 120 '▔', '─' or '╌', {clock} a clock time, {dur} a turn's duration, {spinner} {verb} the glyph and verb of the turn's closing line, and {blinkDot} the first cell of a tool line ('●' or a space: it blinks while a call waits, and its phase is not compared, so it is written as a placeholder on every tool line).",
     "Row and cursor numbers count from 0. Trailing ASCII spaces are dropped; U+00A0 is written \\u00a0. '~' in tool lines is the probe root, because HOME is the probe root.",
-    "A hidden cursor's position is not compared, only that it is hidden: right after start-up it was parked on rows 1 to 3 at different places in the two runs. The names of file-history backups are hashes of the edited file's absolute path, which holds the probe root, and are compared as {pathHash16}@vN. Git Bash's form of the probe root in shell messages is compared as {homePosix}."
+    "A hidden cursor's position is not compared, only that it is hidden, and a screen's cursor is then written \"hidden\": right after start-up it was parked on rows 1 to 3 at different places in the two runs. The names of file-history backups are hashes of the edited file's absolute path, which holds the probe root, and are compared as {pathHash16}@vN. Git Bash's form of the probe root in shell messages is compared as {homePosix}."
   ],
   "coverage": "Twelve cases (six interactive, six print), two runs each in fresh profiles; the runs agreed on every snapshot's rows and inverse spans, a visible cursor's position, the exit status, every request and tool result, the settings files and their change sequence, the home excludes file, the trust entries and every entry added to the probe root, after the normalizations above. Not measured: removing an added directory with /permissions (entry 42 covers it), an added directory inside a git repository, a relative or '~' path, an added directory's own .claude settings, skills or CLAUDE.md, and the auto mode check on an added directory."
 }
