@@ -11,10 +11,8 @@ use std::time::Instant;
 use serde_json::Value;
 
 use super::{cli, fail, json_line, model_usage, object, string, uuid_v4, Turn, CONNECTION_DROPPED};
-use crate::adapters::output::anthropic::{Block, Event, Part};
 use crate::adapters::output::process;
-use crate::domain::session::Message;
-use crate::domain::turn::{is_blank, is_whitespace, Reply, TurnError, Usage};
+use crate::domain::turn::{is_blank, is_whitespace, Block, Event, Part, Reply, TurnError, Usage};
 
 /// One run's records: its session, the Model ID as sent, and the results written so far with
 /// their usage.
@@ -83,21 +81,17 @@ impl Records {
         ]));
     }
 
-    /// Sends `messages` with `send` and writes the Turn's records as its events arrive: a thinking
-    /// estimate as thinking streams, a block's assistant record as it completes, then the Turn's
-    /// result. A dropped connection writes the comparator's synthetic assistant record and an
-    /// error result; the run then fails, as it does after any other failure.
-    pub fn turn<F>(
+    /// Sends the Turn's request with `send` and writes the Turn's records as its events arrive: a
+    /// thinking estimate as thinking streams, a block's assistant record as it completes, then the
+    /// Turn's result. A dropped connection writes the comparator's synthetic assistant record and
+    /// an error result; the run then fails, as it does after any other failure.
+    pub fn turn(
         &mut self,
-        send: &mut F,
-        messages: &[Message],
+        send: impl FnOnce(&mut dyn FnMut(Event)) -> Result<Reply, TurnError>,
         started: Instant,
-    ) -> Result<Reply, ExitCode>
-    where
-        F: FnMut(&[Message], &mut dyn FnMut(Event)) -> Result<Reply, TurnError>,
-    {
+    ) -> Result<Reply, ExitCode> {
         let mut thinking = 0.0;
-        let outcome = send(messages, &mut |event| match event {
+        let outcome = send(&mut |event| match event {
             Event::Block(part) => self.part(&part),
             Event::FollowUp(text) => self.follow_up(text),
             event => {

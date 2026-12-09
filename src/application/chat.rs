@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use crate::domain::model::{ModelRef, Offer, SelectedModel, Unconnected, Unresolved};
 use crate::domain::session::{Choice, Denied, Login, Message, Session};
-use crate::domain::turn::TurnError;
+use crate::domain::turn::{Event, Reply, TurnError};
 
 /// A Provider's API. Connecting reads its catalog and carries no Session content.
 pub trait Provider: Send + Sync {
@@ -18,13 +18,15 @@ pub trait Provider: Send + Sync {
     fn name(&self) -> &str;
     /// Logs in with `credential` and reads the Provider's catalog.
     fn connect(&self, credential: &Credential) -> Result<Catalog, String>;
-    /// Sends `request` and reports each part of the streamed reply as it arrives.
+    /// Sends `request`, reports each part of the streamed reply to `delta` and the stream's events
+    /// to `event` as they arrive, and returns the complete reply.
     fn stream(
         &self,
         request: &Request,
         credential: &Credential,
         delta: &mut dyn FnMut(Delta),
-    ) -> Result<(), TurnError>;
+        event: &mut dyn FnMut(Event),
+    ) -> Result<Reply, TurnError>;
 }
 
 /// What a Provider offers: its Model IDs, `None` when it does not list them, and its Default
@@ -192,9 +194,18 @@ impl Outgoing {
         self.provider.id()
     }
 
-    /// Sends the request and reports the reply's parts as they arrive.
+    /// Sends the request and reports the reply's parts as they arrive, as the shell draws them.
     pub fn run(&self, delta: &mut dyn FnMut(Delta)) -> Result<(), TurnError> {
-        self.provider.stream(&self.request, &self.credential, delta)
+        self.provider
+            .stream(&self.request, &self.credential, delta, &mut |_| {})
+            .map(|_| ())
+    }
+
+    /// Sends the request, reports the stream's events as they arrive, and returns the complete
+    /// reply, as print mode writes it.
+    pub fn reply(&self, event: &mut dyn FnMut(Event)) -> Result<Reply, TurnError> {
+        self.provider
+            .stream(&self.request, &self.credential, &mut |_| {}, event)
     }
 }
 
@@ -437,11 +448,12 @@ impl Chat {
     /// Providers without access list is kept as the launch's configured Model until a login gives
     /// access. Returns the ID of the Model selected.
     pub fn choose_headless(&mut self, selected: &str) -> Result<String, Refused> {
-        let model = match SelectedModel::parse(selected).resolve(None, &self.offers()) {
+        let selection = SelectedModel::parse(selected);
+        let model = match selection.resolve(None, &self.offers()) {
             Ok(model) => model,
             Err(Unresolved::NotConnected(model)) if self.session.is_empty() => {
                 let id = model.id.clone();
-                self.session.configure(model);
+                self.session.configure(model, selection.is_qualified());
                 return Ok(id);
             }
             Err(unresolved) => return Err(Refused::Unresolved(unresolved)),
@@ -518,6 +530,10 @@ impl Chat {
                 Ok((provider, credential))
             }
             _ => Err(match self.session.active() {
+                None => match self.session.recipient() {
+                    Err(denied) => denied,
+                    Ok(_) => Denied::NoModel,
+                },
                 Some(active) if active.provider != recipient => Denied::OtherProvider {
                     recipient: recipient.to_owned(),
                     active: active.provider.clone(),
@@ -526,7 +542,6 @@ impl Chat {
                     id: active.id.clone(),
                     providers: vec![recipient.to_owned()],
                 }),
-                None => Denied::NoModel,
             }),
         }
     }

@@ -20,18 +20,45 @@ pub fn unresolved(unresolved: &Unresolved) -> String {
         Unresolved::Empty => "A model is named as <provider>::<model> or <model>".into(),
         Unresolved::NoProvider(provider) => format!("Not logged in to provider: {provider}"),
         Unresolved::Unknown(id) => format!("No provider offers the model {id}"),
-        Unresolved::Ambiguous { id, providers } => format!(
-            "More than one provider offers the model {id}: {}. Name one as <provider>::{id}",
-            providers.join(", ")
-        ),
+        Unresolved::Ambiguous { id, providers } => {
+            let qualified: Vec<String> = providers
+                .iter()
+                .map(|provider| format!("{provider}::{id}"))
+                .collect();
+            format!(
+                "More than one provider offers the model {id} · Name one: {}",
+                either(&qualified)
+            )
+        }
         Unresolved::NotConnected(model) => not_connected(model),
     }
 }
 
-/// A Model that only Providers without access list: they are named, with how to connect each.
-/// Not yet.
-fn not_connected(_model: &Unconnected) -> String {
-    todo!("P06: ADR 0036's wording for Providers without access")
+/// A Model that only Providers without access list: they are named by how to connect each. A
+/// Model no Provider lists any longer is unknown.
+fn not_connected(model: &Unconnected) -> String {
+    let id = &model.id;
+    if model.providers.is_empty() {
+        return format!("No provider offers the model {id}");
+    }
+    let logins: Vec<String> = model
+        .providers
+        .iter()
+        .map(|provider| format!("/login {provider}"))
+        .collect();
+    format!(
+        "No connected provider offers the model {id} · Run {}",
+        either(&logins)
+    )
+}
+
+/// `items` joined as alternatives: 'a', 'a or b', 'a, b or c'.
+fn either(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} or {last}", rest.join(", ")),
+    }
 }
 
 /// Why a headless run did not select a Model.
@@ -99,16 +126,15 @@ mod tests {
                 "claude-haiku-4-5",
                 &["anthropic"]
             ))),
-            "Not logged in to anthropic, which offers the model claude-haiku-4-5 · Run /login \
-             anthropic"
+            "No connected provider offers the model claude-haiku-4-5 · Run /login anthropic"
         );
         assert_eq!(
             unresolved(&Unresolved::NotConnected(unconnected(
                 "claude-haiku-4-5",
                 &["anthropic", "openai"]
             ))),
-            "Not logged in to anthropic or openai, which offer the model claude-haiku-4-5 · Run \
-             /login anthropic or /login openai"
+            "No connected provider offers the model claude-haiku-4-5 · Run /login anthropic or \
+             /login openai"
         );
         assert_eq!(
             unresolved(&Unresolved::NoProvider("org".into())),
@@ -131,8 +157,7 @@ mod tests {
                 "m",
                 &["anthropic", "openai"]
             ))),
-            "Not logged in to anthropic or openai, which offer the model m · Run /login \
-             anthropic or /login openai"
+            "No connected provider offers the model m · Run /login anthropic or /login openai"
         );
         assert_eq!(
             denied(&Denied::NoModel),

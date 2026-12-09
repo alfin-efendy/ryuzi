@@ -328,7 +328,7 @@ fn unconnected(id: &str, providers: &[&str]) -> Unconnected {
 }
 
 /// ADR 0036's login rule: a launch-configured Model without access stays when the Provider logged
-/// in to listed it and serves it; otherwise that Provider's Default Model replaces it, or, with
+/// in to serves it, unless its selector named another Provider; otherwise that Provider's Default Model replaces it, or, with
 /// none, the selection stays and the login adds access only. Until then a prompt is refused.
 #[test]
 fn a_login_keeps_a_configured_model_it_serves_and_otherwise_takes_its_default() {
@@ -338,7 +338,10 @@ fn a_login_keeps_a_configured_model_it_serves_and_otherwise_takes_its_default() 
     ];
     let configured = || {
         let mut session = Session::default();
-        session.configure(unconnected("claude-haiku-4-5", &["anthropic", "openai"]));
+        session.configure(
+            unconnected("claude-haiku-4-5", &["anthropic", "openai"]),
+            false,
+        );
         session
     };
     let mut session = configured();
@@ -399,9 +402,9 @@ fn a_login_keeps_a_configured_model_it_serves_and_otherwise_takes_its_default() 
     );
     assert_eq!(session.active(), None);
     assert_eq!(session.model_id(), Some("claude-haiku-4-5"));
-    // A Provider that did not list it, as for a qualified configured ID, never keeps it.
+    // A qualified configured ID stays only on the Provider it names.
     let mut session = Session::default();
-    session.configure(unconnected("claude-haiku-4-5", &["anthropic"]));
+    session.configure(unconnected("claude-haiku-4-5", &["anthropic"]), true);
     assert_eq!(
         session.login("openai", None, Some("openai-default")),
         Login::Replaced {
@@ -420,7 +423,10 @@ fn a_login_keeps_a_configured_model_it_serves_and_otherwise_takes_its_default() 
     session.lose("openai");
     assert_eq!(session.model_id(), None);
     let mut session = Session::default();
-    session.configure(unconnected("claude-haiku-4-5", &["anthropic", "openai"]));
+    session.configure(
+        unconnected("claude-haiku-4-5", &["anthropic", "openai"]),
+        false,
+    );
     session.lose("openai");
     assert_eq!(session.model_id(), Some("claude-haiku-4-5"));
     session.lose("anthropic");

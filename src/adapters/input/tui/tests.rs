@@ -916,7 +916,7 @@ fn a_launch_selector_that_names_no_model_opens_the_shell_and_refuses_a_prompt() 
     let mut boot = Boot::default();
     let mut screen = shell(
         &mut boot,
-        launch(chat(&[lone.clone()]), "nowhere::some-model"),
+        launch(chat(std::slice::from_ref(&lone)), "nowhere::some-model"),
     );
     assert_eq!(screen.screen()[2], "  █▀█");
     screen.enter("Hello.");
@@ -942,8 +942,8 @@ fn a_launch_selector_that_names_no_model_opens_the_shell_and_refuses_a_prompt() 
         screen.transcript.last(),
         Some(&result(
             "Hello.",
-            "Not logged in to anthropic or openai, which offer the model claude-haiku-4-5 · Run \
-             /login anthropic or /login openai"
+            "No connected provider offers the model claude-haiku-4-5 · Run /login anthropic or \
+             /login openai"
         ))
     );
 }

@@ -609,9 +609,13 @@ fn an_unavailable_model_is_unset_and_no_longer_resolves() {
     f.chat
         .forget_model(&model("anthropic", "anthropic-default"));
     assert_eq!(f.chat.active(), None);
+    // Only OpenAI, whose catalog is unread without access, may still list it.
     assert_eq!(
         f.chat.resolve("anthropic-default"),
-        Err(Unresolved::Unknown("anthropic-default".into()))
+        Err(Unresolved::NotConnected(Unconnected {
+            id: "anthropic-default".into(),
+            providers: vec!["openai".into()],
+        }))
     );
     assert_eq!(f.chat.submit("Again.").unwrap_err(), Denied::NoModel);
     // A second Provider with a Default Model logs in: it adds access only.

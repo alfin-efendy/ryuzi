@@ -4,14 +4,14 @@
 //! `ANTHROPIC_CUSTOM_HEADERS` are sent after them.
 
 use std::io::{self, BufRead, Read};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use serde_json::Value;
 
 use super::http::{self, Endpoint};
 use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
 use crate::domain::session::Message;
-use crate::domain::turn::{reminder, Reply, Timeline, TurnError, Usage};
+use crate::domain::turn::{reminder, Block, Event, Part, Reply, Timeline, TurnError, Usage};
 
 /// The Messages API version the request and stream follow.
 const API_VERSION: &str = "2023-06-01";
@@ -40,51 +40,6 @@ const INVALID_CUSTOM_HEADERS: &str =
 
 /// The base URL of the Anthropic API, which requests go to when `ANTHROPIC_BASE_URL` is unset.
 const DEFAULT_BASE_URL: &str = "https://api.anthropic.com";
-
-/// What a streamed reply reports as its events arrive, for print mode's stream-json records.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Event {
-    /// A content block of any type started.
-    BlockStart,
-    /// A thinking delta: its text, and the token estimate the event itself carries, if it is a
-    /// JSON number.
-    Thinking {
-        text: String,
-        estimated_tokens: Option<f64>,
-    },
-    /// A signature delta of a thinking block.
-    Signature(String),
-    /// A text or thinking block completed.
-    Block(Box<Part>),
-    /// A reply with no visible output is followed up with this text (ADR 0039).
-    FollowUp(&'static str),
-}
-
-/// A complete text or thinking block, with the message it belongs to: the message's ID and Model
-/// as `message_start` named them, the request ID the response's `request-id` header gave, if
-/// any, the usage reported so far, and `message_start`'s usage object as the Provider sent it,
-/// which the comparator copies into its records.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Part {
-    pub message_id: String,
-    pub model: String,
-    pub request_id: Option<String>,
-    pub usage: Usage,
-    pub started_usage: Option<String>,
-    pub block: Block,
-}
-
-/// A complete content block of a reply.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Block {
-    Text(String),
-    /// The Model's thinking, its signature, and how long the block took to stream.
-    Thinking {
-        thinking: String,
-        signature: String,
-        duration: Duration,
-    },
-}
 
 /// The Messages endpoint of one Anthropic-compatible server, or why this build cannot reach its
 /// base URL, with the environment's key, if any, and the user's custom headers, or the message
@@ -115,28 +70,15 @@ impl Anthropic {
         }
     }
 
-    /// The adapter print mode sends with: `None` when the key is missing or empty, or when the base
-    /// URL is unset or is not a plain `http://` URL.
-    pub fn from_vars(var: impl Fn(&str) -> Option<String>) -> Option<Anthropic> {
-        Some(Anthropic::new(var))
-            .filter(|anthropic| anthropic.endpoint.is_ok() && anthropic.api_key.is_some())
+    /// Whether this build can reach the base URL: a plain `http://` URL. An unset base URL is
+    /// `https://api.anthropic.com`, which it cannot reach yet.
+    pub fn reachable(&self) -> bool {
+        self.endpoint.is_ok()
     }
 
     /// The environment's key, which is kept for this process only (ADR 0010).
     pub fn credential(&self) -> Option<Credential> {
         self.api_key.clone().map(Credential::api_key)
-    }
-
-    /// Sends `messages`, the history and the prompt, to `model` with the environment's key, reports
-    /// the stream's events to `event` as they arrive, and reads the streamed reply to its end.
-    pub fn converse(
-        &self,
-        model: &str,
-        messages: &[Message],
-        event: &mut dyn FnMut(Event),
-    ) -> Result<Reply, TurnError> {
-        let api_key = self.api_key.as_deref().unwrap_or_default();
-        self.send(model, messages, api_key, &mut |_| {}, event)
     }
 
     /// Sends `messages` to `model` with `api_key`, reports each part of the reply to `delta` and
@@ -236,15 +178,15 @@ impl Provider for Anthropic {
         request: &Request,
         credential: &Credential,
         delta: &mut dyn FnMut(Delta),
-    ) -> Result<(), TurnError> {
+        event: &mut dyn FnMut(Event),
+    ) -> Result<Reply, TurnError> {
         self.send(
             &request.model,
             &request.messages,
             credential.secret(),
             delta,
-            &mut |_| {},
+            event,
         )
-        .map(|_| ())
     }
 }
 
@@ -1273,15 +1215,27 @@ mod tests {
             api_key: Some("k".to_owned()),
             custom_headers: custom_headers("X-C09-Ctl: a\rb"),
         };
+        let request = Request {
+            model: "m".into(),
+            messages: vec![Message::User("hi".into())],
+        };
         assert!(matches!(
-            refused.converse("m", &[Message::User("hi".into())], &mut |_| {}),
+            refused.stream(
+                &request,
+                &Credential::api_key("k"),
+                &mut |_| {},
+                &mut |_| {}
+            ),
             Err(TurnError::Invalid(_))
         ));
     }
 
-    /// The shell's Provider exists without a key or a reachable base URL; print mode needs both.
+    /// The Provider exists without a key, which gives no access, and without a base URL this build
+    /// can reach: an unset one is https://api.anthropic.com, and only a plain http:// URL is
+    /// reached. Print mode with a key refuses a base URL it cannot reach (ADR 0036's restatement of
+    /// P06-cli-resolution.json).
     #[test]
-    fn the_shell_has_the_provider_without_a_key_and_print_mode_needs_one_and_an_http_url() {
+    fn the_provider_exists_without_a_key_and_reaches_only_a_plain_http_url() {
         let vars = |pairs: &'static [(&'static str, &'static str)]| {
             move |name: &str| {
                 pairs
@@ -1294,7 +1248,9 @@ mod tests {
             ("ANTHROPIC_API_KEY", "k"),
             ("ANTHROPIC_BASE_URL", "http://127.0.0.1:9"),
         ]);
-        assert!(Anthropic::from_vars(http).is_some());
+        let reached = Anthropic::new(http);
+        assert!(reached.reachable());
+        assert_eq!(reached.credential(), Some(Credential::api_key("k")));
         let unconfigured: [&'static [(&str, &str)]; 4] = [
             &[("ANTHROPIC_BASE_URL", "http://127.0.0.1:9")],
             &[
@@ -1307,14 +1263,14 @@ mod tests {
                 ("ANTHROPIC_BASE_URL", "https://127.0.0.1:9/"),
             ],
         ];
-        for pairs in unconfigured {
-            assert!(Anthropic::from_vars(vars(pairs)).is_none(), "{pairs:?}");
+        for pairs in &unconfigured[..2] {
+            let anthropic = Anthropic::new(vars(pairs));
+            assert!(anthropic.reachable(), "{pairs:?}");
+            assert_eq!(anthropic.credential(), None, "{pairs:?}");
         }
-        assert!(
-            Anthropic::new(vars(&[("ANTHROPIC_BASE_URL", "http://127.0.0.1:9")]))
-                .credential()
-                .is_none()
-        );
+        for pairs in &unconfigured[2..] {
+            assert!(!Anthropic::new(vars(pairs)).reachable(), "{pairs:?}");
+        }
         // A request to a base URL this build cannot reach fails before anything is sent.
         for (pairs, url) in [
             (unconfigured[2], "https://api.anthropic.com"),
@@ -1327,8 +1283,15 @@ mod tests {
                 messages: vec![Message::User("hi".into())],
             };
             assert_eq!(
-                anthropic.stream(&request, &Credential::api_key("k"), &mut |_| {}),
-                Err(TurnError::Failed(format!(
+                anthropic
+                    .stream(
+                        &request,
+                        &Credential::api_key("k"),
+                        &mut |_| {},
+                        &mut |_| {}
+                    )
+                    .err(),
+                Some(TurnError::Failed(format!(
                     "cannot reach the Provider: {url} is not a plain http:// URL, which this \
                      build cannot reach yet"
                 )))

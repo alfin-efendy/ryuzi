@@ -167,8 +167,9 @@ impl Conversation {
     }
 
     /// Keeps `error`, why the launch's configured Model named no Model, for the prompts submitted
-    /// before a Model is selected. Not yet.
-    pub fn with_launch_error(self, _error: Option<String>) -> Conversation {
+    /// before a Model is selected.
+    pub fn with_launch_error(mut self, error: Option<String>) -> Conversation {
+        self.launch_error = error;
         self
     }
 

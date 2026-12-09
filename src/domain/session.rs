@@ -67,6 +67,14 @@ pub enum Choice {
     Wait(ModelRef),
 }
 
+/// The launch's configured Model without access: its ID with the Providers that list it, and
+/// whether its selector named its Provider, which alone may then serve it.
+#[derive(Debug, Clone)]
+struct Configured {
+    model: Unconnected,
+    pinned: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct Session {
     history: Vec<Message>,
@@ -75,7 +83,7 @@ pub struct Session {
     active: Option<ModelRef>,
     /// The launch's configured Model while only Providers without access list it, in place of an
     /// Active Model.
-    configured: Option<Unconnected>,
+    configured: Option<Configured>,
     /// A selection waiting for consent, and the revision of the Session content it was asked
     /// for.
     pending: Option<(ModelRef, u64)>,
@@ -111,7 +119,7 @@ impl Session {
     pub fn model_id(&self) -> Option<&str> {
         match (&self.active, &self.configured) {
             (Some(active), _) => Some(&active.id),
-            (None, Some(configured)) => Some(&configured.id),
+            (None, Some(configured)) => Some(&configured.model.id),
             (None, None) => None,
         }
     }
@@ -131,30 +139,59 @@ impl Session {
         !self.has_content()
     }
 
-    /// The launch's configured Model, which only Providers without access list, in an empty
-    /// Session: it is the Session's Model until a login gives access (ADR 0036). Not yet.
-    pub fn configure(&mut self, _model: Unconnected) {
-        todo!("P06: ADR 0036's launch-configured Model")
+    /// The launch's configured Model, which only Providers without access list, `pinned` when its
+    /// selector named its Provider: it is the Session's Model in place of an Active Model until a
+    /// login gives access (ADR 0036). Only an empty Session takes it.
+    pub fn configure(&mut self, model: Unconnected, pinned: bool) {
+        if self.has_content() {
+            return;
+        }
+        self.active = None;
+        self.pending = None;
+        self.configured = Some(Configured { model, pinned });
     }
 
-    /// Access to `provider`, whose catalog lists `_models` and names `default`, was added. An
-    /// Active Model stays; only an empty Session without one takes the Default Model. Not yet: the
-    /// launch's configured Model (ADR 0036).
+    /// Access to `provider`, whose catalog lists `models` (`None`: every ID) and names `default`,
+    /// was added. An Active Model stays; only an empty Session without one takes the Default Model.
+    /// The launch's configured Model stays when the catalog serves it, unless its selector named
+    /// another Provider; otherwise the Default Model replaces it, and with none it stays without
+    /// access (ADR 0036).
     pub fn login(
         &mut self,
         provider: &str,
-        _models: Option<&[String]>,
+        models: Option<&[String]>,
         default: Option<&str>,
     ) -> Login {
+        let on = |id: &str| ModelRef {
+            provider: provider.to_owned(),
+            id: id.to_owned(),
+        };
+        if let Some(mut configured) = self.configured.take() {
+            let model = &mut configured.model;
+            let named = !configured.pinned || model.providers.iter().any(|other| other == provider);
+            if named && models.is_none_or(|models| models.contains(&model.id)) {
+                self.active = Some(on(&model.id));
+                return Login::Kept;
+            }
+            if let Some(id) = default {
+                let default = on(id);
+                self.active = Some(default.clone());
+                return Login::Replaced {
+                    configured: model.id.clone(),
+                    model: default,
+                };
+            }
+            // The Provider does not serve it, so it no longer counts among those that list it.
+            model.providers.retain(|other| other != provider);
+            self.configured = Some(configured);
+            return Login::AccessOnly;
+        }
         if self.active.is_some() {
             return Login::Kept;
         }
         match default {
             Some(id) if !self.has_content() => {
-                let model = ModelRef {
-                    provider: provider.to_owned(),
-                    id: id.to_owned(),
-                };
+                let model = on(id);
                 self.active = Some(model.clone());
                 Login::Adopted(model)
             }
@@ -163,10 +200,17 @@ impl Session {
     }
 
     /// Access to `provider` was lost: an Active Model there is unset and any pending selection is
-    /// discarded. The history stays.
+    /// discarded. The history stays. The launch's configured Model no longer counts `provider`
+    /// among those that list it, and goes once none is left.
     pub fn lose(&mut self, provider: &str) {
         if self.active.as_ref().is_some_and(|m| m.provider == provider) {
             self.active = None;
+        }
+        if let Some(configured) = &mut self.configured {
+            configured.model.providers.retain(|other| other != provider);
+            if configured.model.providers.is_empty() {
+                self.configured = None;
+            }
         }
         self.pending = None;
     }
@@ -198,6 +242,7 @@ impl Session {
             .is_some_and(|active| active.provider == model.provider);
         if !self.has_content() || same_provider {
             self.pending = None;
+            self.configured = None;
             self.active = Some(model.clone());
             return Choice::Selected(model);
         }
@@ -264,7 +309,7 @@ impl Session {
     fn usable(&self) -> Result<&ModelRef, Denied> {
         match (&self.active, &self.configured) {
             (Some(active), _) => Ok(active),
-            (None, Some(configured)) => Err(Denied::NotLoggedIn(configured.clone())),
+            (None, Some(configured)) => Err(Denied::NotLoggedIn(configured.model.clone())),
             (None, None) => Err(Denied::NoModel),
         }
     }

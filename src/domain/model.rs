@@ -74,10 +74,18 @@ impl SelectedModel {
         }
     }
 
+    /// Whether the selection names its Provider.
+    pub fn is_qualified(&self) -> bool {
+        self.provider.is_some()
+    }
+
     /// The Model this selection names among the chat's Providers, `offers`, with `active` the
-    /// Provider of the Active Model, if any (ADR 0036). Not yet: the wave 7 rules among the
-    /// connected Providers.
-    pub fn resolve(&self, _active: Option<&str>, offers: &[Offer]) -> Result<ModelRef, Unresolved> {
+    /// Provider of the Active Model, if any (ADR 0036). A qualified ID needs its Provider among
+    /// them, with access, and is sent as given. A bare ID goes to the active Provider when it
+    /// serves the ID, else to the one connected Provider that serves it; several are ambiguous.
+    /// With none, the Providers without access that list it are named, and with none of those
+    /// either, the ID is unknown.
+    pub fn resolve(&self, active: Option<&str>, offers: &[Offer]) -> Result<ModelRef, Unresolved> {
         if self.id.is_empty() || self.provider.as_deref() == Some("") {
             return Err(Unresolved::Empty);
         }
@@ -85,20 +93,36 @@ impl SelectedModel {
             provider: provider.to_owned(),
             id: self.id.clone(),
         };
-        let connected = || offers.iter().filter(|offer| offer.connected);
+        let unconnected = |providers: Vec<&str>| {
+            Unresolved::NotConnected(Unconnected {
+                id: self.id.clone(),
+                providers: providers.into_iter().map(str::to_owned).collect(),
+            })
+        };
         if let Some(named) = &self.provider {
-            return match connected().any(|offer| offer.provider == named) {
-                true => Ok(model(named)),
-                false => Err(Unresolved::NoProvider(named.clone())),
+            return match offers.iter().find(|offer| offer.provider == named) {
+                Some(offer) if offer.connected => Ok(model(named)),
+                Some(_) => Err(unconnected(vec![named])),
+                None => Err(Unresolved::NoProvider(named.clone())),
             };
         }
-        let offering: Vec<&str> = connected()
-            .filter(|offer| offer.lists(&self.id))
-            .map(|offer| offer.provider)
-            .collect();
-        match offering.as_slice() {
+        let listing = |connected: bool| -> Vec<&str> {
+            offers
+                .iter()
+                .filter(|offer| offer.connected == connected && offer.lists(&self.id))
+                .map(|offer| offer.provider)
+                .collect()
+        };
+        let serving = listing(true);
+        if let Some(active) = active.filter(|active| serving.contains(active)) {
+            return Ok(model(active));
+        }
+        match serving.as_slice() {
             [one] => Ok(model(one)),
-            [] => Err(Unresolved::Unknown(self.id.clone())),
+            [] => match listing(false) {
+                without if without.is_empty() => Err(Unresolved::Unknown(self.id.clone())),
+                without => Err(unconnected(without)),
+            },
             many => Err(Unresolved::Ambiguous {
                 id: self.id.clone(),
                 providers: many.iter().map(|provider| provider.to_string()).collect(),
