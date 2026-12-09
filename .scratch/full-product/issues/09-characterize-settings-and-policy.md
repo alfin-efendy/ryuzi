@@ -98,7 +98,7 @@ Wave 8 assignments, measured as entries 34 to 41 (comparator only):
 - [x] `disableBypassPermissionsMode` against `--dangerously-skip-permissions` and `--permission-mode bypassPermissions`, print (P27): entry 41.
 - [x] Wave 8 fix round, after the check of `4806901`: re-measure entries 35 and 40, record U+00A0 where the comparator draws it, and correct the case counts in entries 35 and 37.
 - [x] Wave 8 second fix round, after the check of `cb601d3`: re-measure entries 35 and 40 with fast-paced cases, state the composer footer's ` · ← for agents` suffix as timed, and correct entry 35's seed note and entry 40's rows after accept edits.
-- [x] Wave 9 re-verification fix, after the check of `befd8c3`: re-measure entry 40's Read prompts at stated probe-root lengths and give their rows for each length.
+- [x] Wave 9 re-verification fix, after the check of `befd8c3`: re-measure entry 40's Read prompts at stated probe-root lengths and give their rows for each length, and re-measure entry 35's screen after Esc on a malformed rule and when the excludes file is written.
 
 ### Probe conditions
 
@@ -191,6 +191,9 @@ All entries share these conditions, unless an entry says otherwise:
   - Probe directory and certificate: a new probe directory and a new test CA and leaf certificate.
   - Polled files: the home excludes file joined the polled settings files.
   - Batches: one batch at a time. The serial lock was not taken, because no timing is compared.
+- Wave 9 re-verification of entry 35 (evidence `b98026b4-b6fd-40b1-8648-04cbd1342218`) used the same driver and conditions, without the root padding. The batch ran these cases twice each:
+  - `add-invalid` and `fast-add-invalid`;
+  - `add-invalid-idle`, which is `add-invalid` with a 10 s wait and a snapshot right after the composer appears.
 
 ### Entries
 
@@ -515,7 +518,7 @@ All entries share these conditions, unless an entry says otherwise:
    - Two runs per case in fresh probe roots agreed on stdout, stderr, exit status, request count, the excludes file and every directory entry added.
    - Ryuzi writes nothing on these runs (P05's I1 and I2). Whether it should write first is a decision for the owner; this entry records the comparator.
    - Not measured: git on `PATH` with an input error, interactive start-up errors, other print errors after start-up, and an existing excludes file.
-35. **`/permissions`, 120x40.** [permissions-panel-120x40](../../../fixtures/settings/permissions-panel-120x40.json), evidence `ece5e518-d385-4df2-9c4b-edba9f35a6f3`, re-measured in `40c32bac-0879-49e7-9882-5426f2f1e0fd` and `112b45a6-86f9-4e39-97c4-6150f286e29c`.
+35. **`/permissions`, 120x40.** [permissions-panel-120x40](../../../fixtures/settings/permissions-panel-120x40.json), evidence `ece5e518-d385-4df2-9c4b-edba9f35a6f3`, re-measured in `40c32bac-0879-49e7-9882-5426f2f1e0fd` and `112b45a6-86f9-4e39-97c4-6150f286e29c`; the malformed-rule case and the excludes-file write in `b98026b4-b6fd-40b1-8648-04cbd1342218`.
    - Invocation: interactive, `--allowedTools "Bash(echo cli-allow)" --disallowedTools "Bash(echo cli-deny)"` (auto mode, the interactive default). Trusted, onboarded profile. Type `/permissions` and press Enter; the menu's first line is `/permissions  Manage allow and deny tool permission rules`.
    - Preconditions, 20 cases: the user, project and local files each hold one allow, one ask and one deny rule (`Bash(echo user-allow)` and so on). Five cases use an empty profile, with only `{"theme": "auto"}` in the user file, and either no arguments or a single `--allowedTools` or `--disallowedTools` rule.
    - Observed, layout: the panel is drawn upwards from row 39 and opens on Allow. The tab row reads `  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace`, and the active tab is shown inverse. Tab moves through Allow, Ask, Deny, Auto mode and Workspace. Right from Workspace wraps to Recently blocked, and Left goes back. Each tab has a one-line description: Allow reads `Claude Code won't ask for these. Rules off in auto mode aren't listed.`
@@ -526,7 +529,12 @@ All entries share these conditions, unless an entry says otherwise:
      - `1. Project settings (local)  Saved in .claude\settings.local.json`
      - `2. Project settings          Checked in at .claude\settings.json`
      - `3. User settings             Saved in ~/.claude/settings.json`. The label stays `~/.claude` although `CLAUDE_CONFIG_DIR` is set; the write goes to `{profile}\settings.json`.
-   - Observed, invalid rule: `Bash(` shows `✘ Malformed Tool(content) rule.` and how rules must close. Esc returns to the list, and nothing is written.
+   - Observed, invalid rule: `Bash(` shows `✘ Malformed Tool(content) rule.` and how rules must close. Nothing is written.
+   - Esc on the malformed rule returns to the Allow list with the list focused:
+     - Rows 26 to 37 are those of the panel's first screen, with `❯ Add a new rule…` on row 33.
+     - Row 39 is the list's footer, `  ↑/↓ to navigate · ←/→ to switch · / to search · Enter to select · Esc to close`, the footer that the first Down shows.
+     - The hidden cursor is at row 39, column 80. When the panel opened, focus was in the search field with the `  ↓ to navigate …` footer and the cursor at column 60.
+     - All 17 malformed-rule runs show this: 14 in the four captures, `b98026b4-…` included, and the verifier's 3.
    - Observed, writes:
      - Adding a rule appends it to the chosen file's array for that kind.
      - Deleting a rule removes it from the file that holds it. The array stays, empty (`"allow": []`).
@@ -536,7 +544,11 @@ All entries share these conditions, unless an entry says otherwise:
    - Observed, other tabs: Auto mode lists the built-in soft-allow (16), soft-deny (72) and hard-deny (1) rule sets and an environment document (its text is the comparator's and is not recorded). Workspace shows `Started in:  {workspace}` and `Add directory…`. Recently blocked reads `No recent blocks. Commands auto mode blocks will appear here.`
    - Observed, closing: Esc closes the panel. After an add or delete the transcript shows `❯ /permissions` and, below it, `⎿`, a space, a no-break space (U+00A0) and `Added {kind} rule {rule}` or `Deleted {kind} rule {rule}`. After closing without a change, nothing is added to the transcript. The composer's prompt is `❯` followed by U+00A0, also in front of the typed `/permissions`; the menu pointer and the echo of the command use ordinary spaces.
    - Observed, the footer after closing: `⏵⏵ auto mode on (shift+tab to cycle)`. Closing leaves the draft empty, so the footer ends with ` · ← for agents` when the panel closes before that suffix expires. This is C03's timed rule, and the suffix is not compared. In `112b45a6-86f9-4e39-97c4-6150f286e29c` every empty-draft composer screen up to 9,981 ms after the composer's first frame showed it, and none from 10,053 ms on did (observed). Eight fast runs (the deny-tab cases and empty) closed the panel 7,754 to 8,317 ms after the first frame and showed it. The other four fast runs and all the paced runs closed it 10,399 to 50,549 ms after the first frame and did not.
-   - Every case: no provider request, exit 0 after Esc and Ctrl+C twice. The seeded cases have a local file, so the home excludes file is written, as in entry 33. An add or delete also adds the session transcript under `projects/`.
+   - Every case: no provider request, exit 0 after Esc and Ctrl+C twice. An add or delete also adds the session transcript under `projects/`.
+   - The excludes file: the seeded cases have a local file, so the home excludes file is written, as in entry 33. It is written after the first submitted input, Enter on `/permissions`, not at start-up.
+     - In 96 of the 100 seeded runs of the four captures it was first seen in the step of that Enter, and in the other 4 in the next step, the wait for the panel. No run saw it earlier.
+     - In `add-invalid-idle` (`b98026b4-…`), the composer waited 10 s before `/permissions` was typed. The file stayed absent until that Enter.
+     - The 38 empty-profile runs never wrote it.
    - Negative path: the malformed rule, cancelled delete dialogs and the command-line delete.
    - Two runs per case in fresh profiles agreed on every snapshot's rows, inverse spans and cursor, the exit status, the step outcomes, the settings files before and after, every settings content seen, and the directory entries. The timed footer suffix is removed before comparing.
    - Static reading: the add dialog (`chunk-tghfrfc6.js`), the rule check (`chunk-w5hzhzjk.js`), the source names (`chunk-3j5m6x2e.js`) and the command-line rules with source `cliArg` (`chunk-kcay3hjs.js`, `chunk-ahg017qv.js`).
@@ -917,12 +929,15 @@ These are comparator observations, not verification of a Ryuzi binary. Ryuzi's p
     Evidence (wave 8): the excludes-file write before an input error `8c15e0cd-2980-4dd9-959f-9f8e2ba8a423`; `/permissions` `ece5e518-d385-4df2-9c4b-edba9f35a6f3`, re-measured in `40c32bac-0879-49e7-9882-5426f2f1e0fd` and `112b45a6-86f9-4e39-97c4-6150f286e29c`; rule forms `26faed57-217c-4ae2-97f0-cacf551004f2`; `permissions.defaultMode` `4dbb371a-c492-40d0-a56a-84a2e60b7db5`; added directories `9dfc2421-51ae-482a-93c5-1b1a2743f2cb`; WebFetch domain rules `cc9dc6fe-d8b4-4b4e-9903-3d1e1a2f675a`; the WebFetch and Read prompts `b4f08359-cd63-4db4-9011-3fb8215ae385`, re-measured in `ec9931e6-c8f3-4b58-8674-1cc19309289c` and `a16f0dfa-015b-4692-bc46-39285702f7ac`; `disableBypassPermissionsMode` `41385b6d-b78f-4d1a-8ef2-a78effed3b5e`. Wave 8's one timed effect is the composer footer's ` · ← for agents` suffix in the two interactive entries (C03's rule), observed and not compared.
 
   - Still open: as in the wave 8 comment above.
-- 2026-12-09, wave 9 re-verification fix on `c09/w9-reverify-ask-prompt-and-panel`, comparator only. The independent verifier `fdb4a020-42aa-4696-9556-0cbcc2248e0d` checked `befd8c331139a1c9d7434456038b85f0b5ac970f`. It rejected entry 35's and entry 40's fixtures and asked for hygiene fixes in entry 40 and the wave 8 probe conditions. This comment covers entry 40; entry 35 is re-measured in a separate batch.
+- 2026-12-09, wave 9 re-verification fix on `c09/w9-reverify-ask-prompt-and-panel`, comparator only. The independent verifier `fdb4a020-42aa-4696-9556-0cbcc2248e0d` checked `befd8c331139a1c9d7434456038b85f0b5ac970f`. It rejected entry 35's and entry 40's fixtures and asked for hygiene fixes in entry 40 and the wave 8 probe conditions. Each entry was re-measured in its own batch, collected, scanned and committed before the next one: entry 40 first, then entry 35.
   - Rejected statement, entry 40: the fixture stated no probe-root length, although the Read prompts' rows depend on it. The verifier found these layouts:
     - Read outside the workspace, 62 to 68: the rows above choice 2 move up by one, and choice 2 takes rows 35 and 36.
     - Read outside the workspace, from 70: the blank rows are left out (rule 28 at 70; rule 27 and choice 2 on 34 to 36 at 90).
     - Ask-rule Read, and its second prompt after accept edits, from 74: the rows above the question move down by two.
     - The rows given held at 42 and, for the ask-rule Read, at 66, 70 and 72.
+  - Rejected statements, entry 35:
+    - `addInvalid.note` said Esc returns to the Allow list unchanged. After Esc, rows 26 to 37 equal allowTab's, but row 39 is `  ↑/↓ to navigate · ←/→ to switch · / to search · Enter to select · Esc to close` and the cursor is at row 39, column 80, not 60.
+    - `expected.otherFiles` said the seeded cases write the excludes file at start-up. It follows the first submitted input, Enter on `/permissions`.
   - Hygiene, entry 40: entry 40 and the wave 8 probe conditions now state the measured lengths and these layouts.
   - Re-measured, entry 40: `aa09570d-014d-4fa4-b0ff-c7e8120edbab`, 68 runs, two at each case and length (see the wave 9 re-verification under Probe conditions):
     - every case at roots of 48 and 90 characters;
@@ -932,22 +947,46 @@ These are comparator observations, not verification of a Ryuzi binary. Ryuzi's p
     - Choice 2 wraps at 113 columns (measured).
     - The blank rows around the tool line are left out once `file_path: "{path}"` reaches 100 characters (static reading of `chunk-7efwbsvy.js`, confirmed by the runs).
     - The changes come at 61|62, 68|69, 69|70, 74|75, 81|82 and 85|86 for the Read outside the workspace, and at 73|74 for the ask-rule Read. 93 is the top of the last layout.
-  - Agreement: the two runs at each case and length agreed with each other on every compared item, except for one hidden cursor. On the Read outside the workspace's interrupted screen it was at column 36 in 5 of 28 runs, and at 119 in the others. Against run-1 of the main evidence, the WebFetch cases agree at 48 and 90. Apart from that cursor, the Read cases agree at the lengths that share its layout.
-  - Row check: every row the corrected fixture gives as text was compared with each snapshot it describes, using the layout that holds for the run's root length. Unlisted rows of each Read prompt were checked blank. The prompt's cursor, and the focused choice and footer after Down, were also checked. All were equal:
+  - Agreement, entry 40: the two runs at each case and length agreed with each other on every compared item, except for one hidden cursor. On the Read outside the workspace's interrupted screen it was at column 36 in 5 of 28 runs, and at 119 in the others. Against run-1 of the main evidence, the WebFetch cases agree at 48 and 90. Apart from that cursor, the Read cases agree at the lengths that share its layout.
+  - Row check, entry 40: every row the corrected fixture gives as text was compared with each snapshot it describes, using the layout that holds for the run's root length. Unlisted rows of each Read prompt were checked blank. The prompt's cursor, and the focused choice and footer after Down, were also checked. All were equal:
     - 1,474 checks in `aa09570d-…`;
     - 1,554 in `b4f08359-…`, `ec9931e6-…` and `a16f0dfa-…`;
     - 704 over the verifier's runs (read only), at roots of 42, 62 to 64, 66, 68, 70, 72, 74, 78 and 90 characters.
-  - Fixed in the fixture:
-    - `conditions` states L and each capture's lengths.
-    - `readOutsidePrompt`, `readAskRulePrompt` and `afterAcceptEdits` each gain a `rootLength` block: the rule, the static reading, and every layout with its rows and the lengths measured. Their notes give the lengths at which their rows hold.
-    - `remeasure` gains a third item with this round and the correction.
-    - `expected.otherFiles` and the local-ask case state when the excludes file is written: with the created local file after choice 2, or at the first prompt's submission when the local file is seeded. Every run of the four captures shows this.
-    - `coverage` names this round and the lengths not measured.
-  - Ticket: entry 40 states the lengths and every layout. The Probe conditions gain a probe-root length bullet under wave 8 and the wave 9 re-verification's conditions. The measurement checklist gains this round.
-  - Conditions: the comparator's SHA-256 matched the pin before the first and after the last run of every invocation. The proxy variables pointed at 127.0.0.1:19191, which nothing bound. Credential Manager held the same 41 target names before and after, with none created or removed. The git egress stub logged nothing.
-  - Cleanup and hygiene of the capture:
-    - No instruction file or `.git` sat between the probe directory and the drive root.
-    - The host name in the comparator's session files and copies of `profile/.claude.json` was replaced with `<host>` in 588 files, listed in `REDACTIONS.md`. A second scan found none, and no real-profile content was found. The term list was created for each scan and deleted after it.
-    - Every probe root was removed after its run, and no process this runner started is left.
-  - Register proposal: in the row for the WebFetch and Read permission prompts, add to "Limit or observation notes": "The Read prompts' rows depend on the probe root's length. The fixture's `rootLength` gives the layouts measured from 48 to 93 characters; longer roots are unmeasured." In the "Evidence (wave 8)" line, the WebFetch and Read prompts become `b4f08359-cd63-4db4-9011-3fb8215ae385`, re-measured in `ec9931e6-c8f3-4b58-8674-1cc19309289c`, `a16f0dfa-015b-4692-bc46-39285702f7ac` and `aa09570d-014d-4fa4-b0ff-c7e8120edbab`.
+  - Re-measured, entry 35: `b98026b4-b6fd-40b1-8648-04cbd1342218`, `add-invalid`, `fast-add-invalid` and `add-invalid-idle` twice each (see the wave 9 re-verification of entry 35 under Probe conditions).
+  - Agreement, entry 35: the two runs of each case agreed with each other on every compared item. `add-invalid` agrees with run-1 of the main evidence, and `fast-add-invalid` with run-1 of `112b45a6-…`. `add-invalid-idle` differs from `add-invalid` only in two ways:
+    - its extra snapshot;
+    - the hidden cursor of its menu snapshot. That snapshot is taken after the footer's suffix has expired, and the cursor is at row 37, column 15. The fixture gives no cursor for that screen.
+  - Checks, entry 35:
+    - After Esc on the malformed rule, rows 26 to 37 equal allowTab's in every run. Row 39 and the cursor (39, 80) equal the new `addInvalid.afterEsc` in every run. That is 238 checks over 17 runs: the 6 here, the 8 earlier runs, and the verifier's 3.
+    - Every row given as text was compared: 104 comparisons here and 3,764 in the three earlier captures, all exact.
+    - The excludes file, over the 100 seeded runs of the four captures: 96 first saw it in the step of the Enter on `/permissions`, and 4 in the wait for the panel right after it. None saw it earlier. In `add-invalid-idle` it stayed absent through the 10 s at the composer. None of the 38 empty-profile runs wrote it.
+  - Fixed in the fixtures:
+    - Entry 40:
+      - `conditions` states L and each capture's lengths.
+      - `readOutsidePrompt`, `readAskRulePrompt` and `afterAcceptEdits` each gain a `rootLength` block: the rule, the static reading, and every layout with its rows and the lengths measured. Their notes give the lengths at which their rows hold.
+      - `expected.otherFiles` and the local-ask case state when the excludes file is written: with the created local file after choice 2, or at the first prompt's submission when the local file is seeded. Every run of the four captures shows this.
+    - Entry 35:
+      - `addInvalid.note` is corrected.
+      - A new `addInvalid.afterEsc` gives row 39 and the cursor.
+      - `expected.otherFiles` states that the excludes file is written after the first submitted input.
+    - Both:
+      - `remeasure` gains a third item with this round and the correction.
+      - `coverage` names this round. Entry 40's also names the lengths not measured.
+  - Ticket:
+    - Entry 40 states the lengths and every layout.
+    - Entry 35 states the screen after Esc and when the excludes file is written.
+    - The Probe conditions gain a probe-root length bullet under wave 8, and the wave 9 re-verification's conditions.
+    - The measurement checklist gains this round.
+  - Conditions, both batches: the comparator's SHA-256 matched the pin before the first and after the last run of every invocation. The proxy variables pointed at 127.0.0.1:19191, which nothing bound. Credential Manager held the same 41 target names before and after, with none created or removed. The git egress stub logged nothing.
+  - Cleanup and hygiene of the captures:
+    - No instruction file or `.git` sat between the probe directory and the drive root before either batch.
+    - The host name in the comparator's session files and copies of `profile/.claude.json` was replaced with `<host>`: 588 files in `aa09570d-…` and 30 in `b98026b4-…`, listed in each `REDACTIONS.md`. A second scan found none, and no real-profile content was found. The term list was created for each scan and deleted after it.
+    - Every probe root was removed after its run. The probe directory and the test CA's key were removed at the end, and no process this runner started is left.
+  - Register proposal: the wave 8 rows keep their text except for these changes.
+    - In the row for the WebFetch and Read permission prompts, add to "Limit or observation notes": "The Read prompts' rows depend on the probe root's length. The fixture's `rootLength` gives the layouts measured from 48 to 93 characters; longer roots are unmeasured."
+    - In the `/permissions` row, the behavior text "Adding refuses a malformed rule (`✘ Malformed Tool(content) rule.`), then asks where to save" becomes "Adding refuses a malformed rule (`✘ Malformed Tool(content) rule.`); Esc then returns to the list with the list focused. A valid rule asks where to save".
+    - The "Evidence (wave 8)" line becomes:
+
+    Evidence (wave 8): the excludes-file write before an input error `8c15e0cd-2980-4dd9-959f-9f8e2ba8a423`; `/permissions` `ece5e518-d385-4df2-9c4b-edba9f35a6f3`, re-measured in `40c32bac-0879-49e7-9882-5426f2f1e0fd`, `112b45a6-86f9-4e39-97c4-6150f286e29c` and `b98026b4-b6fd-40b1-8648-04cbd1342218`; rule forms `26faed57-217c-4ae2-97f0-cacf551004f2`; `permissions.defaultMode` `4dbb371a-c492-40d0-a56a-84a2e60b7db5`; added directories `9dfc2421-51ae-482a-93c5-1b1a2743f2cb`; WebFetch domain rules `cc9dc6fe-d8b4-4b4e-9903-3d1e1a2f675a`; the WebFetch and Read prompts `b4f08359-cd63-4db4-9011-3fb8215ae385`, re-measured in `ec9931e6-c8f3-4b58-8674-1cc19309289c`, `a16f0dfa-015b-4692-bc46-39285702f7ac` and `aa09570d-014d-4fa4-b0ff-c7e8120edbab`; `disableBypassPermissionsMode` `41385b6d-b78f-4d1a-8ef2-a78effed3b5e`. Wave 8's one timed effect is the composer footer's ` · ← for agents` suffix in the two interactive entries (C03's rule), observed and not compared.
+
   - Still open: as in the wave 8 comment above.
