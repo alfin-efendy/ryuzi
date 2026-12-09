@@ -36,14 +36,14 @@
         "3": "{logo} ~\\ws",
         "5": "‼ 1 MCP server needs authentication · run /mcp",
         "7-10": "the auto mode notice of login-menu-cancel-120x40 (rows 5 to 8 there)",
-        "35": "{effortIndicator}",
+        "35": "{effortNotice}",
         "36": "{ruleFullWidth}",
-        "37": ">",
+        "37": ">\u00a0",
         "38": "{ruleFullWidth}",
-        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle){agentsSuffix}"
       },
       "modes": "alternate screen, bracketed paste, focus reporting, mouse 1000/1002/1003/1006, win32-input and 2031 set; the title is '✳ Claude Code'",
-      "note": "row 5 is the needs-authentication notice; it stays on every later screen. Before the first step the peer has received the startup exchange"
+      "note": "row 5 is the needs-authentication notice; it stays on every later screen. Before the first step the peer has received the startup exchange. Rows 35 and 39 are timed (timedRows): this screen came 379 to 1916 ms after the composer's first frame in every run, and each run showed the effort notice and the suffix"
     },
     {
       "input": {
@@ -51,10 +51,10 @@
       },
       "rows": {
         "31": "  > /mcp                        Manage MCP servers",
-        "37": "> /mcp",
+        "37": ">\u00a0/mcp",
         "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
       },
-      "note": "rows 32 to 35 list other commands; they are not compared"
+      "note": "rows 32 to 35 list other commands; they are not compared. The footer has no ' · ← for agents' because the draft is not empty, whatever the time (timedRows)"
     },
     {
       "input": {
@@ -151,10 +151,11 @@
         "5": "‼ 1 MCP server needs authentication · run /mcp",
         "7-10": "the auto mode notice of login-menu-cancel-120x40 (rows 5 to 8 there)",
         "36": "{ruleFullWidth}",
-        "37": ">",
+        "37": ">\u00a0",
         "38": "{ruleFullWidth}",
-        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
-      }
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle){agentsSuffix}"
+      },
+      "note": "row 35 is blank: the /mcp panel ended the effort notice early. Whether row 39 ends with ' · ← for agents' depends on the time since the composer's first frame (timedRows): at the fixture's recorded pace this screen came 23152 to 24560 ms after it, without the suffix; at a fast pace it came 6704 to 9864 ms after it, with the suffix"
     },
     {
       "input": {
@@ -324,17 +325,47 @@
   },
   "normalizations": [
     "{root}, {peerPort}, {productDescription} and {productUrl} as in mcp-http-client-lifecycle-print (the Content-Length of 508 counts the verbatim strings); {callbackPort} is the OAuth callback port; {challenge} and {state} are the PKCE challenge and the state (43 base64url characters each); {spinner} is the spinner glyph of the moment; {epochMs} is a 13-digit time.",
-    "Rows are 0-based and right-trimmed; blank rows are left out. The authorization URL is compared after joining its wrapped rows.",
-    "{logo} stands for the logo cells of login-menu-cancel-120x40; {effortIndicator} for the right-aligned effort indicator ('◐ medium · /effort'); {ruleFullWidth} for 120 '─'."
+    "Rows are 0-based; trailing ASCII spaces (U+0020) are ignored and blank rows are left out. The composer prompt is '>' followed by a no-break space (U+00A0), also before a typed command; it is written \\u00a0 in rows 37 of steps 1, 2 and 8. The selection pointers ('  > /mcp', '  > ‼', '  > Authenticate') and the redirect field's '  >' in step 5 use ordinary spaces. The authorization URL is compared after joining its wrapped rows.",
+    "{logo} stands for the logo cells of login-menu-cancel-120x40; {ruleFullWidth} for 120 '─'. {effortNotice} and {agentsSuffix} are the timed rows of timedRows: {effortNotice} matches the right-aligned effort notice (100 spaces, then '◐ medium · /effort') or a blank row 35, and {agentsSuffix} matches ' · ← for agents' or nothing. Which form a run shows depends on its pace, which this fixture does not fix."
   ],
-  "coverage": "Two runs in separate fresh profiles agreed on every step's screen text, the peer exchange, the browser-stub call, the MCP log lines, the listings and the Credential Manager counts. One earlier exploratory run is in the evidence and is not compared. Not covered: completing the sign-in, the pasted-redirect path, 'c to copy', Disable in this project, a stored token, the claude.ai connector path, a 401 during a session, Windows Terminal itself, and whether an interactive initialize also declares the tasks extension (no initialize is sent here).",
-  "remeasure": {
-    "evidenceId": "8f7473d3-f544-42cc-9939-f6fcfcd5d373",
-    "cases": ["the steps of this fixture"],
+  "timedRows": {
+    "evidenceId": "4444c628-2314-47f8-8fa6-f3340cb473bf",
+    "rule": "rows 35 and 39 of a composer screen follow timedEffects in fixtures/discovery/slash-menu-120x40.json (evidence 09b62de4-c66a-4917-8174-ffe4f648ad99), timed from the composer's first frame. The effort notice shows on row 35 from the first frame until about 10 s later; the /mcp panel ends it early, so once the panel has closed row 35 stays blank, even before 10 s. Row 39 ends with ' · ← for agents' only while the draft is empty and only until about 10 s after the first frame; closing the panel leaves the draft empty and brings the suffix back if that time has not passed. A draft such as '/mcp' or '/exit' never has the suffix",
     "conditions": [
-      "the conditions, seeded profile and steps of this fixture, two runs in separate fresh profiles, with HTTPS_PROXY and HTTP_PROXY at a refusing logger on 127.0.0.1:19161 and the peer and the mock started with SystemRoot and PATH only; tools built from 68883ee"
+      "the conditions, seeded profile and steps of this fixture, two runs at the recorded pace (auth-tui: a 2 s pause after the first composer screen, each step settled after 500 ms of quiet, at most 6 s) and two runs at a fast pace (auth-tui-fast: no pause, each step settled after 150 ms of quiet, at most 400 ms, a wait for the needs-authentication notice before '/mcp', the same 3 s hold on the sign-in screen, then a snapshot every 250 ms for 6 s once the composer was back), each in fresh profile, home, temporary and workspace directories; HTTPS_PROXY and HTTP_PROXY at a refusing logger on 127.0.0.1:19161; tools built from 52b0b6e, whose tools/ sources are those of 68883ee",
+      "the composer's first frame is the arrival of the output chunk that completes the first footer 'auto mode on'; it came 455 to 551 ms after launch in these runs"
     ],
-    "observed": "the two runs agreed with each other on every step's screen text, the peer exchange, the browser-stub call, the MCP log lines, the listings and the Credential Manager counts, and equalled the main evidence's two recorded runs on all of these and on the exit status, the non-loopback sockets, the proxy request count and the mock requests, after normalizing the probe root and the proxy port. The start-up server/discover carried Content-Length 508 and the body given above in both runs, in the main evidence's two recorded runs and its exploratory run, and in a verifier's run (31643b12-638d-4243-88af-c0a1a960bd7d); the main evidence's print-mode runs of mcp-http-auth-discovery-print sent the 458-byte body without extensions. Each run sent one CONNECT downloads.claude.ai:443 to the logger, no socket had a non-loopback remote address, the Credential Manager target names did not change, and the comparator's sha256 matched the pin before the first and after the last run",
-    "correction": "the earlier version of this fixture gave the start-up server/discover body as 'the server/discover probe of mcp-http-client-lifecycle-print', which is the print-mode body (458 bytes, clientCapabilities roots and elicitation only), left out its Content-Length, and said in the summary that the server gets the print-mode discovery. The main evidence shows the same 508-byte body as the re-measurement"
-  }
+    "observed": [
+      "step 1, every run: the effort notice on row 35 and the suffix on row 39, 379 to 1916 ms after the first frame (this evidence: recorded pace 995 and 1475 ms, fast pace 379 and 504 ms; main evidence fb44532d-bc66-4d9a-8f97-7cee8be228a6: 997 and 1456 ms; 8f7473d3-f544-42cc-9939-f6fcfcd5d373: 1264 and 1342 ms; a verifier's runs 71952427-1e6d-4dee-a991-239b59c6df57: 536, 1525 and 1916 ms). At the recorded pace both were still there after the 2 s pause, 3016 to 3494 ms after the first frame",
+      "step 2, every run: row 39 without the suffix, 993 to 4028 ms after the first frame",
+      "step 8 at the recorded pace: 23152 to 24560 ms after the first frame, with a blank row 35 and no suffix (this evidence 24086 and 24553 ms; fb44532d 24077 and 24560 ms; 8f7473d3 24418 and 24473 ms; 71952427 runs 1 and 2: 23152 and 23858 ms)",
+      "step 8 at the fast pace: 6704 and 6768 ms after the first frame in this evidence and 9864 ms in 71952427's run 3, with a blank row 35 and the suffix. In this evidence's snapshots the suffix was last seen at 9872 and 9889 ms and was gone by 10125 and 10155 ms; row 35 stayed blank throughout, and nothing else on the screen changed",
+      "the fast and recorded runs drew the same text on every other screen of this fixture, the panels, the sign-in screen and the exit included"
+    ],
+    "timing": "milliseconds on conpty-capture's clock from the composer's first frame to the step's snapshot; observed minimum–maximum values, not compared"
+  },
+  "coverage": "Two runs in separate fresh profiles agreed on every step's screen text, the peer exchange, the browser-stub call, the MCP log lines, the listings and the Credential Manager counts. One earlier exploratory run is in the evidence and is not compared. Not covered: completing the sign-in, the pasted-redirect path, 'c to copy', Disable in this project, a stored token, the claude.ai connector path, a 401 during a session, Windows Terminal itself, and whether an interactive initialize also declares the tasks extension (no initialize is sent here).",
+  "remeasure": [
+    {
+      "evidenceId": "8f7473d3-f544-42cc-9939-f6fcfcd5d373",
+      "cases": ["the steps of this fixture"],
+      "conditions": [
+        "the conditions, seeded profile and steps of this fixture, two runs in separate fresh profiles, with HTTPS_PROXY and HTTP_PROXY at a refusing logger on 127.0.0.1:19161 and the peer and the mock started with SystemRoot and PATH only; tools built from 68883ee"
+      ],
+      "observed": "the two runs agreed with each other on every step's screen text, the peer exchange, the browser-stub call, the MCP log lines, the listings and the Credential Manager counts, and equalled the main evidence's two recorded runs on all of these and on the exit status, the non-loopback sockets, the proxy request count and the mock requests, after normalizing the probe root and the proxy port. The start-up server/discover carried Content-Length 508 and the body given above in both runs, in the main evidence's two recorded runs and its exploratory run, and in a verifier's run (31643b12-638d-4243-88af-c0a1a960bd7d); the main evidence's print-mode runs of mcp-http-auth-discovery-print sent the 458-byte body without extensions. Each run sent one CONNECT downloads.claude.ai:443 to the logger, no socket had a non-loopback remote address, the Credential Manager target names did not change, and the comparator's sha256 matched the pin before the first and after the last run",
+      "correction": "the earlier version of this fixture gave the start-up server/discover body as 'the server/discover probe of mcp-http-client-lifecycle-print', which is the print-mode body (458 bytes, clientCapabilities roots and elicitation only), left out its Content-Length, and said in the summary that the server gets the print-mode discovery. The main evidence shows the same 508-byte body as the re-measurement"
+    },
+    {
+      "evidenceId": "4444c628-2314-47f8-8fa6-f3340cb473bf",
+      "cases": [
+        "the steps of this fixture at the recorded pace (auth-tui)",
+        "the same steps at a fast pace, with a snapshot every 250 ms for 6 s after the panel closed (auth-tui-fast)"
+      ],
+      "conditions": [
+        "the conditions of timedRows: two runs at each pace, each in fresh profile, home, temporary and workspace directories; the comparator's environment built from scratch as in the conditions above, with the git egress guard and BROWSER at a per-run logging stub; the peer and the mock started with SystemRoot and PATH only; HTTPS_PROXY and HTTP_PROXY at a refusing logger on 127.0.0.1:19161"
+      ],
+      "observed": "the two runs at each pace agreed with each other on every step's screen text (apart from the logo's start-up animation, which {logo} covers), the peer exchange, the browser-stub call, the MCP log lines, the listings and the Credential Manager counts. After normalizing the probe root and the proxy port, the two recorded-pace runs equalled the main evidence's two recorded runs on all of these and on the exit status, the non-loopback sockets, the proxy request count and the mock requests. The fast runs equalled them on everything except row 39 after the panel closed. Every listed row of every step, checked under this fixture's normalizations only (trailing U+0020 stripped, the no-break space compared as written), matched in eleven runs: these four, the main evidence's two recorded runs, the two runs of 8f7473d3-f544-42cc-9939-f6fcfcd5d373 and a verifier's three runs (71952427-1e6d-4dee-a991-239b59c6df57). In every composer screen of those runs, row 37 began with '>' and U+00A0. The start-up server/discover matched startupExchange[0] byte for byte in all four new runs. Each run sent one CONNECT downloads.claude.ai:443 to the logger. No socket of conpty-capture, the comparator or their descendants had a non-loopback remote address. The Credential Manager held 41 target names before and after, with none added or removed. The browser stub ran once per run and the ssh stub never ran. Every run exited 0 with an empty main transcript and no step failure, and the comparator's sha256 matched the pin before the first and after the last run of each batch",
+      "correction": "the version of 52b0b6e wrote step 2's row 37 as '> /mcp' with an ordinary space and stated no rule for the composer prompt's no-break space. It also gave fixed values for rows that depend on the time since the composer's first frame: step 1's row 35 as the effort indicator and its row 39 with ' · ← for agents', and step 8's row 39 without the suffix. Rows 37 of steps 1, 2 and 8 now carry the no-break space. Rows 35 and 39 of step 1, and row 39 of step 8, use {effortNotice} and {agentsSuffix}, and timedRows gives the rule and the observed times. Both defects were found by a verifier's check of 52b0b6e (71952427-1e6d-4dee-a991-239b59c6df57)"
+    }
+  ]
 }
