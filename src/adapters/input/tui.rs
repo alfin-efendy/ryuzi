@@ -703,6 +703,8 @@ impl Shell<'_> {
                     }
                 }
             }
+            // Such as the @ list's notice that its index could not be read.
+            self.transcript.extend(self.composer.take_notices());
         }
     }
 

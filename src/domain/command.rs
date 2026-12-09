@@ -49,10 +49,10 @@ impl Command {
     /// How the menu lists the command: the built-in hidden ones of [`HIDDEN`] and [`UNLISTED`]
     /// as the comparator lists them (ADR 0038), every other as listed.
     pub fn listing(&self) -> Listing {
-        let named = |table: &[(&str, &str)]| table.iter().any(|(name, _)| *name == self.name);
+        let name = self.name.as_str();
         match self.origin {
-            Origin::Local if named(HIDDEN) => Listing::Exact,
-            Origin::Local if named(UNLISTED) => Listing::Never,
+            Origin::Local if HIDDEN.iter().any(|(hidden, _)| *hidden == name) => Listing::Exact,
+            Origin::Local if UNLISTED.contains(&name) => Listing::Never,
             _ => Listing::Listed,
         }
     }
@@ -60,7 +60,8 @@ impl Command {
     /// Whether the built-in command only serves the comparator's vendor-hosted service, so that
     /// Ryuzi reports it not available when it runs (ADR 0038, ADR 0022).
     pub fn hosted(&self) -> bool {
-        self.origin == Origin::Local && HOSTED.contains(&self.name.as_str())
+        let name = self.name.as_str();
+        self.origin == Origin::Local && (HOSTED.contains(&name) || UNLISTED.contains(&name))
     }
 
     /// The values the command's argument takes, which the menu lists after the command's name
@@ -103,12 +104,43 @@ const HIDDEN: &[(&str, &str)] = &[
     ("sandbox", "◯ sandbox disabled (⏎ to configure)"),
 ];
 
-/// The built-in commands the comparator never lists but runs when typed in full
-/// (fixtures/discovery/unavailable-commands.json).
-const UNLISTED: &[(&str, &str)] = &[("upgrade", "")];
+/// The built-in commands the comparator never lists and refuses when typed in full, for want of
+/// its vendor's subscription, first-party API, nonessential traffic or feature flags: its
+/// off-for-setup table without /logout, which is Ryuzi's own (ADR 0035)
+/// (fixtures/discovery/slash-args-row-120x40.json, unavailable-commands.json). Each serves the
+/// vendor's hosted service, so each is not available in Ryuzi (ADR 0038).
+const UNLISTED: [&str; 27] = [
+    "advisor",
+    "artifact-capabilities",
+    "artifact-diagramming",
+    "artifacts",
+    "autofix-pr",
+    "chrome",
+    "claude-in-chrome",
+    "design",
+    "design-login",
+    "design-sync",
+    "desktop",
+    "import",
+    "install-github-app",
+    "install-slack-app",
+    "privacy-settings",
+    "rate-limit-options",
+    "remote-control",
+    "remote-env",
+    "schedule",
+    "skill-doctor",
+    "slides",
+    "teleport",
+    "ultrareview",
+    "upgrade",
+    "usage-credits",
+    "voice",
+    "web-setup",
+];
 
-/// The built-in commands that only serve the comparator's vendor-hosted service.
-const HOSTED: [&str; 4] = ["feedback", "mobile", "radio", "upgrade"];
+/// The listed built-in commands that only serve the comparator's vendor-hosted service.
+const HOSTED: [&str; 3] = ["feedback", "mobile", "radio"];
 
 /// The built-in commands in the comparator's registry order, which breaks ties in a filter:
 /// name, description, aliases, argument hint, origin. Descriptions that name the active model
@@ -184,8 +216,9 @@ const BUILT_INS: &[(&str, &str, &[&str], &str, Origin)] = &[
 pub fn built_ins() -> Vec<Command> {
     let hidden = HIDDEN
         .iter()
-        .chain(UNLISTED)
-        .map(|(name, description)| (*name, *description, &[][..], "", Origin::Local));
+        .copied()
+        .chain(UNLISTED.iter().map(|name| (*name, "")))
+        .map(|(name, description)| (name, description, &[][..], "", Origin::Local));
     BUILT_INS
         .iter()
         .copied()

@@ -2,8 +2,13 @@
 //! row when nothing matches, a command's choices, and the @ list
 //! (fixtures/discovery/slash-menu-120x40.json, slash-menu-80x24.json, unknown-command.json,
 //! mention-list-80x24.json, argument-commands.json, classic-renderer-120x40.json,
-//! classic-renderer-80x24.json, menu-and-mention-list-40x20.json).
+//! classic-renderer-80x24.json, menu-and-mention-list-40x20.json). Labels and descriptions are
+//! measured in terminal cells, as the @ rows are, and cut by whole graphemes
+//! (menu-wide-descriptions-120x40.json, menu-wide-descriptions-80x24.json).
 
+use unicode_segmentation::UnicodeSegmentation;
+
+use super::draft;
 use super::mentions;
 use super::wrap;
 use crate::domain::mention::Suggestion;
@@ -44,13 +49,9 @@ pub enum Menu {
 }
 
 /// The description column of a menu that lists `labels` ('/name'): four cells, the longest
-/// label, three cells. [`column_at`] holds it at narrow widths.
+/// label's cells, three cells. [`column_at`] holds it at narrow widths.
 pub fn column<'a>(labels: impl IntoIterator<Item = &'a str>) -> usize {
-    let longest = labels
-        .into_iter()
-        .map(|label| label.chars().count())
-        .max()
-        .unwrap_or(0);
+    let longest = labels.into_iter().map(wrap::cells).max().unwrap_or(0);
     4 + longest + 3
 }
 
@@ -197,23 +198,26 @@ fn marker(selected: bool) -> &'static str {
 }
 
 /// An entry's rows: the marker, the label padded to `column` and the description's first row,
-/// then up to `most - 1` rows that continue it at `column`, the last cut with '…' when the
-/// description does not fit. A label too long for the column keeps its end after '…', as the
-/// comparator cuts a name that holds '/'.
+/// then, when `most` is 2, a row that continues it at `column`, cut with '…' when the rest does
+/// not fit. On one row the whole description is cut that way. A label too long for the column
+/// keeps its end after '…', as the comparator cuts a name that holds '/'.
 fn entry(item: &Item, selected: bool, column: usize, width: usize, most: usize) -> Vec<String> {
     let label = format!(
         "{}{}",
         marker(selected),
         cut_start(&item.label, column.saturating_sub(6))
     );
-    let pad = column.saturating_sub(label.chars().count()).max(1);
+    let pad = column.saturating_sub(wrap::cells(&label)).max(1);
     let room = width.saturating_sub(2 + column).max(1);
-    let mut description = wrap::words(&item.description, room);
-    if description.len() > most {
-        let rest = description[most - 1..].join(" ");
-        description.truncate(most - 1);
-        description.push(cut(&rest, room));
-    }
+    let text = &item.description;
+    let description = match (wrap::cells(text) <= room, most) {
+        (true, _) => vec![text.clone()],
+        (false, 1) => vec![cut(text, room)],
+        (false, _) => {
+            let (first, rest) = first_row(text, room);
+            vec![first, cut(rest, room)]
+        }
+    };
     let mut rows = vec![format!("{label}{}{}", " ".repeat(pad), description[0])];
     rows.extend(
         description[1..]
@@ -295,25 +299,67 @@ fn classic_window(
     lines
 }
 
-/// `text` in at most `room` characters, ending in '…' when it had to be cut.
+/// The first row of `text` in `room` cells, as the comparator breaks a description: cut at
+/// `room` cells by whole graphemes, then back to the last space when the cut falls inside a
+/// word; and the text after it.
+fn first_row(text: &str, room: usize) -> (String, &str) {
+    let mut used = 0;
+    let mut end = 0;
+    for (at, grapheme) in text.grapheme_indices(true) {
+        used += draft::grapheme_cells(grapheme);
+        if used > room {
+            break;
+        }
+        end = at + grapheme.len();
+    }
+    let (kept, rest) = text.split_at(end);
+    if !kept.ends_with(' ') && !rest.starts_with(' ') {
+        if let Some(space) = kept.rfind(' ') {
+            return (
+                text[..space].trim_end().into(),
+                text[space + 1..].trim_start(),
+            );
+        }
+    }
+    (kept.trim_end().into(), rest.trim_start())
+}
+
+/// `text` in at most `room` cells, ending in '…' when it had to be cut: whole graphemes while
+/// one more and '…' fit.
 fn cut(text: &str, room: usize) -> String {
-    if text.chars().count() <= room {
+    if wrap::cells(text) <= room {
         return text.into();
     }
-    let mut kept: String = text.chars().take(room.saturating_sub(1)).collect();
+    let mut kept = String::new();
+    let mut used = 0;
+    for grapheme in text.graphemes(true) {
+        used += draft::grapheme_cells(grapheme);
+        if used + 1 > room {
+            break;
+        }
+        kept.push_str(grapheme);
+    }
     kept.push('…');
     kept
 }
 
-/// `text` in at most `room` characters, starting with '…' and keeping its end when it had to be
-/// cut.
+/// `text` in at most `room` cells, starting with '…' and keeping its end, by whole graphemes,
+/// when it had to be cut.
 fn cut_start(text: &str, room: usize) -> String {
-    let count = text.chars().count();
-    if count <= room {
+    if wrap::cells(text) <= room {
         return text.into();
     }
-    let kept: String = text.chars().skip(count - room.saturating_sub(1)).collect();
-    format!("…{kept}")
+    let mut kept: Vec<&str> = Vec::new();
+    let mut used = 0;
+    for grapheme in text.graphemes(true).rev() {
+        used += draft::grapheme_cells(grapheme);
+        if used + 1 > room {
+            break;
+        }
+        kept.push(grapheme);
+    }
+    kept.reverse();
+    format!("…{}", kept.concat())
 }
 
 #[cfg(test)]

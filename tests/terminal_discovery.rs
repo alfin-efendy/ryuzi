@@ -3097,6 +3097,11 @@ fn changed(
         .filter_map(|(row, text)| {
             let row: usize = row.parse().unwrap();
             let text = text.str().replace("{ruleFullWidth}", &rule(columns));
+            // The fixtures trim trailing white space, the empty prompt's no-break space too.
+            let text = match text.as_str() {
+                "❯" => "❯\u{a0}".to_string(),
+                _ => text,
+            };
             ((first..=last).contains(&row))
                 .then(|| shown(&text).map(|text| (row, text)))
                 .flatten()
@@ -3119,7 +3124,7 @@ fn as_ryuzi(text: &str) -> Option<String> {
             let name = rest.split(' ').next().unwrap_or_default();
             format!("∷ /{name} is not available in Ryuzi.")
         }
-        None => text.to_owned(),
+        None => invented(text),
     })
 }
 
@@ -3249,7 +3254,9 @@ fn wide_and_emoji_descriptions_in_the_menu() {
     // fixtures/discovery/menu-wide-descriptions-120x40.json and -80x24.json: descriptions cut in
     // cells, a wide character never split. A user command with a 25-cell name holds Ryuzi's
     // column at the fixture's 32. The rows of /wide-zwj are left out: the console host keeps only
-    // the first code point of each joined sequence, so they show neither program's measure.
+    // the first code point of each joined sequence, so they show neither program's measure, and
+    // the later code points Ryuzi writes land past the row's end. /wide-zwj gets two letters in
+    // place of each sequence, so that its entry keeps its two rows and the windows their shape.
     for (size, name) in [((120, 40), "120x40"), ((80, 24), "80x24")] {
         let (columns, rows) = size;
         let fixture = common::fixture(&format!("discovery/menu-wide-descriptions-{name}.json"));
@@ -3266,7 +3273,12 @@ fn wide_and_emoji_descriptions_in_the_menu() {
         for (file, content) in files.iter().chain([&anchor]) {
             let path = probe.profile.join(file);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, content.str()).unwrap();
+            let content = content
+                .str()
+                .replace("👨\u{200d}👩\u{200d}👧", "FM")
+                .replace("🇯🇵", "JP")
+                .replace("👍🏽", "TU");
+            fs::write(path, content).unwrap();
         }
         let checked: Vec<&Json> = fixture["launches"][0]["steps"]
             .array()
@@ -3282,7 +3294,7 @@ fn wide_and_emoji_descriptions_in_the_menu() {
         }
         steps.extend([keys("exit", &["Ctrl+C", "Ctrl+C"]), wait_exit("exited")]);
         let capture = probe.launch(&workspace, size, &steps);
-        let zwj = ["/wide-zwj", "👨", "🇯"];
+        let zwj = ["/wide-zwj", "👨", "🇯", "Family"];
         for step in &checked {
             let label = step["label"].str();
             let list = changed(step, (rows - 9, rows - 5), columns, |text| {

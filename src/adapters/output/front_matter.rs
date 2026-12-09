@@ -1,8 +1,12 @@
 //! The front matter of a command or agent file: 'key: value' lines between '---' fences at the
 //! start of the file, as the comparator reads them (fixtures/discovery/user-commands-120x40.json,
-//! contributed-commands-120x40.json, agent-mentions-120x40.json). A value that opens a quote and
-//! does not close it makes the whole front matter fail, so the file has no fields (bad-quote.md);
-//! other text, such as '[unclosed', is kept as it is (bad-front.md).
+//! contributed-commands-120x40.json, agent-mentions-120x40.json, front-matter-nesting-120x40.json).
+//! A value that opens a quote and does not close it makes the whole front matter fail, so the
+//! file has no fields (bad-quote.md); other text, such as '[unclosed', is kept as it is
+//! (bad-front.md). Only top-level keys are fields: the keys of the first line's indentation,
+//! a leading tab counting as two spaces, as the comparator's second reading of a block it could
+//! not parse turns it. A line indented further belongs to a key with no value, or continues a
+//! plain value; under any other value, it makes the whole front matter fail.
 
 /// The fields of a file's front matter and the body after it.
 #[derive(Debug, PartialEq, Eq)]
@@ -34,17 +38,71 @@ pub fn parse(text: &str) -> FrontMatter<'_> {
         return none(text);
     };
     let body = rest[end + 4..].trim_start_matches(['-']);
-    let mut fields = Vec::new();
-    for line in rest[..end].lines() {
-        let Some((key, value)) = line.split_once(':') else {
+    match fields(&rest[..end]) {
+        Some(fields) => FrontMatter { fields, body },
+        None => none(body),
+    }
+}
+
+/// What the last top-level key holds, which decides what a line indented under it means.
+enum Last {
+    /// No value: a nested block, whose lines are not fields.
+    Open,
+    /// The plain value of field `index`, which a further-indented line without a key continues.
+    Plain(usize),
+    /// A quoted value, which nothing may follow at a deeper indentation.
+    Quoted,
+}
+
+/// The top-level fields of a front matter `block`; `None` when it does not parse.
+fn fields(block: &str) -> Option<Vec<(&str, String)>> {
+    let mut fields: Vec<(&str, String)> = Vec::new();
+    let mut base = None;
+    let mut last = None;
+    for line in block.lines() {
+        let content = line.trim_start_matches([' ', '\t']);
+        if content.trim().is_empty() {
+            continue;
+        }
+        let indent: usize = line[..line.len() - content.len()]
+            .chars()
+            .map(|c| if c == '\t' { 2 } else { 1 })
+            .sum();
+        let base = *base.get_or_insert(indent);
+        if indent < base {
+            return None;
+        }
+        if indent > base {
+            match last {
+                Some(Last::Open) => continue,
+                Some(Last::Plain(index)) if !is_key(content) => {
+                    let (_, value) = &mut fields[index];
+                    value.push(' ');
+                    value.push_str(content.trim_end());
+                    continue;
+                }
+                _ => return None,
+            }
+        }
+        let Some((key, value)) = content.split_once(':') else {
+            last = None;
             continue;
         };
-        match unquote(value.trim()) {
-            Some(value) => fields.push((key.trim(), value)),
-            None => return none(body),
-        }
+        let value = value.trim();
+        let unquoted = unquote(value)?;
+        last = Some(match value {
+            "" => Last::Open,
+            _ if unquoted.as_str() == value => Last::Plain(fields.len()),
+            _ => Last::Quoted,
+        });
+        fields.push((key.trim(), unquoted));
     }
-    FrontMatter { fields, body }
+    Some(fields)
+}
+
+/// Whether a line's text starts a key: a colon followed by a space or ending the line.
+fn is_key(content: &str) -> bool {
+    content.trim_end().ends_with(':') || content.contains(": ")
 }
 
 /// `value` without the quotes around it; `None` when it opens a quote it does not close.

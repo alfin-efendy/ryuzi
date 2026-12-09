@@ -5,15 +5,513 @@
 //! measured Anthropic keys, a Bearer value, a GitHub token, an AWS key id, a key after 'key=' and
 //! a short 'sk-' word that stays as typed.
 
+//!
+//! Not modeled, and so shown as typed: Slack tokens and webhook URLs, and Square and Facebook
+//! tokens, which the comparator also replaces.
+
+/// A rule that may match at a position of the text: where the match ends and what replaces it.
+type Rule = fn(&[char], usize) -> Option<(usize, String)>;
+
+/// The replacements, in the order the comparator applies them, each to the whole text.
+const MASKS: [Rule; 13] = [
+    bearer,
+    basic,
+    anthropic_key,
+    project_key,
+    sk_key,
+    aws_key,
+    github_token,
+    github_pat,
+    gitlab_token,
+    json_web_token,
+    google_key,
+    google_secret,
+    stripe_key,
+];
+
+/// What counts as secret-like when deciding whether a line is kept: the same families, with
+/// the comparator's stricter detection for Bearer and Basic values, 'sk-' keys and tokens that
+/// start with 'eyJ'.
+const DETECTIONS: [Rule; 13] = [
+    bearer_seen,
+    basic_seen,
+    sk_seen,
+    anthropic_key,
+    project_key,
+    aws_key,
+    github_token,
+    github_pat,
+    gitlab_token,
+    google_key,
+    google_secret,
+    stripe_key,
+    web_token_seen,
+];
+
 /// `text` with each secret-like span replaced by `<token>`, `Bearer <token>`, `Basic <token>` or
 /// `<jwt>`.
 pub fn masked(text: &str) -> String {
-    text.to_owned()
+    MASKS
+        .iter()
+        .fold(text.to_owned(), |text, rule| replace_all(&text, *rule))
 }
 
 /// Whether `text` holds secret-like text.
-pub fn holds(_text: &str) -> bool {
-    false
+pub fn holds(text: &str) -> bool {
+    let chars: Vec<char> = text.chars().collect();
+    (0..chars.len()).any(|at| DETECTIONS.iter().any(|rule| rule(&chars, at).is_some()))
+}
+
+/// `text` with every match of `rule` replaced, scanning from the start and going on after each
+/// match.
+fn replace_all(text: &str, rule: Rule) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    while at < chars.len() {
+        match rule(&chars, at) {
+            Some((end, replacement)) if end > at => {
+                out.push_str(&replacement);
+                at = end;
+            }
+            _ => {
+                out.push(chars[at]);
+                at += 1;
+            }
+        }
+    }
+    out
+}
+
+const TOKEN: &str = "<token>";
+
+/// A letter, digit or '_': what a word start is measured against.
+fn word(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+/// A character of a key: a letter, a digit, '_' or '-'.
+fn key(c: char) -> bool {
+    word(c) || c == '-'
+}
+
+fn alphanumeric(c: char) -> bool {
+    c.is_ascii_alphanumeric()
+}
+
+/// A character of a Bearer value.
+fn bearer_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || "._~+/=-".contains(c)
+}
+
+/// A character of a Basic value.
+fn basic_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || "+/=".contains(c)
+}
+
+/// White space as JavaScript's regular expressions read it.
+fn space(c: char) -> bool {
+    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
+}
+
+/// Whether a word starts at `at`, which holds a word character.
+fn word_start(chars: &[char], at: usize) -> bool {
+    at == 0 || !word(chars[at - 1])
+}
+
+/// Whether `prefix` starts at `at`, compared with `same`.
+fn starts_with(chars: &[char], at: usize, prefix: &str, same: fn(&char, &char) -> bool) -> bool {
+    let length = prefix.chars().count();
+    chars
+        .get(at..at + length)
+        .is_some_and(|found| found.iter().zip(prefix.chars()).all(|(c, p)| same(c, &p)))
+}
+
+fn starts(chars: &[char], at: usize, prefix: &str) -> bool {
+    starts_with(chars, at, prefix, char::eq)
+}
+
+/// `starts`, ignoring the case of ASCII letters.
+fn starts_folded(chars: &[char], at: usize, prefix: &str) -> bool {
+    starts_with(chars, at, prefix, char::eq_ignore_ascii_case)
+}
+
+/// How many characters from `at` on satisfy `keep`.
+fn run(chars: &[char], at: usize, keep: fn(char) -> bool) -> usize {
+    chars
+        .get(at..)
+        .map_or(0, |rest| rest.iter().take_while(|c| keep(**c)).count())
+}
+
+/// Whether a digit comes within the first 65 characters from `at` that satisfy `keep`.
+fn digit_within(chars: &[char], at: usize, keep: fn(char) -> bool) -> bool {
+    chars.get(at..).is_some_and(|rest| {
+        rest.iter()
+            .take(65)
+            .take_while(|c| keep(**c))
+            .any(char::is_ascii_digit)
+    })
+}
+
+/// The length of the Bearer value unit at `at`: a value character, or '%' and two hex digits
+/// (but '%20' when `encoded_space` is false); `None` when none starts there.
+fn bearer_unit(chars: &[char], at: usize, encoded_space: bool) -> Option<usize> {
+    match chars.get(at)? {
+        c if bearer_char(*c) => Some(1),
+        '%' => {
+            let hex = chars.get(at + 1..at + 3)?;
+            (hex.iter().all(char::is_ascii_hexdigit) && (encoded_space || *hex != ['2', '0']))
+                .then_some(3)
+        }
+        _ => None,
+    }
+}
+
+/// The units of a Bearer value from `at`: their number and where they end.
+fn bearer_units(chars: &[char], at: usize, encoded_space: bool) -> (usize, usize) {
+    let (mut count, mut end) = (0, at);
+    while let Some(length) = bearer_unit(chars, end, encoded_space) {
+        count += 1;
+        end += length;
+    }
+    (count, end)
+}
+
+/// Where the value after 'Bearer' and white space starts, when `at` starts the word 'Bearer'.
+fn bearer_value(chars: &[char], at: usize, most_space: usize) -> Option<usize> {
+    if !(starts_folded(chars, at, "bearer") && word_start(chars, at)) {
+        return None;
+    }
+    let spaces = run(chars, at + 6, space);
+    let value = at + 6 + spaces;
+    (spaces > 0 && spaces <= most_space && chars.get(value).is_some_and(|c| bearer_char(*c)))
+        .then_some(value)
+}
+
+/// 'Bearer', white space and a value of eight units or more.
+fn bearer(chars: &[char], at: usize) -> Option<(usize, String)> {
+    let value = bearer_value(chars, at, usize::MAX)?;
+    let (units, end) = bearer_units(chars, value, true);
+    (units >= 8).then(|| (end, "Bearer <token>".into()))
+}
+
+/// A Bearer value as detection reads it: sixteen units or more, and a digit or '=' among the
+/// first 65 or a value that starts with 'eyJ'.
+fn bearer_seen(chars: &[char], at: usize) -> Option<(usize, String)> {
+    let value = bearer_value(chars, at, 512)?;
+    let (units, end) = bearer_units(chars, value, false);
+    if units < 16 {
+        return None;
+    }
+    // A digit or '=' that starts one of the first 65 units.
+    let mut position = value;
+    for _ in 0..=64 {
+        if chars
+            .get(position)
+            .is_some_and(|c| c.is_ascii_digit() || *c == '=')
+        {
+            return Some((end, String::new()));
+        }
+        match bearer_unit(chars, position, false) {
+            Some(length) => position += length,
+            None => break,
+        }
+    }
+    starts_folded(chars, value, "eyj").then(|| (end, String::new()))
+}
+
+/// Where a Basic value starts after ':', white space, 'Basic' and white space, and the text
+/// before 'Basic'.
+fn basic_value(chars: &[char], at: usize, most_space: usize) -> Option<(usize, String)> {
+    if chars.get(at) != Some(&':') {
+        return None;
+    }
+    let before = run(chars, at + 1, space);
+    let scheme = at + 1 + before;
+    if before > most_space || !starts_folded(chars, scheme, "basic") {
+        return None;
+    }
+    let after = run(chars, scheme + 5, space);
+    let lead: String = chars[at..scheme].iter().collect();
+    (after > 0 && after <= most_space).then_some((scheme + 5 + after, lead))
+}
+
+/// ':', white space, 'Basic', white space and eight or more value characters.
+fn basic(chars: &[char], at: usize) -> Option<(usize, String)> {
+    let (value, lead) = basic_value(chars, at, usize::MAX)?;
+    let length = run(chars, value, basic_char);
+    (length >= 8).then(|| (value + length, format!("{lead}Basic <token>")))
+}
+
+/// A Basic value as detection reads it: sixteen characters or more, a digit or '=' among the
+/// first 65.
+fn basic_seen(chars: &[char], at: usize) -> Option<(usize, String)> {
+    let (value, _) = basic_value(chars, at, 512)?;
+    let length = run(chars, value, basic_char);
+    let seen = chars[value..value + length.min(65)]
+        .iter()
+        .any(|c| c.is_ascii_digit() || *c == '=');
+    (length >= 16 && seen).then(|| (value + length, String::new()))
+}
+
+/// Whether eight or more letters and digits in a row start within the first 65 key characters
+/// from `at`, holding a digit and a letter among their first 65.
+fn embedded(chars: &[char], at: usize, least: usize) -> bool {
+    let keys = run(chars, at, key);
+    (0..=64.min(keys)).any(|offset| {
+        let start = at + offset;
+        let letters = run(chars, start, alphanumeric);
+        let window = &chars[start..start + letters.min(65)];
+        letters >= least
+            && window.iter().any(char::is_ascii_digit)
+            && window.iter().any(char::is_ascii_alphabetic)
+    })
+}
+
+/// `prefix` and at least `least` key characters, after a word start, or anywhere when they
+/// hold `least` letters and digits in a row with a digit and a letter.
+fn prefixed_key(chars: &[char], at: usize, prefix: &str, least: usize) -> Option<usize> {
+    if !starts(chars, at, prefix) {
+        return None;
+    }
+    let body = at + prefix.chars().count();
+    let length = run(chars, body, key);
+    (length >= least && (word_start(chars, at) || embedded(chars, body, least)))
+        .then_some(body + length)
+}
+
+/// An Anthropic key: 'sk-ant-' and eight or more key characters.
+fn anthropic_key(chars: &[char], at: usize) -> Option<(usize, String)> {
+    prefixed_key(chars, at, "sk-ant-", 8).map(|end| (end, TOKEN.into()))
+}
+
+/// A project, service-account or admin key: 'sk-proj-', 'sk-svcacct-' or 'sk-admin-' and twenty
+/// or more key characters.
+fn project_key(chars: &[char], at: usize) -> Option<(usize, String)> {
+    ["sk-proj-", "sk-svcacct-", "sk-admin-"]
+        .iter()
+        .find_map(|prefix| prefixed_key(chars, at, prefix, 20))
+        .map(|end| (end, TOKEN.into()))
+}
+
+/// Another 'sk-' key after a word start: twenty or more key characters.
+fn sk_key(chars: &[char], at: usize) -> Option<(usize, String)> {
+    let length = run(chars, at + 3, key);
+    (starts(chars, at, "sk-") && word_start(chars, at) && length >= 20)
+        .then(|| (at + 3 + length, TOKEN.into()))
+}
+
+/// An 'sk-' key as detection reads it: twenty key characters and a digit among the first 65.
+fn sk_seen(chars: &[char], at: usize) -> Option<(usize, String)> {
+    let found = starts(chars, at, "sk-")
+        && word_start(chars, at)
+        && run(chars, at + 3, key) >= 20
+        && digit_within(chars, at + 3, key);
+    found.then(|| (at + 3, String::new()))
+}
+
+/// The end of a token that starts at `at`, has `length` characters satisfying `keep` after
+/// `prefix`, and is not followed by such a character, '+' or '='.
+fn exact_token(
+    chars: &[char],
+    at: usize,
+    prefix: &str,
+    length: usize,
+    keep: fn(char) -> bool,
+) -> Option<usize> {
+    if !starts(chars, at, prefix) {
+        return None;
+    }
+    let body = at + prefix.chars().count();
+    let end = body + length;
+    let whole = run(chars, body, keep) >= length;
+    let alone = !chars
+        .get(end)
+        .is_some_and(|c| key(*c) || *c == '+' || *c == '=');
+    (whole && alone).then_some(end)
+}
+
+/// A token that may not follow a character satisfying `glued`: at the start, or after any other
+/// character, which stays.
+fn after_boundary(
+    chars: &[char],
+    at: usize,
+    glued: fn(char) -> bool,
+    token: impl Fn(usize) -> Option<usize>,
+) -> Option<(usize, String)> {
+    if at == 0 {
+        if let Some(end) = token(0) {
+            return Some((end, TOKEN.into()));
+        }
+    }
+    let lead = *chars.get(at)?;
+    if glued(lead) {
+        return None;
+    }
+    token(at + 1).map(|end| (end, format!("{lead}{TOKEN}")))
+}
+
+/// An AWS key id: one of its prefixes and sixteen capitals or digits, alone.
+fn aws_key(chars: &[char], at: usize) -> Option<(usize, String)> {
+    let id = |start: usize| {
+        let prefixed = ["AKIA", "ASIA", "ABIA", "ACCA"]
+            .iter()
+            .any(|prefix| starts(chars, start, prefix))
+            || (starts(chars, start, "A3T")
+                && chars
+                    .get(start + 3)
+                    .is_some_and(|c| c.is_ascii_uppercase() || c.is_ascii_digit()));
+        let body = chars.get(start + 4..start + 20)?;
+        let capital = |c: &char| c.is_ascii_uppercase() || c.is_ascii_digit();
+        let alone = !chars
+            .get(start + 20)
+            .is_some_and(|c| c.is_ascii_alphanumeric() || *c == '+' || *c == '=');
+        (prefixed && body.iter().all(capital) && alone).then_some(start + 20)
+    };
+    after_boundary(chars, at, |c| c.is_ascii_alphanumeric() || c == '+', id)
+}
+
+/// A GitHub token: 'gh' and one of 'o', 'p', 'u', 's' or 'r', '_', and twenty or more letters and
+/// digits, after a word start or holding a digit among their first 65.
+fn github_token(chars: &[char], at: usize) -> Option<(usize, String)> {
+    let kind = chars.get(at + 2)?;
+    if !(starts(chars, at, "gh") && "opusr".contains(*kind) && chars.get(at + 3) == Some(&'_')) {
+        return None;
+    }
+    let length = run(chars, at + 4, alphanumeric);
+    let found =
+        length >= 20 && (word_start(chars, at) || digit_within(chars, at + 4, alphanumeric));
+    found.then(|| (at + 4 + length, TOKEN.into()))
+}
+
+/// A fine-grained GitHub token: 'github_pat_' and 82 or more word characters.
+fn github_pat(chars: &[char], at: usize) -> Option<(usize, String)> {
+    let length = run(chars, at + 11, word);
+    (starts(chars, at, "github_pat_") && length >= 82).then(|| (at + 11 + length, TOKEN.into()))
+}
+
+/// A GitLab token: one of its prefixes and twenty or more of its characters, after a word start
+/// or holding a digit among their first 65, and an optional '.' and nine more.
+fn gitlab_token(chars: &[char], at: usize) -> Option<(usize, String)> {
+    const PREFIXES: [&str; 11] = [
+        "glpat-", "gldt-", "glrt-", "glft-", "glsoat-", "gloas-", "glagent-", "glptt-", "glcbt-",
+        "glimt-", "glffct-",
+    ];
+    fn part(c: char) -> bool {
+        key(c) || c == '='
+    }
+    let prefix = PREFIXES.iter().find(|prefix| starts(chars, at, prefix))?;
+    let body = at + prefix.len();
+    let length = run(chars, body, part);
+    if length < 20 || !(word_start(chars, at) || digit_within(chars, body, part)) {
+        return None;
+    }
+    let mut end = body + length;
+    let suffix = chars.get(end + 1..end + 10);
+    if chars.get(end) == Some(&'.')
+        && suffix.is_some_and(|rest| {
+            rest.iter()
+                .all(|c| c.is_ascii_digit() || c.is_ascii_lowercase())
+        })
+    {
+        end += 10;
+    }
+    Some((end, TOKEN.into()))
+}
+
+/// The end of a JSON web token's three parts from `at`: 'ey' and ten or more key characters,
+/// '.', ten or more, '.', ten or more.
+fn web_token_parts(chars: &[char], at: usize) -> Option<usize> {
+    if !starts(chars, at, "ey") {
+        return None;
+    }
+    let mut end = at + 2;
+    for index in 0..3 {
+        if index > 0 {
+            if chars.get(end) != Some(&'.') {
+                return None;
+            }
+            end += 1;
+        }
+        let length = run(chars, end, key);
+        if length < 10 {
+            return None;
+        }
+        end += length;
+    }
+    Some(end)
+}
+
+/// A JSON web token not glued to a key character before it, keeping a prefix that ends in '-'.
+fn json_web_token(chars: &[char], at: usize) -> Option<(usize, String)> {
+    if at > 0 && key(chars[at - 1]) {
+        return None;
+    }
+    let keys = run(chars, at, key);
+    let starts_after_dash = (at..at + keys).filter(|index| chars[*index] == '-');
+    std::iter::once(at)
+        .chain(starts_after_dash.map(|dash| dash + 1))
+        .find_map(|start| {
+            web_token_parts(chars, start).map(|end| {
+                let prefix: String = chars[at..start].iter().collect();
+                (end, format!("{prefix}<jwt>"))
+            })
+        })
+}
+
+/// A token that starts with 'eyJ' after a word start, as detection reads it: 256 key characters,
+/// or eight or more, '.' and ten more.
+fn web_token_seen(chars: &[char], at: usize) -> Option<(usize, String)> {
+    if !(starts(chars, at, "eyJ") && word_start(chars, at)) {
+        return None;
+    }
+    let length = run(chars, at + 3, key);
+    let dotted = (8..=2048).contains(&length)
+        && chars.get(at + 3 + length) == Some(&'.')
+        && run(chars, at + 4 + length, key) >= 10;
+    (length >= 256 || dotted).then(|| (at + 3 + length, String::new()))
+}
+
+/// A Google API key: 'AIza' and 35 key characters, alone.
+fn google_key(chars: &[char], at: usize) -> Option<(usize, String)> {
+    after_boundary(
+        chars,
+        at,
+        |c| key(c) || c == '+',
+        |start| exact_token(chars, start, "AIza", 35, key),
+    )
+}
+
+/// A Google OAuth client secret: 'GOCSPX-' and 28 key characters, alone.
+fn google_secret(chars: &[char], at: usize) -> Option<(usize, String)> {
+    after_boundary(
+        chars,
+        at,
+        |c| key(c) || c == '+',
+        |start| exact_token(chars, start, "GOCSPX-", 28, key),
+    )
+}
+
+/// A live, test or prod secret or restricted key: 's' or 'r', 'k_', the mode, '_', and 24 or
+/// more letters and digits holding a digit among their first 65, alone.
+fn stripe_key(chars: &[char], at: usize) -> Option<(usize, String)> {
+    let token = |start: usize| {
+        let kind = chars.get(start)?;
+        if !("sr".contains(*kind) && starts(chars, start + 1, "k_")) {
+            return None;
+        }
+        let mode = ["live_", "test_", "prod_"]
+            .iter()
+            .find(|mode| starts(chars, start + 3, mode))?;
+        let body = start + 3 + mode.len();
+        let length = run(chars, body, alphanumeric);
+        let end = body + length;
+        let alone = !chars
+            .get(end)
+            .is_some_and(|c| key(*c) || *c == '+' || *c == '=');
+        (length >= 24 && digit_within(chars, body, alphanumeric) && alone).then_some(end)
+    };
+    after_boundary(chars, at, |c| key(c) || c == '+', token)
 }
 
 #[cfg(test)]
