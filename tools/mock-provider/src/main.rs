@@ -1,4 +1,5 @@
-//! Loopback-only recording stand-in for the Anthropic Messages endpoint.
+//! Loopback-only recording stand-in for the Anthropic Messages endpoint and
+//! the OpenAI Chat Completions endpoint.
 //!
 //! Used to characterize print-mode behavior without credentials or network
 //! access. Every request is appended to a JSON Lines log before it is
@@ -29,14 +30,26 @@ struct Config {
     queued: Vec<Vec<String>>,
     target_model: Option<String>,
     plans: Vec<Plan>,
-    /// Whether Messages responses carry a `request-id` header.
+    /// Whether responses carry a request ID header (`request-id`, or `x-request-id` on the Chat
+    /// Completions route).
     request_id: bool,
-    /// Headers that every Messages response carries after `request-id`.
+    /// Headers that every response carries after the request ID.
     headers: Vec<(String, String)>,
 }
 
-/// How one targeted Messages request is answered. Plans are used in order;
-/// requests after the last plan get `Reply(None)`.
+/// The API whose route a request names: they take the same plans and differ in their streams,
+/// bodies and request ID header.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Api {
+    /// `POST /v1/messages`.
+    Messages,
+    /// `POST /v1/chat/completions`.
+    ChatCompletions,
+}
+
+/// How one targeted Messages or Chat Completions request is answered. Plans
+/// are used in order, across both routes; requests after the last plan get
+/// `Reply(None)`.
 #[derive(Clone, Debug, PartialEq)]
 enum Plan {
     /// A normal reply; `Some` replaces the `--reply` text for this request.
@@ -368,9 +381,13 @@ fn respond(
     shared: &Shared,
 ) -> (u16, usize, bool) {
     let body = String::from_utf8_lossy(&request.body);
-    let id = request_id(shared, seq);
+    let api = match (request.method.as_str(), path) {
+        ("POST", "/v1/chat/completions") => Api::ChatCompletions,
+        _ => Api::Messages,
+    };
+    let id = request_id(shared, seq, api);
     let result = match (request.method.as_str(), path) {
-        ("POST", "/v1/messages") => {
+        ("POST", "/v1/messages" | "/v1/chat/completions") => {
             let model = json_string_field(&body, "model").unwrap_or_else(|| "unknown".to_owned());
             let targeted = shared
                 .config
@@ -390,7 +407,8 @@ fn respond(
             };
             match plan {
                 Plan::Status(status, headers) => {
-                    write_json(writer, status, &id, &error_body(status), &headers).map(|_| status)
+                    write_json(writer, status, &id, &error_body(api, status), &headers)
+                        .map(|_| status)
                 }
                 Plan::Close => {
                     log_dropped(shared, seq, 0);
@@ -410,7 +428,14 @@ fn respond(
                         Plan::ResetAt(index) => Some((index, Ending::Reset)),
                         _ => None,
                     };
-                    return stream_reply(writer, shared, seq, &model, reply, targeted, cut_at);
+                    let stream = Stream {
+                        api,
+                        seq,
+                        model: &model,
+                        reply,
+                        usage: json_bool_field(&body, "include_usage") == Some(true),
+                    };
+                    return stream_reply(writer, shared, &stream, targeted, cut_at);
                 }
                 Plan::Drop(_) | Plan::ResetAt(_) => {
                     let ending = match plan {
@@ -422,7 +447,10 @@ fn respond(
                     return (0, 0, false);
                 }
                 Plan::Reply(_) => {
-                    let message = message_json(seq, &model, reply);
+                    let message = match api {
+                        Api::Messages => message_json(seq, &model, reply),
+                        Api::ChatCompletions => completion_json(seq, &model, reply),
+                    };
                     write_json(writer, 200, &id, &message, &[]).map(|_| 200)
                 }
             }
@@ -445,15 +473,25 @@ fn respond(
     }
 }
 
+/// A streamed reply to one request: its API, sequence number, the requested
+/// model, the reply text and whether a Chat Completions stream ends with a
+/// usage chunk (`stream_options.include_usage`).
+struct Stream<'a> {
+    api: Api,
+    seq: u64,
+    model: &'a str,
+    reply: &'a str,
+    usage: bool,
+}
+
 fn stream_reply(
     writer: &mut TcpStream,
     shared: &Shared,
-    seq: u64,
-    model: &str,
-    reply: &str,
+    stream: &Stream,
     targeted: bool,
     cut_at: Option<(usize, Ending)>,
 ) -> (u16, usize, bool) {
+    let seq = stream.seq;
     // Only targeted requests are held or take a queued script; side requests
     // such as session titles get the plain reply at once.
     let held = shared.config.manual_ticks && targeted;
@@ -463,15 +501,18 @@ fn stream_reply(
     let events: VecDeque<String> = match queued.as_ref().or(shared.config.events.as_ref()) {
         Some(script) => script
             .iter()
-            .map(|e| e.replace("{{model}}", model))
+            .map(|e| e.replace("{{model}}", stream.model))
             .collect(),
-        None => default_events(seq, model, reply),
+        None => match stream.api {
+            Api::Messages => default_events(seq, stream.model, stream.reply),
+            Api::ChatCompletions => chat_events(seq, stream.model, stream.reply, stream.usage),
+        },
     };
     let total = events.len();
     let head = format!(
         "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream; charset=utf-8\r\ncache-control: no-cache\r\n\
 {}transfer-encoding: chunked\r\nconnection: keep-alive\r\n\r\n",
-        request_id(shared, seq)
+        request_id(shared, seq, stream.api)
     );
     if writer
         .write_all(head.as_bytes())
@@ -678,8 +719,11 @@ fn log_dropped(shared: &Shared, seq: u64, written: usize) {
     );
 }
 
-/// Error bodies in the shape the Messages API uses.
-fn error_body(status: u16) -> String {
+/// Error bodies in the shape the route's API uses.
+fn error_body(api: Api, status: u16) -> String {
+    if api == Api::ChatCompletions {
+        return chat_error_body(status);
+    }
     let (kind, message) = match status {
         400 => ("invalid_request_error", "mock-provider: invalid request"),
         401 => ("authentication_error", "invalid x-api-key"),
@@ -690,6 +734,90 @@ fn error_body(status: u16) -> String {
         _ => ("api_error", "Internal server error"),
     };
     format!("{{\"type\":\"error\",\"error\":{{\"type\":\"{kind}\",\"message\":\"{message}\"}}}}")
+}
+
+/// Error bodies in the shape the Chat Completions API uses: `error` with its message, type,
+/// param and code.
+fn chat_error_body(status: u16) -> String {
+    let (kind, code, message) = match status {
+        400 => (
+            "invalid_request_error",
+            None,
+            "mock-provider: invalid request",
+        ),
+        401 => (
+            "invalid_request_error",
+            Some("invalid_api_key"),
+            "Incorrect API key provided",
+        ),
+        403 => (
+            "invalid_request_error",
+            None,
+            "mock-provider: permission denied",
+        ),
+        404 => (
+            "invalid_request_error",
+            Some("model_not_found"),
+            "mock-provider: not found",
+        ),
+        429 => (
+            "requests",
+            Some("rate_limit_exceeded"),
+            "mock-provider: rate limited",
+        ),
+        _ => (
+            "server_error",
+            None,
+            "The server had an error while processing your request",
+        ),
+    };
+    let code = code.map_or("null".to_owned(), |code| format!("\"{code}\""));
+    format!(
+        "{{\"error\":{{\"message\":\"{message}\",\"type\":\"{kind}\",\"param\":null,\"code\":{code}}}}}"
+    )
+}
+
+/// The default Chat Completions stream: a chunk with the assistant role and empty content, one
+/// content chunk per word of `reply`, a chunk with finish_reason `stop`, with `usage` a chunk of
+/// the usage (12 prompt and 5 completion tokens) and no choices, then `[DONE]`.
+fn chat_events(seq: u64, model: &str, reply: &str, usage: bool) -> VecDeque<String> {
+    let model = escape(model);
+    let chunk = |choices: String| {
+        format!(
+            "data: {{\"id\":\"chatcmpl-mock-{seq:06}\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"{model}\",{choices}}}"
+        )
+    };
+    let choice = |delta: String, finish: &str| {
+        chunk(format!(
+            "\"choices\":[{{\"index\":0,\"delta\":{{{delta}}},\"finish_reason\":{finish}}}]"
+        ))
+    };
+    let mut events = VecDeque::new();
+    events.push_back(choice(
+        "\"role\":\"assistant\",\"content\":\"\"".to_owned(),
+        "null",
+    ));
+    for piece in split_words(reply) {
+        events.push_back(choice(format!("\"content\":\"{}\"", escape(piece)), "null"));
+    }
+    events.push_back(choice(String::new(), "\"stop\""));
+    if usage {
+        events.push_back(chunk(
+            "\"choices\":[],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":5,\"total_tokens\":17}"
+                .to_owned(),
+        ));
+    }
+    events.push_back("data: [DONE]".to_owned());
+    events
+}
+
+/// A complete chat completion, for a request that does not ask for a stream.
+fn completion_json(seq: u64, model: &str, reply: &str) -> String {
+    format!(
+        "{{\"id\":\"chatcmpl-mock-{seq:06}\",\"object\":\"chat.completion\",\"created\":0,\"model\":\"{}\",\"choices\":[{{\"index\":0,\"message\":{{\"role\":\"assistant\",\"content\":\"{}\"}},\"finish_reason\":\"stop\"}}],\"usage\":{{\"prompt_tokens\":12,\"completion_tokens\":5,\"total_tokens\":17}}}}",
+        escape(model),
+        escape(reply)
+    )
 }
 
 fn default_events(seq: u64, model: &str, reply: &str) -> VecDeque<String> {
@@ -745,11 +873,16 @@ fn message_json(seq: u64, model: &str, reply: &str) -> String {
     )
 }
 
-/// The `request-id` header line of the response to request `seq`, or nothing
-/// with `--no-request-id`, followed by the `--header` lines.
-fn request_id(shared: &Shared, seq: u64) -> String {
+/// The request ID header line of the response to request `seq`, `request-id` or, on the Chat
+/// Completions route, `x-request-id`, or nothing with `--no-request-id`, followed by the
+/// `--header` lines.
+fn request_id(shared: &Shared, seq: u64, api: Api) -> String {
+    let name = match api {
+        Api::Messages => "request-id",
+        Api::ChatCompletions => "x-request-id",
+    };
     let id = match shared.config.request_id {
-        true => format!("request-id: req_mock_{seq:06}\r\n"),
+        true => format!("{name}: req_mock_{seq:06}\r\n"),
         false => String::new(),
     };
     let extra: String = shared
@@ -966,11 +1099,25 @@ mod tests {
     #[test]
     fn error_bodies_name_the_api_error_type() {
         assert_eq!(
-            error_body(401),
+            error_body(Api::Messages, 401),
             r#"{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}"#
         );
-        assert!(error_body(529).contains(r#""type":"overloaded_error""#));
-        assert!(error_body(500).contains(r#""type":"api_error""#));
+        assert!(error_body(Api::Messages, 529).contains(r#""type":"overloaded_error""#));
+        assert!(error_body(Api::Messages, 500).contains(r#""type":"api_error""#));
+    }
+
+    #[test]
+    fn chat_completion_error_bodies_have_the_openai_shape() {
+        assert_eq!(
+            error_body(Api::ChatCompletions, 401),
+            r#"{"error":{"message":"Incorrect API key provided","type":"invalid_request_error","param":null,"code":"invalid_api_key"}}"#
+        );
+        assert_eq!(
+            error_body(Api::ChatCompletions, 400),
+            r#"{"error":{"message":"mock-provider: invalid request","type":"invalid_request_error","param":null,"code":null}}"#
+        );
+        assert!(error_body(Api::ChatCompletions, 500).contains(r#""type":"server_error""#));
+        assert!(error_body(Api::ChatCompletions, 503).contains(r#""type":"server_error""#));
     }
 
     #[test]
@@ -1030,20 +1177,132 @@ mod tests {
 
     /// Answers one Messages request for `model` and returns the raw response.
     fn answer(shared: &Shared, seq: u64, model: &str, stream: bool) -> String {
+        let body = format!(r#"{{"model":"{model}","stream":{stream}}}"#);
+        answer_at(shared, seq, "/v1/messages", &body)
+    }
+
+    /// Answers one request to `path` with `body` and returns the raw response.
+    fn answer_at(shared: &Shared, seq: u64, path: &str, body: &str) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
         let (mut server, _) = listener.accept().unwrap();
         let request = Request {
             method: "POST".to_owned(),
-            target: "/v1/messages".to_owned(),
+            target: path.to_owned(),
             headers: Vec::new(),
-            body: format!(r#"{{"model":"{model}","stream":{stream}}}"#).into_bytes(),
+            body: body.as_bytes().to_vec(),
         };
-        respond(&request, "/v1/messages", seq, &mut server, shared);
+        respond(&request, path, seq, &mut server, shared);
         drop(server);
         let mut response = String::new();
         io::Read::read_to_string(&mut client, &mut response).unwrap();
         response
+    }
+
+    /// The data of each server-sent event of a chunked stream response, in order.
+    fn stream_data(response: &str) -> Vec<String> {
+        let (_, body) = response.split_once("\r\n\r\n").unwrap();
+        let mut data = String::new();
+        let mut rest = body;
+        while let Some((size, after)) = rest.split_once("\r\n") {
+            let size = usize::from_str_radix(size, 16).unwrap();
+            if size == 0 {
+                break;
+            }
+            data.push_str(&after[..size]);
+            rest = &after[size + 2..];
+        }
+        data.split("\n\n")
+            .filter(|event| !event.is_empty())
+            .map(|event| event.strip_prefix("data: ").unwrap().to_owned())
+            .collect()
+    }
+
+    const CHAT: &str = "/v1/chat/completions";
+
+    #[test]
+    fn a_chat_completion_streams_content_deltas_a_finish_reason_usage_and_done() {
+        let shared = shared_with(&["--reply", "Mock reply."]);
+        let body = r#"{"model":"gpt-mock","messages":[],"stream":true,"stream_options":{"include_usage":true}}"#;
+        let response = answer_at(&shared, 1, CHAT, body);
+        let (head, _) = response.split_once("\r\n\r\n").unwrap();
+        assert!(head.starts_with("HTTP/1.1 200 OK\r\n"), "{head}");
+        assert!(head.contains("\r\ncontent-type: text/event-stream; charset=utf-8\r\n"));
+        assert!(
+            head.contains("\r\nx-request-id: req_mock_000001\r\n"),
+            "{head}"
+        );
+        let chunk = |rest: &str| {
+            format!(
+                r#"{{"id":"chatcmpl-mock-000001","object":"chat.completion.chunk","created":0,"model":"gpt-mock",{rest}}}"#
+            )
+        };
+        assert_eq!(
+            stream_data(&response),
+            [
+                chunk(
+                    r#""choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]"#
+                ),
+                chunk(
+                    r#""choices":[{"index":0,"delta":{"content":"Mock "},"finish_reason":null}]"#
+                ),
+                chunk(
+                    r#""choices":[{"index":0,"delta":{"content":"reply."},"finish_reason":null}]"#
+                ),
+                chunk(r#""choices":[{"index":0,"delta":{},"finish_reason":"stop"}]"#),
+                chunk(
+                    r#""choices":[],"usage":{"prompt_tokens":12,"completion_tokens":5,"total_tokens":17}"#
+                ),
+                "[DONE]".to_owned(),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_chat_completion_stream_has_no_usage_chunk_unless_asked() {
+        let shared = shared_with(&["--respond", "reply:Hello world."]);
+        let body = r#"{"model":"m","stream":true}"#;
+        let data = stream_data(&answer_at(&shared, 2, CHAT, body));
+        assert_eq!(data.len(), 5, "{data:?}");
+        assert!(data[1].contains(r#""delta":{"content":"Hello "}"#));
+        assert!(data[2].contains(r#""delta":{"content":"world."}"#));
+        assert!(data.iter().all(|chunk| !chunk.contains("usage")));
+        assert_eq!(data[4], "[DONE]");
+    }
+
+    #[test]
+    fn chat_completions_take_the_plans_and_request_id_options() {
+        let shared = shared_with(&[
+            "--respond",
+            "status:401",
+            "--respond",
+            "drop:2",
+            "--no-request-id",
+        ]);
+        let body = r#"{"model":"m","stream":true}"#;
+        let refused = answer_at(&shared, 1, CHAT, body);
+        let (head, error) = refused.split_once("\r\n\r\n").unwrap();
+        assert!(head.starts_with("HTTP/1.1 401 Unauthorized\r\n"), "{head}");
+        assert!(!head.to_ascii_lowercase().contains("request-id"), "{head}");
+        assert_eq!(error, chat_error_body(401));
+        // drop:2 closes the connection in place of the second content chunk.
+        let cut = answer_at(&shared, 2, CHAT, body);
+        assert!(!cut.ends_with("0\r\n\r\n"), "{cut}");
+        let (_, body_text) = cut.split_once("\r\n\r\n").unwrap();
+        assert!(body_text.contains(r#""content":"Mock ""#), "{cut}");
+        assert!(!body_text.contains(r#""content":"reply.""#), "{cut}");
+    }
+
+    #[test]
+    fn a_chat_completion_without_a_stream_is_one_object() {
+        let shared = shared_with(&["--reply", "Mock reply."]);
+        let response = answer_at(&shared, 3, CHAT, r#"{"model":"gpt-mock","stream":false}"#);
+        let (head, body) = response.split_once("\r\n\r\n").unwrap();
+        assert!(head.contains("\r\ncontent-type: application/json\r\n"));
+        assert_eq!(
+            body,
+            r#"{"id":"chatcmpl-mock-000003","object":"chat.completion","created":0,"model":"gpt-mock","choices":[{"index":0,"message":{"role":"assistant","content":"Mock reply."},"finish_reason":"stop"}],"usage":{"prompt_tokens":12,"completion_tokens":5,"total_tokens":17}}"#
+        );
     }
 
     fn answer_stream(shared: &Shared, seq: u64, model: &str) -> String {
