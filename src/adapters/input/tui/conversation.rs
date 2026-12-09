@@ -55,9 +55,12 @@ pub struct Conversation {
     chat: Chat,
     running: Option<Running>,
     panel: Option<Panel>,
-    /// The notice under the header naming the file the Active Model came from, while that Model
-    /// is active.
-    origin: Option<(ModelRef, String)>,
+    /// The notice under the header naming the file the Session's Model came from, while that
+    /// Model is the Session's: its ID and the notice.
+    origin: Option<(String, String)>,
+    /// Why the launch's configured Model named no Model, which a prompt is refused with until a
+    /// Model is selected (ADR 0036).
+    launch_error: Option<String>,
     pin: Option<Pin>,
     save: Save,
     detailed: bool,
@@ -147,19 +150,42 @@ impl Conversation {
             running: None,
             panel: None,
             origin: None,
+            launch_error: None,
             pin,
             save,
             detailed: false,
         }
     }
 
-    /// Adds the notice under the header that the Active Model came from `file`.
+    /// Adds the notice under the header that the Session's Model came from `file`.
     pub fn with_origin(mut self, file: &str) -> Conversation {
-        self.origin = self.chat.active().map(|model| {
-            let text = format!("Using {} (from {file}) · /model", model.id);
-            (model.clone(), text)
+        self.origin = self.chat.model_id().map(|id| {
+            let text = format!("Using {id} (from {file}) · /model");
+            (id.to_owned(), text)
         });
         self
+    }
+
+    /// Keeps `error`, why the launch's configured Model named no Model, for the prompts submitted
+    /// before a Model is selected. Not yet.
+    pub fn with_launch_error(self, _error: Option<String>) -> Conversation {
+        self
+    }
+
+    /// After a selection or an access change: the origin notice stays only while its Model is the
+    /// Session's, and the launch error only while there is no Model.
+    fn settle(&mut self) {
+        let model = self.chat.model_id();
+        if self
+            .origin
+            .as_ref()
+            .is_some_and(|(id, _)| Some(id.as_str()) != model)
+        {
+            self.origin = None;
+        }
+        if model.is_some() {
+            self.launch_error = None;
+        }
     }
 
     /// Whether a Turn is running.
@@ -279,6 +305,7 @@ impl Conversation {
             ],
             Err(error) => vec![login_failed(error)],
         };
+        self.settle();
         transcript.push(Entry::Submitted { line, result });
     }
 
@@ -342,6 +369,7 @@ impl Conversation {
             Ok(logged) => logged_in(&logged),
             Err(error) => login_failed(error),
         };
+        self.settle();
         transcript.push(Entry::Submitted {
             line,
             result: vec![result],
@@ -354,9 +382,7 @@ impl Conversation {
         let name = self.chat.name(provider).unwrap_or_default().to_owned();
         let result = match self.chat.logout(provider) {
             Ok(()) => {
-                if self.chat.active().is_none() {
-                    self.origin = None;
-                }
+                self.settle();
                 format!("Logged out of {name}")
             }
             Err(LogoutError::UnknownProvider(id)) => format!("Unknown provider: {id}"),
@@ -402,13 +428,7 @@ impl Conversation {
     /// not the save succeeded. The notice under the header goes with the Model it named.
     fn set(&mut self, model: &ModelRef, selector: &str) -> Vec<String> {
         let saved = (self.save)(selector);
-        if self
-            .origin
-            .as_ref()
-            .is_some_and(|(named, _)| named != model)
-        {
-            self.origin = None;
-        }
+        self.settle();
         let mut rows = vec![match saved {
             Ok(()) => format!(
                 "Set model to {} and saved as your default for new sessions",
@@ -428,14 +448,17 @@ impl Conversation {
         rows
     }
 
-    /// A submitted prompt: echoed, and sent on its own thread when the Session may send it.
+    /// A submitted prompt: echoed, and sent on its own thread when the Session may send it, or
+    /// refused: with no Model after a launch whose configured Model named none, in that error's
+    /// words (ADR 0036).
     pub fn submit(&mut self, prompt: String, now: Instant, transcript: &mut Vec<Entry>) {
-        let result = match self.chat.submit(&prompt) {
-            Ok(outgoing) => {
+        let result = match (self.chat.submit(&prompt), &self.launch_error) {
+            (Ok(outgoing), _) => {
                 self.running = Some(start(outgoing, now));
                 Vec::new()
             }
-            Err(denied) => vec![refusal(&denied)],
+            (Err(Denied::NoModel), Some(error)) => vec![error.clone()],
+            (Err(denied), _) => vec![selection::denied(&denied)],
         };
         transcript.push(Entry::Submitted {
             line: prompt,
@@ -535,11 +558,11 @@ impl Conversation {
             .collect()
     }
 
-    /// Header row 2's label for the Active Model.
+    /// Header row 2's label for the Session's Model.
     pub fn model_label(&self) -> Option<String> {
-        let model = self.chat.active()?;
+        let id = self.chat.model_id()?;
         let billing = self.chat.billing().map(view::billing).unwrap_or_default();
-        Some(view::model_label(&model.id, billing))
+        Some(view::model_label(id, billing))
     }
 
     /// The notice under the header.
@@ -751,22 +774,16 @@ fn start(outgoing: Outgoing, now: Instant) -> Running {
     }
 }
 
-/// Why a submitted prompt was not sent. A Model without Provider access is refused in the words of
-/// the comparator's message for a request without a credential (static reading of its bundle, not
-/// compared).
-fn refusal(denied: &Denied) -> String {
-    match denied {
-        Denied::NoModel => "No model selected · Run /model to choose one".to_owned(),
-        Denied::NotLoggedIn(_) => "Not logged in · Please run /login".to_owned(),
-        Denied::OtherProvider { recipient, .. } => format!("Not sent to {recipient}"),
-        Denied::AwaitingPrompt | Denied::TurnRunning => "Not sent".to_owned(),
-    }
-}
-
 /// The result row of a login.
 fn logged_in(logged: &LoggedIn) -> String {
     match &logged.login {
         Login::Adopted(model) => format!("Logged in to {} · Using {}", logged.name, model.id),
+        // The one notice naming both Models when the launch's configured Model gave way (ADR
+        // 0036).
+        Login::Replaced { configured, model } => format!(
+            "Logged in to {} · Using {} in place of {configured}",
+            logged.name, model.id
+        ),
         Login::Kept => format!("Logged in to {}", logged.name),
         Login::AccessOnly => format!(
             "Logged in to {} · Run /model to choose a model",

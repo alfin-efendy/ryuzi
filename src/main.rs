@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::{env, process::ExitCode};
 
 use adapters::input::cli::{self, Invocation};
-use adapters::input::{print, selection, tui};
+use adapters::input::{print, tui};
 use adapters::output::anthropic::{Anthropic, Event};
 use adapters::output::credentials::{Memory, Protected};
 use adapters::output::profile::{self, GlobalState};
@@ -35,15 +35,6 @@ fn main() -> ExitCode {
                 let anthropic = Arc::new(Anthropic::new(|name| env::var(name).ok()));
                 let key = environment_key(&anthropic);
                 let chat = Chat::new(vec![anthropic], Box::new(Protected::open()));
-                // A `--model` that names no Model ends the launch before the shell opens.
-                if let Some(Err(unresolved)) =
-                    model.as_deref().map(|model| chat.resolve_configured(model))
-                {
-                    return cli::refuse(
-                        &format!("error: {}", selection::unresolved(&unresolved)),
-                        1,
-                    );
-                }
                 let models = tui::Models {
                     option: model,
                     environment: env::var("ANTHROPIC_MODEL").ok(),
@@ -83,7 +74,7 @@ fn main() -> ExitCode {
                     .choose_headless(&selected)
                     .ok()
                     .zip(anthropic)
-                    .map(|(model, provider)| (provider, model.id))
+                    .map(|(model, provider)| (provider, model))
                     .ok_or(print::Unconfigured::Unsupported),
             };
             let mut ignore_local_settings = print_ignores_local_settings();

@@ -1,8 +1,8 @@
 //! Model identity (ADR 0001): an ID is used as the user gives it, with no built-in list or alias,
 //! and `<provider-id>::<model-id>` names the Provider it belongs to. Only the first `::` separates
-//! the Provider. A bare ID belongs to the one Provider that offers it; an ID several Providers
-//! offer names no destination and fails without dispatch. A launch's configured ID may name a
-//! Provider the user has no access to yet.
+//! the Provider. One resolver serves every caller (ADR 0036): a bare ID goes to the active
+//! Provider when it serves the ID, else to the one connected Provider that serves it; an ID
+//! several connected Providers serve names no destination and fails without dispatch.
 
 /// A Model as selected: the Provider it names, if any, and its ID unchanged.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,12 +18,29 @@ pub struct ModelRef {
     pub id: String,
 }
 
-/// A Provider as a selection is resolved against it: its ID and its catalog's Model IDs, `None`
-/// when the Provider does not list them or its catalog is unread.
+/// A Provider as a selection is resolved against it: its ID, the Model IDs its catalog lists,
+/// `None` when the Provider does not list them or its catalog is unread, and whether the user has
+/// access to it.
 #[derive(Debug, Clone, Copy)]
 pub struct Offer<'a> {
     pub provider: &'a str,
     pub models: Option<&'a [String]>,
+    pub connected: bool,
+}
+
+impl Offer<'_> {
+    /// Whether this Provider lists `id`: its catalog names it, or it lists no IDs.
+    pub fn lists(&self, id: &str) -> bool {
+        self.models
+            .is_none_or(|models| models.iter().any(|model| model == id))
+    }
+}
+
+/// A Model that only Providers without access list: its ID and those Providers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unconnected {
+    pub id: String,
+    pub providers: Vec<String>,
 }
 
 /// Why a selection names no Model.
@@ -31,12 +48,15 @@ pub struct Offer<'a> {
 pub enum Unresolved {
     /// The Provider part or the Model part is empty.
     Empty,
-    /// The selection names a Provider the user has no access to.
+    /// The selection names a Provider that is not one of the chat's.
     NoProvider(String),
-    /// No Provider the user has access to offers the bare ID.
+    /// No Provider lists the bare ID.
     Unknown(String),
-    /// More than one Provider offers the bare ID; holds the ID and those Providers.
+    /// More than one connected Provider serves the bare ID, and the active one does not; holds the
+    /// ID and those Providers.
     Ambiguous { id: String, providers: Vec<String> },
+    /// Only Providers the user has no access to list the ID, or the qualified Provider has none.
+    NotConnected(Unconnected),
 }
 
 impl SelectedModel {
@@ -54,10 +74,10 @@ impl SelectedModel {
         }
     }
 
-    /// The Model this selection names among the Providers of `offers`. A qualified ID needs its
-    /// Provider among them and is sent as given. A bare ID belongs to the one Provider whose
-    /// catalog lists it or does not list its Models.
-    pub fn resolve(&self, offers: &[Offer]) -> Result<ModelRef, Unresolved> {
+    /// The Model this selection names among the chat's Providers, `offers`, with `active` the
+    /// Provider of the Active Model, if any (ADR 0036). Not yet: the wave 7 rules among the
+    /// connected Providers.
+    pub fn resolve(&self, _active: Option<&str>, offers: &[Offer]) -> Result<ModelRef, Unresolved> {
         if self.id.is_empty() || self.provider.as_deref() == Some("") {
             return Err(Unresolved::Empty);
         }
@@ -65,15 +85,15 @@ impl SelectedModel {
             provider: provider.to_owned(),
             id: self.id.clone(),
         };
+        let connected = || offers.iter().filter(|offer| offer.connected);
         if let Some(named) = &self.provider {
-            return match offers.iter().any(|offer| offer.provider == named) {
+            return match connected().any(|offer| offer.provider == named) {
                 true => Ok(model(named)),
                 false => Err(Unresolved::NoProvider(named.clone())),
             };
         }
-        let offering: Vec<&str> = offers
-            .iter()
-            .filter(|offer| offer.models.is_none_or(|models| models.contains(&self.id)))
+        let offering: Vec<&str> = connected()
+            .filter(|offer| offer.lists(&self.id))
             .map(|offer| offer.provider)
             .collect();
         match offering.as_slice() {
@@ -85,30 +105,6 @@ impl SelectedModel {
             }),
         }
     }
-
-    /// The Model a launch's configuration names (`--model`, `ANTHROPIC_MODEL` or a settings
-    /// file), which is user configuration (ADR 0001): resolved among the Providers of `offers`,
-    /// and when none of them offers it, among `unread`, the known Providers the user has no access
-    /// to yet. Their catalogs are unread, so each offers any ID, and an ID they share is ambiguous.
-    pub fn resolve_configured(
-        &self,
-        offers: &[Offer],
-        unread: &[&str],
-    ) -> Result<ModelRef, Unresolved> {
-        match self.resolve(offers) {
-            Err(Unresolved::Unknown(_) | Unresolved::NoProvider(_)) => {
-                let unread: Vec<Offer> = unread
-                    .iter()
-                    .map(|provider| Offer {
-                        provider,
-                        models: None,
-                    })
-                    .collect();
-                self.resolve(&unread)
-            }
-            resolved => resolved,
-        }
-    }
 }
 
 #[cfg(test)]
@@ -116,7 +112,7 @@ mod tests {
     use super::*;
 
     fn resolve(selected: &str, offers: &[Offer]) -> Result<ModelRef, Unresolved> {
-        SelectedModel::parse(selected).resolve(offers)
+        SelectedModel::parse(selected).resolve(None, offers)
     }
 
     fn on(provider: &str, id: &str) -> Result<ModelRef, Unresolved> {
@@ -126,9 +122,21 @@ mod tests {
         })
     }
 
+    fn not_connected(id: &str, providers: &[&str]) -> Result<ModelRef, Unresolved> {
+        Err(Unresolved::NotConnected(Unconnected {
+            id: id.to_owned(),
+            providers: providers
+                .iter()
+                .map(|provider| provider.to_string())
+                .collect(),
+        }))
+    }
+
+    /// The environment's Anthropic adapter with access: its catalog lists no IDs.
     const ANTHROPIC: Offer = Offer {
         provider: "anthropic",
         models: None,
+        connected: true,
     };
 
     #[test]
@@ -181,10 +189,12 @@ mod tests {
             Offer {
                 provider: "provider-a",
                 models: Some(&both),
+                connected: true,
             },
             Offer {
                 provider: "provider-b",
                 models: Some(&b),
+                connected: true,
             },
         ];
         assert_eq!(
@@ -221,6 +231,7 @@ mod tests {
             Offer {
                 provider: "listing",
                 models: Some(&listed),
+                connected: true,
             },
             ANTHROPIC,
         ];
@@ -234,62 +245,120 @@ mod tests {
         );
     }
 
-    /// The comparator shows the model its configuration names before any login (evidence
-    /// 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa, x-model-no-key and x-origin-project-no-key).
+    /// ADR 0036, rules 1 to 3: the active Provider first, then the one connected Provider that
+    /// serves the ID; with several and no active one serving it, ambiguous, as at launch, where no
+    /// Provider is active yet.
     #[test]
-    fn a_configured_id_no_provider_with_access_offers_belongs_to_the_one_without_access() {
+    fn a_bare_id_goes_to_the_active_provider_then_to_the_one_connected_provider_that_serves_it() {
+        let a = ["org/model".to_owned(), "a-only".to_owned()];
+        let b = ["org/model".to_owned(), "b-only".to_owned()];
+        let c = ["c-only".to_owned()];
+        let offers = [
+            Offer {
+                provider: "provider-a",
+                models: Some(&a),
+                connected: true,
+            },
+            Offer {
+                provider: "provider-b",
+                models: Some(&b),
+                connected: true,
+            },
+            Offer {
+                provider: "provider-c",
+                models: Some(&c),
+                connected: true,
+            },
+        ];
+        let from = |active: Option<&str>, selected: &str| {
+            SelectedModel::parse(selected).resolve(active, &offers)
+        };
+        assert_eq!(
+            from(Some("provider-b"), "org/model"),
+            on("provider-b", "org/model")
+        );
+        assert_eq!(
+            from(Some("provider-a"), "org/model"),
+            on("provider-a", "org/model")
+        );
+        // The active Provider does not serve it: the one connected Provider that does.
+        assert_eq!(
+            from(Some("provider-c"), "b-only"),
+            on("provider-b", "b-only")
+        );
+        assert_eq!(
+            from(Some("provider-c"), "org/model"),
+            Err(Unresolved::Ambiguous {
+                id: "org/model".into(),
+                providers: vec!["provider-a".into(), "provider-b".into()],
+            })
+        );
+        assert_eq!(
+            from(None, "org/model"),
+            Err(Unresolved::Ambiguous {
+                id: "org/model".into(),
+                providers: vec!["provider-a".into(), "provider-b".into()],
+            })
+        );
+        // A qualified ID names its Provider whatever the active one.
+        assert_eq!(
+            from(Some("provider-a"), "provider-b::org/model"),
+            on("provider-b", "org/model")
+        );
+    }
+
+    /// ADR 0036, rules 4 and 5: an ID that only Providers without access list names them, a
+    /// qualified ID whose Provider has no access names that one, and an ID no Provider lists is
+    /// unknown. A Provider without access lists every ID while its catalog is unread.
+    #[test]
+    fn a_bare_id_only_providers_without_access_list_names_them() {
         let listed = ["listed".to_owned()];
-        let both = ["org/model".to_owned()];
+        let unread = |provider| Offer {
+            provider,
+            models: None,
+            connected: false,
+        };
         let offers = [
             Offer {
                 provider: "listing",
                 models: Some(&listed),
+                connected: true,
             },
-            Offer {
-                provider: "other",
-                models: Some(&both),
-            },
-            Offer {
-                provider: "third",
-                models: Some(&both),
-            },
+            unread("anthropic"),
+            unread("openai"),
         ];
-        let configured = |selected: &str, unread: &[&str]| {
-            SelectedModel::parse(selected).resolve_configured(&offers, unread)
-        };
-        // A Provider with access decides first, an ambiguous ID included.
+        assert_eq!(resolve("listed", &offers), on("listing", "listed"));
         assert_eq!(
-            configured("listed", &["anthropic"]),
-            on("listing", "listed")
+            resolve("claude-haiku-4-5", &offers),
+            not_connected("claude-haiku-4-5", &["anthropic", "openai"])
         );
         assert_eq!(
-            configured("org/model", &["anthropic"]),
-            Err(Unresolved::Ambiguous {
-                id: "org/model".into(),
-                providers: vec!["other".into(), "third".into()],
-            })
-        );
-        // Otherwise the one Provider without access, whose catalog is unread, takes the ID as given.
-        assert_eq!(
-            configured("claude-haiku-4-5", &["anthropic"]),
-            on("anthropic", "claude-haiku-4-5")
+            resolve("anthropic::vendor::model", &offers),
+            not_connected("vendor::model", &["anthropic"])
         );
         assert_eq!(
-            configured("anthropic::vendor::model", &["anthropic"]),
-            on("anthropic", "vendor::model")
-        );
-        assert_eq!(
-            configured("m", &["a", "b"]),
-            Err(Unresolved::Ambiguous {
-                id: "m".into(),
-                providers: vec!["a".into(), "b".into()],
-            })
-        );
-        assert_eq!(configured("m", &[]), Err(Unresolved::Unknown("m".into())));
-        assert_eq!(
-            configured("nowhere::m", &["anthropic"]),
+            resolve("nowhere::m", &offers),
             Err(Unresolved::NoProvider("nowhere".into()))
         );
-        assert_eq!(configured("", &["anthropic"]), Err(Unresolved::Empty));
+        // The comparator's single Provider without a key (evidence
+        // 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa, x-model-no-key).
+        assert_eq!(
+            resolve("claude-haiku-4-5", &[unread("anthropic")]),
+            not_connected("claude-haiku-4-5", &["anthropic"])
+        );
+        // A connected Provider whose catalog does not list it serves it no more than none.
+        let quiet = Offer {
+            provider: "listing",
+            models: Some(&listed),
+            connected: true,
+        };
+        assert_eq!(
+            resolve("other", &[quiet]),
+            Err(Unresolved::Unknown("other".into()))
+        );
+        assert_eq!(
+            resolve("other", &[quiet, unread("openai")]),
+            not_connected("other", &["openai"])
+        );
     }
 }

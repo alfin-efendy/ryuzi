@@ -189,29 +189,40 @@ fn print_joins_the_argument_and_stdin() {
 /// The input and value errors C01 measured: `-p ""` and a whitespace argument with JSON get the
 /// input messages, a format option without its value the missing-value message, and the two
 /// stream-json formats their requirement errors, each with its measured effects and no request.
-/// The fixture's missing-key and non-`http` cases stay pinned boundaries, and its stderr case is
-/// `print_no_input_with_stderr_closed`.
+/// The missing-key case is the measured single-Provider case of ADR 0036: the Session's Model has
+/// no Provider with access, so the dispatch check refuses the prompt, and the comparator's turn
+/// result goes to stdout with no request, after print mode's set-up. The fixture's non-`http` case
+/// stays a pinned boundary, and its stderr case is `print_no_input_with_stderr_closed`.
 #[test]
 fn print_input_and_value_errors_as_measured() {
     let fixture = common::fixture("print/input-and-value-errors.json");
     let model = fixture["comparatorEnvironment"]["ANTHROPIC_MODEL"].str();
     let initialized = &fixture["expected"]["entriesInitialized"];
-    let cases = fixture["cases"]
-        .array()
-        .iter()
-        .filter(|case| case.get("environment").is_none() && case.get("stderr").is_none());
+    let answered = &common::fixture("print/stdin-text.json")["expected"]["entriesAfterExit"];
+    let cases = fixture["cases"].array().iter().filter(|case| {
+        case.get("stderr").is_none()
+            && case
+                .get("environment")
+                .is_none_or(|environment| environment.str().starts_with("ANTHROPIC_API_KEY unset"))
+    });
     let mut count = 0;
     for case in cases {
         count += 1;
         let argv = case["argv"].strings();
         let expect = &case["expect"];
-        let run = Run::with(&argv, case["stdinUtf8"].str(), Some(model));
+        let env: &[(&str, Option<&str>)] = match case.get("environment") {
+            Some(_) => &[("ANTHROPIC_API_KEY", None)],
+            None => &[],
+        };
+        let run = Run::with_env(&argv, case["stdinUtf8"].str(), Some(model), env);
 
         run.assert_streams(expect);
         assert_eq!(run.stdout(), expect["stdoutUtf8"].str(), "{argv:?}");
         run.assert_no_request();
         match &expect["entries"] {
             Json::String(entries) if entries == "initialized" => run.assert_effects(initialized),
+            // Ryuzi keeps no profile or session file; the temporary directory is stdin-text's.
+            Json::String(entries) if entries == "answered" => run.assert_effects(answered),
             Json::String(entries) if entries == "none" => run.dirs.assert_untouched(),
             // Only the comparator's global configuration: Ryuzi writes no profile.
             Json::Object(_) => {
@@ -221,7 +232,78 @@ fn print_input_and_value_errors_as_measured() {
             other => panic!("{argv:?}: entries {other:?}"),
         }
     }
-    assert_eq!(count, 7, "the fixture's argument-list cases");
+    assert_eq!(
+        count, 8,
+        "the fixture's argument-list cases and its missing-key case"
+    );
+}
+
+/// ADR 0036 and P06-print-submit.json: a configured Model that names no Model is reported with
+/// the resolver's reason on stderr, exit 1, before any request and before print mode's set-up,
+/// as ADR 0020's line is. Without a key in JSON or stream-json output, which the fixture did not
+/// measure, the dispatch check's refusal goes to stderr after the set-up, with no record.
+#[test]
+fn print_reports_a_selection_that_names_no_model_before_any_request() {
+    let line = "Reply with one line.\n";
+    let no_provider = "Error: Not logged in to provider: openai\n";
+    let empty = "Error: A model is named as <provider>::<model> or <model>\n";
+    let cases: [(&[&str], &str); 3] = [
+        (&["-p", "--model", "openai::gpt-5"], no_provider),
+        (&["-p", "--model", "::claude-sonnet-4-6"], empty),
+        (&["-p", "--model", "anthropic::"], empty),
+    ];
+    for (argv, stderr) in cases {
+        let argv = strings(argv);
+        let run = Run::with(&argv, line, None);
+        assert_eq!(run.stderr(), stderr, "{argv:?}");
+        assert_eq!(run.output.status.code(), Some(1), "{argv:?}");
+        assert_eq!(run.stdout(), "", "{argv:?}");
+        run.assert_no_request();
+        run.dirs.assert_untouched();
+    }
+    let settings = [(
+        "project".to_owned(),
+        "{\"model\": \"openai::gpt-5\"}\n".to_owned(),
+    )];
+    for trusted in [true, false] {
+        let run = Run::launch(
+            &strings(&["-p"]),
+            line,
+            None,
+            &[],
+            StderrReader::Piped,
+            &settings,
+            trusted,
+        );
+        assert_eq!(run.stderr(), no_provider, "{trusted}");
+        assert_eq!(run.output.status.code(), Some(1), "{trusted}");
+        assert_eq!(run.stdout(), "", "{trusted}");
+        run.assert_no_request();
+        run.assert_settings_untouched(&settings, trusted, &[], &[]);
+    }
+    let formats: [&[&str]; 2] = [
+        &["-p", "--output-format", "json"],
+        &["-p", "--output-format", "stream-json", "--verbose"],
+    ];
+    for argv in formats.map(strings) {
+        for key in [None, Some("")] {
+            let run = Run::with_env(
+                &argv,
+                line,
+                Some("claude-opus-5-5"),
+                &[("ANTHROPIC_API_KEY", key)],
+            );
+            assert_eq!(
+                run.stderr(),
+                "Error: Not logged in · Please run /login\n",
+                "{argv:?} {key:?}"
+            );
+            assert_eq!(run.output.status.code(), Some(1), "{argv:?} {key:?}");
+            assert_eq!(run.stdout(), "", "{argv:?} {key:?}");
+            run.assert_no_request();
+            assert_eq!(run.dirs.entries("temp"), ["ryuzi/"], "{argv:?} {key:?}");
+        }
+    }
 }
 
 /// ADR 0019: `ryuzi/` goes where the comparator's `claude/` goes, under `RYUZI_TMPDIR` (ADR 0004's
@@ -598,17 +680,19 @@ fn print_invalid_formats_are_rejected_while_parsing() {
 /// the forms the fixtures leave out (`--print` repeated or with `-p`, the long name with JSON, two
 /// different output formats, a repeated input format, `--option=value`, the `--` separator, two
 /// prompt arguments, a prompt spelled like a command); a format value that starts with `-`; the
-/// `--model` forms this cycle leaves out and a Model on a Provider print mode cannot reach, from
-/// `--model` or a settings file; and Provider settings this build cannot use (no key, an empty key,
-/// no base URL, a base URL that is not `http://`). Each must fail with `ryuzi: unsupported
-/// invocation` and exit 1, with no request, nothing on stdout and no entry in any observed
-/// directory. None of them is a parity claim.
+/// `--model` forms this cycle leaves out; and, with a key, Provider settings this build cannot
+/// use (no base URL, which is https://api.anthropic.com, or one that is not `http://`). Each must
+/// fail with `ryuzi: unsupported invocation` and exit 1, with no request, nothing on stdout and no
+/// entry in any observed directory. None of them is a parity claim. A Model on a Provider print
+/// mode cannot reach and a missing key are reported since ADR 0036
+/// (`print_reports_a_selection_that_names_no_model_before_any_request`,
+/// `print_input_and_value_errors_as_measured`).
 #[test]
 fn print_boundaries_stay_non_successful_without_a_request() {
     let prompt = "Reply with one line.";
     let line = "Reply with one line.\n";
     let (output, input) = ("--output-format", "--input-format");
-    let models: [&[&str]; 7] = [
+    let models: [&[&str]; 4] = [
         &["-p", "--model=claude-sonnet-4-6"],
         &[
             "-p",
@@ -619,9 +703,6 @@ fn print_boundaries_stay_non_successful_without_a_request() {
         ],
         &["-p", "--model", "-x"],
         &["-p", "--model", ""],
-        &["-p", "--model", "openai::gpt-5"],
-        &["-p", "--model", "::claude-sonnet-4-6"],
-        &["-p", "--model", "anthropic::"],
     ];
     for argv in models.map(strings) {
         let run = Run::with(&argv, line, None);
@@ -630,27 +711,6 @@ fn print_boundaries_stay_non_successful_without_a_request() {
         assert_eq!(run.stdout(), "", "{argv:?}");
         run.assert_no_request();
         run.dirs.assert_untouched();
-    }
-    let settings = [(
-        "project".to_owned(),
-        "{\"model\": \"openai::gpt-5\"}\n".to_owned(),
-    )];
-    let argv = strings(&["-p"]);
-    for trusted in [true, false] {
-        let run = Run::launch(
-            &argv,
-            line,
-            None,
-            &[],
-            StderrReader::Piped,
-            &settings,
-            trusted,
-        );
-        assert_eq!(run.stderr(), "ryuzi: unsupported invocation\n", "{trusted}");
-        assert_eq!(run.output.status.code(), Some(1), "{trusted}");
-        assert_eq!(run.stdout(), "", "{trusted}");
-        run.assert_no_request();
-        run.assert_settings_untouched(&settings, trusted, &[], &[]);
     }
 
     // P08 delivers -p [prompt] --output-format stream-json --verbose and
@@ -676,9 +736,7 @@ fn print_boundaries_stay_non_successful_without_a_request() {
         (&["-p", output, "-p"], line),
         (&["-p", "--", prompt], ""),
     ];
-    let settings: [(&str, Option<&str>); 5] = [
-        ("ANTHROPIC_API_KEY", None),
-        ("ANTHROPIC_API_KEY", Some("")),
+    let settings: [(&str, Option<&str>); 3] = [
         ("ANTHROPIC_BASE_URL", None),
         ("ANTHROPIC_BASE_URL", Some("ftp://127.0.0.1:{mockPort}")),
         ("ANTHROPIC_BASE_URL", Some("https://127.0.0.1:{mockPort}")),

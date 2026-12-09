@@ -1,11 +1,12 @@
 //! A Session's routing state (ADR 0001, ADR 0007, plans/001-product-design.md "Routing, access
 //! and consent"): its Conversation History with the Turn being answered, the Active Model that
-//! history may be sent to, a selection waiting for consent, and the wait for an explicitly
-//! submitted prompt that only such a prompt releases. A submitted prompt is Session content from
-//! its submission: its Turn pins its destination, and a transfer of the history waits until the
-//! Turn ends, so that consent always covers everything the next prompt sends.
+//! history may be sent to, or the launch's configured Model while no Provider with access serves
+//! it (ADR 0036), a selection waiting for consent, and the wait for an explicitly submitted
+//! prompt that only such a prompt releases. A submitted prompt is Session content from its
+//! submission: its Turn pins its destination, and a transfer of the history waits until the Turn
+//! ends, so that consent always covers everything the next prompt sends.
 
-use super::model::ModelRef;
+use super::model::{ModelRef, Unconnected};
 
 /// One message of the Conversation History.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,33 +15,14 @@ pub enum Message {
     Assistant(String),
 }
 
-/// Why a request would be sent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the helpers that send these (compaction, suggestions, fallback, delegated requests, titles) are later tickets'; the check is in place before them"
-    )
-)]
-pub enum Intent {
-    /// A prompt the user submitted.
-    Prompt,
-    Compaction,
-    Suggestion,
-    Fallback,
-    Delegated,
-    Title,
-}
-
 /// Why a request carrying Session content may not be sent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Denied {
     /// There is no usable Active Model.
     NoModel,
-    /// The Active Model's Provider, with this ID, gives no access yet: the Model came from the
-    /// launch's configuration before any login.
-    NotLoggedIn(String),
+    /// The Session's Model has no Provider with access: the launch's configured Model, which only
+    /// these Providers list, or an Active Model whose Provider lost its credential.
+    NotLoggedIn(Unconnected),
     /// The recipient is not the Active Model's Provider.
     OtherProvider { recipient: String, active: String },
     /// Only a submitted prompt may be sent until one is: at the Session's start and after a
@@ -53,11 +35,15 @@ pub enum Denied {
 /// What a login did to the selection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Login {
-    /// The usable Active Model stays.
+    /// The usable Active Model stays, or the launch's configured Model, which the Provider serves,
+    /// became its Active Model.
     Kept,
     /// The empty Session took the Provider's Default Model.
     Adopted(ModelRef),
-    /// Access only: no Active Model.
+    /// The launch's configured Model with this ID, which the Provider does not serve, gave way to
+    /// the Provider's Default Model (ADR 0036).
+    Replaced { configured: String, model: ModelRef },
+    /// Access only: the selection is as it was, with no usable Active Model.
     AccessOnly,
 }
 
@@ -87,6 +73,9 @@ pub struct Session {
     /// The prompt of the Turn being answered, which joins the history with its reply.
     running: Option<String>,
     active: Option<ModelRef>,
+    /// The launch's configured Model while only Providers without access list it, in place of an
+    /// Active Model.
+    configured: Option<Unconnected>,
     /// A selection waiting for consent, and the revision of the Session content it was asked
     /// for.
     pending: Option<(ModelRef, u64)>,
@@ -101,6 +90,7 @@ impl Default for Session {
             history: Vec::new(),
             running: None,
             active: None,
+            configured: None,
             pending: None,
             awaiting_prompt: true,
             revision: 0,
@@ -117,6 +107,15 @@ impl Session {
         self.active.as_ref()
     }
 
+    /// The ID of the Session's Model: the Active Model's, or the launch's configured one's.
+    pub fn model_id(&self) -> Option<&str> {
+        match (&self.active, &self.configured) {
+            (Some(active), _) => Some(&active.id),
+            (None, Some(configured)) => Some(&configured.id),
+            (None, None) => None,
+        }
+    }
+
     #[cfg(test)]
     pub fn pending(&self) -> Option<&ModelRef> {
         self.pending.as_ref().map(|(model, _)| model)
@@ -127,10 +126,26 @@ impl Session {
         !self.history.is_empty() || self.running.is_some()
     }
 
-    /// Access to `provider`, whose catalog has `default`, was added. An Active Model stays, the
-    /// launch's configured one whose Provider had no access included; only an empty Session
-    /// without one takes the Default Model.
-    pub fn login(&mut self, provider: &str, default: Option<&str>) -> Login {
+    /// Whether the Session holds no content.
+    pub fn is_empty(&self) -> bool {
+        !self.has_content()
+    }
+
+    /// The launch's configured Model, which only Providers without access list, in an empty
+    /// Session: it is the Session's Model until a login gives access (ADR 0036). Not yet.
+    pub fn configure(&mut self, _model: Unconnected) {
+        todo!("P06: ADR 0036's launch-configured Model")
+    }
+
+    /// Access to `provider`, whose catalog lists `_models` and names `default`, was added. An
+    /// Active Model stays; only an empty Session without one takes the Default Model. Not yet: the
+    /// launch's configured Model (ADR 0036).
+    pub fn login(
+        &mut self,
+        provider: &str,
+        _models: Option<&[String]>,
+        default: Option<&str>,
+    ) -> Login {
         if self.active.is_some() {
             return Login::Kept;
         }
@@ -228,10 +243,10 @@ impl Session {
         Ok(active)
     }
 
-    /// Checks a helper request for `_intent` to `recipient` immediately before it is sent, and
-    /// returns the Model it may name. Every intent is checked alike: only [`Session::submit`]
-    /// releases the wait for a prompt.
-    pub fn dispatch(&self, _intent: Intent, recipient: &str) -> Result<ModelRef, Denied> {
+    /// Checks a helper's request to `recipient` immediately before it is sent, and returns the
+    /// Model it may name. Every helper is checked alike, whatever it is for: only
+    /// [`Session::submit`] releases the wait for a prompt.
+    pub fn dispatch(&self, recipient: &str) -> Result<ModelRef, Denied> {
         let active = self.route(recipient)?;
         if self.awaiting_prompt {
             return Err(Denied::AwaitingPrompt);
@@ -239,9 +254,24 @@ impl Session {
         Ok(active)
     }
 
+    /// The Provider a request goes to: the Active Model's, or why there is none.
+    pub fn recipient(&self) -> Result<String, Denied> {
+        self.usable().map(|active| active.provider.clone())
+    }
+
+    /// The Active Model, or why there is none: no Model, or the launch's configured one without
+    /// access.
+    fn usable(&self) -> Result<&ModelRef, Denied> {
+        match (&self.active, &self.configured) {
+            (Some(active), _) => Ok(active),
+            (None, Some(configured)) => Err(Denied::NotLoggedIn(configured.clone())),
+            (None, None) => Err(Denied::NoModel),
+        }
+    }
+
     /// The Active Model, when `recipient` is its Provider.
     fn route(&self, recipient: &str) -> Result<ModelRef, Denied> {
-        let active = self.active.clone().ok_or(Denied::NoModel)?;
+        let active = self.usable()?.clone();
         if active.provider != recipient {
             return Err(Denied::OtherProvider {
                 recipient: recipient.to_owned(),

@@ -314,21 +314,28 @@ fn a_prompt_is_refused_while_a_turn_runs() {
     );
 }
 
+/// A bare `--model org/model` at launch, where no Provider is active yet, is ambiguous (ADR 0036);
+/// `/model org/model` goes to the active Provider, which serves it.
 #[test]
 fn a_bare_id_in_both_catalogs_fails_and_a_qualified_one_sends_only_the_id() {
     let mut f = fixture();
     f.chat.login("anthropic").unwrap();
     f.chat.login("openai").unwrap();
     let before = f.chat.active().cloned();
+    let ambiguous = Unresolved::Ambiguous {
+        id: "org/model".into(),
+        providers: vec!["anthropic".into(), "openai".into()],
+    };
     assert_eq!(
-        f.chat.choose("org/model"),
-        Err(Unresolved::Ambiguous {
-            id: "org/model".into(),
-            providers: vec!["anthropic".into(), "openai".into()],
-        })
+        f.chat.choose_headless("org/model"),
+        Err(Refused::Unresolved(ambiguous))
     );
     assert_eq!(f.chat.active(), before.as_ref());
     assert_eq!(f.chat.pending(), None);
+    assert_eq!(
+        f.chat.choose("org/model"),
+        Ok(Choice::Selected(model("anthropic", "org/model")))
+    );
     assert_eq!(
         f.chat.choose("openai::org/model"),
         Ok(Choice::Selected(model("openai", "org/model")))
@@ -375,8 +382,9 @@ fn a_headless_transfer_fails_before_dispatch_and_changes_nothing() {
     fresh.chat.login("openai").unwrap();
     assert_eq!(
         fresh.chat.choose_headless("openai::openai-other"),
-        Ok(model("openai", "openai-other"))
+        Ok("openai-other".to_owned())
     );
+    assert_eq!(fresh.chat.active(), Some(&model("openai", "openai-other")));
 }
 
 #[test]
@@ -384,34 +392,23 @@ fn helpers_send_nothing_until_a_submitted_prompt_and_never_to_another_provider()
     let mut f = fixture();
     f.chat.login("anthropic").unwrap();
     f.chat.login("openai").unwrap();
-    for intent in [
-        Intent::Compaction,
-        Intent::Suggestion,
-        Intent::Fallback,
-        Intent::Delegated,
-    ] {
-        assert_eq!(
-            f.chat.helper(intent, "anthropic").unwrap_err(),
-            Denied::AwaitingPrompt
-        );
-    }
+    // Compaction, a suggestion, a fallback or a delegated task: every helper is checked alike.
+    assert_eq!(
+        f.chat.helper("anthropic").unwrap_err(),
+        Denied::AwaitingPrompt
+    );
     exchange(&mut f.chat, "First prompt.").unwrap();
     f.chat.choose("openai::openai-default").unwrap();
     f.chat.confirm();
     // A same-Provider change does not release the wait.
     f.chat.choose("openai::openai-other").unwrap();
-    for intent in [Intent::Compaction, Intent::Suggestion, Intent::Fallback] {
-        assert_eq!(
-            f.chat.helper(intent, "openai").unwrap_err(),
-            Denied::AwaitingPrompt
-        );
-    }
+    assert_eq!(f.chat.helper("openai").unwrap_err(), Denied::AwaitingPrompt);
     assert_eq!(f.openai.requests(), []);
     exchange(&mut f.chat, "Second prompt.").unwrap();
-    let helper = f.chat.helper(Intent::Compaction, "openai").unwrap();
+    let helper = f.chat.helper("openai").unwrap();
     assert_eq!(helper.recipient(), "openai");
     assert_eq!(
-        f.chat.helper(Intent::Delegated, "anthropic").unwrap_err(),
+        f.chat.helper("anthropic").unwrap_err(),
         Denied::OtherProvider {
             recipient: "anthropic".into(),
             active: "openai".into(),
@@ -447,67 +444,161 @@ fn a_removed_credential_unsets_the_model_and_a_second_login_adopts_nothing() {
 
 /// The comparator shows the model its configuration names before any login (evidence
 /// 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa, x-model-no-key and x-origin-project-no-key). The launch
-/// selects it in the empty Session; nothing is sent to it until a login gives access, and that
-/// login keeps it, as does a login to another Provider with a Default Model.
+/// keeps it in the empty Session; nothing is sent until a login gives access. That login keeps it
+/// when the Provider serves it and otherwise takes the Provider's Default Model (ADR 0036).
 #[test]
 fn a_configured_model_without_access_is_selected_and_sends_nothing_until_a_login() {
+    let both = |id: &str| {
+        Denied::NotLoggedIn(Unconnected {
+            id: id.into(),
+            providers: vec!["anthropic".into(), "openai".into()],
+        })
+    };
     let mut f = fixture();
     // An explicit selection needs access.
     assert_eq!(
         f.chat.resolve("anthropic::claude-haiku-4-5"),
-        Err(Unresolved::NoProvider("anthropic".into()))
-    );
-    // Both Providers are known and neither has access: a bare ID names no one destination.
-    assert_eq!(
-        f.chat.configure("claude-haiku-4-5"),
-        Err(Unresolved::Ambiguous {
+        Err(Unresolved::NotConnected(Unconnected {
             id: "claude-haiku-4-5".into(),
-            providers: vec!["anthropic".into(), "openai".into()],
-        })
+            providers: vec!["anthropic".into()],
+        }))
     );
-    let configured = model("anthropic", "claude-haiku-4-5");
+    // Neither Provider has access, and both list every ID while their catalogs are unread.
     assert_eq!(
-        f.chat.configure("anthropic::claude-haiku-4-5"),
-        Ok(Choice::Selected(configured.clone()))
+        f.chat.choose_headless("claude-haiku-4-5"),
+        Ok("claude-haiku-4-5".to_owned())
     );
-    assert_eq!(f.chat.active(), Some(&configured));
+    assert_eq!(f.chat.active(), None);
+    assert_eq!(f.chat.model_id(), Some("claude-haiku-4-5"));
     assert_eq!(f.chat.billing(), Some(Billing::ApiUsage));
     assert_eq!(
         f.chat.submit("Hello.").unwrap_err(),
-        Denied::NotLoggedIn("anthropic".into())
+        both("claude-haiku-4-5")
     );
     assert_eq!(
-        f.chat.helper(Intent::Compaction, "anthropic").unwrap_err(),
-        Denied::NotLoggedIn("anthropic".into())
+        f.chat.helper("anthropic").unwrap_err(),
+        both("claude-haiku-4-5")
     );
     assert_eq!(f.chat.history(), []);
-    assert_eq!(f.chat.login("openai").unwrap().login, Login::Kept);
-    assert_eq!(f.chat.active(), Some(&configured));
+    // OpenAI's catalog does not list it: its Default Model replaces it, naming both.
+    assert_eq!(
+        f.chat.login("openai").unwrap().login,
+        Login::Replaced {
+            configured: "claude-haiku-4-5".into(),
+            model: model("openai", "openai-default"),
+        }
+    );
+    assert_eq!(f.chat.active(), Some(&model("openai", "openai-default")));
+    // A Model the Provider's catalog lists stays, and the next prompt goes to it.
+    let mut f = fixture();
+    f.chat.choose_headless("anthropic-other").unwrap();
     assert_eq!(f.chat.login("anthropic").unwrap().login, Login::Kept);
+    assert_eq!(
+        f.chat.active(),
+        Some(&model("anthropic", "anthropic-other"))
+    );
+    assert_eq!(f.chat.login("openai").unwrap().login, Login::Kept);
     exchange(&mut f.chat, "Hello.").unwrap();
     assert_eq!(
         f.anthropic.requests(),
         [Request {
-            model: "claude-haiku-4-5".into(),
+            model: "anthropic-other".into(),
             messages: vec![user("Hello.")],
         }]
     );
     assert_eq!(f.openai.requests(), []);
-    // With access, the configured ID resolves as a selection does.
+    // A qualified configured ID names one Provider; a login there that does not list it takes its
+    // Default Model.
+    let mut f = fixture();
+    f.chat
+        .choose_headless("anthropic::claude-haiku-4-5")
+        .unwrap();
+    assert_eq!(
+        f.chat.login("anthropic").unwrap().login,
+        Login::Replaced {
+            configured: "claude-haiku-4-5".into(),
+            model: model("anthropic", "anthropic-default"),
+        }
+    );
+    // With access to a Provider that does not list it, the configured ID still waits for the
+    // one that does, and replaces the Default Model the launch's login adopted.
     let mut lone = fixture();
     lone.chat.login("openai").unwrap();
     assert_eq!(
-        lone.chat.resolve_configured("openai-other"),
-        Ok(model("openai", "openai-other"))
+        lone.chat.choose_headless("openai-other"),
+        Ok("openai-other".to_owned())
+    );
+    assert_eq!(lone.chat.active(), Some(&model("openai", "openai-other")));
+    let mut lone = fixture();
+    lone.chat.login("openai").unwrap();
+    assert_eq!(
+        lone.chat.choose_headless("claude-haiku-4-5"),
+        Ok("claude-haiku-4-5".to_owned())
+    );
+    assert_eq!(lone.chat.active(), None);
+    assert_eq!(
+        lone.chat.submit("Hello.").unwrap_err(),
+        Denied::NotLoggedIn(Unconnected {
+            id: "claude-haiku-4-5".into(),
+            providers: vec!["anthropic".into()],
+        })
     );
     assert_eq!(
-        lone.chat.resolve_configured("claude-haiku-4-5"),
-        Ok(model("anthropic", "claude-haiku-4-5"))
+        lone.chat.choose_headless("nowhere::m"),
+        Err(Refused::Unresolved(Unresolved::NoProvider(
+            "nowhere".into()
+        )))
+    );
+}
+
+/// ADR 0036's one resolver: a bare ID goes to the active Provider when it serves it, else to the
+/// one connected Provider that serves it; one only Providers without access list names them.
+#[test]
+fn the_one_resolver_prefers_the_active_provider_and_names_providers_without_access() {
+    let mut f = fixture();
+    let without = |id: &str, providers: &[&str]| {
+        Err(Unresolved::NotConnected(Unconnected {
+            id: id.into(),
+            providers: providers
+                .iter()
+                .map(|provider| provider.to_string())
+                .collect(),
+        }))
+    };
+    assert_eq!(
+        f.chat.choose("org/model"),
+        without("org/model", &["anthropic", "openai"])
+    );
+    f.chat.login("openai").unwrap();
+    assert_eq!(
+        f.chat.choose("anthropic-other"),
+        without("anthropic-other", &["anthropic"])
     );
     assert_eq!(
-        lone.chat.resolve_configured("nowhere::m"),
+        f.chat.resolve("org/model"),
+        Ok(model("openai", "org/model"))
+    );
+    assert_eq!(
+        f.chat.resolve("nowhere::m"),
         Err(Unresolved::NoProvider("nowhere".into()))
     );
+    f.chat.login("anthropic").unwrap();
+    // The active Provider is OpenAI's, whose Default Model the first login adopted.
+    assert_eq!(f.chat.active(), Some(&model("openai", "openai-default")));
+    assert_eq!(
+        f.chat.choose("org/model"),
+        Ok(Choice::Selected(model("openai", "org/model")))
+    );
+    assert_eq!(
+        f.chat.choose("anthropic-other"),
+        Ok(Choice::Selected(model("anthropic", "anthropic-other")))
+    );
+    assert_eq!(
+        f.chat.choose("org/model"),
+        Ok(Choice::Selected(model("anthropic", "org/model")))
+    );
+    assert_eq!(f.anthropic.requests(), []);
+    assert_eq!(f.openai.requests(), []);
 }
 
 #[test]

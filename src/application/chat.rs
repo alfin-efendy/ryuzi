@@ -6,8 +6,8 @@
 use std::fmt;
 use std::sync::Arc;
 
-use crate::domain::model::{ModelRef, Offer, SelectedModel, Unresolved};
-use crate::domain::session::{Choice, Denied, Intent, Login, Message, Session};
+use crate::domain::model::{ModelRef, Offer, SelectedModel, Unconnected, Unresolved};
+use crate::domain::session::{Choice, Denied, Login, Message, Session};
 use crate::domain::turn::TurnError;
 
 /// A Provider's API. Connecting reads its catalog and carries no Session content.
@@ -184,7 +184,6 @@ pub enum Refused {
 pub struct Outgoing {
     provider: Arc<dyn Provider>,
     credential: Credential,
-    pub intent: Intent,
     pub request: Request,
 }
 
@@ -203,7 +202,6 @@ impl fmt::Debug for Outgoing {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Outgoing")
             .field("recipient", &self.recipient())
-            .field("intent", &self.intent)
             .field("request", &self.request)
             .finish()
     }
@@ -313,10 +311,13 @@ impl Chat {
                 name: name.clone(),
                 reason,
             })?;
-        let default = catalog.default.clone();
+        let login = self.session.login(
+            provider,
+            catalog.models.as_deref(),
+            catalog.default.as_deref(),
+        );
         self.access.retain(|(id, _)| id != provider);
         self.access.push((provider.to_owned(), catalog));
-        let login = self.session.login(provider, default.as_deref());
         Ok(LoggedIn { name, login })
     }
 
@@ -398,13 +399,18 @@ impl Chat {
         self.session.remove_model(model);
     }
 
-    /// The Providers the user has access to, with their catalogs, as a selection is resolved.
+    /// Every Provider of the chat as a selection is resolved against it, in the chat's order: with
+    /// access, the IDs its catalog lists; without, none read yet, so it lists every ID.
     fn offers(&self) -> Vec<Offer<'_>> {
-        self.access
+        self.providers
             .iter()
-            .map(|(provider, catalog)| Offer {
-                provider,
-                models: catalog.models.as_deref(),
+            .map(|provider| {
+                let catalog = self.access.iter().find(|(id, _)| id == provider.id());
+                Offer {
+                    provider: provider.id(),
+                    models: catalog.and_then(|(_, catalog)| catalog.models.as_deref()),
+                    connected: catalog.is_some(),
+                }
             })
             .collect()
     }
@@ -413,30 +419,10 @@ impl Chat {
         self.access.iter().any(|(id, _)| id == provider)
     }
 
-    /// The Model `selected` names among the Providers the user has access to.
+    /// The Model `selected` names, by the one resolver every caller uses (ADR 0036).
     pub fn resolve(&self, selected: &str) -> Result<ModelRef, Unresolved> {
-        SelectedModel::parse(selected).resolve(&self.offers())
-    }
-
-    /// The Model a launch's configuration names (`--model`, `ANTHROPIC_MODEL` or a settings
-    /// file): among the Providers the user has access to, and otherwise among the chat's other
-    /// Providers, as the comparator shows the model its configuration names before any login
-    /// (evidence 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa, x-model-no-key).
-    pub fn resolve_configured(&self, selected: &str) -> Result<ModelRef, Unresolved> {
-        let unread: Vec<&str> = self
-            .providers
-            .iter()
-            .map(|provider| provider.id())
-            .filter(|id| !self.has_access(id))
-            .collect();
-        SelectedModel::parse(selected).resolve_configured(&self.offers(), &unread)
-    }
-
-    /// The launch's configured Model, selected in the empty Session, where it needs no consent.
-    /// Until a login gives access to its Provider, nothing is sent to it.
-    pub fn configure(&mut self, selected: &str) -> Result<Choice, Unresolved> {
-        let model = self.resolve_configured(selected)?;
-        Ok(self.session.choose(model))
+        let active = self.session.active().map(|model| model.provider.as_str());
+        SelectedModel::parse(selected).resolve(active, &self.offers())
     }
 
     /// An explicit selection from the shell, which can ask for consent.
@@ -445,12 +431,23 @@ impl Chat {
         Ok(self.session.choose(model))
     }
 
-    /// A selection in a run that cannot ask for consent: one that would need it is refused and
-    /// changes nothing.
-    pub fn choose_headless(&mut self, selected: &str) -> Result<ModelRef, Refused> {
-        let model = self.resolve(selected).map_err(Refused::Unresolved)?;
+    /// A selection that cannot ask for consent: the launch's configured Model, in the shell or in
+    /// print mode, resolved by the one resolver with no Provider active yet (ADR 0036). One that
+    /// would need consent is refused and changes nothing. In an empty Session, a Model that only
+    /// Providers without access list is kept as the launch's configured Model until a login gives
+    /// access. Returns the ID of the Model selected.
+    pub fn choose_headless(&mut self, selected: &str) -> Result<String, Refused> {
+        let model = match SelectedModel::parse(selected).resolve(None, &self.offers()) {
+            Ok(model) => model,
+            Err(Unresolved::NotConnected(model)) if self.session.is_empty() => {
+                let id = model.id.clone();
+                self.session.configure(model);
+                return Ok(id);
+            }
+            Err(unresolved) => return Err(Refused::Unresolved(unresolved)),
+        };
         let target = match self.session.choose(model) {
-            Choice::Selected(model) => return Ok(model),
+            Choice::Selected(model) => return Ok(model.id),
             Choice::Confirm(consent) => {
                 self.session.cancel();
                 consent.target
@@ -475,11 +472,7 @@ impl Chat {
     /// The request for a submitted `prompt`, which starts its Turn: the history and the prompt,
     /// to the Active Model.
     pub fn submit(&mut self, prompt: &str) -> Result<Outgoing, Denied> {
-        let recipient = self
-            .session
-            .active()
-            .map(|model| model.provider.clone())
-            .ok_or(Denied::NoModel)?;
+        let recipient = self.session.recipient()?;
         let (provider, credential) = self.route(&recipient)?;
         let mut messages = self.session.history().to_vec();
         let model = self.session.submit(prompt, &recipient)?;
@@ -487,7 +480,6 @@ impl Chat {
         Ok(Outgoing {
             provider,
             credential,
-            intent: Intent::Prompt,
             request: Request {
                 model: model.id,
                 messages,
@@ -495,18 +487,21 @@ impl Chat {
         })
     }
 
-    /// The request for a helper with `intent` to `recipient`, carrying the history.
+    /// The request of a helper (compaction, a suggestion, a fallback, a delegated task) to
+    /// `recipient`, carrying the history. Every helper passes the same check.
     #[cfg_attr(
         not(test),
-        expect(dead_code, reason = "the helpers that send history are later tickets'")
+        expect(
+            dead_code,
+            reason = "the helpers that send history are later tickets'; each adds its request here"
+        )
     )]
-    pub fn helper(&self, intent: Intent, recipient: &str) -> Result<Outgoing, Denied> {
+    pub fn helper(&self, recipient: &str) -> Result<Outgoing, Denied> {
         let (provider, credential) = self.route(recipient)?;
-        let model = self.session.dispatch(intent, recipient)?;
+        let model = self.session.dispatch(recipient)?;
         Ok(Outgoing {
             provider,
             credential,
-            intent,
             request: Request {
                 model: model.id,
                 messages: self.session.history().to_vec(),
@@ -527,7 +522,10 @@ impl Chat {
                     recipient: recipient.to_owned(),
                     active: active.provider.clone(),
                 },
-                Some(_) => Denied::NotLoggedIn(recipient.to_owned()),
+                Some(active) => Denied::NotLoggedIn(Unconnected {
+                    id: active.id.clone(),
+                    providers: vec![recipient.to_owned()],
+                }),
                 None => Denied::NoModel,
             }),
         }
@@ -547,6 +545,11 @@ impl Chat {
         self.session.active()
     }
 
+    /// The ID of the Session's Model: the Active Model's, or the launch's configured one's.
+    pub fn model_id(&self) -> Option<&str> {
+        self.session.model_id()
+    }
+
     #[cfg(test)]
     pub fn pending(&self) -> Option<&ModelRef> {
         self.session.pending()
@@ -557,15 +560,16 @@ impl Chat {
         self.session.history()
     }
 
-    /// How requests to the Active Model are billed: as its credential is, or by API usage while
+    /// How requests to the Session's Model are billed: as its credential is, or by API usage while
     /// it has none, as the comparator labels its model without a key (evidence
     /// 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa, x-model-no-key).
     pub fn billing(&self) -> Option<Billing> {
-        let active = self.session.active()?;
-        Some(match self.credential(&active.provider) {
-            Ok(Some((credential, _))) => credential.billing(),
-            _ => Billing::ApiUsage,
-        })
+        self.session.model_id()?;
+        let credential = match self.session.active() {
+            Some(active) => self.credential(&active.provider).ok().flatten(),
+            None => None,
+        };
+        Some(credential.map_or(Billing::ApiUsage, |(credential, _)| credential.billing()))
     }
 }
 
