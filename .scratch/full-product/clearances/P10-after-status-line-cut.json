@@ -1,0 +1,34 @@
+{
+  "ticket": "P10",
+  "entry": "The after-status-line cut and the non-streaming fallback where ADR 0009 allows a retry (connection-reset-after-response-start, connection-reset-non-streaming-fallback), in print mode, text and stream-json: the mock's reset:0 (RST) or drop:0 (FIN) right after the status line and headers, before message_start, once and then a reply, and on every attempt, with a dummy key, ANTHROPIC_MODEL and tools/mock-provider at ANTHROPIC_BASE_URL. Every retry goes to the same destination, with no silent reroute.",
+  "seam": "S1 (the packaged binary with piped streams) and S3 (tools/mock-provider with --respond reset:0 and drop:0); the decision also as a unit test of src/domain/retry.rs",
+  "conditions": "P08-dropped-stream.json settled ADR 0009's boundary: from message_start on, the Provider has served and billed the request, so a cut from then on ends the Turn once (unchanged here); a cut after the status line and headers but before message_start carries no response content, so ADR 0009 retries it as the comparator does. Such a cut is retried like a connection error before the response (the backoff rule, ten retries, the same target, headers and body byte for byte, stream-json system/api_retry with error_status null and error 'unknown'), adds no usage, and one cut followed by the reply prints only the reply, exit 0. After the eleventh streaming attempt is cut there, the request is sent once more at once without streaming, to the same destination with the same headers and the body with stream false; it is not retried. Its JSON reply, if any, completes the Turn (text output prints it; stream-json writes an assistant record per text block and the result); when it fails too, the Turn ends with its failure: for a reset or close, 'API Error: Connection dropped (ECONNRESET). Check the gateway set in ANTHROPIC_BASE_URL, then try again.' on stdout and exit 1, and in stream-json ten api_retry records, the synthetic assistant record and the error result. Unverified, with reasons: (1) the comparator's request without streaming also lowers max_tokens (64000 instead of its catalog's 128000) and X-Stainless-Timeout; Ryuzi sends no Stainless header and has no catalog limit (ADR 0020), so its max_tokens stays the streaming request's 32000 — not measured for a Model outside the comparator's catalog. (2) connection-reset-non-streaming-fallback.json measures the request without streaming only after cuts after message_start or a text delta, which ADR 0009's deliberate difference leaves out; the success of the request without streaming after eleven after-status-line cuts is checked against the mock but is not a measured comparator case.",
+  "evidence": {
+    "F05": [
+      "fixtures/print/connection-reset-after-response-start.json",
+      "evidence a0a55cfb-ac31-4603-93c2-8e09bb532611",
+      "fixtures/print/connection-reset-non-streaming-fallback.json",
+      "evidence 8f4cbb9b-6139-483f-9afa-b8ed2c04cf52",
+      ".scratch/full-product/clearances/P08-dropped-stream.json",
+      "docs/adr/0009-retry-only-before-response-content.md",
+      "docs/adr/0040-build-the-retry-engine-in-p10.md"
+    ]
+  },
+  "gates": ["D0", "M1"],
+  "predecessors": [
+    "P06 (verified on p06/w7-p06-offline-routing-and-consent at bda50d0, code e413f0f, evidence cf36ea9b-91af-4e49-8525-f345a1740034; carried by main at 36a5cc9)"
+  ],
+  "builtOn": "p08/w9-p08-merge-main-and-verify at e92eb24, which carries main at c6633a9 (P08's wave 9 cycle; its integration is still pending with the owner).",
+  "testName": [
+    "a_cut_after_the_status_line_is_retried_and_then_sent_once_without_streaming",
+    "a_stream_cut_after_its_response_started_ends_the_turn_once"
+  ],
+  "read": [
+    "fixtures/print/connection-reset-after-response-start.json",
+    "fixtures/print/connection-reset-non-streaming-fallback.json"
+  ],
+  "tests": ["tests/stream_json.rs", "tests/common/mock.rs"],
+  "source": [],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-09)"
+}
