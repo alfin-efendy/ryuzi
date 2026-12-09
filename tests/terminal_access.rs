@@ -565,8 +565,9 @@ fn ctrl_c_twice_on_the_key_dialog_ends_the_launch_and_records_nothing() {
 }
 
 /// Entry 5: bare `/login` lists the Providers in the pattern of the comparator's method menu,
-/// replacing the composer and its footer; Esc closes it with 'Login interrupted'. Nothing is
-/// saved or sent.
+/// one option per Provider of the build (Anthropic, then OpenAI since P09), replacing the
+/// composer and its footer; Down moves the focus; Esc closes it with 'Login interrupted'.
+/// Nothing is saved or sent.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn bare_login_lists_the_providers_and_esc_interrupts_it() {
@@ -590,21 +591,32 @@ fn bare_login_lists_the_providers_and_esc_interrupts_it() {
         wait_exit("exit"),
     ];
     let capture = probe.launch(&workspace, SIZE, &steps);
-    let menu = vec![
-        (30, "▔".repeat(SIZE.0)),
-        (31, "  Login".into()),
-        (
-            33,
-            "  Ryuzi adds access to one provider at a time. A key you enter is saved for this \
-             Windows account only."
-                .into(),
-        ),
-        (35, "  Select a provider:".into()),
-        (37, "  ❯ 1. Anthropic · API key".into()),
-        (39, "  Esc to cancel".into()),
-    ];
-    assert_rows(capture.screen("menu"), &menu, "menu");
-    assert_rows(capture.screen("wrapped"), &menu, "Down wraps on one option");
+    let menu = |focus: usize| {
+        let option = |index: usize, name: &str| {
+            let marker = if index == focus { '❯' } else { ' ' };
+            format!("  {marker} {}. {name} · API key", index + 1)
+        };
+        vec![
+            (29, "▔".repeat(SIZE.0)),
+            (30, "  Login".into()),
+            (31, String::new()),
+            (
+                32,
+                "  Ryuzi adds access to one provider at a time. A key you enter is saved for this \
+                 Windows account only."
+                    .into(),
+            ),
+            (33, String::new()),
+            (34, "  Select a provider:".into()),
+            (35, String::new()),
+            (36, option(0, "Anthropic")),
+            (37, option(1, "OpenAI")),
+            (38, String::new()),
+            (39, "  Esc to cancel".into()),
+        ]
+    };
+    assert_rows(capture.screen("menu"), &menu(0), "menu");
+    assert_rows(capture.screen("wrapped"), &menu(1), "Down moves to OpenAI");
     // The command menu stays closed after Esc (evidence 18f1a5d8, login-menu-cancel).
     let mut interrupted = vec![
         (5, String::new()),
