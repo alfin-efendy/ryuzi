@@ -126,6 +126,12 @@ Wave 8 assignments, measured as entries 9 to 16:
 - [x] Print (default mode and acceptEdits) and interactive 120x40: a Write over an existing file, and Edits whose `old_string` is missing, not unique, or used with `replace_all`: entry 14.
 - [x] Print with `--allowedTools Bash`, and interactive 120x40: a nonzero exit with stderr, an expired `timeout`, output beyond the result limit, `run_in_background`, and Esc during a running command: entry 15.
 - [x] Print and interactive 120x40: WebFetch and WebSearch against loopback, offered or deferred, `WebFetch(domain:…)` rules, denial and result texts, and no connection beyond loopback: entry 16.
+- [ ] Queued by the owner rulings of 2026-12-09 ([ADR 0041](../../../docs/adr/0041-ask-and-approve-plans-without-the-hosted-check-or-auto-mode.md), D39; [ADR 0042](../../../docs/adr/0042-fetch-without-the-hosted-domain-check.md), D40). Each is unmeasured and needed before an implementation clears it:
+  - "Ready to code?" when auto mode is unavailable to the comparator, where static reading puts `Yes, auto-accept edits` in place of `Yes, and use auto mode`;
+  - ctrl+g in the plan dialog, with `VISUAL` or `EDITOR` naming a probe-owned editor stub: what opens, and the plan and the dialog after it closes;
+  - the plan file's naming rule: the slug from first prompts of other shapes (long, punctuation, non-ASCII, a slash command), the number of random words and a name that is already taken;
+  - Shift+Tab in the dialog, a plan file written by the Write tool, a read-only action in plan mode and a plan longer than the screen;
+  - WebFetch's redirects, a host name without a dot, wildcard domain rules, binary and large pages, size and time limits, the cache's lifetime and a page the server does not serve, with `skipWebFetchPreflight` set.
 
 ### Wave 8 probe conditions
 
@@ -382,3 +388,8 @@ MultiEdit, notebook edits, questions, task tools, ask rules and interactive dont
     - wave 8 report, finding 5: `read-outside-prompt-120x40` does not state the length of `{outside}`. The final round ran it with 61 characters, where the notice `ℹ Started without --add-dir {outside} · use /add-dir to add a directory` wraps and every row below it moves down one row; the author's runs used 45 characters;
     - wave 8 report, finding 12: `bash-prompt-amend-120x40` and `prompt-digits-and-mode-cycle-120x40` restate C03's rule as "until about 10 s after the composer's first frame", and `web-tools-120x40` puts the CONNECT "about 12 s after the prompt was first drawn"; observed bounds with evidence IDs should replace them.
   - Still open: the items under the wave 8 "not covered" list above.
+- 2026-12-09, owner rulings under delegation:
+  - [ADR 0041](../../../docs/adr/0041-ask-and-approve-plans-without-the-hosted-check-or-auto-mode.md) settles D39. In interactive plan mode Ryuzi asks with the comparator's two-choice prompt, without the five-row base-URL notice. "Ready to code?" offers the comparator's choices in its order without "Yes, and use auto mode". The plan file lives in `plans\` under Ryuzi's profile, named by the comparator's rule, and the ctrl+g row opens P03's editor on it.
+  - [ADR 0042](../../../docs/adr/0042-fetch-without-the-hosted-domain-check.md) settles D40. Ryuzi makes no domain-check request, and an approved fetch proceeds as the comparator's does with `skipWebFetchPreflight`. The fetcher's User-Agent is `ryuzi/<version>`, and the summary goes to the helper Model, else the active Model.
+  - Static reading, not this decision's contract: with auto mode unavailable, the comparator's own dialog puts `Yes, auto-accept edits` where "Yes, and use auto mode" stands. ADR 0041 removes the auto-mode choice instead. The measurement is queued above, and a later ruling may adopt that branch.
+  - Queued as unchecked Measurement items above: that branch, ctrl+g, the plan file's naming rule, and WebFetch's unmeasured limits.

@@ -298,3 +298,11 @@ Not yet characterized: user and local scope installs, "Disable for me", git-host
   - These record the comparator's behavior; they are not a Ryuzi delivery. Round 1, `030848be-6861-438f-b20e-070c669995d1` at `da3fe09`, and round 2, `9a67a27d-a89b-4c65-867d-3546a22cb307` at `ad27cdf`, are answered above. The final round, `4348f468-fd9d-4ddc-881a-15818e353f37`, checked the branch head `e08a09f`, after the second re-measurement's corrections. No commit cited it before this one (wave 8 report, outcome table and finding 2).
   - Open owner decision from this wave (delivery map, Open decisions): D44, the extension vocabulary for M5 (the points under "Raised for the owner" above), which P28–P30 need.
   - Still open: the unchecked Measurement items and the points under "Raised for the owner" above.
+- 2026-12-09, owner rulings under delegation: [ADR 0046](../../../docs/adr/0046-keep-the-comparators-extension-vocabulary-under-ryuzis-names.md) settles D44, the points under "Raised for the owner" above:
+  - hook event names, stdin members, matcher syntax and output JSON keys are parity;
+  - `RYUZI=1` and `RYUZI_ENTRYPOINT` take the place of `CLAUDECODE=1` and `CLAUDE_CODE_ENTRYPOINT`, with the comparator's values;
+  - a timed-out hook's reported outcome is parity, and Ryuzi then ends the hook's whole process tree (a deliberate difference, since entries 3 and 10 measured the comparator leaving descendants running);
+  - plugin manifests and marketplace files keep the comparator's schema and naming under `.ryuzi-plugin/` and Ryuzi's profile;
+  - `/plugin` sends no request to a vendor-hosted marketplace and installs no official marketplace, while a marketplace the user adds is fetched when the comparator would fetch it;
+  - skill and command folders are watched exactly as the comparator watches them.
+  - Not decided by D44: the provider-facing command text and the hook notice prefixes follow ADR 0025's rule as P28–P30 clear them, and the comparator's built-in plugins are not copied.

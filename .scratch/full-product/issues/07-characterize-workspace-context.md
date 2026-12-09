@@ -55,6 +55,7 @@ Wave 8 assignments, measured as entries 13 to 20 (see [Wave 8 entries](#wave-8-e
 - [x] Print, piped, `--allowedTools Read`, mock `Read` `tool_use`: offset and limit, long lines, an empty file, a PNG image, a directory and a missing file; the `tool_result` texts (P21): entry 18.
 - [x] Print, piped, mock `Grep` `tool_use`: the output modes, glob and type filters, no match and an invalid pattern (P21): entry 19.
 - [x] Print, piped, mock `Glob` `tool_use`: the result order, no match, a pattern that reaches outside the workspace and a result count past the cap (P21): entry 20.
+- [ ] Queued by the owner rulings of 2026-12-09 ([ADR 0043](../../../docs/adr/0043-approve-external-imports-as-the-comparator-does.md), D41): interactive, conhost 120x40, mock: the external-imports dialog. When it appears, its rows, choices and keys, and what each choice writes to the project's entry in `.claude.json` (`hasClaudeMdExternalIncludesApproved`, `hasClaudeMdExternalIncludesWarningShown`) and sends in the next request.
 
 ### Probe conditions
 
@@ -284,3 +285,7 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - The [wave 8 decision inputs](#wave-8-decision-inputs) are open owner decisions D41 (the external-imports approval) and D42 (the system field's shape), and the reading of ADR 0026 for a child folder's `AGENTS.md` awaits the owner's confirmation; the delivery map's Open decisions list carries all three. Each scoped entry stays unverified until they are settled.
   - Accepted with the integration and left for a C07 rider (wave 8 report, finding 12): `workspace-isolation-print`'s "lasts about a second" describes a configured condition, the mock's 150 ms tick, rather than an observed bound.
   - Still open: automatic compaction, the system prompt options and stream-json input in interactive mode, the external-imports dialog, and `Read`, `Grep` and `Glob` in interactive rows.
+- 2026-12-09, owner rulings under delegation:
+  - [ADR 0043](../../../docs/adr/0043-approve-external-imports-as-the-comparator-does.md) settles D41. The approval of imports from outside the workspace is `hasAgentsMdExternalIncludesApproved` in Ryuzi's profile state, set by the comparator's dialog with identity substituted. The dialog is queued as an unchecked Measurement item above.
+  - [ADR 0044](../../../docs/adr/0044-shape-the-system-field-as-the-comparator-does.md) settles D42. The system field keeps the comparator's three blocks, their order, the `cache_control` placement and the identity switch on an append option, with Ryuzi's own text in each block.
+  - Confirmation: a child folder's `AGENTS.md` takes the shape of a child `CLAUDE.md` (a reminder after the `tool_result` and a `Loaded` row), not the fallback plugin's system-role hook message. [ADR 0026](../../../docs/adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md)'s Consequences record it.
