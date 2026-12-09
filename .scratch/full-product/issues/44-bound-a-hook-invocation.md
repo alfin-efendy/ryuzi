@@ -30,3 +30,7 @@ Contract tracks: [C08](08-characterize-action-authorization.md), [C10](10-charac
 Additional prerequisites: [P28](42-install-and-remove-a-project-owned-plugin.md).
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
+
+## Comments
+
+- 2026-12-09, owner rulings under delegation: [ADR 0046](../../../docs/adr/0046-keep-the-comparators-extension-vocabulary-under-ryuzis-names.md) (D44) fixes the hook vocabulary. Event names, stdin members, matcher syntax and output JSON keys are parity, and hook processes get `RYUZI=1` and `RYUZI_ENTRYPOINT`. A timed-out hook is reported as the comparator reports it, and Ryuzi then ends its whole process tree (a deliberate difference).

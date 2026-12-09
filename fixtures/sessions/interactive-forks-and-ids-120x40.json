@@ -1,0 +1,180 @@
+{
+  "case": "interactive-forks-and-ids-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "7a8d622b-5585-4483-a448-9020dca67a6b",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the conditions of resume-picker-and-continue-120x40.json: fresh seeded profile, trusted empty workspace ws-a, one loopback mock for all seven launches",
+    "the mock answers claude-opus-5-5 requests with 'Alpha reply.', 'Bravo reply.', 'Charlie reply.', 'Delta reply.' in turn and any other request with 'Mock title.', which is not JSON, so no title is stored",
+    "{U} is a fresh random UUID v4",
+    "launches in one profile, one after another: (1) no arguments; (2) --continue --fork-session; (3) --resume {S1} --fork-session; (4) --session-id {U}; (5) --session-id {U} again; (6) --no-session-persistence; (7) --resume. Launches 1 to 4 send one prompt each and end with Ctrl+C twice; launch 7 ends with Esc"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--continue", "--fork-session"],
+  "stdinUtf8": null,
+  "summary": "Interactive --fork-session, with --continue or --resume <id>, shows the parent's transcript and writes the next turn to a new session file holding copies of the parent's records; the parent is unchanged. --session-id names a new interactive session and refuses an ID already in use. --no-session-persistence is refused in interactive mode.",
+  "launches": [
+    {
+      "n": 1,
+      "label": "create-alpha",
+      "workingDirectory": "ws-a",
+      "argv": [],
+      "expected": "as resume-picker-and-continue-120x40.json launch 1: session S1, a claude-haiku-5-5 title request and the claude-opus-5-5 request for 'Alpha topic.', 30 records, exit hint 'claude --resume {S1}'"
+    },
+    {
+      "n": 2,
+      "label": "continue-fork",
+      "workingDirectory": "ws-a",
+      "argv": ["--continue", "--fork-session"],
+      "steps": [
+        {
+          "input": { "waitFor": "shift+tab to cycle" },
+          "rows": { "6": "❯ Alpha topic.", "8": "● Alpha reply.", "10": "✻ {verb} for 0s · done {clock}", "37": "❯ " },
+          "timedRows": "rows 35 and 39 follow timedEffects of clear-and-export-120x40.json",
+          "requests": 0
+        },
+        {
+          "input": { "text": "Bravo topic.", "keys": ["Enter"], "waitFor": "Bravo reply." },
+          "rows": { "12": "❯ Bravo topic.", "14": "● Bravo reply.", "16": "✻ {verb} for 0s · done {clock}" },
+          "requests": [
+            "claude-opus-5-5 only (no title request) with header F1, a new session ID: [user: reminder, 'Alpha topic.'], [system], [assistant: 'Alpha reply.'], [user: 'Bravo topic.']"
+          ]
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true },
+          "exitCode": 0,
+          "mainScreenRows": { "1": "Resume this session with:", "2": "claude --resume {F1}" },
+          "files": {
+            "added": ["{profile}/projects/{projectKey}/{F1}.jsonl", "{profile}/file-history/{F1}/"],
+            "modified": [
+              "{profile}/history.jsonl: one entry 'Bravo topic.' with sessionId {F1}",
+              "{profile}/.claude.json: numStartups 1 to 2. Under projects[{workspaceFwd}], lastSessionId changes from {S1} to {F1} and the last-run statistics are replaced, counted over S1 and the fork together: lastCost 0.0002997000000000001, lastModelUsage claude-opus-5-5 costUSD 0.00029600000000000004 with 24 input and 10 output tokens, lastTotalInputTokens 36, lastTotalOutputTokens 15; lastAPIDuration, lastAPIDurationWithoutRetries, lastDuration, lastFpsAverage and lastFpsLow1Pct take this run's values (observed, not compared). lastStartTime is unchanged. tipsHistory and tipLifetimeShownCounts gain a tip key (plan-mode-for-complex-tasks in all four runs; observed, not compared)"
+            ],
+            "parent": "S1.jsonl unchanged (30 records)"
+          },
+          "sessionFile": "F1.jsonl, 34 records: mode, permission-mode, atis-latch, api-request-route, two file-history-snapshot records, then copies of S1's 14 records with a uuid (user, ten attachments, assistant, prompt_snapshot attachment, turn_duration), the copied assistant gaining requestSessionId {S1}; then the new user 'Bravo topic.', api-request-shape, two api-request-blob, api-request, the assistant 'Bravo reply.', turn_duration, last-prompt 'Alpha topic.' (the chain's first prompt, as print-fork.json), mode, permission-mode, atis-latch, api-request-route and two cost-state records"
+        }
+      ]
+    },
+    {
+      "n": 3,
+      "label": "resume-id-fork",
+      "workingDirectory": "ws-a",
+      "argv": ["--resume", "{S1}", "--fork-session"],
+      "expected": "as launch 2, with 'Charlie topic.' and 'Charlie reply.': a new session F2 of 34 records whose copied assistant has requestSessionId {S1}; no title request; exit hint 'claude --resume {F2}'; S1 and F1 unchanged. Files as launch 2 with {F2}: F2.jsonl and file-history/{F2}/ added; history.jsonl gains 'Charlie topic.' with sessionId {F2}; .claude.json gets numStartups 3 and lastSessionId {F2}, with the same cost and token statistics as after launch 2 (F2 also carries S1's cost), lastStartTime unchanged, this run's timing values and another tip key (memory-command in all four runs; timing values and tip observed, not compared)"
+    },
+    {
+      "n": 4,
+      "label": "session-id",
+      "workingDirectory": "ws-a",
+      "argv": ["--session-id", "{U}"],
+      "expected": {
+        "requests": ["claude-haiku-5-5 session-title request", "claude-opus-5-5 with header {U}: [user: reminder, 'Delta topic.'], [system]"],
+        "sessionFile": "{U}.jsonl, 30 records, as S1 in launch 1",
+        "exitHint": "claude --resume {U}",
+        "files": "{U}.jsonl added, with no file-history folder; history.jsonl gains 'Delta topic.' with sessionId {U}; .claude.json gets numStartups 4, lastSessionId {U}, a new lastStartTime, last-run statistics of this session alone (lastCost 0.00015170000000000003, lastModelUsage claude-opus-5-5 costUSD 0.00014800000000000002 with 12 input and 5 output tokens, lastTotalInputTokens 24, lastTotalOutputTokens 10), this run's timing values and another tip key (theme-command in all four runs; lastStartTime, timing values and tip observed, not compared)"
+      }
+    },
+    {
+      "n": 5,
+      "label": "session-id-in-use",
+      "workingDirectory": "ws-a",
+      "argv": ["--session-id", "{U}"],
+      "expected": {
+        "mainScreenRows": { "0": "Error: Session ID {U} is already in use." },
+        "alternateScreen": false,
+        "exitCode": 1,
+        "providerRequests": 0,
+        "files": "no change"
+      }
+    },
+    {
+      "n": 6,
+      "label": "no-persistence",
+      "workingDirectory": "ws-a",
+      "argv": ["--no-session-persistence"],
+      "expected": {
+        "mainScreenRows": { "0": "Error: --no-session-persistence only works with --print." },
+        "alternateScreen": false,
+        "exitCode": 1,
+        "providerRequests": 0,
+        "files": "no change"
+      }
+    },
+    {
+      "n": 7,
+      "label": "resume-picker",
+      "workingDirectory": "ws-a",
+      "argv": ["--resume"],
+      "steps": [
+        {
+          "input": { "waitFor": "Resume session" },
+          "rows": {
+            "2": "  Resume session",
+            "4": "  ⌕ type to search",
+            "5": "    ws-a",
+            "7": "  ❯ Delta topic.",
+            "8": "    {age} · HEAD · {size}",
+            "10": "    Alpha topic.",
+            "11": "    {age} · HEAD · {size}",
+            "13": "    Alpha topic.",
+            "14": "    {age} · HEAD · {size}",
+            "16": "    Alpha topic.",
+            "17": "    {age} · HEAD · {size}"
+          },
+          "note": "four sessions: {U} first, S1 last, and the two forks between them, which show the same name and size, so their order is not told apart here. The forks are named 'Alpha topic.' because their last-prompt record names the chain's first prompt. sizeObserved run 1: 167.1KB, 169.9KB, 169.9KB, 167.1KB"
+        },
+        {
+          "input": { "keys": ["Esc"], "waitExit": true },
+          "exitCode": 1,
+          "files": "only .claude.json is modified: numStartups 5, and projects[{workspaceFwd}] gains lastSessionMetrics (frame_duration_ms avg, count, max, min, p50, p95 and p99; values observed, not compared). Whether this write also adds a .claude.json backup depends on the time since the newest backup (timedEffects.backups), so backups are left out of this list"
+        }
+      ]
+    }
+  ],
+  "static": "The --session-id checks are in chunk-8wnzpmd9.js (print-session-id.json); the interactive refusal of --no-session-persistence was observed only.",
+  "normalizations": [
+    "Substitute {S1}, {F1}, {F2}, {U}, {profile}, {projectKey}, {workspaceFwd} (the workspace path with forward slashes, as .claude.json keys it), {mockPort}, the dummy key, {clock}, {verb}, {age} and {size}.",
+    "Rows are 0-based. As in clear-and-export-120x40.json, the composer prompt is ❯ followed by a no-break space (U+00A0), the '⎿' result rows put a space and a no-break space after '⎿', and transcript rows use an ordinary space after ❯, ● and ✻. Rows 35 and 39 are timed (timedEffects of clear-and-export-120x40.json).",
+    "Session files are compared by role (S1, F1, F2, {U}) and by their uuid chains; records without a uuid are compared by kind and count.",
+    ".claude.json backups follow timedEffects.backups in fixtures/discovery/slash-menu-120x40.json and are left out of file lists (timedEffects below); transient files follow ADR 0015."
+  ],
+  "timedEffects": {
+    "backups": "as timedEffects.backups in fixtures/discovery/slash-menu-120x40.json: a write to .claude.json adds backups/.claude.json.backup.{timestamp} only when the newest backup is at least 60 s old. Launch 1's first write adds one, since there is none yet. Launches 5 and 6 do not write. Whether launches 2, 3, 4 and 7 add one depends on how long after launch 1's backup they write, which this fixture does not fix",
+    "observed": [
+      "launches 2, 3 and 4 added none in every run of evidenceId and of remeasure rounds 1 and 2; in round 2, launch 4 ended 33441 to 34512 ms after launch 1's backup",
+      "both runs of evidenceId and of remeasure round 1: launch 7's backup was written 82759 to 83979 ms after launch 1's. Round 2, ttyforks/run-1 and run-2: launch 7 started 83553 and 82487 ms after launch 1's backup and added one",
+      "round 2, ttyforksfast/run-1: launch 7 started 44130 ms after launch 1's backup and exited by 50216 ms, and added none. Neither run of the independent check 8619d331-c16b-433e-9474-4c3595f32aa9 added one either; its launch 7 came under 60 s after that backup",
+      "in all three runs of round 2, every launch's backup or its absence matched the rule (backup_rule.py in that evidence's _driver/)"
+    ]
+  },
+  "remeasure": [{
+    "round": 1,
+    "evidenceId": "cefc49ec-0cde-446c-ab67-84f10ef5b61c",
+    "reason": "an independent check of aaec9bda4906d8e073e5f5ae42d81caa7f0b455e (evidence 86615ead-9db2-410a-9777-53315f6180dd) found launch 2's files.modified incomplete: {profile}/.claude.json is modified as well, in its run and in both runs of evidenceId (ttyforks/run-1 and run-2, 02-continue-fork)",
+    "conditions": [
+      "this fixture's scenario run twice more (ttyforks/run-1 and run-2 of this evidence) with the same seven launches and conditions, each run in a fresh profile, home, app data and temporary directory under another probe root, with the same checks of the probe root's ancestors, the comparator's pin before and after, the proxy variables at the node's assigned loopback port (a refusing logger listened and logged no connection), the git egress guard (the GIT_SSH_COMMAND stub logged nothing) and Credential Manager target names (none added or removed); the timed pseudo-console runs held the machine-wide serial lock"
+    ],
+    "result": "the two runs agreed with each other and with ttyforks/run-1 and run-2 of evidenceId on every compared value, with every request message compared, role system included: rows, exit codes, requests, the record chains and kinds of S1, F1, F2 and {U}, and each launch's file changes. In all four runs launches 2, 3 and 4 modified .claude.json and history.jsonl, launch 7 modified .claude.json, and launches 5 and 6 changed nothing. Comparing the .claude.json copies saved after each launch, the keys and values these launches name as compared changed alike in all four runs; of the timing values, which are observed only, lastAPIDuration kept its earlier value in launch 3 of evidenceId's run-2",
+    "timing": "observed, not compared: launch 2 exited 7360 and 7105 ms after launch, launch 3 7157 and 7037 ms, launch 4 6054 and 6112 ms, launch 5 237 and 221 ms, launch 6 217 and 219 ms and launch 7 2413 and 2391 ms"
+  }, {
+    "round": 2,
+    "evidenceId": "7907b17a-cfb2-435b-a637-feae9ff305fd",
+    "reason": "an independent check of 65cefa80536c64371c6111a8766fde638f0268e9 (evidence 8619d331-c16b-433e-9474-4c3595f32aa9) found launch 7's files stating a .claude.json backup as a fixed effect: neither of its runs added one, because its launch 7 came under 60 s after launch 1's backup. The backup is timed (timedEffects.backups), and ADR 0015 does not cover it",
+    "conditions": [
+      "this fixture's scenario run twice more (ttyforks/run-1 and run-2 of this evidence) with the same seven launches and conditions, and once with launches 5 and 6 reduced to waiting for their exit so that launch 7 starts sooner (ttyforksfast/run-1); each run in a fresh profile, home, app data and temporary directory under another probe root, with the same checks of the probe root's ancestors, the comparator's pin before and after, the proxy variables at the node's assigned loopback port (a refusing logger listened and logged no connection), the git egress guard (the GIT_SSH_COMMAND stub logged nothing) and Credential Manager target names (none added or removed); the timed pseudo-console runs held the machine-wide serial lock. The driver recorded each launch's wall-clock start and end"
+    ],
+    "result": "the three runs agreed with each other and with both runs of evidenceId and of round 1 on every compared value under this fixture's normalizations, every request message compared, role system included: rows, exit codes, requests, the record chains and kinds of S1, F1, F2 and {U}, each launch's file changes with backups left out, and the compared .claude.json keys and values of every launch. The exceptions were {age}, the animated terminal title of one composer frame against evidenceId's run-2, and, in ttyforksfast/run-1, the steps of launches 5 and 6 that the variant leaves out. Of the timing values, which are observed only, lastFpsAverage kept its earlier value in launch 3 of ttyforks/run-2. Launch 7 added a backup in ttyforks/run-1 and run-2 and none in ttyforksfast/run-1, as timedEffects.backups gives",
+    "timing": "observed, not compared: launch 2 exited 7075 to 7794 ms after launch, launch 3 7078 to 7237 ms, launch 4 6050 to 6162 ms, launch 5 202 to 217 ms, launch 6 225 to 235 ms and launch 7 2420 to 2443 ms (three runs)"
+  }],
+  "coverage": "Two runs agreed on every compared value after the normalizations; only {age} differed (50 and 51 seconds). Two more runs (remeasure round 1) agreed with them; they and the runs of evidenceId back the file changes of launches 2, 3, 4 and 7. Three more (round 2) agreed with all four and back the timed backup of launch 7 on both sides of the 60 s mark. A fork of a fork in interactive mode, /branch, --fork-session with --session-id in interactive mode and a fork of a session from another workspace are not covered."
+}

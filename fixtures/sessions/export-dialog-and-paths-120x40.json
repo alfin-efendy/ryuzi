@@ -1,0 +1,153 @@
+{
+  "case": "export-dialog-and-paths-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "8eb31272-ce7e-4178-b82f-cdd568162a76",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the conditions of clear-and-export-120x40.json: fresh seeded profile, trusted empty workspace, loopback mock answering claude-opus-5-5 with 'Alpha reply.' and any other request with 'Mock title.'",
+    "case exportdialog: workspace ws-a under the probe root {root}, which also holds an empty directory abs-out; one turn, then six /export commands in one launch. 'Copy to clipboard' is never selected: each Down is followed by a required wait for '❯ Save to file' before Enter",
+    "case exportwrapLL (LL = 40 to 45): a workspace whose absolute path is LL characters long; one turn, then `/export conv` and `/export sub/conv.md`",
+    "keys are sent only after the screen named in each step has been drawn"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "/export without an argument opens a dialog: copy to the clipboard or save to a file. Saving asks for a file name with a time-stamped default, and an existing name opens an overwrite dialog whose first and focused choice is to change the name. With an argument, an absolute path or a path with '..' is written outside the workspace without a prompt. In the export file the result line stays one line up to 80 cells, a workspace path of at most 41 characters.",
+  "launches": [
+    {
+      "n": 1,
+      "label": "export-dialog",
+      "case": "exportdialog",
+      "workingDirectory": "ws-a",
+      "argv": [],
+      "steps": [
+        {
+          "input": { "text": "Alpha topic.", "keys": ["Enter"], "waitFor": "Alpha reply." },
+          "rows": { "10": "❯ Alpha topic.", "12": "● Alpha reply.", "14": "✻ {verb} for 0s · done {clock}" }
+        },
+        {
+          "input": { "text": "/export", "keys": ["Enter"], "waitFor": "Export conversation" },
+          "rows": {
+            "33": "{overlineFullWidth}",
+            "34": "  Export conversation",
+            "36": "  ❯ Copy to clipboard  Copy the conversation to your system clipboard",
+            "37": "    Save to file       Save the conversation to a file in the current directory",
+            "39": "  ↑/↓ to navigate · Enter to select · Esc to cancel"
+          },
+          "note": "the dialog replaces the composer; 'Copy to clipboard' is focused first"
+        },
+        {
+          "input": { "keys": ["Down"], "waitFor": "❯ Save to file" },
+          "rows": {
+            "36": "    Copy to clipboard  Copy the conversation to your system clipboard",
+            "37": "  ❯ Save to file       Save the conversation to a file in the current directory"
+          }
+        },
+        {
+          "input": { "keys": ["Enter"], "waitFor": "File name" },
+          "rows": {
+            "33": "{overlineFullWidth}",
+            "34": "  Export conversation",
+            "36": "  File name",
+            "37": "  > {defaultName}",
+            "39": "  Enter to save · Esc to go back"
+          },
+          "defaultName": "{yyyy}-{mm}-{dd}-{HHMMSS}-alpha-topic.txt: the local date and time when the dialog opened, then a slug of the first prompt; observed '2026-12-08-111511-alpha-topic.txt', '…-111522-…' and '…-111538-…' for the three dialogs of run 1, matching the local clock shown in the transcript ('done 11:15 AM'). Each dialog proposes a new name, so the default does not collide with an earlier export made a second or more before"
+        },
+        {
+          "input": { "keys": ["End", "Backspace ×40"], "text": "dialog.txt", "then": "Enter" },
+          "rows": { "16": "❯ /export", "17": "  ⎿  Conversation exported to {workspace}\\dialog.txt" },
+          "files": "ws-a/dialog.txt added"
+        },
+        {
+          "input": { "text": "/export", "keys": ["Enter", "Down", "Enter", "End", "Backspace ×40"], "then": "'dialog.txt' and Enter", "waitFor": "Overwrite this file?" },
+          "rows": {
+            "30": "{overlineFullWidth}",
+            "31": "  Overwrite this file?",
+            "33": "  A file with this name is already there.",
+            "34": "  {workspace}\\dialog.txt",
+            "36": "  ❯ No, change the name",
+            "37": "    Yes, overwrite",
+            "39": "  Enter to confirm · Esc to go back"
+          },
+          "note": "the cancel choice comes first and has the focus"
+        },
+        {
+          "input": { "keys": ["Enter"] },
+          "result": "back to the File name input, still holding 'dialog.txt'"
+        },
+        {
+          "input": { "keys": ["Esc"] },
+          "result": "back to the first dialog (Copy to clipboard focused)"
+        },
+        {
+          "input": { "keys": ["Esc"] },
+          "rows": { "19": "❯ /export", "20": "  ⎿  Export cancelled" },
+          "files": "no change"
+        },
+        {
+          "input": { "text": "/export", "keys": ["Enter", "Down", "Enter", "End", "Backspace ×40"], "then": "'dialog.txt', Enter, Down, Enter" },
+          "rowsBeforeConfirm": { "36": "    No, change the name", "37": "  ❯ Yes, overwrite" },
+          "rows": { "22": "❯ /export", "23": "  ⎿  Conversation exported to {workspace}\\dialog.txt" },
+          "files": "ws-a/dialog.txt replaced: it now also holds the first export's rows and 'Export cancelled'"
+        },
+        {
+          "input": { "text": "/export {root}\\abs-out\\abs.txt", "keys": ["Enter"] },
+          "rows": { "25": "❯ /export {root}\\abs-out\\abs.txt", "26": "  ⎿  Conversation exported to {root}\\abs-out\\abs.txt" },
+          "files": "{root}/abs-out/abs.txt added, outside the workspace, without a prompt"
+        },
+        {
+          "input": { "text": "/export ..\\up.txt", "keys": ["Enter"] },
+          "rows": { "28": "❯ /export ..\\up.txt", "29": "  ⎿  Conversation exported to {root}\\up.txt" },
+          "files": "{root}/up.txt added: '..' is resolved against the working directory and leaves the workspace without a prompt"
+        },
+        {
+          "input": { "text": "/export ../up.txt", "keys": ["Enter"] },
+          "rows": { "31": "❯ /export ../up.txt", "32": "  ⎿  Couldn't export conversation: the file already exists · run /export to overwrite it" },
+          "files": "no change: '../up.txt' names the same file as '..\\up.txt'"
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true },
+          "exitCode": 0
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "label": "export-wrap",
+      "case": "exportwrapLL",
+      "workingDirectory": "{workspace} of LL characters",
+      "argv": [],
+      "steps": [
+        { "input": { "text": "Alpha topic.", "keys": ["Enter"], "waitFor": "Alpha reply." } },
+        { "input": { "text": "/export conv", "keys": ["Enter"] }, "files": "{workspace}/conv.txt added" },
+        { "input": { "text": "/export sub/conv.md", "keys": ["Enter"] }, "files": "{workspace}/sub/conv.md added" }
+      ],
+      "exportResultWrap": {
+        "rule": "the last line of sub/conv.md is the first export's result '  ⎿  Conversation exported to {workspace}\\conv.txt', which is the path's length plus 39 cells; the file has no final LF",
+        "40": "one line of 79 cells",
+        "41": "one line of 80 cells",
+        "42": "two lines: '  ⎿  Conversation exported to' (29 cells), then '     {workspace}\\conv.txt'",
+        "43": "two lines, as 42",
+        "44": "two lines, as 42",
+        "45": "two lines, as 42"
+      }
+    }
+  ],
+  "static": "chunk-6wm56x2x.js: without an argument /export renders the dialog: options 'Copy to clipboard' and 'Save to file', a text input titled 'Export conversation' with the label 'File name', and on an existing file 'Overwrite this file?' with 'Yes, overwrite' and 'No, change the name' (cancel first and focused, Esc goes back). The dialog's first write refuses an existing file and the confirmed one overwrites it unless it is a link. The default name is made by Txr in chunk-yn0xk051.js: the local date and time as YYYY-MM-DD-HHMMSS, then '-', a slug of the first user message and '.txt', or 'conversation-<date>.txt' without one.",
+  "normalizations": [
+    "Substitute {root} (the probe root), {workspace}, {profile}, {mockPort}, the dummy key, {clock}, {verb} and the dialog's {defaultName}.",
+    "Rows are 0-based. As in clear-and-export-120x40.json, the composer prompt is ❯ followed by a no-break space (U+00A0), the '⎿' result rows put a space and a no-break space after '⎿', and transcript rows use an ordinary space after ❯, ● and ✻. In the dialogs the space after the focus mark ❯ is ordinary.",
+    "The export files are compared by their lines after the substitutions; their byte counts differ with the verb shown."
+  ],
+  "coverage": "exportdialog ran twice and agreed on every compared value. Each wrap length ran twice; lengths 41 and 45 ran a third time because their first run did not exit on the two Ctrl+C keys and was ended by the harness after every measured step. All runs of one length agreed. 'Copy to clipboard' was not selected, so the clipboard path is static reading only. Typing a name with no extension in the dialog, a directory that cannot be created, a symbolic link target and Windows Terminal itself are not covered."
+}
