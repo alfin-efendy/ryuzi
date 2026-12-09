@@ -141,23 +141,26 @@ fn main() -> ExitCode {
         }
         Ok(Invocation::AuthLogout { provider, json }) => {
             let mut chat = access_chat();
-            let providers = match provider {
-                Some(provider) => vec![provider],
-                None => chat.providers().into_iter().map(|(id, _)| id).collect(),
+            // Without an argument, the active Provider (ADR 0035).
+            let provider = match provider {
+                Some(provider) => provider,
+                None => match chat.logout_target(configured_model().as_deref()) {
+                    Ok(provider) => provider,
+                    Err(connected) => return cli::refuse(&cli::several_connected(&connected), 1),
+                },
             };
-            let mut names = Vec::new();
-            for provider in providers {
-                match chat.logout(&provider) {
-                    Ok(()) => names.push(chat.name(&provider).unwrap_or_default().to_owned()),
-                    Err(LogoutError::UnknownProvider(id)) => {
-                        return cli::refuse(&format!("Unknown provider: {id}"), 1)
-                    }
-                    Err(LogoutError::NotRemoved { reason, .. }) => {
-                        return cli::refuse(&format!("Couldn't log out: {reason}"), 1)
-                    }
+            match chat.logout(&provider) {
+                Ok(()) => cli::answer(&cli::logged_out(
+                    chat.name(&provider).unwrap_or_default(),
+                    json,
+                )),
+                Err(LogoutError::UnknownProvider(id)) => {
+                    cli::refuse(&format!("Unknown provider: {id}"), 1)
+                }
+                Err(LogoutError::NotRemoved { reason, .. }) => {
+                    cli::refuse(&format!("Couldn't log out: {reason}"), 1)
                 }
             }
-            cli::answer(&cli::logged_out(&names, json))
         }
         Ok(Invocation::Refused {
             message,
@@ -227,6 +230,19 @@ fn access_chat() -> Chat {
         chat.use_environment(key.provider, key.variable, key.credential);
     }
     chat
+}
+
+/// The Model selection a shell launch in the current directory configures, as written, with no
+/// `--model`: `ANTHROPIC_MODEL`, then the local, project and user settings files (ADR 0020).
+fn configured_model() -> Option<String> {
+    let sources = ModelSources {
+        option: None,
+        environment: env::var("ANTHROPIC_MODEL").ok(),
+        settings: env::current_dir()
+            .map(|workspace| settings::model_settings(&workspace))
+            .unwrap_or_default(),
+    };
+    sources.pick().map(|(selected, _)| selected)
 }
 
 /// Print mode's chat with the Anthropic adapter (ADR 0008) and the OpenAI adapter as the

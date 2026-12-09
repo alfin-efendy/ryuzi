@@ -57,8 +57,8 @@ pub enum Invocation {
     AuthStatus {
         text: bool,
     },
-    /// `auth logout`: of the Provider `provider` names, or of every Provider, answered as text
-    /// or, with `json`, as JSON.
+    /// `auth logout`: of the Provider `provider` names, or of the active Provider (ADR 0035),
+    /// answered as text or, with `json`, as JSON.
     AuthLogout {
         provider: Option<String>,
         json: bool,
@@ -447,17 +447,29 @@ pub fn auth_status(access: &[Access], config: Option<&Path>, text: bool) -> (Str
     (text, status)
 }
 
-/// `auth logout`'s answer for the Providers named `names`, in the comparator's words
-/// (fixtures/access/auth-logout-no-credential.json): a line each, or with `json` one object.
-pub fn logged_out(names: &[String], json: bool) -> String {
-    let lines: Vec<String> = names
-        .iter()
-        .map(|name| format!("Successfully logged out from your {name} account."))
-        .collect();
+/// `auth logout`'s answer for the Provider named `name`, in the comparator's words with that
+/// Provider's name (fixtures/access/auth-logout-no-credential.json, ADR 0035): one line, or with
+/// `json` one object.
+pub fn logged_out(name: &str, json: bool) -> String {
+    let line = format!("Successfully logged out from your {name} account.");
     match json {
-        true => format!("{}\n", json!({ "message": lines.join(" ") })),
-        false => lines.iter().map(|line| format!("{line}\n")).collect(),
+        true => format!("{}\n", json!({ "message": line })),
+        false => format!("{line}\n"),
     }
+}
+
+/// Why a bare `auth logout` disconnected nothing: the Providers `connected`, each ID and name, are
+/// connected and none is active (ADR 0035). Ryuzi's own words, after its selection errors.
+pub fn several_connected(connected: &[(String, String)]) -> String {
+    let listed: Vec<String> = connected
+        .iter()
+        .map(|(id, name)| format!("{name} ({id})"))
+        .collect();
+    format!(
+        "More than one provider is connected and none is active: {}. Log out of one with ryuzi \
+         auth logout <provider-id>",
+        listed.join(", ")
+    )
 }
 
 /// Writes `text` to stdout as [`answer`] does, and ends with `status`.

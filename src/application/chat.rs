@@ -381,6 +381,34 @@ impl Chat {
         Ok(())
     }
 
+    /// The ID of the Provider a logout that names none disconnects (ADR 0035): the active
+    /// Provider, the Provider of the Model a launch's configuration `configured` names, as
+    /// [`Chat::resolve_configured`] gives it, with or without access. With no such Model, the
+    /// only connected Provider (one with a credential), and with none connected the first
+    /// Provider, as a build with one Provider counts it active. With several connected and none
+    /// active, none: the error holds each connected Provider's ID and name. Nothing is sent.
+    pub fn logout_target(&self, configured: Option<&str>) -> Result<String, Vec<(String, String)>> {
+        if let Some(model) = configured.and_then(|selected| self.resolve_configured(selected).ok())
+        {
+            return Ok(model.provider);
+        }
+        let mut connected: Vec<&Arc<dyn Provider>> = self
+            .providers
+            .iter()
+            .filter(|provider| self.has_credential(provider.id()))
+            .collect();
+        if connected.is_empty() {
+            connected.extend(self.providers.first());
+        }
+        match connected.as_slice() {
+            [one] => Ok(one.id().to_owned()),
+            several => Err(several
+                .iter()
+                .map(|provider| (provider.id().to_owned(), provider.name().to_owned()))
+                .collect()),
+        }
+    }
+
     /// `model` is no longer offered.
     #[cfg_attr(
         not(test),

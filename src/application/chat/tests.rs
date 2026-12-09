@@ -695,6 +695,55 @@ fn logging_out_of_one_provider_keeps_the_other_and_the_history() {
     );
 }
 
+/// ADR 0035: a logout that names no Provider takes the Provider of the launch's configured
+/// Model, with or without access to it; with none, the only connected Provider, and with none
+/// connected the first Provider, as a build with one Provider counts it active. With several
+/// connected and none active it names none and lists them. Nothing is sent and no catalog is
+/// read.
+#[test]
+fn a_logout_naming_no_provider_takes_the_active_one() {
+    let f = fixture();
+    let both = Err(vec![
+        ("anthropic".to_owned(), "Anthropic".to_owned()),
+        ("openai".to_owned(), "OpenAI".to_owned()),
+    ]);
+    assert_eq!(
+        f.chat.logout_target(Some("openai::openai-other")),
+        Ok("openai".into())
+    );
+    assert_eq!(
+        f.chat.logout_target(Some("anthropic::anthropic-other")),
+        Ok("anthropic".into())
+    );
+    // No Model configured, or a configured ID that names none: both Providers take a bare ID
+    // before their catalogs are read, and the chat has no Provider `nowhere`.
+    for configured in [None, Some("org/model"), Some("nowhere::m"), Some("")] {
+        assert_eq!(f.chat.logout_target(configured), both, "{configured:?}");
+    }
+    assert_eq!(f.anthropic.logins(), Vec::<String>::new());
+    assert_eq!(f.openai.logins(), Vec::<String>::new());
+
+    let chat = |store: Memory| {
+        let anthropic = Recording::new("anthropic", "Anthropic", &[], None).shared();
+        let openai = Recording::new("openai", "OpenAI", &[], None).shared();
+        Chat::new(
+            vec![anthropic as Arc<dyn Provider>, openai],
+            Box::new(store),
+        )
+    };
+    let saved = chat(Memory::default().with("openai", Credential::api_key(OPENAI_KEY)));
+    assert_eq!(saved.logout_target(None), Ok("openai".into()));
+    // A configured Model's Provider is active even without access.
+    assert_eq!(
+        saved.logout_target(Some("anthropic::anthropic-default")),
+        Ok("anthropic".into())
+    );
+    let mut environment = chat(Memory::default());
+    assert_eq!(environment.logout_target(None), Ok("anthropic".into()));
+    environment.use_environment("openai", "OPENAI_API_KEY", Credential::api_key(OPENAI_KEY));
+    assert_eq!(environment.logout_target(None), Ok("openai".into()));
+}
+
 #[test]
 fn a_saved_key_that_cannot_be_read_is_an_error_not_a_login() {
     let (_scratch, file) = saved("chat-unreadable");
