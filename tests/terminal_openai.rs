@@ -518,8 +518,11 @@ fn a_saved_openai_key_is_reported_and_removed_by_the_auth_commands() {
     };
     assert!(saved("openai"));
     assert!(!saved("anthropic"));
+    // The probe's environment holds an Anthropic key; blank, it gives no access, so the saved
+    // OpenAI key is the only one.
+    let no_anthropic_key = [("ANTHROPIC_API_KEY", String::new())];
     let run = |args: &[&str]| {
-        let output = probe.run_piped_with(args, &workspace, &[]);
+        let output = probe.run_piped_with(args, &workspace, &no_anthropic_key);
         let stdout = String::from_utf8(output.stdout).unwrap();
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert!(!stdout.contains(KEY) && !stderr.contains(KEY));
