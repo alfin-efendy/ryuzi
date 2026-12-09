@@ -1,9 +1,7 @@
-//! Selecting print mode's Model (ADR 0020): there is no Default Model, so the Model is the first
-//! source that names one.
+//! Where a launch's Model comes from (ADR 0020): there is no Default Model, so the Model is the
+//! first source that names one. Print mode and the shell read the same sources.
 
-use crate::domain::model::SelectedModel;
-
-/// Where print mode's Model may come from, highest precedence first.
+/// Where a launch's Model may come from, highest precedence first.
 pub struct ModelSources {
     /// `--model`.
     pub option: Option<String>,
@@ -13,17 +11,39 @@ pub struct ModelSources {
     pub settings: [Option<String>; 3],
 }
 
+/// The source that named the Model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    Option,
+    Environment,
+    LocalSettings,
+    ProjectSettings,
+    UserSettings,
+}
+
 impl ModelSources {
-    /// The Model the first non-empty source names. `None` when no Model is configured. The
-    /// settings files merge first, as on the comparator: the first file that sets a model decides,
-    /// so an empty one hides the lower files' models and configures nothing.
-    pub fn select(self) -> Option<SelectedModel> {
-        let setting = self.settings.into_iter().flatten().next();
-        [self.option, self.environment, setting]
+    /// The selection the first non-empty source names, as written, and that source. `None` when
+    /// no Model is configured. The settings files merge first, as on the comparator: the first
+    /// file that sets a model decides, so an empty one hides the lower files' models and
+    /// configures nothing.
+    pub fn pick(self) -> Option<(String, Origin)> {
+        let files = [
+            Origin::LocalSettings,
+            Origin::ProjectSettings,
+            Origin::UserSettings,
+        ];
+        let setting = files
             .into_iter()
-            .flatten()
-            .find(|id| !id.is_empty())
-            .map(|id| SelectedModel::parse(&id))
+            .zip(self.settings)
+            .find_map(|(origin, value)| Some((value?, origin)));
+        [
+            self.option.map(|id| (id, Origin::Option)),
+            self.environment.map(|id| (id, Origin::Environment)),
+            setting,
+        ]
+        .into_iter()
+        .flatten()
+        .find(|(id, _)| !id.is_empty())
     }
 }
 
@@ -40,18 +60,34 @@ mod tests {
         }
     }
 
+    fn picked(id: &str, origin: Origin) -> Option<(String, Origin)> {
+        Some((id.to_owned(), origin))
+    }
+
     #[test]
     fn the_option_wins_then_the_variable_then_local_project_and_user_settings() {
         let all = ["local", "project", "user"];
         let picks = [
-            (sources("flag", "variable", all), "flag"),
-            (sources("", "variable", all), "variable"),
-            (sources("", "", all), "local"),
-            (sources("", "", ["", "project", "user"]), "project"),
-            (sources("", "", ["", "", "user"]), "user"),
+            (
+                sources("flag", "variable", all),
+                picked("flag", Origin::Option),
+            ),
+            (
+                sources("", "variable", all),
+                picked("variable", Origin::Environment),
+            ),
+            (sources("", "", all), picked("local", Origin::LocalSettings)),
+            (
+                sources("", "", ["", "project", "user"]),
+                picked("project", Origin::ProjectSettings),
+            ),
+            (
+                sources("", "", ["", "", "user"]),
+                picked("user", Origin::UserSettings),
+            ),
         ];
-        for (sources, id) in picks {
-            assert_eq!(sources.select(), Some(SelectedModel::parse(id)));
+        for (sources, pick) in picks {
+            assert_eq!(sources.pick(), pick);
         }
     }
 
@@ -62,8 +98,8 @@ mod tests {
             environment: Some(String::new()),
             settings: [None, None, Some("user".into())],
         };
-        assert_eq!(empty.select(), Some(SelectedModel::parse("user")));
-        assert_eq!(sources("", "", ["", "", ""]).select(), None);
+        assert_eq!(empty.pick(), picked("user", Origin::UserSettings));
+        assert_eq!(sources("", "", ["", "", ""]).pick(), None);
     }
 
     #[test]
@@ -73,11 +109,11 @@ mod tests {
             environment: environment.map(str::to_owned),
             settings: settings.map(|value| value.map(str::to_owned)),
         };
-        assert_eq!(with(None, [Some(""), Some("project"), None]).select(), None);
-        assert_eq!(with(None, [None, Some(""), Some("user")]).select(), None);
+        assert_eq!(with(None, [Some(""), Some("project"), None]).pick(), None);
+        assert_eq!(with(None, [None, Some(""), Some("user")]).pick(), None);
         assert_eq!(
-            with(Some("variable"), [Some(""), Some("project"), Some("user")]).select(),
-            Some(SelectedModel::parse("variable"))
+            with(Some("variable"), [Some(""), Some("project"), Some("user")]).pick(),
+            picked("variable", Origin::Environment)
         );
     }
 }

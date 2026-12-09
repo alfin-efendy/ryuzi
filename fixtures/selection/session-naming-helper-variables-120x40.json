@@ -1,0 +1,109 @@
+{
+  "case": "session-naming-helper-variables-120x40",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "d7176ede-1d6a-4da0-a72b-40143f15fb88",
+  "platform": "Windows",
+  "host": "interactive: conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set, not Windows Terminal itself; print: piped stdout and stderr, hidden console",
+  "conditions": [
+    "interactive: directories, environment, seeded profile (the dummy key's tail approved, or none for 'token, no key') and endpoint sampling as in session-naming-key-form-120x40.json, with the refusing proxy guard at 127.0.0.1:19140",
+    "print: fresh unseeded profile, no settings file, untrusted workspace, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, base URL at the loopback mock; form 'arg' passes the prompt as an argument with stdin at EOF, form 'piped' passes it on stdin",
+    "each case sets exactly one of ANTHROPIC_SMALL_FAST_MODEL=claude-c04w7-small-fast, ANTHROPIC_DEFAULT_HAIKU_MODEL=claude-c04w7-default-haiku or ANTHROPIC_AUTH_TOKEN (a fresh random dummy, 'c04w7-dummy-token-{hex48}', 66 characters), with a dummy ANTHROPIC_API_KEY of each form of session-naming-key-form-120x40.json: sk-ant-api03-… (105 characters), sk-ant-dummy-… and sk-dummy-… (101 characters); 'token, no key' sets the token only",
+    "no settings model, no --model; the mock answers any model ID"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "interactive": {
+    "steps": "one prompt ('Reply with one line.') after the composer, then Ctrl+C twice",
+    "cases": [
+      {
+        "variable": "ANTHROPIC_SMALL_FAST_MODEL",
+        "keyForms": ["sk-ant-api03-…", "sk-ant-dummy-…", "sk-dummy-…"],
+        "sessionNaming": {
+          "model": "claude-c04w7-small-fast",
+          "tools": 0,
+          "outputConfig": { "effort": "high" },
+          "thinking": null,
+          "maxTokens": 32000,
+          "beta": "claude-code-20250219,interleaved-thinking-2025-05-14,redact-thinking-2026-02-12,context-management-2025-06-27,mid-conversation-tool-changes-2026-07-01,thinking-token-count-2026-05-13,effort-2025-11-24,structured-outputs-2025-12-15",
+          "xApiKey": "the environment key"
+        },
+        "note": "the same for all three key forms: the variable overrides the key-form rule"
+      },
+      {
+        "variable": "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+        "keyForms": ["sk-ant-api03-…", "sk-ant-dummy-…", "sk-dummy-…"],
+        "sessionNaming": {
+          "model": "claude-c04w7-default-haiku",
+          "tools": 0,
+          "outputConfig": { "effort": "high" },
+          "thinking": null,
+          "maxTokens": 32000,
+          "beta": "interleaved-thinking-2025-05-14,redact-thinking-2026-02-12,context-management-2025-06-27,mid-conversation-tool-changes-2026-07-01,thinking-token-count-2026-05-13,effort-2025-11-24,structured-outputs-2025-12-15",
+          "xApiKey": "the environment key"
+        },
+        "note": "the same for all three key forms; unlike ANTHROPIC_SMALL_FAST_MODEL, the beta list has no leading claude-code-20250219"
+      },
+      {
+        "variable": "ANTHROPIC_AUTH_TOKEN",
+        "keyForms": ["sk-ant-api03-…", "sk-ant-dummy-…", "sk-dummy-…"],
+        "startRows": {
+          "6": "⚠ Both ANTHROPIC_AUTH_TOKEN and ANTHROPIC_API_KEY set · auth may not work as expected",
+          "7": "  · to use ANTHROPIC_AUTH_TOKEN: Unset ANTHROPIC_API_KEY, or turn off \"Use custom API key\" in /config.",
+          "8": "  · to use ANTHROPIC_API_KEY: Unset the ANTHROPIC_AUTH_TOKEN environment variable."
+        },
+        "sessionNaming": {
+          "model": "claude-opus-5-5",
+          "tools": 0,
+          "outputConfig": { "effort": "medium" },
+          "maxTokens": 128000,
+          "beta": "claude-code-20250219,interleaved-thinking-2025-05-14,redact-thinking-2026-02-12,context-management-2025-06-27,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,thinking-token-count-2026-05-13,effort-2025-11-24,structured-outputs-2025-12-15",
+          "xApiKey": "the environment key",
+          "authorization": "Bearer, followed by the token (scheme 'Bearer', the token's length)"
+        },
+        "turn": "claude-opus-5-5 with the same two credential headers",
+        "note": "with a token the session-naming request goes to the main model even with the sk-ant-api03- form; the warning rows push the Auto mode banner down to rows 10-13; the header still reads 'Opus 5.5 · {billingLabel}'"
+      },
+      {
+        "variable": "ANTHROPIC_AUTH_TOKEN, no key",
+        "keyForms": [],
+        "startRows": "no warning; the composer as in session-naming-key-form-120x40.json",
+        "sessionNaming": { "model": "claude-opus-5-5", "tools": 0, "outputConfig": { "effort": "medium" }, "maxTokens": 128000, "xApiKey": null, "authorization": "Bearer, followed by the token" },
+        "turn": "claude-opus-5-5 with Authorization only",
+        "note": "the header still reads 'Opus 5.5 · {billingLabel}'"
+      }
+    ],
+    "turnRequest": "in every case the turn goes to claude-opus-5-5 with 15 tools, effort 'medium', thinking {\"type\": \"adaptive\", \"display\": \"updates\"} and max_tokens 128000; screens other than the warning rows equal those of session-naming-key-form-120x40.json",
+    "exitCode": 0
+  },
+  "print": {
+    "argv": ["-p", "Reply with one line."],
+    "argvPiped": ["-p"],
+    "stdinPiped": "Reply with one line.",
+    "observed": "every case and form: stdout 'Mock reply.' and LF, empty stderr, exit 0, and exactly one request, to claude-opus-5-5 with 14 tools, effort 'medium', thinking {\"type\": \"adaptive\", \"display\": \"omitted\"} and max_tokens 128000. No session-naming request is made with any variable. With ANTHROPIC_AUTH_TOKEN the request carries Authorization: Bearer and, when set, x-api-key; no warning is printed",
+    "secretEchoed": "no part of the key or the token appears on stdout or stderr"
+  },
+  "expected": {
+    "proxyRequests": 0,
+    "nonLoopbackConnections": 0,
+    "credentialStore": "no Windows Credential Manager target added or removed",
+    "keyWritten": "never; the token is not written either"
+  },
+  "negativePath": "Without any of the three variables, the session-naming model depends on the key form (session-naming-key-form-120x40.json).",
+  "staticOnly": "The bundle picks ANTHROPIC_SMALL_FAST_MODEL first; otherwise it uses the main model unless the haiku variable, the first-party API-key check (which fails when ANTHROPIC_AUTH_TOKEN is set) or a gateway applies, and then ANTHROPIC_DEFAULT_HAIKU_MODEL or the built-in haiku. Gateways, other providers and accounts were not measured.",
+  "multiProvider": "ADR 0007 (D5): Ryuzi sends a title request only to the Active Model's Provider with its configured helper model. The comparator's helper model comes from two environment variables, the credential kind and the key form, and an unknown helper ID gets the catalog's fallback parameters (effort 'high', max_tokens 32000).",
+  "identity": {
+    "undecided": {
+      "variables": "ANTHROPIC_SMALL_FAST_MODEL, ANTHROPIC_DEFAULT_HAIKU_MODEL and ANTHROPIC_AUTH_TOKEN are the comparator's variable names",
+      "warning": "the dual-credential warning names the comparator's variables and /config option"
+    }
+  },
+  "keyForm": {
+    "dummyKeys": "sk-ant-api03-{hex80}-{tag}, sk-ant-dummy-{hex80}-{tag}, sk-dummy-{hex80}-{tag}",
+    "haikuOccurrences": "no claude-haiku-5-5 request occurs in this fixture: every helper request went to the variable's ID or to the main model"
+  },
+  "normalizations": [
+    "Credential headers are recorded as scheme, length, form and which supplied dummy they equal; values are never recorded.",
+    "Row 35, the footer suffix, the boot write and .claude.json backups follow timedEffects in fixtures/discovery/slash-menu-120x40.json; bundled system text is not recorded."
+  ],
+  "coverage": "Ten interactive cases and twenty print cases, each run twice in its own fresh directories. The runs of each case agreed on every captured screen, cursor visibility, exit status, file change, settings bytes, listings, stdout, stderr and request after the timed normalizations. No run sent a request to the proxy, connected beyond loopback, or added or removed a credential target."
+}

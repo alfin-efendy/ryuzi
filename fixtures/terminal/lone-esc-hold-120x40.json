@@ -91,7 +91,7 @@
         "observed": "first output (the mouse-mode resets) 51-53 ms after the write; the cursor move and title reset 70-73 ms; exit 72-89 ms; in 10 of 10 launches. Down and Up are drawn 2-9 ms after their writes"
       }
     },
-    "hold": "in every context a lone Esc takes effect about 50 ms after its write, while every other key measured here (typed text, Down, Up, Ctrl+C) is drawn within 2-17 ms. That is the incomplete-escape hold of the input reader; fixtures/terminal/esc-meta-pair-gaps-120x40.json measures what a byte following the Esc within the hold does"
+    "hold": "in every context where a lone Esc draws something, its first output came 51-66 ms after its write (observed minimum-maximum over the contexts above, evidenceId, not compared), while every other key measured here (typed text, Down, Up, Ctrl+C) is drawn within 2-17 ms. That is the incomplete-escape hold of the input reader; fixtures/terminal/esc-meta-pair-gaps-120x40.json measures what a byte following the Esc within the hold does"
   },
   "staticReading": "the input reader holds a lone ESC as an incomplete sequence for 50 ms before it flushes it as the Escape key; a byte that arrives within the hold joins it. The flush is postponed while more input is readable or terminal-query replies are still due. The double-press window for 'esc again to clear' is 800 ms",
   "normalizations": [

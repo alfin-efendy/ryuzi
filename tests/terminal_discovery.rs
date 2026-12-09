@@ -1,0 +1,3021 @@
+//! Discovering and dismissing a command or a mention on a Windows pseudo console, driven through
+//! `tools/conpty-capture` and checked against the C03 discovery fixtures after Ryuzi's identity
+//! substitutions (seams S2 and S4): the command menu, its filters, Tab and aliases, its
+//! dismissal and negative paths, user and project commands, the @ list outside and inside git,
+//! and both renderers.
+//!
+//! Ryuzi ships none of the comparator's bundled skills, whose rows the fixtures say show only
+//! sorting and rendering, and has no agents yet (M6): its lists are the fixtures' without those
+//! rows, and its description column follows the fixtures' rule from its own commands (23 cells,
+//! from /auto-mode-setup and /team-onboarding). Rows that depend on an Active Model are blank
+//! (ADR 0018); submitting a prompt waits for M2 (ADR 0007).
+//!
+//! The pseudo-console tests build the harness with Cargo and need the inbox Windows console
+//! host, so they run only when asked for: `cargo test -- --ignored`.
+
+#![cfg(windows)]
+
+mod common;
+
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use common::json::Json;
+use common::shell::{
+    assert_drawn_cursor, assert_rows, ending_at, forward, keys, keys_apart, row, sleep, text, tree,
+    wait_exit, wait_for, Capture, Probe, Step, PRODUCT, TEMPORARY, VERSION,
+};
+
+/// The description column of Ryuzi's own commands: 4, the 16 cells of '/auto-mode-setup', 3.
+const COLUMN: usize = 23;
+const ESC_HINT: &str = "esc again to clear";
+
+fn composer() -> Step {
+    wait_for("composer", &format!("{PRODUCT} v{VERSION}"))
+}
+
+fn rule(columns: usize) -> String {
+    "─".repeat(columns)
+}
+
+/// A menu entry's first row: the marker, the label padded to `column`, the description.
+fn entry(selected: bool, label: &str, description: &str, column: usize) -> String {
+    let marker = if selected { "  ❯ " } else { "    " };
+    let pad = column - 4 - label.chars().count();
+    format!("{marker}{label}{}{description}", " ".repeat(pad))
+}
+
+/// A row that continues a description at `column`.
+fn continued(text: &str, column: usize) -> String {
+    format!("{}{text}", " ".repeat(column))
+}
+
+/// An @ list row.
+fn mention(selected: bool, path: &str) -> String {
+    let marker = if selected { "  ❯ " } else { "    " };
+    format!("{marker}+ {path}")
+}
+
+/// `text` cut to `room` cells, ending with '…' when cut.
+fn cut(text: &str, room: usize) -> String {
+    match text.chars().count() <= room {
+        true => text.to_owned(),
+        false => format!("{}…", text.chars().take(room - 1).collect::<String>()),
+    }
+}
+
+/// `rows` placed from screen row `first`.
+fn from(first: usize, rows: &[String]) -> Vec<(usize, String)> {
+    (first..).zip(rows.iter().cloned()).collect()
+}
+
+/// Blank screen rows `range`.
+fn blank(range: std::ops::RangeInclusive<usize>) -> Vec<(usize, String)> {
+    range.map(|row| (row, String::new())).collect()
+}
+
+/// The fullscreen composer with a one-row draft at `size`: the rules and the draft.
+fn composer_rows(size: (usize, usize), draft: &str) -> Vec<(usize, String)> {
+    let (columns, rows) = size;
+    vec![
+        (rows - 4, rule(columns)),
+        (rows - 3, format!("❯\u{a0}{draft}")),
+        (rows - 2, rule(columns)),
+    ]
+}
+
+/// Ryuzi's built-in rows as the menu lists them, with their descriptions.
+const BUILT_INS: [(&str, &str); 62] = [
+    ("/add-dir", "Add a working directory"),
+    ("/auto-mode-setup", "Teach auto mode about your environment"),
+    (
+        "/autocompact",
+        "Set how full the context gets before auto-summarizing",
+    ),
+    (
+        "/background",
+        "Send this session to the background and free the terminal",
+    ),
+    (
+        "/branch",
+        "Create a branch of the current conversation at this point",
+    ),
+    ("/btw", "Ask a side question without interrupting Ryuzi"),
+    ("/bug", "Report a bug or share your session"),
+    ("/cd", "Move this session to a new working directory"),
+    ("/clear", "Start a new session with empty context; loops carry over, and the old one stays in /resume"),
+    ("/color", "Set the prompt bar color for this session"),
+    (
+        "/compact",
+        "Free up context by summarizing the conversation so far",
+    ),
+    ("/config", "Open settings"),
+    ("/context", "Show what fills the context"),
+    (
+        "/copy",
+        "Copy the last response to clipboard (/copy 2 for the one before)",
+    ),
+    ("/diff", "Toggle the diff panel showing uncommitted changes"),
+    ("/effort", "Set the model's effort level"),
+    ("/exit", "Exit the CLI"),
+    ("/export", "Export this session to a file or clipboard"),
+    ("/fast", "Toggle fast mode"),
+    ("/feedback", "Send feedback to the hosted service or report a bug"),
+    (
+        "/focus",
+        "Toggle focus view: just your prompt, summary, and response",
+    ),
+    (
+        "/fork",
+        "Copy this conversation into a new background session and keep working here",
+    ),
+    ("/goal", "Set a goal Ryuzi checks before stopping"),
+    ("/help", "Show help and available commands"),
+    ("/hooks", "View hook configurations for tool events"),
+    ("/ide", "Manage IDE integrations and show status"),
+    ("/keybindings", "Open your keyboard shortcuts file"),
+    (
+        "/list-agents",
+        "List subagents, teammates, and other Ryuzi sessions you can message",
+    ),
+    ("/login", "Switch Provider accounts"),
+    ("/logout", "Sign out from your Provider account"),
+    ("/mcp", "Manage MCP servers"),
+    ("/memory", "Edit AGENTS.md files and memory settings"),
+    ("/mobile", "Show QR code to download the hosted mobile app"),
+    ("/model", "Switch model"),
+    ("/output-style", "List output styles or switch to one"),
+    ("/permissions", "Manage allow and deny tool permission rules"),
+    ("/plan", "Turn on plan mode or view the plan"),
+    ("/plugin", "Manage Ryuzi plugins"),
+    ("/powerup", "Learn Ryuzi features in short lessons"),
+    ("/radio", "Listen to the hosted lo-fi radio"),
+    ("/recap", "Generate a one-line session recap now"),
+    ("/release-notes", "View release notes"),
+    (
+        "/reload-plugins",
+        "Activate pending plugin changes in the current session",
+    ),
+    (
+        "/reload-skills",
+        "Pick up skills added or changed on disk during this session",
+    ),
+    ("/rename", "Rename the current conversation"),
+    ("/resume", "Resume a previous session"),
+    ("/rewind", "Restore earlier code, conversation, or both"),
+    ("/scroll-speed", "Adjust mouse wheel scroll speed"),
+    ("/skills", "List available skills"),
+    (
+        "/status",
+        "Show version, account, model, MCP servers, and setup warnings",
+    ),
+    ("/stickers", "Check Ryuzi sticker availability"),
+    (
+        "/subtask",
+        "Send a subagent off with your full context; its result comes back here",
+    ),
+    ("/tasks", "View and manage this session's background work"),
+    (
+        "/terminal-setup",
+        "Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)",
+    ),
+    ("/theme", "Change the theme"),
+    (
+        "/tui",
+        "Set the terminal UI renderer (classic | fullscreen)",
+    ),
+    ("/usage", "Show session cost, plan usage, and activity stats"),
+    ("/workflows", "Browse running and completed workflows"),
+    (
+        "/init",
+        "Initialize a new AGENTS.md file with codebase documentation",
+    ),
+    ("/insights", "Generate a report analyzing your Ryuzi sessions"),
+    ("/statusline", "Set up the status line"),
+    (
+        "/team-onboarding",
+        "Help teammates ramp on Ryuzi with a guide from your usage",
+    ),
+];
+
+fn described(name: &str) -> &'static str {
+    BUILT_INS
+        .iter()
+        .find(|(label, _)| *label == name)
+        .map(|(_, description)| *description)
+        .unwrap_or_else(|| panic!("no built-in {name}"))
+}
+
+/// Built-in entries on one row each, the one at `selected` marked.
+fn entries(names: &[&str], selected: Option<usize>, column: usize) -> Vec<String> {
+    names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| entry(Some(index) == selected, name, described(name), column))
+        .collect()
+}
+
+/// The profile after a launch that wrote nothing but `extra`.
+fn assert_profile(probe: &Probe, extra: &[&str], context: &str) {
+    let mut expected = vec![".ryuzi.json".to_string()];
+    expected.extend(extra.iter().map(|name| name.to_string()));
+    expected.sort();
+    assert_eq!(tree(&probe.profile), expected, "{context}: profile");
+    assert_eq!(tree(&probe.temp), TEMPORARY, "{context}: temporary");
+}
+
+fn history(probe: &Probe) -> Vec<String> {
+    probe
+        .history()
+        .iter()
+        .map(|record| record["display"].str().to_owned())
+        .collect()
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_command_menu_in_the_fullscreen_renderer() {
+    // fixtures/discovery/slash-menu-120x40.json
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let mut steps = vec![composer(), text("open", "/"), keys("up", &["Up"])];
+    steps.push(keys("down", &["Down"]));
+    steps.push(keys("clear", &["Down"; 8]));
+    steps.push(keys("esc", &["Esc"]));
+    steps.push(keys("exit", &["Ctrl+C", "Ctrl+C"]));
+    steps.push(wait_exit("exited"));
+    let capture = probe.launch(&workspace, (120, 40), &steps);
+    let first = [
+        "/add-dir",
+        "/auto-mode-setup",
+        "/autocompact",
+        "/background",
+        "/branch",
+    ];
+    let mut open = from(31, &entries(&first, Some(0), COLUMN));
+    open.extend(composer_rows((120, 40), "/"));
+    assert_rows(capture.screen("open"), &open, "120x40 open");
+    assert_drawn_cursor(capture.screen("open"), 37, 3, "120x40 open");
+    let last = [
+        "/workflows",
+        "/init",
+        "/insights",
+        "/statusline",
+        "/team-onboarding",
+    ];
+    let up = from(31, &entries(&last, Some(4), COLUMN));
+    assert_rows(capture.screen("up"), &up, "120x40 up wraps to the last");
+    assert_rows(
+        capture.screen("down"),
+        &open,
+        "120x40 down wraps to the first",
+    );
+    // /cd sorts before /clear; at column 23 every description takes one row.
+    let middle = ["/bug", "/cd", "/clear", "/color", "/compact"];
+    let clear = from(31, &entries(&middle, Some(2), COLUMN));
+    assert_rows(
+        capture.screen("clear"),
+        &clear,
+        "120x40 /clear in the middle row",
+    );
+    let mut closed = blank(31..=35);
+    closed.extend(composer_rows((120, 40), "/"));
+    assert_rows(capture.screen("esc"), &closed, "120x40 esc");
+    assert_drawn_cursor(capture.screen("esc"), 37, 3, "120x40 esc");
+    assert_eq!(capture.exit_code(), 0);
+    assert_profile(&probe, &[], "120x40");
+
+    // fixtures/discovery/slash-menu-80x24.json: cells 23-77 hold a description.
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let steps = [
+        composer(),
+        text("open", "/"),
+        keys("up", &["Up"]),
+        keys("down", &["Down"]),
+        keys("down3", &["Down"; 3]),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ];
+    let capture = probe.launch(&workspace, (80, 24), &steps);
+    let mut open = from(
+        15,
+        &entries(
+            &["/add-dir", "/auto-mode-setup", "/autocompact"],
+            Some(0),
+            COLUMN,
+        ),
+    );
+    open.push((
+        18,
+        entry(
+            false,
+            "/background",
+            "Send this session to the background and free the",
+            COLUMN,
+        ),
+    ));
+    open.push((19, continued("terminal", COLUMN)));
+    open.extend(composer_rows((80, 24), "/"));
+    assert_rows(capture.screen("open"), &open, "80x24 open");
+    assert_drawn_cursor(capture.screen("open"), 21, 3, "80x24 open");
+    // /init takes two rows; cut at the top of the window, it is left out.
+    let up = vec![
+        (15, String::new()),
+        (
+            16,
+            entry(false, "/insights", described("/insights"), COLUMN),
+        ),
+        (
+            17,
+            entry(false, "/statusline", described("/statusline"), COLUMN),
+        ),
+        (
+            18,
+            entry(
+                true,
+                "/team-onboarding",
+                "Help teammates ramp on Ryuzi with a guide from your",
+                COLUMN,
+            ),
+        ),
+        (19, continued("usage", COLUMN)),
+    ];
+    assert_rows(capture.screen("up"), &up, "80x24 up");
+    assert_rows(capture.screen("down"), &open, "80x24 down");
+    // The comparator's window: at most half its rows above the selected entry, then what fits
+    // below, then more above. /branch below /background takes two rows and does not fit, so
+    // /add-dir fills the top row (differential of P04 wave 7, menu80 walk03).
+    let mut background = from(
+        15,
+        &entries(
+            &["/add-dir", "/auto-mode-setup", "/autocompact"],
+            None,
+            COLUMN,
+        ),
+    );
+    background.push((
+        18,
+        entry(
+            true,
+            "/background",
+            "Send this session to the background and free the",
+            COLUMN,
+        ),
+    ));
+    background.push((19, continued("terminal", COLUMN)));
+    assert_rows(capture.screen("down3"), &background, "80x24 /background");
+    assert_profile(&probe, &[], "80x24");
+    probe.assert_no_provider_request();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn filtering_tab_and_aliases() {
+    // fixtures/discovery/filter-and-help.json, aliases.json and argument-commands.json, without
+    // the bundled skill rows.
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let steps = [
+        composer(),
+        text("he", "/he"),
+        keys("down6", &["Down"; 6]),
+        keys("down7", &["Down"]),
+        keys("emptied", &["Backspace"; 3]),
+        text("he again", "/he"),
+        keys("tab", &["Tab"]),
+        keys("tab cleared", &["Backspace"; 6]),
+        text("new", "/new"),
+        keys("new cleared", &["Backspace"; 4]),
+        text("rename", "/ren"),
+        keys("rename tab", &["Tab"]),
+        keys("rename cleared", &["Backspace"; 8]),
+        text("qui", "/qui"),
+        keys("quit", &["Enter"]),
+        wait_exit("exited"),
+    ];
+    let capture = probe.launch(&workspace, (120, 40), &steps);
+    let matches = [
+        "/help",
+        "/theme",
+        "/rewind",
+        "/tasks",
+        "/fork",
+        "/subtask",
+        "/team-onboarding",
+    ];
+    let mut he = from(31, &entries(&matches[..5], Some(0), COLUMN));
+    he.extend(composer_rows((120, 40), "/he"));
+    assert_rows(capture.screen("he"), &he, "/he");
+    assert_drawn_cursor(capture.screen("he"), 37, 5, "/he");
+    let down6 = from(31, &entries(&matches[2..], Some(4), COLUMN));
+    assert_rows(capture.screen("down6"), &down6, "/he down 6");
+    assert_rows(capture.screen("down7"), &he, "/he wraps to /help");
+    let mut emptied = blank(31..=35);
+    emptied.extend(composer_rows((120, 40), ""));
+    assert_rows(capture.screen("emptied"), &emptied, "backspace closes");
+    assert_rows(capture.screen("he again"), &he, "/he again");
+    // Tab completes '/help ' and shows the hint one cell after the drawn cursor.
+    let mut tab = blank(31..=35);
+    tab.push((37, "❯\u{a0}/help  [command]".into()));
+    assert_rows(capture.screen("tab"), &tab, "tab");
+    assert_drawn_cursor(capture.screen("tab"), 37, 8, "tab");
+    let mut new = vec![(31, String::new())];
+    new.push((32, entry(true, "/clear (new)", described("/clear"), COLUMN)));
+    new.extend(from(33, &entries(&["/fork", "/cd", "/init"], None, COLUMN)));
+    new.extend(composer_rows((120, 40), "/new"));
+    assert_rows(capture.screen("new"), &new, "/new");
+    // The description pass finds /tui by 'renderer'.
+    let rename = [
+        (33, String::new()),
+        (34, entry(true, "/rename", described("/rename"), COLUMN)),
+        (35, entry(false, "/tui", described("/tui"), COLUMN)),
+        (37, "❯\u{a0}/ren".into()),
+    ];
+    assert_rows(capture.screen("rename"), &rename, "/ren");
+    let rename_tab = [(35, String::new()), (37, "❯\u{a0}/rename  [name]".into())];
+    assert_rows(capture.screen("rename tab"), &rename_tab, "/ren tab");
+    let qui = [
+        (34, String::new()),
+        (35, entry(true, "/exit (quit)", "Exit the CLI", COLUMN)),
+        (37, "❯\u{a0}/qui".into()),
+    ];
+    assert_rows(capture.screen("qui"), &qui, "/qui");
+    assert_eq!(capture.exit_code(), 0, "selected /exit (quit)");
+
+    // The alias typed in full with the menu closed.
+    let steps = [
+        composer(),
+        text("quit", "/quit"),
+        keys("esc", &["Esc"]),
+        keys("enter", &["Enter"]),
+        wait_exit("exited"),
+    ];
+    let capture = probe.launch(&workspace, (120, 40), &steps);
+    let quit = [
+        (35, entry(true, "/exit (quit)", "Exit the CLI", COLUMN)),
+        (37, "❯\u{a0}/quit".into()),
+    ];
+    assert_rows(capture.screen("quit"), &quit, "/quit");
+    assert_rows(capture.screen("esc"), &blank(31..=35), "/quit esc");
+    assert_eq!(capture.exit_code(), 0, "typed /quit");
+    assert_eq!(history(&probe), ["/quit", "/quit"]);
+    assert_profile(&probe, &["history.jsonl"], "aliases");
+    probe.assert_no_provider_request();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn dismissing_the_menu_and_unknown_commands() {
+    // fixtures/discovery/esc-in-filtered-menu.json and unknown-command.json.
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let steps = [
+        composer(),
+        text("he", "/he"),
+        keys("left", &["Left"]),
+        keys("esc", &["Esc"]),
+        sleep("pause", 1500),
+        keys("armed", &["Esc"]),
+        sleep("expired", 1200),
+        text("x", "x"),
+        keys("backspace", &["Backspace"]),
+        keys("closed", &["Esc"]),
+        keys_apart("cleared", &["Esc", "Esc"], 150),
+        text("z", "z"),
+        keys("z gone", &["Backspace"]),
+        text("unknown", "/nosuchcommand"),
+        keys("unknown enter", &["Enter"]),
+        text("slash", "/"),
+        keys("slash esc", &["Esc"]),
+        keys("slash enter", &["Enter"]),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ];
+    let capture = probe.launch(&workspace, (120, 40), &steps);
+    let open = [(31, entry(true, "/help", described("/help"), COLUMN))];
+    assert_rows(capture.screen("he"), &open, "/he");
+    assert_rows(capture.screen("left"), &open, "left keeps the menu");
+    assert_drawn_cursor(capture.screen("left"), 37, 4, "left");
+    let mut closed = blank(31..=35);
+    closed.extend(composer_rows((120, 40), "/he"));
+    assert_rows(capture.screen("esc"), &closed, "esc closes the menu");
+    assert_drawn_cursor(capture.screen("esc"), 37, 4, "esc keeps the cursor");
+    let armed = [(35, ending_at(ESC_HINT, 118)), (37, "❯\u{a0}/he".into())];
+    assert_rows(capture.screen("armed"), &armed, "a second esc arms");
+    assert_rows(capture.screen("expired"), &closed, "the hint expires");
+    let x = [
+        (35, "  No commands match \"/hxe\"".into()),
+        (37, "❯\u{a0}/hxe".into()),
+    ];
+    assert_rows(capture.screen("x"), &x, "typing reopens");
+    assert_drawn_cursor(capture.screen("x"), 37, 5, "x");
+    assert_rows(capture.screen("backspace"), &open, "backspace");
+    assert_rows(capture.screen("closed"), &closed, "closed again");
+    let mut cleared = blank(31..=35);
+    cleared.extend(composer_rows((120, 40), ""));
+    assert_rows(capture.screen("cleared"), &cleared, "close, arm, clear");
+    assert_rows(capture.screen("z"), &[(37, "❯\u{a0}z".into())], "z");
+    let unknown = [
+        (35, "  No commands match \"/nosuchcommand\"".into()),
+        (37, "❯\u{a0}/nosuchcommand".into()),
+    ];
+    assert_rows(capture.screen("unknown"), &unknown, "no match");
+    assert_drawn_cursor(capture.screen("unknown"), 37, 16, "no match");
+    let notice = "∷ Unknown command: /nosuchcommand".to_string();
+    let entered = [
+        (6, notice.clone()),
+        (7, String::new()),
+        (35, String::new()),
+        (37, "❯\u{a0}".into()),
+    ];
+    assert_rows(capture.screen("unknown enter"), &entered, "unknown");
+    let slash = [
+        (6, notice.clone()),
+        (31, entry(true, "/add-dir", described("/add-dir"), COLUMN)),
+    ];
+    assert_rows(capture.screen("slash"), &slash, "the menu over the notice");
+    let lone = [
+        (6, notice),
+        (7, String::new()),
+        (8, "❯ Commands are in the form /command [args]".into()),
+        (9, String::new()),
+        (37, "❯\u{a0}".into()),
+    ];
+    assert_rows(capture.screen("slash enter"), &lone, "a lone slash");
+    assert_eq!(history(&probe), ["/he", "/nosuchcommand", "/"]);
+    assert_profile(&probe, &["history.jsonl"], "dismissal");
+
+    // fixtures/discovery/unavailable-commands.json, --disable-slash-commands.
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let steps = [
+        composer(),
+        text("slash", "/"),
+        text("help", "help"),
+        keys("enter", &["Enter"]),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ];
+    let capture = probe.launch_with(
+        &["--disable-slash-commands"],
+        &workspace,
+        (120, 40),
+        &steps,
+        &[],
+    );
+    let mut slash = blank(31..=35);
+    slash.extend(composer_rows((120, 40), "/"));
+    assert_rows(capture.screen("slash"), &slash, "no menu");
+    let help = [
+        (34, String::new()),
+        (35, "  No commands match \"/help\"".into()),
+        (37, "❯\u{a0}/help".into()),
+    ];
+    assert_rows(capture.screen("help"), &help, "/help is unknown");
+    let enter = [
+        (6, "∷ Unknown command: /help".into()),
+        (37, "❯\u{a0}".into()),
+    ];
+    assert_rows(capture.screen("enter"), &enter, "/help enter");
+    assert_eq!(capture.exit_code(), 0);
+    probe.assert_no_provider_request();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn user_and_project_commands_in_the_menu() {
+    // fixtures/discovery/user-commands-120x40.json and project-commands-120x40.json, with
+    // Ryuzi's own folders (ADR 0004, ADR 0005).
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let user = probe.profile.join("commands");
+    let project = workspace.join(".ryuzi").join("commands");
+    let files = [
+        (user.join("aaa-probe.md"), "---\ndescription: Probe command whose name sorts first\n---\nSay hello.\n"),
+        (user.join("deploy.md"), "---\ndescription: Deploy the probe build to a target\nargument-hint: \"[environment] [--dry-run]\"\n---\nDeploy the probe build to $ARGUMENTS.\n"),
+        (user.join("zz-plain.md"), "Summarize the probe notes in one paragraph.\n\nKeep it short.\n"),
+        (user.join("review-pr.md"), "---\ndescription: Review a pull request (user copy)\n---\nUser copy: review pull request $ARGUMENTS.\n"),
+        (project.join("review-pr.md"), "---\ndescription: Review a pull request (project copy)\nargument-hint: \"<pr-number>\"\n---\nProject copy: review pull request $ARGUMENTS.\n"),
+        (project.join("frontend").join("component.md"), "---\ndescription: Scaffold a frontend component\nargument-hint: \"<name>\"\n---\nScaffold the component $ARGUMENTS.\n"),
+        (project.join("frontend").join("forms").join("field.md"), "---\ndescription: Add a form field\n---\nAdd the form field $ARGUMENTS.\n"),
+        (project.join("build.md"), "Build the probe workspace.\n"),
+    ];
+    for (path, content) in &files {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+    let steps = [
+        composer(),
+        text("open", "/"),
+        keys("user", &["Down"; 58]),
+        keys("project", &["Down"; 4]),
+        keys("esc", &["Esc"]),
+        keys("emptied", &["Backspace"]),
+        text("dep", "/dep"),
+        keys("dep tab", &["Tab"]),
+        keys("dep cleared", &["Backspace"; 8]),
+        text("zz", "/zz"),
+        keys("zz cleared", &["Backspace"; 3]),
+        text("front", "/front"),
+        keys("front tab", &["Tab"]),
+        keys("front cleared", &["Backspace"; 20]),
+        text("frontend f", "/frontend:f"),
+        keys("frontend f cleared", &["Backspace"; 11]),
+        text("rev", "/rev"),
+        keys("rev tab", &["Tab"]),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ];
+    let capture = probe.launch(&workspace, (120, 40), &steps);
+    // The longest name is now '/frontend:forms:field', 21 cells.
+    let column = 28;
+    let user_rows = [
+        entry(false, "/usage", described("/usage"), column),
+        entry(false, "/workflows", described("/workflows"), column),
+        entry(
+            true,
+            "/aaa-probe",
+            "Probe command whose name sorts first (user)",
+            column,
+        ),
+        entry(
+            false,
+            "/deploy",
+            "Deploy the probe build to a target (user)",
+            column,
+        ),
+        entry(
+            false,
+            "/review-pr",
+            "Review a pull request (user copy) (user)",
+            column,
+        ),
+    ];
+    assert_rows(
+        capture.screen("user"),
+        &from(31, &user_rows),
+        "user commands",
+    );
+    let project_rows = [
+        entry(
+            false,
+            "/review-pr",
+            "Review a pull request (user copy) (user)",
+            column,
+        ),
+        entry(
+            false,
+            "/zz-plain",
+            "Summarize the probe notes in one paragraph. (user)",
+            column,
+        ),
+        entry(
+            true,
+            "/build",
+            "Build the probe workspace. (project)",
+            column,
+        ),
+        entry(
+            false,
+            "/frontend:component",
+            "Scaffold a frontend component (project)",
+            column,
+        ),
+        entry(
+            false,
+            "/frontend:forms:field",
+            "Add a form field (project)",
+            column,
+        ),
+    ];
+    assert_rows(
+        capture.screen("project"),
+        &from(31, &project_rows),
+        "project commands",
+    );
+    let dep = [
+        (34, String::new()),
+        (
+            35,
+            entry(
+                true,
+                "/deploy",
+                "Deploy the probe build to a target (user)",
+                column,
+            ),
+        ),
+    ];
+    assert_rows(capture.screen("dep"), &dep, "/dep");
+    let dep_tab = [(37, "❯\u{a0}/deploy  [environment] [--dry-run]".into())];
+    assert_rows(capture.screen("dep tab"), &dep_tab, "/dep tab");
+    assert_drawn_cursor(capture.screen("dep tab"), 37, 10, "/dep tab");
+    let zz = [(
+        35,
+        entry(
+            true,
+            "/zz-plain",
+            "Summarize the probe notes in one paragraph. (user)",
+            column,
+        ),
+    )];
+    assert_rows(capture.screen("zz"), &zz, "/zz");
+    let front = [
+        (33, String::new()),
+        (
+            34,
+            entry(
+                true,
+                "/frontend:component",
+                "Scaffold a frontend component (project)",
+                column,
+            ),
+        ),
+        (
+            35,
+            entry(
+                false,
+                "/frontend:forms:field",
+                "Add a form field (project)",
+                column,
+            ),
+        ),
+    ];
+    assert_rows(capture.screen("front"), &front, "/front");
+    let front_tab = [(37, "❯\u{a0}/frontend:component  <name>".into())];
+    assert_rows(capture.screen("front tab"), &front_tab, "/front tab");
+    let frontend_f = [
+        (
+            34,
+            entry(
+                true,
+                "/frontend:forms:field",
+                "Add a form field (project)",
+                column,
+            ),
+        ),
+        (
+            35,
+            entry(
+                false,
+                "/frontend:component",
+                "Scaffold a frontend component (project)",
+                column,
+            ),
+        ),
+    ];
+    assert_rows(capture.screen("frontend f"), &frontend_f, "/frontend:f");
+    let rev = [
+        (34, String::new()),
+        (
+            35,
+            entry(
+                true,
+                "/review-pr",
+                "Review a pull request (user copy) (user)",
+                column,
+            ),
+        ),
+    ];
+    assert_rows(capture.screen("rev"), &rev, "/rev keeps the user copy");
+    assert_rows(
+        capture.screen("rev tab"),
+        &[(37, "❯\u{a0}/review-pr".into())],
+        "/rev tab",
+    );
+    assert_drawn_cursor(capture.screen("rev tab"), 37, 13, "/rev tab");
+    probe.assert_no_provider_request();
+}
+
+/// The workspace of fixtures/discovery/mention-list-80x24.json and file-mention.json.
+fn mention_workspace(workspace: &Path) {
+    let files = [
+        (
+            "README.md",
+            "# Probe workspace\n\nMention probe readme line.\n",
+        ),
+        ("notes.txt", "probe notes\n"),
+        ("secret.log", "secret probe line\n"),
+        (".gitignore", "secret.log\n"),
+        ("src/lib.rs", "pub fn probe() {}\n"),
+        ("src/app/main.rs", "fn main() {}\n"),
+        ("src/app/util.rs", "pub fn util() {}\n"),
+        ("docs/guide.md", "# Guide\n"),
+    ];
+    for (name, content) in files {
+        let path = workspace.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+}
+
+/// The rows of an @ list of `paths` on the five rows ending at `bottom`, bottom-aligned.
+fn list(bottom: usize, paths: &[&str], selected: Option<usize>) -> Vec<(usize, String)> {
+    let mut rows = blank(bottom - 4..=bottom);
+    let first = bottom + 1 - paths.len();
+    for (index, path) in paths.iter().enumerate() {
+        rows[first - (bottom - 4) + index].1 = mention(Some(index) == selected, path);
+    }
+    rows
+}
+
+/// Requires the two tied rows to hold `tied` in either order.
+fn assert_tied(capture: &Capture, label: &str, rows: [usize; 2], tied: [&str; 2]) {
+    let mut shown = [
+        row(capture.screen(label), rows[0]),
+        row(capture.screen(label), rows[1]),
+    ];
+    shown.sort();
+    let mut expected = tied.map(|path| mention(false, path));
+    expected.sort();
+    assert_eq!(shown, expected, "{label}: tied rows");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_mention_list_outside_git() {
+    // fixtures/discovery/mention-list-80x24.json.
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    mention_workspace(&workspace);
+    let steps = [
+        composer(),
+        text("at", "@"),
+        keys("down6", &["Down"; 6]),
+        keys("down7", &["Down"]),
+        keys("esc", &["Esc"]),
+        keys("emptied", &["Backspace"]),
+        text("sec", "look at @sec"),
+        keys("sec esc", &["Esc"]),
+        keys("sec cleared", &["Backspace"; 12]),
+        text("src", "@src"),
+        keys("src down", &["Down"; 2]),
+        keys("src tab", &["Tab"]),
+        keys("src esc", &["Esc"]),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ];
+    let capture = probe.launch(&workspace, (80, 24), &steps);
+    let top = [
+        ".gitignore",
+        "docs\\",
+        "notes.txt",
+        "README.md",
+        "secret.log",
+        "src\\",
+    ];
+    let mut at = list(19, &top[..5], None);
+    at.extend(composer_rows((80, 24), "@"));
+    assert_rows(capture.screen("at"), &at, "bare @");
+    assert_drawn_cursor(capture.screen("at"), 21, 3, "bare @");
+    assert_rows(
+        capture.screen("down6"),
+        &list(19, &top[1..], Some(4)),
+        "down 6",
+    );
+    assert_rows(
+        capture.screen("down7"),
+        &list(19, &top[..5], Some(0)),
+        "wraps",
+    );
+    let mut closed = blank(15..=19);
+    closed.extend(composer_rows((80, 24), "@"));
+    assert_rows(capture.screen("esc"), &closed, "esc");
+    let sec = [(18, String::new()), (19, mention(false, "secret.log"))];
+    assert_rows(
+        capture.screen("sec"),
+        &sec,
+        "outside git the ignored file is offered",
+    );
+    assert_drawn_cursor(capture.screen("sec"), 21, 14, "sec");
+    assert_rows(capture.screen("sec esc"), &blank(15..=19), "sec esc");
+    let head = [
+        (15, mention(false, "src\\")),
+        (16, mention(false, "src\\app\\")),
+        (17, mention(false, "src\\lib.rs")),
+    ];
+    assert_rows(capture.screen("src"), &head, "@src");
+    assert_tied(
+        &capture,
+        "src",
+        [18, 19],
+        ["src\\app\\main.rs", "src\\app\\util.rs"],
+    );
+    let tab = [
+        (15, mention(false, "src\\")),
+        (16, mention(true, "src\\app\\")),
+        (17, mention(false, "src\\lib.rs")),
+        (21, "❯\u{a0}@src\\".into()),
+    ];
+    assert_rows(
+        capture.screen("src tab"),
+        &tab,
+        "tab inserts the common prefix",
+    );
+    assert_drawn_cursor(capture.screen("src tab"), 21, 7, "src tab");
+    let mut esc = blank(15..=19);
+    esc.extend(composer_rows((80, 24), "@src\\"));
+    assert_rows(capture.screen("src esc"), &esc, "src esc");
+    assert_profile(&probe, &[], "mention list");
+
+    // fixtures/discovery/mention-file-kinds-120x40.json outside git.
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    fs::write(workspace.join("README.md"), "# Kinds workspace\n").unwrap();
+    fs::write(workspace.join(".gitignore"), "ignored.log\n").unwrap();
+    fs::write(workspace.join("ignored.log"), "ignored probe line\n").unwrap();
+    let mut blob = vec![0u8, 1, 2, 3];
+    blob.extend_from_slice(b"probe");
+    for _ in 0..8 {
+        blob.extend_from_slice(&[0x00, 0xff, 0xfe, 0x0a]);
+    }
+    fs::write(workspace.join("blob.bin"), blob).unwrap();
+    let big: String = (0..3000)
+        .map(|n| format!("big probe line {n:05} {}\n", "x".repeat(78)))
+        .collect();
+    fs::write(workspace.join("big.txt"), big).unwrap();
+    fs::write(workspace.join("empty.txt"), "").unwrap();
+    fs::create_dir(workspace.join("folder")).unwrap();
+    fs::write(workspace.join("folder").join("a.txt"), "a\n").unwrap();
+    fs::write(workspace.join("folder").join("b.txt"), "b\n").unwrap();
+    let mut steps = vec![composer(), text("at", "@"), keys("down8", &["Down"; 8])];
+    steps.push(keys("at cleared", &["Esc", "Backspace"]));
+    for (label, query) in [
+        ("ign", "@ign"),
+        ("blob", "@blob"),
+        ("big", "@big"),
+        ("empty", "@empty"),
+        ("fold", "@fold"),
+    ] {
+        steps.push(text(label, query));
+        let cleared = format!("{label} cleared");
+        steps.push(keys(&cleared, &vec!["Backspace"; query.len()]));
+    }
+    steps.push(keys("exit", &["Ctrl+C", "Ctrl+C"]));
+    steps.push(wait_exit("exited"));
+    let capture = probe.launch(&workspace, (120, 40), &steps);
+    let top = [".gitignore", "big.txt", "blob.bin", "empty.txt", "folder\\"];
+    assert_rows(capture.screen("at"), &list(35, &top, None), "kinds @");
+    let wrapped = [".gitignore", "big.txt", "blob.bin", "empty.txt", "folder\\"];
+    assert_rows(
+        capture.screen("down8"),
+        &list(35, &wrapped, Some(0)),
+        "seven, then wraps",
+    );
+    let ign = list(35, &["ignored.log", ".gitignore"], None);
+    assert_rows(capture.screen("ign"), &ign, "@ign");
+    for (label, path) in [
+        ("blob", "blob.bin"),
+        ("big", "big.txt"),
+        ("empty", "empty.txt"),
+    ] {
+        assert_rows(capture.screen(label), &list(35, &[path], None), label);
+    }
+    assert_rows(
+        capture.screen("fold"),
+        &[(33, mention(false, "folder\\"))],
+        "@fold",
+    );
+    assert_tied(
+        &capture,
+        "fold",
+        [34, 35],
+        ["folder\\a.txt", "folder\\b.txt"],
+    );
+    probe.assert_no_provider_request();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_mention_list_for_a_folder_a_line_range_and_a_spaced_path() {
+    // fixtures/discovery/mention-breadth-120x40.json, the list rows before each submission, in
+    // one launch: what a submitted mention sends needs a Provider (M2, ADR 0007).
+    let probe = Probe::new();
+    let run = probe.dir("run");
+    let workspace = probe.dir("run/ws");
+    probe.seed_profile(&[&workspace]);
+    let notes: String = (1..=6).map(|n| format!("note line {n}\n")).collect();
+    let files = [
+        ("README.md", "# Probe workspace\n".to_string()),
+        ("notes.txt", notes),
+        ("secret.log", "secret probe line\n".into()),
+        (".gitignore", "secret.log\n".into()),
+        ("src/lib.rs", "pub fn probe() {}\n".into()),
+        ("src/app/main.rs", "fn main() {}\n".into()),
+        ("src/app/util.rs", "pub fn util() {}\n".into()),
+        ("docs/guide.md", "# Guide\n".into()),
+        ("my notes.txt", "spaced line one\nspaced line two\n".into()),
+    ];
+    for (name, content) in &files {
+        let path = workspace.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+    fs::write(
+        run.join("outside.txt"),
+        "outside line one\noutside line two\n",
+    )
+    .unwrap();
+    let steps = [
+        composer(),
+        text("src", "look at @src"),
+        keys("src down", &["Down"]),
+        keys("src enter", &["Enter"]),
+        text("src please", "please"),
+        keys("src cleared", &["Backspace"; 22]),
+        text("range", "look at @notes.txt#L2-4 please"),
+        keys("range cleared", &["Backspace"; 30]),
+        text("my", "look at @my"),
+        keys("my down", &["Down"]),
+        keys("my enter", &["Enter"]),
+        text("my please", "please"),
+        keys("my cleared", &["Backspace"; 31]),
+        text("outside", "look at @..\\outside.txt please"),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ];
+    let capture = probe.launch(&workspace, (120, 40), &steps);
+    let head = [
+        (31, mention(false, "src\\")),
+        (32, mention(false, "src\\app\\")),
+        (33, mention(false, "src\\lib.rs")),
+        (37, "❯\u{a0}look at @src".to_string()),
+    ];
+    assert_rows(capture.screen("src"), &head, "look at @src");
+    assert_drawn_cursor(capture.screen("src"), 37, 14, "look at @src");
+    assert_tied(
+        &capture,
+        "src",
+        [34, 35],
+        ["src\\app\\main.rs", "src\\app\\util.rs"],
+    );
+    assert_rows(
+        capture.screen("src down"),
+        &[(31, mention(true, "src\\"))],
+        "src down",
+    );
+    assert_tied(
+        &capture,
+        "src down",
+        [34, 35],
+        ["src\\app\\main.rs", "src\\app\\util.rs"],
+    );
+    // Enter on a folder inserts its path, ending with '\', and one space.
+    let mut entered = blank(31..=35);
+    entered.extend(composer_rows((120, 40), "look at @src\\"));
+    assert_rows(capture.screen("src enter"), &entered, "src enter");
+    assert_drawn_cursor(capture.screen("src enter"), 37, 16, "src enter");
+    assert_rows(
+        capture.screen("src please"),
+        &[(37, "❯\u{a0}look at @src\\ please".to_string())],
+        "src please",
+    );
+    // Typed in one write, the list closes at the space.
+    let mut range = blank(31..=35);
+    range.extend(composer_rows((120, 40), "look at @notes.txt#L2-4 please"));
+    assert_rows(capture.screen("range"), &range, "line range");
+    assert_drawn_cursor(capture.screen("range"), 37, 32, "line range");
+    let mut my = blank(31..=34);
+    my.push((35, mention(false, "my notes.txt")));
+    my.push((37, "❯\u{a0}look at @my".into()));
+    assert_rows(capture.screen("my"), &my, "look at @my");
+    assert_drawn_cursor(capture.screen("my"), 37, 13, "look at @my");
+    assert_rows(
+        capture.screen("my down"),
+        &[(35, mention(true, "my notes.txt"))],
+        "my down",
+    );
+    // A path that holds a space is inserted in double quotes, then one space.
+    let mut quoted = blank(31..=35);
+    quoted.extend(composer_rows((120, 40), "look at @\"my notes.txt\""));
+    assert_rows(capture.screen("my enter"), &quoted, "my enter");
+    assert_drawn_cursor(capture.screen("my enter"), 37, 26, "my enter");
+    assert_rows(
+        capture.screen("my please"),
+        &[(37, "❯\u{a0}look at @\"my notes.txt\" please".to_string())],
+        "my please",
+    );
+    let mut outside = blank(31..=35);
+    outside.extend(composer_rows((120, 40), "look at @..\\outside.txt please"));
+    assert_rows(capture.screen("outside"), &outside, "outside the workspace");
+    assert_drawn_cursor(capture.screen("outside"), 37, 32, "outside the workspace");
+    assert_profile(&probe, &[], "mention breadth");
+    probe.assert_no_provider_request();
+}
+
+/// The folder that holds git, from this process's PATH.
+fn git_folder() -> PathBuf {
+    let path = env::var_os("PATH").expect("PATH");
+    env::split_paths(&path)
+        .find(|folder| folder.join("git.exe").is_file())
+        .expect("git on PATH")
+}
+
+/// Runs git in `dir` with a probe-local home and no system configuration.
+fn git(probe: &Probe, dir: &Path, args: &[&str]) {
+    let status = Command::new(git_folder().join("git.exe"))
+        .args(args)
+        .current_dir(dir)
+        .env("HOME", &probe.home)
+        .env("USERPROFILE", &probe.home)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_AUTHOR_DATE", "2026-12-01T00:00:00Z")
+        .env("GIT_COMMITTER_DATE", "2026-12-01T00:00:00Z")
+        .status()
+        .expect("run git");
+    assert!(status.success(), "git {args:?}");
+}
+
+fn commit_all(probe: &Probe, dir: &Path, message: &str) {
+    git(probe, dir, &["add", "-A"]);
+    git(probe, dir, &["commit", "-q", "-m", message]);
+}
+
+fn init_repository(probe: &Probe, dir: &Path) {
+    git(probe, dir, &["init", "-q", "-b", "master"]);
+    git(probe, dir, &["config", "user.name", "Probe User"]);
+    git(
+        probe,
+        dir,
+        &["config", "user.email", "probe@example.invalid"],
+    );
+}
+
+/// PATH with git on it, as the git fixtures ran, behind the git egress guard: git may use only
+/// file remotes and never prompts, and its ssh command is a stub that logs its arguments to
+/// `ssh.log` in the probe's `guard` folder and fails. [`assert_no_ssh`] checks the log.
+fn with_git(probe: &Probe) -> Vec<(&'static str, String)> {
+    let guard = probe.dir("guard");
+    let stub = guard.join("ssh-stub.sh");
+    let log = forward(&guard.join("ssh.log"));
+    fs::write(
+        &stub,
+        format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{log}'\nexit 255\n"),
+    )
+    .unwrap();
+    vec![
+        (
+            "PATH",
+            format!(r"C:\Windows\System32;C:\Windows;{}", git_folder().display()),
+        ),
+        ("GIT_ALLOW_PROTOCOL", "file".into()),
+        ("GIT_TERMINAL_PROMPT", "0".into()),
+        ("GIT_SSH_COMMAND", format!("sh '{}'", forward(&stub))),
+    ]
+}
+
+/// Fails if git ran the guard's ssh stub.
+fn assert_no_ssh(probe: &Probe) {
+    let log = probe.dir("guard").join("ssh.log");
+    let logged = fs::read_to_string(&log).unwrap_or_default();
+    assert!(logged.is_empty(), "git tried ssh: {logged}");
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_mention_list_in_git_workspaces() {
+    // fixtures/discovery/mention-list-git-commits-120x40.json.
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    mention_workspace(&workspace);
+    init_repository(&probe, &workspace);
+    commit_all(&probe, &workspace, "Add probe workspace");
+    fs::write(workspace.join("docs/guide.md"), "# Guide\n\nMore.\n").unwrap();
+    commit_all(&probe, &workspace, "Extend the guide");
+    let steps = [
+        composer(),
+        text("at", "@"),
+        keys("down8", &["Down"; 8]),
+        keys("at cleared", &["Esc", "Backspace"]),
+        text("sec", "@sec"),
+        keys("sec cleared", &["Backspace"; 4]),
+        text("app", "@app"),
+        keys("app down", &["Down"; 3]),
+        keys("app tab", &["Tab"]),
+        keys("app cleared", &["Backspace"; 8]),
+        text("src", "@src"),
+        keys("src down", &["Down"]),
+        keys("src tab", &["Tab"]),
+        keys("src esc", &["Esc"]),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ];
+    let capture = probe.launch_with(&[], &workspace, (120, 40), &steps, &with_git(&probe));
+    assert_no_ssh(&probe);
+    let top = [".git\\", ".gitignore", "docs\\", "notes.txt", "README.md"];
+    assert_rows(capture.screen("at"), &list(35, &top, None), "git @");
+    assert_rows(
+        capture.screen("down8"),
+        &list(35, &top, Some(0)),
+        "git @ wraps",
+    );
+    let mut sec = blank(31..=35);
+    sec.extend(composer_rows((120, 40), "@sec"));
+    assert_rows(
+        capture.screen("sec"),
+        &sec,
+        "the ignored file is not offered",
+    );
+    let app = ["src/app\\", "src/app/main.rs", "src/app/util.rs"];
+    assert_rows(capture.screen("app"), &list(35, &app, None), "@app");
+    let mut tab = list(35, &app, Some(2));
+    tab.push((37, "❯\u{a0}@src/app".into()));
+    assert_rows(capture.screen("app tab"), &tab, "@app tab");
+    assert_drawn_cursor(capture.screen("app tab"), 37, 10, "@app tab");
+    let src = [
+        "src\\",
+        "src/app\\",
+        "src/lib.rs",
+        "src/app/main.rs",
+        "src/app/util.rs",
+    ];
+    assert_rows(capture.screen("src down"), &list(35, &src, Some(0)), "@src");
+    let mut inserted = blank(31..=35);
+    inserted.extend(composer_rows((120, 40), "@src\\"));
+    assert_rows(
+        capture.screen("src tab"),
+        &inserted,
+        "tab inserts the entry",
+    );
+    assert_drawn_cursor(capture.screen("src tab"), 37, 8, "src tab");
+    let armed = [(35, ending_at(ESC_HINT, 118)), (37, "❯\u{a0}@src\\".into())];
+    assert_rows(capture.screen("src esc"), &armed, "esc with no list arms");
+
+    // fixtures/discovery/git-subfolder-and-worktree-120x40.json, the repository subfolder.
+    let probe = Probe::new();
+    let repo = probe.dir("run/repo");
+    mention_workspace(&repo);
+    let sub = repo.join("sub");
+    let files = [
+        (
+            repo.join(".ryuzi/commands/root-cmd.md"),
+            "---\ndescription: Root project command\n---\nRoot.\n",
+        ),
+        (sub.join("sub-notes.txt"), "sub notes\n"),
+        (sub.join("deep/leaf.rs"), "fn leaf() {}\n"),
+        (
+            sub.join(".ryuzi/commands/sub-cmd.md"),
+            "---\ndescription: Sub project command\n---\nSub.\n",
+        ),
+    ];
+    for (path, content) in &files {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+    // The @ index also holds the two project command files by their absolute paths, with every
+    // folder above them, so no query of the fixture's may match one of those.
+    let config = [files[0].0.clone(), files[3].0.clone()];
+    for query in ["READ", "leaf", "app", "notes"] {
+        assert_form(&config, query, &[], "git subfolder");
+    }
+    init_repository(&probe, &repo);
+    commit_all(&probe, &repo, "Add probe workspace");
+    probe.seed_profile(&[&repo, &sub]);
+    let steps = [
+        composer(),
+        text("at", "@"),
+        keys("at cleared", &["Esc", "Backspace"]),
+        text("read", "@READ"),
+        keys("read cleared", &["Backspace"; 5]),
+        text("leaf", "@leaf"),
+        keys("leaf cleared", &["Backspace"; 5]),
+        text("app", "@app"),
+        keys("app down", &["Down"; 3]),
+        keys("app tab", &["Tab"]),
+        keys(
+            "app cleared",
+            &[["Esc"].as_slice(), &["Backspace"; 12]].concat(),
+        ),
+        text("notes", "@notes"),
+        keys("notes cleared", &["Backspace"; 6]),
+        text("root", "/root-c"),
+        keys("root cleared", &["Backspace"; 7]),
+        text("sub", "/sub-c"),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ];
+    let capture = probe.launch_with(&[], &sub, (120, 40), &steps, &with_git(&probe));
+    assert_no_ssh(&probe);
+    let top = [".ryuzi\\", "deep\\", "sub-notes.txt"];
+    assert_rows(capture.screen("at"), &list(35, &top, None), "subfolder @");
+    assert_rows(
+        capture.screen("read"),
+        &list(35, &["..\\README.md"], None),
+        "@READ",
+    );
+    assert_rows(
+        capture.screen("leaf"),
+        &list(35, &["deep\\leaf.rs"], None),
+        "@leaf",
+    );
+    let app = [
+        "..\\src\\app\\",
+        "..\\src\\app\\main.rs",
+        "..\\src\\app\\util.rs",
+    ];
+    assert_rows(
+        capture.screen("app"),
+        &list(35, &app, None),
+        "subfolder @app",
+    );
+    let mut tab = list(35, &app, Some(2));
+    tab.push((37, "❯\u{a0}@..\\src\\app\\".into()));
+    assert_rows(capture.screen("app tab"), &tab, "subfolder tab");
+    assert_drawn_cursor(capture.screen("app tab"), 37, 14, "subfolder tab");
+    let notes = list(35, &["..\\notes.txt", "sub-notes.txt"], None);
+    assert_rows(capture.screen("notes"), &notes, "@notes");
+    let root = [(
+        35,
+        entry(true, "/root-cmd", "Root project command (project)", COLUMN),
+    )];
+    assert_rows(capture.screen("root"), &root, "the root's project command");
+    let sub_cmd = [(
+        35,
+        entry(true, "/sub-cmd", "Sub project command (project)", COLUMN),
+    )];
+    assert_rows(
+        capture.screen("sub"),
+        &sub_cmd,
+        "the subfolder's project command",
+    );
+
+    // The linked worktree, whose .git is a file.
+    let probe = Probe::new();
+    let main = probe.dir("run/main");
+    mention_workspace(&main);
+    let command = main.join(".ryuzi/commands/probe-cmd.md");
+    fs::create_dir_all(command.parent().unwrap()).unwrap();
+    fs::write(
+        &command,
+        "---\ndescription: Probe project command\n---\nSay the word probe.\n",
+    )
+    .unwrap();
+    init_repository(&probe, &main);
+    commit_all(&probe, &main, "Add probe workspace");
+    let wt = probe.dir("run").join("wt");
+    git(
+        &probe,
+        &main,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "wt-branch",
+            &wt.to_string_lossy(),
+        ],
+    );
+    // The worktree's own checkout of the command file is the one Ryuzi reads and indexes.
+    let config = [wt.join(".ryuzi/commands/probe-cmd.md")];
+    for query in ["app", "READ"] {
+        assert_form(&config, query, &[], "git worktree");
+    }
+    probe.seed_profile(&[&wt, &main]);
+    let steps = [
+        composer(),
+        text("at", "@"),
+        keys("at cleared", &["Esc", "Backspace"]),
+        text("app", "@app"),
+        keys("app cleared", &["Backspace"; 4]),
+        text("read", "@READ"),
+        keys("read cleared", &["Backspace"; 5]),
+        text("probe", "/probe-c"),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ];
+    let capture = probe.launch_with(&[], &wt, (120, 40), &steps, &with_git(&probe));
+    assert_no_ssh(&probe);
+    let top = [".git", ".gitignore", ".ryuzi\\", "docs\\", "notes.txt"];
+    assert_rows(capture.screen("at"), &list(35, &top, None), "worktree @");
+    let app = ["src/app\\", "src/app/main.rs", "src/app/util.rs"];
+    assert_rows(
+        capture.screen("app"),
+        &list(35, &app, None),
+        "worktree @app",
+    );
+    assert_rows(
+        capture.screen("read"),
+        &list(35, &["README.md"], None),
+        "worktree @READ",
+    );
+    let probe_cmd = [(
+        35,
+        entry(
+            true,
+            "/probe-cmd",
+            "Probe project command (project)",
+            COLUMN,
+        ),
+    )];
+    assert_rows(
+        capture.screen("probe"),
+        &probe_cmd,
+        "the worktree's project command",
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_menu_and_mention_list_in_the_classic_renderer() {
+    // fixtures/discovery/classic-renderer-120x40.json, launch 3.
+    const CLASSIC: &str = "{\n  \"theme\": \"auto\",\n  \"tui\": \"default\"\n}\n";
+    let classic: Vec<&str> = BUILT_INS
+        .iter()
+        .map(|(name, _)| *name)
+        .filter(|name| *name != "/scroll-speed")
+        .collect();
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    probe.write_settings(CLASSIC);
+    fs::write(workspace.join("README.md"), "# Probe\n").unwrap();
+    fs::write(workspace.join("notes.txt"), "notes\n").unwrap();
+    fs::create_dir(workspace.join("src")).unwrap();
+    fs::write(workspace.join("src").join("lib.rs"), "pub fn probe() {}\n").unwrap();
+    let steps = [
+        composer(),
+        text("open", "/"),
+        keys("up", &["Up"]),
+        keys("down", &["Down"]),
+        keys("esc", &["Esc"]),
+        keys("emptied", &["Backspace"]),
+        text("at", "look at @"),
+        text("src", "src"),
+        keys("tab", &["Tab"]),
+        keys("tab esc", &["Esc"]),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ];
+    let capture = probe.launch(&workspace, (120, 40), &steps);
+    let mut open = vec![(5, rule(120)), (6, "❯\u{a0}/".to_string()), (7, rule(120))];
+    open.extend(from(8, &entries(&classic[..19], Some(0), COLUMN)));
+    open.push((27, "    ↓ 42 more".into()));
+    assert_rows(capture.screen("open"), &open, "classic open");
+    assert_drawn_cursor(capture.screen("open"), 6, 3, "classic open");
+    let mut up = from(8, &entries(&classic[42..], Some(18), COLUMN));
+    up.push((27, "    ↑ 42 more".into()));
+    assert_rows(capture.screen("up"), &up, "classic up");
+    assert_rows(capture.screen("down"), &open, "classic down");
+    let closed = [
+        (6, "❯\u{a0}/".to_string()),
+        (7, rule(120)),
+        (8, String::new()),
+    ];
+    assert_rows(capture.screen("esc"), &closed, "classic esc");
+    let at = [
+        (6, "❯\u{a0}look at @".to_string()),
+        (8, mention(false, "notes.txt")),
+        (9, mention(false, "README.md")),
+        (10, mention(false, "src\\")),
+        (11, String::new()),
+    ];
+    assert_rows(capture.screen("at"), &at, "classic @");
+    let tab = [
+        (6, "❯\u{a0}look at @src\\".to_string()),
+        (8, mention(false, "src\\")),
+        (9, mention(false, "src\\lib.rs")),
+        (10, String::new()),
+    ];
+    assert_rows(capture.screen("tab"), &tab, "classic tab");
+    assert_drawn_cursor(capture.screen("tab"), 6, 15, "classic tab");
+    assert_rows(
+        capture.screen("tab esc"),
+        &[(8, String::new())],
+        "classic tab esc",
+    );
+
+    // fixtures/discovery/classic-renderer-80x24.json: unselected descriptions are cut.
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    probe.write_settings(CLASSIC);
+    let steps = [
+        composer(),
+        text("open", "/"),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ];
+    let capture = probe.launch(&workspace, (80, 24), &steps);
+    let room = 80 - 2 - COLUMN;
+    let mut open: Vec<(usize, String)> = classic[..11]
+        .iter()
+        .enumerate()
+        .map(|(index, name)| {
+            let shown = cut(described(name), room);
+            (8 + index, entry(index == 0, name, &shown, COLUMN))
+        })
+        .collect();
+    open.push((19, "    ↓ 50 more".into()));
+    assert_rows(capture.screen("open"), &open, "classic 80x24 open");
+    probe.assert_no_provider_request();
+}
+
+/// Deletes the draft: End, then `count` Backspaces.
+fn cleared(label: &str, count: usize) -> Step {
+    let mut names = vec!["End"];
+    names.extend(std::iter::repeat_n("Backspace", count));
+    keys(label, &names)
+}
+
+/// `text` cut from the left to `room` cells, starting with '…' when cut.
+fn cut_start(text: &str, room: usize) -> String {
+    let count = text.chars().count();
+    match count <= room {
+        true => text.to_owned(),
+        false => format!(
+            "…{}",
+            text.chars().skip(count + 1 - room).collect::<String>()
+        ),
+    }
+}
+
+/// `text` on one row of `room` cells, or wrapped at words onto two, the second cut with '…'.
+fn two_rows(text: &str, room: usize) -> Vec<String> {
+    if text.chars().count() <= room {
+        return vec![text.to_owned()];
+    }
+    let mut first = String::new();
+    let mut words = text.split(' ').peekable();
+    while let Some(word) = words.peek() {
+        let gap = usize::from(!first.is_empty());
+        if first.chars().count() + gap + word.chars().count() > room {
+            break;
+        }
+        if gap == 1 {
+            first.push(' ');
+        }
+        first.push_str(word);
+        words.next();
+    }
+    let rest = words.collect::<Vec<_>>().join(" ");
+    vec![first, cut(&rest, room)]
+}
+
+/// A menu entry's rows at `column` on a `width`-column screen: the label cut from the left to
+/// `column` - 6 cells and the description on the cells from `column` to `width` - 2.
+fn wrapped(
+    selected: bool,
+    label: &str,
+    description: &str,
+    column: usize,
+    width: usize,
+) -> Vec<String> {
+    let lines = two_rows(description, width - 2 - column);
+    let mut rows = vec![entry(
+        selected,
+        &cut_start(label, column - 6),
+        &lines[0],
+        column,
+    )];
+    rows.extend(lines.get(1).map(|line| continued(line, column)));
+    rows
+}
+
+/// Each entry's rows, the one at `selected` marked.
+fn blocks(
+    entries: &[(&str, &str)],
+    selected: Option<usize>,
+    column: usize,
+    width: usize,
+) -> Vec<Vec<String>> {
+    entries
+        .iter()
+        .enumerate()
+        .map(|(index, (label, description))| {
+            wrapped(Some(index) == selected, label, description, column, width)
+        })
+        .collect()
+}
+
+/// Built-in names with their descriptions.
+fn built_in(names: &[&'static str]) -> Vec<(&'static str, &'static str)> {
+    names.iter().map(|name| (*name, described(name))).collect()
+}
+
+/// Every built-in name in the unfiltered menu's order.
+fn every_built_in() -> Vec<&'static str> {
+    BUILT_INS.iter().map(|(name, _)| *name).collect()
+}
+
+/// `rows` bottom-aligned in the five-row window ending at screen row `bottom`.
+fn place(bottom: usize, rows: &[String]) -> Vec<(usize, String)> {
+    let mut placed = blank(bottom - 4..=bottom);
+    let first = bottom + 1 - rows.len();
+    for (index, text) in rows.iter().enumerate() {
+        placed[first + index - (bottom - 4)].1 = text.clone();
+    }
+    placed
+}
+
+/// The five-row window of `blocks` around the entry at `selected` (the first when nothing is
+/// selected), ending at screen row `bottom`, as the fixtures' windows hold whole entries: up to
+/// two rows of entries above the selected one, then the entries below while they fit, then
+/// more above while they fit.
+fn window(blocks: &[Vec<String>], selected: Option<usize>, bottom: usize) -> Vec<(usize, String)> {
+    let at = selected.unwrap_or(0);
+    let heights: Vec<usize> = blocks.iter().map(Vec::len).collect();
+    let (mut start, mut end, mut used, mut above) = (at, at + 1, heights[at], 0);
+    while start > 0 && used < 5 && above + heights[start - 1] <= 2 {
+        start -= 1;
+        above += heights[start];
+    }
+    used += above;
+    while end < blocks.len() && used + heights[end] <= 5 {
+        used += heights[end];
+        end += 1;
+    }
+    while start > 0 && used + heights[start - 1] <= 5 {
+        start -= 1;
+        used += heights[start];
+    }
+    place(bottom, &blocks[start..end].concat())
+}
+
+/// The selected row of the five-row window ending at `bottom`, without its marker.
+fn selected_in(screen: &Json, bottom: usize) -> String {
+    (bottom - 4..=bottom)
+        .map(|index| row(screen, index))
+        .find_map(|text| text.strip_prefix("  ❯ ").map(str::to_owned))
+        .unwrap_or_default()
+}
+
+/// Requires one of the five rows ending at `bottom` to read `expected`.
+fn assert_listed(screen: &Json, bottom: usize, expected: &str, context: &str) {
+    let rows: Vec<String> = (bottom - 4..=bottom)
+        .map(|index| row(screen, index))
+        .collect();
+    assert!(
+        rows.iter().any(|text| text == expected.trim_end()),
+        "{context}: {expected:?} is not in {rows:#?}"
+    );
+}
+
+/// Requires none of the five rows ending at `bottom` to hold `needle`.
+fn assert_not_listed(screen: &Json, bottom: usize, needle: &str, context: &str) {
+    let rows: Vec<String> = (bottom - 4..=bottom)
+        .map(|index| row(screen, index))
+        .collect();
+    assert!(
+        !rows.iter().any(|text| text.contains(needle)),
+        "{context}: {needle:?} is in {rows:#?}"
+    );
+}
+
+/// `count` presses of Down, each its own step `{prefix} {n}`.
+fn walk(prefix: &str, count: usize) -> Vec<Step> {
+    (1..=count)
+        .map(|press| keys(&format!("{prefix} {press}"), &["Down"]))
+        .collect()
+}
+
+/// The selected rows after each step of [`walk`].
+fn walked(capture: &Capture, prefix: &str, count: usize, bottom: usize) -> Vec<String> {
+    (1..=count)
+        .map(|press| selected_in(capture.screen(&format!("{prefix} {press}")), bottom))
+        .collect()
+}
+
+/// The workspace of fixtures/discovery/mention-keys-*.json and menu-and-mention-list-*.json.
+fn keys_workspace(workspace: &Path) {
+    let files = [
+        ("README.md", "# Probe workspace\n"),
+        ("notes.txt", "probe notes\n"),
+        ("alpha.txt", "alpha\n"),
+        ("alpine/one.txt", "one\n"),
+        ("docs/guide.md", "# Guide\n"),
+    ];
+    for (name, content) in files {
+        let path = workspace.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+}
+
+/// Ryuzi's '/he' list, without the bundled skills.
+const HE: [&str; 7] = [
+    "/help",
+    "/theme",
+    "/rewind",
+    "/tasks",
+    "/fork",
+    "/subtask",
+    "/team-onboarding",
+];
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_menu_and_mention_keys_in_the_default_renderer() {
+    for size in [(120, 40), (80, 24)] {
+        menu_keys(size);
+        mention_keys(size);
+    }
+}
+
+/// fixtures/discovery/menu-keys-{size}.json, launch 2. Enter on /theme opens /theme's picker in
+/// the comparator, which is /theme's own entry, so it is left out; the mid-draft '/sim' lists a
+/// bundled skill there, which Ryuzi does not ship, so Ryuzi lists nothing and Tab does nothing.
+fn menu_keys(size: (usize, usize)) {
+    let (width, height) = size;
+    let (bottom, draft) = (height - 5, height - 3);
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let steps = [
+        composer(),
+        text("he", "/he"),
+        keys("he down", &["Down"]),
+        keys("he tab", &["Tab"]),
+        cleared("tab cleared", 7),
+        text("again", "/he"),
+        keys("up", &["Up"]),
+        keys("up down", &["Down"]),
+        keys("up again", &["Up"]),
+        keys("up twice", &["Up"]),
+        cleared("he cleared", 3),
+        text("slash", "/"),
+        keys("page down", &["PageDown"]),
+        keys("page down again", &["PageDown"]),
+        keys("page up", &["PageUp"]),
+        keys("down", &["Down"]),
+        keys("page up again", &["PageUp"]),
+        keys("esc", &["Esc"]),
+        keys("esc again", &["Esc"]),
+        sleep("later", 2500),
+        text("reopened", "he"),
+        keys("h", &["Backspace"]),
+        keys("lone slash", &["Backspace"]),
+        keys("emptied", &["Backspace"]),
+        text("hello", "hello"),
+        keys("home", &["Home"]),
+        text("no match", "/"),
+        keys("unslashed", &["Backspace"]),
+        cleared("hello cleared", 5),
+        text("mid slash", "hello /"),
+        text("sim", "sim"),
+        keys("sim tab", &["Tab"]),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ];
+    let capture = probe.launch(&workspace, size, &steps);
+    let context = |step: &str| format!("menu keys {width}x{height} {step}");
+    let he = |selected| {
+        window(
+            &blocks(&built_in(&HE), selected, COLUMN, width),
+            selected,
+            bottom,
+        )
+    };
+    let with_draft = |mut rows: Vec<(usize, String)>, text: &str| {
+        rows.extend(composer_rows(size, text));
+        rows
+    };
+    let check = |step: &str, rows: &[(usize, String)], column: usize| {
+        assert_rows(capture.screen(step), rows, &context(step));
+        assert_drawn_cursor(capture.screen(step), draft, column, &context(step));
+    };
+    check("he", &with_draft(he(Some(0)), "/he"), 5);
+    check("he down", &he(Some(1)), 5);
+    check(
+        "he tab",
+        &with_draft(blank(bottom - 4..=bottom), "/theme"),
+        9,
+    );
+    check("again", &he(Some(0)), 5);
+    check("up", &he(Some(6)), 5);
+    check("up down", &he(Some(0)), 5);
+    check("up again", &he(Some(6)), 5);
+    check("up twice", &he(Some(5)), 5);
+    let all = built_in(&every_built_in());
+    let unfiltered = |selected| window(&blocks(&all, selected, COLUMN, width), selected, bottom);
+    check("slash", &with_draft(unfiltered(Some(0)), "/"), 3);
+    for step in ["page down", "page down again", "page up"] {
+        check(step, &unfiltered(Some(0)), 3);
+    }
+    check("down", &unfiltered(Some(1)), 3);
+    check("page up again", &unfiltered(Some(1)), 3);
+    check("esc", &with_draft(blank(bottom - 4..=bottom), "/"), 3);
+    let armed = vec![(bottom, ending_at(ESC_HINT, width - 2))];
+    check("esc again", &with_draft(armed, "/"), 3);
+    check("later", &with_draft(blank(bottom - 4..=bottom), "/"), 3);
+    check("reopened", &with_draft(he(Some(0)), "/he"), 5);
+    // '/h' lists /help, /hooks and /theme first, as the fixture's rows do.
+    let h = entries(&["/help", "/hooks", "/theme"], Some(0), COLUMN);
+    check("h", &from(bottom - 4, &h), 4);
+    check("lone slash", &with_draft(unfiltered(Some(0)), "/"), 3);
+    check("emptied", &with_draft(blank(bottom - 4..=bottom), ""), 2);
+    check("hello", &with_draft(blank(bottom - 4..=bottom), "hello"), 7);
+    check("home", &with_draft(blank(bottom - 4..=bottom), "hello"), 2);
+    let none = vec![(bottom, "  No commands match \"/hello\"".to_string())];
+    check("no match", &with_draft(none, "/hello"), 3);
+    check(
+        "unslashed",
+        &with_draft(blank(bottom - 4..=bottom), "hello"),
+        2,
+    );
+    check(
+        "mid slash",
+        &with_draft(blank(bottom - 4..=bottom), "hello /"),
+        9,
+    );
+    check(
+        "sim",
+        &with_draft(blank(bottom - 4..=bottom), "hello /sim"),
+        12,
+    );
+    check(
+        "sim tab",
+        &with_draft(blank(bottom - 4..=bottom), "hello /sim"),
+        12,
+    );
+    assert_eq!(capture.exit_code(), 0, "{}", context("exit"));
+    assert_profile(&probe, &[], &context("files"));
+    probe.assert_no_provider_request();
+}
+
+/// fixtures/discovery/mention-keys-{size}.json, launch 3, without the built-in agent rows (M6)
+/// and the submission of a prompt (M2).
+fn mention_keys(size: (usize, usize)) {
+    let (width, height) = size;
+    let (bottom, draft) = (height - 5, height - 3);
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    keys_workspace(&workspace);
+    let steps = [
+        composer(),
+        text("alp", "@alp"),
+        keys("alp down", &["Down"]),
+        keys("alp tab", &["Tab"]),
+        cleared("c1", 9),
+        text("alp2", "@alp"),
+        keys("alp2 down", &["Down", "Down"]),
+        keys("alp2 tab", &["Tab"]),
+        cleared("c2", 11),
+        text("alp3", "@alp"),
+        keys("alp3 down", &["Down"]),
+        keys("alp3 enter", &["Enter"]),
+        cleared("c3", 9),
+        text("alp4", "@alp"),
+        keys("alp4 down", &["Down", "Down"]),
+        keys("alp4 enter", &["Enter"]),
+        cleared("c4", 11),
+        text("alp5", "@alp"),
+        keys("alp5 tab", &["Tab"]),
+        cleared("c5", 9),
+        text("alp6", "@alp"),
+        keys("alp6 up", &["Up"]),
+        keys("alp6 up2", &["Up"]),
+        keys("alp6 down", &["Down"]),
+        keys("alp6 down2", &["Down"]),
+        cleared("c6", 4),
+        text("read", "look at @READ"),
+        keys("left", &["Left"]),
+        keys("left2", &["Left"]),
+        keys("read esc", &["Esc"]),
+        text("x", "X"),
+        cleared("c7", 14),
+        text("no", "look at @no"),
+        keys("n", &["Backspace"]),
+        keys("at", &["Backspace"]),
+        keys("look at", &["Backspace"]),
+        cleared("c8", 8),
+        text("please", "look at  please"),
+        keys_apart("lefts", &["Left"; 7], 30),
+        text("mid read", "@READ"),
+        keys("mid down", &["Down"]),
+        keys("mid enter", &["Enter"]),
+        cleared("c9", 26),
+        text("read again", "@READ"),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ];
+    let capture = probe.launch(&workspace, size, &steps);
+    let context = |step: &str| format!("mention keys {width}x{height} {step}");
+    let with_draft = |mut rows: Vec<(usize, String)>, text: &str| {
+        rows.extend(composer_rows(size, text));
+        rows
+    };
+    let check = |step: &str, rows: &[(usize, String)], column: usize| {
+        assert_rows(capture.screen(step), rows, &context(step));
+        assert_drawn_cursor(capture.screen(step), draft, column, &context(step));
+    };
+    let alp = ["alpine\\", "alpha.txt", "alpine\\one.txt"];
+    let closed = || blank(bottom - 4..=bottom);
+    for step in ["alp", "alp2", "alp3", "alp4", "alp5", "alp6"] {
+        check(step, &with_draft(list(bottom, &alp, None), "@alp"), 6);
+    }
+    check("alp down", &list(bottom, &alp, Some(0)), 6);
+    // A folder goes in with one space after it, as the drawn cursor shows.
+    check("alp tab", &with_draft(closed(), "@alpine\\"), 11);
+    check("alp2 down", &list(bottom, &alp, Some(1)), 6);
+    check("alp2 tab", &with_draft(closed(), "@alpha.txt"), 13);
+    check("alp3 enter", &with_draft(closed(), "@alpine\\"), 11);
+    check("alp4 enter", &with_draft(closed(), "@alpha.txt"), 13);
+    check("alp5 tab", &with_draft(closed(), "@alpine\\"), 11);
+    check("alp6 up", &list(bottom, &alp, Some(2)), 6);
+    check("alp6 up2", &list(bottom, &alp, Some(1)), 6);
+    check("alp6 down", &list(bottom, &alp, Some(2)), 6);
+    check("alp6 down2", &list(bottom, &alp, Some(0)), 6);
+    let readme = list(bottom, &["README.md"], None);
+    check("read", &with_draft(readme.clone(), "look at @READ"), 15);
+    check("left", &readme, 14);
+    check("left2", &readme, 13);
+    check("read esc", &with_draft(closed(), "look at @READ"), 13);
+    check("x", &with_draft(closed(), "look at @REXAD"), 14);
+    let no = list(bottom, &["notes.txt", "alpine\\one.txt"], None);
+    check("no", &with_draft(no, "look at @no"), 13);
+    // notes.txt leads '@n'; the comparator's built-in agent rows below it are masked.
+    let first = (bottom - 4..=bottom)
+        .map(|index| row(capture.screen("n"), index))
+        .find(|text| !text.is_empty());
+    assert_eq!(first, Some(mention(false, "notes.txt")), "{}", context("n"));
+    assert_drawn_cursor(capture.screen("n"), draft, 12, &context("n"));
+    let top = ["alpha.txt", "alpine\\", "docs\\", "notes.txt", "README.md"];
+    check("at", &with_draft(list(bottom, &top, None), "look at @"), 11);
+    check("look at", &with_draft(closed(), "look at"), 10);
+    check("please", &with_draft(closed(), "look at  please"), 17);
+    check("lefts", &with_draft(closed(), "look at  please"), 10);
+    check(
+        "mid read",
+        &with_draft(readme.clone(), "look at @READ please"),
+        15,
+    );
+    check("mid down", &list(bottom, &["README.md"], Some(0)), 15);
+    let inserted = "look at @README.md  please";
+    check("mid enter", &with_draft(closed(), inserted), 21);
+    check("read again", &with_draft(readme, "@READ"), 7);
+    assert_eq!(capture.exit_code(), 0, "{}", context("exit"));
+    assert_profile(&probe, &[], &context("files"));
+    probe.assert_no_provider_request();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn contributed_commands_in_the_default_renderer() {
+    // fixtures/discovery/contributed-commands-120x40.json and -80x24.json, launch 2, with the
+    // profile's commands/ (ADR 0004). Ryuzi reads no skills, so /probe-dup shows the user
+    // command's description where the comparator shows the user skill's (masked).
+    for (size, column) in [((120, 40), 38), ((80, 24), 36)] {
+        contributed_commands(size, column);
+    }
+}
+
+fn contributed_commands(size: (usize, usize), column: usize) {
+    let (width, height) = size;
+    let (bottom, draft) = (height - 5, height - 3);
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let files = [
+        ("commands/help.md", "---\ndescription: Probe user command named like the built-in help\n---\nSay the word userhelp.\n"),
+        ("commands/simplify.md", "---\ndescription: Probe user command named like a bundled skill\n---\nSay the word usersimplify.\n"),
+        ("commands/probe-dup.md", "---\ndescription: Probe user command that shares its name with a user skill\n---\nSay the word dupcommand.\n"),
+        ("skills/probe-dup/SKILL.md", "---\nname: probe-dup\ndescription: Probe user skill that shares its name with a user command\n---\nSay the word dupskill.\n"),
+        ("commands/bad-front.md", "---\ndescription: [unclosed\nargument-hint: <x>\n---\nBody line of the probe command with invalid front matter.\n"),
+        ("commands/bad-quote.md", "---\ndescription: \"unterminated quote\nargument-hint: <y>\n---\nBody line of the probe command whose front matter does not parse.\n"),
+        ("commands/team/deploy-x.md", "---\ndescription: Probe command in a profile subfolder\nargument-hint: \"[target]\"\n---\nSay team deploy.\n"),
+        ("commands/team/nested/leaf.md", "---\ndescription: Probe command two subfolders down\n---\nSay leaf.\n"),
+        ("commands/probe-command-with-a-long-name.md", "---\ndescription: User command with a 30-character name\n---\nSay hello.\n"),
+        ("commands/long-desc.md", "---\ndescription: Probe user command whose description is long enough to wrap at eighty columns and then some more words\n---\nSay long.\n"),
+    ];
+    for (name, content) in files {
+        let path = probe.profile.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+    let steps = [
+        composer(),
+        text("open", "/"),
+        keys("esc", &["Esc"]),
+        cleared("c0", 1),
+        text("hel", "/hel"),
+        cleared("c1", 4),
+        text("simp", "/simp"),
+        cleared("c2", 5),
+        text("probe", "/probe-d"),
+        keys("probe tab", &["Tab"]),
+        cleared("c3", 11),
+        text("bad", "/bad"),
+        keys("bad tab", &["Tab"]),
+        cleared("c4", 11),
+        text("team", "/team"),
+        keys("team down", &["Down"]),
+        keys("team tab", &["Tab"]),
+        cleared("c5", 17),
+        text("leaf", "/leaf"),
+        cleared("c6", 5),
+        text("long", "/long"),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ];
+    let capture = probe.launch(&workspace, size, &steps);
+    let context = |step: &str| format!("contributed commands {width}x{height} {step}");
+    let check = |step: &str, entries: &[(&str, &str)], selected: Option<usize>, text: &str| {
+        let mut rows = window(&blocks(entries, selected, column, width), selected, bottom);
+        rows.extend(composer_rows(size, text));
+        assert_rows(capture.screen(step), &rows, &context(step));
+        let cursor = 2 + text.chars().count();
+        assert_drawn_cursor(capture.screen(step), draft, cursor, &context(step));
+    };
+    let typed = |step: &str, text: &str, cursor: usize| {
+        let mut rows = blank(bottom - 4..=bottom);
+        rows.extend(composer_rows(size, text));
+        assert_rows(capture.screen(step), &rows, &context(step));
+        assert_drawn_cursor(capture.screen(step), draft, cursor, &context(step));
+    };
+    check("open", &built_in(&every_built_in()), Some(0), "/");
+    typed("esc", "/", 3);
+    let user_help = (
+        "/help",
+        "Probe user command named like the built-in help (user)",
+    );
+    let help = [
+        user_help,
+        ("/help", described("/help")),
+        ("/team-onboarding", described("/team-onboarding")),
+    ];
+    check("hel", &help, Some(0), "/hel");
+    let simplify = (
+        "/simplify",
+        "Probe user command named like a bundled skill (user)",
+    );
+    check("simp", &[simplify], Some(0), "/simp");
+    let long_name = (
+        "/probe-command-with-a-long-name",
+        "User command with a 30-character name (user)",
+    );
+    let dup = (
+        "/probe-dup",
+        "Probe user command that shares its name with a user skill (user)",
+    );
+    check("probe", &[dup, long_name], Some(0), "/probe-d");
+    typed("probe tab", "/probe-dup", 13);
+    let bad = [
+        ("/bad-front", "[unclosed (user)"),
+        (
+            "/bad-quote",
+            "Body line of the probe command whose front matter does not parse. (user)",
+        ),
+    ];
+    check("bad", &bad, Some(0), "/bad");
+    typed("bad tab", "/bad-front  <x>", 13);
+    let team = [
+        (
+            "/team:deploy-x",
+            "Probe command in a profile subfolder (user)",
+        ),
+        ("/team-onboarding", described("/team-onboarding")),
+        (
+            "/team:nested:leaf",
+            "Probe command two subfolders down (user)",
+        ),
+        ("/terminal-setup", described("/terminal-setup")),
+    ];
+    check("team", &team, Some(0), "/team");
+    let mut down = window(&blocks(&team, Some(1), column, width), Some(1), bottom);
+    down.extend(composer_rows(size, "/team"));
+    assert_rows(capture.screen("team down"), &down, &context("team down"));
+    typed("team tab", "/team-onboarding", 19);
+    let leaf = [
+        (
+            "/team:nested:leaf",
+            "Probe command two subfolders down (user)",
+        ),
+        ("/release-notes", described("/release-notes")),
+        ("/clear", described("/clear")),
+    ];
+    check("leaf", &leaf, Some(0), "/leaf");
+    let long = [
+        (
+            "/long-desc",
+            "Probe user command whose description is long enough to wrap at eighty columns and then some more words (user)",
+        ),
+        long_name,
+        ("/login", described("/login")),
+        ("/logout", described("/logout")),
+    ];
+    check("long", &long, Some(0), "/long");
+    assert_eq!(capture.exit_code(), 0, "{}", context("exit"));
+    probe.assert_no_provider_request();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_menu_and_mention_list_at_narrow_sizes() {
+    // fixtures/discovery/menu-and-mention-list-70x24.json, -60x20.json and -40x20.json, at
+    // Ryuzi's own column: 23 at 70 and 60 columns, held at floor(2 * 40 / 5) + 4 = 20 at 40.
+    for (size, column) in [((70, 24), COLUMN), ((60, 20), COLUMN), ((40, 20), 20)] {
+        narrow(size, column);
+    }
+}
+
+fn narrow(size: (usize, usize), column: usize) {
+    let (width, height) = size;
+    let (bottom, draft) = (height - 5, height - 3);
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    keys_workspace(&workspace);
+    let steps = [
+        composer(),
+        text("open", "/"),
+        keys("up", &["Up"]),
+        keys("down", &["Down"]),
+        keys("esc", &["Esc"]),
+        cleared("c1", 1),
+        text("he", "/he"),
+        keys("tab", &["Tab"]),
+        cleared("c2", 6),
+        text("at", "@"),
+        keys("at walk", &["Down"; 6]),
+        keys("at esc", &["Esc"]),
+        cleared("c3", 1),
+        text("alp", "@alp"),
+        keys("alp walk", &["Down"; 5]),
+        keys("alp tab", &["Tab"]),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ];
+    let capture = probe.launch(&workspace, size, &steps);
+    let context = |step: &str| format!("narrow {width}x{height} {step}");
+    let check = |step: &str, rows: &[(usize, String)], text: &str, cursor: usize| {
+        let mut rows = rows.to_vec();
+        rows.extend(composer_rows(size, text));
+        assert_rows(capture.screen(step), &rows, &context(step));
+        assert_drawn_cursor(capture.screen(step), draft, cursor, &context(step));
+    };
+    let all = built_in(&every_built_in());
+    let last = all.len() - 1;
+    let unfiltered = |selected| window(&blocks(&all, selected, column, width), selected, bottom);
+    check("open", &unfiltered(Some(0)), "/", 3);
+    check("up", &unfiltered(Some(last)), "/", 3);
+    check("down", &unfiltered(Some(0)), "/", 3);
+    check("esc", &blank(bottom - 4..=bottom), "/", 3);
+    let he = window(
+        &blocks(&built_in(&HE), Some(0), column, width),
+        Some(0),
+        bottom,
+    );
+    check("he", &he, "/he", 5);
+    check("tab", &blank(bottom - 4..=bottom), "/help  [command]", 8);
+    let top = ["alpha.txt", "alpine\\", "docs\\", "notes.txt", "README.md"];
+    check("at", &list(bottom, &top, None), "@", 3);
+    check("at walk", &list(bottom, &top, Some(0)), "@", 3);
+    check("at esc", &blank(bottom - 4..=bottom), "@", 3);
+    let alp = ["alpine\\", "alpha.txt", "alpine\\one.txt"];
+    check("alp", &list(bottom, &alp, None), "@alp", 6);
+    check("alp walk", &list(bottom, &alp, Some(1)), "@alp", 6);
+    check("alp tab", &blank(bottom - 4..=bottom), "@alpha.txt", 13);
+    assert_eq!(capture.exit_code(), 0, "{}", context("exit"));
+    probe.assert_no_provider_request();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_mention_list_in_git_at_80x24() {
+    // fixtures/discovery/mention-list-git-commits-80x24.json, without the built-in agent rows
+    // (M6), git on PATH behind the egress guard.
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    mention_workspace(&workspace);
+    init_repository(&probe, &workspace);
+    commit_all(&probe, &workspace, "Add probe workspace");
+    fs::write(workspace.join("docs/guide.md"), "# Guide\n\nMore.\n").unwrap();
+    commit_all(&probe, &workspace, "Extend the guide");
+    let mut steps = vec![composer(), text("at", "@")];
+    steps.extend(walk("at", 8));
+    steps.extend([
+        keys("at esc", &["Esc"]),
+        cleared("c1", 1),
+        text("sec", "@sec"),
+        cleared("c2", 4),
+        text("app", "@app"),
+        keys("app down", &["Down"; 3]),
+        keys("app tab", &["Tab"]),
+        cleared("c3", 8),
+        text("src", "@src"),
+        keys("src down", &["Down"]),
+        keys("src tab", &["Tab"]),
+        keys("src esc", &["Esc"]),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ]);
+    let capture = probe.launch_with(&[], &workspace, (80, 24), &steps, &with_git(&probe));
+    assert_no_ssh(&probe);
+    let top = [".git\\", ".gitignore", "docs\\", "notes.txt", "README.md"];
+    let mut at = list(19, &top, None);
+    at.extend(composer_rows((80, 24), "@"));
+    assert_rows(capture.screen("at"), &at, "git 80x24 @");
+    assert_drawn_cursor(capture.screen("at"), 21, 3, "git 80x24 @");
+    let every = [
+        ".git\\",
+        ".gitignore",
+        "docs\\",
+        "notes.txt",
+        "README.md",
+        "secret.log",
+        "src\\",
+        ".git\\",
+    ];
+    let every: Vec<String> = every.iter().map(|path| format!("+ {path}")).collect();
+    assert_eq!(walked(&capture, "at", 8, 19), every, "git 80x24 walk");
+    let mut closed = blank(15..=19);
+    closed.extend(composer_rows((80, 24), "@"));
+    assert_rows(capture.screen("at esc"), &closed, "git 80x24 esc");
+    let mut sec = blank(15..=19);
+    sec.extend(composer_rows((80, 24), "@sec"));
+    assert_rows(capture.screen("sec"), &sec, "git 80x24 @sec");
+    let app = ["src/app\\", "src/app/main.rs", "src/app/util.rs"];
+    let mut listed = list(19, &app, None);
+    listed.extend(composer_rows((80, 24), "@app"));
+    assert_rows(capture.screen("app"), &listed, "git 80x24 @app");
+    let mut tab = list(19, &app, Some(2));
+    tab.extend(composer_rows((80, 24), "@src/app"));
+    assert_rows(capture.screen("app tab"), &tab, "git 80x24 @app tab");
+    assert_drawn_cursor(capture.screen("app tab"), 21, 10, "git 80x24 @app tab");
+    let src = [
+        "src\\",
+        "src/app\\",
+        "src/lib.rs",
+        "src/app/main.rs",
+        "src/app/util.rs",
+    ];
+    assert_rows(
+        capture.screen("src"),
+        &list(19, &src, None),
+        "git 80x24 @src",
+    );
+    assert_rows(
+        capture.screen("src down"),
+        &list(19, &src, Some(0)),
+        "git 80x24 down",
+    );
+    let mut inserted = blank(15..=19);
+    inserted.extend(composer_rows((80, 24), "@src\\"));
+    assert_rows(capture.screen("src tab"), &inserted, "git 80x24 @src tab");
+    assert_drawn_cursor(capture.screen("src tab"), 21, 8, "git 80x24 @src tab");
+    assert_rows(
+        capture.screen("src esc"),
+        &composer_rows((80, 24), "@src\\"),
+        "git 80x24 @src esc",
+    );
+    assert_drawn_cursor(capture.screen("src esc"), 21, 8, "git 80x24 @src esc");
+    assert_eq!(capture.exit_code(), 0);
+    probe.assert_no_provider_request();
+}
+
+/// The agents of fixtures/discovery/agent-mentions-120x40.json, under Ryuzi's folders: the
+/// profile's agents/ (ADR 0004) and the Workspace's .ryuzi/agents/ (ADR 0005). Returns the
+/// agent files, which the @ index holds by their absolute paths.
+fn agent_files(profile: &Path, workspace: &Path) -> Vec<PathBuf> {
+    let agent = |name: &str, description: Option<&str>| {
+        let described = description.map_or(String::new(), |text| format!("description: {text}\n"));
+        format!("---\nname: {name}\n{described}---\nYou are {name}. Reply briefly.\n")
+    };
+    let user = profile.join("agents");
+    let project = workspace.join(".ryuzi").join("agents");
+    let agents = [
+        (user.join("probe-user-agent.md"), agent("probe-user-agent", Some("Probe user agent for mention checks"))),
+        (user.join("shared-agent.md"), agent("shared-agent", Some("Shared agent (user copy)"))),
+        (
+            user.join("agent-with-a-much-longer-probe-name.md"),
+            agent("agent-with-a-much-longer-probe-name", Some("Probe agent whose description is long enough to be cut at the end of the mention row")),
+        ),
+        (user.join("no-description-agent.md"), agent("no-description-agent", None)),
+        (project.join("probe-project-agent.md"), agent("probe-project-agent", Some("Probe project agent for mention checks"))),
+        (project.join("shared-agent.md"), agent("shared-agent", Some("Shared agent (project copy)"))),
+    ];
+    let others = [
+        (
+            workspace.join("README.md"),
+            "# Agent mention workspace\n".to_string(),
+        ),
+        (
+            workspace.join("notes.txt"),
+            "agent probe notes\n".to_string(),
+        ),
+        (
+            workspace.join("src").join("lib.rs"),
+            "pub fn probe() {}\n".to_string(),
+        ),
+    ];
+    for (path, content) in agents.iter().chain(&others) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+    agents.into_iter().map(|(path, _)| path).collect()
+}
+
+/// An @ list row of an agent at `width` columns, among agents whose longest label is
+/// `longest` cells: '* ', the label 'name (agent)', spaces to cell 6 + the label column + 3,
+/// where the label column is the longest label held to 40% of the width but never less than
+/// this label, then the description cut to 60 cells and to end before cell `width` - 2.
+fn agent_row(
+    selected: bool,
+    name: &str,
+    description: &str,
+    longest: usize,
+    width: usize,
+) -> String {
+    let marker = if selected { "  ❯ " } else { "    " };
+    let label = format!("{name} (agent)");
+    let held = label.chars().count().max(longest.min(width * 2 / 5));
+    let gap = " ".repeat(held - label.chars().count() + 3);
+    let shown = cut(&cut(description, 60), width - 8 - held - 3);
+    format!("{marker}* {label}{gap}{shown}")
+}
+
+/// `path` as a file row of `width - 8` cells holds it: cut in its head so that its last
+/// segment stays whole after '…', or to its last cells after '…' when that segment is too
+/// long.
+fn shortened(path: &str, width: usize) -> String {
+    let room = width - 8;
+    let count = path.chars().count();
+    if count <= room {
+        return path.to_owned();
+    }
+    let split = path.rfind('/').or_else(|| path.rfind('\\')).unwrap_or(0);
+    let tail = &path[split..];
+    let tail_count = tail.chars().count();
+    if tail_count >= room - 1 {
+        return cut_start(path, room);
+    }
+    let head: String = path.chars().take(room - 1 - tail_count).collect();
+    format!("{head}…{tail}")
+}
+
+/// A file row of an absolute path at `width` columns.
+fn far(selected: bool, path: &Path, folder: bool, width: usize) -> String {
+    let mut text = path.to_string_lossy().into_owned();
+    if folder {
+        text.push('\\');
+    }
+    mention(selected, &shortened(&text, width))
+}
+
+/// A folder as the @ index holds it, with a trailing separator.
+fn folder_text(folder: &Path) -> String {
+    format!("{}\\", folder.to_string_lossy())
+}
+
+/// The absolute paths the @ index holds for the `config` files Ryuzi reads its commands and
+/// agents from: each file, and each folder above it up to the drive root.
+fn indexed(config: &[PathBuf]) -> Vec<String> {
+    let mut paths = Vec::new();
+    for file in config {
+        let folders = file
+            .ancestors()
+            .skip(1)
+            .filter(|folder| folder.parent().is_some())
+            .map(folder_text);
+        for path in std::iter::once(file.to_string_lossy().into_owned()).chain(folders) {
+            if !paths.contains(&path) {
+                paths.push(path);
+            }
+        }
+    }
+    paths
+}
+
+/// The paths of [`indexed`] that hold the letters of `query` in order, sorted: ignoring case
+/// unless the query has a capital letter, as the @ index matches.
+fn matching(config: &[PathBuf], query: &str) -> Vec<String> {
+    let exact = query.chars().any(char::is_uppercase);
+    let mut found: Vec<String> = indexed(config)
+        .into_iter()
+        .filter(|path| {
+            let mut letters = query.chars().peekable();
+            let path = if exact {
+                path.clone()
+            } else {
+                path.to_lowercase()
+            };
+            for c in path.chars() {
+                if letters.peek() == Some(&c) {
+                    letters.next();
+                }
+            }
+            letters.peek().is_none()
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+/// Fails unless the absolute paths of the @ index that match `query` are `expected`. A match
+/// may take its letters from the probe root and from the folders and files below it together,
+/// so a root whose path supplies some of them adds rows to the fixture's form, and moves the
+/// others: the run then cannot reproduce that form.
+fn assert_form(config: &[PathBuf], query: &str, expected: &[String], form: &str) {
+    let mut expected = expected.to_vec();
+    expected.sort();
+    assert_eq!(
+        matching(config, query),
+        expected,
+        "{form}: the absolute paths of the @ index that hold the letters of '{query}' in order \
+         are not the form's; with the probe root's letters, other paths match: set \
+         RYUZI_TEST_ROOT to a folder whose path does not supply them"
+    );
+}
+
+#[test]
+fn the_form_guard_sees_letters_split_between_the_root_and_the_files() {
+    // The standards review of wave 8: 's' from 'ryuzi-probes', 'h' and 'a' from 'root-head',
+    // 'r' and 'e' from 'profile' and 'd' from 'no-description' make the agent file without a
+    // description match '@shared', and so every other agent file. Under 'r2' only the three
+    // of form A match.
+    let config = |root: &str| {
+        let profile = Path::new(root).join("profile").join("agents");
+        let project = Path::new(root).join("ws").join(".ryuzi").join("agents");
+        let mut files: Vec<PathBuf> = [
+            "probe-user-agent.md",
+            "shared-agent.md",
+            "agent-with-a-much-longer-probe-name.md",
+            "no-description-agent.md",
+        ]
+        .iter()
+        .map(|name| profile.join(name))
+        .collect();
+        files.extend(["probe-project-agent.md", "shared-agent.md"].map(|name| project.join(name)));
+        files
+    };
+    let shared = |root: &str| -> Vec<String> {
+        [
+            r"profile\agents\shared-agent.md",
+            r"ws\.ryuzi\agents\shared-agent.md",
+            r"profile\agents\agent-with-a-much-longer-probe-name.md",
+        ]
+        .iter()
+        .map(|path| format!(r"{root}\{path}"))
+        .collect()
+    };
+    let good = r"D:\ryuzi-probes\p04w8-std\r2\p1-0-1";
+    let mut expected = shared(good);
+    expected.sort();
+    assert_eq!(matching(&config(good), "shared"), expected);
+    let bad = r"D:\ryuzi-probes\p04w8-std\root-head\p1-0-1";
+    let mut expected: Vec<String> = config(bad)
+        .iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect();
+    expected.sort();
+    assert_eq!(matching(&config(bad), "shared"), expected);
+    // Every folder above a file is indexed, up to the drive root.
+    let held = indexed(&config(good));
+    assert!(held.contains(&r"D:\ryuzi-probes\".to_string()));
+    assert!(!held.contains(&r"D:\".to_string()));
+}
+
+#[test]
+fn the_git_guard_sees_a_root_that_supplies_a_querys_letters() {
+    // The parity check of be4a5c8 (evidence ce804774-6b60-4c80-8277-94b3ffea864b) ran
+    // the_mention_list_in_git_workspaces under '...\parity-p04\t': its 'a' and the 'p' of 'p04'
+    // and of the probe's own folder spell '@app' in the indexed path of the root's command file,
+    // so the subfolder's list gained rows. A root without them adds none. A query with a capital
+    // letter matches only in its own case.
+    let config = |root: &str| {
+        let run = Path::new(root).join("run").join("repo");
+        [
+            run.join(r".ryuzi\commands\root-cmd.md"),
+            run.join(r"sub\.ryuzi\commands\sub-cmd.md"),
+        ]
+    };
+    let bad = r"D:\ryuzi-probes\parity-p04\t\p1-0-1";
+    assert!(matching(&config(bad), "app")
+        .contains(&format!(r"{bad}\run\repo\.ryuzi\commands\root-cmd.md")));
+    let good = r"D:\ryuzi-probes\p04w8fix3\t\p1-0-1";
+    for query in ["READ", "leaf", "app", "notes"] {
+        assert!(matching(&config(good), query).is_empty(), "{query}");
+    }
+    let lower = r"D:\ryuzi-probes\read\t\p1-0-1";
+    assert!(matching(&config(lower), "READ").is_empty());
+    assert!(!matching(&config(lower), "read").is_empty());
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn agent_rows_in_the_mention_list() {
+    // fixtures/discovery/agent-mentions-120x40.json, launches 2 and 3, form A: no folder above
+    // the loaded agent files holds a query's letters, alone or with the folders and files below
+    // it. Built-in agent rows wait for M6.
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let config = agent_files(&probe.profile, &workspace);
+    let profile_agents = probe.profile.join("agents");
+    let workspace_agents = workspace.join(".ryuzi").join("agents");
+    let file = |folder: &Path, name: &str| folder.join(name).to_string_lossy().into_owned();
+    let shared_files = [
+        file(&profile_agents, "shared-agent.md"),
+        file(&workspace_agents, "shared-agent.md"),
+        file(&profile_agents, "agent-with-a-much-longer-probe-name.md"),
+    ];
+    assert_form(&config, "shared", &shared_files, "form A");
+    let no_desc = [file(&profile_agents, "no-description-agent.md")];
+    assert_form(&config, "no-desc", &no_desc, "form A");
+    let mut agent_paths: Vec<String> = config
+        .iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect();
+    agent_paths.extend([folder_text(&profile_agents), folder_text(&workspace_agents)]);
+    assert_form(&config, "agent", &agent_paths, "form A");
+    let mut steps = vec![composer(), text("at", "@")];
+    steps.extend(walk("at", 9));
+    steps.extend([
+        keys("at esc", &["Esc"]),
+        cleared("c1", 1),
+        text("shared", "@shared"),
+    ]);
+    steps.extend(walk("shared", 6));
+    steps.extend([
+        keys("shared esc", &["Esc"]),
+        cleared("c2", 7),
+        text("agent", "@agent"),
+    ]);
+    steps.extend(walk("agent", 3));
+    steps.extend([
+        keys("agent enter", &["Enter"]),
+        cleared("c3", 24),
+        text("no-desc", "@no-desc"),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ]);
+    let capture = probe.launch(&workspace, (120, 40), &steps);
+    let longest = "agent-with-a-much-longer-probe-name (agent)"
+        .chars()
+        .count();
+    let long = |selected| {
+        agent_row(
+            selected,
+            "agent-with-a-much-longer-probe-name",
+            "Probe agent whose description is long enough to be cut at the end of the mention row",
+            longest,
+            120,
+        )
+    };
+    let project = |selected| {
+        agent_row(
+            selected,
+            "probe-project-agent",
+            "Probe project agent for mention checks",
+            longest,
+            120,
+        )
+    };
+    let user = |selected| {
+        agent_row(
+            selected,
+            "probe-user-agent",
+            "Probe user agent for mention checks",
+            longest,
+            120,
+        )
+    };
+    let shared = |selected, longest| {
+        agent_row(
+            selected,
+            "shared-agent",
+            "Shared agent (project copy)",
+            longest,
+            120,
+        )
+    };
+    let mut at = vec![
+        mention(false, ".ryuzi\\"),
+        mention(false, "notes.txt"),
+        mention(false, "README.md"),
+        mention(false, "src\\"),
+        long(false),
+    ];
+    let mut rows = place(35, &at);
+    rows.extend(composer_rows((120, 40), "@"));
+    assert_rows(capture.screen("at"), &rows, "bare @");
+    assert_drawn_cursor(capture.screen("at"), 37, 3, "bare @");
+    // The launch folder's entries, then the agents in the order of their names.
+    let first = at[0].clone();
+    at.extend([project(false), user(false), shared(false, longest), first]);
+    let unmarked: Vec<String> = at.iter().map(|text| text[4..].to_owned()).collect();
+    assert_eq!(walked(&capture, "at", 9, 35), unmarked, "bare @ walk");
+    // '@shared': the relative path, the project's agent (it hides the user's), then the
+    // absolute paths of the agent files that hold the letters.
+    let shared_label = "shared-agent (agent)".chars().count();
+    let rows = [
+        mention(false, ".ryuzi\\agents\\shared-agent.md"),
+        shared(false, shared_label),
+        far(false, &profile_agents.join("shared-agent.md"), false, 120),
+        far(false, &workspace_agents.join("shared-agent.md"), false, 120),
+        far(
+            false,
+            &profile_agents.join("agent-with-a-much-longer-probe-name.md"),
+            false,
+            120,
+        ),
+    ];
+    let mut expected = place(35, &rows);
+    expected.extend(composer_rows((120, 40), "@shared"));
+    assert_rows(capture.screen("shared"), &expected, "@shared");
+    let shared_walk: Vec<String> = rows
+        .iter()
+        .chain(&rows[..1])
+        .map(|text| text[4..].to_owned())
+        .collect();
+    assert_eq!(
+        walked(&capture, "shared", 6, 35),
+        shared_walk,
+        "@shared walk"
+    );
+    let rows = [
+        mention(false, ".ryuzi\\agents\\"),
+        long(false),
+        shared(false, longest),
+        user(false),
+        project(false),
+    ];
+    let mut expected = place(35, &rows);
+    expected.extend(composer_rows((120, 40), "@agent"));
+    assert_rows(capture.screen("agent"), &expected, "@agent");
+    let agent_walk: Vec<String> = rows[..3].iter().map(|text| text[4..].to_owned()).collect();
+    assert_eq!(walked(&capture, "agent", 3, 35), agent_walk, "@agent walk");
+    let mut entered = blank(31..=35);
+    entered.extend(composer_rows((120, 40), "@\"shared-agent (agent)\""));
+    assert_rows(capture.screen("agent enter"), &entered, "enter on an agent");
+    assert_drawn_cursor(capture.screen("agent enter"), 37, 26, "enter on an agent");
+    // An agent without a description is not loaded; its file is still indexed.
+    let mut expected = place(
+        35,
+        &[far(
+            false,
+            &profile_agents.join("no-description-agent.md"),
+            false,
+            120,
+        )],
+    );
+    expected.extend(composer_rows((120, 40), "@no-desc"));
+    assert_rows(capture.screen("no-desc"), &expected, "@no-desc");
+    assert_eq!(capture.exit_code(), 0);
+    assert_profile(
+        &probe,
+        &[
+            "agents",
+            "agents/agent-with-a-much-longer-probe-name.md",
+            "agents/no-description-agent.md",
+            "agents/probe-user-agent.md",
+            "agents/shared-agent.md",
+        ],
+        "agent rows",
+    );
+    probe.assert_no_provider_request();
+
+    // Form B: the run directory's own name holds every query's letters, so it and each folder
+    // below it that holds a loaded agent file match too, and no folder above it does.
+    let probe = Probe::new();
+    let run = probe.dir("shared-agent-no-desc-1");
+    let workspace = probe.dir(r"shared-agent-no-desc-1\ws");
+    let profile = probe.dir(r"shared-agent-no-desc-1\profile");
+    probe.seed_profile(&[&workspace]);
+    fs::copy(probe.global_state_path(), profile.join(".ryuzi.json")).unwrap();
+    let config = agent_files(&profile, &workspace);
+    let mut below: Vec<String> = config
+        .iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect();
+    below.extend(
+        [
+            run.clone(),
+            workspace.clone(),
+            profile.clone(),
+            workspace.join(".ryuzi"),
+            profile.join("agents"),
+            workspace.join(".ryuzi").join("agents"),
+        ]
+        .iter()
+        .map(|folder| folder_text(folder)),
+    );
+    assert_form(&config, "no-desc", &below, "form B");
+    let mut steps = vec![composer(), text("no-desc", "@no-desc")];
+    steps.extend(walk("no-desc", 12));
+    steps.extend([keys("exit", &["Ctrl+C", "Ctrl+C"]), wait_exit("exited")]);
+    let profile_env = [("RYUZI_CONFIG_DIR", profile.to_string_lossy().into_owned())];
+    let capture = probe.launch_with(&[], &workspace, (120, 40), &steps, &profile_env);
+    let agents = profile.join("agents");
+    let project_agents = workspace.join(".ryuzi").join("agents");
+    let mut expected = [
+        far(false, &agents.join("no-description-agent.md"), false, 120),
+        far(false, &run, true, 120),
+        far(false, &workspace, true, 120),
+        far(false, &profile, true, 120),
+        far(false, &workspace.join(".ryuzi"), true, 120),
+        far(false, &agents, true, 120),
+        far(false, &project_agents, true, 120),
+        far(false, &agents.join("shared-agent.md"), false, 120),
+        far(false, &agents.join("probe-user-agent.md"), false, 120),
+        far(false, &project_agents.join("shared-agent.md"), false, 120),
+        far(
+            false,
+            &project_agents.join("probe-project-agent.md"),
+            false,
+            120,
+        ),
+        far(
+            false,
+            &agents.join("agent-with-a-much-longer-probe-name.md"),
+            false,
+            120,
+        ),
+    ]
+    .iter()
+    .map(|text| text[4..].to_owned())
+    .collect::<Vec<_>>();
+    let mut seen = walked(&capture, "no-desc", 12, 35);
+    assert_eq!(seen[0], expected[0], "form B: the agent file first");
+    seen.sort();
+    expected.sort();
+    assert_eq!(
+        seen, expected,
+        "form B: the run directory and the folders below it"
+    );
+    assert_eq!(capture.exit_code(), 0);
+    probe.assert_no_provider_request();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn an_agent_mention_label_in_the_draft() {
+    // fixtures/discovery/agent-and-resource-mentions-120x40.json, launch 2, without the MCP
+    // resource rows (the MCP client's ticket) and the submission (M2): the relative path and
+    // the agent lead the list in every run-directory form.
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let agent = workspace.join(".ryuzi/agents/probe-agent.md");
+    fs::create_dir_all(agent.parent().unwrap()).unwrap();
+    fs::write(
+        &agent,
+        "---\nname: probe-agent\ndescription: Probe agent for mention tests\n---\nYou are the probe agent. Reply briefly.\n",
+    )
+    .unwrap();
+    let mut steps = vec![composer(), text("probe", "@probe-ag")];
+    steps.extend(walk("probe", 2));
+    steps.extend([
+        keys("probe esc", &["Esc"]),
+        cleared("c1", 9),
+        text("label", "@\"probe-agent (agent)\" say hello"),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ]);
+    let capture = probe.launch(&workspace, (120, 40), &steps);
+    let label = "probe-agent (agent)".chars().count();
+    let lead = vec![
+        "+ .ryuzi\\agents\\probe-agent.md".to_string(),
+        agent_row(
+            false,
+            "probe-agent",
+            "Probe agent for mention tests",
+            label,
+            120,
+        )[4..]
+            .to_owned(),
+    ];
+    assert_eq!(walked(&capture, "probe", 2, 35), lead, "@probe-ag");
+    let mut typed = blank(31..=35);
+    typed.extend(composer_rows(
+        (120, 40),
+        "@\"probe-agent (agent)\" say hello",
+    ));
+    assert_rows(capture.screen("label"), &typed, "the label typed");
+    assert_drawn_cursor(capture.screen("label"), 37, 34, "the label typed");
+    assert_eq!(capture.exit_code(), 0);
+    probe.assert_no_provider_request();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn hidden_hosted_and_color_commands() {
+    // ADR 0038: hidden built-ins listed only for their exact name (evidence 72a1d676, case
+    // hidden120), hosted-service commands not available in Ryuzi (ADR 0022), and /color's nine
+    // choices (fixtures/discovery/argument-commands.json, launches 1 and 2).
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let hidden = [
+        ("/agents", "(removed) Ask Ryuzi to create/manage subagents, or edit .ryuzi/agents/"),
+        ("/heapdump", "Dump the JS heap to the Desktop; on Linux with no Desktop folder, the home directory"),
+        ("/pro-trial-expired", "Options shown when the hosted plan trial has ended"),
+        ("/workflow-launch-exec", "Execute a server-launched workflow handoff (workflow_launch event sessions only)"),
+        ("/__remote-workflow", "Run the workflow script delivered in this session environment (server-launched sessions only)"),
+        ("/sandbox", "◯ sandbox disabled (⏎ to configure)"),
+    ];
+    let mut steps = vec![composer()];
+    for (name, _) in hidden {
+        steps.push(text(name, name));
+        steps.push(cleared(&format!("{name} cleared"), name.len()));
+    }
+    steps.extend([
+        text("/agent", "/agent"),
+        cleared("/agent cleared", 6),
+        text("/AGENTS", "/AGENTS"),
+        cleared("/AGENTS cleared", 7),
+        text("open", "/"),
+        keys("open esc", &["Esc"]),
+        cleared("open cleared", 1),
+        text("log", "/log"),
+        cleared("log cleared", 4),
+        text("upgrade", "/upgrade"),
+        keys("upgrade enter", &["Enter"]),
+        text("extra", "/extra-usage"),
+        keys("extra enter", &["Enter"]),
+        text("feedback", "/feedback"),
+        keys("feedback enter", &["Enter"]),
+        text("mobile", "/mobile now"),
+        keys("mobile enter", &["Enter"]),
+        text("radio", "/radio"),
+        keys("radio enter", &["Enter"]),
+        text("col", "/col"),
+        keys("color tab", &["Tab"]),
+        keys("color down", &["Down"]),
+    ]);
+    steps.push(keys("color wrap", &["Down"; 9]));
+    steps.extend([
+        keys("color up", &["Up"]),
+        keys("color chosen", &["Tab"]),
+        cleared("color cleared", 14),
+        text("mauve", "/color mauve"),
+        keys("mauve enter", &["Enter"]),
+        // Two spaces after the name (evidence ce804774-6b60-4c80-8277-94b3ffea864b, spaces120).
+        text("color spaced", "/color  mauve"),
+        keys("color spaced enter", &["Enter"]),
+        text("hlp spaced", "/hlp  me  now"),
+        keys("hlp spaced enter", &["Enter"]),
+        text("upgrade spaced", "/upgrade  now"),
+        keys("upgrade spaced enter", &["Enter"]),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ]);
+    let capture = probe.launch(&workspace, (120, 40), &steps);
+    for (name, description) in hidden {
+        let shown = wrapped(true, name, description, COLUMN, 120);
+        assert_listed(capture.screen(name), 35, &shown[0], name);
+    }
+    assert_not_listed(
+        capture.screen("/agent"),
+        35,
+        "/agents ",
+        "'/agent' does not list /agents",
+    );
+    let agents = wrapped(true, hidden[0].0, hidden[0].1, COLUMN, 120);
+    assert_listed(capture.screen("/AGENTS"), 35, &agents[0], "/AGENTS");
+    // The unfiltered menu holds no hidden command, and they leave the column at 23.
+    let all = built_in(&every_built_in());
+    let mut open = window(&blocks(&all, Some(0), COLUMN, 120), Some(0), 35);
+    open.extend(composer_rows((120, 40), "/"));
+    assert_rows(capture.screen("open"), &open, "unfiltered");
+    let log = [
+        entry(true, "/login", "Switch Provider accounts", COLUMN),
+        entry(
+            false,
+            "/logout",
+            "Sign out from your Provider account",
+            COLUMN,
+        ),
+    ];
+    for text in &log {
+        assert_listed(capture.screen("log"), 35, text, "/log");
+    }
+    let none = [
+        (35, "  No commands match \"/upgrade\"".to_string()),
+        (37, "❯\u{a0}/upgrade".into()),
+    ];
+    assert_rows(capture.screen("upgrade"), &none, "/upgrade is never listed");
+    let notices = [
+        (6, "∷ /upgrade is not available in Ryuzi."),
+        (8, "∷ Unknown command: /extra-usage"),
+        (10, "∷ /feedback is not available in Ryuzi."),
+        (12, "∷ /mobile is not available in Ryuzi."),
+        (14, "∷ /radio is not available in Ryuzi."),
+    ];
+    let steps = [
+        "upgrade enter",
+        "extra enter",
+        "feedback enter",
+        "mobile enter",
+        "radio enter",
+    ];
+    for (count, step) in steps.iter().enumerate() {
+        let mut rows: Vec<(usize, String)> = notices[..=count]
+            .iter()
+            .map(|(row, text)| (*row, text.to_string()))
+            .collect();
+        rows.push((37, "❯\u{a0}".into()));
+        assert_rows(capture.screen(step), &rows, step);
+    }
+    let feedback = entry(
+        true,
+        "/feedback",
+        "Send feedback to the hosted service or report a bug",
+        COLUMN,
+    );
+    assert_listed(capture.screen("feedback"), 35, &feedback, "/feedback");
+    let radio = entry(true, "/radio", "Listen to the hosted lo-fi radio", COLUMN);
+    assert_listed(capture.screen("radio"), 35, &radio, "/radio");
+    let choices = [
+        "red", "blue", "green", "yellow", "purple", "orange", "pink", "cyan", "default",
+    ];
+    let choice =
+        |name: &str, selected: bool| format!("{}{name}", if selected { "  ❯ " } else { "    " });
+    let shown = |range: std::ops::Range<usize>, selected: Option<usize>| -> Vec<(usize, String)> {
+        (31..)
+            .zip(range)
+            .map(|(row, index)| (row, choice(choices[index], Some(index) == selected)))
+            .collect()
+    };
+    let mut tab = shown(0..5, None);
+    tab.push((
+        37,
+        "❯\u{a0}/color  [red|blue|green|yellow|purple|orange|pink|cyan|default]".into(),
+    ));
+    assert_rows(capture.screen("color tab"), &tab, "/color tab");
+    assert_drawn_cursor(capture.screen("color tab"), 37, 9, "/color tab");
+    assert_rows(
+        capture.screen("color down"),
+        &shown(0..5, Some(0)),
+        "/color down",
+    );
+    assert_rows(
+        capture.screen("color wrap"),
+        &shown(0..5, Some(0)),
+        "/color wraps",
+    );
+    assert_rows(
+        capture.screen("color up"),
+        &shown(4..9, Some(8)),
+        "/color up wraps",
+    );
+    let mut chosen = blank(31..=35);
+    chosen.push((37, "❯\u{a0}/color default".into()));
+    assert_rows(
+        capture.screen("color chosen"),
+        &chosen,
+        "/color tab inserts the choice",
+    );
+    assert_drawn_cursor(capture.screen("color chosen"), 37, 16, "/color chosen");
+    let refusal = "  ⎿ \u{a0}\"mauve\" isn't an available color. Options: red, blue, green, yellow, purple, orange, pink, cyan, default";
+    let refused = [
+        (14, "∷ /radio is not available in Ryuzi.".to_string()),
+        (15, String::new()),
+        (16, "❯ /color mauve".into()),
+        (17, refusal.into()),
+        (37, "❯\u{a0}".into()),
+    ];
+    assert_rows(capture.screen("mauve enter"), &refused, "/color mauve");
+    // The transcript shows the line with one space; the history keeps it as typed. Under
+    // /upgrade's notice, its arguments follow, as under the comparator's refusal.
+    let spaced = [
+        (18, String::new()),
+        (19, "❯ /color mauve".into()),
+        (20, refusal.into()),
+        (21, String::new()),
+        (22, "∷ Unknown command: /hlp. Did you mean /help?".into()),
+        (23, String::new()),
+        (24, "∷ Args from unknown skill: me  now".into()),
+        (25, String::new()),
+        (26, "∷ /upgrade is not available in Ryuzi.".into()),
+        (27, String::new()),
+        (28, "∷ Args from /upgrade: now".into()),
+        (29, String::new()),
+        (37, "❯\u{a0}".into()),
+    ];
+    assert_rows(
+        capture.screen("upgrade spaced enter"),
+        &spaced,
+        "two spaces after the name",
+    );
+    assert_eq!(capture.exit_code(), 0);
+    assert_eq!(
+        history(&probe),
+        [
+            "/upgrade",
+            "/extra-usage",
+            "/feedback",
+            "/mobile now",
+            "/radio",
+            "/color mauve",
+            "/color  mauve",
+            "/hlp  me  now",
+            "/upgrade  now"
+        ]
+    );
+    assert_profile(&probe, &["history.jsonl"], "hidden and hosted");
+    probe.assert_no_provider_request();
+}

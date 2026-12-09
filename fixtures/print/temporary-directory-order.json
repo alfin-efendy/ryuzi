@@ -65,9 +65,11 @@
       "emptyAfterExit": ["{tempA}", "{tempB}", "{tempD}"]
     }
   ],
-  "unmeasured": {
+  "neitherTempNorTmp": {
     "temporaryVariables": {},
-    "reason": "With neither TEMP nor TMP set, the runtime's own fallback decides the root. The bundle takes it from the runtime's os.tmpdir(). The executable embeds that runtime module, whose Windows rule is TEMP, then TMP (an empty value counts as unset), then SystemRoot, else windir, followed by \\temp; with neither of those set either, the relative path undefined\\temp. It is Node's rule, not the Win32 order (TMP, TEMP, USERPROFILE, the Windows directory). Every probe sets SystemRoot to the Windows directory, which the socket layer needs for the case's loopback request, so claude/ would be created in the machine-wide Windows temp directory, outside the per-run directories. Pointing SystemRoot at a per-run directory would change the case. So this case was not run.",
+    "fixture": "fixtures/print/temporary-root-without-temp-or-tmp.json",
+    "evidenceId": "09c4fbb8-7b62-4387-b3e0-884107ebd033",
+    "summary": "With neither TEMP nor TMP set (or both empty), claude/ goes under SystemRoot\\temp, else windir\\temp, else the relative undefined\\temp, each created when missing. Measured with SystemRoot and windir pointed into the run's own directories as a stated condition (ADR 0031), which changes whether the loopback request can be sent; see that fixture.",
     "staticReadingEvidenceId": "66118c2d-87cd-4144-91c5-97712b3e6677"
   },
   "expected": {
@@ -91,5 +93,5 @@
     "The file-watch probe is transient (ADR 0015): in one of the two TMP-only runs the process exited after the probe was removed, leaving claude/ alone, and every other run left the probe. Compare the persistent claude/ only; under ADR 0019 Ryuzi's counterpart is an empty ryuzi/ in the same place.",
     "Profile entries are the comparator's own layout under its configuration directory, as in fixtures/print/stdin-text.json; they are recorded, not prescribed."
   ],
-  "coverage": "Six arrangements of TEMP, TMP, CLAUDE_CODE_TMPDIR and CLAUDE_TMPDIR, twice each, with print mode answering a prompt on stdin. Not covered: neither TEMP nor TMP set (see unmeasured), empty or relative values, a root that does not exist, and the tree a tool call adds under claude/ (fixtures/settings/permission-allow-vs-deny-print.json)."
+  "coverage": "Six arrangements of TEMP, TMP, CLAUDE_CODE_TMPDIR and CLAUDE_TMPDIR, twice each, with print mode answering a prompt on stdin. Neither TEMP nor TMP set, and both empty, are in fixtures/print/temporary-root-without-temp-or-tmp.json (see neitherTempNorTmp). Not covered: an empty value beside a non-empty one, relative values, a root that does not exist, and the tree a tool call adds under claude/ (fixtures/settings/permission-allow-vs-deny-print.json)."
 }

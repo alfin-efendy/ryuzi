@@ -116,5 +116,72 @@
     "The relay's recorded bytes are the comparison for header values; the mock's own parse is not, because it trims and decodes header values.",
     "The Host header names the relay's port; it is not compared."
   ],
-  "coverage": "Two runs per case, each in a fresh profile under a new probe directory, agreed on stdout, stderr, exit status, the request count and model, the raw bytes of every X-C09 header line the relay recorded, and every directory entry added. Not measured: CRLF and LF at the start or end of the value (trimmed by static reading), other C0 controls, characters above U+00FF, a control character in a header name, an untrusted project's env, and interactive mode."
+  "coverage": "Two runs per case, each in a fresh profile under a new probe directory, agreed on stdout, stderr, exit status, the request count and model, the raw bytes of every X-C09 header line the relay recorded, and every directory entry added. Not measured: CRLF and LF at the start or end of the value (trimmed by static reading), other C0 controls, characters above U+00FF, a control character in a header name, an untrusted project's env, and interactive mode. The prompt on stdin and JSON output are in promptOnStdinAndJson below.",
+  "promptOnStdinAndJson": {
+    "evidenceId": "dc53f39e-253d-4781-8cb8-a9aa1e451f92",
+    "summary": "With the prompt on stdin and -p alone every case gives the same result as with the prompt as an argument. With --output-format json the CR case writes one JSON result carrying the same message as result, with is_error true, subtype success, terminal_reason api_error, and exit 1.",
+    "conditions": [
+      "the conditions above, with these differences: HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19130, a loopback port assigned to this runner that nothing bound (no listener seen before each run or at any poll during it)",
+      "stdin cases: argv is -p alone, and the prompt 'Reply with one line.' and LF is written to stdin, which is then closed"
+    ],
+    "cases": [
+      { "name": "CR, LF, TAB and DEL, process; CR, LF, NUL, TAB and DEL, project", "argv": ["-p"], "stdinUtf8": "Reply with one line.\n", "expect": "each case as above: the same stdout, stderr, exit status, request count and raw X-C09-Ctl header bytes" },
+      {
+        "name": "CR, JSON output",
+        "sources": ["process", "project"],
+        "forms": [
+          { "argv": ["-p", "--output-format", "json"], "stdinUtf8": "Reply with one line.\n" },
+          { "argv": ["-p", "Reply with one line.", "--output-format", "json"], "stdinUtf8": "", "sources": ["process"] }
+        ],
+        "expect": {
+          "stdoutFraming": "one compact JSON object, then one LF",
+          "stdoutJsonKeysInOrder": ["duration_api_ms", "stop_reason", "session_id", "total_cost_usd", "usage", "modelUsage", "permission_denials", "terminal_reason", "fast_mode_state", "fast_mode_disabled_reason", "subagent_stats", "safety_stops", "is_error", "num_turns", "subtype", "api_error_status", "result", "type", "duration_ms", "uuid", "queued_turn_count", "result_index"],
+          "stdoutJson": {
+            "duration_api_ms": 0,
+            "stop_reason": "stop_sequence",
+            "session_id": "{sessionId}",
+            "total_cost_usd": 0,
+            "usage": {
+              "output_tokens_details": { "thinking_tokens": 0 },
+              "input_tokens": 0,
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "output_tokens": 0,
+              "server_tool_use": { "web_search_requests": 0, "web_fetch_requests": 0 },
+              "service_tier": "standard",
+              "cache_creation": { "ephemeral_1h_input_tokens": 0, "ephemeral_5m_input_tokens": 0 },
+              "inference_geo": "",
+              "iterations": [],
+              "speed": "standard",
+              "fallback_credit": null
+            },
+            "modelUsage": {},
+            "permission_denials": [],
+            "terminal_reason": "api_error",
+            "fast_mode_state": "off",
+            "fast_mode_disabled_reason": "sdk_opt_in_required",
+            "subagent_stats": "as in fixtures/print/json-result.json, all counts 0",
+            "safety_stops": 0,
+            "is_error": true,
+            "num_turns": 1,
+            "subtype": "success",
+            "api_error_status": null,
+            "result": "Invalid ANTHROPIC_CUSTOM_HEADERS · Fix the environment variable · Invalid value for distinct header 1 of 1 parsed from ANTHROPIC_CUSTOM_HEADERS: it contains a line break at character 2 (3 characters on 2 lines).",
+            "type": "result",
+            "duration_ms": "{ms}",
+            "uuid": "{uuid}",
+            "queued_turn_count": 0,
+            "result_index": 0
+          },
+          "stderrUtf8": "",
+          "exitCode": 1,
+          "providerRequests": 0,
+          "note": "no ttft or frame timing fields, unlike a successful result; usage begins with output_tokens_details"
+        }
+      }
+    ],
+    "files": "as above: the CR cases, JSON included, write the session transcript though no request is sent; process cases create .claude.json and project cases rewrite the seeded one",
+    "negativePath": "CR is the negative path in every form: exit 1 and no request. In text form the message is stdout's only line; in JSON form it is the result field.",
+    "coverage": "Two runs per case, each in a fresh profile under a new probe directory, agreed on stdout (JSON without session_id, uuid and timing fields), stderr, exit status, the request count and model, the raw X-C09-Ctl header bytes and every directory entry added. Not measured: stream-json output, LF, TAB, DEL or NUL with JSON output, and interactive mode."
+  }
 }

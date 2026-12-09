@@ -31,6 +31,11 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// directory, the comparator's `claude/` under Ryuzi's name (ADR 0004, ADR 0015).
 pub const TEMPORARY: [&str; 1] = ["ryuzi"];
 
+/// The probe's dummy key as Ryuzi names an approved environment key: the hex HMAC-SHA256 of the
+/// key under the label 'ryuzi environment key approval', computed independently.
+pub const KEY_FINGERPRINT: &str =
+    "04a1aaf040f29e9491dca6efa62e378e5cbfc80dcdd0ced0bffc32758ec8a632";
+
 /// A launch step for the harness, as a JSON object.
 #[derive(Clone)]
 pub struct Step(String);
@@ -113,6 +118,13 @@ pub fn terminate(label: &str) -> Step {
     ))
 }
 
+/// `step` without the wait for quiet output after it: its snapshot is taken at once, so that the
+/// next step follows within the fixtures' windows.
+pub fn quick(step: Step) -> Step {
+    let body = step.0.trim_end().strip_suffix('}').expect("a JSON object");
+    Step(format!(r#"{body}, "settle": false}}"#))
+}
+
 /// Waits for the program to exit.
 pub fn wait_exit(label: &str) -> Step {
     Step(format!(
@@ -193,8 +205,10 @@ impl Probe {
         } else {
             format!("{{\n{}\n  }}", projects.join(",\n"))
         };
-        let text =
-            format!("{{\n  \"hasCompletedOnboarding\": true,\n  \"projects\": {projects}\n}}\n");
+        // The probe's key is approved, as the comparator's fixtures seed its tail (ADR 0010).
+        let text = format!(
+            "{{\n  \"hasCompletedOnboarding\": true,\n  \"customApiKeyResponses\": {{\n    \"approved\": [\n      \"{KEY_FINGERPRINT}\"\n    ],\n    \"rejected\": []\n  }},\n  \"projects\": {projects}\n}}\n"
+        );
         fs::write(self.global_state_path(), &text).unwrap();
         text.into_bytes()
     }
@@ -255,6 +269,18 @@ impl Probe {
         self.run(env!("CARGO_BIN_EXE_ryuzi"), &[], cwd, size, steps)
     }
 
+    /// Runs the packaged binary with `args` and `extra` variables in its environment.
+    pub fn launch_with(
+        &self,
+        args: &[&str],
+        cwd: &Path,
+        size: (usize, usize),
+        steps: &[Step],
+        extra: &[(&'static str, String)],
+    ) -> Capture {
+        self.run_with(env!("CARGO_BIN_EXE_ryuzi"), args, cwd, size, steps, extra)
+    }
+
     /// Runs the packaged binary under `cmd.exe` after 45 shell lines, as
     /// fixtures/terminal/trust-decline.json measured: cmd returns the program's status.
     pub fn launch_under_cmd(&self, cwd: &Path, size: (usize, usize), steps: &[Step]) -> Capture {
@@ -284,8 +310,26 @@ impl Probe {
     /// Runs the packaged binary with no arguments in `cwd`, with stdin, stdout and stderr piped
     /// and stdin at EOF.
     pub fn run_piped(&self, cwd: &Path) -> Output {
+        self.run_piped_with(&[], cwd, &[])
+    }
+
+    /// Runs the packaged binary with `args` and `extra` variables in `cwd`, piped as
+    /// [`Probe::run_piped`] does.
+    pub fn run_piped_with(
+        &self,
+        args: &[&str],
+        cwd: &Path,
+        extra: &[(&'static str, String)],
+    ) -> Output {
+        let mut environment = self.environment();
+        environment.retain(|(name, _)| !extra.iter().any(|(added, _)| added == name));
+        environment.extend(extra.iter().cloned());
         let mut binary = Command::new(env!("CARGO_BIN_EXE_ryuzi"));
-        binary.current_dir(cwd).env_clear().envs(self.environment());
+        binary
+            .args(args)
+            .current_dir(cwd)
+            .env_clear()
+            .envs(environment);
         for name in [
             "SystemRoot",
             "windir",
@@ -358,6 +402,8 @@ impl Probe {
         static RUNS: AtomicUsize = AtomicUsize::new(0);
         let path = |dir: &Path| dir.to_string_lossy().into_owned();
         let mut environment = self.environment();
+        // A variable in `extra` replaces the probe's own, such as a PATH with git on it.
+        environment.retain(|(name, _)| !extra.iter().any(|(added, _)| added == name));
         environment.extend(extra.iter().cloned());
         let env: Vec<String> = environment
             .iter()

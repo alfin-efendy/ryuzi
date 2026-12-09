@@ -1,0 +1,75 @@
+{
+  "case": "console-mode-classic-80x24",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "8dcd4cb0-a2b3-4c4d-af68-d4b5bef45773",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the probe directories, environment and seeded onboarding of fixtures/terminal/lone-esc-hold-120x40.json: trusted workspace, no arguments, no connection opened (the loopback logger used as proxy and base URL logged none). The classic renderer is selected by settings.json with \"tui\": \"default\" before the launch. 80x24",
+    "the pseudo console runs the probe-owned console-mode wrapper of fixtures/terminal/console-mode-ctrld-and-kill-80x24.json (outside the repository; its source is in that case's evidence). It prints and records both modes before and after the comparator, samples both modes about every millisecond while it runs and records the child's exit as its wait returns. The wrapper changes no mode itself. The largest gap between two samples was 2.28-10.18 ms in the Ctrl+C runs and 2.46-14.7 ms in four /exit runs; in cm-cl-exit/r01 it was 107.6 ms, and the 0x0007 step of that run held only 11 samples, so its hold time is an upper bound",
+    "two exits, five runs each, alternating, each in a fresh profile: Ctrl+C twice, the first 2518-2528 ms after the composer's first frame was seen and the second 306-320 ms later, into an empty draft (cm-cl-ctrlc/r01 to r05 of evidenceId); '/exit' typed 2519-2533 ms after that frame and Enter 709-716 ms later, which runs the command from the menu (cm-cl-exit/r01 to r05). The runs held the serial probe lock"
+  ],
+  "size": { "columns": 80, "rows": 24 },
+  "argv": [],
+  "stdinUtf8": null,
+  "wrappers": [
+    {
+      "name": "classic, Ctrl+C twice",
+      "observed": { "inputBefore": "0x01F7", "inputDuring": "0x0208", "inputOnExit": ["0x0208", "0x0007", "0x01F7"], "inputAfter": "0x01F7", "outputBefore": "0x0007", "outputDuring": "0x0007", "outputAfter": "0x0007", "exitCode": 0 },
+      "samples": "0x0208 first sampled 34.3-145.1 ms after the query before launch (34.3-42.3 ms in four runs; 145.1 ms in r01); 0x0007 first sampled 36.6-46.7 ms before the wrapper saw the child exit and held 19.0-23.5 ms; 0x01F7 back 17.2-23.3 ms before that exit; 5 of 5 runs"
+    },
+    {
+      "name": "classic, /exit",
+      "observed": { "inputBefore": "0x01F7", "inputDuring": "0x0208", "inputOnExit": ["0x0208", "0x0007", "0x01F7"], "inputAfter": "0x01F7", "outputBefore": "0x0007", "outputDuring": "0x0007", "outputAfter": "0x0007", "exitCode": 0 },
+      "samples": "0x0208 first sampled 34.1-40.8 ms; 0x0007 first sampled 56.4-65.1 ms before the child exit and held 40.6-46.9 ms in r02 to r05 (r01: first sampled 95.5 ms before the exit, held at most 64.9 ms, with a sampler gap of up to 107.6 ms in that run); 0x01F7 back 15.9-30.6 ms before that exit; 5 of 5 runs"
+    }
+  ],
+  "expected": {
+    "rule": "in the classic renderer, Ctrl+C twice and /exit end the launch with the console-mode sequence of the fullscreen renderer in fixtures/terminal/console-mode-interactive-80x24.json: the input mode raw (0x0208) while it runs, then 0x0007 (processed input, line input and echo only), then the original 0x01F7, both changes before the process ends; 0x01F7 after the exit. The output mode stays 0x0007 before, during and after",
+    "screenAfterExit": {
+      "ctrlC": {
+        "buffer": "main",
+        "rows": {
+          "0": "[conmode ctrlc-before] in=0x01F7 out=0x0007",
+          "1": "{logo} {productName} v{version}",
+          "2": "{logo} {activeModelLabel} · {billingLabel}",
+          "3": "{logo} {workspace}",
+          "11": "{ruleFullWidth}",
+          "12": "❯ ",
+          "13": "{ruleFullWidth}",
+          "14": "  Press Ctrl-C again to exit{padTo60}◐ medium · /effort",
+          "15": "[conmode ctrlc-after] in=0x01F7 out=0x0007",
+          "16": "[conmode ctrlc] child exit Some(0)"
+        },
+        "cursor": { "row": 17, "column": 0, "visible": true },
+        "note": "rows 5-9 are the auto-mode notice wrapped at 80 columns. The last classic frame stays on the main screen with the Ctrl+C hint in its footer, as with Ctrl+D in fixtures/terminal/console-mode-ctrld-and-kill-80x24.json, and the wrapper's lines follow it"
+      },
+      "exit": {
+        "buffer": "main",
+        "rows": {
+          "0": "▎ Auto mode is now {productName}'s default permission mode.",
+          "4": "▎ {permissionModesDocsUrl}",
+          "6": "{ruleFullWidth}",
+          "7": "❯ /exit",
+          "8": "{ruleFullWidth}",
+          "9": "  ❯ /exit                       Exit the CLI",
+          "10": "    /context                    Show what fills the context",
+          "21": "[conmode exit-after] in=0x01F7 out=0x0007",
+          "22": "[conmode exit] child exit Some(0)"
+        },
+        "cursor": { "row": 23, "column": 0, "visible": true },
+        "note": "typing '/exit' opens the classic command menu below the lower rule, in place of the footer: the two matches, then blank rows down to the screen's last row, so the screen scrolls up three rows and the cursor rests on row 23. The exit leaves that frame and the menu rows on the main screen (no footer row, no resume hint); rows 11-20 are blank and the wrapper's lines are on rows 21 and 22. The header and the notice's first rows have scrolled off"
+      }
+    },
+    "terminalModesAfterExit": "both exits: the mouse modes reset (CSI ?1006l, ?1003l, ?1002l, ?1000l, although the classic renderer never set them), modifyOtherKeys reset with CSI >4m, the kitty flags popped, 2031, bracketed paste and 1016 reset, the title cleared and the cursor shown; focus reporting stays set until the console closes. The alternate screen was never used",
+    "files": "after Ctrl+C twice the profile holds .claude.json, settings.json, one backup and an empty sessions/; /exit adds history.jsonl; the temporary directory holds an empty claude/. No fullscreen key is written to .claude.json (the classic renderer arms no boot check)"
+  },
+  "negativePath": "a forced kill skips the sequence and leaves 0x0208 (fixtures/terminal/console-mode-ctrld-and-kill-80x24.json)",
+  "staticReading": "the classic and fullscreen renderers share the unmount that turns raw mode off before the original mode is restored, as noted in fixtures/terminal/console-mode-ctrld-and-kill-80x24.json",
+  "normalizations": [
+    "Mode values and their comparison as in fixtures/terminal/console-mode-interactive-80x24.json: before and after compared as equality, the during value as 'raw: no line input, no echo, no processed input', the exit as the order raw, 0x0007, then the value before launch, all before the process ends. Sample times are milliseconds after the wrapper's query before launch and are observed minimum-maximum values with evidenceId, not compared.",
+    "{padToN} pads with spaces so that the text after it starts at cell N (counted from 0); {permissionModesDocsUrl} is the link of the auto-mode notice. Other placeholders as in fixtures/terminal/first-run-120x40.json; trailing spaces are ignored. The wrapper's own lines are the probe's, not the comparator's."
+  ],
+  "coverage": "Five runs per exit, each in a fresh profile, agreed on the mode values and sequences and on every snapshot (visible rows with the run label normalized, buffer, inverse cells, process state and exit code); the terminal modes after the wrapper agreed too. Not covered: Windows Terminal itself, Ctrl+C with a draft, /exit from the alternate fullscreen screen at this size in this wrapper (fixtures/terminal/console-mode-interactive-80x24.json), launches under cmd."
+}

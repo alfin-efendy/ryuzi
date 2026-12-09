@@ -1,0 +1,135 @@
+{
+  "case": "relaunch-after-session-only-120x40",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "6fb4c80b-3339-4239-bbba-d423e2e38fd7",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "directories, environment, seeded profile and endpoint sampling as in model-picker-effort-nondefault-120x40.json, with the refusing proxy guard at 127.0.0.1:19140",
+    "two launches per run, one after the other, with the same profile, home, workspace and temporary directories, the same dummy key (sk-ant-api03-…) and the same loopback mock; the second launch starts after the first has exited",
+    "launch 1 starts from the seeded profile (user settings {\"theme\": \"auto\"}, CRLF, no final newline); no --model, no ANTHROPIC_MODEL",
+    "case 'model only': launch 1 chooses Sonnet with 's'; case 'model and effort': launch 1 chooses Sonnet and High with 's'"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "A choice made with 's' (this session only) ends with its session. The next launch starts with the default model and its default effort: the header reads 'Opus 5.5 · {billingLabel}', the start-up notice is '◐ medium · /effort', the picker checks Default with '◐ Medium effort (default)', and the turn goes to claude-opus-5-5 with effort 'medium'. Neither launch writes settings.json or a model or effort key to .claude.json.",
+  "launches": [
+    {
+      "launch": 1,
+      "steps": [
+        { "input": null, "label": "the composer at start", "rows": "as in the first step of model-picker-empty-120x40.json, with the 'Auto mode is now …' banner in rows 5-8" },
+        { "input": { "text": "/model", "then": ["Enter"] }, "focus": 1, "rows": "rows 26-39 as in the Enter step of model-picker-empty-120x40.json; row 37 '  ◐ Medium effort (default) ←/→ to adjust'" },
+        { "input": { "keys": ["Down", "Down", "Down"] }, "focus": 4, "note": "pressed one at a time, waiting for each screen" },
+        { "case": "model and effort", "input": { "keys": ["Right"] }, "focus": 4, "rowsChanged": { "37": "  ● High effort ←/→ to adjust" } },
+        {
+          "input": { "keys": ["s"] },
+          "case": "model only",
+          "rows": {
+            "2": "{logo} Sonnet 5.5 · {billingLabel}",
+            "10": "❯ /model",
+            "11": "  ⎿  Set model to Sonnet 5.5 for this session only",
+            "35": "",
+            "37": "❯ "
+          },
+          "files": { "profile": ["added projects/", "added projects/{projectKey}/", "added projects/{projectKey}/{sessionId}.jsonl", "modified .claude.json"] },
+          "note": "the effort is unchanged (medium), so no new effort notice is posted; row 35 stays blank after the picker closes"
+        },
+        {
+          "input": { "keys": ["s"] },
+          "case": "model and effort",
+          "rows": {
+            "2": "{logo} Sonnet 5.5 with high effort · {billingLabel}",
+            "10": "❯ /model",
+            "11": "  ⎿  Set model to Sonnet 5.5 for this session only with high effort",
+            "35": "{padTo118}● high · /effort",
+            "37": "❯ "
+          },
+          "files": { "profile": ["added projects/", "added projects/{projectKey}/", "added projects/{projectKey}/{sessionId}.jsonl", "modified .claude.json"] }
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0,
+          "afterExit": "'Resume this session with:' and '{command} --resume {sessionId}'",
+          "requests": [],
+          "settingsBytes": "{\r\n  \"theme\": \"auto\"\r\n}",
+          "note": "no provider request in launch 1; settings.json keeps its seeded bytes; .claude.json gains no model or effort key (its project entry has lastModelUsage {})"
+        }
+      ]
+    },
+    {
+      "launch": 2,
+      "steps": [
+        {
+          "input": null,
+          "label": "the composer at start",
+          "rows": {
+            "1": "{logo} {productName} v{version}",
+            "2": "{logo} Opus 5.5 · {billingLabel}",
+            "3": "{logo} ~\\workspace",
+            "35": "{padTo118}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "note": "the same in both cases; rows 4-34 are blank (the Auto mode banner is not shown again)"
+        },
+        {
+          "input": { "text": "/model", "then": ["Enter"] },
+          "focus": 1,
+          "rows": {
+            "30": "  ❯ 1. Default (recommended) ✔  Use the default model (currently Opus 5.5) · $4/$20 per Mtok",
+            "33": "    4. Sonnet                   Sonnet 5.5 · Efficient for routine tasks · $2/$10 per Mtok",
+            "37": "  ◐ Medium effort (default) ←/→ to adjust"
+          },
+          "note": "otherwise as in the Enter step of model-picker-empty-120x40.json: Default is checked and focused"
+        },
+        { "input": { "keys": ["Esc"] }, "rows": { "6": "❯ /model", "7": "  ⎿  Kept model as Opus 5.5 (default)", "35": "" } },
+        {
+          "input": { "text": "Reply with one line.", "then": ["Enter"] },
+          "rows": { "9": "❯ Reply with one line.", "11": "● Mock reply.", "13": "✻ {verb} for {seconds}s · done {clock}" },
+          "requests": [
+            { "model": "claude-haiku-5-5", "tools": 0, "purpose": "session naming", "effort": "medium", "keyForm": "a helper request: its model depends on the key form (session-naming-key-form-120x40.json)" },
+            { "model": "claude-opus-5-5", "tools": 15, "purpose": "the turn", "outputConfig": { "effort": "medium" }, "thinking": { "type": "adaptive", "display": "updates" }, "maxTokens": 128000, "messageRoles": ["user", "system"] }
+          ]
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0,
+          "afterExit": "'Resume this session with:' and '{command} --resume {sessionId}'",
+          "settingsBytes": "{\r\n  \"theme\": \"auto\"\r\n}",
+          "note": "launch 2 adds only its transcript and projects/{projectKey}/memory/"
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "modelAfterRelaunch": "the default (claude-opus-5-5, shown as 'Opus 5.5'), in both cases",
+    "effortAfterRelaunch": "the default for that model (medium), in both cases; the High chosen with 's' is not kept",
+    "filesWritten": "launch 1: the transcript, history.jsonl and .claude.json bookkeeping; launch 2: its transcript and memory/. settings.json is never written",
+    "providerRequests": "launch 1: none; launch 2: 2",
+    "proxyRequests": 0,
+    "nonLoopbackConnections": 0,
+    "credentialStore": "no Windows Credential Manager target added or removed in either launch",
+    "workspace": "unchanged (empty)"
+  },
+  "negativePath": "Enter instead of 's' saves the choice, and the next launch uses it (relaunch-after-model-effort-save-120x40.json).",
+  "multiProvider": "ADR 0001 has no built-in list; labels, IDs and default efforts are the comparator's catalog. That a session-only choice does not outlast the session is the reference behavior; how Ryuzi scopes a session choice per Provider is not decided here.",
+  "identity": {
+    "undecided": {
+      "catalog": "labels, model IDs and effort levels as in model-picker-effort-nondefault-120x40.json",
+      "helperModel": "the session-naming request's small model (ADR 0007, D5)"
+    }
+  },
+  "keyForm": {
+    "dummyKey": "sk-ant-api03-{hex80}-{tag}: 'api' at characters 7-9, the same key in both launches",
+    "haikuOccurrences": "the launch-2 session-naming request to claude-haiku-5-5 is a helper request and depends on the key form; the '5. Haiku' picker rows are catalog entries and do not"
+  },
+  "normalizations": [
+    "Placeholders and row conventions as in model-picker-effort-nondefault-120x40.json; unlisted rows of a step are as in the previous step.",
+    "Row 35, the footer suffix ' · ← for agents', the boot write and .claude.json backups follow timedEffects in fixtures/discovery/slash-menu-120x40.json in each launch and are left out of file lists."
+  ],
+  "coverage": "Each case ran twice, each run two launches in its own fresh directories; the runs agreed on every captured screen, cursor visibility, exit status, file change, settings bytes, listings and request after the timed normalizations. No launch sent a request to the proxy, connected beyond loopback, or added or removed a credential target."
+}

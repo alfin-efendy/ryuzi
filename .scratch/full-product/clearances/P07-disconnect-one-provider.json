@@ -1,0 +1,42 @@
+{
+  "ticket": "P07",
+  "entry": "Disconnecting one Provider leaves the other untouched; auth logout with no credential (auth-logout-no-credential).",
+  "seam": "S3 (store and chat), S2 cells on the Ratatui test backend, S1 (auth logout piped)",
+  "conditions": "Eligibility as in P07.json: D0 Approved, M1 by ADR 0029, P06 passed at bda50d0 on p06/w7-p06-offline-routing-and-consent with its integration pending, C04 wave 7 merged for its fixtures. /logout <provider> and Chat::logout remove that Provider's saved credential from credentials.json, stop using its environment credential in this process and drop its access; every other Provider's saved credential, access and Active Model stay, and a relaunch finds only theirs. A failed removal changes nothing and reads 'Couldn''t log out of <Name>: <reason>'. auth logout after fixtures/access/auth-logout-no-credential.json (evidence 91ea82dd-b939-41fa-a8cf-c167492f0f6f): with nothing stored it still succeeds, printing 'Successfully logged out from your Anthropic account.' and LF on stdout, empty stderr, exit 0, with --json '{\"message\":\"...\"}' and LF; Ryuzi logs out of every Provider of the build, one such line per Provider (only Anthropic in this build), or of the one named (auth logout <provider>, Ryuzi's own form). An unknown Provider gives 'Unknown provider: <id>' on stderr and exit 1; a failed removal 'Couldn''t log out: <reason>' on stderr and exit 1 (static reading of the comparator, not compared). It keeps the env-key answers and trust records, as the comparator keeps its approved tail and trust (C04 entry 9). The comparator's .claude.json write and backup are not made: Ryuzi writes nothing when nothing is stored.",
+  "evidence": {
+    "F04": [
+      "docs/adr/0001-parity-contract.md",
+      "docs/adr/0002-user-bound-credentials.md",
+      "docs/adr/0014-providers-and-subscription-login.md",
+      "fixtures/access/auth-logout-no-credential.json",
+      "evidence 91ea82dd-b939-41fa-a8cf-c167492f0f6f"
+    ]
+  },
+  "testName": "removing_one_provider_keeps_the_other; logging_out_of_one_provider_keeps_the_other_and_the_history; logout_removes_one_saved_key_and_keeps_the_other; auth_logout_with_no_credential_still_succeeds",
+  "read": [
+    "fixtures/access/auth-logout-no-credential.json"
+  ],
+  "tests": [
+    "src/adapters/output/credentials.rs",
+    "src/application/chat/tests.rs",
+    "src/adapters/input/tui/tests.rs",
+    "tests/cli_auth.rs"
+  ],
+  "source": [
+    "src/application/chat.rs",
+    "src/adapters/output/credentials.rs",
+    "src/adapters/input/cli.rs",
+    "src/adapters/input/tui/conversation.rs",
+    "src/main.rs"
+  ],
+  "gates": [
+    "D0",
+    "M1"
+  ],
+  "predecessors": [
+    "P06"
+  ],
+  "builtOn": "p06/w7-p06-offline-routing-and-consent at bda50d0 (integration pending with the owner)",
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-07)"
+}

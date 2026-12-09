@@ -5,14 +5,18 @@
 //! (ADR 0015 for what that leaves in the global state file).
 
 mod composer;
+mod conversation;
 mod draft;
+mod joined;
 mod keys;
+mod mentions;
+mod menu;
 mod terminal;
 mod view;
 mod wrap;
 
 use std::io::{self, Stdout};
-use std::path::{Path, PathBuf};
+use std::path::{Path, PathBuf, MAIN_SEPARATOR};
 use std::process::ExitCode;
 use std::time::Instant;
 
@@ -22,14 +26,24 @@ use ratatui::widgets::Paragraph;
 use ratatui::{Terminal, TerminalOptions, Viewport};
 
 use super::cli;
-use crate::adapters::output::{history, process, profile, settings, temporary};
+use crate::adapters::output::{
+    agents, commands, credentials, files, history, process, profile, settings, temporary,
+};
+use crate::application::chat::{Chat, Credential};
+use crate::application::model::{ModelSources, Origin};
 use crate::application::workspace::{Opening, Profile};
+use crate::domain::agent;
+use crate::domain::command::Catalog;
+use crate::domain::mention;
 use crate::domain::renderer::{self, Launch, Pending, Renderer, Verdict, HEALTHY_AFTER};
 use crate::domain::workspace::{Decision, SettingsError, TrustRoot};
-use composer::{Composer, Effect, EXIT_WINDOW};
+use composer::{Composer, Effect, Paths, EXIT_WINDOW};
+use conversation::{Conversation, Pin, Save};
+use joined::Joined;
 use keys::{Input, Key};
+use menu::Menu;
 use terminal::{Console, Event};
-use view::{DraftView, Frame};
+use view::{DraftView, Entry, Frame};
 
 /// How the shell ends: its exit status, the lines printed below what it left on screen, and
 /// whether a blank row stays below the cursor after them.
@@ -39,13 +53,43 @@ struct Ending {
     spare_row: bool,
 }
 
-/// Runs the shell in the console that stdin and stdout are attached to.
-pub fn run<P: Profile>(opening: Opening<P>) -> ExitCode {
+/// The Models the launch names outside the settings files.
+pub struct Models {
+    /// `--model`.
+    pub option: Option<String>,
+    /// `ANTHROPIC_MODEL` in the process environment.
+    pub environment: Option<String>,
+}
+
+/// A key the environment gives a Provider. An interactive launch uses it only once the user
+/// approved it (ADR 0010), ahead of a saved one, and never saves it.
+pub struct EnvironmentKey {
+    pub provider: &'static str,
+    pub variable: &'static str,
+    pub credential: Credential,
+}
+
+/// Runs the shell in the console that stdin and stdout are attached to, offering its commands
+/// unless `slash_commands` is false, with `chat`'s Providers and the Model `models` or the
+/// settings files name, if any, and the environment's `key`, if the user approves it.
+pub fn run<P: Profile>(
+    opening: Opening<P>,
+    slash_commands: bool,
+    chat: Chat,
+    models: Models,
+    key: Option<EnvironmentKey>,
+) -> ExitCode {
     temporary::create_directory();
     let renderer = start_renderer();
     let mut boot = Boot::default();
+    let launch = Launched {
+        slash_commands,
+        chat,
+        models,
+        key,
+    };
     let ended = Console::open().and_then(|mut console| {
-        let ending = session(&mut console, opening, renderer, &mut boot)?;
+        let ending = session(&mut console, opening, renderer, launch, &mut boot)?;
         console.close(&ending.message, ending.spare_row)?;
         // The last write to the global state file comes after the console input is back in
         // cooked mode and before the mode the shell started with returns.
@@ -143,14 +187,36 @@ impl Boot {
     }
 }
 
+/// What the command line gave the shell.
+struct Launched {
+    slash_commands: bool,
+    chat: Chat,
+    models: Models,
+    key: Option<EnvironmentKey>,
+}
+
 fn session<P: Profile>(
     console: &mut Console,
     mut opening: Opening<P>,
     renderer: Renderer,
+    launch: Launched,
     boot: &mut Boot,
 ) -> io::Result<Ending> {
     let workspace = opening.workspace().to_path_buf();
-    while let Some(decision) = opening.next_decision() {
+    let mut chat = launch.chat;
+    let mut key = launch.key;
+    loop {
+        let decision = opening.next_decision();
+        // The environment's key is asked about once the Workspace is trusted and before the
+        // settings dialog, as the comparator asks (evidence e589b20d-e9ad-4c97-970f-7129ef15f93b).
+        if !matches!(decision, Some(Decision::Trust { .. })) {
+            if let Some(ending) = use_key(console, &mut chat, key.take())? {
+                return Ok(ending);
+            }
+        }
+        let Some(decision) = decision else {
+            break;
+        };
         let dialog = match &decision {
             Decision::Trust {
                 sets_environment,
@@ -164,23 +230,179 @@ fn session<P: Profile>(
         };
         match ask(console, &dialog)? {
             Answer::Proceed if matches!(decision, Decision::Trust { .. }) => opening.trust()?,
-            Answer::Proceed => {}
+            Answer::Proceed | Answer::Approve(_) => {}
             Answer::End(ending) | Answer::Erase(ending) => return Ok(ending),
         }
     }
+    // A launch logs in to every Provider with a credential, sending no request (ADR 0021).
+    let failures = chat.login_all();
     let home = profile::home_dir();
+    // The user's and the project's commands are read once the Workspace is open (ADR 0004,
+    // ADR 0005).
+    let catalog = match launch.slash_commands {
+        true => Catalog::new(
+            commands::user(),
+            commands::project(&workspace),
+            renderer == Renderer::Classic,
+        ),
+        false => Catalog::default(),
+    };
+    // The user's and the project's agents are read once too, for the @ list.
+    let agents = agent::merged(agents::user(), agents::project(&workspace));
+    let paths = WorkspaceFiles(workspace.clone());
+    let shown = view::shown_workspace(&workspace, home.as_deref());
+    let save: Save = Box::new(move |model: &str| {
+        settings::set_user_model(model).map_err(|error| {
+            let file = settings::user_settings_file();
+            unsaved(&error, file.as_deref(), home.as_deref())
+        })
+    });
     let mut shell = Shell {
-        shown: view::shown_workspace(&workspace, home.as_deref()),
+        shown,
+        composer: Composer::new(catalog, Some(Box::new(paths))).with_agents(agents),
+        conversation: conversation(chat, launch.models, &workspace, save),
         workspace,
         session: history::new_session_id(),
-        composer: Composer::default(),
+        transcript: failures
+            .into_iter()
+            .map(|failure| Entry::Notice(conversation::login_failed(failure)))
+            .collect(),
         boot,
     };
     shell.run(console, renderer)
 }
 
+/// The conversation at launch, with the Model `--model`, `ANTHROPIC_MODEL` or the settings files
+/// of `workspace` name.
+fn conversation(chat: Chat, models: Models, workspace: &Path, save: Save) -> Conversation {
+    let settings = settings::model_settings(workspace);
+    let pin = pin(&settings);
+    let sources = ModelSources {
+        option: models.option,
+        environment: models.environment,
+        settings,
+    };
+    launched(chat, sources, pin, save)
+}
+
+/// The conversation at launch: the Model `sources` name, selected in the empty Session. A source
+/// that names no Model leaves it unset. When the project settings file named it, the notice under
+/// the header says so (fixtures/terminal/model-origin-display.json); the comparator shows none for
+/// `--model` or `ANTHROPIC_MODEL` (fixtures/selection/env-model-120x40.json).
+fn launched(mut chat: Chat, sources: ModelSources, pin: Option<Pin>, save: Save) -> Conversation {
+    let origin = sources
+        .pick()
+        .filter(|(selected, _)| chat.configure(selected).is_ok())
+        .map(|(_, origin)| origin);
+    let conversation = Conversation::new(chat, pin, save);
+    match origin {
+        Some(Origin::ProjectSettings) => conversation.with_origin(&project_file("settings.json")),
+        _ => conversation,
+    }
+}
+
+/// Why the `model` user setting was not saved to `file`: the file as the shell shows it, and that
+/// it is not a JSON object or cannot be written, in the words of the comparator's message (static
+/// reading of its bundle, not compared).
+fn unsaved(error: &io::Error, file: Option<&Path>, home: Option<&Path>) -> String {
+    let file = file
+        .map(|file| view::shown_workspace(file, home))
+        .unwrap_or_else(|| "settings.json".into());
+    match error.kind() {
+        io::ErrorKind::InvalidData => format!("{file} isn't valid JSON"),
+        _ => format!("{file} can't be written ({error})"),
+    }
+}
+
+/// The local or project settings file whose `model` setting decides over the lower files, and
+/// that setting.
+fn pin(settings: &[Option<String>; 3]) -> Option<Pin> {
+    let names = ["settings.local.json", "settings.json"];
+    let (name, model) = names
+        .into_iter()
+        .zip(settings)
+        .find_map(|(name, model)| Some((name, model.clone()?)))?;
+    Some(Pin {
+        file: project_file(name),
+        model,
+    })
+}
+
+/// A file of the project settings directory as the shell names it, with the platform's separator.
+fn project_file(name: &str) -> String {
+    format!(".ryuzi{MAIN_SEPARATOR}{name}")
+}
+
+/// The Workspace's files, as the @ list offers them, with the files Ryuzi reads its commands
+/// and agents from.
+#[derive(Debug)]
+struct WorkspaceFiles(PathBuf);
+
+impl Paths for WorkspaceFiles {
+    fn top_level(&self) -> Vec<String> {
+        files::top_level(&self.0)
+    }
+
+    fn index(&self) -> mention::Index {
+        let mut config = commands::files(&self.0);
+        config.extend(agents::files(&self.0));
+        files::index(&self.0, &config)
+    }
+}
+
+/// Uses the environment's `key`, if any, in `chat` when the user approves it. `Some` ends the
+/// shell.
+fn use_key(
+    console: &mut Console,
+    chat: &mut Chat,
+    key: Option<EnvironmentKey>,
+) -> io::Result<Option<Ending>> {
+    let Some(key) = key else {
+        return Ok(None);
+    };
+    match approved(console, &key)? {
+        Ok(true) => chat.use_environment(key.provider, key.variable, key.credential),
+        Ok(false) => {}
+        Err(ending) => return Ok(Some(ending)),
+    }
+    Ok(None)
+}
+
+/// Whether the environment's `key` is used: the answer given before for the same key, or else the
+/// user's answer to the dialog that asks, kept by the key's fingerprint and never the key
+/// (fixtures/access/api-key-approval-relaunch-120x40.json, ADR 0010). Where no fingerprint can
+/// be made, the dialog asks at every launch. `Err` ends the shell.
+fn approved(console: &mut Console, key: &EnvironmentKey) -> io::Result<Result<bool, Ending>> {
+    let print = credentials::fingerprint(key.credential.secret());
+    if let Some(answer) = print.as_deref().and_then(profile::key_response) {
+        return Ok(Ok(answer));
+    }
+    let trimmed = key.credential.secret().trim();
+    let skip = trimmed.chars().count().saturating_sub(20);
+    let tail: String = trimmed.chars().skip(skip).collect();
+    let dialog = Dialog::ApiKey {
+        variable: key.variable,
+        tail: &tail,
+    };
+    let approved = match ask(console, &dialog)? {
+        Answer::Approve(approved) => approved,
+        Answer::Proceed => false,
+        Answer::End(ending) | Answer::Erase(ending) => return Ok(Err(ending)),
+    };
+    if let Some(print) = print {
+        // An answer that cannot be kept is asked again at the next launch.
+        let _ = profile::record_key_response(&print, approved);
+    }
+    Ok(Ok(approved))
+}
+
 /// A decision on screen.
 enum Dialog<'a> {
+    /// The environment's key for `variable`, shown by its last characters, `tail`.
+    ApiKey {
+        variable: &'a str,
+        tail: &'a str,
+    },
     Trust {
         workspace: &'a Path,
         root: &'a TrustRoot,
@@ -191,6 +413,8 @@ enum Dialog<'a> {
 
 enum Answer {
     Proceed,
+    /// The environment's key is used, or not.
+    Approve(bool),
     /// Ends the shell and leaves the dialog as drawn.
     End(Ending),
     /// Ends the shell after erasing the dialog.
@@ -200,6 +424,9 @@ enum Answer {
 impl Dialog<'_> {
     fn rows(&self, width: usize, focus: usize, armed: bool) -> Vec<String> {
         match self {
+            Dialog::ApiKey { variable, tail } => {
+                view::api_key_dialog(width, variable, tail, focus, armed)
+            }
             Dialog::Trust {
                 workspace,
                 root,
@@ -211,14 +438,24 @@ impl Dialog<'_> {
 
     fn choices(&self) -> usize {
         match self {
+            Dialog::ApiKey { .. } => 2,
             Dialog::Trust { .. } => 2,
             Dialog::Settings(_) => 3,
+        }
+    }
+
+    /// The choice focused when the dialog opens: No, on the key dialog.
+    fn first_focus(&self) -> usize {
+        match self {
+            Dialog::ApiKey { .. } => 1,
+            _ => 0,
         }
     }
 
     /// What Enter on the focused choice does; `None` when it does nothing yet.
     fn choose(&self, focus: usize) -> Option<Answer> {
         match (self, focus) {
+            (Dialog::ApiKey { .. }, focus) => Some(Answer::Approve(focus == 0)),
             (Dialog::Trust { .. }, 0) => Some(declined(1)),
             (Dialog::Trust { .. }, _) => Some(Answer::Proceed),
             // Fixing with the assistant submits a Turn, which needs a Provider (ADR 0007).
@@ -228,17 +465,22 @@ impl Dialog<'_> {
         }
     }
 
+    /// Esc. On the key dialog it answers No, as the comparator's does (evidence
+    /// 18f1a5d8-e815-4c7f-ae7a-705591405da2).
     fn escape(&self) -> Answer {
         match self {
+            Dialog::ApiKey { .. } => Answer::Approve(false),
             Dialog::Trust { .. } => declined(0),
             Dialog::Settings(_) => Answer::End(quit(1)),
         }
     }
 
     /// Ctrl+C twice. The comparator leaves the trust dialog on screen but erases the settings
-    /// dialog.
+    /// dialog and the key dialog, which then records no answer (evidence
+    /// e589b20d-e9ad-4c97-970f-7129ef15f93b).
     fn interrupt(&self) -> Answer {
         match self {
+            Dialog::ApiKey { .. } => Answer::Erase(quit(1)),
             Dialog::Trust { .. } => declined(1),
             Dialog::Settings(_) => Answer::Erase(quit(1)),
         }
@@ -272,7 +514,7 @@ fn ask(console: &mut Console, dialog: &Dialog) -> io::Result<Answer> {
     let viewport = Viewport::Inline(u16::try_from(height).unwrap_or(u16::MAX));
     let mut terminal = Terminal::with_options(backend(), TerminalOptions { viewport })?;
     let choices = dialog.choices();
-    let mut focus = 0;
+    let mut focus = dialog.first_focus();
     let mut armed: Option<Instant> = None;
     let mut drawn = None;
     let answer = loop {
@@ -309,7 +551,7 @@ fn ask(console: &mut Console, dialog: &Dialog) -> io::Result<Answer> {
         }
     };
     match answer {
-        Answer::Proceed | Answer::Erase(_) => terminal.clear()?,
+        Answer::Proceed | Answer::Approve(_) | Answer::Erase(_) => terminal.clear()?,
         Answer::End(_) => {
             let area = terminal.get_frame().area();
             terminal.set_cursor_position((0, area.bottom().saturating_sub(1)))?;
@@ -318,59 +560,127 @@ fn ask(console: &mut Console, dialog: &Dialog) -> io::Result<Answer> {
     Ok(answer)
 }
 
-/// The composer and what it needs to act on its effects.
+/// The composer, the conversation and what they need to act on their effects.
 struct Shell<'a> {
     workspace: PathBuf,
     shown: String,
     session: String,
     composer: Composer,
+    conversation: Conversation,
+    /// The notices and command results shown above the composer.
+    transcript: Vec<Entry>,
     boot: &'a mut Boot,
 }
 
 /// Where the composer is drawn.
 enum Screen {
-    Fullscreen(Box<Terminal<CrosstermBackend<Stdout>>>),
+    Fullscreen(Box<Terminal<Joined<CrosstermBackend<Stdout>>>>),
     /// Inline on the main screen; the number of rows the frame took when last drawn, with the
     /// cursor on the row below it.
     Classic(usize),
 }
 
-/// A drawn screen: what the composer showed, and the message under the header.
+/// A drawn screen: what the composer showed, the message under the header, and how many
+/// transcript entries the classic renderer printed above its frame.
 struct Drawing {
     screen: Screen,
     message: Option<&'static str>,
     shown: Option<Shown>,
+    printed: usize,
 }
 
 /// What a frame showed, to leave the screen alone when nothing changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Shown {
     size: (usize, usize),
+    transcript: usize,
     draft: DraftView,
+    menu: Option<Menu>,
     notice: Option<String>,
     footer: Option<&'static str>,
+    model: Option<String>,
+    startup: Option<String>,
+    spinner: Option<String>,
+    panel: Option<Vec<String>>,
+    detailed: bool,
 }
 
 impl Shell<'_> {
+    /// Acts on `input` at `now` on a screen `width` columns wide and `height` rows high, and
+    /// returns the effects that read or write outside the shell. A panel and the detailed
+    /// transcript take keys before the composer, and a paste does not reach the draft they hide:
+    /// the key panel takes it.
+    fn input(&mut self, input: Input, now: Instant, width: usize, height: usize) -> Vec<Effect> {
+        match input {
+            Input::Key(key) if self.conversation.key(key, &mut self.transcript) => {
+                return Vec::new()
+            }
+            Input::Paste(text) if self.conversation.modal() => {
+                self.conversation.paste(&text);
+                return Vec::new();
+            }
+            _ => {}
+        }
+        self.composer.set_busy(self.conversation.busy());
+        let mut effects = Vec::new();
+        for effect in self.composer.handle(input, now, width, height) {
+            match effect {
+                Effect::Transcript(entry) => self.transcript.push(entry),
+                Effect::Submit(prompt) => {
+                    self.conversation.submit(prompt, now, &mut self.transcript)
+                }
+                Effect::Login { provider, line } => {
+                    self.conversation
+                        .login(&provider, line, &mut self.transcript)
+                }
+                Effect::Logout { provider, line } => {
+                    self.conversation
+                        .logout(&provider, line, &mut self.transcript)
+                }
+                Effect::Model { selector, line } => {
+                    self.conversation
+                        .model(&selector, line, &mut self.transcript)
+                }
+                effect => effects.push(effect),
+            }
+        }
+        effects
+    }
+
+    /// Takes the running Turn's events at `now`.
+    fn tick(&mut self, now: Instant) {
+        self.conversation.poll(now, &mut self.transcript);
+    }
+
     /// Runs the composer until it exits.
     fn run(&mut self, console: &mut Console, renderer: Renderer) -> io::Result<Ending> {
         let mut drawing = self.open(console, renderer, None)?;
         loop {
-            self.draw(&mut drawing)?;
-            let deadline = match (self.composer.deadline(), self.boot.deadline()) {
-                (Some(one), Some(other)) => Some(one.min(other)),
-                (one, other) => one.or(other),
-            };
+            // Keys read in one batch, such as text typed in one write, are drawn once, after the
+            // last: the menu a '/' would open is not drawn for a whole command line.
+            if !console.queued() {
+                self.draw(&mut drawing)?;
+            }
+            let deadline = [
+                self.composer.deadline(),
+                self.boot.deadline(),
+                self.conversation.deadline(Instant::now()),
+            ]
+            .into_iter()
+            .flatten()
+            .min();
             let event = console.next(deadline)?;
             let now = Instant::now();
             self.boot.tick(now);
+            self.tick(now);
             match event {
                 None => self.composer.expire(now),
                 Some(Event::Resize) => drawing.shown = None,
                 Some(Event::Input(input)) => {
                     let (width, height) = size()?;
                     let width = view::text_width(width);
-                    for effect in self.composer.handle(input, now, width, height) {
+                    self.composer.set_typing(console.typing());
+                    for effect in self.input(input, now, width, height) {
                         match effect {
                             Effect::History(text) => {
                                 let _ = history::append(&text, &self.workspace, &self.session);
@@ -380,8 +690,15 @@ impl Shell<'_> {
                             }
                             Effect::Exit => return Ok(quit(0)),
                             Effect::Switch(target, command) => {
+                                self.composer.set_renderer(target);
                                 drawing = self.switch(console, drawing, target, &command)?;
                             }
+                            // The shell's own effects were taken in `input`.
+                            Effect::Transcript(_)
+                            | Effect::Submit(_)
+                            | Effect::Login { .. }
+                            | Effect::Logout { .. }
+                            | Effect::Model { .. } => {}
                         }
                     }
                 }
@@ -407,7 +724,16 @@ impl Shell<'_> {
                 console.start_inline()?;
                 let (width, _) = size()?;
                 let mut text = String::new();
-                for row in view::classic_header(width, &self.shown, message) {
+                let model = self.conversation.model_label();
+                let startup = self.conversation.startup();
+                let header = view::classic_header(
+                    width,
+                    &self.shown,
+                    message,
+                    model.as_deref(),
+                    startup.as_deref(),
+                );
+                for row in header {
                     text.push_str(&row);
                     text.push_str("\r\n");
                 }
@@ -419,6 +745,7 @@ impl Shell<'_> {
             screen,
             message,
             shown: None,
+            printed: self.transcript.len(),
         })
     }
 
@@ -448,12 +775,21 @@ impl Shell<'_> {
                 // cursor, as its exit and the new process's start leave it.
                 let (width, height) = size()?;
                 let (_, frame) = self.frame(drawing.message, width, height);
-                let rows = view::classic_frame(width, &frame);
+                let rows = view::classic_frame(width, height, &frame);
                 rewrite_inline(&mut drawn, &view::echo(command), &rows)?;
                 terminal::write(terminal::SPARE_ROW)?;
                 self.open(console, Renderer::Fullscreen, Some(view::FULLSCREEN_ON))
             }
-            (screen, _) => Ok(Drawing { screen, ..drawing }),
+            // /tui naming the renderer that is running stays in it and says so
+            // (fixtures/terminal/tui-noops-120x40.json).
+            (screen, _) => {
+                let name = match target {
+                    Renderer::Fullscreen => "fullscreen",
+                    Renderer::Classic => "classic",
+                };
+                self.transcript.push(view::already_using(command, name));
+                Ok(Drawing { screen, ..drawing })
+            }
         }
     }
 
@@ -467,16 +803,32 @@ impl Shell<'_> {
     ) -> (Shown, Frame<'_>) {
         let shown = Shown {
             size: (width, height),
-            draft: DraftView::new(self.composer.draft(), width),
+            transcript: self.transcript.len(),
+            draft: DraftView::new(self.composer.draft(), width)
+                .with_hint(self.composer.hint())
+                .with_history(self.composer.history_label()),
+            menu: self.composer.menu(),
             notice: self.composer.notice(),
             footer: self.composer.footer(),
+            model: self.conversation.model_label(),
+            startup: self.conversation.startup(),
+            spinner: self.conversation.spinner(Instant::now()),
+            panel: self.conversation.panel(width),
+            detailed: self.conversation.detailed(),
         };
         let frame = Frame {
             workspace: &self.shown,
             message,
+            transcript: &self.transcript,
             draft: shown.draft.clone(),
+            menu: shown.menu.clone(),
             notice: shown.notice.clone(),
             footer: shown.footer,
+            model: shown.model.clone(),
+            startup: shown.startup.clone(),
+            spinner: shown.spinner.clone(),
+            panel: shown.panel.clone(),
+            detailed: shown.detailed,
         };
         (shown, frame)
     }
@@ -494,7 +846,18 @@ impl Shell<'_> {
                 self.boot.drawn(Instant::now());
             }
             Screen::Classic(drawn) => {
-                rewrite_inline(drawn, &[], &view::classic_frame(width, &frame))?;
+                // New transcript entries are printed above the frame, a blank row after each.
+                let printed: Vec<String> = self.transcript[drawing.printed..]
+                    .iter()
+                    .flat_map(|entry| {
+                        let mut rows = entry.rows(width);
+                        rows.push(String::new());
+                        rows
+                    })
+                    .collect();
+                let rows = view::classic_frame(width, height, &frame);
+                rewrite_inline(drawn, &printed, &rows)?;
+                drawing.printed = self.transcript.len();
             }
         }
         drawing.shown = Some(shown);
@@ -529,6 +892,10 @@ fn size() -> io::Result<(usize, usize)> {
     Ok((usize::from(width), usize::from(height)))
 }
 
-fn backend() -> CrosstermBackend<Stdout> {
-    CrosstermBackend::new(io::stdout())
+/// The console's backend, which clears what the console draws of a joined emoji past its cells.
+fn backend() -> Joined<CrosstermBackend<Stdout>> {
+    Joined::new(CrosstermBackend::new(io::stdout()))
 }
+
+#[cfg(test)]
+mod tests;

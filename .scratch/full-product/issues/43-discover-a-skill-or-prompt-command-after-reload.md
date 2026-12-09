@@ -30,3 +30,7 @@ Contract tracks: [C03](03-characterize-command-and-mention-discovery.md), [C10](
 Additional prerequisites: [P28](42-install-and-remove-a-project-owned-plugin.md).
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
+
+## Comments
+
+- 2026-12-09, owner rulings under delegation: [ADR 0046](../../../docs/adr/0046-keep-the-comparators-extension-vocabulary-under-ryuzis-names.md) (D44): Ryuzi watches skill and command folders exactly as the comparator does, and `/reload-skills` reports as it does.
