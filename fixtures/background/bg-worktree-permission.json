@@ -131,9 +131,9 @@
             "12": "✻ {verb} for {n}s · done {clock}",
             "36": "{rule99} c12 probe greeting ─",
             "37": "❯ ",
-            "38": "{rule120}",
-            "39": "  ⏸ manual mode on · ← for agents"
+            "38": "{rule120}"
           },
+          "timedRows": { "39": "attach-120x40.json's footer rule with this mode's label: '  ⏸ manual mode on · ← for agents' within the hint window opened by the attach, '  ⏸ manual mode on' after it (the latter not measured on this screen). The snapshot was taken 6.74 to 7.23 s after the attach (c5f2f3de-4143-4429-bc9c-e60cf48d480d run 1, eb299348-f9d1-4bbb-a806-89131061385e wtlen71 run 1), within the window" },
           "requests": "claude-opus-5-5 with the tool_result '(Bash completed with no output)' for toolu_c12_bash01, answered 'Marker created.'; then the two state-classification requests",
           "effect": "marker/ is created inside {wt}, not in {ws}; `git status` in {wt} stays empty (an empty directory)"
         },
@@ -149,7 +149,7 @@
         { "pid": "{sessionPid}", "id": "{short}", "cwd": "{wt}", "kind": "background", "startedAt": "{sessionStartMs}", "sessionId": "{S}", "name": "c12 probe greeting", "status": "idle", "state": "working" }
       ],
       "job": "detail 'Marker created.', tempo 'idle'",
-      "logs": "rendered at 120x40 (the size the attach left): the rows of the attach screen after approval"
+      "logs": "rendered at 120x40 (the size the attach left): the rows of the attach screen after approval; its row 39 has the hint only within the window that the client's leaving opened (attach-120x40.json footer): the replays ran 4.28 to 4.61 s after the client's exit in eb299348-f9d1-4bbb-a806-89131061385e and had it"
     },
     "rmRunning": {
       "argv": ["rm", "{short}"],

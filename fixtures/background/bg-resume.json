@@ -32,7 +32,8 @@
       "sessionProcess": "claude.exe --resume {S}",
       "job": "jobs/{S8}: state 'working', detail '(idle — send a prompt to start)', intent '', sessionId and resumeSessionId {S}, no name",
       "agentsJson": { "pid": "{sessionPid}", "id": "{S8}", "kind": "background", "sessionId": "{S}", "name": "{S8}", "status": "idle", "state": "blocked" },
-      "transcript": "projects/{projectKey}/{S}.jsonl is unchanged (24 lines); no model request is made",
+      "transcript": "projects/{projectKey}/{S}.jsonl is unchanged; no model request is made",
+      "transcriptLinesObserved": "24 lines in every run (c5f2f3de-4143-4429-bc9c-e60cf48d480d, 1a7f71d3-2e2c-45e2-a8ab-07bb9a385afe), not compared",
       "elapsedMs": "1235.6 to 1262.6 (2 launches, the service starting), not compared"
     },
     "running": {
@@ -56,7 +57,12 @@
         "claude-opus-5-5 with X-Claude-Code-Session-Id {C} and x-app 'cli-bg': the copied history ('First prompt.' and 'First reply from the mock.') followed by 'Follow-up while running.'; it gets 'Second reply from the mock.'",
         "two claude-haiku-5-5 state-classification requests (the second after 'Previous response was not valid JSON'), then one '2-4 word lowercase label for this job.' request quoting the new prompt and the copied reply"
       ],
-      "result": "a new transcript {C}.jsonl (39 lines) holds the copied history and the new Turn; {S}.jsonl is unchanged; the copy is named 'c12 probe greeting' (nameSource 'auto'); agents shows it idle/working"
+      "result": "a new transcript {C}.jsonl holds the copied history and the new Turn; {S}.jsonl is unchanged; the copy is named 'c12 probe greeting' (nameSource 'auto'); agents shows it idle/working",
+      "copyTranscriptLinesObserved": {
+        "compared": false,
+        "evidenceId": "1a7f71d3-2e2c-45e2-a8ab-07bb9a385afe",
+        "observed": "the line count depends on when it is read and differs between runs. Polled every 100 ms: run 1 had 4 lines 0.69 s after the command returned, 34 at 0.81 s, 41 at 0.92 s (the label was seen at 0.82 s) and 43 after the copy's stop; run 2 had 4 at 0.80 s, 39 at 0.91 s (label at 0.84 s) and 41 after its stop. The original runs (c5f2f3de-4143-4429-bc9c-e60cf48d480d) read 39 three seconds after the request and ended at 41; the verifier (f6bbb23c-857d-49fc-9be4-2b04aa63921f) saw 41 one second after the label and 43 after the stop"
+      }
     },
     "partialId": {
       "argv": ["--bg", "--resume", "{S8}"],
@@ -68,14 +74,15 @@
       "note": "the original was running at this point; the notice is the 'unresolved' case, not 'running'"
     },
     "afterStop": {
-      "when": "`stop {S8}` printed 'stopped {S8}' (exit 0); the job is 'stopped' and {S}.jsonl grew from 24 to 29 lines",
+      "when": "`stop {S8}` printed 'stopped {S8}' (exit 0); the job is 'stopped' and {S}.jsonl has grown (from 24 to 29 lines in every run, observed, not compared)",
       "argv": ["--bg", "--resume", "{S}", "Follow-up after stop."],
       "exitCode": 0,
       "stdoutUtf8": "backgrounded · {S8}\n  claude agents             list sessions\n  claude attach {S8}    open in this terminal\n  claude logs {S8}      show recent output\n  claude stop {S8}      stop this session\n",
       "stderrUtf8": "",
       "sessionProcess": "claude.exe --resume {profile}\\projects\\{projectKey}\\{S}.jsonl -- \"Follow-up after stop.\"",
       "requests": "claude-opus-5-5 with X-Claude-Code-Session-Id {S}: the history then 'Follow-up after stop.' ('Third reply from the mock.'), then the two state-classification requests; no label request",
-      "result": "the same job jobs/{S8} is 'working' again (createdAt unchanged); {S}.jsonl grows to 48 and 47 lines in the two runs; agents --all lists {S8} with a new pid and startedAt, name 'Follow-up after stop.', status idle, state working"
+      "result": "the same job jobs/{S8} is 'working' again (createdAt unchanged); the Turn is appended to {S}.jsonl; agents --all lists {S8} with a new pid and startedAt, name 'Follow-up after stop.', status idle, state working",
+      "transcriptLinesObserved": "not compared: {S}.jsonl had 48 and 47 lines 4 s after the request in the original runs, and in 1a7f71d3-2e2c-45e2-a8ab-07bb9a385afe 31 and then 48 lines during the Turn and 50 after the final stop, in both runs"
     },
     "agentsJsonOrder": "the four sessions sorted by startedAt; the original after its resume sorts last",
     "warmElapsedMs": "320.8 to 548.9 (8 launches with the service running), not compared"
@@ -86,7 +93,15 @@
   ],
   "static": "The resume decision and the notes are in chunk-06334fgv.js (the reasons 'running', 'open-elsewhere', 'handle-taken', 'unresolved', 'unverified', 'unreadable', 'own-options' and others, each starting a copy with its own note). Only 'running' and 'unresolved' were measured.",
   "normalizations": [
-    "{S} and {C} are session UUIDs, {S8} the first 8 characters of {S}, {copy} the first 8 characters of {C}; {sessionPid}, {projectKey}, {profile} and times are substituted. Values are compared after substitution."
+    "{S} and {C} are session UUIDs, {S8} the first 8 characters of {S}, {copy} the first 8 characters of {C}; {sessionPid}, {projectKey}, {profile} and times are substituted. Values are compared after substitution.",
+    "Transcript line counts are observations and are not compared: they depend on when the file is read (the copy's also differs between runs). 'Unchanged' and 'appended' are compared."
   ],
-  "coverage": "Two runs agreed on every exit status, stdout, stderr and agents listing after substitution. Not covered: the other copy reasons (a conversation open in an interactive process, an id held by another background session, unreadable state, own saved options), --bg --resume with flags, a resume in another workspace, attach to a copy, and interactive (non-print) source sessions."
+  "remeasure": {
+    "evidenceId": "1a7f71d3-2e2c-45e2-a8ab-07bb9a385afe",
+    "cases": ["the scenario of this fixture with every transcript's line count polled every 100 ms"],
+    "conditions": ["the conditions of this fixture, in fresh probe roots on the runner's assigned port 19171, two runs, after an independent verification of commit e19cb716e47d04de8da2821c14fc2f6b0d8c8b7d (f6bbb23c-857d-49fc-9be4-2b04aa63921f) found the copy's transcript line count stated as a compared value"],
+    "observed": "both runs agree on all 13 commands' exit status, stdout and stderr after substitution, and these match the fixture; the copy's transcript ends at 41 lines in one run and 39 in the other once its label has arrived, and two more after its stop (copyTranscriptLinesObserved)",
+    "correction": "the earlier version gave the copy's transcript as '{C}.jsonl (39 lines)' and the resumed original's as '48 and 47 lines' among compared values; the counts are now observations"
+  },
+  "coverage": "Two runs agreed on every exit status, stdout, stderr and agents listing after substitution, in c5f2f3de-4143-4429-bc9c-e60cf48d480d and again in 1a7f71d3-2e2c-45e2-a8ab-07bb9a385afe. Not covered: the other copy reasons (a conversation open in an interactive process, an id held by another background session, unreadable state, own saved options), --bg --resume with flags, a resume in another workspace, attach to a copy, and interactive (non-print) source sessions."
 }
