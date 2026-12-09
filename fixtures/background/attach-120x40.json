@@ -80,8 +80,15 @@
         {
           "input": { "keys": ["Ctrl+Z"], "waitExit": true },
           "exitCode": 0,
-          "exitAfterKeyMs": "118 to 132, observed, not compared",
-          "output": "turns off modes 2026, 1006, 1003, 1002, 1000, 2031 and 2004, pops the kitty keyboard flags, shows the cursor, leaves the alternate buffer (ESC[?1049l), resets modifyOtherKeys (ESC[>4m), clears the 40 rows of the main screen, then turns off modes 9001 and 1004; no text is printed",
+          "exitAfterKeyMs": "118 to 134, observed, not compared",
+          "output": [
+            "within 1 ms of the key, before turning anything off, the same modes are requested again: ESC[<u ESC[>5u ESC[>4;2m ESC[?1004h ESC[?2004h ESC[?2031h ESC[?1000h ESC[?1002h ESC[?1003h ESC[?1006h (72 bytes)",
+            "then, in the same millisecond: ESC[?2026l ESC[?1006l ESC[?1003l ESC[?1002l ESC[?1000l ESC[?2031l ESC[?2004l ESC[<u ESC[38;3H ESC[?25h ESC[?1049l ESC[>4m (86 bytes): synchronized output, mouse, mode 2031 and bracketed paste off, the kitty keyboard flags popped, the cursor moved to the composer (row 38, column 3, 1-based) and shown, the alternate buffer left and modifyOtherKeys reset",
+            "about 11 ms after the key: ESC[?25l ESC[H, then 39 times ESC[K CR LF, then ESC[K ESC[H ESC[?25h (216 bytes): the 40 rows of the main screen cleared and the cursor shown at the home position",
+            "no text is printed; these are all the bytes before the client exits"
+          ],
+          "afterClientExit": "ESC[?9001l ESC[?1004l (16 bytes) arrives only when the harness closes the pseudo console after the client has exited (1696 and 1697 ms after the exit, 1816 and 1831 ms after the key, in the re-measurement): the pseudo console writes it on closing, not the client, and it is not part of the detach",
+          "remeasuredIn": "bea29665-78fd-4a57-b699-55dc46a91286",
           "buffer": "main",
           "rows": {},
           "after": "the session process, pty host and headless conhost keep running; agents --json shows status 'idle', state 'working' and the same pid"
@@ -167,5 +174,12 @@
     "{rule120} is 120 '─', {rule99} 99 '─', {pad100} 100 spaces. {spinnerGlyph}, {spinnerVerb}, {verb}, {n}, {clock}, {tip}, {ago} and {size} vary; the '◐ medium · /effort' hint at row 35 is timed and may be absent.",
     "{short}, {S}, {profile}, {projectKey}, {mockPort} and the dummy key are substituted. The window title before the first frame of launch 2 is the executable path and is not compared."
   ],
+  "remeasure": {
+    "evidenceId": "bea29665-78fd-4a57-b699-55dc46a91286",
+    "cases": ["the attach scenario, launches 1 to 4, unchanged"],
+    "conditions": ["the conditions of this fixture, in fresh probe roots, two runs, after an independent verification of commit 3dc956215c45cf94858f0e96236f39533e089f8c found the launch 1 Ctrl+Z output incomplete and the 9001/1004 resets misattributed"],
+    "observed": "both runs agree on every screen row, buffer and exit status of the four launches (53 steps, 0 differences after the normalizations) and with the original run-1 on every command's exit status, stdout and stderr; the raw bytes after the launch 1 Ctrl+Z are the same in both runs and in the original run-1 (72, 86 and 216 bytes, then 16 bytes at the console's close). After the launch 3 Ctrl+Z no 72-byte block comes first (86 or 89 bytes, then the main screen with 'Waking session {short}…'); launch 3's output bytes are not part of this fixture",
+    "correction": "the earlier version left out the 72-byte block that comes first and counted ESC[?9001l ESC[?1004l, which the pseudo console writes when it closes, as part of the client's detach"
+  },
   "coverage": "Two runs agreed on every screen row, buffer, exit status and agents listing after the normalizations. Attach while the session waits on a permission prompt is in bg-worktree-permission.json. Not covered: detaching with ←, Ctrl+C or Ctrl+B d, attach by name, two clients attached at once, a resize while attached, and resuming from the picker with Enter."
 }

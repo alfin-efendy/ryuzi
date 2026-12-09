@@ -45,7 +45,7 @@
     "processes": [
       "the client starts powershell.exe -NoProfile -NonInteractive -EncodedCommand with a script that copies its environment into a Win32_ProcessStartup (ShowWindow 0, CreateFlags 8, DETACHED_PROCESS) and calls Win32_Process.Create with `{installPath}\\claude.exe daemon run --origin transient --spawned-by {\"label\":\"claude --bg\",\"cwd\":\"{ws}\",\"pid\":{clientPid}}` in the current directory USERPROFILE. {installPath} is the comparator's resolved install directory",
       "the service (the supervisor) starts one worker per session: `claude.exe --bg-pty-host \\\\.\\pipe\\cc-daemon-{nonce}-pty-{short} 200 50 -- claude.exe --session-id {S} \"Say hello.\"`, which owns a `conhost.exe --headless --width 200 --height 50` and the session process `claude.exe --session-id {S} \"Say hello.\"`",
-      "the service also runs short-lived cmd.exe, tasklist.exe, findstr.exe and reg.exe children",
+      "the service's only children are the pty hosts. The session process runs short-lived children of its own: `cmd.exe /d /s /c \"tasklist | findstr /I \"Code.exe Cursor.exe Windsurf.exe ...\"\"` (a list of editor and IDE executables), with tasklist.exe, findstr.exe and a conhost.exe under that cmd.exe; `reg.exe query HKEY_CLASSES_ROOT\\claude /ve` and `reg.exe query HKEY_CURRENT_USER\\Software\\Classes\\claude-cli\\shell\\open\\command /ve`; and claude.exe started as the bundled ripgrep, `rg --no-config --files --follow --hidden --glob !.git/ --glob !.svn/ --glob !.hg/ --glob !.bzr/ --glob !.jj/ --glob !.sl/ {ws}`. Counts are not compared: the tracker (15 ms polling) can miss a child that ends quickly (remeasured in bea29665-78fd-4a57-b699-55dc46a91286, both lifecycle runs)",
       "the session keeps running after the client exits and after its Turn ends; it waits at an empty prompt"
     ],
     "profile": {
@@ -86,5 +86,12 @@
     "Profile entries are the comparator's own layout under its configuration directory; they are recorded, not prescribed. The transient .err file under daemon/pty-pids/ is observed, not compared.",
     "Times are not compared. Process lists are compared by role (service, pty host, headless conhost, session) and parent link, not by pid."
   ],
+  "remeasure": {
+    "evidenceId": "bea29665-78fd-4a57-b699-55dc46a91286",
+    "cases": ["the lifecycle scenario (four launches per run)"],
+    "conditions": ["the conditions of this fixture, in fresh probe roots, two runs, after an independent verification of commit 3dc956215c45cf94858f0e96236f39533e089f8c found the parents in expected.processes[2] wrong"],
+    "observed": "both runs agree with each other and with the original run-1 on every command's exit status, stdout and stderr, and the tracker shows the same parent links in both: client → powershell.exe launcher; service → pty host → headless conhost and session process; session process → cmd.exe (→ tasklist.exe, findstr.exe, conhost.exe), reg.exe and claude.exe as rg",
+    "correction": "the earlier version said the service ran the cmd.exe, tasklist.exe, findstr.exe and reg.exe children; the session process runs cmd.exe and reg.exe, and tasklist.exe and findstr.exe run under that cmd.exe"
+  },
   "coverage": "Two runs of the lifecycle scenario (four launches each) and two of the negatives scenario agreed on every compared value. Not covered: --bg with --add-dir, --exec, flags mistaken for prompt text, a launch with a wrapper or launcher configured, a service that fails to start, and macOS or Linux."
 }

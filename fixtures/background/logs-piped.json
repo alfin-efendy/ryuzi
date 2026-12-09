@@ -7,7 +7,8 @@
   "host": "piped: stdin a pipe closed at once, stdout and stderr pipes, the process in a hidden console of its own",
   "conditions": [
     "the conditions of bg-launch-piped.json; one session started with `--bg \"Say hello.\"`, whose claude-opus-5-5 stream is held until the driver releases its 9 events",
-    "'during the Turn' is 1.5 s after the held request arrived; 'after the Turn' is 3 s after the session reported idle"
+    "'during the Turn' is 1.5 s after the held request arrived; 'after the Turn' is 3 s after the session reported idle",
+    "in the re-measurement (bea29665-78fd-4a57-b699-55dc46a91286) these replays ran 2.68 to 3.11 s (during the Turn) and 7.15 to 7.56 s (after it) after the session's startedAt (sessions/{pid}.json), and the crashed session died 2.71 and 3.33 s after its startedAt: all within its effort notice (expected.effortHint)"
   ],
   "argv": ["logs", "{short}"],
   "stdinUtf8": "",
@@ -29,8 +30,10 @@
         "48": "{rule200}",
         "49": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents · esc to interrupt"
       },
+      "timedRows": { "45": "'{pad180}◐ medium · /effort' while the session's effort notice is shown (expected.effortHint); blank after it" },
       "cursor": { "row": 47, "col": 2 },
-      "otherRows": "blank"
+      "otherRows": "blank",
+      "remeasuredIn": "bea29665-78fd-4a57-b699-55dc46a91286"
     },
     "byPrefix": { "argv": ["logs", "{first 4 characters of short}"], "exitCode": 0, "stderrUtf8": "", "stdout": "the same screen as by id" },
     "afterTurn": {
@@ -49,7 +52,17 @@
         "48": "{rule200}",
         "49": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
       },
-      "cursor": { "row": 47, "col": 2 }
+      "timedRows": { "45": "'{pad180}◐ medium · /effort' while the session's effort notice is shown (expected.effortHint); blank after it" },
+      "cursor": { "row": 47, "col": 2 },
+      "otherRows": "blank",
+      "remeasuredIn": "bea29665-78fd-4a57-b699-55dc46a91286"
+    },
+    "effortHint": {
+      "evidenceId": "bea29665-78fd-4a57-b699-55dc46a91286",
+      "condition": "effort runs: `--bg \"Say hello.\"` with a mock that answers at once ('Hello from the mock.'), then `logs {short}` repeated about every 0.5 s until 25 s after the session's startedAt (sessions/{pid}.json)",
+      "observed": "row 45 is '{pad180}◐ medium · /effort' (198 columns) in the first replay of both runs, which began 0.05 s after startedAt, and blank from about 10 s after startedAt: last seen in replays that ran 9.34 to 9.62 s and 9.64 to 9.86 s after startedAt, absent from the next ones, which ran 9.88 to 10.16 s and 10.12 to 10.33 s, and from every later one up to 25 s. Its disappearance changes no other row",
+      "rule": "the hint is the session's effort notice, shown from the session's start for about 10 s; a replay holds it only while the notice is shown, at row 45 of a 200x50 screen that has not scrolled (row 43 in the crashed replay, whose screen scrolled two rows)",
+      "static": "the notice is set with a 10 s timeout (timeoutMs 1e4, key 'effort-level') in chunk-7efwbsvy.js"
     },
     "byName": {
       "argv": ["logs", "greeting"],
@@ -60,7 +73,16 @@
       "argv": ["logs", "hello"],
       "exitCode": 1,
       "stdoutUtf8": "",
-      "stderrUtf8": "No session name matches 'hello'.\nThe task text of 1 session has it:\n  {short}  Say hello.\nUse the id, or a session name.\n"
+      "beforeLabel": {
+        "when": "the session is still named after its prompt ('Say hello.'), during the held Turn",
+        "stderrUtf8": "No session name matches 'hello'.\nThe task text of 1 session has it:\n  {short}  Say hello.\nUse the id, or a session name.\n"
+      },
+      "afterLabel": {
+        "when": "after the label request has named the session 'c12 probe greeting'",
+        "stderrUtf8": "No session name matches 'hello'.\nThe task text of 1 session has it:\n  {short}  c12 probe greeting\nUse the id, or a session name.\n",
+        "remeasuredIn": "bea29665-78fd-4a57-b699-55dc46a91286"
+      },
+      "note": "the prompt (the job's task text) still matches the word; the listed line shows the session's current name. afterLabel was seen in both lifecycle and both effort runs of the re-measurement"
     },
     "twoWords": {
       "argv": ["logs", "probe", "greeting"],
@@ -87,8 +109,11 @@
         "47": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents",
         "48": "[restarting this session in 10 seconds — anything typed before then is lost]"
       },
+      "timedRows": { "43": "'{pad180}◐ medium · /effort': the replay is the screen as it was when the session died, and it died while its effort notice was shown (2.71 and 3.33 s after its startedAt in the re-measurement). A session that dies after the notice expired was not measured" },
       "cursor": { "row": 49, "col": 0 },
-      "note": "4 s after the session process was terminated with code 0xC0DE (222 is its low byte); the service writes the two notices into the replay. Two rows have scrolled out."
+      "otherRows": "blank",
+      "note": "4 s after the session process was terminated with code 0xC0DE (222 is its low byte); the service writes the two notices into the replay. Two rows have scrolled out.",
+      "remeasuredIn": "bea29665-78fd-4a57-b699-55dc46a91286"
     },
     "afterRm": { "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "No session matching '{short}'. Run 'claude agents' to list running sessions.\n" }
   },
@@ -101,8 +126,16 @@
   "static": "The logs handler, the name and prefix resolution and their messages ('No session name matches', 'The task text of', 'A name must be the only argument', 'Couldn't read logs for') are in chunk-06334fgv.js; 'session not found — it may have already ended' in chunk-1wrt1neb.js; the crash and restart notices in chunk-dmyq58fg.js.",
   "normalizations": [
     "The replay is rendered with a VT screen model at 200x50 (driver/vt.py in the evidence); rows are 0-based and trailing blanks are trimmed.",
-    "{rule200} is 200 '─'; {rule179} is 179 '─'; {rule172} is 172 '─'. {spinnerGlyph} {spinnerVerb} (an animated glyph and a random gerund), {verb}, {n} and {clock} vary. Byte counts are observations.",
+    "{rule200} is 200 '─'; {rule179} is 179 '─'; {rule172} is 172 '─'; {pad180} is 180 spaces. {spinnerGlyph} {spinnerVerb} (an animated glyph and a random gerund), {verb}, {n} and {clock} vary. Byte counts are observations.",
+    "A timed row holds its text only under the condition it states and is blank otherwise; 'otherRows': 'blank' covers every row not listed in rows or timedRows.",
     "{short} and its prefix are substituted; the prompt text and the mock's replies are the fixture's own."
   ],
+  "remeasure": {
+    "evidenceId": "bea29665-78fd-4a57-b699-55dc46a91286",
+    "cases": ["the lifecycle scenario with `logs hello` added after the label", "the effort scenario (a replay about every 0.5 s for 25 s)"],
+    "conditions": ["the conditions of this fixture, in fresh probe roots, two runs of each scenario, after an independent verification of commit 3dc956215c45cf94858f0e96236f39533e089f8c rejected 'otherRows: blank' and the unconditioned wordOfThePrompt"],
+    "observed": "the two lifecycle runs agreed with each other and with the original run-1 on every command's exit status, stdout and stderr (46 shared commands), and on every rendered row; both show row 45 (row 43 in the crashed replay) with the effort hint, as the verifier saw. The two effort runs place the hint's end between 9.34 and 10.33 s after the session's startedAt",
+    "correction": "the earlier version said every row other than those listed was blank during the Turn, and gave the wordOfThePrompt stderr without saying that it holds only before the label; it now gives the effort hint as a timed row in all three replays and both forms of the wordOfThePrompt message"
+  },
   "coverage": "Two lifecycle runs agreed on every exit status, stderr and rendered row after the normalizations. Not covered: logs on a terminal (stdout a console), a session whose screen has scrolled more than its buffer, an ambiguous prefix or name, and names with spaces. Logs of a session waiting on a permission prompt are in bg-worktree-permission.json."
 }

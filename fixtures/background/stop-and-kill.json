@@ -24,7 +24,8 @@
         "projects/{projectKey}/{S}.jsonl is kept; the exiting session appends cost-state records",
         "daemon.log: 'bg settled {short} (killed)'"
       ],
-      "service": "with no session left the service logs 'idle 5s with no clients — exiting' and 'shutting down (cause=idle_exit, ...)'; it exited 4.26 and 4.51 s after `stop` returned (observed, not compared) and removed daemon.lock, daemon.status.json and daemon/pty-pids/{short}.pid. The next --bg starts a new service and prints 'Starting background service…' again"
+      "service": "with no session left the service exits 5 s after the last session settled: daemon.log has 'bg settled {short} (killed)', then 'idle 5s with no clients — exiting' 5.001 and 5.002 s later and 'shutting down (cause=idle_exit, ...)'. The `logs` and `agents --json` commands run in between do not delay it. The service process was gone 5.070 and 5.086 s after `stop` returned (tracker, 15 ms polling; observed, not compared), and it removed daemon.lock, daemon.status.json and daemon/pty-pids/{short}.pid. The next --bg starts a new service and prints 'Starting background service…' again",
+      "serviceRemeasuredIn": "bea29665-78fd-4a57-b699-55dc46a91286"
     },
     "kill": { "argv": ["kill", "{short}"], "exitCode": 0, "stdoutUtf8": "stopped {short}\n", "stderrUtf8": "", "effect": "the same as stop" },
     "stopAgain": {
@@ -53,5 +54,12 @@
     "{short}, {S}, {pid}, {projectKey}, {name}, {ago} and {size} are substituted. Times are not compared.",
     "Transcript record counts are not compared; that the file remains and that attach shows the conversation are."
   ],
+  "remeasure": {
+    "evidenceId": "bea29665-78fd-4a57-b699-55dc46a91286",
+    "cases": ["the lifecycle scenario: `stop` of the only session, then `logs`, `agents --json` and `agents --json --all`, then the service's exit, taken from the process tracker"],
+    "conditions": ["the conditions of this fixture, in fresh probe roots, two runs, after an independent verification of commit 3dc956215c45cf94858f0e96236f39533e089f8c measured the exit 5.05 s after the last kill and rejected '4.26 and 4.51 s after `stop` returned'"],
+    "observed": "the idle line follows the settle line by 5.001 and 5.002 s; the process was gone 5.070 and 5.086 s after `stop` returned and 4.134 and 4.225 s after the later `agents --json --all` returned. Every command's exit status, stdout and stderr was the same in both runs and in the original run-1, and so were the profile effects listed under stop",
+    "correction": "the earlier version gave 4.26 and 4.51 s as the time after `stop` returned; those were measured from the end of the later `agents --json --all` with 0.25 s polling. The service exits 5 s after the last session settles"
+  },
   "coverage": "Two lifecycle and two attach runs agreed. Stop of a session with a worktree is in bg-worktree-permission.json, and `--bg --resume` of a stopped session in bg-resume.json. Not covered: stop during a held Turn (rm-piped.json covers removal during one), a stop that cannot be confirmed, and a session started by another service."
 }

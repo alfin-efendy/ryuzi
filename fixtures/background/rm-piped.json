@@ -42,7 +42,8 @@
       "agentsJsonAll": "[]\n once every session is removed",
       "rmAgain": { "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "No session matching '{short}'\n" },
       "logs": { "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "No session matching '{short}'. Run 'claude agents' to list running sessions.\n" },
-      "service": "with no session left it exits within 2.0 and 4.0 s (2 s polling), as after stop"
+      "service": "as after stop, the service exits 5 s after the last running or crashed session settled. Here that is the crashed session, settled by its `rm`: daemon.log has 'bg settled {short} (killed)' during that `rm` and 'idle 5s with no clients — exiting' 5.002 s later (both runs). The `rm` of the two stopped sessions, `agents --json --all` and `logs` that followed do not delay it. The process was gone 5.012 and 5.045 s after the crashed session's `rm` returned and 4.470 and 4.531 s after the last `rm` (of a stopped session) returned (tracker, 15 ms polling; observed, not compared)",
+      "serviceRemeasuredIn": "bea29665-78fd-4a57-b699-55dc46a91286"
     }
   },
   "negativePaths": [
@@ -54,5 +55,12 @@
   "normalizations": [
     "{short}, {S}, {pid}, {hash} and {projectKey} are substituted. Times are not compared."
   ],
+  "remeasure": {
+    "evidenceId": "bea29665-78fd-4a57-b699-55dc46a91286",
+    "cases": ["the lifecycle scenario's removals (`rm` of the running third session, then of the crashed fourth and the two stopped ones), then the service's exit, taken from the process tracker"],
+    "conditions": ["the conditions of this fixture, in fresh probe roots, two runs, after an independent verification of commit 3dc956215c45cf94858f0e96236f39533e089f8c measured the exit 4.97 s after the `rm` that removed the last session and rejected 'within 2.0 and 4.0 s (2 s polling)'"],
+    "observed": "the idle line follows the crashed session's settle line by 5.002 s in both runs; the process was gone 5.012 and 5.045 s after that `rm` returned. Every command's exit status, stdout and stderr was the same in both runs and in the original run-1; the job directories, routing entries and transcripts changed as listed, and the mock logged the held stream as closed with 0 events written",
+    "correction": "the earlier version gave 2.0 to 4.0 s, measured from a later wait-loop start with 2 s polling. The service exits 5 s after the last running or crashed session settles, as after stop"
+  },
   "coverage": "Two lifecycle runs agreed. rm of a session with a worktree, including the refusal for uncommitted changes, is in bg-worktree-permission.json. Not covered: whether `--resume` still lists a removed session's conversation, and the --discard-unpushed and --force-remove-worktree options."
 }
