@@ -72,6 +72,17 @@
         "8": "     session · /permissions to manage"
       }
     },
+    "addedForSessionAtRoot78": {
+      "case": "session-accept-edits",
+      "step": "add-done",
+      "probeRootLength": 78,
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ /add-dir {home}\\extraA",
+        "7": "  ⎿ \u00a0Added {home}\\extraA as a working directory",
+        "8": "     for this session · /permissions to manage"
+      }
+    },
     "acceptEditsInAddedDir": {
       "case": "session-accept-edits",
       "step": "changes",
@@ -80,6 +91,33 @@
         "6": "❯ /add-dir {home}\\extraA",
         "7": "  ⎿ \u00a0Added {home}\\extraA as a working directory for this",
         "8": "     session · /permissions to manage",
+        "10": "❯ Change the files.",
+        "12": "{blinkDot} Write(~\\extraA\\note.txt)",
+        "13": "  ⎿ \u00a0Wrote 1 line to ~\\extraA\\note.txt",
+        "14": "      1 c09 note",
+        "16": "  Read 1 file",
+        "18": "{blinkDot} Update(~\\extraA\\a.txt)",
+        "19": "  ⎿ \u00a0Added 1 line, removed 1 line",
+        "20": "      1 -alpha",
+        "21": "      1 +beta",
+        "23": "  Ran 1 shell command",
+        "25": "● Done.",
+        "27": "{spinner} {verb} for {dur} · done {clock}",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+      }
+    },
+    "acceptEditsInAddedDirAtRoot78": {
+      "case": "session-accept-edits",
+      "step": "changes",
+      "probeRootLength": 78,
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ /add-dir {home}\\extraA",
+        "7": "  ⎿ \u00a0Added {home}\\extraA as a working directory",
+        "8": "     for this session · /permissions to manage",
         "10": "❯ Change the files.",
         "12": "{blinkDot} Write(~\\extraA\\note.txt)",
         "13": "  ⎿ \u00a0Wrote 1 line to ~\\extraA\\note.txt",
@@ -115,6 +153,29 @@
         "34": " ❯ 1. Yes",
         "35": "   2. Yes, and always allow access to {home}\\extraB for this",
         "36": "      session (shift+tab)",
+        "37": "   3. No",
+        "39": " Esc to cancel · Tab to amend"
+      }
+    },
+    "writeOutsideAddedDirAtRoot78": {
+      "case": "session-accept-edits",
+      "step": "write-b",
+      "probeRootLength": 78,
+      "cursor": "hidden",
+      "rows": {
+        "20": "❯ Write note B.",
+        "22": "{blinkDot} Write(~\\extraB\\note.txt)",
+        "24": "{boxRule}",
+        "25": " Create file",
+        "26": " ..\\extraB\\note.txt",
+        "28": "{dashedRule}",
+        "29": "  1 c09 note",
+        "30": "{dashedRule}",
+        "32": " Do you want to create note.txt?",
+        "33": " ❯ 1. Yes",
+        "34": "   2. Yes, and always allow access to",
+        "35": "      {home}\\extraB for this session",
+        "36": "      (shift+tab)",
         "37": "   3. No",
         "39": " Esc to cancel · Tab to amend"
       }
@@ -155,6 +216,17 @@
         "6": "❯ /add-dir {home}\\extraA",
         "7": "  ⎿ \u00a0Added {home}\\extraA as a working directory and saved to",
         "8": "     local settings · /permissions to manage"
+      }
+    },
+    "addedAndRememberedAtRoot79": {
+      "case": "remember-accept-edits",
+      "step": "add-done",
+      "probeRootLength": 79,
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ /add-dir {home}\\extraA",
+        "7": "  ⎿ \u00a0Added {home}\\extraA as a working directory",
+        "8": "     and saved to local settings · /permissions to manage"
       }
     },
     "manualModeWritePrompt": {
@@ -235,6 +307,17 @@
         "15": "     directory {home}?"
       }
     },
+    "notADirectoryAtRoot64": {
+      "case": "errors",
+      "step": "file",
+      "probeRootLength": 64,
+      "cursor": "hidden",
+      "rows": {
+        "13": "❯ /add-dir {home}\\afile.txt",
+        "14": "  ⎿ \u00a0{home}\\afile.txt is not a directory. Did you mean to add",
+        "15": "     the parent directory {home}?"
+      }
+    },
     "workingDirectory": {
       "case": "errors",
       "step": "cwd",
@@ -313,12 +396,24 @@
         "11": "  ⎿ \u00a0Added {home}\\extraA as a working directory for this session ·",
         "12": "     /permissions to manage"
       }
+    },
+    "noArgumentAddedAtRoot69": {
+      "case": "noarg-typed",
+      "step": "done",
+      "probeRootLength": 69,
+      "cursor": "hidden",
+      "rows": {
+        "10": "❯ /add-dir",
+        "11": "  ⎿ \u00a0Added {home}\\extraA as a working directory for this",
+        "12": "     session · /permissions to manage"
+      }
     }
   },
   "stdinUtf8": null,
   "cases": [
     {
       "name": "session-accept-edits",
+      "probeRootLength": 64,
       "mode": "interactive",
       "argv": [
         "--permission-mode",
@@ -326,10 +421,11 @@
       ],
       "steps": "type '/add-dir {home}\\extraA'; Enter; Down (Yes, add it); Enter; Enter (1. Yes, for this session); prompt 'Change the files.'; prompt 'Write note B.'; Esc at the prompt",
       "result": "Write, Read, Edit and the mkdir in extraA run without a prompt (extraA\\note.txt created, a.txt changed to 'beta', extraA\\c09-sub created); the Write to extraB asks (writeOutsideAddedDir) and Esc rejects it ('Rejected write to ~\\extraB\\note.txt'); no settings file changes",
-      "requests": "claude-haiku-5-5 (title), six claude-opus-5-5 turns for the first prompt (four tool results, none an error), claude-haiku-5-5, one claude-opus-5-5 for the second prompt; no request after Esc"
+      "requests": "claude-haiku-5-5 (title), five claude-opus-5-5 requests for the first prompt (the first, then one for each of the four tool results, none an error), claude-haiku-5-5, one claude-opus-5-5 for the second prompt; no request after Esc"
     },
     {
       "name": "remember-accept-edits",
+      "probeRootLength": 65,
       "mode": "interactive",
       "argv": [
         "--permission-mode",
@@ -348,6 +444,7 @@
     },
     {
       "name": "session-default-mode",
+      "probeRootLength": 64,
       "mode": "interactive",
       "argv": [
         "--permission-mode",
@@ -358,6 +455,7 @@
     },
     {
       "name": "dialog-no",
+      "probeRootLength": 53,
       "mode": "interactive",
       "argv": [],
       "steps": "add with Down ×2 (3. No)",
@@ -365,6 +463,7 @@
     },
     {
       "name": "errors",
+      "probeRootLength": 50,
       "mode": "interactive",
       "argv": [],
       "steps": "'/add-dir {home}\\missing'; '/add-dir {home}\\afile.txt' (a file); '/add-dir {home}\\ws' (the working directory); '/add-dir' then Esc; '/add-dir {home}\\extraA' then Enter at the trust question (No, leave it out)",
@@ -372,6 +471,7 @@
     },
     {
       "name": "noarg-typed",
+      "probeRootLength": 55,
       "mode": "interactive",
       "argv": [],
       "steps": "'/add-dir'; type '{home}\\extraA'; Enter; Down (Yes, add it); Enter",
@@ -495,13 +595,26 @@
       "settingsPaths": "the remembered directory goes to the comparator's {workspace}\\.claude\\settings.local.json; Ryuzi's local file is .ryuzi/settings.local.json (ADR 0005)"
     }
   },
+  "remeasure": [
+    {
+      "evidenceId": "256aae65-ba97-42aa-ba68-6bcbacc80235",
+      "cases": "all twelve at their probe-root lengths (run-1 and run-2), and the six interactive cases again with roots 14 characters longer (run-3 and run-4)",
+      "conditions": [
+        "this fixture's conditions, seeds, arguments, queues and step scripts, run by the main evidence's driver with its probe directory, proxy port and evidence ID changed. Each run had a fresh probe root under the runner's own probe directory, whose path is as long as the main evidence's, so each case's root had the length given in cases[].probeRootLength. HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19141, that runner's assigned loopback port, which nothing bound; the git egress stub logged nothing",
+        "run-3 and run-4 of the six interactive cases used a probe directory 14 characters longer, so their roots were 64 to 79 characters long"
+      ],
+      "observed": "the runs of each case at each length agreed with each other, and run-1 of every interactive case with run-1 of the same case in the main evidence, on every snapshot's rows, inverse spans and cursor visibility, the exit status, every request and tool result, the settings files and their change sequence, the home excludes file, the trust entries and every entry added to the probe root (paths normalized); the two runs of each print case agreed on stdout (volatile fields removed), stderr, the exit status, every request and tool result and every entry added. Every run of session-accept-edits in both captures sent claude-haiku-5-5, five claude-opus-5-5 requests for the first prompt, claude-haiku-5-5 and one claude-opus-5-5 for the second. Every snapshot's cursor was hidden (176 in this evidence). Every row this fixture gives was compared character by character with each snapshot it describes, at its stated length: 368 checks in 54 snapshots of this evidence and 276 in 42 of the main evidence, all equal; compared at the longer roots, the fifteen other interactive screens matched as given. Print run times in this evidence were 0.37 to 0.41 s (/add-dir) and 0.83 to 1.62 s (tool cases), observed minimum and maximum, not compared. No listener appeared on the proxy port, the Credential Manager's 41 target names did not change, and the comparator's sha256 matched the pin before the first and after the last run",
+      "correction": "the earlier version counted six claude-opus-5-5 requests for session-accept-edits' first prompt. Every run of both captures, and the independent verifier's run 99e933e6-b03a-42aa-accf-150d4491e21b, sent five: the first, then one carrying each of the four tool results. It also gave rows that wrap a {home} path without the probe-root length they hold at, although noArgumentAdded (55 characters) and addedForSession (64) already wrap the same message differently"
+    }
+  ],
   "timedEffects": {
     "agentsSuffix": "the composer footer's ' · ← for agents' suffix is timed (fixtures/settings/permissions-panel-120x40.json, timedEffects); the screens here leave out the footer where a snapshot came while it showed"
   },
   "normalizations": [
     "{home} is the probe root, {homeFwd} the same with forward slashes, {homeJson} with doubled backslashes, {homePosix} in Git Bash form, {profile} the configuration directory, {workspace} and {workspaceFwd} the workspace, {mockPort} a free loopback port chosen per run, {upperEighthBlockRule}, {boxRule} and {dashedRule} a row of 120 '▔', '─' or '╌', {clock} a clock time, {dur} a turn's duration, {spinner} {verb} the glyph and verb of the turn's closing line, and {blinkDot} the first cell of a tool line ('●' or a space: it blinks while a call waits, and its phase is not compared, so it is written as a placeholder on every tool line).",
     "Row and cursor numbers count from 0. Trailing ASCII spaces are dropped; U+00A0 is written \\u00a0. '~' in tool lines is the probe root, because HOME is the probe root.",
-    "A hidden cursor's position is not compared, only that it is hidden, and a screen's cursor is then written \"hidden\": right after start-up it was parked on rows 1 to 3 at different places in the two runs. The names of file-history backups are hashes of the edited file's absolute path, which holds the probe root, and are compared as {pathHash16}@vN. Git Bash's form of the probe root in shell messages is compared as {homePosix}."
+    "A hidden cursor's position is not compared, only that it is hidden, and a screen's cursor is then written \"hidden\": right after start-up it was parked on rows 1 to 3 at different places in the two runs. The names of file-history backups are hashes of the edited file's absolute path, which holds the probe root, and are compared as {pathHash16}@vN. Git Bash's form of the probe root in shell messages is compared as {homePosix}.",
+    "probeRootLength is the probe root's length in characters ({home}'s length). It is the same in both runs of a case and is given for each interactive case in cases (50 to 65 characters). Rows holding a {home} path are given at that length. Six screens wrap the path: addedForSession, acceptEditsInAddedDir, writeOutsideAddedDir, addedAndRemembered, notADirectory and noArgumentAdded. The six interactive cases were therefore also run with roots 14 characters longer (64 to 79 characters): the screens whose names end in AtRoot and a length, which carry their own probeRootLength, give those six there, and every other screen's rows held at the longer length too, with the longer {home}."
   ],
-  "coverage": "Twelve cases (six interactive, six print), two runs each in fresh profiles; the runs agreed on every snapshot's rows and inverse spans, a visible cursor's position, the exit status, every request and tool result, the settings files and their change sequence, the home excludes file, the trust entries and every entry added to the probe root, after the normalizations above. Not measured: removing an added directory with /permissions (entry 42 covers it), an added directory inside a git repository, a relative or '~' path, an added directory's own .claude settings, skills or CLAUDE.md, and the auto mode check on an added directory."
+  "coverage": "Twelve cases (six interactive, six print), two runs each in fresh profiles, and twice more in the re-measurement (remeasure), with the six interactive cases also at a second probe-root length; the runs at each length agreed on every snapshot's rows and inverse spans, a visible cursor's position, the exit status, every request and tool result, the settings files and their change sequence, the home excludes file, the trust entries and every entry added to the probe root, after the normalizations above. Not measured: removing an added directory with /permissions (entry 42 covers it), an added directory inside a git repository, a relative or '~' path, an added directory's own .claude settings, skills or CLAUDE.md, and the auto mode check on an added directory."
 }
