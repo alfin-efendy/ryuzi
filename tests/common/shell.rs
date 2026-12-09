@@ -132,8 +132,13 @@ pub fn quick(step: Step) -> Step {
 
 /// Waits for the program to exit.
 pub fn wait_exit(label: &str) -> Step {
+    wait_exit_within(label, 15_000)
+}
+
+/// Waits up to `timeout_ms` for the program to exit.
+pub fn wait_exit_within(label: &str, timeout_ms: u64) -> Step {
     Step(format!(
-        r#"{{"label": {}, "waitExit": true, "timeoutMs": 15000, "required": true}}"#,
+        r#"{{"label": {}, "waitExit": true, "timeoutMs": {timeout_ms}, "required": true}}"#,
         quote(label)
     ))
 }

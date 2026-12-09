@@ -2054,13 +2054,23 @@ fn the_retry_row_names_what_failed_as_the_comparator_does() {
     drop(release);
 }
 
-/// After the last attempt, a server error or a connection that failed is the comparator's API
-/// error notice under the prompt, wrapped as notices wrap, and the composer's placeholder says to
-/// send the prompt again; a 429 leaves the composer empty (fixtures/terminal/x-should-retry-120x40.json,
-/// rate-limit-429-120x40.json and connection-error-120x40.json).
+/// After the last attempt, a server error, a rate limit or a connection that failed is the
+/// comparator's API error notice under the prompt, wrapped as notices wrap, and the composer's
+/// placeholder says to send the prompt again; a 429 the Provider marked `x-should-retry: false`
+/// leaves the composer empty (fixtures/terminal/x-should-retry-120x40.json,
+/// rate-limit-unified-429-120x40.json, persistent-429, and connection-error-120x40.json).
 #[test]
 fn a_failure_after_the_last_attempt_shows_the_api_error_notice() {
     let gateway = "If it persists, check your inference gateway (127.0.0.1:9).";
+    let rate_limited =
+        vec!["∷ API Error: Request rejected (429) · mock-provider: rate limited".to_owned()];
+    let not_to_retry = |status, message: &str| {
+        let TurnError::Answered(mut answer) = answered(status, message) else {
+            unreachable!()
+        };
+        answer.should_retry = Some("false".into());
+        TurnError::Answered(answer)
+    };
     let cases = [
         (
             answered(500, "Internal server error"),
@@ -2073,8 +2083,23 @@ fn a_failure_after_the_last_attempt_shows_the_api_error_notice() {
             "❯\u{a0}Resend your message to try again",
         ),
         (
+            not_to_retry(500, "Internal server error"),
+            vec![
+                "∷ API Error: 500 Internal server error. This is a server-side issue, usually \
+                 temporary — try again in a moment."
+                    .to_owned(),
+                format!("  {gateway}"),
+            ],
+            "❯\u{a0}Resend your message to try again",
+        ),
+        (
             answered(429, "mock-provider: rate limited"),
-            vec!["∷ API Error: Request rejected (429) · mock-provider: rate limited".to_owned()],
+            rate_limited.clone(),
+            "❯\u{a0}Resend your message to try again",
+        ),
+        (
+            not_to_retry(429, "mock-provider: rate limited"),
+            rate_limited,
             "❯\u{a0}",
         ),
         (

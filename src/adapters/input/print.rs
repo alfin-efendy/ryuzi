@@ -85,10 +85,11 @@ where
             Err(code) => code,
         };
     }
-    // Text and json output tell a terminal stderr about a long retry wait, and json output only
-    // while stdout is not a terminal (fixtures/print/retry-notice-terminal-stderr.json).
-    let console = io::stderr().is_terminal()
-        && (options.output == OutputFormat::Text || !io::stdout().is_terminal());
+    let console = tells_console(
+        options.output,
+        io::stderr().is_terminal(),
+        io::stdout().is_terminal(),
+    );
     let mut notices = Notices::new(started);
     let outcome = send(&messages, &mut |event| {
         if let (true, Event::Retry(retrying)) = (console, event) {
@@ -146,6 +147,18 @@ fn is_unanswered(error: &TurnError) -> bool {
             | TurnError::Unreachable(_)
             | TurnError::Cut
     )
+}
+
+/// Whether print mode writes its retry notices and the message of a Turn that failed to stderr as
+/// well: only when stderr is a terminal, for text output, and for json output only while stdout is
+/// not one; never for stream-json (fixtures/print/retry-notice-terminal-stderr.json, noticeRule).
+fn tells_console(output: OutputFormat, stderr_terminal: bool, stdout_terminal: bool) -> bool {
+    stderr_terminal
+        && match output {
+            OutputFormat::Text => true,
+            OutputFormat::Json => !stdout_terminal,
+            OutputFormat::StreamJson => false,
+        }
 }
 
 /// The notices about retry waits that print mode writes to a terminal stderr: one before a wait
@@ -731,6 +744,156 @@ fn uuid_v4() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::turn::Connection;
+
+    /// A wait of `delay_ms` before retry `attempt` of 10, after `error`.
+    fn retrying(attempt: u32, delay_ms: u64, error: TurnError) -> Retrying {
+        Retrying {
+            attempt,
+            max_retries: 10,
+            delay: Duration::from_millis(delay_ms),
+            error,
+        }
+    }
+
+    fn answered(status: u16) -> TurnError {
+        TurnError::Answered(Box::new(Answer {
+            status,
+            ..Answer::default()
+        }))
+    }
+
+    /// The notices for waits announced at `at_ms` since the Turn started, with their delay and
+    /// error, in order.
+    fn notices(waits: &[(u64, u64, TurnError)]) -> Vec<Option<String>> {
+        let started = Instant::now();
+        let mut notices = Notices::new(started);
+        waits
+            .iter()
+            .enumerate()
+            .map(|(index, (at_ms, delay_ms, error))| {
+                let wait = retrying(index as u32 + 1, *delay_ms, error.clone());
+                notices.notice(&wait, started + Duration::from_millis(*at_ms))
+            })
+            .collect()
+    }
+
+    /// fixtures/print/retry-notice-terminal-stderr.json, 500x4 (run cmd-retry-500x4-1's waits,
+    /// 592, 1220, 2084 and 4876 ms, each announced as the failed request ends): only the fourth wait
+    /// brings the time since the Turn started past 5 s, and its notice rounds the delay up; 529x2
+    /// (run cmd-retry-529x2-1, 627 and 1064 ms) writes none.
+    #[test]
+    fn only_a_wait_that_ends_5_s_or_more_into_the_turn_is_noticed() {
+        let error = || answered(500);
+        assert_eq!(
+            notices(&[
+                (40, 592, error()),
+                (660, 1_220, error()),
+                (1_910, 2_084, error()),
+                (4_020, 4_876, error()),
+            ]),
+            [
+                None,
+                None,
+                None,
+                Some("API error · retrying in 5s · attempt 4 of 10".to_owned())
+            ]
+        );
+        let overloaded = || answered(529);
+        assert_eq!(
+            notices(&[(40, 627, overloaded()), (700, 1_064, overloaded())]),
+            [None, None]
+        );
+        // The threshold itself is reached; the seconds are rounded up.
+        assert_eq!(
+            notices(&[(1_000, 4_000, error()), (1_000, 3_999, error())]),
+            [
+                Some("API error · retrying in 4s · attempt 1 of 10".to_owned()),
+                None
+            ]
+        );
+        assert_eq!(
+            notices(&[(0, 5_001, error())]),
+            [Some(
+                "API error · retrying in 6s · attempt 1 of 10".to_owned()
+            )]
+        );
+    }
+
+    /// The notice's label names a 429, a 529, and a 401 or 403; anything else, a connection that
+    /// failed included, is an API error (fixtures/print/retry-notice-terminal-stderr.json,
+    /// noticeRule).
+    #[test]
+    fn the_notice_names_what_failed() {
+        let label = |error: TurnError| {
+            let notice = notices(&[(0, 8_000, error)]).remove(0).unwrap();
+            notice.split(" · ").next().unwrap().to_owned()
+        };
+        assert_eq!(label(answered(429)), "Rate limited");
+        assert_eq!(label(answered(529)), "API overloaded");
+        assert_eq!(label(answered(401)), "Authentication failed");
+        assert_eq!(label(answered(403)), "Authentication failed");
+        assert_eq!(label(answered(500)), "API error");
+        assert_eq!(label(answered(408)), "API error");
+        assert_eq!(
+            label(TurnError::Unreachable(Connection::Refused)),
+            "API error"
+        );
+        assert_eq!(
+            label(TurnError::Unreachable(Connection::Dropped)),
+            "API error"
+        );
+        assert_eq!(label(TurnError::Cut), "API error");
+    }
+
+    /// A wait over a minute is announced again every 30 s with the same attempt; only its first
+    /// announcement is noticed.
+    #[test]
+    fn each_attempt_is_noticed_at_most_once() {
+        let started = Instant::now();
+        let mut notices = Notices::new(started);
+        let at = |ms| started + Duration::from_millis(ms);
+        let limited = || answered(429);
+        assert_eq!(
+            notices.notice(&retrying(1, 90_000, limited()), at(10)),
+            Some("Rate limited · retrying in 90s · attempt 1 of 10".to_owned())
+        );
+        assert_eq!(
+            notices.notice(&retrying(1, 60_000, limited()), at(30_010)),
+            None
+        );
+        assert_eq!(
+            notices.notice(&retrying(1, 30_000, limited()), at(60_010)),
+            None
+        );
+        assert_eq!(
+            notices.notice(&retrying(2, 1_000, limited()), at(91_000)),
+            Some("Rate limited · retrying in 1s · attempt 2 of 10".to_owned())
+        );
+    }
+
+    /// Text output tells a terminal stderr; json output only while stdout is not a terminal;
+    /// stream-json never; nothing is told to a stderr that is not a terminal
+    /// (fixtures/print/retry-notice-terminal-stderr.json, noticeRule).
+    #[test]
+    fn only_a_terminal_stderr_is_told_and_json_only_with_stdout_elsewhere() {
+        use OutputFormat::{Json, StreamJson, Text};
+        for (output, stdout_terminal, told) in [
+            (Text, false, true),
+            (Text, true, true),
+            (Json, false, true),
+            (Json, true, false),
+            (StreamJson, false, false),
+            (StreamJson, true, false),
+        ] {
+            assert_eq!(
+                tells_console(output, true, stdout_terminal),
+                told,
+                "{output:?}, stdout on a terminal: {stdout_terminal}"
+            );
+            assert!(!tells_console(output, false, stdout_terminal));
+        }
+    }
 
     #[test]
     fn untrusted_notices_name_what_is_ignored_and_the_record_that_trusts() {

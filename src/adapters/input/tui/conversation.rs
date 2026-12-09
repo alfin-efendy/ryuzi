@@ -20,7 +20,7 @@ use crate::application::chat::{
 use crate::application::retry::{Interrupt, Retrying};
 use crate::domain::model::ModelRef;
 use crate::domain::session::{Choice, Consent, Denied, Login};
-use crate::domain::turn::{is_blank, Connection, TurnError};
+use crate::domain::turn::{is_blank, Answer, Connection, TurnError};
 
 /// The spinner's frames, played forward then back as the comparator plays its own on terminals
 /// other than Ghostty (static reading of its bundle; the frame is normalized in
@@ -172,6 +172,18 @@ fn error_label(error: &TurnError) -> String {
                 .unwrap_or(&reason)
                 .to_owned()
         }
+    }
+}
+
+/// Whether sending the prompt again may cure an error status the Turn ended with, so that the
+/// composer says to: a server error, or a rate limit the Provider did not mark
+/// `x-should-retry: false`, which the comparator takes as an account limit to wait out
+/// (fixtures/terminal/x-should-retry-120x40.json and rate-limit-unified-429-120x40.json). Not after
+/// a 400 (fixtures/terminal/error-400-120x40.json) or any other status.
+fn resend_may_cure(answer: &Answer) -> bool {
+    match answer.status {
+        429 => answer.should_retry.as_deref() != Some("false"),
+        status => status >= 500,
     }
 }
 
@@ -688,9 +700,9 @@ impl Conversation {
                 self.placeholder = Some(FIX_KEY);
             }
             // Any other failure before response content is shown as the comparator's API error
-            // notice; after a server error or a connection that failed, the composer says to
-            // send the prompt again (fixtures/terminal/error-400-120x40.json,
-            // rate-limit-429-120x40.json, x-should-retry-120x40.json and
+            // notice; after a server error, a rate limit or a connection that failed, the
+            // composer says to send the prompt again (fixtures/terminal/error-400-120x40.json,
+            // rate-limit-unified-429-120x40.json, x-should-retry-120x40.json and
             // connection-error-120x40.json).
             Err(
                 error @ (TurnError::Answered(_)
@@ -701,7 +713,7 @@ impl Conversation {
                 self.chat.fail();
                 transcript.push(Entry::Notice(failure::reason(&error).into_owned()));
                 self.placeholder = match &error {
-                    TurnError::Answered(answer) if answer.status < 500 => None,
+                    TurnError::Answered(answer) if !resend_may_cure(answer) => None,
                     _ => Some(RESEND),
                 };
             }

@@ -155,11 +155,25 @@ impl Running {
         }
     }
 
+    /// Waits until the mock has written `count` stream events.
+    fn wait_for_events(&self, count: usize) {
+        let until = Instant::now() + Duration::from_secs(20);
+        while self.logged("event") < count {
+            assert!(Instant::now() < until, "{count} events were never written");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     fn requests(&self) -> usize {
+        self.logged("request")
+    }
+
+    /// How many records of `kind` the mock has logged.
+    fn logged(&self, kind: &str) -> usize {
         self.mock
             .log()
             .iter()
-            .filter(|record| record["type"].str() == "request")
+            .filter(|record| record["type"].str() == kind)
             .count()
     }
 
@@ -349,8 +363,42 @@ fn ctrl_c_during_a_retry_wait_cancels_the_retry() {
     assert_eq!(requests, 2, "the pending retry was sent");
 }
 
+/// `print/interrupt-held-stream.json`, text-ctrlc (evidence 35525bb8-1915-4fe3-894d-459667d2d757):
+/// Ctrl+C in text output once the mock has written 3 of the stream's 7 events (message_start,
+/// content_block_start and the first text delta) writes 'Execution error' with no line feed and
+/// exits 0 with an empty stderr; the client closes the stream, which never completes, and sends
+/// nothing more.
+#[test]
+fn ctrl_c_after_reply_content_in_text_output_ends_the_turn_as_interrupted() {
+    let mock = ["--manual-ticks", "--respond", "reply:Hello world."];
+    let running = Running::start(&["-p", "Say hello."], &mock);
+    running.wait_for_requests(1);
+    running.mock.tick(3);
+    running.wait_for_events(3);
+    thread::sleep(Duration::from_millis(500));
+    raise(&running.child, CTRL_C_EVENT);
+    let (stdout, stderr, code, log) = running.finish();
+    assert_eq!(
+        (stdout.as_str(), stderr.as_str(), code),
+        ("Execution error", "", Some(0))
+    );
+    let count = |kind: &str| {
+        log.iter()
+            .filter(|record| record["type"].str() == kind)
+            .count()
+    };
+    assert_eq!((count("request"), count("event")), (1, 3), "{log:?}");
+    assert!(
+        !log.iter()
+            .any(|record| record["type"].str() == "response" && record["completed"].bool()),
+        "{log:?}"
+    );
+}
+
 /// `print/interrupt-held-stream.json`, sj-break (evidence 35525bb8-1915-4fe3-894d-459667d2d757):
-/// Ctrl+Break ends the process at once with exit status 0 and no final record.
+/// Ctrl+Break ends the process at once with exit status 0 and no final record, once the mock has
+/// written 3 of the stream's 7 events (message_start, content_block_start and the first text
+/// delta), as measured, and also before its first event; the response never completes.
 #[test]
 fn ctrl_break_ends_the_process_with_no_final_record() {
     let mock = ["--manual-ticks", "--respond", "reply:Hello world."];
@@ -361,12 +409,31 @@ fn ctrl_break_ends_the_process_with_no_final_record() {
         "stream-json",
         "--verbose",
     ];
-    let mut running = Running::start(&argv, &mock);
-    running.wait_for_line("\"subtype\":\"init\"");
-    running.wait_for_requests(1);
-    raise(&running.child, CTRL_BREAK_EVENT);
-    let (stdout, stderr, code, _) = running.finish();
-    assert_eq!((stderr.as_str(), code), ("", Some(0)));
-    assert_eq!(kinds(&records(&stdout)), ["system/init"]);
+    for written in [3, 0] {
+        let mut running = Running::start(&argv, &mock);
+        running.wait_for_line("\"subtype\":\"init\"");
+        running.wait_for_requests(1);
+        if written > 0 {
+            running.mock.tick(written);
+            running.wait_for_events(written);
+        }
+        // As measured, the event comes a while after the last one written.
+        thread::sleep(Duration::from_millis(500));
+        raise(&running.child, CTRL_BREAK_EVENT);
+        let (stdout, stderr, code, log) = running.finish();
+        let context = format!("{written} events written");
+        assert_eq!((stderr.as_str(), code), ("", Some(0)), "{context}");
+        assert_eq!(kinds(&records(&stdout)), ["system/init"], "{context}");
+        let events = log
+            .iter()
+            .filter(|record| record["type"].str() == "event")
+            .count();
+        assert_eq!(events, written, "{context}");
+        assert!(
+            !log.iter()
+                .any(|record| record["type"].str() == "response" && record["completed"].bool()),
+            "{context}: {log:?}"
+        );
+    }
     let _ = std::io::stdout().flush();
 }
