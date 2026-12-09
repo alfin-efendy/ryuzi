@@ -1,0 +1,106 @@
+{
+  "case": "grep-tool-results-print",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "3b8e88c1-2fec-44c3-9729-e037a2df95e4",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "directories, environment, proxy guard and mock as in prompt-sources-print.json; stdin at end of file; no .claude.json seeded; no --allowedTools (print mode's default permission mode)",
+    "the mock answers the first request with one streamed tool_use turn (id toolu_c07grep1, name Grep, the case's input, stop_reason tool_use) and the next with 'Mock reply.'",
+    "PATH holds no ripgrep; the comparator runs its own embedded ripgrep (by static reading, its own executable started as 'rg' with --no-config)",
+    "files were written in the order of the layout below, within a few milliseconds; where a case says so, their modification times were then set to {t0}+300 s (alpha.rs), +100 s (beta.py), +200 s (gamma.md) and +50 s (notes.txt)"
+  ],
+  "provider": { "tool": "tools/mock-provider", "reply": "Mock reply.", "queuedTurns": 1 },
+  "argv": ["-p", "Reply with one line."],
+  "layout": {
+    "{ws}\\src\\alpha.rs": "fn alpha() {}\n// probe needle in alpha\nlet x = 1;\nlet y = 2;\n",
+    "{ws}\\src\\beta.py": "def beta():\n    pass\n# probe needle in beta\nvalue = 3\nother = 4\nneedle again probe\n",
+    "{ws}\\docs\\gamma.md": "# Gamma\n\nThe probe needle sits here.\n\nEnd of gamma.\n",
+    "{ws}\\notes.txt": "nothing to see here\n"
+  },
+  "requestLayout": "as in read-tool-results-print.json: two requests; request 2's messages[3] holds only the tool_result with cache_control ephemeral; success members tool_use_id, type, content (no is_error); error members type, content, is_error (true), tool_use_id",
+  "cases": [
+    {
+      "name": "files_with_matches (default mode)",
+      "input": { "pattern": "probe needle" },
+      "toolResult": { "content": "Found 3 files\ndocs\\gamma.md\nsrc\\beta.py\nsrc\\alpha.rs" },
+      "note": "a count line, then paths relative to the working directory with backslashes; here the reverse of the write order (see the order cases)"
+    },
+    {
+      "name": "content with -n and -C",
+      "input": { "pattern": "probe needle", "output_mode": "content", "-n": true, "-C": 1 },
+      "toolResult": { "content": "docs\\gamma.md-2-\ndocs\\gamma.md:3:The probe needle sits here.\ndocs\\gamma.md-4-\n--\nsrc\\alpha.rs-1-fn alpha() {}\nsrc\\alpha.rs:2:// probe needle in alpha\nsrc\\alpha.rs-3-let x = 1;\n--\nsrc\\beta.py-2-    pass\nsrc\\beta.py:3:# probe needle in beta\nsrc\\beta.py-4-value = 3" },
+      "note": "ripgrep's own format: 'path:line:text' for a match, 'path-line-text' for context, '--' between groups; no count line"
+    },
+    {
+      "name": "count",
+      "input": { "pattern": "needle", "output_mode": "count" },
+      "toolResult": { "content": "docs\\gamma.md:1\nsrc\\alpha.rs:1\nsrc\\beta.py:2\n\nFound 4 total occurrences across 3 files." },
+      "note": "'path:count' lines, a blank line and a summary line"
+    },
+    {
+      "name": "glob filter",
+      "input": { "pattern": "needle", "glob": "*.py" },
+      "toolResult": { "content": "Found 1 file\nsrc\\beta.py" },
+      "note": "singular 'file' for one"
+    },
+    {
+      "name": "type filter, content mode without -n",
+      "input": { "pattern": "needle", "type": "rust", "output_mode": "content" },
+      "toolResult": { "content": "src\\alpha.rs:2:// probe needle in alpha" },
+      "note": "line numbers are on by default in content mode"
+    },
+    {
+      "name": "order of files_with_matches",
+      "mtimes": "set as in the conditions",
+      "input": { "pattern": "needle" },
+      "toolResult": { "content": "Found 3 files\nsrc\\alpha.rs\ndocs\\gamma.md\nsrc\\beta.py" },
+      "note": "most recently modified first; neither name order nor write order"
+    },
+    {
+      "name": "order of content mode",
+      "mtimes": "set as in the conditions",
+      "input": { "pattern": "needle", "output_mode": "content" },
+      "toolResult": { "content": "docs\\gamma.md:3:The probe needle sits here.\nsrc\\alpha.rs:2:// probe needle in alpha\nsrc\\beta.py:3:# probe needle in beta\nsrc\\beta.py:6:needle again probe" },
+      "note": "path order, not modification order; count mode used the same path order in the 'count' case"
+    },
+    {
+      "name": "negative: no match",
+      "input": { "pattern": "zz-no-such-text-zz" },
+      "toolResult": { "content": "No files found" },
+      "note": "not an error: no is_error member"
+    },
+    {
+      "name": "negative: invalid pattern",
+      "input": { "pattern": "probe(needle" },
+      "toolResult": { "is_error": true, "content": "Search failed — ripgrep rejected the pattern, glob, or file type without searching:\nrg: regex parse error:\n    (?:probe(needle)\n    ^\nerror: unclosed group" },
+      "note": "the dash is U+2014; the quoted ripgrep text shows the pattern wrapped in '(?:' and ')'"
+    }
+  ],
+  "expected": {
+    "everyCase": {
+      "providerRequests": 2,
+      "model": "claude-opus-5-5",
+      "tools": 14,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "workspaceAfterExit": "unchanged",
+      "profileAfterExit": "the entries of instruction-files-print.json",
+      "temporaryDirectoryAfterExit": ["claude/"]
+    }
+  },
+  "negativePath": "No match gives 'No files found' as an ordinary result; an invalid regular expression gives an error result quoting ripgrep, and the turn goes on to exit 0. Grep inside the workspace needs no --allowedTools in print mode.",
+  "staticReading": "With no match, content mode answers 'No matches found' and count mode 'No matches found' followed by the summary with 0 (not measured). The tool also accepts -A, -B, context, -i, -o, multiline, head_limit and offset, and reads 'file_path', '-l', '-c' and '-r' as aliases with a note appended to the result (not measured).",
+  "ryuziDifference": {
+    "adr": "docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md",
+    "decided": [
+      "The tool name Grep, its inputs and these result texts, ripgrep's line formats included, are the tool interface Ryuzi keeps (ADR 0025, parity). The texts name no product. The comparator embeds ripgrep; how Ryuzi searches is its own design, but the result text, order and error shape are the comparison."
+    ]
+  },
+  "normalizations": [
+    "{home}, {ws} and {profile} as in instruction-files-print.json; {t0} is a fixed probe time; the tool_result is compared member for member, in wire order and byte for byte."
+  ],
+  "coverage": "Two runs per case (run-1 and run-2), each in a fresh home under its own probe directory, agreed on stdout, stderr, exit status, the request count, both requests' block kinds and order and the tool_result byte for byte. The two order cases were added after the first seven, in the same evidence ID and under the same conditions. No listener appeared on the proxy port, the Credential Manager target names did not change, and the comparator's sha256 matched the pin before the first and after the last run. Not measured: a path outside the workspace, a path naming one file, .gitignore and hidden files, head_limit and offset, a result count past the default limit, case-insensitive and multiline search, -o, and the alias inputs."
+}
