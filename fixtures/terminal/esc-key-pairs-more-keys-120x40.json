@@ -1,0 +1,47 @@
+{
+  "case": "esc-key-pairs-more-keys-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "2e4e5da6-32c8-48c8-b6c2-db8e3687d6ae",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the probe directories, environment and seeded onboarding of fixtures/terminal/editor-ide-name-hint-120x40.json: trusted workspace, default fullscreen renderer, no arguments. ANTHROPIC_BASE_URL points at a loopback mock provider on an ephemeral 127.0.0.1 port replying 'ok', which no trial reached; HTTPS_PROXY and HTTP_PROXY point at the loopback logger on the node's proxy port (it logged no connection); the git egress variables are set with a stub that logged nothing",
+    "five cases, two runs each in fresh profiles (kp-lower, kp-upper, kp-digit-tab, kp-otw and kp-mid, r01 and r02 of evidenceId), each run holding the serial probe lock. The composer idles 2.5 s after its first frame; every input comes less than 5 s after the previous one",
+    "trials of kp-lower, kp-upper, kp-digit-tab and kp-otw, as in fixtures/terminal/esc-key-pairs-120x40.json: 'hello world' typed in one write, 0.4 s and a snapshot ('pre'), the pair, 0.4 s and a snapshot ('post'), in kp-otw 1.5 s more and a snapshot ('late'), then Esc, 0.3 s, Ctrl+C, 1.2 s and a snapshot ('reset'). The pair is Esc (CSI 27;1;27;1;0;1 _ CSI 27;1;27;0;0;1 _) followed by the second key's win32-input-mode records, in one write ('g1w') or 20 ms apart by the driver ('g20'; measured 26-43 ms), both within the 50 ms hold; a capital is sent as Shift down, the letter with the Shift state and its capital character, Shift up. Each run also has trials with the second key 100 ms after the Esc, after the hold, as the negative path",
+    "second keys: kp-lower the letters a c e g h i j k l m n q r s u x y z (one-write and 20 ms; 'a' at 100 ms); kp-upper the capitals A B D F P T Y Z (one-write and 20 ms; 'B' at 100 ms); kp-digit-tab the digits 0-9 and Tab (one-write and 20 ms; '5' and Tab at 100 ms); kp-otw o, t and w (one-write and 20 ms), which the chat keymap binds as meta-o (fast mode), meta-t (thinking toggle) and meta-w (workflow keyword toggle). b, f, d and p were measured in fixtures/terminal/esc-key-pairs-120x40.json; v is the image paste key and was not tried",
+    "kp-mid: the draft 'hello brave new world', Home, then Right 9, 6 or 11 times (30 ms apart) so that the cursor is inside 'brave' (before its 'v'), at its start, or on the space after it; 0.3 s and a snapshot ('pre'); then meta-d or meta-Backspace, either as Esc followed by the key in one write ('esc') or as one Alt+key ('alt': the key's records with the left Alt state); 0.4 s and a snapshot ('post'); the reset as above. Twelve trials per run"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "before": {
+    "rows": { "35": "{padTo100}◐ medium · /effort", "37": "❯ hello world", "39": "  ⏵⏵ auto mode on (shift+tab to cycle)" },
+    "drawnCursor": { "row": 37, "column": 13 }
+  },
+  "expected": {
+    "withinHold": "Esc followed within the hold by any of the lowercase letters a c e g h i j k l m n q r s u x y z, the capitals A B D F P T Y Z, the digits 0-9 or Tab, in one write or at a measured gap of 26-43 ms, is read as one meta key that changes nothing: row 37 stays '❯ hello world' with the drawn cursor at cell 13, row 35 keeps '{padTo100}◐ medium · /effort' (no 'esc again to clear'), and row 39 keeps the footer. Capitals do not act as their lowercase meta keys: meta-B, meta-D, meta-F and meta-P neither move, delete nor open the model picker",
+    "kp-otw": {
+      "o": "meta-o changes nothing, also 1.9 s after the pair",
+      "t": "meta-t changes no draft row and puts '{padTo77}Thinking can't be turned off for Opus 5.5' on row 35 in place of the effort notice, ending at cell 117. It was drawn 2-4 ms after the pair's last write, was still there 1.9 s after the pair, and was replaced by 'esc again to clear' at the reset's Esc",
+      "w": "meta-w changes nothing, also 1.9 s after the pair"
+    },
+    "afterHold": "with the second key 106-119 ms after the Esc (measured), the Esc is Escape: row 35 shows '{padTo100}esc again to clear' and the key acts alone. 'a', 'B' and '5' are inserted ('❯ hello worlda', '❯ hello worldB', '❯ hello world5', drawn cursor at cell 14); Tab inserts nothing and leaves the cursor at cell 13",
+    "kp-mid": {
+      "rule": "meta-d deletes from the cursor to the end of the next word, meta-Backspace from the cursor back to the start of the word before it; Esc followed by the key in one write and one Alt+key record give the same result",
+      "rows": [
+        { "cursor": "inside 'brave', before its 'v' (cell 11)", "meta-d": { "37": "❯ hello bra new world", "drawnCursor": 11 }, "meta-Backspace": { "37": "❯ hello ve new world", "drawnCursor": 8 } },
+        { "cursor": "at the start of 'brave' (cell 8)", "meta-d": { "37": "❯ hello  new world", "drawnCursor": 8 }, "meta-Backspace": { "37": "❯ brave new world", "drawnCursor": 2 } },
+        { "cursor": "on the space after 'brave' (cell 13)", "meta-d": { "37": "❯ hello brave world", "drawnCursor": 13 }, "meta-Backspace": { "37": "❯ hello  new world", "drawnCursor": 8 } }
+      ],
+      "otherRows": "row 35 keeps the effort notice and row 39 the footer: no hint is drawn"
+    },
+    "negativePath": "after the hold the Esc is Escape and the key is typed (afterHold). Esc followed by b, f, d, p, Backspace or Enter at the draft's end, and by a full stop, Esc or Left, is fixtures/terminal/esc-key-pairs-120x40.json"
+  },
+  "observed": "the 'g20' pairs had measured gaps of 26-43 ms between the Esc's and the key's writes (80 trials; three at 42-43 ms), the 'g100' pairs 106-119 ms (8 trials). All on the harness clock, evidence 2e4e5da6-32c8-48c8-b6c2-db8e3687d6ae (_ana/E6.json)",
+  "staticReading": "the input parser joins Esc with one following letter or digit ('ESC [a-zA-Z0-9]') into a meta key, with shift set for a capital, and reads 'ESC TAB' as meta-Tab. The text input acts on meta-b, meta-f, meta-d, meta-y and meta-Backspace; for every other meta key it inserts nothing. Tab is not handled by the text input. The chat keymap binds meta-p, meta-o, meta-t and meta-w; meta-t shows a notice when thinking cannot be turned off for the model",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/composer-editing-120x40.json; {padToN} pads with spaces so that the text after it starts at cell N; the prompt ❯ is followed by U+00A0, compared as a space; trailing spaces are ignored. The drawn cursor is the inverse cell. Only the rows named are compared."
+  ],
+  "coverage": "Two runs per case agreed on every snapshot: 112, 52, 73, 25 and 37 snapshot steps. Every trial within the hold gave one meta key, as wave 7 found for gaps of 44 ms or less. Not covered: v (the image paste key), the other capitals, Shift+Tab, punctuation other than the full stop, function and cursor keys, gaps of 44-105 ms, meta-y, a draft of more than one line, the classic renderer."
+}

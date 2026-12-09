@@ -1,0 +1,1111 @@
+{
+ "case": "history-line-as-typed-120x40",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "21896b3a-2dcf-431a-bb65-71238cf83f11",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "fresh profile, home, app data, temporary and workspace directories for each run, all in one run directory under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH (System32, Windows, Wbem, WindowsPowerShell) without git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a refusing loopback logger on the node's assigned proxy port (measured: 127.0.0.1:19120), which answers every connection with 403; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok')",
+  "git egress guard in every launch, although git is not on PATH: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a stub that logs its arguments in the run directory and exits 255; the stub logged nothing in any run",
+  "seeded onboarding: before launch 1 the probe wrote the profile's .claude.json (hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters in customApiKeyResponses.approved, and hasTrustDialogAccepted true for every workspace folder, keyed by the path with forward slashes) and settings.json ({\"theme\": \"auto\"}). No onboarding screen or trust dialog was shown",
+  "launch 1 of every run is the seeded profile's first start: the composer, 8 s idle, then Ctrl+C twice. In it the comparator tried the official plugin marketplace through the proxy (CONNECT downloads.claude.ai:443); git is not on PATH, so the fail reason recorded is git_unavailable, which the logger refused, and recorded the attempt in .claude.json with a retry time. The measured launches are relaunches into that profile within that time (fixtures/discovery/warmup-marketplace-record-120x40.json gives the precondition)",
+  "API key profile without a claude.ai account; default model and effort; ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset",
+  "keys are win32-input-mode records; typed text is sent in one write unless a step's input says otherwise",
+  "a probe watcher polled the profile's top level, sessions/ and backups/ and the temporary directory's claude/ tree about once a millisecond in every launch (as in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc); a load monitor sampled CPU use, and other probe nodes ran on the machine at the same time",
+  "the mock answers every request with a streamed 'ok'",
+  "the terminal is 120x40 from launch 1 on; the default (fullscreen) renderer",
+  "the workspace is not a git repository and holds README.md, notes.txt, alpha.txt, alpine/one.txt and docs/guide.md, the files of fixtures/discovery/mention-keys-120x40.json",
+  "the probe contributed no commands, skills, agents, plugins or MCP servers, so 'contributions' is empty",
+  "launches 5 to 8 each submit one /logout line, which exits the comparator. Before each of them the probe copied the profile's .claude.json and settings.json, and after it wrote the copies back, so every launch starts from the seeded, onboarded profile; history.jsonl was not restored and grows across launches"
+ ],
+ "size": {"columns": 120, "rows": 40},
+ "argv": [],
+ "stdinUtf8": null,
+ "contributions": {},
+ "summary": "the history line the comparator writes for /tui, /model, /login and /logout typed with spaces inside and at the ends, and after Tab completion, read from history.jsonl after each launch",
+ "observed": {
+  "asTyped": "history.jsonl keeps each submitted command line as typed, with trailing spaces removed: leading spaces and the spaces inside are kept. '/tui  fullscreen' is written as '/tui  fullscreen', '/tui fullscreen  ' as '/tui fullscreen', '  /tui fullscreen' as '  /tui fullscreen'; '/model  default' as '/model  default', '/model default  ' as '/model default', '/model  ' as '/model'; '/login  ' as '/login', '/login  now  ' as '/login  now'; '/logout  ' as '/logout' and '/logout  now  ' as '/logout  now'",
+  "afterTab": "a line completed with Tab is written without the space Tab added: '/tu' Tab Enter gives '/tui', '/tui f' Tab Enter '/tui fullscreen', '/model d' Tab Enter '/model default', '/logi' Tab Enter '/login' and '/logo' Tab Enter '/logout'. '/mod' Tab Enter gives '/model', equal to the line before it ('/model  ' gave '/model'), so no line is written",
+  "transcript": "the transcript shows the command with single spaces and without the leading ones: '/tui  fullscreen', '/tui fullscreen  ' and '  /tui fullscreen' each draw '❯ /tui fullscreen' and run /tui ('⎿  Already using the fullscreen renderer.'); '/login  now  ' draws '❯ /login now'. '/tui ' gives '⎿  Current renderer: fullscreen. Usage: /tui <classic|fullscreen>'. '/model  ' and '/mod' Tab open the model picker, and Esc gives '⎿  Kept model as {activeModelLabel} (default)'; '/model  default' gives '⎿  Set model to {activeModelLabel} (default) and saved as your default for new sessions'. Each /login line opens the three-option login menu, and Esc gives '⎿  Login interrupted'",
+  "logout": "each /logout form runs: the fullscreen screen closes, the main screen shows 'Successfully logged out from your Anthropic account.' on row 1, and the process exits with status 0 (no Ctrl+C was sent). It removes customApiKeyResponses from .claude.json and sets hasCompletedOnboarding false (logoutStateChanges); settings.json is not changed"
+ },
+ "staticReading": "chunk-z9jryxrj.js, vln, which decides whether a submitted line is kept out of history.jsonl: it is kept out when pasted text in it holds secret-like text (lst, chunk-sgwgm3b0.js), or when the line, trimmed, starts with '!' and the rest holds such text, or starts with '/' and the text after the '/' holds such text (for a command marked sensitive: when iAe says its arguments are sensitive). Any other line is kept. A line equal to the session's previous one is not written (fixtures/discovery/slash-near-miss-and-history-120x40.json). chunk-7v9jayet.js, /logout: it clears the stored login and onboarding (rTt with clearOnboarding), prints 'Successfully logged out from your Anthropic account.' and exits the process 200 ms later.",
+ "launches": [
+  {
+   "name": "launch 2: /tui",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "t1a",
+     "input": {"text": "/tui  fullscreen", "readAfterMs": 800},
+     "draft": "/tui  fullscreen",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /tui  fullscreen"},
+     "drawnCursor": {"row": 37, "column": 18}
+    },
+    {
+     "label": "t1b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"6": "❯ /tui fullscreen", "7": "  ⎿  Already using the fullscreen renderer.", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "t1c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "t2a",
+     "input": {"text": "/tui fullscreen  ", "readAfterMs": 800},
+     "draft": "/tui fullscreen",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /tui fullscreen"},
+     "drawnCursor": {"row": 37, "column": 19}
+    },
+    {
+     "label": "t2b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"9": "❯ /tui fullscreen", "10": "  ⎿  Already using the fullscreen renderer.", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "t2c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "t3a",
+     "input": {"text": "  /tui fullscreen", "readAfterMs": 800},
+     "draft": "  /tui fullscreen",
+     "selected": null,
+     "rowsChanged": {"37": "❯   /tui fullscreen"},
+     "drawnCursor": {"row": 37, "column": 19}
+    },
+    {
+     "label": "t3b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"12": "❯ /tui fullscreen", "13": "  ⎿  Already using the fullscreen renderer.", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "t3c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "t4a",
+     "input": {"text": "/tu", "readAfterMs": 800},
+     "draft": "/tu",
+     "selected": "/tui",
+     "rowsChanged": {
+      "31": "  ❯ /tui                        Set the terminal UI renderer (classic | fullscreen)",
+      "32": "    /terminal-setup             Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)",
+      "33": "    /auto-mode-setup            Teach auto mode about your environment",
+      "34": "    /status                     Show version, account, model, MCP servers, and setup warnings",
+      "35": "    /statusline                 Set up the status line",
+      "37": "❯ /tu"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t4t",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "/tui  [classic|fullscreen]",
+     "selected": null,
+     "rowsChanged": {
+      "31": "",
+      "32": "",
+      "33": "",
+      "34": "    classic",
+      "35": "    fullscreen",
+      "37": "❯ /tui  [classic|fullscreen]"
+     },
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "t4b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "15": "❯ /tui",
+      "16": "  ⎿  Current renderer: fullscreen. Usage: /tui <classic|fullscreen>",
+      "34": "",
+      "35": "",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "t4c",
+     "input": {"keys": ["Esc"], "readAfterMs": 1000},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "t5a",
+     "input": {"text": "/tui f", "readAfterMs": 800},
+     "draft": "/tui f",
+     "selected": null,
+     "rowsChanged": {"35": "    fullscreen", "37": "❯ /tui f"},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "t5t",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "/tui fullscreen",
+     "selected": null,
+     "rowsChanged": {"35": "", "37": "❯ /tui fullscreen"},
+     "drawnCursor": {"row": 37, "column": 17}
+    },
+    {
+     "label": "t5b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"18": "❯ /tui fullscreen", "19": "  ⎿  Already using the fullscreen renderer.", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "t5c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    }
+   ],
+   "files": {
+    "profile": [
+     "added history.jsonl",
+     "added projects",
+     "added projects/{projectKey}",
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl",
+     "modified settings.json"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": ["/tui  fullscreen", "/tui fullscreen", "  /tui fullscreen", "/tui", "/tui fullscreen"],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  },
+  {
+   "name": "launch 3: /model",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "m1a",
+     "input": {"text": "/model  default", "readAfterMs": 800},
+     "draft": "/model  default",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /model  default"},
+     "drawnCursor": {"row": 37, "column": 17}
+    },
+    {
+     "label": "m1b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "6": "❯ /model default",
+      "7": "  ⎿  Set model to {activeModelLabel} (default) and saved as your default for new sessions",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "m1c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "m2a",
+     "input": {"text": "/model default  ", "readAfterMs": 800},
+     "draft": "/model default",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /model default"},
+     "drawnCursor": {"row": 37, "column": 18}
+    },
+    {
+     "label": "m2b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "9": "❯ /model default",
+      "10": "  ⎿  Set model to {activeModelLabel} (default) and saved as your default for new sessions",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "m2c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "m3a",
+     "input": {"text": "/model  ", "readAfterMs": 800},
+     "draft": "/model   [model]",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    default   Use the default model (currently {activeModelLabel}) · $4/$20 per Mtok",
+      "32": "    opus      {activeModelLabel} · Best for everyday, complex tasks · $4/$20 per Mtok",
+      "33": "    fable     Fable 5.2 · Most capable for your hardest and longest-running tasks · $8/$40 per Mtok",
+      "34": "    sonnet    Sonnet 5.5 · Efficient for routine tasks · $2/$10 per Mtok",
+      "35": "    haiku     Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts over 100k)",
+      "37": "❯ /model   [model]"
+     },
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "m3b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": null,
+     "selected": "1. Default (recommended) ✔",
+     "rowsChanged": {
+      "26": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+      "27": "  Select model",
+      "28": "  Your pick is the default for new sessions. For other models, use --model.",
+      "30": "  ❯ 1. Default (recommended) ✔  Use the default model (currently {activeModelLabel}) · $4/$20 per Mtok",
+      "31": "    2. Opus                     {activeModelLabel} · Best for everyday, complex tasks · $4/$20 per Mtok",
+      "32": "    3. Fable                    Fable 5.2 · Most capable for your hardest and longest-running tasks · $8/$40 per Mtok",
+      "33": "    4. Sonnet                   Sonnet 5.5 · Efficient for routine tasks · $2/$10 per Mtok",
+      "34": "    5. Haiku                    Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts",
+      "35": "                                over 100k)",
+      "36": "",
+      "37": "  ◐ Medium effort (default) ←/→ to adjust",
+      "38": "",
+      "39": "  ↑/↓ to navigate · s to use this session only · Enter to save · Esc to cancel"
+     },
+     "drawnCursor": {"inverse": []}
+    },
+    {
+     "label": "m3c",
+     "input": {"keys": ["Esc"], "readAfterMs": 1000},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "12": "❯ /model",
+      "13": "  ⎿  Kept model as {activeModelLabel} (default)",
+      "26": "",
+      "27": "",
+      "28": "",
+      "30": "",
+      "31": "",
+      "32": "",
+      "33": "",
+      "34": "",
+      "35": "",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "m4a",
+     "input": {"text": "/mod", "readAfterMs": 800},
+     "draft": "/mod",
+     "selected": "/model",
+     "rowsChanged": {
+      "31": "  ❯ /model                      Switch model (currently {activeModelLabel})",
+      "32": "    /auto-mode-setup            Teach auto mode about your environment",
+      "33": "    /code-review                {bundledSkillDescription '/code-review' line 1}",
+      "34": "    /plugin-authoring           {bundledSkillDescription '/plugin-authoring' line 1}",
+      "35": "    /effort                     Set the model's effort level",
+      "37": "❯ /mod"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "m4t",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "/model  [model]",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    default   Use the default model (currently {activeModelLabel}) · $4/$20 per Mtok",
+      "32": "    opus      {activeModelLabel} · Best for everyday, complex tasks · $4/$20 per Mtok",
+      "33": "    fable     Fable 5.2 · Most capable for your hardest and longest-running tasks · $8/$40 per Mtok",
+      "34": "    sonnet    Sonnet 5.5 · Efficient for routine tasks · $2/$10 per Mtok",
+      "35": "    haiku     Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts over 100k)",
+      "37": "❯ /model  [model]"
+     },
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "m4b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": null,
+     "selected": "1. Default (recommended) ✔",
+     "rowsChanged": {
+      "26": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+      "27": "  Select model",
+      "28": "  Your pick is the default for new sessions. For other models, use --model.",
+      "30": "  ❯ 1. Default (recommended) ✔  Use the default model (currently {activeModelLabel}) · $4/$20 per Mtok",
+      "31": "    2. Opus                     {activeModelLabel} · Best for everyday, complex tasks · $4/$20 per Mtok",
+      "32": "    3. Fable                    Fable 5.2 · Most capable for your hardest and longest-running tasks · $8/$40 per Mtok",
+      "33": "    4. Sonnet                   Sonnet 5.5 · Efficient for routine tasks · $2/$10 per Mtok",
+      "34": "    5. Haiku                    Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts",
+      "35": "                                over 100k)",
+      "36": "",
+      "37": "  ◐ Medium effort (default) ←/→ to adjust",
+      "38": "",
+      "39": "  ↑/↓ to navigate · s to use this session only · Enter to save · Esc to cancel"
+     },
+     "drawnCursor": {"inverse": []}
+    },
+    {
+     "label": "m4c",
+     "input": {"keys": ["Esc"], "readAfterMs": 1000},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "15": "❯ /model",
+      "16": "  ⎿  Kept model as {activeModelLabel} (default)",
+      "26": "",
+      "27": "",
+      "28": "",
+      "30": "",
+      "31": "",
+      "32": "",
+      "33": "",
+      "34": "",
+      "35": "",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "m5a",
+     "input": {"text": "/model d", "readAfterMs": 800},
+     "draft": "/model d",
+     "selected": null,
+     "rowsChanged": {
+      "35": "    default   Use the default model (currently {activeModelLabel}) · $4/$20 per Mtok",
+      "37": "❯ /model d"
+     },
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "m5t",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "/model default",
+     "selected": null,
+     "rowsChanged": {"35": "", "37": "❯ /model default"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "m5b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "18": "❯ /model default",
+      "19": "  ⎿  Set model to {activeModelLabel} (default) and saved as your default for new sessions",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "m5c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl",
+     "modified settings.json"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": [
+    "/tui  fullscreen",
+    "/tui fullscreen",
+    "  /tui fullscreen",
+    "/tui",
+    "/tui fullscreen",
+    "/model  default",
+    "/model default",
+    "/model",
+    "/model default"
+   ],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  },
+  {
+   "name": "launch 4: /login",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "l1a",
+     "input": {"text": "/login  ", "readAfterMs": 800},
+     "draft": "/login",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /login"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "l1b",
+     "input": {"keys": ["Enter"], "readAfterMs": 2000},
+     "draft": null,
+     "selected": "1. {assistantName} account with subscription · Individual, Team, or Enterprise",
+     "rowsChanged": {
+      "28": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+      "29": "  Login",
+      "31": "  {productName} can be used with your {assistantName} subscription or billed based on API usage through your Console account.",
+      "33": "  Select login method:",
+      "35": "  ❯ 1. {assistantName} account with subscription · Individual, Team, or Enterprise",
+      "36": "    2. Anthropic Console account · API usage billing",
+      "37": "    3. 3rd-party platform · Bedrock, Microsoft Foundry, Google Vertex AI",
+      "38": "",
+      "39": "  Esc to cancel"
+     },
+     "drawnCursor": {"inverse": []}
+    },
+    {
+     "label": "l1c",
+     "input": {"keys": ["Esc"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "6": "❯ /login",
+      "7": "  ⎿  Login interrupted",
+      "28": "",
+      "29": "",
+      "31": "",
+      "33": "",
+      "35": "",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "l2a",
+     "input": {"text": "/login  now  ", "readAfterMs": 800},
+     "draft": "/login  now",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /login  now"},
+     "drawnCursor": {"row": 37, "column": 15}
+    },
+    {
+     "label": "l2b",
+     "input": {"keys": ["Enter"], "readAfterMs": 2000},
+     "draft": null,
+     "selected": "1. {assistantName} account with subscription · Individual, Team, or Enterprise",
+     "rowsChanged": {
+      "28": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+      "29": "  Login",
+      "31": "  {productName} can be used with your {assistantName} subscription or billed based on API usage through your Console account.",
+      "33": "  Select login method:",
+      "35": "  ❯ 1. {assistantName} account with subscription · Individual, Team, or Enterprise",
+      "36": "    2. Anthropic Console account · API usage billing",
+      "37": "    3. 3rd-party platform · Bedrock, Microsoft Foundry, Google Vertex AI",
+      "38": "",
+      "39": "  Esc to cancel"
+     },
+     "drawnCursor": {"inverse": []}
+    },
+    {
+     "label": "l2c",
+     "input": {"keys": ["Esc"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "9": "❯ /login now",
+      "10": "  ⎿  Login interrupted",
+      "28": "",
+      "29": "",
+      "31": "",
+      "33": "",
+      "35": "",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "l3a",
+     "input": {"text": "/logi", "readAfterMs": 800},
+     "draft": "/logi",
+     "selected": "/login",
+     "rowsChanged": {
+      "31": "  ❯ /login                      Switch Anthropic accounts",
+      "32": "    /plugin-authoring           {bundledSkillDescription '/plugin-authoring' line 1}",
+      "33": "    /plugin                     Manage {productName} plugins",
+      "34": "    /logout                     Sign out from your Anthropic account",
+      "35": "    /reload-plugins             Activate pending plugin changes in the current session",
+      "37": "❯ /logi"
+     },
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "l3t",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "/login",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "", "37": "❯ /login"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "l3b",
+     "input": {"keys": ["Enter"], "readAfterMs": 2000},
+     "draft": null,
+     "selected": "1. {assistantName} account with subscription · Individual, Team, or Enterprise",
+     "rowsChanged": {
+      "28": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+      "29": "  Login",
+      "31": "  {productName} can be used with your {assistantName} subscription or billed based on API usage through your Console account.",
+      "33": "  Select login method:",
+      "35": "  ❯ 1. {assistantName} account with subscription · Individual, Team, or Enterprise",
+      "36": "    2. Anthropic Console account · API usage billing",
+      "37": "    3. 3rd-party platform · Bedrock, Microsoft Foundry, Google Vertex AI",
+      "38": "",
+      "39": "  Esc to cancel"
+     },
+     "drawnCursor": {"inverse": []}
+    },
+    {
+     "label": "l3c",
+     "input": {"keys": ["Esc"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "12": "❯ /login",
+      "13": "  ⎿  Login interrupted",
+      "28": "",
+      "29": "",
+      "31": "",
+      "33": "",
+      "35": "",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": [
+    "/tui  fullscreen",
+    "/tui fullscreen",
+    "  /tui fullscreen",
+    "/tui",
+    "/tui fullscreen",
+    "/model  default",
+    "/model default",
+    "/model",
+    "/model default",
+    "/login",
+    "/login  now",
+    "/login"
+   ],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  },
+  {
+   "name": "launch 5: '/logout'",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "o1a",
+     "input": {"text": "/logout", "readAfterMs": 800},
+     "draft": "/logout",
+     "selected": "/logout",
+     "rowsChanged": {"35": "  ❯ /logout                     Sign out from your Anthropic account", "37": "❯ /logout"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "o1b",
+     "input": {"keys": ["Enter"], "readAfterMs": 0},
+     "draft": null,
+     "selected": null,
+     "rowsChanged": {
+      "1": "Successfully logged out from your Anthropic account.",
+      "2": "",
+      "3": "",
+      "35": "",
+      "36": "",
+      "37": "",
+      "38": "",
+      "39": ""
+     },
+     "drawnCursor": {"inverse": []}
+    }
+   ],
+   "files": {"profile": ["modified history.jsonl"]},
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": [
+    "/tui  fullscreen",
+    "/tui fullscreen",
+    "  /tui fullscreen",
+    "/tui",
+    "/tui fullscreen",
+    "/model  default",
+    "/model default",
+    "/model",
+    "/model default",
+    "/login",
+    "/login  now",
+    "/login",
+    "/logout"
+   ],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  },
+  {
+   "name": "launch 6: '/logout  ' (two spaces after)",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "o1a",
+     "input": {"text": "/logout  ", "readAfterMs": 800},
+     "draft": "/logout",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /logout"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "o1b",
+     "input": {"keys": ["Enter"], "readAfterMs": 0},
+     "draft": null,
+     "selected": null,
+     "rowsChanged": {
+      "1": "Successfully logged out from your Anthropic account.",
+      "2": "",
+      "3": "",
+      "36": "",
+      "37": "",
+      "38": "",
+      "39": ""
+     },
+     "drawnCursor": {"inverse": []}
+    }
+   ],
+   "files": {"profile": ["modified history.jsonl"]},
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": [
+    "/tui  fullscreen",
+    "/tui fullscreen",
+    "  /tui fullscreen",
+    "/tui",
+    "/tui fullscreen",
+    "/model  default",
+    "/model default",
+    "/model",
+    "/model default",
+    "/login",
+    "/login  now",
+    "/login",
+    "/logout",
+    "/logout"
+   ],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  },
+  {
+   "name": "launch 7: '/logout  now  '",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "o1a",
+     "input": {"text": "/logout  now  ", "readAfterMs": 800},
+     "draft": "/logout  now",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /logout  now"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "o1b",
+     "input": {"keys": ["Enter"], "readAfterMs": 0},
+     "draft": null,
+     "selected": null,
+     "rowsChanged": {
+      "1": "Successfully logged out from your Anthropic account.",
+      "2": "",
+      "3": "",
+      "36": "",
+      "37": "",
+      "38": "",
+      "39": ""
+     },
+     "drawnCursor": {"inverse": []}
+    }
+   ],
+   "files": {"profile": ["modified history.jsonl"]},
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": [
+    "/tui  fullscreen",
+    "/tui fullscreen",
+    "  /tui fullscreen",
+    "/tui",
+    "/tui fullscreen",
+    "/model  default",
+    "/model default",
+    "/model",
+    "/model default",
+    "/login",
+    "/login  now",
+    "/login",
+    "/logout",
+    "/logout",
+    "/logout  now"
+   ],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  },
+  {
+   "name": "launch 8: '/logo' Tab Enter",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "o1a",
+     "input": {"text": "/logo", "readAfterMs": 800},
+     "draft": "/logo",
+     "selected": "/logout",
+     "rowsChanged": {
+      "33": "  ❯ /logout                     Sign out from your Anthropic account",
+      "34": "    /loop                       {bundledSkillDescription '/loop' line 1}",
+      "35": "    /login                      Switch Anthropic accounts",
+      "37": "❯ /logo"
+     },
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "o1t",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "/logout",
+     "selected": null,
+     "rowsChanged": {"33": "", "34": "", "35": "", "37": "❯ /logout"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "o1b",
+     "input": {"keys": ["Enter"], "readAfterMs": 0},
+     "draft": null,
+     "selected": null,
+     "rowsChanged": {
+      "1": "Successfully logged out from your Anthropic account.",
+      "2": "",
+      "3": "",
+      "36": "",
+      "37": "",
+      "38": "",
+      "39": ""
+     },
+     "drawnCursor": {"inverse": []}
+    }
+   ],
+   "files": {"profile": ["modified history.jsonl"]},
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": [
+    "/tui  fullscreen",
+    "/tui fullscreen",
+    "  /tui fullscreen",
+    "/tui",
+    "/tui fullscreen",
+    "/model  default",
+    "/model default",
+    "/model",
+    "/model default",
+    "/login",
+    "/login  now",
+    "/login",
+    "/logout",
+    "/logout",
+    "/logout  now",
+    "/logout"
+   ],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  }
+ ],
+ "logoutStateChanges": {
+  "launch-5": {
+   ".claude.json": {
+    "customApiKeyResponses": "removed",
+    "hasAvailableSubscription": {"before": "(absent)", "after": false},
+    "hasCompletedOnboarding": {"before": true, "after": false},
+    "numStartups": {"before": 4, "after": 5},
+    "projects": {
+     "changedKeysOfTheWorkspaceEntry": ["lastDuration", "lastFpsAverage", "lastFpsLow1Pct", "lastSessionId", "lastStartTime"]
+    },
+    "subscriptionNoticeCount": {"before": "(absent)", "after": 0}
+   },
+   "settings.json": {}
+  },
+  "launch-6": {
+   ".claude.json": {
+    "customApiKeyResponses": "removed",
+    "hasAvailableSubscription": {"before": "(absent)", "after": false},
+    "hasCompletedOnboarding": {"before": true, "after": false},
+    "numStartups": {"before": 4, "after": 5},
+    "projects": {
+     "changedKeysOfTheWorkspaceEntry": ["lastDuration", "lastFpsAverage", "lastFpsLow1Pct", "lastSessionId", "lastStartTime"]
+    },
+    "subscriptionNoticeCount": {"before": "(absent)", "after": 0}
+   },
+   "settings.json": {}
+  },
+  "launch-7": {
+   ".claude.json": {
+    "customApiKeyResponses": "removed",
+    "hasAvailableSubscription": {"before": "(absent)", "after": false},
+    "hasCompletedOnboarding": {"before": true, "after": false},
+    "numStartups": {"before": 4, "after": 5},
+    "projects": {
+     "changedKeysOfTheWorkspaceEntry": ["lastDuration", "lastFpsAverage", "lastFpsLow1Pct", "lastSessionId", "lastStartTime"]
+    },
+    "subscriptionNoticeCount": {"before": "(absent)", "after": 0}
+   },
+   "settings.json": {}
+  },
+  "launch-8": {
+   ".claude.json": {
+    "customApiKeyResponses": "removed",
+    "hasAvailableSubscription": {"before": "(absent)", "after": false},
+    "hasCompletedOnboarding": {"before": true, "after": false},
+    "numStartups": {"before": 4, "after": 5},
+    "projects": {
+     "changedKeysOfTheWorkspaceEntry": ["lastDuration", "lastFpsAverage", "lastFpsLow1Pct", "lastSessionId", "lastStartTime"]
+    },
+    "subscriptionNoticeCount": {"before": "(absent)", "after": 0}
+   },
+   "settings.json": {}
+  }
+ },
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-120x40.json: in built-in descriptions {productName} stands for the product name, {assistantName} for the assistant's name, {activeModelLabel} for the active model's label and {instructionsFile} for the instructions file's name (ADR 0001); in this fixture every occurrence of the assistant's name in a description is {assistantName}, as in fixtures/discovery/menu-and-mention-list-40x20.json, and 'Anthropic' is recorded as shown. {productName[0:k]}… is the product name cut after k characters with '…'. {bundledSkillDescription '/name' line k} stands for the k-th row of a bundled skill's description and ' cut' marks a row that ends with '…'; that text is not copied. {ruleFullWidth} is a rule of '─' across the whole width. {workspace} is the launch folder and {runDir} the run directory, both with backslashes; {workspace[0:n]}… is the launch folder cut after n characters with '…', as in fixtures/terminal/classic-header-path.json. {logo}, {version}, {activeModelLabel} and {billingLabel} in header rows follow fixtures/terminal/relaunch-trusted-workspace.json.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), as in fixtures/terminal/composer-editing-120x40.json; prompt echoes in the transcript use an ordinary space. drawnCursor is the single inverse cell the comparator draws as its cursor.",
+  "Step inputs: text is typed in one write at the cursor; with charGapMs it is sent as one write per character, charGapMs ms apart. writes lists separate writes of typed text: the first, then each afterMs ms after the previous one was written, without waiting for output in between. paste is pasted text, sent in one write between ESC [200~ and ESC [201~ (the comparator had turned bracketed paste on). keys are sent in order, gapMs apart when given; repeat n sends the key n times, one press at a time once the screen has settled (200 ms of quiet). A reading is taken readAfterMs (500 when not given) after the output that followed the input settled: 400 ms of quiet, or 1500 ms for an Enter that submits. An input {} is a reading with no other input, readAfterMs after the previous reading.",
+  "afterDraft \"\" means the driver first deleted the previous draft with Backspace presses (at least two more than its length) and checked that the composer was empty in both runs before typing; clearDraft marks a reading after such a deletion with no other input.",
+  "startRows gives the whole screen at the composer before the launch's first step, with startDrawnCursor. Each step's rowsChanged lists the rows of the whole screen that differ from the previous reading (from startRows for the first step), after the substitutions; '' marks a row that became blank, and unlisted rows are unchanged. rowsChangedAfterEachPress does the same after each press of a repeat.",
+  "The effort notice, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json; the effort notice row is listed only when a list row or notice holds it, and footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch added, modified or removed, read from the step snapshots and the watcher; timedTemp lists the file-watch probe claude/fswatch-probe-{hex12}/ and its file probe. Both are timed effects, observed but not compared (ADR 0015); sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {hex12} and gives the order of the writes.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
+  "proxyEvents lists the connections the refusing logger received during the launch; empty means none. They depend on launch 1 having recorded the marketplace attempt (conditions).",
+  "historyAfterLaunch gives the display field of every line of the profile's history.jsonl after the launch, oldest first, read from the copies conpty-capture keeps; null means the file did not exist.",
+  "A step's draft and selected are read from its rows: draft is the text after the composer's prompt on its first row (null when no composer is drawn), including an argument hint drawn after the typed text (the drawn cursor marks where the typed text ends), selected the label of the list entry drawn with '  ❯ ' (null when none).",
+  "In this fixture the identity placeholders are used in every row, not only in menu rows: notices, transcript rows and dialogs give the product name as {productName}, the assistant's name as {assistantName} and the active model's label as {activeModelLabel}. Upper-case environment variable names such as CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC and lower-case command names are recorded as shown.",
+  "logoutStateChanges gives, for each /logout launch, what differs between the copies of .claude.json and settings.json taken before the launch and the files after it exited: the values of the listed top-level keys, the keys of the workspace's projects entry that changed, and other keys as added, removed or changed. The launch's own start-up and exit writes (numStartups, the projects entry) are included.",
+  "Rows are given without trailing spaces, so a draft that ends in spaces ('/tui fullscreen  ') reads without them in draft and rowsChanged; its drawn cursor marks where the typed text ends. Spaces typed before the command are kept ('  /tui fullscreen')."
+ ],
+ "coverage": "Two runs, each in its own fresh run directory (hist-1 and hist-2 of this evidence), agreed on every listed row, drawn cursor, history line, exit status, file change, mock request and proxy event of every listed launch after the normalizations."
+}

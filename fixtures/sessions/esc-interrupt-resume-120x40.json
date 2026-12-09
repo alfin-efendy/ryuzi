@@ -1,0 +1,157 @@
+{
+  "case": "esc-interrupt-resume-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "59642ccb-ed18-44d5-9db8-212937c5f46a",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the conditions of resume-picker-and-continue-120x40.json: fresh seeded profile, trusted empty workspace ws-a, one loopback mock for all three launches",
+    "the profile's settings.json allows exactly `Bash(echo started >> counter.txt && ping -n 30 127.0.0.1)`, `Bash(echo started >> counter.txt)` and `Bash(ping -n 30 127.0.0.1)`",
+    "the mock runs with --manual-ticks and --target-model claude-opus-5-5: each claude-opus-5-5 stream is held and one event is written per released tick; releases accumulate across streams. Other requests (the session-title requests) get 'Later reply.' at once",
+    "the first claude-opus-5-5 request gets a queued stream of 9 events: message_start, content_block_start, text deltas 'Held ', 'words ', 'arrive ', 'slowly.', content_block_stop, message_delta (end_turn), message_stop. The second gets a queued Bash tool_use (id toolu_c06w8_000002, command `ping -n 30 127.0.0.1`, description `Ping the loopback address for thirty seconds`). Later ones get 'Later reply.'",
+    "launch 1: 'Hold this reply.' and Enter; 2 s later 3 ticks release message_start, content_block_start and 'Held '; once the spinner counts the token, wait 1.5 s and press Esc. Then 200 ticks are released, 'Ping the loopback address.' and Enter; 2.5 s after the Bash row shows, Esc; then Ctrl+C twice",
+    "launch 2: --continue, 'After continue.' and Enter, then Ctrl+C twice. Launch 3: --resume {S1}, 'After resume.' and Enter, then Ctrl+C twice"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--continue"],
+  "stdinUtf8": null,
+  "summary": "A turn interrupted by Esc during a held stream keeps its partial reply and an '[Request interrupted by user]' record; a turn interrupted by Esc during a Bash call gets a rejected tool result and '[Request interrupted by user for tool use]'. --continue and --resume show both interruptions as they were shown live and send both markers; the first reopened prompt adds one synthetic 'No response requested.' after the second.",
+  "launches": [
+    {
+      "n": 1,
+      "label": "esc-stream-and-tool",
+      "workingDirectory": "ws-a",
+      "argv": [],
+      "steps": [
+        {
+          "input": { "text": "Hold this reply.", "keys": ["Enter"], "release": 3, "then": "Esc" },
+          "rowsAfterEsc": {
+            "10": "❯ Hold this reply.",
+            "12": "● Held",
+            "14": "∷ Interrupted · What should Claude do instead?",
+            "37": "❯ ",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "note": "the held partial reply is not drawn while the stream is held; Esc draws it, without its trailing space",
+          "requests": [
+            "claude-haiku-5-5 session-title request for 'Hold this reply.'",
+            "claude-opus-5-5 with header S1: [user: reminder, 'Hold this reply.'], [system]"
+          ]
+        },
+        {
+          "input": { "release": 200, "text": "Ping the loopback address.", "keys": ["Enter"], "waitFor": "ping -n 30", "then": "Esc after 2.5 s" },
+          "rowsWhileRunning": {
+            "16": "❯ Ping the loopback address.",
+            "18": "● Pinging the loopback address for thirty seconds · {elapsed}",
+            "19": "  ⎿  $ ping -n 30 127.0.0.1 ({elapsed} · {n} lines)",
+            "20": "     (ctrl+b to run in background)"
+          },
+          "rowsAfterEsc": {
+            "10": "❯ Hold this reply.",
+            "12": "● Held",
+            "14": "∷ Interrupted · What should Claude do instead?",
+            "16": "❯ Ping the loopback address.",
+            "18": "  No result recorded for 1 call",
+            "19": "  ⎿  $ ping -n 30 127.0.0.1",
+            "20": "  ⎿  Interrupted · What should Claude do instead?",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "requests": [
+            "claude-haiku-5-5 session-title request for 'Ping the loopback address.': the first title reply was not JSON, and the second prompt of the launch's own session also makes a title request",
+            "claude-opus-5-5: [user: reminder, 'Hold this reply.'], [system], [assistant: 'Held '], [user: '[Request interrupted by user]\\n', 'Ping the loopback address.']"
+          ]
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true },
+          "exitCode": 0,
+          "sessionFile": {
+            "records": 44,
+            "chain": [
+              "user 'Hold this reply.' (parent null)",
+              "attachments environment, model, deferred_tools_delta, agent_listing_delta, skill_listing, auto_mode, session_context, date, remote_session_change, prompt_snapshot",
+              "assistant 'Held ' (stop_reason null; model claude-opus-5-5; parent the prompt_snapshot attachment)",
+              "user '[Request interrupted by user]' (text block; parent the partial assistant)",
+              "user 'Ping the loopback address.' (parent the interrupt marker)",
+              "assistant tool_use Bash toolu_c06w8_000002 (stop_reason tool_use)",
+              "user tool_result toolu_c06w8_000002, is_error true, content '{rejectedToolResult}'; toolUseResult 'User rejected tool use'; toolDenialKind 'user-rejected'; sourceToolAssistantUUID the tool_use assistant",
+              "attachment prompt_snapshot",
+              "user '[Request interrupted by user for tool use]' (text block)"
+            ],
+            "lastPrompt": "two last-prompt records: 'Hold this reply.' with leaf the first prompt_snapshot (written before the Esc), then 'Ping the loopback address.' with leaf the second marker. No turn_duration record is written for either interrupted turn"
+          }
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "label": "continue",
+      "workingDirectory": "ws-a",
+      "argv": ["--continue"],
+      "steps": [
+        {
+          "input": { "waitFor": "shift+tab to cycle" },
+          "rows": {
+            "6": "❯ Hold this reply.",
+            "8": "● Held",
+            "10": "∷ Interrupted · What should Claude do instead?",
+            "12": "❯ Ping the loopback address.",
+            "14": "  No result recorded for 1 call",
+            "15": "  ⎿  $ ping -n 30 127.0.0.1",
+            "16": "  ⎿  Interrupted · What should Claude do instead?",
+            "37": "❯ "
+          },
+          "timedRows": {
+            "35": "'{padTo118}◐ medium · /effort' before the effort notice expires; blank after it",
+            "39": "'  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents' before the suffix expires; '  ⏵⏵ auto mode on (shift+tab to cycle)' after it"
+          },
+          "requests": 0
+        },
+        {
+          "input": { "text": "After continue.", "keys": ["Enter"], "waitFor": "Later reply." },
+          "rows": { "18": "❯ After continue.", "20": "● Later reply.", "22": "✻ {verb} for 0s · done {clock}" },
+          "requests": [
+            "claude-opus-5-5 only (no title request): [user: reminder, 'Hold this reply.'], [system], [assistant: 'Held '], [user: '[Request interrupted by user]\\n', 'Ping the loopback address.'], [assistant: tool_use Bash toolu_c06w8_000002], [user: tool_result toolu_c06w8_000002 is_error true '{rejectedToolResult}', '[Request interrupted by user for tool use]'], [assistant: 'No response requested.'], [user: 'After continue.']"
+          ],
+          "sessionFile": "14 records appended: tools-used, api-request-route, file-history-snapshot, api-request-route, a synthetic assistant 'No response requested.' (model '<synthetic>', stop_sequence, parent the second marker), api-request-blob, api-request, user 'After continue.', assistant 'Later reply.', system turn_duration, cost-state, last-prompt, api-request-route, cost-state"
+        }
+      ]
+    },
+    {
+      "n": 3,
+      "label": "resume-id",
+      "workingDirectory": "ws-a",
+      "argv": ["--resume", "{S1}"],
+      "steps": [
+        {
+          "input": { "waitFor": "shift+tab to cycle" },
+          "rows": "as launch 2's first step, then '❯ After continue.' (18), '● Later reply.' (20) and '✻ {verb} for 0s · done {clock}' (22)",
+          "requests": 0
+        },
+        {
+          "input": { "text": "After resume.", "keys": ["Enter"] },
+          "rows": { "24": "❯ After resume.", "26": "● Later reply.", "28": "✻ {verb} for 0s · done {clock}" },
+          "requests": [
+            "claude-opus-5-5 only: the history of launch 2's request, then [assistant: 'Later reply.'], [user: 'After resume.']; no new synthetic record"
+          ],
+          "sessionFile": "10 records appended, ending with last-prompt 'After resume.', api-request-route and cost-state"
+        }
+      ]
+    }
+  ],
+  "rejectedToolResult": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.",
+  "static": "The markers are TR '[Request interrupted by user]' and mu '[Request interrupted by user for tool use]' in chunk-w02vvyx8.js. The synthetic 'No response requested.' is RO (chunk-nts0thhf.js), added by the deserializer in chunk-apeq4vjx.js when the chain ends on the user side.",
+  "normalizations": [
+    "Substitute {S1}, {profile}, {mockPort}, the dummy key, the product name, version, model and billing labels, {clock}, {verb}, {elapsed}, {n} and the animated logo and spinner cells.",
+    "Rows are 0-based. As in clear-and-export-120x40.json, the composer prompt is ❯ followed by a no-break space (U+00A0), the '⎿' result rows put a space and a no-break space after '⎿', and transcript rows use an ordinary space after ❯, ● and ✻. Rows 35 and 39 are timed from the composer's first frame (timedEffects of clear-and-export-120x40.json).",
+    "Records without a uuid are compared by kind and count; the uuid chain is compared in order."
+  ],
+  "coverage": "Two runs agreed on every compared value, including every screen row after the normalizations. Whether the ping process is ended by Esc was not observed. A second Esc, Esc before the first event (esc-before-first-event-120x40.json, not reopened), Ctrl+C as the interrupt and an interrupted turn in print mode are not covered here."
+}

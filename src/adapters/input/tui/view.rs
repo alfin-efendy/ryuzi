@@ -207,7 +207,7 @@ fn header(width: usize, workspace: &str, model: Option<&str>) -> Vec<String> {
     let column = width.saturating_sub(gap).max(1);
     let mut rows = wrap::words(&format!("{PRODUCT} v{VERSION}"), column);
     rows.push(model.map_or_else(String::new, |model| cut(model, width.saturating_sub(15))));
-    rows.extend(break_cells(
+    rows.extend(wrap::graphemes(
         &cut(workspace, width.saturating_sub(15).max(20)),
         column,
     ));
@@ -222,35 +222,6 @@ fn header(width: usize, workspace: &str, model: Option<&str>) -> Vec<String> {
             format!("{logo} {text}").trim_end().to_owned()
         })
         .collect()
-}
-
-/// The cells a grapheme takes in the header and the @ list: two for an emoji sequence with a
-/// zero-width joiner or a skin-tone modifier, else the sum of its characters' cells
-/// (fixtures/terminal/header-emoji-and-combining-paths-120x40.json).
-pub(super) fn grapheme_cells(grapheme: &str) -> usize {
-    let joined = grapheme
-        .chars()
-        .any(|c| c == '\u{200d}' || ('\u{1f3fb}'..='\u{1f3ff}').contains(&c));
-    match joined {
-        true => 2,
-        false => cells(grapheme),
-    }
-}
-
-/// `text` broken into rows of at most `width` cells, by whole graphemes.
-fn break_cells(text: &str, width: usize) -> Vec<String> {
-    let mut rows = vec![String::new()];
-    let mut used = 0;
-    for grapheme in text.graphemes(true) {
-        let length = grapheme_cells(grapheme);
-        if used > 0 && used + length > width {
-            rows.push(String::new());
-            used = 0;
-        }
-        rows.last_mut().expect("a row").push_str(grapheme);
-        used += length;
-    }
-    rows
 }
 
 /// Header row 2's label: the Active Model's ID unchanged (ADR 0001) and the billing label of its
@@ -274,11 +245,30 @@ pub fn text_width(width: usize) -> usize {
 }
 
 /// Whether the fullscreen frame keeps its footer row: while the frame with it, that is the
-/// notice row, two rules, the draft's rows and the footer row, takes at most half the screen
-/// (fixtures/terminal/paste-threshold-short-screens.json: no footer row at 9 and 8 rows, nor when
-/// three draft rows fill 12 rows or two fill 11).
+/// notice row, two rules, the draft's rows shown and the footer row, takes at most half the
+/// screen (fixtures/terminal/paste-threshold-short-screens.json: no footer row at 9 and 8 rows,
+/// nor when three draft rows fill 12 rows or two fill 11). A tall draft shows at most
+/// [`draft_area`] rows, so the footer row stays (fixtures/terminal/tall-draft-footer.json).
 fn has_footer_row(draft_rows: usize, height: usize) -> bool {
     2 * (draft_rows + 4) <= height
+}
+
+/// The most rows the fullscreen frame shows of the draft on a screen `height` rows high: half
+/// the screen less five (fixtures/terminal/tall-draft-footer.json: 7 at 24 rows, 15 at 40), and
+/// at least the three a short screen shows (paste-threshold-short-screens.json). A taller draft
+/// scrolls inside them, the cursor's row as near their middle as the draft allows (evidence
+/// 4b61f604-8c52-4460-972d-5a369d63eb93, tall-mid-80x24).
+fn draft_area(height: usize) -> usize {
+    (height / 2).saturating_sub(5).max(3)
+}
+
+/// The footer row's hint wrapped at spaces to the draft's text width, two cells in: two rows
+/// below 30 columns for the Ctrl+C hint (fixtures/terminal/ctrl-c-hint-narrow-widths.json).
+fn footer_rows(footer: &str, width: usize) -> Vec<String> {
+    wrap::words(footer.trim_start(), text_width(width))
+        .into_iter()
+        .map(|row| format!("  {row}"))
+        .collect()
 }
 
 /// The draft as drawn: its rows, the first after '❯' and a no-break space and the others
@@ -340,8 +330,10 @@ pub enum Entry {
     Row(String),
     /// Rows drawn as they are, with no blank row between them.
     Rows(Vec<String>),
-    /// A submitted prompt or command line, after '❯' and an ordinary space, and the rows of its
-    /// result under it, the first after '⎿', a space and a no-break space
+    /// A submitted prompt or command line, after '❯' and an ordinary space, each of its lines
+    /// wrapped as a notice is, in a column [`ECHO_MARGIN`] cells narrower than the screen
+    /// (fixtures/terminal/emoji-sequences-draft-transcript-header-120x40.json), and the rows of
+    /// its result under it, the first after '⎿', a space and a no-break space
     /// (fixtures/selection/env-model-120x40.json), the others five cells in. Each result row
     /// wraps as a notice does, in a column that starts [`RESULT_INDENT`] cells in and ends at the
     /// right edge (fixtures/selection/effort-command-120x40.json rows 14-15 and 27-28).
@@ -371,6 +363,7 @@ impl Entry {
             Entry::Submitted { line, result } => {
                 let echo = line
                     .split('\n')
+                    .flat_map(|line| wrap::hard(line, width.saturating_sub(ECHO_MARGIN)))
                     .enumerate()
                     .map(|(index, row)| match index {
                         0 => format!("❯ {row}"),
@@ -412,8 +405,9 @@ pub fn already_using(command: &str, renderer: &str) -> Entry {
     ])
 }
 
-/// The rule above the draft, with the history label when it has one.
-fn upper_rule(width: usize, label: Option<&str>) -> String {
+/// A rule around the draft, as '─── {label} ' and the rest of the rule when it has a label: the
+/// history entry shown, or the rows of a tall draft above or below its area.
+fn labelled_rule(width: usize, label: Option<&str>) -> String {
     match label {
         Some(label) => {
             let head = format!("{RULE}{RULE}{RULE} {label} ");
@@ -429,6 +423,9 @@ const NOTICE_MARGIN: usize = 10;
 
 /// The cells before a result's text: '  ⎿ ' and a no-break space, or five spaces.
 const RESULT_INDENT: usize = 5;
+
+/// How much narrower than the screen a submitted line's text column is.
+const ECHO_MARGIN: usize = 3;
 
 /// What the composer shows: the Workspace, a message under the header, the transcript, the
 /// draft, the open list, the notice on the right and the hint on the left of the footer row; and
@@ -467,11 +464,11 @@ pub const CLASSIC_ON: &str = "  Switched back to the classic renderer";
 /// The fullscreen renderer's frame: the header from row 1, the message in row 5 and the
 /// transcript from row 6 (fixtures/discovery/unknown-command.json), a blank row and an entry
 /// each, below the message when there is one;
-/// at the bottom the footer row, when [`has_footer_row`], a rule, the draft growing upward, a
-/// rule, and above it the open list, ending on the notice row, or else the notice, whose text
-/// ends two cells before the right edge. Once everything above the notice row does not fit, it shows the end of it, the
-/// header scrolled away first; an open list does not move it, and hides the rows it covers and
-/// the row above it.
+/// at the bottom the footer rows, when [`has_footer_row`], a rule, the draft growing upward up
+/// to [`draft_area`] rows, a rule, and above it the open list, ending on the notice row, or else
+/// the notice, whose text ends two cells before the right edge. Once everything above the notice
+/// row does not fit, it shows the end of it, the header scrolled away first; an open list does
+/// not move it, and hides the rows it covers and the row above it.
 impl Widget for &Frame<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let width = usize::from(area.width);
@@ -503,20 +500,34 @@ impl Widget for &Frame<'_> {
             return;
         }
         let rows = &self.draft.rows;
-        let footer_row = has_footer_row(rows.len(), height);
-        let lower = height.saturating_sub(usize::from(footer_row) + 1);
-        let Some(top) = lower.checked_sub(rows.len()) else {
+        let (cursor_row, cursor_column) = self.draft.cursor;
+        let area_rows = draft_area(height);
+        let shown = rows.len().min(area_rows);
+        let skipped_rows = cursor_row
+            .saturating_sub(area_rows / 2)
+            .min(rows.len() - shown);
+        let footer = match (has_footer_row(shown, height), self.footer) {
+            (false, _) => Vec::new(),
+            (true, Some(footer)) => footer_rows(footer, width),
+            (true, None) => vec![String::new()],
+        };
+        let lower = height.saturating_sub(footer.len() + 1);
+        let Some(top) = lower.checked_sub(shown) else {
             for (row, text) in above.iter().enumerate() {
                 put(row, text);
             }
             return;
         };
-        for (index, text) in rows.iter().enumerate() {
+        for (index, text) in rows[skipped_rows..skipped_rows + shown].iter().enumerate() {
             put(top + index, text);
         }
-        put(lower, &rule(width));
+        let below = rows.len() - skipped_rows - shown;
+        let below = (below > 0).then(|| format!("↓ {below} more"));
+        put(lower, &labelled_rule(width, below.as_deref()));
         if let Some(rule_row) = top.checked_sub(1) {
-            put(rule_row, &upper_rule(width, self.draft.history.as_deref()));
+            let above = (skipped_rows > 0).then(|| format!("↑ {skipped_rows} more"));
+            let label = self.draft.history.as_deref().or(above.as_deref());
+            put(rule_row, &labelled_rule(width, label));
         }
         // The open list, ending on the notice row, and its first row.
         let list = match (&self.menu, top.checked_sub(2)) {
@@ -552,11 +563,11 @@ impl Widget for &Frame<'_> {
             }
             _ => {}
         }
-        if let (true, Some(footer)) = (footer_row, self.footer) {
-            put(height - 1, footer);
+        for (index, text) in footer.iter().enumerate() {
+            put(lower + 1 + index, text);
         }
-        let (row, column) = self.draft.cursor;
-        let at = (u16::try_from(column), u16::try_from(top + row));
+        let row = top + cursor_row - skipped_rows;
+        let at = (u16::try_from(cursor_column), u16::try_from(row));
         if let (Ok(x), Ok(y)) = at {
             if let Some(cell) = buf.cell_mut((area.x + x, area.y + y)) {
                 cell.set_style(Style::default().add_modifier(Modifier::REVERSED));
@@ -644,7 +655,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
         rows.push(spinner.clone());
         rows.push(String::new());
     }
-    rows.push(upper_rule(width, frame.draft.history.as_deref()));
+    rows.push(labelled_rule(width, frame.draft.history.as_deref()));
     let (cursor_row, cursor_column) = frame.draft.cursor;
     for (index, text) in frame.draft.rows.iter().enumerate() {
         rows.push(match index == cursor_row {
@@ -701,14 +712,13 @@ fn rule(width: usize) -> String {
 /// `room - 1` cells and '…'. Spaces are kept as they are
 /// (fixtures/terminal/header-wide-and-space-paths-120x40.json).
 pub(super) fn cut(text: &str, room: usize) -> String {
-    let graphemes: Vec<&str> = text.graphemes(true).collect();
-    if graphemes.iter().map(|g| grapheme_cells(g)).sum::<usize>() <= room {
+    if wrap::cells(text) <= room {
         return text.into();
     }
     let mut kept = String::new();
     let mut used = 0;
-    for grapheme in graphemes {
-        used += grapheme_cells(grapheme);
+    for grapheme in text.graphemes(true) {
+        used += draft::grapheme_cells(grapheme);
         if used > room.saturating_sub(1) {
             break;
         }
@@ -1012,6 +1022,160 @@ mod tests {
                 assert_eq!(row(rows - 1), "  Press Ctrl-C again to exit", "{context}");
             }
         }
+    }
+
+    /// `frame` drawn on a screen `width` by `height`: its rows without trailing spaces, the
+    /// covered cell of a wide character left out, and the inverse cells.
+    fn drawn(frame: &Frame, width: u16, height: u16) -> (Vec<String>, Vec<(usize, usize)>) {
+        use unicode_width::UnicodeWidthStr;
+        let area = Rect::new(0, 0, width, height);
+        let mut buf = Buffer::empty(area);
+        frame.render(area, &mut buf);
+        let mut inverse = Vec::new();
+        let rows = (0..height)
+            .map(|y| {
+                let mut text = String::new();
+                let mut x = 0;
+                while x < width {
+                    let cell = &buf[(x, y)];
+                    if cell.modifier.contains(Modifier::REVERSED) {
+                        inverse.push((usize::from(y), usize::from(x)));
+                    }
+                    text.push_str(cell.symbol());
+                    x += u16::try_from(cell.symbol().width().max(1)).unwrap();
+                }
+                text.trim_end_matches(' ').to_owned()
+            })
+            .collect();
+        (rows, inverse)
+    }
+
+    /// The lines 'line 01' to 'line {count}', with the cursor at the end of line `at` (1-based).
+    fn tall(count: usize, at: usize) -> Draft {
+        let lines: Vec<String> = (1..=count).map(|n| format!("line {n:02}")).collect();
+        let mut draft = Draft::default();
+        draft.insert(&lines[..at].join("\n"));
+        let rest: String = lines[at..].iter().map(|line| format!("\n{line}")).collect();
+        draft.insert(&rest);
+        for _ in 0..rest.chars().count() {
+            draft.left();
+        }
+        draft
+    }
+
+    #[test]
+    fn a_tall_draft_scrolls_inside_its_area_and_keeps_the_footer_row() {
+        // fixtures/terminal/tall-draft-footer.json, and the comparator between the area's ends
+        // (evidence 4b61f604-8c52-4460-972d-5a369d63eb93, tall-mid-80x24).
+        let line = |n: usize, first: bool| match first {
+            true => format!("❯\u{a0}line {n:02}"),
+            false => format!("  line {n:02}"),
+        };
+        let labelled =
+            |label: &str| format!("─── {label} {}", rule(80 - 4 - label.chars().count() - 1));
+        let cases = [
+            (7, 7, 1, None, None, 21),
+            (8, 8, 2, Some("↑ 1 more"), None, 21),
+            (12, 12, 6, Some("↑ 5 more"), None, 21),
+            (12, 1, 1, None, Some("↓ 5 more"), 15),
+            (12, 8, 5, Some("↑ 4 more"), Some("↓ 1 more"), 18),
+            (12, 4, 1, None, Some("↓ 5 more"), 18),
+        ];
+        for (count, at, first, upper, lower, cursor_row) in cases {
+            let frame = Frame {
+                workspace: "w",
+                draft: DraftView::new(&tall(count, at), 80),
+                footer: Some("  Press Ctrl-C again to exit"),
+                ..Default::default()
+            };
+            let (rows, inverse) = drawn(&frame, 80, 24);
+            let context = format!("{count} lines, cursor on {at}");
+            assert_eq!(
+                rows[14],
+                upper.map_or_else(|| rule(80), labelled),
+                "{context}"
+            );
+            for (row, n) in (15..22).zip(first..) {
+                assert_eq!(rows[row], line(n, n == 1), "{context}: row {row}");
+            }
+            assert_eq!(
+                rows[22],
+                lower.map_or_else(|| rule(80), labelled),
+                "{context}"
+            );
+            assert_eq!(rows[23], "  Press Ctrl-C again to exit", "{context}");
+            assert_eq!(inverse, [(cursor_row, 9)], "{context}");
+        }
+        // At 40 rows the area holds 15 rows.
+        let frame = Frame {
+            workspace: "w",
+            draft: DraftView::new(&tall(20, 20), 120),
+            ..Default::default()
+        };
+        let (rows, inverse) = drawn(&frame, 120, 40);
+        assert_eq!(rows[22], format!("─── ↑ 5 more {}", rule(107)));
+        assert_eq!(rows[23], "  line 06");
+        assert_eq!(rows[37], "  line 20");
+        assert_eq!(rows[38], rule(120));
+        assert_eq!(inverse, [(37, 9)]);
+    }
+
+    #[test]
+    fn the_ctrl_c_hint_wraps_at_narrow_widths_and_moves_the_frame_up() {
+        // fixtures/terminal/ctrl-c-hint-narrow-widths.json.
+        let cases: [(u16, &[&str]); 7] = [
+            (20, &["  Press Ctrl-C", "  again to exit"]),
+            (21, &["  Press Ctrl-C", "  again to exit"]),
+            (22, &["  Press Ctrl-C again", "  to exit"]),
+            (24, &["  Press Ctrl-C again", "  to exit"]),
+            (25, &["  Press Ctrl-C again to", "  exit"]),
+            (29, &["  Press Ctrl-C again to", "  exit"]),
+            (30, &["  Press Ctrl-C again to exit"]),
+        ];
+        for (width, hint) in cases {
+            let frame = Frame {
+                workspace: "w",
+                draft: DraftView::new(&Draft::default(), usize::from(width)),
+                footer: Some("  Press Ctrl-C again to exit"),
+                ..Default::default()
+            };
+            let (rows, _) = drawn(&frame, width, 24);
+            let lower = 23 - hint.len();
+            let context = format!("{width} columns");
+            assert_eq!(rows[lower], rule(usize::from(width)), "{context}");
+            assert_eq!(rows[lower - 1], "❯\u{a0}", "{context}");
+            assert_eq!(rows[lower - 2], rule(usize::from(width)), "{context}");
+            assert_eq!(&rows[lower + 1..], hint, "{context}");
+        }
+    }
+
+    #[test]
+    fn the_echo_and_the_reply_wrap_by_the_cells_the_comparator_counts() {
+        // fixtures/terminal/emoji-sequences-draft-transcript-header-120x40.json, transcript: the
+        // echo breaks after 117 cells and the reply after 118, the woman technologist counting 2.
+        let woman = "\u{1f469}\u{200d}\u{1f4bb}";
+        let echo = Entry::Submitted {
+            line: format!("g x\n{woman}{}", "y".repeat(130)),
+            result: Vec::new(),
+        };
+        assert_eq!(
+            trimmed(&echo, 120),
+            [
+                "❯ g x".to_owned(),
+                format!("  {woman}{}", "y".repeat(115)),
+                format!("  {}", "y".repeat(15)),
+            ]
+        );
+        let reply = Entry::Reply(format!("a {woman} b\n\n{woman}{}", "z".repeat(130)));
+        assert_eq!(
+            trimmed(&reply, 120),
+            [
+                format!("● a {woman} b"),
+                String::new(),
+                format!("  {woman}{}", "z".repeat(116)),
+                format!("  {}", "z".repeat(14)),
+            ]
+        );
     }
 
     #[test]

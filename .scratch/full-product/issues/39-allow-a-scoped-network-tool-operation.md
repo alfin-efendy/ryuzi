@@ -30,3 +30,7 @@ Contract tracks: [C08](08-characterize-action-authorization.md), [C09](09-charac
 Additional prerequisites: [P20](34-approve-or-deny-a-particular-action.md); controlled endpoint.
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
+
+## Comments
+
+- 2026-12-09, owner rulings under delegation: [ADR 0042](../../../docs/adr/0042-fetch-without-the-hosted-domain-check.md) (D40) fixes WebFetch. Ryuzi makes no domain-check request, fetches as `ryuzi/<version>`, and summarizes with the helper Model, else the active Model. The comparator's output with `skipWebFetchPreflight` is the comparison. Which Providers serve WebSearch is not decided.
