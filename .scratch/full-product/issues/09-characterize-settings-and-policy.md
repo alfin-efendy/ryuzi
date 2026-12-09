@@ -99,6 +99,17 @@ Wave 8 assignments, measured as entries 34 to 41 (comparator only):
 - [x] Wave 8 fix round, after the check of `4806901`: re-measure entries 35 and 40, record U+00A0 where the comparator draws it, and correct the case counts in entries 35 and 37.
 - [x] Wave 8 second fix round, after the check of `cb601d3`: re-measure entries 35 and 40 with fast-paced cases, state the composer footer's ` · ← for agents` suffix as timed, and correct entry 35's seed note and entry 40's rows after accept edits.
 
+Wave 9 assignments, measured as entries 42 to 49 (comparator only; the C09 re-verification node owns `permissions-panel-120x40` and `webfetch-read-ask-prompt-120x40`, including the panel's addInvalid footer, so this wave changes neither):
+
+- [ ] The `/permissions` panel's other tabs at 120x40: Recently blocked, the Ask and Deny add and delete flows, the Auto mode tab, the Workspace tab (add and remove a directory) and `/` search (P27): entry 42.
+- [ ] `/add-dir` at 120x40 and its print counterpart: the dialog, remembering the choice for the session or in settings, and Edit, Write and Bash in an added directory (P21, P27): entry 43.
+- [ ] `permissions.defaultMode` and `disableBypassPermissionsMode` at 120x40: the start-up footer for each mode set in settings, the notification, and the consent dialog with `--allow-dangerously-skip-permissions` (P20, P27): entry 44.
+- [ ] Ask rules for Edit, Write and other tools at the prompt (120x40) and in print mode: `--allowed-tools` and `--disallowed-tools` against ask rules, several calls in one response, and acceptEdits, plan and bypass modes with ask rules (P20): entry 45.
+- [x] Rule forms not yet measured, print: Write, NotebookEdit, Glob and Grep rules, the compound operators `;`, `||`, `|` and `$( )`, wildcard positions, and `--allowed-tools` against a settings deny: entry 46.
+- [ ] WebFetch domain rules in print mode with the domain check off (ADR 0042): wildcard domains, host names without a dot and the http upgrade (P25): entry 47.
+- [ ] P06's queue, at 120x40: the key order of a user file rewritten by `/model` and by `/permissions` add, the origin notice alone on row 5 and the same layout in the Ctrl+O view, and Ctrl+C, Ctrl+D and paste in that view: entry 48.
+- [ ] Hooks and MCP servers before trust, print and 120x40: project hooks and `.mcp.json` servers in an untrusted workspace, and what starts after trust is granted (P28, P31): entry 49.
+
 ### Probe conditions
 
 All entries share these conditions, unless an entry says otherwise:
@@ -175,8 +186,11 @@ All entries share these conditions, unless an entry says otherwise:
   - Fast cases: besides every case paced as before, six cases of entry 35 and three of entry 40 ran with shorter waits, so the closed or interrupted screen came before the footer's timed suffix expired. After that screen, 48 screens were sampled 250 ms apart without waiting for the output to settle. Each fixture's `timedEffects` names them.
   - Times: conpty-capture records the screen at every step. Times are stated from the composer's first frame, the arrival of the output chunk that completes the footer's first `auto mode on` or `manual mode on`, as in wave 4.
   - Batches: the two batches ran at the same time, as in the first fix round. The timings are observed, not compared, so the serial lock was not taken.
+- Wave 9 (entries 42 to 49; one evidence ID per entry, listed with each entry) used the wave 8 conditions and a driver derived from wave 8's, with these differences:
+  - Probe directory, proxy and certificate: a new probe directory of the runner's own. `HTTPS_PROXY` and `HTTP_PROXY` point at 127.0.0.1:19140, the port assigned to this runner; no poll saw a listener there. A new test CA and leaf certificate (Git for Windows' openssl) serve the WebFetch page; the keys stayed in the runner's scratch folder and were deleted at the end. The git egress stub sat in the probe directory and logged nothing.
+  - Runs: every case ran twice, each in a fresh probe root, and the runs agreed after the normalizations each fixture lists. No timing is compared, so the serial lock was not taken.
+  - Exploration: before each interactive batch, exploration launches (never cited) learned the dialogs' key sequences. Their outputs stayed in the runner's scratch folder and were deleted.
 
-### Entries
 
 1. **Model precedence, print.** [model-precedence-print](../../../fixtures/settings/model-precedence-print.json), evidence `9213329b-9874-4ae8-9c82-37c7f868d044`.
    - Invocation: `-p "Reply with one line."` with six combinations of user, project and local files. The workspace is untrusted.
@@ -612,6 +626,22 @@ All entries share these conditions, unless an entry says otherwise:
    - Negative path: every case with the setting, and the schema error.
    - Two runs per case in fresh profiles agreed on stdout (volatile fields removed), stderr, exit status, both requests, the tool result, the settings files and every directory entry added.
    - Not measured: interactive mode (the notification, the mode cycle and the consent dialog), managed settings, `--allow-dangerously-skip-permissions` and `disableAutoMode`.
+46. **Rule forms not yet measured, print.** [permission-rule-forms-more-print](../../../fixtures/settings/permission-rule-forms-more-print.json), evidence `c02789df-cec9-4c00-ac2f-47890a6e84eb`.
+   - Invocation: `-p "Run the rule checks." --output-format json`, stdin at end of file, with or without `--allowedTools` or `--allowed-tools`. The mock queues one call: a Write, a Read then a NotebookEdit, a Glob, a Grep or a Bash command.
+   - Preconditions, 37 cases: rules in the user or project file or on the command line, in a trusted workspace. `{home}\outside\notes.txt`, `{workspace}\src\a.txt`, `{workspace}\secret\data.txt`, `{workspace}\top.txt` and the notebook `{workspace}\nb\c.ipynb` exist.
+   - Observed, Write: `Write(src/**)`, as an allow, on the command line or as a deny, is not matched. Without another rule the Write gets `Claude requested permissions to write to {workspace}\src\new.txt, but you haven't granted it yet.`, and with `Edit(src/**)` it runs despite the Write deny. `Edit(src/**)` and the bare `Write` allow it; a deny `Edit(src/new.txt)` gives the `tool_use_error` of entry 36.
+   - Observed, NotebookEdit after a Read: `NotebookEdit(nb/**)` is not matched either (the write text for `nb\c.ipynb`); `Edit(nb/**)` and the bare `NotebookEdit` allow it (`Inserted cell {cellId} with print('c09')`).
+   - Observed, Glob and Grep outside the workspace: both need a Read rule. With none, `Claude requested permissions to read from {home}\outside, but you haven't granted it yet.`; `Read(~/outside/**)` allows both. `Glob(~/outside/**)` and `Grep(~/outside/**)` do not.
+   - Observed, Read deny inside the workspace (`Read(secret/**)`): a Glob or Grep of the workspace succeeds and leaves `secret\data.txt` out of its result (no denial listed). A Glob of `{workspace}\secret` itself is denied: `Permission to read {workspace}\secret has been denied.`
+   - Observed, compound operators, with `Bash(mkdir *)`: `mkdir c09-a; mkdir c09-b` runs and makes both; `mkdir c09-a || mkdir c09-b` runs and makes only `c09-a`. Allowing only `mkdir c09-a` leaves the `;` command needing approval, with the `needs approval` text naming `c09-b`. A deny for `mkdir c09-b` denies the whole `||` command: `Permission to use Bash with command mkdir c09-a || mkdir c09-b has been denied.`
+   - Observed, pipe and substitution: `echo c09 | tee c09-t.txt` with only `Bash(echo *)` gets `This Bash command contains multiple operations. The following part requires approval: tee c09-t.txt`; adding `Bash(tee *)` runs it. `mkdir $(echo c09-a)` gets `A nested command in this command can't be checked before it runs`, even with `Bash(mkdir *)` and `Bash(echo *)`.
+   - Observed, wildcard positions: `Bash(* c09-marker)`, `Bash(mkdir c09-*)`, `Bash(mkdir *-marker)` and `Bash(*)` each allow `mkdir c09-marker`.
+   - Observed, command line against a settings deny: with a user deny `Bash(mkdir c09-marker)`, `--allowedTools` and `--allowed-tools` naming the same rule still give the denial. `--allowed-tools` alone allows the call, so the dashed spelling is accepted. `--allowedTools Read` does not override a project deny `Read(secret/**)`.
+   - Every case: exit 0, empty stderr (no notice names an unmatched rule), each refused call listed in `permission_denials`. No settings file changes, and no excludes file is written.
+   - Static reading: the rule check in `chunk-w5hzhzjk.js` marks Write, NotebookEdit and MultiEdit rules with a path, and Glob rules with a path, valid with the warning `{rule} is not matched by file permission checks — only Edit(path) rules are. …` (Read for Glob). Print mode did not show it.
+   - Negative path: the unmatched Write, NotebookEdit, Glob and Grep rules, the partly allowed `;` and pipe commands, every `$( )` command, the denied `||` part, and the command-line allows against a deny.
+   - Two runs per case in fresh profiles agreed on stdout (volatile fields removed), stderr, exit status, every request, the tool results, the settings files and every entry added or changed.
+   - Not measured: MultiEdit, backticks, `&` and newlines as separators, a Grep path inside a denied directory, UNC paths and the interactive prompts for these forms.
 
 ### Blocked
 
