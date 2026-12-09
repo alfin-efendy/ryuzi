@@ -77,7 +77,7 @@
           "48": " Esc to cancel · Tab to amend",
           "49": "{rule179} c12 probe greeting ─"
         },
-        "row44Widths": "one row at the measured lengths of {wt}: 124 columns at 68, 127 at 71 and 128 at 72 characters (evidence c5f2f3de-4143-4429-bc9c-e60cf48d480d and eb299348-f9d1-4bbb-a806-89131061385e); a {wt} long enough to pass 199 columns was not measured"
+        "row44Widths": "one row at the measured lengths of {wt}: 124 columns at 68, 127 at 71, 128 at 72 and 130 at 74 characters (evidence c5f2f3de-4143-4429-bc9c-e60cf48d480d, eb299348-f9d1-4bbb-a806-89131061385e and a832baa7-58f6-49e6-ac42-1e5b36a50241); a {wt} long enough to pass 199 columns was not measured"
       }
     },
     "attach": {
@@ -117,9 +117,11 @@
             "measured": [
               { "wtLength": 68, "evidenceId": "c5f2f3de-4143-4429-bc9c-e60cf48d480d", "row33": "   2. Yes, and always allow access to {wt} from this", "row33Width": 116, "row34": "      project" },
               { "wtLength": 71, "evidenceId": "eb299348-f9d1-4bbb-a806-89131061385e", "row33": "   2. Yes, and always allow access to {wt} from this", "row33Width": 119, "row34": "      project" },
-              { "wtLength": 72, "evidenceId": "eb299348-f9d1-4bbb-a806-89131061385e", "row33": "   2. Yes, and always allow access to {wt} from", "row33Width": 115, "row34": "      this project" }
+              { "wtLength": 72, "evidenceId": "eb299348-f9d1-4bbb-a806-89131061385e", "row33": "   2. Yes, and always allow access to {wt} from", "row33Width": 115, "row34": "      this project" },
+              { "wtLength": 74, "evidenceId": "a832baa7-58f6-49e6-ac42-1e5b36a50241", "row33": "   2. Yes, and always allow access to {wt} from", "row33Width": 117, "row34": "      this project" },
+              { "wtLength": 76, "evidenceId": "e711ea12-2be2-45f5-a239-4a7aacb1567d", "row33": "   2. Yes, and always allow access to {wt} from", "row33Width": 119, "row34": "      this project", "note": "measured by the verifier" }
             ],
-            "notMeasured": "lengths of {wt} up to 63, where the whole label would fit on row 33 and the dialog might take one row less, and lengths from 73; a {wt} with spaces"
+            "notMeasured": "lengths of {wt} up to 63, where the whole label would fit on row 33 and the dialog might take one row less; 73, 75 and from 77; a {wt} with spaces"
           }
         },
         {
@@ -130,10 +132,10 @@
             "10": "● Marker created.",
             "12": "✻ {verb} for {n}s · done {clock}",
             "36": "{rule99} c12 probe greeting ─",
-            "37": "❯ ",
+            "37": "❯\u00a0",
             "38": "{rule120}"
           },
-          "timedRows": { "39": "attach-120x40.json's footer rule with this mode's label: '  ⏸ manual mode on · ← for agents' within the hint window opened by the attach, '  ⏸ manual mode on' after it (the latter not measured on this screen). The snapshot was taken 6.74 to 7.23 s after the attach (c5f2f3de-4143-4429-bc9c-e60cf48d480d run 1, eb299348-f9d1-4bbb-a806-89131061385e wtlen71 run 1), within the window" },
+          "timedRows": { "39": "the hint window of attach-120x40.json's footer rule, with this mode's row: idle with an empty composer, '  ⏸ manual mode on · ← for agents' within the hint window opened by the attach and '  ⏸ manual mode on · ? for shortcuts' after it. This step's snapshot was taken within the window: 6.74 to 7.23 s after the attach (c5f2f3de-4143-4429-bc9c-e60cf48d480d run 1, eb299348-f9d1-4bbb-a806-89131061385e wtlen71 run 1) and 6.43 and 7.23 s after it (a832baa7-58f6-49e6-ac42-1e5b36a50241 worktree3). Snapshots every 0.5 s after it showed the hint up to 9.66 and 9.87 s after the attach and '? for shortcuts' from 10.20 and 10.40 s to the last ones at 13.89 and 14.58 s (a832baa7-58f6-49e6-ac42-1e5b36a50241, times after the client's first frame); the verifier saw '? for shortcuts' 10.35 and 10.36 s after the attach (e711ea12-2be2-45f5-a239-4a7aacb1567d worktree)" },
           "requests": "claude-opus-5-5 with the tool_result '(Bash completed with no output)' for toolu_c12_bash01, answered 'Marker created.'; then the two state-classification requests",
           "effect": "marker/ is created inside {wt}, not in {ws}; `git status` in {wt} stays empty (an empty directory)"
         },
@@ -149,7 +151,7 @@
         { "pid": "{sessionPid}", "id": "{short}", "cwd": "{wt}", "kind": "background", "startedAt": "{sessionStartMs}", "sessionId": "{S}", "name": "c12 probe greeting", "status": "idle", "state": "working" }
       ],
       "job": "detail 'Marker created.', tempo 'idle'",
-      "logs": "rendered at 120x40 (the size the attach left): the rows of the attach screen after approval; its row 39 has the hint only within the window that the client's leaving opened (attach-120x40.json footer): the replays ran 4.28 to 4.61 s after the client's exit in eb299348-f9d1-4bbb-a806-89131061385e and had it"
+      "logs": "rendered at 120x40 (the size the attach left): the rows of the attach screen after approval; its row 39 is '  ⏸ manual mode on · ← for agents' within the window that the client's leaving opened (attach-120x40.json footer) and '  ⏸ manual mode on · ? for shortcuts' after it. The replays of eb299348-f9d1-4bbb-a806-89131061385e ran 4.28 to 4.61 s after the client's exit and had the hint. In a832baa7-58f6-49e6-ac42-1e5b36a50241 (replays about every 0.47 s) the hint was last seen in replays that ran 9.64 to 10.00 and 9.36 to 9.66 s after the client's exit, and '? for shortcuts' from replays that ran 10.11 to 10.47 and 9.82 to 10.15 s after it, up to 15.32 and 15.40 s (the client's exit is known on the harness clock only, so each span is the widest the timing allows); the verifier saw '? for shortcuts' from 9.94-10.09 and 9.99-10.13 s (e711ea12-2be2-45f5-a239-4a7aacb1567d). A replay that ran 9.3 to 10.9 s after the client's exit is not compared on row 39 (attach-120x40.json footer.notCompared)"
     },
     "rmRunning": {
       "argv": ["rm", "{short}"],
@@ -197,14 +199,24 @@
     "{short}, {S}, {S2}, {sessionPid}, {deadPid}, {sessionStartMs}, {jobCreatedMs}, {sha}, {ws}, {wt}, {wt2} (backslash paths; {wtSlash} with forward slashes), {profile} and {mockPort} are substituted.",
     "{rule200}, {rule179}, {rule120} and {rule99} are runs of '─'; {dashedRule200} and {dashedRule120} runs of '╌' as wide as the screen. {blinkGlyph} is ' ' or '●' (the replay catches the blinking dot in either phase). {verb}, {n} and {clock} are the done line's verb, seconds and clock.",
     "{consoleDefaultTitle} is the pseudo console's initial title (the client executable's path).",
-    "{choice2First} and {choice2Rest} follow expected.attach.steps[0].choice2Wrap: rows 33 and 34 of the 120-column dialog depend on the length of {wt}."
+    "{choice2First} and {choice2Rest} follow expected.attach.steps[0].choice2Wrap: rows 33 and 34 of the 120-column dialog depend on the length of {wt}.",
+    "The attached screen's composer row is '❯' followed by a no-break space (U+00A0, written as the JSON escape \\u00a0 in this file); transcript rows and row 9's '  ⎿  $ mkdir marker' use ordinary spaces."
   ],
-  "remeasure": {
-    "evidenceId": "eb299348-f9d1-4bbb-a806-89131061385e",
-    "cases": ["this fixture's scenario with {wt} 71 characters long (wtlen71) and 72 characters long (wtlen-72)"],
-    "conditions": ["the conditions of this fixture, in fresh probe roots, two runs at each length, after an independent verification of commit 3dc956215c45cf94858f0e96236f39533e089f8c found that the wrap point of choice 2 depends on the length of {wt}"],
-    "observed": "at 71 characters rows 33 and 34 have the layout of the original runs (68 characters), row 33 is 119 columns wide; at 72 characters 'this' moves to row 34. Apart from rows 33 and 34, every screen row of the attach agrees across the four runs and with the original run-1 after the substitutions, the blinking dot and the done line; the git commands and output agree (16 commands, 0 differences); every command's exit status, stdout and stderr agrees, except the second launch's stderr in one run (launch.stderrNote). Row 8 of the attach's first step showed the blinking dot in either phase (' ' in one run at 71 characters, '●' in the other runs)",
-    "correction": "the earlier version gave rows 33 and 34 for one length of {wt} without saying so, and row 8 of the attach's first step with '●' only"
-  },
-  "coverage": "Two runs agreed on every exit status, stdout, stderr, agents listing, git output and screen row after the substitutions; four re-measurement runs at two lengths of {wt} (eb299348-f9d1-4bbb-a806-89131061385e) agreed with them apart from the wrap of choice 2, the blinking dot and one launch's stderr (see remeasure). Not covered: choices 2 to 4 and Esc in the dialog, answering from the interactive agents list, a worktree with commits not on any remote (--discard-unpushed), --force-remove-worktree, `-w` without a name, a repository with a remote, and `--bg -w` outside a git repository."
+  "remeasure": [
+    {
+      "evidenceId": "eb299348-f9d1-4bbb-a806-89131061385e",
+      "cases": ["this fixture's scenario with {wt} 71 characters long (wtlen71) and 72 characters long (wtlen-72)"],
+      "conditions": ["the conditions of this fixture, in fresh probe roots, two runs at each length, after an independent verification of commit 3dc956215c45cf94858f0e96236f39533e089f8c found that the wrap point of choice 2 depends on the length of {wt}"],
+      "observed": "at 71 characters rows 33 and 34 have the layout of the original runs (68 characters), row 33 is 119 columns wide; at 72 characters 'this' moves to row 34. Apart from rows 33 and 34, every screen row of the attach agrees across the four runs and with the original run-1 after the substitutions, the blinking dot and the done line; the git commands and output agree (16 commands, 0 differences); every command's exit status, stdout and stderr agrees, except the second launch's stderr in one run (launch.stderrNote). Row 8 of the attach's first step showed the blinking dot in either phase (' ' in one run at 71 characters, '●' in the other runs)",
+      "correction": "the earlier version gave rows 33 and 34 for one length of {wt} without saying so, and row 8 of the attach's first step with '●' only"
+    },
+    {
+      "evidenceId": "a832baa7-58f6-49e6-ac42-1e5b36a50241",
+      "cases": ["session 1 of this fixture's scenario with {wt} 74 characters long: launch, agents and logs at the dialog, attach, Enter, snapshots every 0.5 s to about 14 s after the attach, Ctrl+Z, logs replays (120x40) about every 0.47 s for 13.5 s after the harness returned, agents, rm; two runs"],
+      "conditions": ["the conditions of this fixture, in fresh probe roots on the runner's assigned port 19171, after an independent verification of commit 08d8e3720f0ebf734c0ad40ef1a79268c0bbac30 (e711ea12-2be2-45f5-a239-4a7aacb1567d) found row 39 after the hint window given as '  ⏸ manual mode on' where the screen shows '  ⏸ manual mode on · ? for shortcuts'"],
+      "observed": "both runs show '  ⏸ manual mode on · ← for agents' within the hint window and '  ⏸ manual mode on · ? for shortcuts' after it, on the attached screen and in the logs replays after the detach, as the verifier saw. The composer row 37 is '❯' and U+00A0. Apart from row 39, the blinking dot of row 8 and the run directory in rows 33 and 44, the two runs' attach snapshots agree; the launch, agents --json ('waiting', then 'idle'), the 200x50 logs dialog, the attach dialog, rm and git output agree with this fixture after the substitutions; at 74 characters row 33 is 117 columns ending in 'from' and the 200x50 row 44 is 130 columns",
+      "correction": "the earlier version gave row 39 after the hint window as '  ⏸ manual mode on', not measured, and wrote the composer row 37 with an ordinary space; row 39 now has both measured forms with their times, and row 37 the no-break space"
+    }
+  ],
+  "coverage": "Two runs agreed on every exit status, stdout, stderr, agents listing, git output and screen row after the substitutions; four re-measurement runs at two lengths of {wt} (eb299348-f9d1-4bbb-a806-89131061385e) agreed with them apart from the wrap of choice 2, the blinking dot and one launch's stderr; two runs of session 1 at a third length (a832baa7-58f6-49e6-ac42-1e5b36a50241) agreed apart from the timed row 39 (see remeasure). Session 2 (stop, rmDirty, rmClean) was not part of the third re-measurement. Not covered: choices 2 to 4 and Esc in the dialog, answering from the interactive agents list, a worktree with commits not on any remote (--discard-unpushed), --force-remove-worktree, `-w` without a name, a repository with a remote, and `--bg -w` outside a git repository."
 }
