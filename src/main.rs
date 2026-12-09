@@ -12,7 +12,7 @@ use adapters::input::{print, selection, tui};
 use adapters::output::anthropic::{Anthropic, Event};
 use adapters::output::credentials::{Memory, Protected};
 use adapters::output::profile::{self, GlobalState};
-use adapters::output::{git_ignore, repository, settings, temporary};
+use adapters::output::{git_ignore, process, repository, settings, temporary};
 use application::chat::{Chat, LogoutError, Provider};
 use application::model::ModelSources;
 use application::retry::Interrupt;
@@ -88,6 +88,9 @@ fn main() -> ExitCode {
                     .ok_or(print::Unconfigured::Unsupported),
             };
             let mut ignore_local_settings = print_ignores_local_settings();
+            // Ctrl+C on the console interrupts the run's Turn (ADR 0040).
+            let interrupt = Interrupt::default();
+            process::interrupt_on_console_events(interrupt.clone());
             print::run(
                 options,
                 &notices,
@@ -100,7 +103,7 @@ fn main() -> ExitCode {
                             if std::mem::take(&mut ignore_local_settings) {
                                 let _ = git_ignore::ignore_local_settings();
                             }
-                            provider.converse(&model, messages, event, &Interrupt::default())
+                            provider.converse(&model, messages, event, &interrupt)
                         }
                     };
                     (model, send)

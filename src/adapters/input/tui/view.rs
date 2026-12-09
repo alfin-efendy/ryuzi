@@ -308,6 +308,17 @@ impl DraftView {
         self
     }
 
+    /// The view with `placeholder` in an empty draft's row, the drawn cursor on its first cell
+    /// (fixtures/terminal/error-401-120x40.json, connection-error-120x40.json).
+    pub fn with_placeholder(mut self, placeholder: Option<&str>) -> DraftView {
+        if let (Some(placeholder), [row]) = (placeholder, self.rows.as_mut_slice()) {
+            if row == "❯\u{a0}" {
+                row.push_str(placeholder);
+            }
+        }
+        self
+    }
+
     /// The view with a command's argument `hint` one cell after the drawn cursor, at the end of
     /// a one-row draft (fixtures/discovery/filter-and-help.json).
     pub fn with_hint(mut self, hint: Option<String>) -> DraftView {

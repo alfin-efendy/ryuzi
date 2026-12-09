@@ -2125,7 +2125,7 @@ fn esc_during_a_retry_wait_withdraws_the_turn_and_gives_back_the_prompt() {
     let (anthropic, release) = anthropic().scripted(deltas, None);
     let anthropic = anthropic.shared();
     let mut boot = Boot::default();
-    let mut shell = shell(&mut boot, talk(chat(&[anthropic.clone()])).0);
+    let mut shell = shell(&mut boot, talk(chat(std::slice::from_ref(&anthropic))).0);
     shell.enter("/login anthropic");
     shell.transcript.clear();
     shell.enter("Say hello.");
@@ -2134,12 +2134,17 @@ fn esc_during_a_retry_wait_withdraws_the_turn_and_gives_back_the_prompt() {
     shell.key(Key::Esc);
     assert!(!shell.conversation.busy());
     let screen = shell.screen();
-    assert!(screen[6..=36].iter().all(String::is_empty), "{screen:#?}");
+    assert!(screen[6..=35].iter().all(String::is_empty), "{screen:#?}");
     assert_eq!(composer_row(&shell), "❯\u{a0}Say hello.");
     assert!(shell.transcript.is_empty(), "{:?}", shell.transcript);
     // Withdrawn, the prompt is not in the history: sent again, the request is the same.
     shell.key(Key::Enter);
     assert!(shell.conversation.busy());
+    let until = Instant::now() + Duration::from_secs(10);
+    while anthropic.requests().len() < 2 {
+        assert!(Instant::now() < until, "the prompt was not sent again");
+        thread::sleep(Duration::from_millis(2));
+    }
     let requests = anthropic.requests();
     assert_eq!(requests.len(), 2);
     assert_eq!(requests[1], requests[0]);
@@ -2162,7 +2167,7 @@ fn esc_before_the_first_event_withdraws_the_turn() {
     release.send(()).unwrap();
     thread::sleep(Duration::from_millis(30));
     shell.tick(Instant::now());
-    assert!(shell.screen()[6..=36].iter().all(String::is_empty));
+    assert!(shell.screen()[6..=35].iter().all(String::is_empty));
 }
 
 /// fixtures/terminal/draft-during-retry-wait-120x40.json (evidence

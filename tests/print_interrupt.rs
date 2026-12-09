@@ -291,7 +291,7 @@ fn ctrl_c_before_the_first_event_ends_the_turn_as_interrupted() {
         "{log:?}"
     );
 
-    let mut running = Running::start(&["-p", "Say hello."], &mock);
+    let running = Running::start(&["-p", "Say hello."], &mock);
     running.wait_for_requests(1);
     thread::sleep(Duration::from_millis(300));
     raise(&running.child, CTRL_C_EVENT);

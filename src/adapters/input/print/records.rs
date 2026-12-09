@@ -11,8 +11,8 @@ use std::time::Instant;
 use serde_json::Value;
 
 use super::{
-    cli, fail, failure, is_unanswered, json_line, model_usage, object, string, uuid_v4, Failure,
-    Turn, CONNECTION_DROPPED,
+    cli, fail, failure, failure_usage, is_unanswered, json_line, model_usage, ms, object, string,
+    subagent_stats, uuid_v4, Failure, Turn, CONNECTION_DROPPED, INTERRUPTED,
 };
 use crate::adapters::output::anthropic::{Block, Event, Part};
 use crate::adapters::output::process;
@@ -117,6 +117,7 @@ impl Records {
             Ok(reply) => &reply.usage,
             Err(TurnError::Dropped(usage)) => usage,
             Err(error) if is_unanswered(error) => return Err(self.failed(error, started)),
+            Err(TurnError::Interrupted) => return Err(self.interrupted(started)),
             Err(error) => return Err(fail(error)),
         };
         self.total = std::mem::take(&mut self.total) + usage.clone();
@@ -287,6 +288,55 @@ impl Records {
         write(&object(&members));
         self.results += 1;
         ExitCode::FAILURE
+    }
+
+    /// Writes the records of a Turn the user interrupted before any reply content: the user
+    /// record that says so and the error result, in the order and with the values of
+    /// fixtures/print/interrupt-before-first-event.json and interrupt-during-retry-wait.json; the
+    /// run succeeds.
+    fn interrupted(&mut self, started: Instant) -> ExitCode {
+        let content = object(&[("type", string("text")), ("text", string(INTERRUPTED))]);
+        let message = object(&[
+            ("role", string("user")),
+            ("content", format!("[{content}]")),
+        ]);
+        write(&object(&[
+            ("type", string("user")),
+            ("message", message),
+            ("parent_tool_use_id", "null".to_owned()),
+            ("session_id", string(&self.session)),
+            ("uuid", string(&uuid_v4())),
+            ("timestamp", string(&now())),
+        ]));
+        let zero = || "0".to_owned();
+        let diagnostic = "[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null";
+        write(&object(&[
+            ("duration_api_ms", zero()),
+            ("stop_reason", "null".to_owned()),
+            ("session_id", string(&self.session)),
+            ("total_cost_usd", zero()),
+            ("usage", failure_usage()),
+            ("modelUsage", "{}".to_owned()),
+            ("permission_denials", "[]".to_owned()),
+            ("terminal_reason", string("aborted_streaming")),
+            ("fast_mode_state", string("off")),
+            ("fast_mode_disabled_reason", string("sdk_opt_in_required")),
+            ("subagent_stats", subagent_stats()),
+            ("safety_stops", zero()),
+            ("is_error", "true".to_owned()),
+            ("num_turns", "2".to_owned()),
+            ("subtype", string("error_during_execution")),
+            ("errors", format!("[{}]", string(diagnostic))),
+            ("type", string("result")),
+            ("duration_ms", ms(started, Instant::now())),
+            ("uuid", string(&uuid_v4())),
+            ("queued_turn_count", zero()),
+            ("result_index", self.results.to_string()),
+            ("model_usage_since_last_result", "{}".to_owned()),
+            ("written_at", string(&now())),
+        ]));
+        self.results += 1;
+        ExitCode::SUCCESS
     }
 
     /// The comparator's synthetic assistant record for a Turn that failed: its message as the

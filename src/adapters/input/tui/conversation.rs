@@ -17,10 +17,10 @@ use crate::adapters::output::process;
 use crate::application::chat::{
     Chat, Credential, Delta, LoggedIn, LoginError, LogoutError, Outgoing,
 };
-use crate::application::retry::Interrupt;
+use crate::application::retry::{Interrupt, Retrying};
 use crate::domain::model::ModelRef;
 use crate::domain::session::{Choice, Consent, Denied, Login};
-use crate::domain::turn::{is_blank, TurnError};
+use crate::domain::turn::{is_blank, Connection, TurnError};
 
 /// The spinner's frames, played forward then back as the comparator plays its own on terminals
 /// other than Ghostty (static reading of its bundle; the frame is normalized in
@@ -39,6 +39,10 @@ const POLL: Duration = Duration::from_millis(40);
 /// 133a55e3-7f2b-4e4f-b50d-34051c932a2f).
 const THOUGHT_NOTE: Duration = Duration::from_millis(2_000);
 const BLINK: Duration = Duration::from_millis(500);
+/// The composer's placeholder after a key the Provider refused, and after a server error or a
+/// connection that failed (fixtures/terminal/error-401-120x40.json, connection-error-120x40.json).
+const FIX_KEY: &str = "Once fixed, resend your message";
+const RESEND: &str = "Resend your message to try again";
 
 /// The settings file whose `model` setting decides the default for new sessions, when it is the
 /// local or the project file, and that setting: /model names it when it pins another Model.
@@ -62,11 +66,19 @@ pub struct Conversation {
     pin: Option<Pin>,
     save: Save,
     detailed: bool,
+    /// The composer's placeholder after the last Turn failed, until the next prompt.
+    placeholder: Option<&'static str>,
 }
 
 /// A Turn whose thread is sending its request and reading the reply.
 struct Running {
     events: Receiver<Event>,
+    /// Ends the Turn's thread: its wait before a retry, or the connection it reads.
+    interrupt: Interrupt,
+    /// The submitted prompt, which a withdrawn Turn gives back to the composer.
+    prompt: String,
+    /// The wait before the request is sent again, while it lasts (ADR 0040).
+    wait: Option<Wait>,
     started: Instant,
     /// Characters of reply text received.
     received: usize,
@@ -77,6 +89,128 @@ struct Running {
     thinking: Option<Thinking>,
     /// When the block after a thinking block started, and how long the thinking took to then.
     thought: Option<(Instant, Duration)>,
+}
+
+/// A wait before the running Turn's request is sent again, as its retry row shows it: the retry's
+/// number and the most retries, when the request goes out, the label for what failed, and the
+/// local time a rate limit resets, when the label names one.
+struct Wait {
+    attempt: u32,
+    max: u32,
+    due: Instant,
+    label: String,
+    reset: Option<String>,
+}
+
+impl Wait {
+    /// The wait `retrying` announced at `now`. The label is 'API error' for the first two retries
+    /// and the Provider's error from the third, except that a rate limit the Provider names, or a
+    /// refused connection, is named from the first (fixtures/terminal/error-401-120x40.json,
+    /// rate-limit-unified-429-120x40.json and connection-error-120x40.json).
+    fn new(retrying: &Retrying, now: Instant) -> Wait {
+        let (label, reset) = match &retrying.error {
+            TurnError::Answered(answer) if answer.limit.is_some() => {
+                let limit = answer.limit.as_ref().expect("a limit");
+                (
+                    format!("{} reached", limit_name(&limit.claim)),
+                    limit.reset.map(reset_time),
+                )
+            }
+            error @ TurnError::Unreachable(Connection::Refused) => (error_label(error), None),
+            _ if retrying.attempt < 3 => ("API error".to_owned(), None),
+            error => (error_label(error), None),
+        };
+        Wait {
+            attempt: retrying.attempt,
+            max: retrying.max_retries,
+            due: now + retrying.delay,
+            label,
+            reset,
+        }
+    }
+
+    /// The retry row at `now`: the label, the time left rounded up to whole seconds, as minutes
+    /// and seconds from a minute on, with the reset time after it, or 'retrying…' once it is up,
+    /// and the attempt (fixtures/terminal/retry-before-stream-120x40.json,
+    /// retry-after-http-date-and-sixty-120x40.json).
+    fn row(&self, now: Instant) -> String {
+        let left = self.due.saturating_duration_since(now);
+        let countdown = match left.as_millis().div_ceil(1000) {
+            0 => "retrying…".to_owned(),
+            seconds => {
+                let time = match seconds {
+                    0..60 => format!("{seconds}s"),
+                    _ => format!("{}m {}s", seconds / 60, seconds % 60),
+                };
+                let reset = self
+                    .reset
+                    .as_ref()
+                    .map(|reset| format!(" ({reset})"))
+                    .unwrap_or_default();
+                format!("retrying in {time}{reset}")
+            }
+        };
+        format!(
+            "✻ {} · {countdown} · attempt {}/{}",
+            self.label, self.attempt, self.max
+        )
+    }
+}
+
+/// The retry row's name for what failed: an error status and the Provider's message, or the
+/// comparator's short name for a connection that failed.
+fn error_label(error: &TurnError) -> String {
+    match error {
+        TurnError::Answered(answer) => format!("{} {}", answer.status, answer.message),
+        TurnError::Unreachable(Connection::Dropped) | TurnError::Cut => {
+            "Connection dropped (ECONNRESET)".to_owned()
+        }
+        error => {
+            let reason = failure::reason(error);
+            reason
+                .strip_prefix("API Error: ")
+                .unwrap_or(&reason)
+                .to_owned()
+        }
+    }
+}
+
+/// A rate limit as the retry row names it, from the Provider's claim, its first letter capitalized
+/// (fixtures/terminal/rate-limit-unified-429-120x40.json: five_hour; the others by static reading
+/// of the comparator's names).
+fn limit_name(claim: &str) -> String {
+    let name = match claim {
+        "five_hour" => "5-hour limit",
+        "seven_day" => "weekly limit",
+        "seven_day_opus" => "Opus limit",
+        "seven_day_sonnet" => "Sonnet limit",
+        "overage" => "usage credit limit",
+        _ => "usage limit",
+    };
+    let mut chars = name.chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
+/// The local time `reset` (seconds since the Unix epoch) falls at, as the hour and am or pm, with
+/// the minutes only when they are not zero: '7am', '3:45pm'.
+fn reset_time(reset: u64) -> String {
+    let (hour, minute) = process::local_time();
+    let utc = process::now_ms() / 60_000 % 1440;
+    let offset = (i64::from(hour) * 60 + i64::from(minute) - utc as i64).rem_euclid(1440);
+    let local = ((reset / 60) as i64 + offset).rem_euclid(1440);
+    let (hour, minute) = (local / 60, local % 60);
+    let half = if hour < 12 { "am" } else { "pm" };
+    let hour = match hour % 12 {
+        0 => 12,
+        hour => hour,
+    };
+    match minute {
+        0 => format!("{hour}{half}"),
+        _ => format!("{hour}:{minute:02}{half}"),
+    }
 }
 
 /// A thinking block of the running Turn: its text, when it started, and the Turn's elapsed time
@@ -151,6 +285,7 @@ impl Conversation {
             pin,
             save,
             detailed: false,
+            placeholder: None,
         }
     }
 
@@ -431,9 +566,10 @@ impl Conversation {
 
     /// A submitted prompt: echoed, and sent on its own thread when the Session may send it.
     pub fn submit(&mut self, prompt: String, now: Instant, transcript: &mut Vec<Entry>) {
+        self.placeholder = None;
         let result = match self.chat.submit(&prompt) {
             Ok(outgoing) => {
-                self.running = Some(start(outgoing, now));
+                self.running = Some(start(outgoing, prompt.clone(), now));
                 Vec::new()
             }
             Err(denied) => vec![refusal(&denied)],
@@ -442,6 +578,35 @@ impl Conversation {
             line: prompt,
             result,
         });
+    }
+
+    /// Esc while a Turn runs and nothing of its reply has arrived, before its first event or
+    /// during a wait before a retry: the Turn is withdrawn. Its thread stops, sending nothing
+    /// more; its prompt leaves the transcript and the Session, and is returned to go back to the
+    /// composer; no interruption row is drawn (fixtures/terminal/esc-before-first-event-120x40.json,
+    /// esc-during-retry-wait-120x40.json, esc-during-401-retry-120x40.json and
+    /// esc-during-first-and-second-401-wait-120x40.json; ADR 0009). `None` once reply content has
+    /// arrived, or with no Turn running.
+    pub fn withdraw(&mut self, transcript: &mut Vec<Entry>) -> Option<String> {
+        let running = self.running.as_ref()?;
+        if running.received > 0 || !running.block.is_empty() || !running.reply.is_empty() {
+            return None;
+        }
+        let running = self.running.take()?;
+        running.interrupt.set();
+        self.chat.fail();
+        if let Some(at) = transcript
+            .iter()
+            .rposition(|entry| matches!(entry, Entry::Submitted { .. }))
+        {
+            transcript.remove(at);
+        }
+        Some(running.prompt)
+    }
+
+    /// The composer's placeholder after a Turn that failed: what to do before sending again.
+    pub fn placeholder(&self) -> Option<&'static str> {
+        self.placeholder
     }
 
     /// Takes the events the running Turn's thread sent: a text block's end adds the reply, unless
@@ -483,8 +648,10 @@ impl Conversation {
                     }
                     _ => running.end_block(transcript),
                 },
-                // The shell does not show the waits before a retry yet.
-                Ok(Event::Delta(Delta::Retry(_) | Delta::Resent)) => {}
+                Ok(Event::Delta(Delta::Retry(retrying))) => {
+                    running.wait = Some(Wait::new(&retrying, now));
+                }
+                Ok(Event::Delta(Delta::Resent)) => running.wait = None,
                 Ok(Event::End(result)) => break result,
                 Err(TryRecvError::Empty) => return,
                 Err(TryRecvError::Disconnected) => {
@@ -507,11 +674,36 @@ impl Conversation {
                     process::clock()
                 )));
             }
-            // An error status is shown as the comparator's API error notice
-            // (fixtures/terminal/error-400-120x40.json).
-            Err(error @ TurnError::Answered(_)) => {
+            // After its retries, a key the Provider refused is a result row under the prompt,
+            // and the composer says to fix it (fixtures/terminal/error-401-120x40.json).
+            Err(TurnError::Answered(answer)) if answer.status == 401 => {
+                self.chat.fail();
+                let prompt = transcript
+                    .iter_mut()
+                    .rev()
+                    .find(|entry| matches!(entry, Entry::Submitted { .. }));
+                if let Some(Entry::Submitted { result, .. }) = prompt {
+                    result.push(failure::INVALID_KEY.to_owned());
+                }
+                self.placeholder = Some(FIX_KEY);
+            }
+            // Any other failure before response content is shown as the comparator's API error
+            // notice; after a server error or a connection that failed, the composer says to
+            // send the prompt again (fixtures/terminal/error-400-120x40.json,
+            // rate-limit-429-120x40.json, x-should-retry-120x40.json and
+            // connection-error-120x40.json).
+            Err(
+                error @ (TurnError::Answered(_)
+                | TurnError::Overloaded(_)
+                | TurnError::Unreachable(_)
+                | TurnError::Cut),
+            ) => {
                 self.chat.fail();
                 transcript.push(Entry::Notice(failure::reason(&error).into_owned()));
+                self.placeholder = match &error {
+                    TurnError::Answered(answer) if answer.status < 500 => None,
+                    _ => Some(RESEND),
+                };
             }
             Err(error) => {
                 self.chat.fail();
@@ -559,6 +751,10 @@ impl Conversation {
     /// Before any reply text, the elapsed time alone once [`TIMER`] has passed.
     pub fn spinner(&self, now: Instant) -> Option<String> {
         let running = self.running.as_ref()?;
+        // During a wait before a retry, the retry row takes the spinner's place.
+        if let Some(wait) = &running.wait {
+            return Some(wait.row(now));
+        }
         let elapsed = now.saturating_duration_since(running.started);
         let frame = (elapsed.as_millis() / SPIN.as_millis()) as usize % SPINNER.len();
         let mut row = format!("{} Working…", SPINNER[frame]);
@@ -733,21 +929,26 @@ pub fn duration(elapsed: Duration) -> String {
     }
 }
 
-/// Sends a submitted prompt's request on its own thread, whose events the shell polls.
-fn start(outgoing: Outgoing, now: Instant) -> Running {
+/// Sends a submitted `prompt`'s request on its own thread, whose events the shell polls.
+fn start(outgoing: Outgoing, prompt: String, now: Instant) -> Running {
     let (send, events) = mpsc::channel();
+    let interrupt = Interrupt::default();
+    let stop = interrupt.clone();
     thread::spawn(move || {
         let parts = send.clone();
         let result = outgoing.run(
             &mut |delta| {
                 let _ = parts.send(Event::Delta(delta));
             },
-            &Interrupt::default(),
+            &stop,
         );
         let _ = send.send(Event::End(result));
     });
     Running {
         events,
+        interrupt,
+        prompt,
+        wait: None,
         started: now,
         received: 0,
         block: String::new(),

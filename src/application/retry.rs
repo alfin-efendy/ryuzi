@@ -99,13 +99,6 @@ struct State {
 
 impl Interrupt {
     /// Interrupts the Turn: wakes its wait and closes its connection.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the shell's Esc and print mode's Ctrl+C come next"
-        )
-    )]
     pub fn set(&self) {
         let close = {
             let mut state = self.state();

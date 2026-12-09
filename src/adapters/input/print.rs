@@ -29,6 +29,10 @@ const NO_INPUT: &str =
 const WHITESPACE_ONLY: &str = "Error: Input contained only whitespace. Provide a prompt with text through stdin or as a prompt argument when using --print";
 const STREAM_JSON_NEEDS_VERBOSE: &str =
     "Error: When using --print, --output-format=stream-json requires --verbose";
+/// What text output says of a Turn the user interrupted.
+const EXECUTION_ERROR: &str = "Execution error";
+/// The user record an interrupted Turn adds (fixtures/print/interrupt-before-first-event.json).
+const INTERRUPTED: &str = "[Request interrupted by user]";
 /// ADR 0020's line for print mode without a configured Model.
 const NO_MODEL: &str = "Error: No model is configured. Pass --model, set \"model\" in settings, or set ANTHROPIC_MODEL.";
 
@@ -107,6 +111,10 @@ where
             let _ = cli::answer(&format!("{CONNECTION_DROPPED}\n"));
             ExitCode::FAILURE
         }
+        // Ctrl+C ends the Turn with the comparator's text, with no line feed, and the run
+        // succeeds (fixtures/print/interrupt-text-output.json); json output's is unmeasured and
+        // takes the same text.
+        Err(TurnError::Interrupted) => cli::answer(EXECUTION_ERROR),
         // After its retries, a failure before response content is the turn's result, on stdout
         // and, on a terminal, on stderr too (fixtures/print/invalid-key-401.json,
         // retry-notice-terminal-stderr.json).

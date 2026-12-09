@@ -629,6 +629,14 @@ impl Shell<'_> {
                 self.conversation.paste(&text);
                 return Vec::new();
             }
+            // Esc before any reply content withdraws the Turn and gives its prompt back to the
+            // composer.
+            Input::Key(Key::Esc) if self.conversation.busy() => {
+                if let Some(prompt) = self.conversation.withdraw(&mut self.transcript) {
+                    self.composer.restore(&prompt);
+                    return Vec::new();
+                }
+            }
             _ => {}
         }
         self.composer.set_busy(self.conversation.busy());
@@ -832,10 +840,11 @@ impl Shell<'_> {
             transcript: self.transcript.len(),
             draft: DraftView::new(self.composer.draft(), width)
                 .with_hint(self.composer.hint())
-                .with_history(self.composer.history_label()),
+                .with_history(self.composer.history_label())
+                .with_placeholder(self.conversation.placeholder()),
             menu: self.composer.menu(),
             notice: self.composer.notice(),
-            footer: self.composer.footer(),
+            footer: self.composer.footer().or_else(|| self.interrupt_hint()),
             model: self.conversation.model_label(),
             startup: self.conversation.startup(),
             spinner: self.conversation.spinner(Instant::now()),
@@ -861,6 +870,14 @@ impl Shell<'_> {
             group: shown.group.clone(),
         };
         (shown, frame)
+    }
+
+    /// The footer's hint while a Turn runs with an empty draft: Esc interrupts it; with a draft
+    /// the comparator leaves it out (fixtures/terminal/retry-before-stream-120x40.json,
+    /// esc-with-draft-120x40.json and draft-during-retry-wait-120x40.json).
+    fn interrupt_hint(&self) -> Option<&'static str> {
+        (self.conversation.busy() && self.composer.draft().is_empty())
+            .then_some("  esc to interrupt")
     }
 
     /// Draws the composer when anything it shows changed.
