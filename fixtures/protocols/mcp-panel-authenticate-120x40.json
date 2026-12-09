@@ -24,7 +24,7 @@
     "{root}\\mcp\\config.json"
   ],
   "stdinUtf8": null,
-  "summary": "At start-up the server gets the print-mode discovery and is marked as needing sign-in, with a notice above the transcript. /mcp lists it as 'needs sign-in'; its menu offers Authenticate. Authenticate repeats the discovery twice with another HTTP client, registers a client with POST /register, starts the BROWSER command with the authorization URL (PKCE S256, state, resource, a localhost callback) and shows a sign-in screen with the URL and a field for pasting the redirect URL. Esc cancels the flow and returns to the menu.",
+  "summary": "At start-up the server gets the discovery requests of mcp-http-auth-discovery-print with the interactive User-Agent, and its server/discover body also declares the client capability extensions io.modelcontextprotocol/tasks (508 bytes against print mode's 458); it is marked as needing sign-in, with a notice above the transcript. /mcp lists it as 'needs sign-in'; its menu offers Authenticate. Authenticate repeats the discovery twice with another HTTP client, registers a client with POST /register, starts the BROWSER command with the authorization URL (PKCE S256, state, resource, a localhost callback) and shows a sign-in screen with the URL and a field for pasting the redirect URL. Esc cancels the flow and returns to the menu.",
   "steps": [
     {
       "input": {
@@ -182,9 +182,12 @@
           "mcp-method: server/discover",
           "mcp-protocol-version: 2026-07-28",
           "Connection: keep-alive",
-          "Host: 127.0.0.1:{peerPort}"
+          "Host: 127.0.0.1:{peerPort}",
+          "Content-Length: 508"
         ],
-        "body": "the server/discover probe of mcp-http-client-lifecycle-print",
+        "body": "{\"jsonrpc\":\"2.0\",\"id\":\"server-discover-probe-1\",\"method\":\"server/discover\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"2.1.337\",\"description\":\"{productDescription}\",\"websiteUrl\":\"{productUrl}\"},\"io.modelcontextprotocol/clientCapabilities\":{\"roots\":{\"listChanged\":true},\"elicitation\":{\"form\":{},\"url\":{}},\"extensions\":{\"io.modelcontextprotocol/tasks\":{}}}}}}",
+        "note": "not the print-mode probe of mcp-http-client-lifecycle-print (Content-Length 458): in interactive mode clientCapabilities also holds extensions with the member io.modelcontextprotocol/tasks, after roots and elicitation; the other members, their order and the headers apart from User-Agent and Content-Length are the print probe's",
+        "remeasuredIn": "8f7473d3-f544-42cc-9939-f6fcfcd5d373",
         "response": {
           "status": 401,
           "headers": [
@@ -320,9 +323,18 @@
     }
   },
   "normalizations": [
-    "{root}, {peerPort} as in mcp-http-client-lifecycle-print; {callbackPort} is the OAuth callback port; {challenge} and {state} are the PKCE challenge and the state (43 base64url characters each); {spinner} is the spinner glyph of the moment; {epochMs} is a 13-digit time.",
+    "{root}, {peerPort}, {productDescription} and {productUrl} as in mcp-http-client-lifecycle-print (the Content-Length of 508 counts the verbatim strings); {callbackPort} is the OAuth callback port; {challenge} and {state} are the PKCE challenge and the state (43 base64url characters each); {spinner} is the spinner glyph of the moment; {epochMs} is a 13-digit time.",
     "Rows are 0-based and right-trimmed; blank rows are left out. The authorization URL is compared after joining its wrapped rows.",
     "{logo} stands for the logo cells of login-menu-cancel-120x40; {effortIndicator} for the right-aligned effort indicator ('◐ medium · /effort'); {ruleFullWidth} for 120 '─'."
   ],
-  "coverage": "Two runs in separate fresh profiles agreed on every step's screen text, the peer exchange, the browser-stub call, the MCP log lines, the listings and the Credential Manager counts. One earlier exploratory run is in the evidence and is not compared. Not covered: completing the sign-in, the pasted-redirect path, 'c to copy', Disable in this project, a stored token, the claude.ai connector path, a 401 during a session, and Windows Terminal itself."
+  "coverage": "Two runs in separate fresh profiles agreed on every step's screen text, the peer exchange, the browser-stub call, the MCP log lines, the listings and the Credential Manager counts. One earlier exploratory run is in the evidence and is not compared. Not covered: completing the sign-in, the pasted-redirect path, 'c to copy', Disable in this project, a stored token, the claude.ai connector path, a 401 during a session, Windows Terminal itself, and whether an interactive initialize also declares the tasks extension (no initialize is sent here).",
+  "remeasure": {
+    "evidenceId": "8f7473d3-f544-42cc-9939-f6fcfcd5d373",
+    "cases": ["the steps of this fixture"],
+    "conditions": [
+      "the conditions, seeded profile and steps of this fixture, two runs in separate fresh profiles, with HTTPS_PROXY and HTTP_PROXY at a refusing logger on 127.0.0.1:19161 and the peer and the mock started with SystemRoot and PATH only; tools built from 68883ee"
+    ],
+    "observed": "the two runs agreed with each other on every step's screen text, the peer exchange, the browser-stub call, the MCP log lines, the listings and the Credential Manager counts, and equalled the main evidence's two recorded runs on all of these and on the exit status, the non-loopback sockets, the proxy request count and the mock requests, after normalizing the probe root and the proxy port. The start-up server/discover carried Content-Length 508 and the body given above in both runs, in the main evidence's two recorded runs and its exploratory run, and in a verifier's run (31643b12-638d-4243-88af-c0a1a960bd7d); the main evidence's print-mode runs of mcp-http-auth-discovery-print sent the 458-byte body without extensions. Each run sent one CONNECT downloads.claude.ai:443 to the logger, no socket had a non-loopback remote address, the Credential Manager target names did not change, and the comparator's sha256 matched the pin before the first and after the last run",
+    "correction": "the earlier version of this fixture gave the start-up server/discover body as 'the server/discover probe of mcp-http-client-lifecycle-print', which is the print-mode body (458 bytes, clientCapabilities roots and elicitation only), left out its Content-Length, and said in the summary that the server gets the print-mode discovery. The main evidence shows the same 508-byte body as the re-measurement"
+  }
 }
