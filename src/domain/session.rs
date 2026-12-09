@@ -5,6 +5,7 @@
 //! its submission: its Turn pins its destination, and a transfer of the history waits until the
 //! Turn ends, so that consent always covers everything the next prompt sends.
 
+use super::action::Content;
 use super::model::ModelRef;
 
 /// One message of the Conversation History.
@@ -12,6 +13,10 @@ use super::model::ModelRef;
 pub enum Message {
     User(String),
     Assistant(String),
+    /// A reply's content blocks as streamed: thinking, text and tool uses.
+    AssistantBlocks(Vec<Content>),
+    /// A user message of content blocks: the results that answer tool uses, then any text.
+    UserBlocks(Vec<Content>),
 }
 
 /// Why a request would be sent.
@@ -256,6 +261,23 @@ impl Session {
         if let Some(prompt) = self.running.take() {
             self.history.push(Message::User(prompt));
             self.history.push(Message::Assistant(reply.to_owned()));
+            self.revision += 1;
+        }
+    }
+
+    /// The running Turn completed, adding `messages` after its prompt: its replies' content
+    /// blocks and the results that answered their tool uses.
+    #[cfg_attr(
+        all(),
+        expect(
+            dead_code,
+            reason = "the shell's tool loop of P20's interactive entries uses it"
+        )
+    )]
+    pub fn complete_with(&mut self, messages: Vec<Message>) {
+        if let Some(prompt) = self.running.take() {
+            self.history.push(Message::User(prompt));
+            self.history.extend(messages);
             self.revision += 1;
         }
     }

@@ -6,9 +6,11 @@
 use std::fmt;
 use std::sync::Arc;
 
+use super::tools::ToolSpec;
+use crate::domain::action::ToolUse;
 use crate::domain::model::{ModelRef, Offer, SelectedModel, Unresolved};
 use crate::domain::session::{Choice, Denied, Intent, Login, Message, Session};
-use crate::domain::turn::TurnError;
+use crate::domain::turn::{Reply, TurnError};
 
 /// A Provider's API. Connecting reads its catalog and carries no Session content.
 pub trait Provider: Send + Sync {
@@ -18,13 +20,14 @@ pub trait Provider: Send + Sync {
     fn name(&self) -> &str;
     /// Logs in with `credential` and reads the Provider's catalog.
     fn connect(&self, credential: &Credential) -> Result<Catalog, String>;
-    /// Sends `request` and reports each part of the streamed reply as it arrives.
+    /// Sends `request`, reports each part of the streamed reply as it arrives, and returns the
+    /// complete reply.
     fn stream(
         &self,
         request: &Request,
         credential: &Credential,
         delta: &mut dyn FnMut(Delta),
-    ) -> Result<(), TurnError>;
+    ) -> Result<Reply, TurnError>;
 }
 
 /// What a Provider offers: its Model IDs, `None` when it does not list them, and its Default
@@ -35,11 +38,12 @@ pub struct Catalog {
     pub default: Option<String>,
 }
 
-/// One request: the Model ID, unchanged, and the messages it carries.
+/// One request: the Model ID, unchanged, the messages it carries and the tools it offers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
     pub model: String,
     pub messages: Vec<Message>,
+    pub tools: Vec<ToolSpec>,
 }
 
 /// A part of a streamed reply.
@@ -53,6 +57,12 @@ pub enum Delta {
     Thinking(String),
     /// The text or thinking block is complete.
     BlockEnd,
+    /// A tool use block of the named tool started.
+    ToolStart(String),
+    /// A part of the tool use's input JSON.
+    ToolInput(String),
+    /// The tool use block is complete.
+    ToolUse(ToolUse),
 }
 
 /// A secret that gives access to a Provider. Only API keys exist so far.
@@ -193,9 +203,31 @@ impl Outgoing {
         self.provider.id()
     }
 
-    /// Sends the request and reports the reply's parts as they arrive.
-    pub fn run(&self, delta: &mut dyn FnMut(Delta)) -> Result<(), TurnError> {
+    /// Sends the request, reports the reply's parts as they arrive and returns the reply.
+    pub fn run(&self, delta: &mut dyn FnMut(Delta)) -> Result<Reply, TurnError> {
         self.provider.stream(&self.request, &self.credential, delta)
+    }
+
+    /// Sends `messages` in place of the request's, to the same recipient and Model with the same
+    /// tools: a later request of the same Turn, such as one carrying tool results, which the
+    /// Turn's dispatch check already covers.
+    #[cfg_attr(
+        all(),
+        expect(
+            dead_code,
+            reason = "the shell's tool loop of P20's interactive entries uses it"
+        )
+    )]
+    pub fn continue_with(
+        &self,
+        messages: &[Message],
+        delta: &mut dyn FnMut(Delta),
+    ) -> Result<Reply, TurnError> {
+        let request = Request {
+            messages: messages.to_vec(),
+            ..self.request.clone()
+        };
+        self.provider.stream(&request, &self.credential, delta)
     }
 }
 
@@ -219,6 +251,8 @@ pub struct Chat {
     environment: Vec<(String, String, Credential)>,
     access: Vec<(String, Catalog)>,
     session: Session,
+    /// The tools a submitted prompt's request offers.
+    tools: Vec<ToolSpec>,
 }
 
 impl Chat {
@@ -229,7 +263,20 @@ impl Chat {
             environment: Vec::new(),
             access: Vec::new(),
             session: Session::default(),
+            tools: Vec::new(),
         }
+    }
+
+    /// Offers `tools` with every submitted prompt from now on.
+    #[cfg_attr(
+        all(),
+        expect(
+            dead_code,
+            reason = "the shell's tool loop of P20's interactive entries uses it"
+        )
+    )]
+    pub fn offer(&mut self, tools: Vec<ToolSpec>) {
+        self.tools = tools;
     }
 
     /// Uses `credential`, from the environment variable `variable`, for `provider` in this
@@ -491,6 +538,7 @@ impl Chat {
             request: Request {
                 model: model.id,
                 messages,
+                tools: self.tools.clone(),
             },
         })
     }
@@ -510,6 +558,7 @@ impl Chat {
             request: Request {
                 model: model.id,
                 messages: self.session.history().to_vec(),
+                tools: Vec::new(),
             },
         })
     }
@@ -536,6 +585,19 @@ impl Chat {
     /// The running Turn's reply completed as `reply`.
     pub fn finish(&mut self, reply: &str) {
         self.session.complete(reply);
+    }
+
+    /// The running Turn completed, adding `messages` after its prompt: its replies' blocks and
+    /// the results that answered their tool uses.
+    #[cfg_attr(
+        all(),
+        expect(
+            dead_code,
+            reason = "the shell's tool loop of P20's interactive entries uses it"
+        )
+    )]
+    pub fn finish_with(&mut self, messages: Vec<Message>) {
+        self.session.complete_with(messages);
     }
 
     /// The running Turn ended without a reply.

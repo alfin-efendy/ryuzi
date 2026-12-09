@@ -6,10 +6,12 @@
 use std::io::{self, BufRead, Read};
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use serde_json::{json, Map, Value};
 
 use super::http::{self, Endpoint};
 use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
+use crate::application::tools::ToolSpec;
+use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
 use crate::domain::session::Message;
 use crate::domain::turn::{reminder, Reply, Timeline, TurnError, Usage};
 
@@ -84,6 +86,8 @@ pub enum Block {
         signature: String,
         duration: Duration,
     },
+    /// A tool use, its input as streamed.
+    ToolUse(ToolUse),
 }
 
 /// The Messages endpoint of one Anthropic-compatible server, or why this build cannot reach its
@@ -127,36 +131,42 @@ impl Anthropic {
         self.api_key.clone().map(Credential::api_key)
     }
 
-    /// Sends `messages`, the history and the prompt, to `model` with the environment's key, reports
-    /// the stream's events to `event` as they arrive, and reads the streamed reply to its end.
+    /// Sends `messages`, the history and the prompt, to `model` with the environment's key,
+    /// offering `tools`, reports the stream's events to `event` as they arrive, and reads the
+    /// streamed reply to its end.
     pub fn converse(
         &self,
         model: &str,
         messages: &[Message],
+        tools: &[ToolSpec],
         event: &mut dyn FnMut(Event),
     ) -> Result<Reply, TurnError> {
         let api_key = self.api_key.as_deref().unwrap_or_default();
-        self.send(model, messages, api_key, &mut |_| {}, event)
+        let request = Outbound {
+            model,
+            messages,
+            tools,
+        };
+        self.send(&request, api_key, &mut |_| {}, event)
     }
 
-    /// Sends `messages` to `model` with `api_key`, reports each part of the reply to `delta` and
-    /// the stream's events to `event` as they arrive, and reads the reply to its end. A reply
-    /// with no visible output is followed up once, with the same messages and the follow-up's
-    /// text, and the Turn's reply is the follow-up's (ADR 0039).
+    /// Sends `request` with `api_key`, reports each part of the reply to `delta` and the
+    /// stream's events to `event` as they arrive, and reads the reply to its end. A reply with no
+    /// visible output is followed up once, with the same messages and the follow-up's text, and
+    /// the Turn's reply is the follow-up's (ADR 0039).
     fn send(
         &self,
-        model: &str,
-        messages: &[Message],
+        request: &Outbound<'_>,
         api_key: &str,
         delta: &mut dyn FnMut(Delta),
         event: &mut dyn FnMut(Event),
     ) -> Result<Reply, TurnError> {
-        let reply = self.exchange(model, messages, None, api_key, delta, event)?;
+        let reply = self.exchange(request, None, api_key, delta, event)?;
         let Some(follow_up) = reply.follow_up() else {
             return Ok(reply);
         };
         event(Event::FollowUp(follow_up));
-        let next = self.exchange(model, messages, Some(follow_up), api_key, delta, event)?;
+        let next = self.exchange(request, Some(follow_up), api_key, delta, event)?;
         Ok(reply.followed_by(next))
     }
 
@@ -167,13 +177,13 @@ impl Anthropic {
     /// not re-sent (ADR 0009).
     fn exchange(
         &self,
-        model: &str,
-        messages: &[Message],
+        request: &Outbound<'_>,
         follow_up: Option<&str>,
         api_key: &str,
         delta: &mut dyn FnMut(Delta),
         event: &mut dyn FnMut(Event),
     ) -> Result<Reply, TurnError> {
+        let model = request.model;
         let custom_headers = self
             .custom_headers
             .as_ref()
@@ -182,7 +192,7 @@ impl Anthropic {
             .endpoint
             .as_ref()
             .map_err(|why| failed(format!("cannot reach the Provider: {why}")))?;
-        let body = request_body(model, messages, follow_up);
+        let body = request_body(request, follow_up);
         let mut headers = vec![
             ("Accept", "application/json"),
             ("Content-Type", "application/json"),
@@ -236,16 +246,21 @@ impl Provider for Anthropic {
         request: &Request,
         credential: &Credential,
         delta: &mut dyn FnMut(Delta),
-    ) -> Result<(), TurnError> {
-        self.send(
-            &request.model,
-            &request.messages,
-            credential.secret(),
-            delta,
-            &mut |_| {},
-        )
-        .map(|_| ())
+    ) -> Result<Reply, TurnError> {
+        let outbound = Outbound {
+            model: &request.model,
+            messages: &request.messages,
+            tools: &request.tools,
+        };
+        self.send(&outbound, credential.secret(), delta, &mut |_| {})
     }
+}
+
+/// One request's content: the Model ID, unchanged, the messages and the tools offered.
+struct Outbound<'a> {
+    model: &'a str,
+    messages: &'a [Message],
+    tools: &'a [ToolSpec],
 }
 
 fn failed(reason: String) -> TurnError {
@@ -309,32 +324,110 @@ fn line_break(value: &str) -> Option<String> {
     ))
 }
 
-/// The request: the Model ID unchanged, each message's text as its one text block, thinking off
-/// and a streamed reply. A follow-up's prompt gains a LF and its text follows as a system
-/// reminder in the same message (fixtures/print/no-content-block-follow-up.json).
-fn request_body(model: &str, messages: &[Message], follow_up: Option<&str>) -> String {
+/// The request: the Model ID unchanged, the messages, the tools offered with their input schemas
+/// when there are any, thinking off and a streamed reply. A text message is its one text block,
+/// and messages of the same role in a row join into one, as a user's prompt after an interrupted
+/// tool call joins the rejection (fixtures/terminal/esc-during-tool-call-120x40.json). A
+/// follow-up's prompt gains a LF and its text follows as a system reminder in the same message
+/// (fixtures/print/no-content-block-follow-up.json).
+fn request_body(request: &Outbound<'_>, follow_up: Option<&str>) -> String {
+    let messages = request.messages;
     let last = messages.len().saturating_sub(1);
-    let messages: Vec<Value> = messages
-        .iter()
-        .enumerate()
-        .map(|(at, message)| {
-            let (role, text) = match message {
-                Message::User(text) => ("user", text),
-                Message::Assistant(text) => ("assistant", text),
-            };
-            let block = |text: &str| serde_json::json!({"type": "text", "text": text});
-            let content = match follow_up.filter(|_| at == last) {
-                Some(follow_up) => vec![block(&format!("{text}\n")), block(&reminder(follow_up))],
-                None => vec![block(text)],
-            };
-            serde_json::json!({"role": role, "content": content})
-        })
+    let text = |text: &str| json!({"type": "text", "text": text});
+    let mut wire: Vec<(&str, Vec<Value>)> = Vec::new();
+    for (at, message) in messages.iter().enumerate() {
+        let (role, blocks) = match message {
+            Message::User(prompt) => (
+                "user",
+                match follow_up.filter(|_| at == last) {
+                    Some(follow_up) => {
+                        vec![text(&format!("{prompt}\n")), text(&reminder(follow_up))]
+                    }
+                    None => vec![text(prompt)],
+                },
+            ),
+            Message::Assistant(reply) => ("assistant", vec![text(reply)]),
+            Message::AssistantBlocks(content) => ("assistant", content.iter().map(block).collect()),
+            Message::UserBlocks(content) => ("user", content.iter().map(block).collect()),
+        };
+        match wire.last_mut() {
+            Some((previous, joined)) if *previous == role => joined.extend(blocks),
+            _ => wire.push((role, blocks)),
+        }
+    }
+    let messages: Vec<Value> = wire
+        .into_iter()
+        .map(|(role, content)| json!({"role": role, "content": content}))
         .collect();
+    let tools = match request.tools {
+        [] => String::new(),
+        tools => {
+            let tools: Vec<Value> = tools
+                .iter()
+                .map(|tool| {
+                    let schema: Value = serde_json::from_str(tool.schema).unwrap_or(Value::Null);
+                    json!({"name": tool.name, "description": tool.description, "input_schema": schema})
+                })
+                .collect();
+            format!(r#","tools":{}"#, Value::from(tools))
+        }
+    };
     format!(
-        r#"{{"model":{},"messages":{},"max_tokens":{MAX_OUTPUT_TOKENS},"thinking":{{"type":"disabled"}},"stream":true}}"#,
-        Value::from(model),
+        r#"{{"model":{},"messages":{}{tools},"max_tokens":{MAX_OUTPUT_TOKENS},"thinking":{{"type":"disabled"}},"stream":true}}"#,
+        Value::from(request.model),
         Value::from(messages)
     )
+}
+
+/// A content block as the Messages API takes it. A tool_result's members follow the
+/// comparator's order: type, content, is_error, tool_use_id for a call that did not run;
+/// tool_use_id, type, content, then is_error when the tool's result says it, for one that ran
+/// (fixtures/authorization/bash-default-deny-print.json, bash-allowed-tools-print.json and
+/// write-default-and-accept-edits-print.json).
+fn block(content: &Content) -> Value {
+    match content {
+        Content::Text(text) => json!({"type": "text", "text": text}),
+        Content::Thinking {
+            thinking,
+            signature,
+        } => json!({"type": "thinking", "thinking": thinking, "signature": signature}),
+        Content::ToolUse(call) => {
+            json!({"type": "tool_use", "id": call.id, "name": call.name, "input": call.input})
+        }
+        Content::ToolResult(result) => tool_result(result),
+    }
+}
+
+fn tool_result(result: &ToolResult) -> Value {
+    let ToolResult {
+        tool_use_id,
+        content,
+        outcome,
+    } = result;
+    match outcome {
+        Outcome::NotRun => json!({
+            "type": "tool_result",
+            "content": content,
+            "is_error": true,
+            "tool_use_id": tool_use_id,
+        }),
+        Outcome::Ran(Some(is_error)) => json!({
+            "tool_use_id": tool_use_id,
+            "type": "tool_result",
+            "content": content,
+            "is_error": is_error,
+        }),
+        Outcome::Ran(None) => json!({
+            "tool_use_id": tool_use_id,
+            "type": "tool_result",
+            "content": content,
+        }),
+    }
+}
+
+/// A tool_result as records and requests write it.
+pub fn tool_result_json(result: &ToolResult) -> String {
+    tool_result(result).to_string()
 }
 
 /// The request's ID, from the response's headers as `header` gives them: its `request-id`, else
@@ -413,8 +506,10 @@ struct Stream {
     request_id: Option<String>,
     /// The usage object of `message_start`, as the Provider sent it.
     started_usage: Option<String>,
-    /// The text or thinking block being streamed.
+    /// The text, thinking or tool use block being streamed.
     block: Option<Streaming>,
+    /// The completed blocks, in order.
+    content: Vec<Content>,
     /// Whether a content block of any type has started and not stopped.
     in_block: bool,
     stop_reason: Option<String>,
@@ -425,14 +520,27 @@ struct Stream {
     complete: bool,
 }
 
-/// A text or thinking block being streamed: its index, its text so far and, for thinking, its
-/// signature, and when it started.
+/// A block being streamed: its index and kind, its text so far (a tool use's input JSON as it
+/// arrives) and, for thinking, its signature, and when it started.
 struct Streaming {
     index: u64,
-    thinking: bool,
+    kind: Kind,
     text: String,
     signature: String,
     started: Instant,
+}
+
+/// What a streamed block is.
+#[derive(Clone, PartialEq, Eq)]
+enum Kind {
+    Text,
+    Thinking,
+    /// A tool use: its ID, its tool's name and the input its start event gave.
+    Tool {
+        id: String,
+        name: String,
+        input: Map<String, Value>,
+    },
 }
 
 impl Stream {
@@ -447,6 +555,7 @@ impl Stream {
             request_id,
             started_usage: None,
             block: None,
+            content: Vec::new(),
             in_block: false,
             stop_reason: None,
             stop_reason_last: false,
@@ -490,29 +599,49 @@ impl Stream {
                 self.in_block = true;
                 report(Event::BlockStart);
                 let block = &event["content_block"];
-                let thinking = match block["type"].as_str() {
-                    Some("text") => false,
-                    Some("thinking") => true,
-                    // Tool use and other blocks are not reported yet.
+                let kind = match block["type"].as_str() {
+                    Some("text") => Kind::Text,
+                    Some("thinking") => Kind::Thinking,
+                    Some("tool_use") => Kind::Tool {
+                        id: block["id"].as_str().unwrap_or_default().to_owned(),
+                        name: block["name"].as_str().unwrap_or_default().to_owned(),
+                        input: block["input"].as_object().cloned().unwrap_or_default(),
+                    },
+                    // Other blocks are not reported yet.
                     _ => return Ok(false),
                 };
-                delta(Delta::BlockStart { thinking });
+                match &kind {
+                    Kind::Tool { name, .. } => delta(Delta::ToolStart(name.clone())),
+                    kind => delta(Delta::BlockStart {
+                        thinking: *kind == Kind::Thinking,
+                    }),
+                }
                 self.block = Some(Streaming {
                     index: event["index"].as_u64().unwrap_or_default(),
-                    thinking,
+                    kind: kind.clone(),
                     text: String::new(),
                     signature: block["signature"].as_str().unwrap_or_default().to_owned(),
                     started: now,
                 });
-                match thinking {
-                    true => self.push_thinking(block["thinking"].as_str()),
-                    false => self.push_text(block["text"].as_str(), now, delta),
+                match kind {
+                    Kind::Thinking => self.push_thinking(block["thinking"].as_str()),
+                    Kind::Text => self.push_text(block["text"].as_str(), now, delta),
+                    Kind::Tool { .. } => {}
                 }
             }
             Some("content_block_delta") => {
                 let change = &event["delta"];
                 match change["type"].as_str() {
                     Some("text_delta") => self.push_text(change["text"].as_str(), now, delta),
+                    Some("input_json_delta") => {
+                        let json = change["partial_json"].as_str().unwrap_or_default();
+                        if let Some(block) = self.block.as_mut() {
+                            if let Kind::Tool { .. } = block.kind {
+                                block.text.push_str(json);
+                            }
+                        }
+                        delta(Delta::ToolInput(json.to_owned()));
+                    }
                     Some("thinking_delta") => {
                         let text = change["thinking"].as_str();
                         self.push_thinking(text);
@@ -525,7 +654,11 @@ impl Stream {
                     // The block keeps its last signature delta, as on the comparator.
                     Some("signature_delta") => {
                         let signature = change["signature"].as_str().unwrap_or_default();
-                        if let Some(block) = self.block.as_mut().filter(|block| block.thinking) {
+                        if let Some(block) = self
+                            .block
+                            .as_mut()
+                            .filter(|block| block.kind == Kind::Thinking)
+                        {
                             signature.clone_into(&mut block.signature);
                         }
                         report(Event::Signature(signature.to_owned()));
@@ -537,14 +670,38 @@ impl Stream {
                 self.in_block = false;
                 let index = event["index"].as_u64().unwrap_or_default();
                 if let Some(block) = self.block.take_if(|block| block.index == index) {
-                    delta(Delta::BlockEnd);
-                    let block = match block.thinking {
-                        true => Block::Thinking {
-                            thinking: block.text,
-                            signature: block.signature,
-                            duration: now.saturating_duration_since(block.started),
-                        },
-                        false => Block::Text(block.text),
+                    let block = match block.kind {
+                        Kind::Thinking => {
+                            delta(Delta::BlockEnd);
+                            self.content.push(Content::Thinking {
+                                thinking: block.text.clone(),
+                                signature: block.signature.clone(),
+                            });
+                            Block::Thinking {
+                                thinking: block.text,
+                                signature: block.signature,
+                                duration: now.saturating_duration_since(block.started),
+                            }
+                        }
+                        Kind::Text => {
+                            delta(Delta::BlockEnd);
+                            if !block.text.is_empty() {
+                                self.content.push(Content::Text(block.text.clone()));
+                            }
+                            Block::Text(block.text)
+                        }
+                        Kind::Tool { id, name, input } => {
+                            // The streamed input, or the start event's when none streamed.
+                            let input = match block.text.trim() {
+                                "" => input,
+                                text => serde_json::from_str::<Map<String, Value>>(text)
+                                    .unwrap_or_default(),
+                            };
+                            let call = ToolUse { id, name, input };
+                            delta(Delta::ToolUse(call.clone()));
+                            self.content.push(Content::ToolUse(call.clone()));
+                            Block::ToolUse(call)
+                        }
                     };
                     report(Event::Block(Box::new(Part {
                         message_id: self.message_id.clone(),
@@ -583,7 +740,7 @@ impl Stream {
         if let Some(text) = text.filter(|text| !text.is_empty()) {
             self.first_text.get_or_insert(now);
             self.text.push_str(text);
-            if let Some(block) = self.block.as_mut().filter(|block| !block.thinking) {
+            if let Some(block) = self.block.as_mut().filter(|block| block.kind == Kind::Text) {
                 block.text.push_str(text);
             }
             delta(Delta::Text(text.to_owned()));
@@ -591,7 +748,11 @@ impl Stream {
     }
 
     fn push_thinking(&mut self, thinking: Option<&str>) {
-        if let Some(block) = self.block.as_mut().filter(|block| block.thinking) {
+        if let Some(block) = self
+            .block
+            .as_mut()
+            .filter(|block| block.kind == Kind::Thinking)
+        {
             block.text.push_str(thinking.unwrap_or_default());
         }
     }
@@ -681,6 +842,7 @@ impl Stream {
                 finished: Instant::now(),
             },
             requests: 1,
+            content: self.content,
         })
     }
 }
@@ -688,6 +850,83 @@ impl Stream {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn outbound<'a>(model: &'a str, messages: &'a [Message]) -> Outbound<'a> {
+        Outbound {
+            model,
+            messages,
+            tools: &[],
+        }
+    }
+
+    /// The request carries the tools after the messages, each with its name, description and
+    /// input schema; content blocks keep their members' order, and messages of one role in a row
+    /// join (ADR 0025; fixtures/authorization/bash-default-deny-print.json).
+    #[test]
+    fn tool_blocks_and_tools_are_sent_in_the_comparators_shapes() {
+        let call = ToolUse {
+            id: "t1".into(),
+            name: "Bash".into(),
+            input: serde_json::from_str(r#"{"command":"mkdir marker","description":"d"}"#).unwrap(),
+        };
+        let messages = [
+            Message::User("Go.".into()),
+            Message::AssistantBlocks(vec![Content::ToolUse(call)]),
+            Message::UserBlocks(vec![
+                Content::ToolResult(ToolResult::not_run("t1", "No.")),
+                Content::Text("[Request interrupted by user for tool use]\n".into()),
+            ]),
+            Message::User("Again.".into()),
+        ];
+        let tools = &crate::application::tools::TOOLS[..1];
+        let request = Outbound {
+            model: "m",
+            messages: &messages,
+            tools,
+        };
+        let body = request_body(&request, None);
+        let names: Vec<String> = serde_json::from_str::<Map<String, Value>>(&body)
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "model",
+                "messages",
+                "tools",
+                "max_tokens",
+                "thinking",
+                "stream"
+            ]
+        );
+        let body: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(body["tools"][0]["name"], "Bash");
+        assert_eq!(body["tools"][0]["input_schema"]["required"][0], "command");
+        assert_eq!(body["messages"].as_array().unwrap().len(), 3);
+        assert_eq!(
+            body["messages"][1]["content"][0].to_string(),
+            r#"{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"mkdir marker","description":"d"}}"#
+        );
+        assert_eq!(
+            body["messages"][2]["content"].to_string(),
+            r#"[{"type":"tool_result","content":"No.","is_error":true,"tool_use_id":"t1"},{"type":"text","text":"[Request interrupted by user for tool use]\n"},{"type":"text","text":"Again."}]"#
+        );
+        let ran = |is_error| ToolResult {
+            tool_use_id: "t2".into(),
+            content: "ok".into(),
+            outcome: Outcome::Ran(is_error),
+        };
+        assert_eq!(
+            tool_result_json(&ran(Some(false))),
+            r#"{"tool_use_id":"t2","type":"tool_result","content":"ok","is_error":false}"#
+        );
+        assert_eq!(
+            tool_result_json(&ran(None)),
+            r#"{"tool_use_id":"t2","type":"tool_result","content":"ok"}"#
+        );
+    }
 
     fn events(wire: &'static str) -> Result<Reply, TurnError> {
         let mut stream = Stream::new(Instant::now(), "m", None);
@@ -701,7 +940,8 @@ mod tests {
     fn the_request_carries_the_prompt_unchanged_as_the_last_user_text_block() {
         let messages = [Message::User("Say \"hi\".\n".into())];
         let body: Value =
-            serde_json::from_str(&request_body("claude-opus-5-5", &messages, None)).unwrap();
+            serde_json::from_str(&request_body(&outbound("claude-opus-5-5", &messages), None))
+                .unwrap();
         assert_eq!(body["model"], "claude-opus-5-5");
         assert_eq!(body["messages"][0]["role"], "user");
         assert_eq!(body["messages"][0]["content"][0]["text"], "Say \"hi\".\n");
@@ -893,7 +1133,7 @@ mod tests {
             Message::User("Say hello.\n".into()),
         ];
         let body: Value =
-            serde_json::from_str(&request_body("m", &messages, Some("Nudge."))).unwrap();
+            serde_json::from_str(&request_body(&outbound("m", &messages), Some("Nudge."))).unwrap();
         let text = |text: &str| serde_json::json!({"type": "text", "text": text});
         assert_eq!(
             body["messages"][0]["content"],
@@ -919,7 +1159,8 @@ mod tests {
             Message::Assistant("Two.".into()),
             Message::User("Three.".into()),
         ];
-        let body: Value = serde_json::from_str(&request_body("m", &messages, None)).unwrap();
+        let body: Value =
+            serde_json::from_str(&request_body(&outbound("m", &messages), None)).unwrap();
         assert_eq!(body["messages"][1]["role"], "assistant");
         assert_eq!(body["messages"][1]["content"][0]["text"], "Two.");
         assert_eq!(body["messages"][2]["role"], "user");
@@ -1125,6 +1366,8 @@ mod tests {
             "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"c2ln\"}}\n\n",
             "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
             "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"t\",\"name\":\"n\",\"input\":{}}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"a\\\": \"}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"1, \\\"b\\\": 2}\"}}\n\n",
             "data: {\"type\":\"content_block_stop\",\"index\":1}\n\n",
             "data: {\"type\":\"message_stop\"}\n\n",
         );
@@ -1150,13 +1393,22 @@ mod tests {
                 Event::Signature("c2ln".to_owned()),
             ]
         );
+        let call = ToolUse {
+            id: "t".into(),
+            name: "n".into(),
+            input: serde_json::from_str(r#"{"a": 1, "b": 2}"#).unwrap(),
+        };
         assert_eq!(
             parts,
             [
                 Delta::BlockStart { thinking: true },
                 Delta::Thinking("Hm.".into()),
                 Delta::Thinking(String::new()),
-                Delta::BlockEnd
+                Delta::BlockEnd,
+                Delta::ToolStart("n".into()),
+                Delta::ToolInput("{\"a\": ".into()),
+                Delta::ToolInput("1, \"b\": 2}".into()),
+                Delta::ToolUse(call.clone()),
             ]
         );
         assert!(matches!(
@@ -1166,8 +1418,20 @@ mod tests {
                 Block::Thinking { thinking, signature, .. } if thinking == "Hm." && signature == "c2ln"
             )
         ));
-        // A tool use block starts, but is not reported when it stops.
-        assert_eq!(events[6..], [Event::BlockStart]);
+        // A tool use block is reported when it stops, its input joined from its deltas.
+        assert_eq!(events[6], Event::BlockStart);
+        assert!(matches!(
+            &events[7],
+            Event::Block(part) if part.block == Block::ToolUse(call.clone())
+        ));
+        assert_eq!(events.len(), 8);
+        let mut stream = Stream::new(Instant::now(), "m", None);
+        read_events(Box::new(wire.as_bytes()), |data| {
+            stream.apply(data, &mut |_| {}, &mut |_| {})
+        })
+        .unwrap();
+        let reply = stream.finish("m").unwrap();
+        assert!(matches!(&reply.content[1], Content::ToolUse(used) if *used == call));
     }
 
     /// A thinking block, then a text block: each is reported as it stops, with the message's ID
@@ -1274,7 +1538,7 @@ mod tests {
             custom_headers: custom_headers("X-C09-Ctl: a\rb"),
         };
         assert!(matches!(
-            refused.converse("m", &[Message::User("hi".into())], &mut |_| {}),
+            refused.converse("m", &[Message::User("hi".into())], &[], &mut |_| {}),
             Err(TurnError::Invalid(_))
         ));
     }
@@ -1325,9 +1589,12 @@ mod tests {
             let request = Request {
                 model: "m".into(),
                 messages: vec![Message::User("hi".into())],
+                tools: vec![],
             };
             assert_eq!(
-                anthropic.stream(&request, &Credential::api_key("k"), &mut |_| {}),
+                anthropic
+                    .stream(&request, &Credential::api_key("k"), &mut |_| {})
+                    .map(|reply| reply.text),
                 Err(TurnError::Failed(format!(
                     "cannot reach the Provider: {url} is not a plain http:// URL, which this \
                      build cannot reach yet"

@@ -3,9 +3,11 @@
 
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
-use crate::domain::turn::TurnError;
+use crate::domain::action::Content;
+use crate::domain::turn::{Reply, Timeline, TurnError, Usage};
 
 pub struct Recording {
     id: &'static str,
@@ -129,7 +131,7 @@ impl Provider for Recording {
         request: &Request,
         credential: &Credential,
         delta: &mut dyn FnMut(Delta),
-    ) -> Result<(), TurnError> {
+    ) -> Result<Reply, TurnError> {
         self.keys
             .lock()
             .unwrap()
@@ -140,12 +142,19 @@ impl Provider for Recording {
             requests.len()
         };
         if let Some(script) = &self.script {
+            let mut text = String::new();
             for part in script {
                 self.wait();
+                if let Delta::Text(piece) = part {
+                    text.push_str(piece);
+                }
                 delta(part.clone());
             }
             self.wait();
-            return self.failure.lock().unwrap().take().map_or(Ok(()), Err);
+            return match self.failure.lock().unwrap().take() {
+                Some(error) => Err(error),
+                None => Ok(complete(&request.model, text)),
+            };
         }
         let reply =
             |replies: &Vec<String>| replies.get(count - 1).cloned().map(|reply| vec![reply]);
@@ -154,6 +163,7 @@ impl Provider for Recording {
             .clone()
             .or_else(|| self.replies.as_ref().and_then(reply))
             .unwrap_or_else(|| vec![format!("{} reply {count}.", self.name)]);
+        let text = pieces.concat();
         for piece in pieces {
             self.wait();
             delta(Delta::Text(piece));
@@ -161,6 +171,25 @@ impl Provider for Recording {
         self.wait();
         delta(Delta::BlockEnd);
         self.wait();
-        Ok(())
+        Ok(complete(&request.model, text))
+    }
+}
+
+/// A complete reply of `text` for `model`, which stopped at the end of its turn.
+fn complete(model: &str, text: String) -> Reply {
+    let now = Instant::now();
+    Reply {
+        model: model.to_owned(),
+        content: vec![Content::Text(text.clone())],
+        text,
+        stop_reason: Some("end_turn".to_owned()),
+        usage: Usage::default(),
+        timeline: Timeline {
+            sent: now,
+            first_event: now,
+            first_text: None,
+            finished: now,
+        },
+        requests: 1,
     }
 }

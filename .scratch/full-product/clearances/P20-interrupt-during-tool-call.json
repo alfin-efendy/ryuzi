@@ -1,0 +1,22 @@
+{
+  "ticket": "P20",
+  "entry": "An interrupt during a tool call: interrupt-during-tool-call in print mode (stream-json with --verbose, piped, an allowed ping running under Git Bash) and esc-during-tool-call-120x40 interactively. P10 leaves both to P20.",
+  "seam": "S1 (the packaged binary with piped streams and its own console's control events), S3 (one request, the tool result not sent) and S4 (the command's process tree ended); S2 for the interactive half",
+  "conditions": "Print mode: while an allowed Bash call runs, a console interrupt (Ctrl+C, or Ctrl+Break, which Ryuzi takes alike) ends the command's whole process tree at once (a job object holds it) and is not left to end Ryuzi. The call's result is the rejection text (ADR 0025), its user record carries tool_use_result 'User rejected tool use' and tool_result_meta [{id, non_execution_kind 'user-rejected'}], a user record with the text '[Request interrupted by user for tool use]' follows, no further request is sent, and the result record has the keys duration_api_ms, stop_reason ('tool_use'), session_id, total_cost_usd, usage, modelUsage, permission_denials ([]), terminal_reason ('aborted_tools'), fast_mode_state, fast_mode_disabled_reason, subagent_stats, safety_stops, is_error (true), num_turns (3), subtype ('error_during_execution'), errors (['[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=tool_use']), type, duration_ms, uuid, queued_turn_count, result_index, model_usage_since_last_result and written_at, usage counting the one request; stderr empty, exit status 0. The console handler is installed only while a command runs, so an interrupt at any other time keeps its present behavior (P10's).",
+  "evidence": {
+    "F05": ["fixtures/print/interrupt-during-tool-call.json", "evidence 90461d06-3149-4ae2-bfe3-14f4660f8477", "evidence 09b428ea-9ee6-4c2b-8ef5-9d7109657b1e", "fixtures/terminal/esc-during-tool-call-120x40.json", "evidence c4a4d416-cdab-4d5d-a9d3-040e56808e78", "docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md"]
+  },
+  "gates": ["D0"],
+  "predecessors": [],
+  "testName": "print_interrupt_during_a_tool_call_rejects_it_and_stops_the_turn; allowed_calls_run_and_an_interrupt_stops_the_turn",
+  "read": ["fixtures/print/interrupt-during-tool-call.json", "fixtures/terminal/esc-during-tool-call-120x40.json"],
+  "tests": ["tests/tool_loop.rs", "src/application/tools.rs"],
+  "source": ["src/adapters/output/tools.rs", "src/application/tools.rs", "src/adapters/input/print.rs", "src/adapters/input/print/records.rs"],
+  "narrowed": {
+    "timing": "the delays after the control event (17-18 ms to the tool_result record, 64-65 ms to exit in the fixture) are observations and are not compared.",
+    "textOutput": "text and JSON output during an interrupted tool call are not measured; Ryuzi writes the same result shape in JSON output and the last reply's text in text output. Unverified.",
+    "interactive": "esc-during-tool-call-120x40 is recorded in P20-interactive-prompts.json with what this cycle delivers of the shell."
+  },
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-09)"
+}

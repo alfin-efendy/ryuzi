@@ -482,6 +482,8 @@ impl Conversation {
                     }
                     _ => running.end_block(transcript),
                 },
+                Ok(Event::Delta(Delta::ToolStart(_) | Delta::ToolInput(_) | Delta::ToolUse(_))) => {
+                }
                 Ok(Event::End(result)) => break result,
                 Err(TryRecvError::Empty) => return,
                 Err(TryRecvError::Disconnected) => {
@@ -738,7 +740,7 @@ fn start(outgoing: Outgoing, now: Instant) -> Running {
         let result = outgoing.run(&mut |delta| {
             let _ = parts.send(Event::Delta(delta));
         });
-        let _ = send.send(Event::End(result));
+        let _ = send.send(Event::End(result.map(|_| ())));
     });
     Running {
         events,

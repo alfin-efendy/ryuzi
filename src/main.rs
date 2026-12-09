@@ -12,10 +12,13 @@ use adapters::input::{print, selection, tui};
 use adapters::output::anthropic::{Anthropic, Event};
 use adapters::output::credentials::{Memory, Protected};
 use adapters::output::profile::{self, GlobalState};
+use adapters::output::tools::Local;
 use adapters::output::{git_ignore, repository, settings, temporary};
 use application::chat::{Chat, LogoutError, Provider};
 use application::model::ModelSources;
+use application::tools::Actions;
 use application::workspace::{Opening, Profile};
+use domain::permission::{Launch, Places, Policy, Source, SourceSettings};
 use domain::session::Message;
 use domain::workspace::{ProjectValues, TrustRoot};
 
@@ -76,6 +79,8 @@ fn main() -> ExitCode {
                     .unwrap_or_default(),
             };
             let anthropic = Anthropic::from_vars(var).map(Arc::new);
+            let actions = print_actions(&options.permissions);
+            let tools = actions.offered();
             let mut chat = chat_with(anthropic.clone());
             let provider = match sources.pick() {
                 None => Err(print::Unconfigured::NoModel),
@@ -99,11 +104,12 @@ fn main() -> ExitCode {
                             if std::mem::take(&mut ignore_local_settings) {
                                 let _ = git_ignore::ignore_local_settings();
                             }
-                            provider.converse(&model, messages, event)
+                            provider.converse(&model, messages, &tools, event)
                         }
                     };
                     (model, send)
                 }),
+                actions,
             )
         }
         Ok(Invocation::AuthStatus { text }) => {
@@ -202,6 +208,26 @@ fn chat_with(anthropic: Option<Arc<Anthropic>>) -> Chat {
     let mut chat = Chat::new(providers, Box::new(store));
     let _ = chat.login(Anthropic::PROVIDER);
     chat
+}
+
+/// Print mode's Actions in the current directory: the command line's permissions over the user,
+/// project and local settings files, an untrusted workspace's project allow rules dropped, judged
+/// against the workspace and the home directory, with Git Bash and the local files. A console
+/// interrupt stops a running command (fixtures/print/interrupt-during-tool-call.json).
+fn print_actions(launch: &Launch) -> Actions<Local> {
+    let workspace = env::current_dir().unwrap_or_default();
+    let trusted = print_trust(&workspace).1;
+    let sources = settings::permission_settings(&workspace);
+    let sources: Vec<(Source, &SourceSettings)> = sources
+        .iter()
+        .map(|(source, settings)| (*source, settings))
+        .collect();
+    let places = Places {
+        working: vec![workspace],
+        home: profile::home_dir(),
+    };
+    let effects = Local::new(|name| env::var(name).ok(), true);
+    Actions::new(Policy::new(launch, &sources, trusted), places, effects)
 }
 
 /// Whether a trust record trusts the current directory, as a launch decides it.

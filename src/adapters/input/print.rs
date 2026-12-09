@@ -17,6 +17,8 @@ use super::failure::{self, CONNECTION_DROPPED};
 use crate::adapters::output::anthropic::Event;
 use crate::adapters::output::settings::PROJECT_FILE;
 use crate::adapters::output::temporary;
+use crate::application::tools::{self, run_turn, Actions, Answer, Cancel, Effects};
+use crate::domain::action::ToolUse;
 use crate::domain::session::Message;
 pub(super) use crate::domain::turn::is_blank;
 use crate::domain::turn::{Reply, TurnError, Usage};
@@ -47,17 +49,19 @@ pub enum Unconfigured {
 /// missing Model, are reported before anything is sent. Without a usable Provider the prompt is
 /// not answered yet; that, and a missing Model, leave nothing behind. With stream-json input the
 /// prompts are the user records on stdin instead.
-pub fn run<F>(
+pub fn run<F, E>(
     options: PrintOptions,
     notices: &[String],
     provider: Result<(String, F), Unconfigured>,
+    mut actions: Actions<E>,
 ) -> ExitCode
 where
     F: FnMut(&[Message], &mut dyn FnMut(Event)) -> Result<Reply, TurnError>,
+    E: Effects,
 {
     let started = Instant::now();
     if options.records {
-        return answer_records(notices, provider, started);
+        return answer_records(notices, provider, actions, started);
     }
     let prompt = read_input(options.prompt.as_deref());
     if let Some(message) = input_error(&prompt) {
@@ -73,17 +77,25 @@ where
     };
     let messages = [Message::User(prompt)];
     if options.output == OutputFormat::StreamJson {
-        let mut records = Records::new(model);
-        records.init();
-        return match records.turn(&mut send, &messages, started) {
+        let mut records = Records::new(model, actions.mode());
+        records.init(&actions);
+        return match records.turn(&mut send, &mut actions, &messages, started) {
             Ok(_) => ExitCode::SUCCESS,
             Err(code) => code,
         };
     }
-    match send(&messages, &mut |_| {}) {
-        Ok(reply) => cli::answer(&match options.output {
-            OutputFormat::Json => json_line(&result(&reply, started)),
-            OutputFormat::Text | OutputFormat::StreamJson => format!("{}\n", reply.text),
+    let outcome = run_turn(
+        &mut actions,
+        &messages,
+        &mut |wire| send(wire, &mut |_| {}),
+        &mut |_, _| Answer::Unanswerable,
+        &mut |_, _, _| {},
+        &Cancel::default(),
+    );
+    match outcome {
+        Ok(turn) => cli::answer(&match options.output {
+            OutputFormat::Json => json_line(&result(&turn, started)),
+            OutputFormat::Text | OutputFormat::StreamJson => format!("{}\n", turn.reply.text),
         }),
         // As the comparator does, the message is the turn's text result, and the run fails.
         Err(TurnError::Invalid(message)) if options.output == OutputFormat::Text => {
@@ -102,13 +114,15 @@ where
 /// own, then the records queued behind it in one more Turn, each Turn's request carrying the
 /// exchanges before it. A line that is not JSON ends the run before any Turn; no record at all
 /// ends it without output.
-fn answer_records<F>(
+fn answer_records<F, E>(
     notices: &[String],
     provider: Result<(String, F), Unconfigured>,
+    mut actions: Actions<E>,
     started: Instant,
 ) -> ExitCode
 where
     F: FnMut(&[Message], &mut dyn FnMut(Event)) -> Result<Reply, TurnError>,
+    E: Effects,
 {
     let prompts = match records::read_prompts(&read_stdin()) {
         Ok(prompts) => prompts,
@@ -125,14 +139,14 @@ where
     let Some((model, mut send)) = configured(provider, notices) else {
         return ExitCode::FAILURE;
     };
-    let mut records = Records::new(model);
+    let mut records = Records::new(model, actions.mode());
     let mut history = Vec::new();
     for (turn, prompt) in records::turns(prompts).into_iter().enumerate() {
         let started = if turn == 0 { started } else { Instant::now() };
         history.push(Message::User(prompt));
-        records.init();
-        match records.turn(&mut send, &history, started) {
-            Ok(reply) => history.push(Message::Assistant(reply.text)),
+        records.init(&actions);
+        match records.turn(&mut send, &mut actions, &history, started) {
+            Ok(turn) => history.extend(turn.messages),
             Err(code) => return code,
         }
     }
@@ -236,21 +250,23 @@ fn join_input(argument: &str, stdin: &str) -> String {
         .join("\n")
 }
 
-/// The compact JSON result of a successful reply, its keys in the characterized order.
-fn result(reply: &Reply, started: Instant) -> String {
-    let turn = Turn {
+/// The compact JSON result of a Turn, its keys in the characterized order.
+fn result(turn: &tools::Turn, started: Instant) -> String {
+    let reply = &turn.reply;
+    let result = Turn {
         session: &uuid_v4(),
         model: &reply.model,
         usage: &reply.usage,
         total: &reply.usage,
         index: 0,
         started,
+        denials: &turn.denials,
     };
-    object(&turn.result(Some(reply)))
+    object(&result.result(Some(reply), turn.stopped))
 }
 
 /// A Turn as its result reports it: the run's session ID, the Model ID as sent, the Turn's usage
-/// and the run's so far, the results before it, and when it started.
+/// and the run's so far, the results before it, when it started, and the calls it denied.
 struct Turn<'a> {
     session: &'a str,
     model: &'a str,
@@ -258,14 +274,21 @@ struct Turn<'a> {
     total: &'a Usage,
     index: usize,
     started: Instant,
+    denials: &'a [ToolUse],
 }
+
+/// The diagnostic the comparator's result carries after a tool call was interrupted
+/// (fixtures/print/interrupt-during-tool-call.json).
+const INTERRUPTED_DIAGNOSTIC: &str =
+    "[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=tool_use";
 
 impl Turn<'_> {
     /// The result's members, in the characterized order: of `reply`, or with `None` of a Turn
     /// whose connection dropped after the response started
     /// (fixtures/print/connection-reset-after-response-start.json), which has no first-content
-    /// timings.
-    fn result(&self, reply: Option<&Reply>) -> Vec<(&'static str, String)> {
+    /// timings. A Turn `stopped` by an interrupted tool call ends as an error during execution,
+    /// with the comparator's diagnostic and no result text.
+    fn result(&self, reply: Option<&Reply>, stopped: bool) -> Vec<(&'static str, String)> {
         let finished = Instant::now();
         let zero = || "0".to_owned();
         let null = || "null".to_owned();
@@ -276,6 +299,13 @@ impl Turn<'_> {
             Some(reply) => reply.stop_reason.as_deref().map_or(null(), string),
             None => string("stop_sequence"),
         };
+        let terminal = match (reply, stopped) {
+            (None, _) => "api_error",
+            (Some(_), true) => "aborted_tools",
+            (Some(_), false) => "completed",
+        };
+        // The interrupted call's result and the interruption count as turns of their own.
+        let turns = reply.map_or(1, |reply| reply.requests + if stopped { 2 } else { 0 });
         let mut members = vec![
             ("duration_api_ms", api_ms),
             ("stop_reason", stop_reason),
@@ -283,23 +313,28 @@ impl Turn<'_> {
             ("total_cost_usd", zero()),
             ("usage", usage_object(self.usage)),
             ("modelUsage", model_usage(self.model, self.total)),
-            ("permission_denials", "[]".to_owned()),
-            (
-                "terminal_reason",
-                string(reply.map_or("api_error", |_| "completed")),
-            ),
+            ("permission_denials", denials(self.denials)),
+            ("terminal_reason", string(terminal)),
             ("fast_mode_state", string("off")),
             ("fast_mode_disabled_reason", string("sdk_opt_in_required")),
             ("subagent_stats", subagent_stats()),
             ("safety_stops", zero()),
-            ("is_error", reply.is_none().to_string()),
-            (
-                "num_turns",
-                reply.map_or(1, |reply| reply.requests).to_string(),
-            ),
-            ("subtype", string("success")),
-            ("api_error_status", null()),
+            ("is_error", (reply.is_none() || stopped).to_string()),
+            ("num_turns", turns.to_string()),
         ];
+        if stopped {
+            members.extend([
+                ("subtype", string("error_during_execution")),
+                ("errors", format!("[{}]", string(INTERRUPTED_DIAGNOSTIC))),
+                ("type", string("result")),
+                ("duration_ms", ms(self.started, finished)),
+                ("uuid", string(&uuid_v4())),
+                ("queued_turn_count", zero()),
+                ("result_index", self.index.to_string()),
+            ]);
+            return members;
+        }
+        members.extend([("subtype", string("success")), ("api_error_status", null())]);
         let Some(reply) = reply else {
             members.extend([
                 ("api_error", string("connection_failed")),
@@ -332,6 +367,21 @@ impl Turn<'_> {
         ]);
         members
     }
+}
+
+/// The result's permission denials: each denied call's tool, ID and input as streamed.
+fn denials(calls: &[ToolUse]) -> String {
+    let denials: Vec<String> = calls
+        .iter()
+        .map(|call| {
+            object(&[
+                ("tool_name", string(&call.name)),
+                ("tool_use_id", string(&call.id)),
+                ("tool_input", Value::Object(call.input.clone()).to_string()),
+            ])
+        })
+        .collect();
+    format!("[{}]", denials.join(","))
 }
 
 fn zeros(names: &[&'static str]) -> Vec<(&'static str, String)> {

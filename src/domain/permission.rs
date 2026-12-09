@@ -1,0 +1,1072 @@
+//! Whether an Action may run (plans/001-product-design.md "Action and permission"; ADR 0025): the
+//! permission mode, the rules from the command line and the settings files, and the decision for
+//! one call, made before any effect. Rules keep the comparator's syntax: a tool name alone, or a
+//! tool name with its content in parentheses, such as `Bash(git *)` or `Edit(src/**)`
+//! (fixtures/settings/permission-rule-forms-print.json).
+
+use std::path::{Component, Path, PathBuf};
+
+/// A permission mode. Ryuzi offers these five, and no auto mode (ADR 0025).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Mode {
+    #[default]
+    Default,
+    AcceptEdits,
+    Plan,
+    DontAsk,
+    BypassPermissions,
+}
+
+impl Mode {
+    /// The mode a `--permission-mode` value or a `defaultMode` setting names; `manual` is help's
+    /// name for `default` (fixtures/settings/permission-default-mode-print.json).
+    pub fn parse(value: &str) -> Option<Mode> {
+        Some(match value {
+            "default" | "manual" => Mode::Default,
+            "acceptEdits" => Mode::AcceptEdits,
+            "plan" => Mode::Plan,
+            "dontAsk" => Mode::DontAsk,
+            "bypassPermissions" => Mode::BypassPermissions,
+            _ => return None,
+        })
+    }
+
+    /// The mode's name in records.
+    pub fn name(self) -> &'static str {
+        match self {
+            Mode::Default => "default",
+            Mode::AcceptEdits => "acceptEdits",
+            Mode::Plan => "plan",
+            Mode::DontAsk => "dontAsk",
+            Mode::BypassPermissions => "bypassPermissions",
+        }
+    }
+}
+
+/// Where a rule comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// `--allowedTools` or `--disallowedTools`.
+    CliArg,
+    User,
+    Project,
+    Local,
+    /// A grant the user gave at a prompt for the rest of the Session.
+    Session,
+}
+
+/// A permission rule: a tool's name, and what its parentheses hold, if anything.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rule {
+    pub tool: String,
+    pub content: Option<String>,
+}
+
+impl Rule {
+    /// `Tool` or `Tool(content)`. Empty parentheses and `(*)` name the whole tool.
+    pub fn parse(text: &str) -> Option<Rule> {
+        let text = text.trim();
+        let (tool, content) = match text.split_once('(') {
+            Some((tool, rest)) => (tool.trim(), Some(rest.strip_suffix(')')?)),
+            None => (text, None),
+        };
+        let name = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+        if tool.is_empty() || !tool.chars().all(name) {
+            return None;
+        }
+        Some(Rule {
+            tool: tool.to_owned(),
+            content: content
+                .filter(|content| !content.is_empty() && *content != "*")
+                .map(str::to_owned),
+        })
+    }
+
+    /// The rules of a `--allowedTools` or `--disallowedTools` value: separated by commas or
+    /// spaces outside parentheses. Text that is not a rule is left out.
+    pub fn list(value: &str) -> Vec<Rule> {
+        let mut rules = Vec::new();
+        let mut depth = 0usize;
+        let mut current = String::new();
+        for c in value.chars() {
+            match c {
+                '(' => depth += 1,
+                ')' => depth = depth.saturating_sub(1),
+                ',' | ' ' if depth == 0 => {
+                    rules.extend(Rule::parse(&current));
+                    current.clear();
+                    continue;
+                }
+                _ => {}
+            }
+            current.push(c);
+        }
+        rules.extend(Rule::parse(&current));
+        rules
+    }
+
+    /// The rule as a settings file writes it.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the shell's tool loop of P20's interactive entries uses it"
+        )
+    )]
+    pub fn text(&self) -> String {
+        match &self.content {
+            Some(content) => format!("{}({content})", self.tool),
+            None => self.tool.clone(),
+        }
+    }
+}
+
+/// The permission settings of one source: its rule lists, its default mode and whether it
+/// disables bypassPermissions.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SourceSettings {
+    pub allow: Vec<Rule>,
+    pub deny: Vec<Rule>,
+    pub ask: Vec<Rule>,
+    /// `permissions.defaultMode`: `Some(None)` for a value that names a mode Ryuzi does not
+    /// offer (`auto`, ADR 0025).
+    pub default_mode: Option<Option<Mode>>,
+    pub disable_bypass: bool,
+}
+
+/// What the command line says about permissions.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Launch {
+    /// `--dangerously-skip-permissions`.
+    pub skip: bool,
+    /// `--permission-mode`.
+    pub mode: Option<Mode>,
+    /// `--allowedTools` and `--disallowedTools`.
+    pub allow: Vec<Rule>,
+    pub deny: Vec<Rule>,
+}
+
+/// The directories a call's paths are judged against: the working directories, the workspace
+/// first, which relative rule patterns start from, and the home directory.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Places {
+    pub working: Vec<PathBuf>,
+    pub home: Option<PathBuf>,
+}
+
+impl Places {
+    /// The working directory that holds `path`, if one does.
+    pub fn holding(&self, path: &Path) -> Option<&Path> {
+        self.working
+            .iter()
+            .map(PathBuf::as_path)
+            .find(|dir| inside(path, dir))
+    }
+
+    /// `path` resolved against the workspace, `.` and `..` removed.
+    pub fn resolve(&self, path: &Path) -> PathBuf {
+        let path = match (path.is_absolute(), self.working.first()) {
+            (false, Some(root)) => root.join(path),
+            _ => path.to_path_buf(),
+        };
+        normalize(&path)
+    }
+}
+
+/// A call as the policy judges it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Call<'a> {
+    /// A shell command.
+    Bash(&'a str),
+    /// A change to a file by the tool named, Write or Edit, at a resolved path.
+    Edit { tool: &'a str, path: &'a Path },
+    /// A read of a file at a resolved path.
+    Read(&'a Path),
+}
+
+/// The decision for one call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Decision {
+    Allow(Grant),
+    Deny(Denial),
+    Ask(Ask),
+}
+
+/// Why a call may run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Grant {
+    /// An allow rule from this source.
+    Rule(Source),
+    /// The permission mode.
+    Mode,
+    /// A read inside a working directory.
+    Workspace,
+}
+
+/// Why a call is refused without asking.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Denial {
+    /// A deny rule matches a part of this command.
+    Command(String),
+    /// A deny rule matches the file.
+    Path,
+    /// Plan mode refuses a change to this file.
+    Plan(PathBuf),
+    /// dontAsk mode refuses what would need approval.
+    DontAsk,
+}
+
+/// What a call needs approval for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ask {
+    /// An ask rule matches.
+    Rule,
+    /// A command that changes files: its name, the path it changes and the working directory
+    /// that holds it.
+    ShellPath {
+        command: String,
+        path: PathBuf,
+        working: PathBuf,
+    },
+    /// A command no rule allows, with the part that needs approval.
+    Command(String),
+    /// A change to this file.
+    Edit(PathBuf),
+    /// A read of this file outside the working directories.
+    Read(PathBuf),
+}
+
+/// Commands that create, change or remove files: in acceptEdits they run when every path they
+/// name lies in a working directory, and otherwise the approval names the path. Only `mkdir` is
+/// measured (fixtures/authorization/bash-default-deny-print.json).
+const FILE_COMMANDS: [&str; 6] = ["mkdir", "touch", "rm", "rmdir", "mv", "cp"];
+
+/// The tools whose rules govern a change to a file by `tool`: Edit rules govern every file
+/// change, as the comparator's do.
+fn edit_rule_tools(tool: &str) -> &'static [&'static str] {
+    match tool {
+        "Write" => &["Edit", "Write"],
+        _ => &["Edit"],
+    }
+}
+
+/// The rules in effect, each with its source, and the mode.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Policy {
+    pub mode: Mode,
+    allow: Vec<(Rule, Source)>,
+    deny: Vec<(Rule, Source)>,
+    ask: Vec<(Rule, Source)>,
+}
+
+impl Policy {
+    /// The policy of a launch: the command line's rules and mode, and each settings source's,
+    /// in the order user, project, local. An untrusted workspace's project allow rules are
+    /// dropped; its deny and ask rules, its local rules and its modes apply
+    /// (fixtures/settings/permission-local-rules-print.json, permission-ask-rules-print.json).
+    pub fn new(launch: &Launch, sources: &[(Source, &SourceSettings)], trusted: bool) -> Policy {
+        let mut policy = Policy {
+            mode: start_mode(launch, sources),
+            ..Policy::default()
+        };
+        for rule in &launch.allow {
+            policy.allow.push((rule.clone(), Source::CliArg));
+        }
+        for rule in &launch.deny {
+            policy.deny.push((rule.clone(), Source::CliArg));
+        }
+        for (source, settings) in sources {
+            if trusted || *source != Source::Project {
+                policy
+                    .allow
+                    .extend(settings.allow.iter().map(|rule| (rule.clone(), *source)));
+            }
+            policy
+                .deny
+                .extend(settings.deny.iter().map(|rule| (rule.clone(), *source)));
+            policy
+                .ask
+                .extend(settings.ask.iter().map(|rule| (rule.clone(), *source)));
+        }
+        policy
+    }
+
+    /// Adds an allow rule from `source`.
+    #[cfg_attr(
+        all(),
+        expect(
+            dead_code,
+            reason = "the shell's tool loop of P20's interactive entries uses it"
+        )
+    )]
+    pub fn allow(&mut self, rule: Rule, source: Source) {
+        self.allow.push((rule, source));
+    }
+
+    /// Whether a deny rule without content removes `tool` from the tools offered.
+    pub fn disables(&self, tool: &str) -> bool {
+        self.deny
+            .iter()
+            .any(|(rule, _)| rule.tool == tool && rule.content.is_none())
+    }
+
+    /// The decision for `call`, made before any effect.
+    pub fn decide(&self, call: Call<'_>, places: &Places) -> Decision {
+        let decision = match call {
+            Call::Bash(command) => self.decide_bash(command, places),
+            Call::Edit { tool, path } => self.decide_edit(tool, path, places),
+            Call::Read(path) => self.decide_read(path, places),
+        };
+        match decision {
+            Decision::Ask(_) if self.mode == Mode::DontAsk => Decision::Deny(Denial::DontAsk),
+            decision => decision,
+        }
+    }
+
+    /// A command: denied when a deny rule matches any of its parts, asked when an ask rule
+    /// does, run in bypassPermissions, and otherwise run only when every part is allowed, by a
+    /// rule or, for a file command in a working directory, by acceptEdits
+    /// (fixtures/settings/permission-rule-forms-print.json, the compound group).
+    fn decide_bash(&self, command: &str, places: &Places) -> Decision {
+        let parts = split_command(command);
+        let matching = |list: &[(Rule, Source)], part: &str| {
+            find(list, &["Bash"], |content| bash_matches(content, part))
+        };
+        if parts
+            .iter()
+            .any(|part| matching(&self.deny, part).is_some())
+        {
+            return Decision::Deny(Denial::Command(command.trim().to_owned()));
+        }
+        if parts.iter().any(|part| matching(&self.ask, part).is_some()) {
+            return Decision::Ask(Ask::Rule);
+        }
+        if self.mode == Mode::BypassPermissions {
+            return Decision::Allow(Grant::Mode);
+        }
+        let mut grant = None;
+        for part in &parts {
+            if let Some(source) = matching(&self.allow, part) {
+                grant.get_or_insert(Grant::Rule(source));
+                continue;
+            }
+            let Some((name, paths)) = file_command(part, places) else {
+                return Decision::Ask(Ask::Command(part.clone()));
+            };
+            let held: Option<Vec<&Path>> = paths.iter().map(|path| places.holding(path)).collect();
+            match held {
+                Some(_) if self.mode == Mode::AcceptEdits => {
+                    grant.get_or_insert(Grant::Mode);
+                }
+                Some(held) => {
+                    return Decision::Ask(Ask::ShellPath {
+                        command: name,
+                        path: paths[0].clone(),
+                        working: held[0].to_path_buf(),
+                    })
+                }
+                None => return Decision::Ask(Ask::Command(part.clone())),
+            }
+        }
+        match grant {
+            Some(grant) => Decision::Allow(grant),
+            None => Decision::Ask(Ask::Command(command.trim().to_owned())),
+        }
+    }
+
+    /// A change to a file: a deny rule refuses it, an ask rule asks, bypassPermissions runs it,
+    /// plan mode refuses it, then an allow rule or, inside a working directory, acceptEdits
+    /// runs it; otherwise it needs approval.
+    fn decide_edit(&self, tool: &str, path: &Path, places: &Places) -> Decision {
+        let tools = edit_rule_tools(tool);
+        let matching = |list: &[(Rule, Source)]| {
+            find(list, tools, |pattern| path_matches(pattern, path, places))
+        };
+        if matching(&self.deny).is_some() {
+            return Decision::Deny(Denial::Path);
+        }
+        if matching(&self.ask).is_some() {
+            return Decision::Ask(Ask::Rule);
+        }
+        match self.mode {
+            Mode::BypassPermissions => return Decision::Allow(Grant::Mode),
+            Mode::Plan => return Decision::Deny(Denial::Plan(path.to_path_buf())),
+            _ => {}
+        }
+        if let Some(source) = matching(&self.allow) {
+            return Decision::Allow(Grant::Rule(source));
+        }
+        if self.mode == Mode::AcceptEdits && places.holding(path).is_some() {
+            return Decision::Allow(Grant::Mode);
+        }
+        Decision::Ask(Ask::Edit(path.to_path_buf()))
+    }
+
+    /// A read: a deny rule refuses it, an ask rule asks, a read inside a working directory runs,
+    /// and outside one an allow rule or bypassPermissions runs it; otherwise it needs approval.
+    fn decide_read(&self, path: &Path, places: &Places) -> Decision {
+        let matching = |list: &[(Rule, Source)]| {
+            find(list, &["Read"], |pattern| {
+                path_matches(pattern, path, places)
+            })
+        };
+        if matching(&self.deny).is_some() {
+            return Decision::Deny(Denial::Path);
+        }
+        if matching(&self.ask).is_some() {
+            return Decision::Ask(Ask::Rule);
+        }
+        if places.holding(path).is_some() {
+            return Decision::Allow(Grant::Workspace);
+        }
+        if let Some(source) = matching(&self.allow) {
+            return Decision::Allow(Grant::Rule(source));
+        }
+        if self.mode == Mode::BypassPermissions {
+            return Decision::Allow(Grant::Mode);
+        }
+        Decision::Ask(Ask::Read(path.to_path_buf()))
+    }
+}
+
+/// The source of the first rule in `list` that names one of `tools` and whose content, if any,
+/// `matches`.
+fn find(list: &[(Rule, Source)], tools: &[&str], matches: impl Fn(&str) -> bool) -> Option<Source> {
+    list.iter()
+        .find(|(rule, _)| {
+            tools.contains(&rule.tool.as_str()) && rule.content.as_deref().is_none_or(&matches)
+        })
+        .map(|(_, source)| *source)
+}
+
+/// The mode a launch starts in: the first acceptable of `--dangerously-skip-permissions`,
+/// `--permission-mode` and the merged settings' `defaultMode`, a later source winning; else the
+/// default mode. bypassPermissions is not acceptable when any source disables it, nor as a
+/// project or local default (fixtures/settings/permission-default-mode-print.json and
+/// disable-bypass-permissions-mode-print.json).
+fn start_mode(launch: &Launch, sources: &[(Source, &SourceSettings)]) -> Mode {
+    let disabled = sources.iter().any(|(_, settings)| settings.disable_bypass);
+    let merged = sources
+        .iter()
+        .rev()
+        .find_map(|(source, settings)| Some((*source, settings.default_mode?)));
+    let configured = match merged {
+        Some((Source::Project | Source::Local, Some(Mode::BypassPermissions))) => None,
+        Some((_, mode)) => mode,
+        None => None,
+    };
+    let candidates = [
+        launch.skip.then_some(Mode::BypassPermissions),
+        launch.mode,
+        configured,
+    ];
+    candidates
+        .into_iter()
+        .flatten()
+        .find(|mode| !(disabled && *mode == Mode::BypassPermissions))
+        .unwrap_or_default()
+}
+
+/// The parts of a compound command, split at `&&`, `||`, `;`, `|` and line breaks outside
+/// quotes, each trimmed; empty parts are left out.
+pub fn split_command(command: &str) -> Vec<String> {
+    let mut parts = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut chars = command.chars().peekable();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some(open), c) if c == open => quote = None,
+            (Some(_), _) => {}
+            (None, '\'' | '"') => quote = Some(c),
+            (None, '&') if chars.peek() == Some(&'&') => {
+                chars.next();
+                parts.push(std::mem::take(&mut current));
+                continue;
+            }
+            (None, '|') => {
+                if chars.peek() == Some(&'|') {
+                    chars.next();
+                }
+                parts.push(std::mem::take(&mut current));
+                continue;
+            }
+            (None, ';' | '\n') => {
+                parts.push(std::mem::take(&mut current));
+                continue;
+            }
+            _ => {}
+        }
+        current.push(c);
+    }
+    parts.push(current);
+    parts
+        .into_iter()
+        .map(|part| part.trim().to_owned())
+        .filter(|part| !part.is_empty())
+        .collect()
+}
+
+/// Whether a Bash rule's content matches one part of a command. `*` matches any text; a trailing
+/// ` *` also matches the words before it alone, so `mk *` does not match `mkdir x`; a trailing
+/// `:*` is the legacy prefix form.
+fn bash_matches(pattern: &str, part: &str) -> bool {
+    if let Some(prefix) = pattern.strip_suffix(":*") {
+        return part.starts_with(prefix);
+    }
+    if let Some(words) = pattern.strip_suffix(" *") {
+        if wildcard(words, part) {
+            return true;
+        }
+    }
+    wildcard(pattern, part)
+}
+
+/// Whether `text` matches `pattern`, where `*` matches any run of characters.
+fn wildcard(pattern: &str, text: &str) -> bool {
+    let pattern: Vec<char> = pattern.chars().collect();
+    let text: Vec<char> = text.chars().collect();
+    let (mut p, mut t) = (0, 0);
+    let mut star: Option<(usize, usize)> = None;
+    while t < text.len() {
+        if p < pattern.len() && pattern[p] == '*' {
+            star = Some((p, t));
+            p += 1;
+        } else if p < pattern.len() && pattern[p] == text[t] {
+            p += 1;
+            t += 1;
+        } else if let Some((at, matched)) = star {
+            p = at + 1;
+            t = matched + 1;
+            star = Some((at, matched + 1));
+        } else {
+            return false;
+        }
+    }
+    pattern[p..].iter().all(|c| *c == '*')
+}
+
+/// The name of a file command and the paths it names, resolved, when `part` is one and names at
+/// least one path.
+fn file_command(part: &str, places: &Places) -> Option<(String, Vec<PathBuf>)> {
+    let words = shell_words(part);
+    let (name, arguments) = words.split_first()?;
+    if !FILE_COMMANDS.contains(&name.as_str()) {
+        return None;
+    }
+    let paths: Vec<PathBuf> = arguments
+        .iter()
+        .filter(|argument| !argument.starts_with('-'))
+        .map(|argument| places.resolve(Path::new(argument)))
+        .collect();
+    (!paths.is_empty()).then(|| (name.clone(), paths))
+}
+
+/// The words of a simple command, split at whitespace outside quotes, the quotes removed.
+fn shell_words(part: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut current: Option<String> = None;
+    let mut quote: Option<char> = None;
+    for c in part.chars() {
+        match (quote, c) {
+            (Some(open), c) if c == open => quote = None,
+            (Some(_), c) => current.get_or_insert_with(String::new).push(c),
+            (None, '\'' | '"') => {
+                quote = Some(c);
+                current.get_or_insert_with(String::new);
+            }
+            (None, c) if c.is_whitespace() => words.extend(current.take()),
+            (None, c) => current.get_or_insert_with(String::new).push(c),
+        }
+    }
+    words.extend(current);
+    words
+}
+
+/// Whether a path rule's gitignore-style pattern matches `path`: `//d/…` is an absolute POSIX
+/// path (a drive letter after `//`; `//D:/…` never matches), `~/` the home directory, `D:/…` an
+/// absolute drive path, `/` and `./` the workspace, and any other pattern is relative to the
+/// workspace, matching at any depth when it holds no `/`. `**` matches any number of folders and
+/// `*` any text within one. Case is ignored, as Windows paths are.
+fn path_matches(pattern: &str, path: &Path, places: &Places) -> bool {
+    let forward = |path: &Path| path.to_string_lossy().replace('\\', "/");
+    let pattern = pattern.replace('\\', "/");
+    let root = places.working.first().map(|root| forward(root));
+    let anchored = if let Some(rest) = pattern.strip_prefix("//") {
+        let (drive, rest) = rest.split_once('/').unwrap_or((rest, ""));
+        let mut letters = drive.chars();
+        match (letters.next(), letters.next()) {
+            (Some(letter), None) if letter.is_ascii_alphabetic() => format!("{letter}:/{rest}"),
+            _ => return false,
+        }
+    } else if let Some(rest) = pattern.strip_prefix("~/") {
+        let Some(home) = &places.home else {
+            return false;
+        };
+        format!("{}/{rest}", forward(home))
+    } else if is_drive_path(&pattern) {
+        pattern
+    } else {
+        let Some(root) = root else {
+            return false;
+        };
+        let rest = pattern
+            .strip_prefix('/')
+            .or_else(|| pattern.strip_prefix("./"));
+        match rest {
+            Some(rest) => format!("{root}/{rest}"),
+            None if pattern.trim_end_matches('/').contains('/') => format!("{root}/{pattern}"),
+            None => format!("{root}/**/{pattern}"),
+        }
+    };
+    let lower = |text: &str| text.to_lowercase();
+    let pattern = lower(&anchored);
+    let target = lower(&forward(&normalize(path)));
+    let pattern: Vec<&str> = pattern.split('/').filter(|s| !s.is_empty()).collect();
+    let target: Vec<&str> = target.split('/').filter(|s| !s.is_empty()).collect();
+    segments_match(&pattern, &target)
+}
+
+fn is_drive_path(pattern: &str) -> bool {
+    let bytes = pattern.as_bytes();
+    bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'/'
+}
+
+/// Whether path segments match pattern segments, `**` standing for any number of segments.
+fn segments_match(pattern: &[&str], target: &[&str]) -> bool {
+    match pattern.split_first() {
+        None => target.is_empty(),
+        Some((&"**", rest)) => (0..=target.len()).any(|at| segments_match(rest, &target[at..])),
+        Some((segment, rest)) => target.split_first().is_some_and(|(first, others)| {
+            segment_matches(segment, first) && segments_match(rest, others)
+        }),
+    }
+}
+
+/// Whether one path segment matches a pattern segment, where `*` matches any text and `?` one
+/// character.
+fn segment_matches(pattern: &str, segment: &str) -> bool {
+    if !pattern.contains('?') {
+        return wildcard(pattern, segment);
+    }
+    let pattern: Vec<char> = pattern.chars().collect();
+    let segment: Vec<char> = segment.chars().collect();
+    fn walk(p: &[char], s: &[char]) -> bool {
+        match p.split_first() {
+            None => s.is_empty(),
+            Some(('*', rest)) => (0..=s.len()).any(|at| walk(rest, &s[at..])),
+            Some(('?', rest)) => !s.is_empty() && walk(rest, &s[1..]),
+            Some((c, rest)) => s.first() == Some(c) && walk(rest, &s[1..]),
+        }
+    }
+    walk(&pattern, &segment)
+}
+
+/// Whether `path` lies in `dir`, ignoring case.
+fn inside(path: &Path, dir: &Path) -> bool {
+    let parts = |path: &Path| -> Vec<String> {
+        normalize(path)
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy().to_lowercase())
+            .collect()
+    };
+    let (path, dir) = (parts(path), parts(dir));
+    path.len() >= dir.len() && path[..dir.len()] == dir[..]
+}
+
+/// `path` with `.` removed and `..` taken back, without touching the filesystem.
+fn normalize(path: &Path) -> PathBuf {
+    let mut normal = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                normal.pop();
+            }
+            other => normal.push(other.as_os_str()),
+        }
+    }
+    normal
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rule(text: &str) -> Rule {
+        Rule::parse(text).unwrap()
+    }
+
+    fn places() -> Places {
+        Places {
+            working: vec![PathBuf::from(r"D:\p\ws")],
+            home: Some(PathBuf::from(r"D:\p")),
+        }
+    }
+
+    fn policy(launch: Launch, sources: &[(Source, SourceSettings)], trusted: bool) -> Policy {
+        let sources: Vec<(Source, &SourceSettings)> =
+            sources.iter().map(|(source, s)| (*source, s)).collect();
+        Policy::new(&launch, &sources, trusted)
+    }
+
+    fn allow(rules: &[&str]) -> SourceSettings {
+        SourceSettings {
+            allow: rules.iter().map(|text| rule(text)).collect(),
+            ..SourceSettings::default()
+        }
+    }
+
+    #[test]
+    fn rules_parse_a_tool_and_its_content() {
+        assert_eq!(
+            Rule::parse("Bash(mkdir marker)"),
+            Some(Rule {
+                tool: "Bash".into(),
+                content: Some("mkdir marker".into())
+            })
+        );
+        assert_eq!(rule("Bash").content, None);
+        assert_eq!(rule("Bash()").content, None);
+        assert_eq!(rule("Bash(*)").content, None);
+        assert_eq!(Rule::parse("Bash(open"), None);
+        assert_eq!(Rule::parse(""), None);
+        assert_eq!(rule(" Edit(src/**) ").text(), "Edit(src/**)");
+        assert_eq!(
+            Rule::list("Bash(mkdir marker), Edit Read(~/x y/*)"),
+            [
+                rule("Bash(mkdir marker)"),
+                rule("Edit"),
+                rule("Read(~/x y/*)")
+            ]
+        );
+    }
+
+    #[test]
+    fn modes_parse_with_manual_for_default_and_without_auto() {
+        assert_eq!(Mode::parse("manual"), Some(Mode::Default));
+        assert_eq!(Mode::parse("default"), Some(Mode::Default));
+        assert_eq!(Mode::parse("acceptEdits"), Some(Mode::AcceptEdits));
+        assert_eq!(Mode::parse("auto"), None);
+        assert_eq!(Mode::parse("yolo"), None);
+    }
+
+    /// fixtures/settings/permission-rule-forms-print.json, the Bash wildcard group.
+    #[test]
+    fn bash_rules_match_words_prefixes_and_the_legacy_form() {
+        assert!(bash_matches("mkdir *", "mkdir c09-marker"));
+        assert!(bash_matches("mkdir *", "mkdir"));
+        assert!(!bash_matches("mk *", "mkdir c09-marker"));
+        assert!(bash_matches("mkdir*", "mkdir c09-marker"));
+        assert!(bash_matches("mkdir:*", "mkdir c09-marker"));
+        assert!(bash_matches("git *", "git --version"));
+        assert!(bash_matches("mkdir marker", "mkdir marker"));
+        assert!(!bash_matches("mkdir marker", "mkdir marker2"));
+        assert!(bash_matches("npm run *:test", "npm run unit:test"));
+    }
+
+    #[test]
+    fn commands_split_at_operators_outside_quotes() {
+        assert_eq!(
+            split_command("mkdir c09-a && mkdir c09-b"),
+            ["mkdir c09-a", "mkdir c09-b"]
+        );
+        assert_eq!(split_command("a || b; c | d"), ["a", "b", "c", "d"]);
+        assert_eq!(split_command("echo 'a && b'"), ["echo 'a && b'"]);
+        assert_eq!(
+            shell_words("mkdir \"a b\" -p c"),
+            ["mkdir", "a b", "-p", "c"]
+        );
+    }
+
+    /// fixtures/authorization/bash-default-deny-print.json, bash-allowed-tools-print.json and
+    /// the compound group of permission-rule-forms-print.json.
+    #[test]
+    fn a_command_runs_only_when_every_part_is_allowed() {
+        let places = places();
+        let open = Policy::default();
+        assert_eq!(
+            open.decide(Call::Bash("mkdir marker"), &places),
+            Decision::Ask(Ask::ShellPath {
+                command: "mkdir".into(),
+                path: PathBuf::from(r"D:\p\ws\marker"),
+                working: PathBuf::from(r"D:\p\ws"),
+            })
+        );
+        let one = policy(
+            Launch::default(),
+            &[(Source::User, allow(&["Bash(mkdir c09-a)"]))],
+            true,
+        );
+        assert!(matches!(
+            one.decide(Call::Bash("mkdir c09-a && mkdir c09-b"), &places),
+            Decision::Ask(Ask::ShellPath { path, .. }) if path.ends_with("c09-b")
+        ));
+        let both = policy(
+            Launch::default(),
+            &[(
+                Source::User,
+                allow(&["Bash(mkdir c09-a)", "Bash(mkdir c09-b)"]),
+            )],
+            true,
+        );
+        assert_eq!(
+            both.decide(Call::Bash("mkdir c09-a && mkdir c09-b"), &places),
+            Decision::Allow(Grant::Rule(Source::User))
+        );
+        let deny_one = policy(
+            Launch::default(),
+            &[(
+                Source::User,
+                SourceSettings {
+                    deny: vec![rule("Bash(mkdir c09-b)")],
+                    ..allow(&["Bash(mkdir *)"])
+                },
+            )],
+            true,
+        );
+        assert_eq!(
+            deny_one.decide(Call::Bash("mkdir c09-a && mkdir c09-b"), &places),
+            Decision::Deny(Denial::Command("mkdir c09-a && mkdir c09-b".into()))
+        );
+        assert_eq!(
+            open.decide(Call::Bash("ping -n 30 127.0.0.1"), &places),
+            Decision::Ask(Ask::Command("ping -n 30 127.0.0.1".into()))
+        );
+    }
+
+    /// fixtures/settings/permission-ask-rules-print.json and the deny fixtures: deny outranks ask,
+    /// ask outranks allow, in every source; an untrusted project's allow is dropped, its deny and
+    /// ask are not.
+    #[test]
+    fn deny_outranks_ask_and_ask_outranks_allow() {
+        let places = places();
+        let ask = SourceSettings {
+            ask: vec![rule("Bash(mkdir c09-marker)")],
+            ..SourceSettings::default()
+        };
+        let deny = SourceSettings {
+            deny: vec![rule("Bash(mkdir c09-marker)")],
+            ..SourceSettings::default()
+        };
+        let allowed = allow(&["Bash(mkdir c09-marker)"]);
+        let call = Call::Bash("mkdir c09-marker");
+        let decide = |sources: &[(Source, SourceSettings)], trusted| {
+            policy(Launch::default(), sources, trusted).decide(call, &places)
+        };
+        assert_eq!(
+            decide(
+                &[
+                    (Source::User, ask.clone()),
+                    (Source::Project, allowed.clone())
+                ],
+                true
+            ),
+            Decision::Ask(Ask::Rule)
+        );
+        assert_eq!(
+            decide(
+                &[(Source::User, deny.clone()), (Source::Local, ask.clone())],
+                true
+            ),
+            Decision::Deny(Denial::Command("mkdir c09-marker".into()))
+        );
+        assert_eq!(
+            decide(&[(Source::Project, allowed.clone())], false),
+            decide(&[], false)
+        );
+        assert_eq!(
+            decide(&[(Source::Local, allowed.clone())], false),
+            Decision::Allow(Grant::Rule(Source::Local))
+        );
+        assert_eq!(
+            decide(&[(Source::User, allowed), (Source::Project, ask)], false),
+            Decision::Ask(Ask::Rule)
+        );
+    }
+
+    /// fixtures/settings/permission-default-mode-print.json and
+    /// disable-bypass-permissions-mode-print.json.
+    #[test]
+    fn the_start_mode_follows_the_flags_then_the_merged_default() {
+        let mode = |mode: &str| SourceSettings {
+            default_mode: Some(Mode::parse(mode)),
+            ..SourceSettings::default()
+        };
+        let start = |launch: Launch, sources: &[(Source, SourceSettings)]| {
+            policy(launch, sources, true).mode
+        };
+        let none = Launch::default();
+        assert_eq!(start(none.clone(), &[]), Mode::Default);
+        assert_eq!(
+            start(
+                none.clone(),
+                &[
+                    (Source::User, mode("acceptEdits")),
+                    (Source::Project, mode("default"))
+                ]
+            ),
+            Mode::Default
+        );
+        assert_eq!(
+            start(
+                none.clone(),
+                &[
+                    (Source::User, mode("default")),
+                    (Source::Project, mode("acceptEdits"))
+                ]
+            ),
+            Mode::AcceptEdits
+        );
+        assert_eq!(
+            start(
+                none.clone(),
+                &[(Source::Project, mode("bypassPermissions"))]
+            ),
+            Mode::Default
+        );
+        assert_eq!(
+            start(none.clone(), &[(Source::User, mode("bypassPermissions"))]),
+            Mode::BypassPermissions
+        );
+        assert_eq!(
+            start(none.clone(), &[(Source::User, mode("auto"))]),
+            Mode::Default
+        );
+        let flag = |skip, mode: Option<Mode>| Launch {
+            skip,
+            mode,
+            ..Launch::default()
+        };
+        assert_eq!(
+            start(
+                flag(false, Some(Mode::Plan)),
+                &[(Source::User, mode("bypassPermissions"))]
+            ),
+            Mode::Plan
+        );
+        let disable = SourceSettings {
+            disable_bypass: true,
+            ..SourceSettings::default()
+        };
+        assert_eq!(
+            start(flag(true, None), &[(Source::Project, disable.clone())]),
+            Mode::Default
+        );
+        assert_eq!(
+            start(
+                flag(true, Some(Mode::AcceptEdits)),
+                &[(Source::User, disable.clone())]
+            ),
+            Mode::AcceptEdits
+        );
+        let both = SourceSettings {
+            disable_bypass: true,
+            ..mode("bypassPermissions")
+        };
+        assert_eq!(start(none, &[(Source::User, both)]), Mode::Default);
+    }
+
+    /// fixtures/settings/permission-rule-forms-print.json, the Edit and Read groups.
+    #[test]
+    fn path_rules_are_gitignore_globs_from_the_workspace() {
+        let places = places();
+        let file = PathBuf::from(r"D:\p\ws\src\a.txt");
+        let matches = |pattern: &str| path_matches(pattern, &file, &places);
+        assert!(matches("src/**"));
+        assert!(matches("/src/**"));
+        assert!(matches("./src/**"));
+        assert!(matches("src/*.txt"));
+        assert!(matches("**/*.txt"));
+        assert!(matches("*.txt"));
+        assert!(!matches("*.md"));
+        assert!(matches("~/ws/src/**"));
+        assert!(matches("D:/p/ws/src/**"));
+        assert!(matches("//d/p/ws/src/**"));
+        assert!(!matches("//D:/p/ws/src/**"));
+        assert!(matches("SRC/A.TXT"));
+        assert!(!matches("secret/**"));
+    }
+
+    #[test]
+    fn file_changes_follow_deny_plan_allow_then_accept_edits() {
+        let places = places();
+        let file = PathBuf::from(r"D:\p\ws\note.txt");
+        let call = Call::Edit {
+            tool: "Write",
+            path: &file,
+        };
+        assert_eq!(
+            Policy::default().decide(call, &places),
+            Decision::Ask(Ask::Edit(file.clone()))
+        );
+        let with = |mode| {
+            policy(
+                Launch {
+                    mode: Some(mode),
+                    ..Launch::default()
+                },
+                &[],
+                true,
+            )
+            .decide(call, &places)
+        };
+        assert_eq!(with(Mode::AcceptEdits), Decision::Allow(Grant::Mode));
+        assert_eq!(with(Mode::Plan), Decision::Deny(Denial::Plan(file.clone())));
+        assert_eq!(with(Mode::DontAsk), Decision::Deny(Denial::DontAsk));
+        assert_eq!(with(Mode::BypassPermissions), Decision::Allow(Grant::Mode));
+        let outside = PathBuf::from(r"D:\p\other.txt");
+        let outside_call = Call::Edit {
+            tool: "Write",
+            path: &outside,
+        };
+        let accept = policy(
+            Launch {
+                mode: Some(Mode::AcceptEdits),
+                ..Launch::default()
+            },
+            &[],
+            true,
+        );
+        assert_eq!(
+            accept.decide(outside_call, &places),
+            Decision::Ask(Ask::Edit(outside.clone()))
+        );
+        let denied = policy(
+            Launch::default(),
+            &[(
+                Source::User,
+                SourceSettings {
+                    deny: vec![rule("Edit(note.txt)")],
+                    ..allow(&["Edit"])
+                },
+            )],
+            true,
+        );
+        assert_eq!(denied.decide(call, &places), Decision::Deny(Denial::Path));
+        assert_eq!(
+            Policy::default().decide(Call::Read(&file), &places),
+            Decision::Allow(Grant::Workspace)
+        );
+        assert_eq!(
+            Policy::default().decide(Call::Read(&outside), &places),
+            Decision::Ask(Ask::Read(outside))
+        );
+    }
+
+    #[test]
+    fn a_deny_rule_without_content_disables_its_tool() {
+        let launch = Launch {
+            deny: vec![rule("Bash")],
+            ..Launch::default()
+        };
+        let policy = policy(launch, &[], true);
+        assert!(policy.disables("Bash"));
+        assert!(!policy.disables("Write"));
+        let launch = Launch {
+            deny: vec![rule("Bash(mkdir *)")],
+            ..Launch::default()
+        };
+        assert!(!Policy::new(&launch, &[], true).disables("Bash"));
+    }
+}

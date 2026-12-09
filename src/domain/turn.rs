@@ -4,6 +4,8 @@
 use std::ops::Add;
 use std::time::Instant;
 
+use super::action::Content;
+
 /// What follows up a reply that ended normally with no visible output (ADR 0039,
 /// fixtures/print/no-content-block-follow-up.json): a short functional message to the Model,
 /// kept as the comparator sends it (ADR 0025).
@@ -108,6 +110,8 @@ pub struct Reply {
     pub timeline: Timeline,
     /// How many requests the reply took: two after a follow-up.
     pub requests: u64,
+    /// The last reply's content blocks, in order: thinking, text and tool uses.
+    pub content: Vec<Content>,
 }
 
 impl Reply {
@@ -197,6 +201,7 @@ mod tests {
                 finished: now,
             },
             requests: 1,
+            content: Vec::new(),
         }
     }
 

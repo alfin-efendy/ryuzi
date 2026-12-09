@@ -307,7 +307,11 @@ fn assert_success(result: &Json, turns: i64, context: &str) {
     assert_eq!(result["safety_stops"].integer(), 0, "{context}");
     let json_result = common::fixture("print/json-result.json");
     let template = &json_result["expected"]["stdoutJsonTemplate"];
-    assert_eq!(names(result), names(template), "{context}: the 26 keys in order");
+    assert_eq!(
+        names(result),
+        names(template),
+        "{context}: the 26 keys in order"
+    );
 }
 
 /// authorization/bash-default-deny-print.json: with no rule and the default mode, print mode
@@ -676,8 +680,9 @@ fn rule_outcome_text(outcome: &str, workspace: &Path) -> (String, bool) {
         "denied" | "deny" => "Permission to use Bash with command mkdir c09-marker has been \
                               denied."
             .to_owned(),
-        "ask" => "Ryuzi requested permissions to use Bash, but you haven't granted it yet."
-            .to_owned(),
+        "ask" => {
+            "Ryuzi requested permissions to use Bash, but you haven't granted it yet.".to_owned()
+        }
         "needsApproval" => format!(
             "mkdir in '{ws}\\c09-marker' needs approval. The path is inside the working \
              directories for this session ('{ws}'), and Ryuzi asks before a shell command \
@@ -721,7 +726,11 @@ fn assert_rule_case(case: &RuleCase, argv: &[&str], description: &str) {
     assert_eq!(results.len(), 1, "{name}");
     assert_eq!(results[0]["content"].str(), text, "{name}");
     assert_eq!(results[0]["is_error"].bool(), !ran, "{name}");
-    assert_eq!(results[0]["tool_use_id"].str(), "toolu_c09_000001", "{name}");
+    assert_eq!(
+        results[0]["tool_use_id"].str(),
+        "toolu_c09_000001",
+        "{name}"
+    );
     let result = run.result();
     assert_success(&result, 2, name);
     let denials = match ran {
@@ -827,7 +836,12 @@ fn print_settings_rules_decide_the_call_as_measured() {
     for case in &cases {
         assert_rule_case(
             case,
-            &["-p", "Create the marker directory.", "--output-format", "json"],
+            &[
+                "-p",
+                "Create the marker directory.",
+                "--output-format",
+                "json",
+            ],
             "Create a marker directory",
         );
     }
@@ -866,15 +880,23 @@ fn print_default_mode_setting_decides_the_mode_as_measured() {
                 };
                 (
                     source,
-                    format!("{{\"permissions\": {{\"defaultMode\": {}}}}}\n", quote(mode.str())),
+                    format!(
+                        "{{\"permissions\": {{\"defaultMode\": {}}}}}\n",
+                        quote(mode.str())
+                    ),
                 )
             })
             .collect();
         let mut argv: Vec<String> = match case.get("argv") {
             Some(argv) => argv.strings(),
-            None => ["-p", "Make the note and the marker.", "--output-format", "json"]
-                .map(String::from)
-                .to_vec(),
+            None => [
+                "-p",
+                "Make the note and the marker.",
+                "--output-format",
+                "json",
+            ]
+            .map(String::from)
+            .to_vec(),
         };
         if let Some(extra) = case.get("caseArguments") {
             argv.extend(extra.strings());
@@ -924,8 +946,14 @@ fn print_default_mode_setting_decides_the_mode_as_measured() {
                          don't ask mode. "
                     )
                 };
-                assert!(write[0]["content"].str().starts_with(&first("Write")), "{name}");
-                assert!(bash_result[0]["content"].str().starts_with(&first("Bash")), "{name}");
+                assert!(
+                    write[0]["content"].str().starts_with(&first("Write")),
+                    "{name}"
+                );
+                assert!(
+                    bash_result[0]["content"].str().starts_with(&first("Bash")),
+                    "{name}"
+                );
                 (None, None)
             }
             // ADR 0025: plan mode asks for the Bash call as the default mode does.
@@ -944,11 +972,7 @@ fn print_default_mode_setting_decides_the_mode_as_measured() {
         if let Some(text) = bash_text {
             assert_eq!(bash_result[0]["content"].str(), text, "{name}");
         }
-        let errors: Vec<bool> = expected["isError"]
-            .array()
-            .iter()
-            .map(Json::bool)
-            .collect();
+        let errors: Vec<bool> = expected["isError"].array().iter().map(Json::bool).collect();
         let write_error = write[0].get("is_error").is_some_and(Json::bool);
         assert_eq!(
             [write_error, bash_result[0]["is_error"].bool()],
@@ -1023,9 +1047,14 @@ fn print_disable_bypass_permissions_mode_drops_bypass_as_measured() {
         }
         let mut argv: Vec<String> = match case.get("argv") {
             Some(argv) => argv.strings(),
-            None => ["-p", "Create the marker directory.", "--output-format", "json"]
-                .map(String::from)
-                .to_vec(),
+            None => [
+                "-p",
+                "Create the marker directory.",
+                "--output-format",
+                "json",
+            ]
+            .map(String::from)
+            .to_vec(),
         };
         if case.get("argv").is_none() {
             argv.extend(case["caseArguments"].strings());
@@ -1141,7 +1170,10 @@ fn print_bash_and_edit_rule_forms_decide_as_measured() {
         };
         let run = rule_form_run(&argv, files, &rules_of, |ws| {
             if edit {
-                let read = format!("{{\"file_path\": {}}}", quote(&ws.join(r"src\a.txt").to_string_lossy()));
+                let read = format!(
+                    "{{\"file_path\": {}}}",
+                    quote(&ws.join(r"src\a.txt").to_string_lossy())
+                );
                 let edit = format!(
                     "{{\"file_path\": {}, \"old_string\": \"alpha\", \"new_string\": \"beta\"}}",
                     quote(&ws.join(r"src\a.txt").to_string_lossy())
@@ -1188,7 +1220,11 @@ fn print_bash_and_edit_rule_forms_decide_as_measured() {
                     .split(')')
                     .next()
                     .unwrap();
-                assert_eq!(content, text("bashNeedsApproval").replace("{dir}", dir), "{name}");
+                assert_eq!(
+                    content,
+                    text("bashNeedsApproval").replace("{dir}", dir),
+                    "{name}"
+                );
                 assert!(is_error, "{name}");
             }
             "bashDenied" => {
@@ -1207,7 +1243,10 @@ fn print_bash_and_edit_rule_forms_decide_as_measured() {
             "writeNotGranted" => {
                 assert_eq!(content, text("writeNotGranted"), "{name}");
                 assert!(is_error, "{name}");
-                assert_eq!(fs::read_to_string(ws.join(r"src\a.txt")).unwrap(), "alpha\n");
+                assert_eq!(
+                    fs::read_to_string(ws.join(r"src\a.txt")).unwrap(),
+                    "alpha\n"
+                );
             }
             "editDone" => {
                 assert_eq!(content, text("editDone"), "{name}");
@@ -1216,7 +1255,10 @@ fn print_bash_and_edit_rule_forms_decide_as_measured() {
             "pathDenied" => {
                 assert_eq!(content, text("pathDenied"), "{name}");
                 assert!(is_error, "{name}");
-                assert_eq!(fs::read_to_string(ws.join(r"src\a.txt")).unwrap(), "alpha\n");
+                assert_eq!(
+                    fs::read_to_string(ws.join(r"src\a.txt")).unwrap(),
+                    "alpha\n"
+                );
             }
             other => panic!("{name}: no outcome {other}"),
         }
@@ -1320,11 +1362,7 @@ fn stream_json_reports_a_tool_call_and_its_result() {
     assert_eq!(run.stderr(), "");
     assert_eq!(run.code(), Some(0));
     assert_eq!(run.requests.len(), 2);
-    let records: Vec<Json> = run
-        .stdout()
-        .lines()
-        .map(Json::parse)
-        .collect();
+    let records: Vec<Json> = run.stdout().lines().map(Json::parse).collect();
     let kinds: Vec<String> = records
         .iter()
         .map(|record| match record.get("subtype") {
@@ -1334,7 +1372,13 @@ fn stream_json_reports_a_tool_call_and_its_result() {
         .collect();
     assert_eq!(
         kinds,
-        ["system/init", "assistant", "user", "assistant", "result/success"]
+        [
+            "system/init",
+            "assistant",
+            "user",
+            "assistant",
+            "result/success"
+        ]
     );
     let tool_use = &records[1]["message"];
     assert_eq!(tool_use["id"].str(), "msg_c05w3_tool_echo");
@@ -1347,11 +1391,23 @@ fn stream_json_reports_a_tool_call_and_its_result() {
     let user = &records[2];
     let recorded = &expected.array()[2];
     assert_eq!(user["message"], recorded["message"]);
-    assert_eq!(names(&user["message"]["content"].array()[0]), ["tool_use_id", "type", "content", "is_error"]);
-    assert_eq!(user["tool_use_result"], recorded["fields"]["tool_use_result"]);
-    assert_eq!(user["tool_result_meta"], recorded["fields"]["tool_result_meta"]);
+    assert_eq!(
+        names(&user["message"]["content"].array()[0]),
+        ["tool_use_id", "type", "content", "is_error"]
+    );
+    assert_eq!(
+        user["tool_use_result"],
+        recorded["fields"]["tool_use_result"]
+    );
+    assert_eq!(
+        user["tool_result_meta"],
+        recorded["fields"]["tool_result_meta"]
+    );
     assert_eq!(user["parent_tool_use_id"], Json::Null);
-    assert_eq!(records[3]["message"]["content"].array()[0]["text"].str(), "Mock reply.");
+    assert_eq!(
+        records[3]["message"]["content"].array()[0]["text"].str(),
+        "Mock reply."
+    );
     let result = &records[4];
     assert_eq!(result["num_turns"].integer(), 2);
     assert_eq!(result["stop_reason"].str(), "end_turn");
@@ -1362,6 +1418,161 @@ fn stream_json_reports_a_tool_call_and_its_result() {
     let results = run.tool_results(1);
     assert_eq!(results[0]["content"].str(), "c05w3-marker");
     assert!(!results[0]["is_error"].bool());
+}
+
+/// print/interrupt-during-tool-call.json: a console interrupt while the allowed `ping` runs ends
+/// its process tree at once; the call gets the rejection, the interruption follows as its own user
+/// record, no further request is sent, and the result is an error during execution with the
+/// comparator's diagnostic, num_turns 3, the one request's usage and exit status 0. The interrupt
+/// is raised as Ctrl+Break for the run's own process group in the test's console, which Ryuzi
+/// takes as it takes Ctrl+C.
+#[cfg(windows)]
+#[test]
+fn print_interrupt_during_a_tool_call_rejects_it_and_stops_the_turn() {
+    use std::io::{BufRead, BufReader};
+    use std::os::windows::process::CommandExt;
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
+    const CTRL_BREAK_EVENT: u32 = 1;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GenerateConsoleCtrlEvent(event: u32, group: u32) -> i32;
+    }
+
+    let fixture = common::fixture("print/interrupt-during-tool-call.json");
+    let expected = fixture["expected"]["records"].array();
+    let argv = fixture["argv"].strings();
+    let dirs = FreshDirs::new();
+    fs::write(
+        settings_file(&dirs, "user"),
+        "{\"permissions\":{\"allow\":[\"Bash(ping -n 30 127.0.0.1)\",\"Bash(echo c05w3-marker)\"]}}\n",
+    )
+    .unwrap();
+    let script = tool_use_script(
+        "msg_c05w3_tool_ping",
+        "toolu_c05w3_000001",
+        "Bash",
+        &bash_input(
+            "ping -n 30 127.0.0.1",
+            "Ping the loopback address for thirty seconds",
+        ),
+    );
+    let queue = dirs.harness().join("tool_ping.sse");
+    fs::write(&queue, script).unwrap();
+    let queue = queue.to_string_lossy().into_owned();
+    let mock = MockProvider::start_with(dirs.harness(), &["--queue-events", &queue]);
+    // The fixture's minimal PATH of system folders, where ping is found.
+    let system = std::env::var("SystemRoot").expect("SystemRoot");
+    let path = format!(r"{system}\system32;{system};{system}\System32\Wbem");
+    let mut command = dirs.command(&argv);
+    command
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+        .env("ANTHROPIC_MODEL", MODEL)
+        .env("ANTHROPIC_BASE_URL", mock.base_url())
+        .env("PATH", path)
+        .creation_flags(CREATE_NEW_PROCESS_GROUP)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().expect("launch the packaged binary");
+    drop(child.stdin.take());
+    let (lines, received) = mpsc::channel();
+    let stdout = child.stdout.take().unwrap();
+    let reader = std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines() {
+            let Ok(line) = line else { break };
+            if lines.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let started = Instant::now();
+    let mut records = vec![];
+    while records.len() < 2 {
+        let line = received
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the tool_use record");
+        records.push(Json::parse(&line));
+    }
+    assert_eq!(records[1]["type"].str(), "assistant");
+    // Let the command start, then interrupt it.
+    std::thread::sleep(Duration::from_millis(1500));
+    // SAFETY: raises Ctrl+Break for the child's process group in this process's console.
+    let raised = unsafe { GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, child.id()) };
+    assert_ne!(
+        raised, 0,
+        "this lane needs a console to raise Ctrl+Break in"
+    );
+    let status = child.wait().unwrap();
+    reader.join().unwrap();
+    records.extend(received.try_iter().map(|line| Json::parse(&line)));
+    let mut stderr = String::new();
+    std::io::Read::read_to_string(&mut child.stderr.take().unwrap(), &mut stderr).unwrap();
+
+    assert!(
+        started.elapsed() < Duration::from_secs(15),
+        "ping was not ended"
+    );
+    assert_eq!(stderr, "");
+    assert_eq!(status.code(), Some(0));
+    let kinds: Vec<String> = records
+        .iter()
+        .map(|record| match record.get("subtype") {
+            Some(subtype) => format!("{}/{}", record["type"].str(), subtype.str()),
+            None => record["type"].str().to_owned(),
+        })
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            "system/init",
+            "assistant",
+            "user",
+            "user",
+            "result/error_during_execution"
+        ]
+    );
+    let rejection = &records[2];
+    assert_eq!(rejection["message"], expected[2]["message"]);
+    assert_eq!(
+        rejection["message"]["content"].array()[0]["content"].str(),
+        REJECTED
+    );
+    assert_eq!(
+        rejection["tool_use_result"],
+        expected[2]["fields"]["tool_use_result"]
+    );
+    assert_eq!(
+        rejection["tool_result_meta"],
+        expected[2]["fields"]["tool_result_meta"]
+    );
+    assert_eq!(records[3]["message"], expected[3]["message"]);
+    let result = &records[4];
+    let fields = &expected[4]["fields"];
+    assert!(result["is_error"].bool());
+    assert_eq!(result["terminal_reason"], fields["terminal_reason"]);
+    assert_eq!(result["stop_reason"], fields["stop_reason"]);
+    assert_eq!(result["num_turns"], fields["num_turns"]);
+    assert_eq!(result["errors"], fields["errors"]);
+    let order = expected[4]["note"]
+        .str()
+        .split("in order: ")
+        .nth(1)
+        .unwrap()
+        .split("; usage")
+        .next()
+        .unwrap()
+        .split(", ")
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    assert_eq!(names(result), order);
+    assert_eq!(result["usage"]["input_tokens"].integer(), 12);
+    assert_eq!(result["usage"]["output_tokens"].integer(), 5);
+    assert_eq!(mock.finish().len(), 1, "the tool result is not sent");
+    assert!(dirs.entries("workspace").is_empty());
 }
 
 /// The Bash tool is found where the comparator looks for Git Bash; without it Bash is not

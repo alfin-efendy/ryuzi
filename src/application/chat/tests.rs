@@ -163,10 +163,12 @@ fn the_scenario_routes_three_prompts_and_transfers_history_once_confirmed() {
         [
             Request {
                 model: "anthropic-default".into(),
+                tools: vec![],
                 messages: vec![user("First prompt.")],
             },
             Request {
                 model: "anthropic-default".into(),
+                tools: vec![],
                 messages: vec![
                     user("First prompt."),
                     assistant("Anthropic reply 1."),
@@ -179,6 +181,7 @@ fn the_scenario_routes_three_prompts_and_transfers_history_once_confirmed() {
         f.openai.requests(),
         [Request {
             model: "openai-default".into(),
+            tools: vec![],
             messages: vec![
                 user("First prompt."),
                 assistant("Anthropic reply 1."),
@@ -235,6 +238,7 @@ fn a_switch_during_the_first_turn_waits_for_its_end_and_then_asks_for_consent() 
         f.anthropic.requests(),
         [Request {
             model: "anthropic-default".into(),
+            tools: vec![],
             messages: vec![user("First prompt.")],
         }]
     );
@@ -242,6 +246,7 @@ fn a_switch_during_the_first_turn_waits_for_its_end_and_then_asks_for_consent() 
         f.openai.requests(),
         [Request {
             model: "openai-default".into(),
+            tools: vec![],
             messages: vec![
                 user("First prompt."),
                 assistant("Anthropic reply 1."),
@@ -489,6 +494,7 @@ fn a_configured_model_without_access_is_selected_and_sends_nothing_until_a_login
         f.anthropic.requests(),
         [Request {
             model: "claude-haiku-4-5".into(),
+            tools: vec![],
             messages: vec![user("Hello.")],
         }]
     );
