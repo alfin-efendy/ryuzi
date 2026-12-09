@@ -109,11 +109,11 @@ impl Records {
             }
         });
         let usage = match &outcome {
-            Ok(reply) => reply.usage,
-            Err(TurnError::Dropped(usage)) => *usage,
+            Ok(reply) => &reply.usage,
+            Err(TurnError::Dropped(usage)) => usage,
             Err(error) => return Err(fail(error)),
         };
-        self.total = self.total + usage;
+        self.total = std::mem::take(&mut self.total) + usage.clone();
         if outcome.is_err() {
             self.synthetic();
         }
@@ -121,7 +121,7 @@ impl Records {
             session: &self.session,
             model: &self.model,
             usage,
-            total: self.total,
+            total: &self.total,
             index: self.results,
             started,
         };
@@ -129,7 +129,7 @@ impl Records {
         members.extend([
             (
                 "model_usage_since_last_result",
-                model_usage(&self.model, &usage),
+                model_usage(&self.model, usage),
             ),
             ("written_at", string(&now())),
         ]);

@@ -55,7 +55,7 @@ pub enum Event {
     /// A signature delta of a thinking block.
     Signature(String),
     /// A text or thinking block completed.
-    Block(Part),
+    Block(Box<Part>),
     /// A reply with no visible output is followed up with this text (ADR 0039).
     FollowUp(&'static str),
 }
@@ -200,11 +200,7 @@ impl Anthropic {
         let response = http::post(endpoint, &target, &headers, body.as_bytes())
             .map_err(|error| failed(format!("cannot reach the Provider: {error}")))?;
         let status = response.status;
-        // An empty value names no request, as on the comparator.
-        let request_id = response
-            .header("request-id")
-            .filter(|id| !id.is_empty())
-            .map(str::to_owned);
+        let request_id = request_id(|name| response.header(name));
         let mut body = response.body();
         if status != 200 {
             let mut text = String::new();
@@ -339,6 +335,16 @@ fn request_body(model: &str, messages: &[Message], follow_up: Option<&str>) -> S
         Value::from(model),
         Value::from(messages)
     )
+}
+
+/// The request's ID, from the response's headers as `header` gives them: its `request-id`, else
+/// its `x-amzn-requestid`, as the comparator reads them (chunk-19h2agpx.js); an empty value names
+/// none (fixtures/print/stream-json-usage-and-request-id.json).
+fn request_id<'a>(header: impl Fn(&str) -> Option<&'a str>) -> Option<String> {
+    ["request-id", "x-amzn-requestid"]
+        .into_iter()
+        .find_map(|name| header(name).filter(|id| !id.is_empty()))
+        .map(str::to_owned)
 }
 
 /// The `error.message` of an API error body.
@@ -540,14 +546,14 @@ impl Stream {
                         },
                         false => Block::Text(block.text),
                     };
-                    report(Event::Block(Part {
+                    report(Event::Block(Box::new(Part {
                         message_id: self.message_id.clone(),
                         model: self.model.clone(),
                         request_id: self.request_id.clone(),
                         started_usage: self.started_usage.clone(),
-                        usage: self.usage,
+                        usage: self.usage.clone(),
                         block,
-                    }));
+                    })));
                 }
             }
             Some("message_delta") => {
@@ -590,23 +596,65 @@ impl Stream {
         }
     }
 
-    /// Takes the counts a usage object reports, keeping earlier ones it leaves out.
+    /// Takes what a usage object of message_start or message_delta reports, as the comparator
+    /// updates a reply's usage (chunk-apeq4vjx.js): a member it leaves out or sets to null keeps
+    /// the earlier value, and so does an input, cache-read or cache-creation count of 0. Without
+    /// a cache-creation count, the cache writes by duration give it when they add up to more than
+    /// 0; only then are they taken.
     fn count(&mut self, usage: &Value) {
-        let fields = [
-            ("input_tokens", &mut self.usage.input_tokens),
-            ("output_tokens", &mut self.usage.output_tokens),
+        let count = |value: &Value| value.as_u64();
+        let positive = |name: &str| count(&usage[name]).filter(|&tokens| tokens > 0);
+        let text = |name: &str| usage[name].as_str().map(str::to_owned);
+        let cache = &usage["cache_creation"];
+        let one_hour = count(&cache["ephemeral_1h_input_tokens"]);
+        let five_minutes = count(&cache["ephemeral_5m_input_tokens"]);
+        let written = one_hour.unwrap_or(0) + five_minutes.unwrap_or(0);
+        let tools = &usage["server_tool_use"];
+        let reported = &mut self.usage;
+        let updates = [
+            (&mut reported.input_tokens, positive("input_tokens")),
             (
-                "cache_creation_input_tokens",
-                &mut self.usage.cache_creation_input_tokens,
+                &mut reported.cache_creation_input_tokens,
+                positive("cache_creation_input_tokens").or((written > 0).then_some(written)),
             ),
             (
-                "cache_read_input_tokens",
-                &mut self.usage.cache_read_input_tokens,
+                &mut reported.cache_read_input_tokens,
+                positive("cache_read_input_tokens"),
+            ),
+            (&mut reported.output_tokens, count(&usage["output_tokens"])),
+            (
+                &mut reported.thinking_tokens,
+                count(&usage["output_tokens_details"]["thinking_tokens"]),
+            ),
+            (
+                &mut reported.web_search_requests,
+                count(&tools["web_search_requests"]),
+            ),
+            (
+                &mut reported.web_fetch_requests,
+                count(&tools["web_fetch_requests"]),
+            ),
+            (
+                &mut reported.cache_creation_1h_tokens,
+                one_hour.filter(|_| written > 0),
+            ),
+            (
+                &mut reported.cache_creation_5m_tokens,
+                five_minutes.filter(|_| written > 0),
             ),
         ];
-        for (name, count) in fields {
-            if let Some(value) = usage[name].as_u64() {
-                *count = value;
+        for (field, value) in updates {
+            if let Some(value) = value {
+                *field = value;
+            }
+        }
+        for (field, value) in [
+            (&mut reported.service_tier, text("service_tier")),
+            (&mut reported.inference_geo, text("inference_geo")),
+            (&mut reported.speed, text("speed")),
+        ] {
+            if value.is_some() {
+                *field = value;
             }
         }
     }
@@ -618,7 +666,7 @@ impl Stream {
     fn finish(self, model: &str) -> Result<Reply, TurnError> {
         let complete = self.complete || (self.stop_reason_last && !self.in_block);
         let (true, Some(first_event)) = (complete, self.first_event) else {
-            return Err(TurnError::Dropped(self.usage));
+            return Err(TurnError::Dropped(Box::new(self.usage)));
         };
         Ok(Reply {
             model: model.to_owned(),
@@ -684,11 +732,132 @@ mod tests {
             Usage {
                 input_tokens: 12,
                 output_tokens: 5,
-                cache_creation_input_tokens: 0,
                 cache_read_input_tokens: 3,
+                ..Usage::default()
             }
         );
         assert!(reply.timeline.first_text.is_some());
+    }
+
+    /// fixtures/print/stream-json-usage-and-request-id.json, message-start-usage-with-extra-fields:
+    /// message_start's usage and then message_delta's, as the comparator updates a reply's usage
+    /// (chunk-apeq4vjx.js); and that update's rules for zero, null and missing members.
+    #[test]
+    fn a_replys_usage_takes_each_usage_object_as_the_comparator_does() {
+        let usage = |start: &str, delta: &str| {
+            let wire = format!(
+                "data: {{\"type\":\"message_start\",\"message\":{{\"usage\":{start}}}}}\n\n\
+                 data: {{\"type\":\"message_delta\",\"delta\":{{\"stop_reason\":\"end_turn\"}},\"usage\":{delta}}}\n\n\
+                 data: {{\"type\":\"message_stop\"}}\n\n"
+            );
+            let wire: &'static str = Box::leak(wire.into_boxed_str());
+            events(wire).unwrap().usage
+        };
+        let rich = r#"{"input_tokens":21,"cache_creation_input_tokens":3,"cache_read_input_tokens":4,"output_tokens":2,"service_tier":"priority","cache_creation":{"ephemeral_5m_input_tokens":1,"ephemeral_1h_input_tokens":2},"server_tool_use":{"web_search_requests":1},"inference_geo":"us","extra_field":"kept?"}"#;
+        assert_eq!(
+            usage(rich, r#"{"output_tokens":9,"cache_read_input_tokens":5}"#),
+            Usage {
+                input_tokens: 21,
+                output_tokens: 9,
+                cache_creation_input_tokens: 3,
+                cache_read_input_tokens: 5,
+                web_search_requests: 1,
+                cache_creation_1h_tokens: 2,
+                cache_creation_5m_tokens: 1,
+                service_tier: Some("priority".into()),
+                inference_geo: Some("us".into()),
+                ..Usage::default()
+            }
+        );
+        // An input, cache-read or cache-creation count of 0 or null keeps the earlier one; an
+        // output count of 0 replaces it, and null keeps it.
+        let start = r#"{"input_tokens":21,"cache_creation_input_tokens":3,"cache_read_input_tokens":4,"output_tokens":2}"#;
+        let kept = Usage {
+            input_tokens: 21,
+            output_tokens: 2,
+            cache_creation_input_tokens: 3,
+            cache_read_input_tokens: 4,
+            ..Usage::default()
+        };
+        assert_eq!(
+            usage(
+                start,
+                r#"{"input_tokens":0,"cache_creation_input_tokens":null,"cache_read_input_tokens":0,"output_tokens":null}"#
+            ),
+            kept
+        );
+        assert_eq!(
+            usage(start, r#"{"output_tokens":0}"#),
+            Usage {
+                output_tokens: 0,
+                ..kept.clone()
+            }
+        );
+        // Without a cache-creation count, the writes by duration give it; they are taken only
+        // when they add up to more than 0.
+        assert_eq!(
+            usage(
+                start,
+                r#"{"cache_creation":{"ephemeral_1h_input_tokens":7,"ephemeral_5m_input_tokens":null}}"#
+            ),
+            Usage {
+                cache_creation_input_tokens: 7,
+                cache_creation_1h_tokens: 7,
+                ..kept.clone()
+            }
+        );
+        assert_eq!(
+            usage(
+                start,
+                r#"{"cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0}}"#
+            ),
+            kept
+        );
+        // The thinking, tool and service members, and a later value of each.
+        assert_eq!(
+            usage(
+                r#"{"output_tokens_details":{"thinking_tokens":4},"server_tool_use":{"web_search_requests":1,"web_fetch_requests":2},"speed":"fast"}"#,
+                r#"{"server_tool_use":{"web_fetch_requests":3},"speed":"standard","service_tier":null}"#
+            ),
+            Usage {
+                thinking_tokens: 4,
+                web_search_requests: 1,
+                web_fetch_requests: 3,
+                speed: Some("standard".into()),
+                ..Usage::default()
+            }
+        );
+    }
+
+    /// The request ID is the response's request-id, else its x-amzn-requestid; an empty value
+    /// names none (fixtures/print/stream-json-usage-and-request-id.json; chunk-19h2agpx.js).
+    #[test]
+    fn the_request_id_falls_back_to_x_amzn_requestid() {
+        let id = |headers: &[(&'static str, &'static str)]| {
+            let headers = headers.to_vec();
+            request_id(move |name| {
+                headers
+                    .iter()
+                    .find(|(header, _)| header.eq_ignore_ascii_case(name))
+                    .map(|(_, value)| *value)
+            })
+        };
+        assert_eq!(id(&[]), None);
+        assert_eq!(id(&[("request-id", "")]), None);
+        assert_eq!(id(&[("request-id", "req_1")]).as_deref(), Some("req_1"));
+        assert_eq!(
+            id(&[("X-Amzn-RequestId", "amzn_1")]).as_deref(),
+            Some("amzn_1")
+        );
+        assert_eq!(
+            id(&[("request-id", ""), ("x-amzn-requestid", "amzn_1")]).as_deref(),
+            Some("amzn_1")
+        );
+        assert_eq!(
+            id(&[("x-amzn-requestid", "amzn_1"), ("request-id", "req_1")]).as_deref(),
+            Some("req_1")
+        );
+        assert_eq!(id(&[("x-amzn-requestid", "")]), None);
     }
 
     /// fixtures/print/no-content-block-follow-up.json: the follow-up's prompt block gains a LF
@@ -776,7 +945,7 @@ mod tests {
             output_tokens: 1,
             ..Usage::default()
         };
-        assert_eq!(result.unwrap_err(), TurnError::Dropped(usage));
+        assert_eq!(result.unwrap_err(), TurnError::Dropped(Box::new(usage)));
         let broken = std::io::BufReader::new(Failing(
             Some(b"data: {\"type\":\"message_start\",\"message\":{\"usage\":{}}}\n\n"),
             io::ErrorKind::ConnectionReset,
@@ -788,12 +957,9 @@ mod tests {
         .unwrap();
         assert_eq!(
             stream.finish("m").unwrap_err(),
-            TurnError::Dropped(Usage::default())
+            TurnError::Dropped(Box::default())
         );
-        assert_eq!(
-            events("").unwrap_err(),
-            TurnError::Dropped(Usage::default())
-        );
+        assert_eq!(events("").unwrap_err(), TurnError::Dropped(Box::default()));
     }
 
     /// Once message_delta has given a stop reason, with no block open and no content event after
@@ -856,7 +1022,7 @@ mod tests {
             ] {
                 assert_eq!(
                     read(wire.clone(), cut).map(|reply| reply.text),
-                    Err(TurnError::Dropped(usage)),
+                    Err(TurnError::Dropped(Box::new(usage.clone()))),
                     "cut {cut}: {wire}"
                 );
             }
@@ -899,7 +1065,7 @@ mod tests {
         ] {
             assert_eq!(
                 read(Failing(Some(start), kind)),
-                Err(TurnError::Dropped(Usage::default())),
+                Err(TurnError::Dropped(Box::default())),
                 "{kind:?}"
             );
         }
@@ -972,8 +1138,10 @@ mod tests {
         );
         assert!(matches!(
             &events[5],
-            Event::Block(Part { block: Block::Thinking { thinking, signature, .. }, .. })
-                if thinking == "Hm." && signature == "c2ln"
+            Event::Block(part) if matches!(
+                &part.block,
+                Block::Thinking { thinking, signature, .. } if thinking == "Hm." && signature == "c2ln"
+            )
         ));
         // A tool use block starts, but is not reported when it stops.
         assert_eq!(events[6..], [Event::BlockStart]);

@@ -14,15 +14,29 @@ const OUTPUT_LIMIT: &str = "Output token limit hit. Resume directly — no apolo
                             what you were doing. Pick up mid-thought if that is where the cut \
                             happened. Break remaining work into smaller pieces.";
 
-/// Token counts a Provider reports for one reply.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Token counts a Provider reports for one reply, and how it served the request where it says.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Usage {
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub cache_creation_input_tokens: u64,
     pub cache_read_input_tokens: u64,
+    /// The output tokens the Provider counts as thinking.
+    pub thinking_tokens: u64,
+    /// The web searches and web fetches the Provider ran itself.
+    pub web_search_requests: u64,
+    pub web_fetch_requests: u64,
+    /// The cache-creation tokens written to the one-hour and to the five-minute cache.
+    pub cache_creation_1h_tokens: u64,
+    pub cache_creation_5m_tokens: u64,
+    /// The service tier, inference region and speed the Provider names.
+    pub service_tier: Option<String>,
+    pub inference_geo: Option<String>,
+    pub speed: Option<String>,
 }
 
+/// The usage of two requests, as the comparator adds them up (chunk-apeq4vjx.js): the counts
+/// summed, and the later request's service tier, inference region and speed.
 impl Add for Usage {
     type Output = Usage;
 
@@ -33,6 +47,16 @@ impl Add for Usage {
             cache_creation_input_tokens: self.cache_creation_input_tokens
                 + other.cache_creation_input_tokens,
             cache_read_input_tokens: self.cache_read_input_tokens + other.cache_read_input_tokens,
+            thinking_tokens: self.thinking_tokens + other.thinking_tokens,
+            web_search_requests: self.web_search_requests + other.web_search_requests,
+            web_fetch_requests: self.web_fetch_requests + other.web_fetch_requests,
+            cache_creation_1h_tokens: self.cache_creation_1h_tokens
+                + other.cache_creation_1h_tokens,
+            cache_creation_5m_tokens: self.cache_creation_5m_tokens
+                + other.cache_creation_5m_tokens,
+            service_tier: other.service_tier,
+            inference_geo: other.inference_geo,
+            speed: other.speed,
         }
     }
 }
@@ -123,7 +147,7 @@ pub enum TurnError {
     Answered { status: u16, message: String },
     /// The connection ended after the response started and before the message was complete; holds
     /// the usage the Provider reported. The Turn is not re-sent (ADR 0009).
-    Dropped(Usage),
+    Dropped(Box<Usage>),
     /// The Provider's settings cannot make a valid request, so nothing was sent; holds the
     /// message that says which setting to fix.
     Invalid(String),
@@ -152,6 +176,48 @@ mod tests {
             },
             requests: 1,
         }
+    }
+
+    #[test]
+    fn usage_sums_its_counts_and_keeps_the_later_requests_service() {
+        let first = Usage {
+            input_tokens: 1,
+            output_tokens: 2,
+            cache_creation_input_tokens: 3,
+            cache_read_input_tokens: 4,
+            thinking_tokens: 5,
+            web_search_requests: 6,
+            web_fetch_requests: 7,
+            cache_creation_1h_tokens: 8,
+            cache_creation_5m_tokens: 9,
+            service_tier: Some("priority".into()),
+            inference_geo: Some("us".into()),
+            speed: Some("fast".into()),
+        };
+        let second = Usage {
+            input_tokens: 10,
+            web_search_requests: 1,
+            cache_creation_5m_tokens: 1,
+            inference_geo: Some("eu".into()),
+            ..Usage::default()
+        };
+        assert_eq!(
+            first + second,
+            Usage {
+                input_tokens: 11,
+                output_tokens: 2,
+                cache_creation_input_tokens: 3,
+                cache_read_input_tokens: 4,
+                thinking_tokens: 5,
+                web_search_requests: 7,
+                web_fetch_requests: 7,
+                cache_creation_1h_tokens: 8,
+                cache_creation_5m_tokens: 10,
+                service_tier: None,
+                inference_geo: Some("eu".into()),
+                speed: None,
+            }
+        );
     }
 
     #[test]
