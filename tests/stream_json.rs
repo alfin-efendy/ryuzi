@@ -1761,7 +1761,11 @@ fn http_date(seconds: u64) -> String {
     let of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
     let march_month = (5 * of_year + 2) / 153;
     let day = of_year - (153 * march_month + 2) / 5 + 1;
-    let month = if march_month < 10 { march_month + 3 } else { march_month - 9 };
+    let month = if march_month < 10 {
+        march_month + 3
+    } else {
+        march_month - 9
+    };
     let year = year_of_era + era * 400 + i64::from(month <= 2);
     format!(
         "{}, {day:02} {} {year} {:02}:{:02}:{:02} GMT",
@@ -1868,9 +1872,34 @@ fn assert_identical_requests(run: &Run, context: &str) {
 
 /// The template a retry fixture gives for a record, resolved: system/init and the assistant and
 /// result records of `print/retry-before-stream.json` where it refers to them, the placeholders
-/// `req_mock_{seq}` and a referenced subagent_stats filled in, and the API duration as a number of
-/// ms, which the fixtures write either way.
-fn resolve_template(record: &Json, requests: usize) -> Json {
+/// `req_mock_{seq}` and `{mockPort}` and a referenced subagent_stats filled in, and the API
+/// duration as a number of ms, which the fixtures write either way.
+fn resolve_template(record: &Json, requests: usize, port: u16) -> Json {
+    fill_port(resolve_records(record, requests), &port.to_string())
+}
+
+/// `json` with `{mockPort}` in each string replaced by `port`.
+fn fill_port(json: Json, port: &str) -> Json {
+    match json {
+        Json::String(text) => Json::String(text.replace("{mockPort}", port)),
+        Json::Array(items) => Json::Array(
+            items
+                .into_iter()
+                .map(|item| fill_port(item, port))
+                .collect(),
+        ),
+        Json::Object(members) => Json::Object(
+            members
+                .into_iter()
+                .map(|(name, value)| (name, fill_port(value, port)))
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
+/// The template of `resolve_template` before `{mockPort}` is filled in.
+fn resolve_records(record: &Json, requests: usize) -> Json {
     let before = common::fixture("print/retry-before-stream.json");
     let canonical = templates(&variant(&before, "529-sj")["expected"]);
     let id = |prefix: &str| Json::String(format!("{prefix}_{requests:06}"));
@@ -1903,7 +1932,11 @@ fn resolve_template(record: &Json, requests: usize) -> Json {
         );
     }
     if template.get("duration_api_ms").is_some() {
-        set(&mut template, &["duration_api_ms"], Json::String("{ms}".into()));
+        set(
+            &mut template,
+            &["duration_api_ms"],
+            Json::String("{ms}".into()),
+        );
     }
     template
 }
@@ -1933,7 +1966,11 @@ fn assert_retry_variant(variant: &Json, run: &Run) {
     let expected = &variant["expected"];
     let port = run.port.to_string();
     if let Some(stdout) = expected.get("stdoutUtf8") {
-        assert_eq!(run.stdout, stdout.str().replace("{mockPort}", &port), "{name}");
+        assert_eq!(
+            run.stdout,
+            stdout.str().replace("{mockPort}", &port),
+            "{name}"
+        );
     }
     assert_eq!(run.stderr, "", "{name}");
     assert_eq!(
@@ -1947,7 +1984,11 @@ fn assert_retry_variant(variant: &Json, run: &Run) {
     assert_identical_requests(run, name);
     let answers = plan_answers(variant);
     for (at, gap) in request_gaps(run).into_iter().enumerate() {
-        let retry_after = answers.get(at).cloned().flatten().and_then(|(_, header)| header);
+        let retry_after = answers
+            .get(at)
+            .cloned()
+            .flatten()
+            .and_then(|(_, header)| header);
         let (low, high) = wait_range(at + 1, retry_after.as_deref());
         assert!(
             gap + 2 >= low && gap <= high + 1500,
@@ -1970,7 +2011,7 @@ fn assert_retry_variant(variant: &Json, run: &Run) {
     let workspace = run.dirs.workspace.to_string_lossy().into_owned();
     let mut announced = 0;
     for (record, template) in records_run.iter().zip(templates) {
-        let resolved = resolve_template(template, requests);
+        let resolved = resolve_template(template, requests, run.port);
         assert_like(record, &resolved, "", &workspace, &no_extra);
         if record.get("subtype").map(Json::str) == Some("api_retry") {
             let attempt = record["attempt"].integer() as usize;
@@ -2193,11 +2234,17 @@ fn a_refused_connection_is_retried_ten_times() {
             }
             let records = records(&stdout);
             let templates = expected["records"].array();
-            assert_eq!(records.len(), templates.len(), "{name}: {:?}", kinds(&records));
+            assert_eq!(
+                records.len(),
+                templates.len(),
+                "{name}: {:?}",
+                kinds(&records)
+            );
             assert_one_session(&records);
             let workspace = dirs.workspace.to_string_lossy().into_owned();
             for (record, template) in records.iter().zip(templates) {
-                assert_like(record, &resolve_template(template, 0), "", &workspace, &no_extra);
+                let template = resolve_template(template, 0, port);
+                assert_like(record, &template, "", &workspace, &no_extra);
             }
         }
     });
@@ -2259,6 +2306,16 @@ fn a_cut_after_the_status_line_is_retried_and_then_sent_once_without_streaming()
         "reset-after-status-line-on-every-attempt-sj",
     ];
     let names: Vec<&str> = short.iter().chain(&every).copied().collect();
+    // Eleven cuts, then a reply to the request without streaming, which the Turn takes; a case
+    // the comparator was not measured in after cuts at this point (P10-after-status-line-cut.json).
+    let answered = thread::spawn(|| {
+        let mut mock = vec!["--target-model", MODEL];
+        for _ in 0..11 {
+            mock.extend(["--respond", "reset:0"]);
+        }
+        mock.extend(["--respond", "reply:Hello world."]);
+        Run::new(&["-p"], "Say hello.\n", &mock, &[])
+    });
     for (variant, run) in run_plans(&fixture, &names) {
         let name = variant["variant"].str();
         if short.contains(&name) {
@@ -2274,24 +2331,53 @@ fn a_cut_after_the_status_line_is_retried_and_then_sent_once_without_streaming()
         for body in &bodies[1..11] {
             assert_eq!(body, &bodies[0], "{name}");
         }
-        assert_eq!(run.requests[11]["headers"], run.requests[0]["headers"], "{name}");
+        // The same headers, but for the length of the longer body.
+        let headers = |request: &Json| -> Vec<Json> {
+            request["headers"]
+                .array()
+                .iter()
+                .filter(|header| header[0].str() != "Content-Length")
+                .cloned()
+                .collect()
+        };
+        assert_eq!(
+            headers(&run.requests[11]),
+            headers(&run.requests[0]),
+            "{name}"
+        );
         let mut unstreamed = bodies[0].clone();
         set(&mut unstreamed, &["stream"], Json::Bool(false));
         assert_eq!(bodies[11], unstreamed, "{name}");
         let gaps = request_gaps(&run);
-        assert!(gaps[10] < 500, "{name}: the request without streaming waited {gaps:?}");
+        assert!(
+            gaps[10] < 500,
+            "{name}: the request without streaming waited {gaps:?}"
+        );
         if let Some(stdout) = expected.get("stdoutUtf8") {
             assert_eq!(run.stdout, stdout.str(), "{name}");
             continue;
         }
         let records = run.records();
         let templates = expected["records"].array();
-        assert_eq!(records.len(), templates.len(), "{name}: {:?}", kinds(&records));
+        assert_eq!(
+            records.len(),
+            templates.len(),
+            "{name}: {:?}",
+            kinds(&records)
+        );
         let workspace = run.dirs.workspace.to_string_lossy().into_owned();
         for (record, template) in records.iter().zip(templates) {
-            assert_like(record, &resolve_template(template, 12), "", &workspace, &no_extra);
+            let template = resolve_template(template, 12, run.port);
+            assert_like(record, &template, "", &workspace, &no_extra);
         }
     }
+    let run = answered.join().unwrap();
+    assert_eq!(
+        (run.stdout.as_str(), run.stderr.as_str(), run.code),
+        ("Hello world.\n", "", Some(0))
+    );
+    assert_eq!(run.requests.len(), 12);
+    assert!(!run.bodies()[11]["stream"].bool());
 }
 
 /// The live lane (ADR 0017): stream-json output from the local Ollama server's `/v1/messages`.

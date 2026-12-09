@@ -8,7 +8,7 @@ use std::fmt::Write;
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, IsTerminal, Read};
 use std::process::ExitCode;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -17,9 +17,10 @@ use super::failure::{self, CONNECTION_DROPPED};
 use crate::adapters::output::anthropic::Event;
 use crate::adapters::output::settings::PROJECT_FILE;
 use crate::adapters::output::temporary;
+use crate::application::retry::Retrying;
 use crate::domain::session::Message;
 pub(super) use crate::domain::turn::is_blank;
-use crate::domain::turn::{Reply, TurnError, Usage};
+use crate::domain::turn::{Answer, Reply, TurnError, Usage};
 use crate::domain::workspace::PrintValues;
 use records::Records;
 
@@ -80,7 +81,19 @@ where
             Err(code) => code,
         };
     }
-    match send(&messages, &mut |_| {}) {
+    // Text and json output tell a terminal stderr about a long retry wait, and json output only
+    // while stdout is not a terminal (fixtures/print/retry-notice-terminal-stderr.json).
+    let console = io::stderr().is_terminal()
+        && (options.output == OutputFormat::Text || !io::stdout().is_terminal());
+    let mut notices = Notices::new(started);
+    let outcome = send(&messages, &mut |event| {
+        if let (true, Event::Retry(retrying)) = (console, event) {
+            if let Some(notice) = notices.notice(&retrying, Instant::now()) {
+                cli::report(notice);
+            }
+        }
+    });
+    match outcome {
         Ok(reply) => cli::answer(&match options.output {
             OutputFormat::Json => json_line(&result(&reply, started)),
             OutputFormat::Text | OutputFormat::StreamJson => format!("{}\n", reply.text),
@@ -94,8 +107,180 @@ where
             let _ = cli::answer(&format!("{CONNECTION_DROPPED}\n"));
             ExitCode::FAILURE
         }
+        // After its retries, a failure before response content is the turn's result, on stdout
+        // and, on a terminal, on stderr too (fixtures/print/invalid-key-401.json,
+        // retry-notice-terminal-stderr.json).
+        Err(error) if is_unanswered(&error) => {
+            let message = failure::reason(&error);
+            let _ = cli::answer(&match options.output {
+                OutputFormat::Json => {
+                    let failure = Failure::new(&error, started);
+                    json_line(&object(&failure.result(&uuid_v4(), 0)))
+                }
+                OutputFormat::Text | OutputFormat::StreamJson => format!("{message}\n"),
+            });
+            if console {
+                cli::report(&message);
+            }
+            ExitCode::FAILURE
+        }
         Err(error) => fail(&error),
     }
+}
+
+/// Whether `error` is a failure before response content that ends the Turn with the comparator's
+/// message as its result.
+fn is_unanswered(error: &TurnError) -> bool {
+    matches!(
+        error,
+        TurnError::Answered(_)
+            | TurnError::Overloaded(_)
+            | TurnError::Unreachable(_)
+            | TurnError::Cut
+    )
+}
+
+/// The notices about retry waits that print mode writes to a terminal stderr: one before a wait
+/// once the time since the Turn started plus the wait reaches 5 s, at most one per retry, as
+/// `{label} · retrying in {seconds}s · attempt {n} of {max}`, the seconds rounded up
+/// (fixtures/print/retry-notice-terminal-stderr.json, 500x4; static reading of the comparator's
+/// notice rule).
+struct Notices {
+    started: Instant,
+    last: u32,
+}
+
+impl Notices {
+    fn new(started: Instant) -> Notices {
+        Notices { started, last: 0 }
+    }
+
+    /// The notice to write for `retrying`, announced at `now`, if any.
+    fn notice(&mut self, retrying: &Retrying, now: Instant) -> Option<String> {
+        let waited = now.saturating_duration_since(self.started) + retrying.delay;
+        if retrying.attempt <= self.last || waited < Duration::from_secs(5) {
+            return None;
+        }
+        self.last = retrying.attempt;
+        let label = match &retrying.error {
+            TurnError::Answered(answer) => match answer.status {
+                429 => "Rate limited",
+                529 => "API overloaded",
+                401 | 403 => "Authentication failed",
+                _ => "API error",
+            },
+            _ => "API error",
+        };
+        let seconds = retrying.delay.as_millis().div_ceil(1000);
+        Some(format!(
+            "{label} · retrying in {seconds}s · attempt {} of {}",
+            retrying.attempt, retrying.max_retries
+        ))
+    }
+}
+
+/// A Turn that failed before any response content, as its error result reports it: the
+/// comparator's message, the error's status and type or its connection failure, and when the Turn
+/// started (fixtures/print/invalid-key-401.json, rate-limit-429.json and
+/// connection-error-before-response.json, the error results).
+struct Failure<'a> {
+    error: &'a TurnError,
+    started: Instant,
+}
+
+impl<'a> Failure<'a> {
+    fn new(error: &'a TurnError, started: Instant) -> Failure<'a> {
+        Failure { error, started }
+    }
+
+    /// The answer the Turn failed with, if it was one.
+    fn answer(&self) -> Option<&'a Answer> {
+        match self.error {
+            TurnError::Answered(answer) | TurnError::Overloaded(answer) => Some(answer),
+            _ => None,
+        }
+    }
+
+    /// The error result's members, in the fixtures' order, for `session`'s result number `index`.
+    fn result(&self, session: &str, index: usize) -> Vec<(&'static str, String)> {
+        let zero = || "0".to_owned();
+        let mut members = vec![
+            ("duration_api_ms", zero()),
+            ("stop_reason", string("stop_sequence")),
+            ("session_id", string(session)),
+            ("total_cost_usd", zero()),
+            ("usage", failure_usage()),
+            ("modelUsage", "{}".to_owned()),
+            ("permission_denials", "[]".to_owned()),
+            ("terminal_reason", string("api_error")),
+            ("fast_mode_state", string("off")),
+            ("fast_mode_disabled_reason", string("sdk_opt_in_required")),
+            ("subagent_stats", subagent_stats()),
+            ("safety_stops", zero()),
+            ("is_error", "true".to_owned()),
+            ("num_turns", "1".to_owned()),
+            ("subtype", string("success")),
+        ];
+        members.extend(self.kind());
+        members.extend([
+            ("result", string(&failure::reason(self.error))),
+            ("type", string("result")),
+            ("duration_ms", ms(self.started, Instant::now())),
+            ("uuid", string(&uuid_v4())),
+            ("queued_turn_count", zero()),
+            ("result_index", index.to_string()),
+        ]);
+        members
+    }
+
+    /// What kind of failure it was: an answer's status and error type, or, for a request that got
+    /// no response, no status and a failed connection.
+    fn kind(&self) -> Vec<(&'static str, String)> {
+        match self.answer() {
+            Some(answer) => vec![
+                ("api_error_status", answer.status.to_string()),
+                (
+                    "api_error_type",
+                    answer.kind.as_deref().map_or("null".to_owned(), string),
+                ),
+            ],
+            None => vec![
+                ("api_error_status", "null".to_owned()),
+                ("api_error", string("connection_failed")),
+            ],
+        }
+    }
+}
+
+/// The all-zero usage of an error result, in the order the comparator writes it there.
+fn failure_usage() -> String {
+    let zero = || "0".to_owned();
+    object(&[
+        (
+            "output_tokens_details",
+            object(&[("thinking_tokens", zero())]),
+        ),
+        ("input_tokens", zero()),
+        ("cache_creation_input_tokens", zero()),
+        ("cache_read_input_tokens", zero()),
+        ("output_tokens", zero()),
+        (
+            "server_tool_use",
+            object(&zeros(&["web_search_requests", "web_fetch_requests"])),
+        ),
+        ("service_tier", string("standard")),
+        (
+            "cache_creation",
+            object(&zeros(&[
+                "ephemeral_1h_input_tokens",
+                "ephemeral_5m_input_tokens",
+            ])),
+        ),
+        ("inference_geo", string("")),
+        ("iterations", "[]".to_owned()),
+        ("speed", string("standard")),
+        ("fallback_credit", "null".to_owned()),
+    ])
 }
 
 /// Answers the user records on stdin as stream-json records: the first record in a Turn of its

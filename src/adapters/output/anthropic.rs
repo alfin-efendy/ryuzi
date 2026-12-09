@@ -3,15 +3,18 @@
 //! with its own User-Agent and sends no other client's headers (ADR 0017); the user's own
 //! `ANTHROPIC_CUSTOM_HEADERS` are sent after them.
 
+use std::cell::RefCell;
 use std::io::{self, BufRead, Read};
+use std::net::Shutdown;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
 use super::http::{self, Endpoint};
 use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
+use crate::application::retry::{self, Interrupt, Retrying, Streaming};
 use crate::domain::session::Message;
-use crate::domain::turn::{reminder, Reply, Timeline, TurnError, Usage};
+use crate::domain::turn::{reminder, Answer, Connection, Limit, Reply, Timeline, TurnError, Usage};
 
 /// The Messages API version the request and stream follow.
 const API_VERSION: &str = "2023-06-01";
@@ -58,6 +61,9 @@ pub enum Event {
     Block(Box<Part>),
     /// A reply with no visible output is followed up with this text (ADR 0039).
     FollowUp(&'static str),
+    /// A request failed before any response content and is sent again after this wait (ADR
+    /// 0040).
+    Retry(Retrying),
 }
 
 /// A complete text or thinking block, with the message it belongs to: the message's ID and Model
@@ -91,6 +97,9 @@ pub enum Block {
 /// that refuses them.
 pub struct Anthropic {
     endpoint: Result<Endpoint, String>,
+    /// The `host:port` of the base URL when it is not the Anthropic API's own, which the
+    /// comparator names in its messages for server errors.
+    gateway: Option<String>,
     api_key: Option<String>,
     custom_headers: Result<Vec<(String, String)>, String>,
 }
@@ -106,10 +115,12 @@ impl Anthropic {
     pub fn new(var: impl Fn(&str) -> Option<String>) -> Anthropic {
         let var = |name| var(name).filter(|value: &String| !value.is_empty());
         let base_url = var("ANTHROPIC_BASE_URL").unwrap_or_else(|| DEFAULT_BASE_URL.to_owned());
+        let endpoint = Endpoint::parse(&base_url).ok_or_else(|| {
+            format!("{base_url} is not a plain http:// URL, which this build cannot reach yet")
+        });
         Anthropic {
-            endpoint: Endpoint::parse(&base_url).ok_or_else(|| {
-                format!("{base_url} is not a plain http:// URL, which this build cannot reach yet")
-            }),
+            gateway: endpoint.as_ref().ok().map(Endpoint::host_header),
+            endpoint,
             api_key: var("ANTHROPIC_API_KEY"),
             custom_headers: custom_headers(&var("ANTHROPIC_CUSTOM_HEADERS").unwrap_or_default()),
         }
@@ -128,21 +139,24 @@ impl Anthropic {
     }
 
     /// Sends `messages`, the history and the prompt, to `model` with the environment's key, reports
-    /// the stream's events to `event` as they arrive, and reads the streamed reply to its end.
+    /// the stream's events to `event` as they arrive, and reads the streamed reply to its end;
+    /// `interrupt` ends the Turn.
     pub fn converse(
         &self,
         model: &str,
         messages: &[Message],
         event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
         let api_key = self.api_key.as_deref().unwrap_or_default();
-        self.send(model, messages, api_key, &mut |_| {}, event)
+        self.send(model, messages, api_key, &mut |_| {}, event, interrupt)
     }
 
     /// Sends `messages` to `model` with `api_key`, reports each part of the reply to `delta` and
     /// the stream's events to `event` as they arrive, and reads the reply to its end. A reply
     /// with no visible output is followed up once, with the same messages and the follow-up's
-    /// text, and the Turn's reply is the follow-up's (ADR 0039).
+    /// text, and the Turn's reply is the follow-up's (ADR 0039). Each request is retried before
+    /// response content as ADR 0009 rules (ADR 0040).
     fn send(
         &self,
         model: &str,
@@ -150,30 +164,78 @@ impl Anthropic {
         api_key: &str,
         delta: &mut dyn FnMut(Delta),
         event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
-        let reply = self.exchange(model, messages, None, api_key, delta, event)?;
+        let mut request = Exchange {
+            model,
+            messages,
+            follow_up: None,
+            api_key,
+            streaming: Streaming::On,
+        };
+        let reply = self.attempts(&request, delta, event, interrupt)?;
         let Some(follow_up) = reply.follow_up() else {
             return Ok(reply);
         };
         event(Event::FollowUp(follow_up));
-        let next = self.exchange(model, messages, Some(follow_up), api_key, delta, event)?;
+        request.follow_up = Some(follow_up);
+        let next = self.attempts(&request, delta, event, interrupt)?;
         Ok(reply.followed_by(next))
     }
 
-    /// One request of a Turn: `messages`, with `follow_up`'s text after the prompt when there is
-    /// one. A custom header value that cannot be sent, or a base URL this build cannot reach,
-    /// refuses the turn before any request. Once the response has started, a connection that ends
-    /// before the message is complete, by a reset or an orderly close, drops the Turn, which is
-    /// not re-sent (ADR 0009).
-    fn exchange(
+    /// Sends `request` with the retries ADR 0009 allows before response content, reporting each
+    /// wait to `delta` and `event`, and to `delta` each time the request goes out again.
+    fn attempts(
         &self,
-        model: &str,
-        messages: &[Message],
-        follow_up: Option<&str>,
-        api_key: &str,
+        request: &Exchange<'_>,
         delta: &mut dyn FnMut(Delta),
         event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
+        let sinks = RefCell::new((delta, event));
+        let mut first = true;
+        retry::send(
+            interrupt,
+            &mut |streaming| {
+                let mut sinks = sinks.borrow_mut();
+                let (delta, event) = &mut *sinks;
+                if !std::mem::take(&mut first) {
+                    delta(Delta::Resent);
+                }
+                let attempt = Exchange {
+                    streaming,
+                    ..*request
+                };
+                self.exchange(&attempt, *delta, *event, interrupt)
+            },
+            &mut |retrying| {
+                let mut sinks = sinks.borrow_mut();
+                (sinks.0)(Delta::Retry(retrying.clone()));
+                (sinks.1)(Event::Retry(retrying.clone()));
+            },
+        )
+    }
+
+    /// One attempt at one request of a Turn: `messages`, with `follow_up`'s text after the prompt
+    /// when there is one, streamed or not. A custom header value that cannot be sent, or a base
+    /// URL this build cannot reach, refuses the turn before any request. A failure before any
+    /// response content says how the request failed, for the retry rules. Once the message has
+    /// started, a connection that ends before the message is complete, by a reset or an orderly
+    /// close, drops the Turn, which is not re-sent (ADR 0009). `interrupt` closes the connection.
+    fn exchange(
+        &self,
+        request: &Exchange<'_>,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        let Exchange {
+            model,
+            messages,
+            follow_up,
+            api_key,
+            streaming,
+        } = *request;
         let custom_headers = self
             .custom_headers
             .as_ref()
@@ -182,7 +244,7 @@ impl Anthropic {
             .endpoint
             .as_ref()
             .map_err(|why| failed(format!("cannot reach the Provider: {why}")))?;
-        let body = request_body(model, messages, follow_up);
+        let body = request_body(model, messages, follow_up, streaming);
         let mut headers = vec![
             ("Accept", "application/json"),
             ("Content-Type", "application/json"),
@@ -197,23 +259,177 @@ impl Anthropic {
         );
         let target = endpoint.target("/v1/messages");
         let sent = Instant::now();
-        let response = http::post(endpoint, &target, &headers, body.as_bytes())
-            .map_err(|error| failed(format!("cannot reach the Provider: {error}")))?;
-        let status = response.status;
-        let request_id = request_id(|name| response.header(name));
-        let mut body = response.body();
-        if status != 200 {
-            let mut text = String::new();
-            let _ = body.read_to_string(&mut text);
-            return Err(TurnError::Answered {
-                status,
-                message: error_message(&text).unwrap_or(text),
+        let mut connected = |stream: &std::net::TcpStream| {
+            if let Ok(stream) = stream.try_clone() {
+                interrupt.on_set(Box::new(move || {
+                    let _ = stream.shutdown(Shutdown::Both);
+                }));
+            }
+        };
+        let outcome = http::post(endpoint, &target, &headers, body.as_bytes(), &mut connected)
+            .map_err(unreached)
+            .and_then(|response| {
+                let request_id = request_id(|name| response.header(name));
+                if response.status != 200 {
+                    return Err(self.answer(response, request_id));
+                }
+                match streaming {
+                    Streaming::On => {
+                        let mut stream = Stream::new(sent, model, request_id);
+                        read_events(response.body(), |data| stream.apply(data, delta, event))?;
+                        stream.finish(model)
+                    }
+                    Streaming::Off => {
+                        unstreamed(response.body(), sent, model, request_id, delta, event)
+                    }
+                }
             });
-        }
-        let mut stream = Stream::new(sent, model, request_id);
-        read_events(body, |data| stream.apply(data, delta, event))?;
-        stream.finish(model)
+        interrupt.clear_close();
+        outcome.map_err(|error| match interrupt.is_set() {
+            true => TurnError::Interrupted,
+            false => error,
+        })
     }
+
+    /// The error status `response` answered with, read to its end.
+    fn answer(&self, response: http::Response, request_id: Option<String>) -> TurnError {
+        let headers: Vec<(&str, Option<String>)> = ANSWER_HEADERS
+            .iter()
+            .map(|name| (*name, response.header(name).map(str::to_owned)))
+            .collect();
+        let status = response.status;
+        let mut text = String::new();
+        let _ = response.body().read_to_string(&mut text);
+        let header = |name: &str| {
+            headers
+                .iter()
+                .find(|(other, _)| *other == name)
+                .and_then(|(_, value)| value.as_deref())
+        };
+        answered(status, header, &text, request_id, self.gateway.clone())
+    }
+}
+
+/// The headers of an error response that bear on a retry or on how the error is shown.
+const ANSWER_HEADERS: [&str; 4] = [
+    "retry-after",
+    "x-should-retry",
+    "anthropic-ratelimit-unified-representative-claim",
+    "anthropic-ratelimit-unified-reset",
+];
+
+/// The answer of an error `status` with `body`, its headers as `header` gives them: the error's
+/// message and type from the body (the whole body when it names no message), the request's ID,
+/// the `retry-after` and `x-should-retry` headers, the rate limit the Provider names as the one
+/// the request reached, and the server's `gateway`.
+fn answered<'a>(
+    status: u16,
+    header: impl Fn(&str) -> Option<&'a str>,
+    body: &str,
+    request_id: Option<String>,
+    gateway: Option<String>,
+) -> TurnError {
+    let owned = |name: &str| header(name).map(str::to_owned);
+    let limit = owned("anthropic-ratelimit-unified-representative-claim").map(|claim| Limit {
+        claim,
+        reset: header("anthropic-ratelimit-unified-reset")
+            .and_then(|reset| reset.trim().parse().ok()),
+    });
+    let parsed: Option<Value> = serde_json::from_str(body).ok();
+    let field = |name: &str| {
+        parsed
+            .as_ref()
+            .and_then(|parsed| parsed["error"][name].as_str())
+            .map(str::to_owned)
+    };
+    TurnError::Answered(Box::new(Answer {
+        status,
+        message: field("message").unwrap_or_else(|| body.to_owned()),
+        kind: field("type"),
+        request_id,
+        retry_after: owned("retry-after"),
+        should_retry: owned("x-should-retry"),
+        limit,
+        gateway,
+    }))
+}
+
+/// One request of a Turn: its Model, messages and the follow-up's text, if any, the key it is sent
+/// with, and whether it is streamed.
+#[derive(Clone, Copy)]
+struct Exchange<'a> {
+    model: &'a str,
+    messages: &'a [Message],
+    follow_up: Option<&'static str>,
+    api_key: &'a str,
+    streaming: Streaming,
+}
+
+/// How a request that got no response head failed: a refused connection, or one closed or reset
+/// before the status line. A response that is not HTTP is not one the retry rules know.
+fn unreached(failure: http::Failure) -> TurnError {
+    match failure {
+        http::Failure::Connect(error) if error.kind() == io::ErrorKind::ConnectionRefused => {
+            TurnError::Unreachable(Connection::Refused)
+        }
+        http::Failure::Connect(error) => {
+            TurnError::Unreachable(Connection::Other(error.to_string()))
+        }
+        http::Failure::Exchange(error) if error.kind() == io::ErrorKind::InvalidData => {
+            failed(format!("cannot reach the Provider: {error}"))
+        }
+        http::Failure::Exchange(_) => TurnError::Unreachable(Connection::Dropped),
+    }
+}
+
+/// The reply of a request sent without streaming: one JSON message, whose text blocks are reported
+/// to `delta` and `event` as completed blocks. A body cut before its end is a cut connection.
+fn unstreamed(
+    mut body: Box<dyn BufRead>,
+    sent: Instant,
+    model: &str,
+    request_id: Option<String>,
+    delta: &mut dyn FnMut(Delta),
+    event: &mut dyn FnMut(Event),
+) -> Result<Reply, TurnError> {
+    let mut text = String::new();
+    if body.read_to_string(&mut text).is_err() {
+        return Err(TurnError::Unreachable(Connection::Dropped));
+    }
+    let message: Value = serde_json::from_str(&text)
+        .map_err(|error| failed(format!("unreadable reply: {error}")))?;
+    let first_event = Instant::now();
+    let mut stream = Stream::new(sent, model, request_id);
+    stream.first_event = Some(first_event);
+    stream.started = true;
+    if let Some(id) = message["id"].as_str() {
+        stream.message_id = id.to_owned();
+    }
+    if let Some(served) = message["model"].as_str() {
+        stream.model = served.to_owned();
+    }
+    if message["usage"].is_object() {
+        stream.started_usage = Some(message["usage"].to_string());
+    }
+    stream.count(&message["usage"]);
+    let blocks = message["content"].as_array().cloned().unwrap_or_default();
+    for block in blocks.iter().filter(|block| block["type"] == "text") {
+        let text = block["text"].as_str().unwrap_or_default();
+        delta(Delta::BlockStart { thinking: false });
+        stream.push_text(Some(text), first_event, delta);
+        delta(Delta::BlockEnd);
+        event(Event::Block(Box::new(Part {
+            message_id: stream.message_id.clone(),
+            model: stream.model.clone(),
+            request_id: stream.request_id.clone(),
+            started_usage: stream.started_usage.clone(),
+            usage: stream.usage.clone(),
+            block: Block::Text(text.to_owned()),
+        })));
+    }
+    stream.stop_reason = message["stop_reason"].as_str().map(str::to_owned);
+    stream.complete = true;
+    stream.finish(model)
 }
 
 /// The Anthropic adapter as the shell's Provider. Its catalog is not read: login sends no request
@@ -236,6 +452,7 @@ impl Provider for Anthropic {
         request: &Request,
         credential: &Credential,
         delta: &mut dyn FnMut(Delta),
+        interrupt: &Interrupt,
     ) -> Result<(), TurnError> {
         self.send(
             &request.model,
@@ -243,6 +460,7 @@ impl Provider for Anthropic {
             credential.secret(),
             delta,
             &mut |_| {},
+            interrupt,
         )
         .map(|_| ())
     }
@@ -310,9 +528,15 @@ fn line_break(value: &str) -> Option<String> {
 }
 
 /// The request: the Model ID unchanged, each message's text as its one text block, thinking off
-/// and a streamed reply. A follow-up's prompt gains a LF and its text follows as a system
-/// reminder in the same message (fixtures/print/no-content-block-follow-up.json).
-fn request_body(model: &str, messages: &[Message], follow_up: Option<&str>) -> String {
+/// and a streamed reply, or with `Streaming::Off` the same request with `stream` false. A
+/// follow-up's prompt gains a LF and its text follows as a system reminder in the same message
+/// (fixtures/print/no-content-block-follow-up.json).
+fn request_body(
+    model: &str,
+    messages: &[Message],
+    follow_up: Option<&str>,
+    streaming: Streaming,
+) -> String {
     let last = messages.len().saturating_sub(1);
     let messages: Vec<Value> = messages
         .iter()
@@ -331,9 +555,10 @@ fn request_body(model: &str, messages: &[Message], follow_up: Option<&str>) -> S
         })
         .collect();
     format!(
-        r#"{{"model":{},"messages":{},"max_tokens":{MAX_OUTPUT_TOKENS},"thinking":{{"type":"disabled"}},"stream":true}}"#,
+        r#"{{"model":{},"messages":{},"max_tokens":{MAX_OUTPUT_TOKENS},"thinking":{{"type":"disabled"}},"stream":{}}}"#,
         Value::from(model),
-        Value::from(messages)
+        Value::from(messages),
+        streaming == Streaming::On
     )
 }
 
@@ -345,12 +570,6 @@ fn request_id<'a>(header: impl Fn(&str) -> Option<&'a str>) -> Option<String> {
         .into_iter()
         .find_map(|name| header(name).filter(|id| !id.is_empty()))
         .map(str::to_owned)
-}
-
-/// The `error.message` of an API error body.
-fn error_message(body: &str) -> Option<String> {
-    let body: Value = serde_json::from_str(body).ok()?;
-    body["error"]["message"].as_str().map(str::to_owned)
 }
 
 /// Calls `apply` with the data of each server-sent event, in order, until the body ends or
@@ -413,8 +632,10 @@ struct Stream {
     request_id: Option<String>,
     /// The usage object of `message_start`, as the Provider sent it.
     started_usage: Option<String>,
+    /// Whether message_start arrived: from then on the Provider has served the request.
+    started: bool,
     /// The text or thinking block being streamed.
-    block: Option<Streaming>,
+    block: Option<OpenBlock>,
     /// Whether a content block of any type has started and not stopped.
     in_block: bool,
     stop_reason: Option<String>,
@@ -427,7 +648,7 @@ struct Stream {
 
 /// A text or thinking block being streamed: its index, its text so far and, for thinking, its
 /// signature, and when it started.
-struct Streaming {
+struct OpenBlock {
     index: u64,
     thinking: bool,
     text: String,
@@ -446,6 +667,7 @@ impl Stream {
             model: model.to_owned(),
             request_id,
             started_usage: None,
+            started: false,
             block: None,
             in_block: false,
             stop_reason: None,
@@ -474,6 +696,7 @@ impl Stream {
         }
         match kind {
             Some("message_start") => {
+                self.started = true;
                 let message = &event["message"];
                 if let Some(id) = message["id"].as_str() {
                     self.message_id = id.to_owned();
@@ -497,7 +720,7 @@ impl Stream {
                     _ => return Ok(false),
                 };
                 delta(Delta::BlockStart { thinking });
-                self.block = Some(Streaming {
+                self.block = Some(OpenBlock {
                     index: event["index"].as_u64().unwrap_or_default(),
                     thinking,
                     text: String::new(),
@@ -662,12 +885,16 @@ impl Stream {
 
     /// The complete reply to a request for `model`. The message is complete once message_stop
     /// arrived, or, as on the comparator, once message_delta gave a stop reason with no block
-    /// open and no content event after it. A stream that ended before then dropped the Turn,
-    /// with the usage reported until then.
+    /// open and no content event after it. A stream that ended before message_start was cut
+    /// before any response content (P08-dropped-stream.json's boundary); one that ended after it
+    /// and before the message was complete dropped the Turn, with the usage reported until then.
     fn finish(self, model: &str) -> Result<Reply, TurnError> {
         let complete = self.complete || (self.stop_reason_last && !self.in_block);
         let (true, Some(first_event)) = (complete, self.first_event) else {
-            return Err(TurnError::Dropped(Box::new(self.usage)));
+            return Err(match self.started {
+                false => TurnError::Cut,
+                true => TurnError::Dropped(Box::new(self.usage)),
+            });
         };
         Ok(Reply {
             model: model.to_owned(),
@@ -700,8 +927,13 @@ mod tests {
     #[test]
     fn the_request_carries_the_prompt_unchanged_as_the_last_user_text_block() {
         let messages = [Message::User("Say \"hi\".\n".into())];
-        let body: Value =
-            serde_json::from_str(&request_body("claude-opus-5-5", &messages, None)).unwrap();
+        let body: Value = serde_json::from_str(&request_body(
+            "claude-opus-5-5",
+            &messages,
+            None,
+            Streaming::On,
+        ))
+        .unwrap();
         assert_eq!(body["model"], "claude-opus-5-5");
         assert_eq!(body["messages"][0]["role"], "user");
         assert_eq!(body["messages"][0]["content"][0]["text"], "Say \"hi\".\n");
@@ -893,7 +1125,8 @@ mod tests {
             Message::User("Say hello.\n".into()),
         ];
         let body: Value =
-            serde_json::from_str(&request_body("m", &messages, Some("Nudge."))).unwrap();
+            serde_json::from_str(&request_body("m", &messages, Some("Nudge."), Streaming::On))
+                .unwrap();
         let text = |text: &str| serde_json::json!({"type": "text", "text": text});
         assert_eq!(
             body["messages"][0]["content"],
@@ -919,7 +1152,14 @@ mod tests {
             Message::Assistant("Two.".into()),
             Message::User("Three.".into()),
         ];
-        let body: Value = serde_json::from_str(&request_body("m", &messages, None)).unwrap();
+        let body: Value =
+            serde_json::from_str(&request_body("m", &messages, None, Streaming::On)).unwrap();
+        // Without streaming, the same request with stream false.
+        let unstreamed: Value =
+            serde_json::from_str(&request_body("m", &messages, None, Streaming::Off)).unwrap();
+        let mut streamed = body.clone();
+        streamed["stream"] = Value::Bool(false);
+        assert_eq!(unstreamed, streamed);
         assert_eq!(body["messages"][1]["role"], "assistant");
         assert_eq!(body["messages"][1]["content"][0]["text"], "Two.");
         assert_eq!(body["messages"][2]["role"], "user");
@@ -982,7 +1222,8 @@ mod tests {
             stream.finish("m").unwrap_err(),
             TurnError::Dropped(Box::default())
         );
-        assert_eq!(events("").unwrap_err(), TurnError::Dropped(Box::default()));
+        // A body that ends before message_start was cut before any response content.
+        assert_eq!(events("").unwrap_err(), TurnError::Cut);
     }
 
     /// Once message_delta has given a stop reason, with no block open and no content event after
@@ -1270,11 +1511,13 @@ mod tests {
         );
         let refused = Anthropic {
             endpoint: Ok(Endpoint::parse("http://127.0.0.1:9").unwrap()),
+            gateway: None,
             api_key: Some("k".to_owned()),
             custom_headers: custom_headers("X-C09-Ctl: a\rb"),
         };
+        let messages = [Message::User("hi".into())];
         assert!(matches!(
-            refused.converse("m", &[Message::User("hi".into())], &mut |_| {}),
+            refused.converse("m", &messages, &mut |_| {}, &Interrupt::default()),
             Err(TurnError::Invalid(_))
         ));
     }
@@ -1326,8 +1569,9 @@ mod tests {
                 model: "m".into(),
                 messages: vec![Message::User("hi".into())],
             };
+            let key = Credential::api_key("k");
             assert_eq!(
-                anthropic.stream(&request, &Credential::api_key("k"), &mut |_| {}),
+                anthropic.stream(&request, &key, &mut |_| {}, &Interrupt::default()),
                 Err(TurnError::Failed(format!(
                     "cannot reach the Provider: {url} is not a plain http:// URL, which this \
                      build cannot reach yet"
@@ -1336,10 +1580,96 @@ mod tests {
         }
     }
 
+    /// An error answer names the body's message and type, or the whole body when it is not an
+    /// API error; the headers that bear on a retry, as sent; and the rate limit of a rejected
+    /// request (fixtures/print/rate-limit-unified-429.json).
     #[test]
-    fn api_error_bodies_name_their_message() {
+    fn error_answers_name_their_message_type_and_retry_headers() {
         let body = r#"{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}"#;
-        assert_eq!(error_message(body).as_deref(), Some("invalid x-api-key"));
-        assert_eq!(error_message("not json"), None);
+        let none = |_: &str| None;
+        let TurnError::Answered(answer) = answered(401, none, body, Some("req_1".into()), None)
+        else {
+            panic!("not an answer");
+        };
+        assert_eq!(
+            *answer,
+            Answer {
+                status: 401,
+                message: "invalid x-api-key".into(),
+                kind: Some("authentication_error".into()),
+                request_id: Some("req_1".into()),
+                ..Answer::default()
+            }
+        );
+        let TurnError::Answered(answer) = answered(502, none, "Bad gateway", None, None) else {
+            panic!("not an answer");
+        };
+        assert_eq!(
+            (answer.message.as_str(), answer.kind),
+            ("Bad gateway", None)
+        );
+        let headers = [
+            ("retry-after", "2"),
+            ("x-should-retry", "false"),
+            (
+                "anthropic-ratelimit-unified-representative-claim",
+                "five_hour",
+            ),
+            ("anthropic-ratelimit-unified-reset", "1800000000"),
+        ];
+        let header = |name: &str| {
+            headers
+                .iter()
+                .find(|(other, _)| *other == name)
+                .map(|(_, value)| *value)
+        };
+        let gateway = Some("127.0.0.1:9".to_owned());
+        let TurnError::Answered(answer) = answered(429, header, body, None, gateway.clone()) else {
+            panic!("not an answer");
+        };
+        assert_eq!(answer.retry_after.as_deref(), Some("2"));
+        assert_eq!(answer.should_retry.as_deref(), Some("false"));
+        assert_eq!(
+            answer.limit,
+            Some(Limit {
+                claim: "five_hour".into(),
+                reset: Some(1_800_000_000)
+            })
+        );
+        assert_eq!(answer.gateway, gateway);
+    }
+
+    /// A request sent without streaming gets one JSON message: its text blocks are reported as
+    /// completed blocks and joined into the reply, with its usage and stop reason.
+    #[test]
+    fn an_unstreamed_reply_is_read_from_one_json_message() {
+        let body = r#"{"id":"msg_1","type":"message","role":"assistant","model":"served","content":[{"type":"text","text":"Hello "},{"type":"text","text":"world."}],"stop_reason":"end_turn","usage":{"input_tokens":12,"output_tokens":5}}"#;
+        let (mut parts, mut blocks) = (Vec::new(), Vec::new());
+        let reply = unstreamed(
+            Box::new(body.as_bytes()),
+            Instant::now(),
+            "m",
+            Some("req_1".into()),
+            &mut |delta| parts.push(delta),
+            &mut |event| {
+                if let Event::Block(part) = event {
+                    blocks.push(*part)
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!(reply.text, "Hello world.");
+        assert_eq!(reply.stop_reason.as_deref(), Some("end_turn"));
+        assert_eq!(
+            (reply.usage.input_tokens, reply.usage.output_tokens),
+            (12, 5)
+        );
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[1].block, Block::Text("world.".into()));
+        assert_eq!(
+            (blocks[0].message_id.as_str(), blocks[0].model.as_str()),
+            ("msg_1", "served")
+        );
+        assert_eq!(parts[0], Delta::BlockStart { thinking: false });
     }
 }

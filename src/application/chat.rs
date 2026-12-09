@@ -6,6 +6,7 @@
 use std::fmt;
 use std::sync::Arc;
 
+use super::retry::{Interrupt, Retrying};
 use crate::domain::model::{ModelRef, Offer, SelectedModel, Unresolved};
 use crate::domain::session::{Choice, Denied, Intent, Login, Message, Session};
 use crate::domain::turn::TurnError;
@@ -18,12 +19,15 @@ pub trait Provider: Send + Sync {
     fn name(&self) -> &str;
     /// Logs in with `credential` and reads the Provider's catalog.
     fn connect(&self, credential: &Credential) -> Result<Catalog, String>;
-    /// Sends `request` and reports each part of the streamed reply as it arrives.
+    /// Sends `request`, with the retries ADR 0009 allows before response content, and reports
+    /// each part of the streamed reply, and each wait before a retry, as it arrives; `interrupt`
+    /// ends it.
     fn stream(
         &self,
         request: &Request,
         credential: &Credential,
         delta: &mut dyn FnMut(Delta),
+        interrupt: &Interrupt,
     ) -> Result<(), TurnError>;
 }
 
@@ -53,6 +57,10 @@ pub enum Delta {
     Thinking(String),
     /// The text or thinking block is complete.
     BlockEnd,
+    /// The request failed before any response content and is sent again after this wait.
+    Retry(Retrying),
+    /// The wait is over and the request is being sent again.
+    Resent,
 }
 
 /// A secret that gives access to a Provider. Only API keys exist so far.
@@ -193,9 +201,14 @@ impl Outgoing {
         self.provider.id()
     }
 
-    /// Sends the request and reports the reply's parts as they arrive.
-    pub fn run(&self, delta: &mut dyn FnMut(Delta)) -> Result<(), TurnError> {
-        self.provider.stream(&self.request, &self.credential, delta)
+    /// Sends the request and reports the reply's parts as they arrive; `interrupt` ends it.
+    pub fn run(
+        &self,
+        delta: &mut dyn FnMut(Delta),
+        interrupt: &Interrupt,
+    ) -> Result<(), TurnError> {
+        self.provider
+            .stream(&self.request, &self.credential, delta, interrupt)
     }
 }
 

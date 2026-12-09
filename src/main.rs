@@ -15,6 +15,7 @@ use adapters::output::profile::{self, GlobalState};
 use adapters::output::{git_ignore, repository, settings, temporary};
 use application::chat::{Chat, LogoutError, Provider};
 use application::model::ModelSources;
+use application::retry::Interrupt;
 use application::workspace::{Opening, Profile};
 use domain::session::Message;
 use domain::workspace::{ProjectValues, TrustRoot};
@@ -99,7 +100,7 @@ fn main() -> ExitCode {
                             if std::mem::take(&mut ignore_local_settings) {
                                 let _ = git_ignore::ignore_local_settings();
                             }
-                            provider.converse(&model, messages, event)
+                            provider.converse(&model, messages, event, &Interrupt::default())
                         }
                     };
                     (model, send)

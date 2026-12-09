@@ -17,6 +17,7 @@ use crate::adapters::output::process;
 use crate::application::chat::{
     Chat, Credential, Delta, LoggedIn, LoginError, LogoutError, Outgoing,
 };
+use crate::application::retry::Interrupt;
 use crate::domain::model::ModelRef;
 use crate::domain::session::{Choice, Consent, Denied, Login};
 use crate::domain::turn::{is_blank, TurnError};
@@ -482,6 +483,8 @@ impl Conversation {
                     }
                     _ => running.end_block(transcript),
                 },
+                // The shell does not show the waits before a retry yet.
+                Ok(Event::Delta(Delta::Retry(_) | Delta::Resent)) => {}
                 Ok(Event::End(result)) => break result,
                 Err(TryRecvError::Empty) => return,
                 Err(TryRecvError::Disconnected) => {
@@ -506,9 +509,9 @@ impl Conversation {
             }
             // An error status is shown as the comparator's API error notice
             // (fixtures/terminal/error-400-120x40.json).
-            Err(TurnError::Answered { status, message }) => {
+            Err(error @ TurnError::Answered(_)) => {
                 self.chat.fail();
-                transcript.push(Entry::Notice(format!("API Error: {status} {message}")));
+                transcript.push(Entry::Notice(failure::reason(&error).into_owned()));
             }
             Err(error) => {
                 self.chat.fail();
@@ -735,9 +738,12 @@ fn start(outgoing: Outgoing, now: Instant) -> Running {
     let (send, events) = mpsc::channel();
     thread::spawn(move || {
         let parts = send.clone();
-        let result = outgoing.run(&mut |delta| {
-            let _ = parts.send(Event::Delta(delta));
-        });
+        let result = outgoing.run(
+            &mut |delta| {
+                let _ = parts.send(Event::Delta(delta));
+            },
+            &Interrupt::default(),
+        );
         let _ = send.send(Event::End(result));
     });
     Running {

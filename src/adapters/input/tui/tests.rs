@@ -17,7 +17,7 @@ use crate::adapters::output::profile::tests::Scratch;
 use crate::adapters::output::recording::Recording;
 use crate::application::chat::{Credential, CredentialStore, Delta, Provider, Request};
 use crate::domain::session::Message;
-use crate::domain::turn::TurnError;
+use crate::domain::turn::{Answer, TurnError};
 
 const WIDTH: usize = 120;
 const HEIGHT: usize = 40;
@@ -1798,10 +1798,11 @@ fn the_thinking_times_follow_the_turn_and_the_blocks() {
 /// Turn with the API error under the prompt, as a notice, and no completion row.
 #[test]
 fn a_request_answered_with_400_shows_the_api_error() {
-    let failure = TurnError::Answered {
+    let failure = TurnError::Answered(Box::new(Answer {
         status: 400,
         message: "mock-provider: invalid request".into(),
-    };
+        ..Answer::default()
+    }));
     let mut boot = Boot::default();
     let (mut shell, release) = scripted(&mut boot, Vec::new(), Some(failure));
     shell.enter("Say hello.");

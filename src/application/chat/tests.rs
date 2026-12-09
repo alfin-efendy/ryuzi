@@ -59,11 +59,14 @@ fn model(provider: &str, id: &str) -> ModelRef {
 fn run(outgoing: &Outgoing) -> String {
     let mut text = String::new();
     outgoing
-        .run(&mut |delta| {
-            if let Delta::Text(piece) = delta {
-                text.push_str(&piece);
-            }
-        })
+        .run(
+            &mut |delta| {
+                if let Delta::Text(piece) = delta {
+                    text.push_str(&piece);
+                }
+            },
+            &Interrupt::default(),
+        )
         .unwrap();
     text
 }

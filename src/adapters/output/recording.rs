@@ -5,6 +5,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
 use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
+use crate::application::retry::Interrupt;
 use crate::domain::turn::TurnError;
 
 pub struct Recording {
@@ -129,6 +130,7 @@ impl Provider for Recording {
         request: &Request,
         credential: &Credential,
         delta: &mut dyn FnMut(Delta),
+        _interrupt: &Interrupt,
     ) -> Result<(), TurnError> {
         self.keys
             .lock()

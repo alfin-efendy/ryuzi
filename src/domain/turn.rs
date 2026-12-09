@@ -160,19 +160,67 @@ pub fn is_whitespace(c: char) -> bool {
 }
 
 /// Why a prompt got no reply.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TurnError {
     /// The request was sent but did not end in a complete reply; holds the reason.
     Failed(String),
-    /// The Provider answered the request with an error status; holds it and the error's message,
-    /// or the response's body when it names none.
-    Answered { status: u16, message: String },
+    /// The Provider answered the request with an error status, before any response content.
+    Answered(Box<Answer>),
+    /// The Provider answered three requests in a row as overloaded (529); holds the last answer.
+    Overloaded(Box<Answer>),
+    /// The request got no response: the connection could not be made, or it ended before the
+    /// status line.
+    Unreachable(Connection),
+    /// The connection ended after the status line and headers, before the message started: no
+    /// response content had arrived.
+    Cut,
     /// The connection ended after the response started and before the message was complete; holds
     /// the usage the Provider reported. The Turn is not re-sent (ADR 0009).
     Dropped(Box<Usage>),
     /// The Provider's settings cannot make a valid request, so nothing was sent; holds the
     /// message that says which setting to fix.
     Invalid(String),
+    /// The user interrupted the Turn before its reply was complete.
+    Interrupted,
+}
+
+/// An error status a Provider answered a request with, and what its response said about it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Answer {
+    pub status: u16,
+    /// The error's message, or the response's body when it names none.
+    pub message: String,
+    /// The error's type, as the body names it.
+    pub kind: Option<String>,
+    /// The request's ID, as the response's headers name it.
+    pub request_id: Option<String>,
+    /// The `retry-after` and `x-should-retry` headers, as sent.
+    pub retry_after: Option<String>,
+    pub should_retry: Option<String>,
+    /// The rate limit a rejected request reached, as the `anthropic-ratelimit-unified-*` headers
+    /// name it.
+    pub limit: Option<Limit>,
+    /// The `host:port` of the server requests went to, when it is not the Provider's own.
+    pub gateway: Option<String>,
+}
+
+/// A rate limit a request reached: the limit's name, as the Provider claims it, and when it
+/// resets, in seconds since the Unix epoch, if it says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Limit {
+    pub claim: String,
+    pub reset: Option<u64>,
+}
+
+/// How a request got no response.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Connection {
+    /// Nothing accepted the connection.
+    Refused,
+    /// The connection was closed or reset before the status line.
+    Dropped,
+    /// It could not be made for another reason, which this holds.
+    Other(String),
 }
 
 #[cfg(test)]

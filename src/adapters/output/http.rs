@@ -47,7 +47,7 @@ impl Endpoint {
     }
 
     /// The `Host` header value: the host, and the port unless it is HTTP's default.
-    fn host_header(&self) -> String {
+    pub fn host_header(&self) -> String {
         match self.port {
             80 => self.host.clone(),
             port => format!("{}:{port}", self.host),
@@ -93,16 +93,40 @@ impl Response {
     }
 }
 
+/// Why a request got no response head.
+#[derive(Debug)]
+pub enum Failure {
+    /// The connection could not be made.
+    Connect(io::Error),
+    /// The connection was made, but sending the request or reading the response head failed: the
+    /// server closed or reset it, or answered with something other than HTTP.
+    Exchange(io::Error),
+}
+
 /// Sends a POST request with `headers`, in order, then `Host` and `Content-Length`, and reads the
-/// response head.
+/// response head. `connected` is given the connection once it is made, so that another thread can
+/// shut it down.
 pub fn post(
     endpoint: &Endpoint,
     target: &str,
     headers: &[(&str, &str)],
     body: &[u8],
-) -> io::Result<Response> {
+    connected: &mut dyn FnMut(&TcpStream),
+) -> Result<Response, Failure> {
     let host = endpoint.host.trim_start_matches('[').trim_end_matches(']');
-    let mut stream = TcpStream::connect((host, endpoint.port))?;
+    let stream = TcpStream::connect((host, endpoint.port)).map_err(Failure::Connect)?;
+    connected(&stream);
+    exchange(stream, endpoint, target, headers, body).map_err(Failure::Exchange)
+}
+
+/// Sends the request over `stream` and reads the response head.
+fn exchange(
+    mut stream: TcpStream,
+    endpoint: &Endpoint,
+    target: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+) -> io::Result<Response> {
     let mut head = format!("POST {target} HTTP/1.1\r\n");
     for (name, value) in headers {
         head.push_str(&format!("{name}: {value}\r\n"));
