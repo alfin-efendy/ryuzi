@@ -713,6 +713,11 @@ fn stream_json_estimates_thinking_per_delta_and_from_a_longer_signature() {
 /// Runs a variant of a fixture that gives its own mock arguments, where `{script:NAME}` stands for
 /// a file holding the fixture's script NAME, with the fixture's stdin.
 fn run_variant(fixture: &Json, variant: &Json) -> Run {
+    run_variant_as(fixture, variant, &variant["argv"].strings())
+}
+
+/// Runs a variant of a fixture as `run_variant` does, with `argv` in place of the variant's.
+fn run_variant_as(fixture: &Json, variant: &Json, argv: &[String]) -> Run {
     let mut files: Vec<(String, String)> = Vec::new();
     let mock: Vec<String> = variant["providerArgs"]
         .strings()
@@ -734,12 +739,7 @@ fn run_variant(fixture: &Json, variant: &Json) -> Run {
         .iter()
         .map(|(name, content)| (name.as_str(), content.as_str()))
         .collect();
-    Run::new(
-        &variant["argv"].strings(),
-        fixture["stdinUtf8"].str(),
-        &mock,
-        &files,
-    )
+    Run::new(argv, fixture["stdinUtf8"].str(), &mock, &files)
 }
 
 /// The template of each expected record, with system/init's taken from
@@ -967,6 +967,286 @@ fn usage_and_request_id_variants(names: &[&str]) {
         assert_body(&run.bodies()[0], &[("user", fixture["stdinUtf8"].str())]);
         run.assert_entries();
     }
+}
+
+/// The same fixture's five variants with `-p --output-format json`: the JSON result is the
+/// variant's result/success record without model_usage_since_last_result and written_at, so its
+/// usage keeps the members beyond the four counts and its model usage counts the web searches and
+/// the cache writes by duration (evidence 99829239-4ecb-4eff-95c9-c75187536876, j00 to j04: the
+/// comparator's JSON result was that record without those two members in every variant).
+#[test]
+fn json_result_usage_keeps_the_members_beyond_the_four_counts() {
+    let fixture = common::fixture("print/stream-json-usage-and-request-id.json");
+    let argv = ["-p", "--output-format", "json"].map(String::from);
+    for variant in fixture["variants"].array() {
+        let name = variant["variant"].str();
+        let run = run_variant_as(&fixture, variant, &argv);
+
+        assert_eq!(run.stderr, "", "{name}");
+        assert_eq!(run.code, Some(0), "{name}: {}", run.stdout);
+        let records = run.records();
+        assert_eq!(records.len(), 1, "{name}: {}", run.stdout);
+        let result = variant["expected"]["records"]
+            .array()
+            .iter()
+            .find(|record| record["record"].str() == "result/success")
+            .expect("a result template");
+        let Json::Object(members) = &result["template"] else {
+            panic!("{name}: the result template is not an object");
+        };
+        let template = Json::Object(
+            members
+                .iter()
+                .filter(|(member, _)| {
+                    !matches!(
+                        member.as_str(),
+                        "model_usage_since_last_result" | "written_at"
+                    )
+                })
+                .cloned()
+                .collect(),
+        );
+        let workspace = run.dirs.workspace.to_string_lossy().into_owned();
+        assert_like(&records[0], &template, "", &workspace, &no_extra);
+        assert_eq!(run.requests.len(), 1, "{name}");
+        run.assert_entries();
+    }
+}
+
+/// Usage over more than one request (evidence 99829239-4ecb-4eff-95c9-c75187536876, j10 to j17,
+/// the comparator's values below): the two requests of a follow-up (ADR 0039) add their counts
+/// and take the later request's service tier, inference region and speed, a request that names
+/// none giving 'standard', '' and 'standard'. Model usage counts each request's cache writes by
+/// duration on their own, the one-hour writes up to that request's cache-creation count and the
+/// five-minute writes up to the rest, then adds them up: in the result of JSON output and of
+/// stream-json alike, and over the results of a session (stream-json input) in modelUsage, while
+/// model_usage_since_last_result counts the requests since the last result.
+#[test]
+fn usage_adds_up_over_requests_as_the_comparator_counts_it() {
+    let first = r#"{"input_tokens":21,"cache_creation_input_tokens":3,"cache_read_input_tokens":4,"output_tokens":2,"service_tier":"priority","cache_creation":{"ephemeral_5m_input_tokens":1,"ephemeral_1h_input_tokens":2},"server_tool_use":{"web_search_requests":1,"web_fetch_requests":2},"output_tokens_details":{"thinking_tokens":3},"inference_geo":"us","speed":"fast"}"#;
+    let first_end = r#"{"output_tokens":9,"cache_read_input_tokens":5}"#;
+    let second = r#"{"input_tokens":30,"cache_creation_input_tokens":4,"cache_read_input_tokens":6,"output_tokens":1,"cache_creation":{"ephemeral_1h_input_tokens":1,"ephemeral_5m_input_tokens":3},"server_tool_use":{"web_search_requests":2,"web_fetch_requests":0},"output_tokens_details":{"thinking_tokens":5},"inference_geo":"eu"}"#;
+    // One hour writes beyond this request's cache-creation count of 2.
+    let exceeding = r#"{"input_tokens":30,"cache_creation_input_tokens":2,"cache_read_input_tokens":6,"output_tokens":1,"cache_creation":{"ephemeral_1h_input_tokens":4,"ephemeral_5m_input_tokens":1},"service_tier":"batch","speed":"fast"}"#;
+    let one_exceeding = r#"{"input_tokens":21,"cache_creation_input_tokens":2,"cache_read_input_tokens":4,"output_tokens":2,"cache_creation":{"ephemeral_1h_input_tokens":4,"ephemeral_5m_input_tokens":1}}"#;
+    // No cache-creation count: the writes by duration give it.
+    let durations_only = r#"{"input_tokens":21,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":2,"cache_creation":{"ephemeral_1h_input_tokens":2,"ephemeral_5m_input_tokens":3}}"#;
+    let later_end = r#"{"output_tokens":7}"#;
+    let one_end = r#"{"output_tokens":9}"#;
+    let scripts = [
+        ("noblock.sse", stream(first, "", first_end)),
+        ("first.sse", stream(first, "Hello world.", first_end)),
+        ("second.sse", stream(second, "Hello again.", later_end)),
+        (
+            "exceeding.sse",
+            stream(exceeding, "Hello again.", later_end),
+        ),
+        (
+            "one-exceeding.sse",
+            stream(one_exceeding, "Hello world.", one_end),
+        ),
+        (
+            "durations.sse",
+            stream(durations_only, "Hello world.", one_end),
+        ),
+    ];
+    let files: Vec<(&str, &str)> = scripts
+        .iter()
+        .map(|(name, script)| (*name, script.as_str()))
+        .collect();
+
+    // The comparator's usage and model usage of each result (cost, context window, output limit,
+    // provider and cost basis are ADR 0020's decided values in Ryuzi's).
+    let follow_up = (
+        r#"{"input_tokens":51,"cache_creation_input_tokens":7,"cache_read_input_tokens":11,"output_tokens":16,"output_tokens_details":{"thinking_tokens":8},"server_tool_use":{"web_search_requests":3,"web_fetch_requests":2},"service_tier":"standard","cache_creation":{"ephemeral_1h_input_tokens":3,"ephemeral_5m_input_tokens":4},"inference_geo":"eu","iterations":[],"speed":"standard","fallback_credit":null}"#,
+        r#"{"claude-opus-5-5":{"inputTokens":51,"outputTokens":16,"cacheReadInputTokens":11,"cacheCreationInputTokens":7,"webSearchRequests":3,"costUSD":0.0309134,"contextWindow":1000000,"maxOutputTokens":128000,"thinkingTokens":8,"cacheCreationEphemeral5mInputTokens":4,"cacheCreationEphemeral1hInputTokens":3,"canonicalModel":"claude-opus-5-5","provider":"firstParty","costBasis":"list"}}"#,
+    );
+    let follow_up_exceeding = (
+        r#"{"input_tokens":51,"cache_creation_input_tokens":5,"cache_read_input_tokens":11,"output_tokens":16,"output_tokens_details":{"thinking_tokens":3},"server_tool_use":{"web_search_requests":1,"web_fetch_requests":2},"service_tier":"batch","cache_creation":{"ephemeral_1h_input_tokens":6,"ephemeral_5m_input_tokens":2},"inference_geo":"","iterations":[],"speed":"fast","fallback_credit":null}"#,
+        r#"{"claude-opus-5-5":{"inputTokens":51,"outputTokens":16,"cacheReadInputTokens":11,"cacheCreationInputTokens":5,"webSearchRequests":1,"costUSD":0.0111836,"contextWindow":1000000,"maxOutputTokens":128000,"thinkingTokens":3,"cacheCreationEphemeral5mInputTokens":1,"cacheCreationEphemeral1hInputTokens":4,"canonicalModel":"claude-opus-5-5","provider":"firstParty","costBasis":"list"}}"#,
+    );
+    let one = (
+        r#"{"input_tokens":21,"cache_creation_input_tokens":2,"cache_read_input_tokens":4,"output_tokens":9,"output_tokens_details":{"thinking_tokens":0},"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":"standard","cache_creation":{"ephemeral_1h_input_tokens":4,"ephemeral_5m_input_tokens":1},"inference_geo":"","iterations":[],"speed":"standard","fallback_credit":null}"#,
+        r#"{"claude-opus-5-5":{"inputTokens":21,"outputTokens":9,"cacheReadInputTokens":4,"cacheCreationInputTokens":2,"webSearchRequests":0,"costUSD":0.00028080000000000005,"contextWindow":1000000,"maxOutputTokens":128000,"thinkingTokens":0,"cacheCreationEphemeral5mInputTokens":0,"cacheCreationEphemeral1hInputTokens":2,"canonicalModel":"claude-opus-5-5","provider":"firstParty","costBasis":"list"}}"#,
+    );
+    let durations = (
+        r#"{"input_tokens":21,"cache_creation_input_tokens":5,"cache_read_input_tokens":0,"output_tokens":9,"output_tokens_details":{"thinking_tokens":0},"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":"standard","cache_creation":{"ephemeral_1h_input_tokens":2,"ephemeral_5m_input_tokens":3},"inference_geo":"","iterations":[],"speed":"standard","fallback_credit":null}"#,
+        r#"{"claude-opus-5-5":{"inputTokens":21,"outputTokens":9,"cacheReadInputTokens":0,"cacheCreationInputTokens":5,"webSearchRequests":0,"costUSD":0.000295,"contextWindow":1000000,"maxOutputTokens":128000,"thinkingTokens":0,"cacheCreationEphemeral5mInputTokens":3,"cacheCreationEphemeral1hInputTokens":2,"canonicalModel":"claude-opus-5-5","provider":"firstParty","costBasis":"list"}}"#,
+    );
+    let first_prompt = (
+        r#"{"input_tokens":21,"cache_creation_input_tokens":3,"cache_read_input_tokens":5,"output_tokens":9,"output_tokens_details":{"thinking_tokens":3},"server_tool_use":{"web_search_requests":1,"web_fetch_requests":2},"service_tier":"priority","cache_creation":{"ephemeral_1h_input_tokens":2,"ephemeral_5m_input_tokens":1},"inference_geo":"us","iterations":[],"speed":"fast","fallback_credit":null}"#,
+        r#"{"claude-opus-5-5":{"inputTokens":21,"outputTokens":9,"cacheReadInputTokens":5,"cacheCreationInputTokens":3,"webSearchRequests":1,"costUSD":0.0106292,"contextWindow":1000000,"maxOutputTokens":128000,"thinkingTokens":3,"cacheCreationEphemeral5mInputTokens":1,"cacheCreationEphemeral1hInputTokens":2,"canonicalModel":"claude-opus-5-5","provider":"firstParty","costBasis":"list"}}"#,
+    );
+    let second_prompt_exceeding = (
+        r#"{"input_tokens":30,"cache_creation_input_tokens":2,"cache_read_input_tokens":6,"output_tokens":7,"output_tokens_details":{"thinking_tokens":0},"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":"batch","cache_creation":{"ephemeral_1h_input_tokens":4,"ephemeral_5m_input_tokens":1},"inference_geo":"","iterations":[],"speed":"fast","fallback_credit":null}"#,
+        r#"{"claude-opus-5-5":{"inputTokens":30,"outputTokens":7,"cacheReadInputTokens":6,"cacheCreationInputTokens":2,"webSearchRequests":0,"costUSD":0.0005543999999999999,"contextWindow":1000000,"maxOutputTokens":128000,"thinkingTokens":0,"cacheCreationEphemeral5mInputTokens":0,"cacheCreationEphemeral1hInputTokens":2,"canonicalModel":"claude-opus-5-5","provider":"firstParty","costBasis":"list"}}"#,
+    );
+    let second_prompt = (
+        r#"{"input_tokens":30,"cache_creation_input_tokens":4,"cache_read_input_tokens":6,"output_tokens":7,"output_tokens_details":{"thinking_tokens":5},"server_tool_use":{"web_search_requests":2,"web_fetch_requests":0},"service_tier":"standard","cache_creation":{"ephemeral_1h_input_tokens":1,"ephemeral_5m_input_tokens":3},"inference_geo":"eu","iterations":[],"speed":"standard","fallback_credit":null}"#,
+        r#"{"claude-opus-5-5":{"inputTokens":30,"outputTokens":7,"cacheReadInputTokens":6,"cacheCreationInputTokens":4,"webSearchRequests":2,"costUSD":0.0202842,"contextWindow":1000000,"maxOutputTokens":128000,"thinkingTokens":5,"cacheCreationEphemeral5mInputTokens":3,"cacheCreationEphemeral1hInputTokens":1,"canonicalModel":"claude-opus-5-5","provider":"firstParty","costBasis":"list"}}"#,
+    );
+
+    let sj = ["-p", "--output-format", "stream-json", "--verbose"];
+    let json = ["-p", "--output-format", "json"];
+    let input = [
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+    ];
+    let prompts = concat!(
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Say hello.\"}}\n",
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Say goodbye.\"}}\n",
+    );
+    // (case, argv, stdin, queued scripts, then each result's usage, its model usage and, with
+    // stream-json, its model usage since the last result).
+    type Expected<'a> = (&'a str, &'a str, Option<&'a str>);
+    type Case<'a> = (
+        &'a str,
+        &'a [&'a str],
+        &'a str,
+        &'a [&'a str],
+        Vec<Expected<'a>>,
+    );
+    let cases: [Case; 8] = [
+        (
+            "j10",
+            &sj,
+            "Say hello.\n",
+            &["noblock", "second"],
+            vec![(follow_up.0, follow_up.1, Some(follow_up.1))],
+        ),
+        (
+            "j11",
+            &json,
+            "Say hello.\n",
+            &["noblock", "second"],
+            vec![(follow_up.0, follow_up.1, None)],
+        ),
+        (
+            "j12",
+            &sj,
+            "Say hello.\n",
+            &["noblock", "exceeding"],
+            vec![(
+                follow_up_exceeding.0,
+                follow_up_exceeding.1,
+                Some(follow_up_exceeding.1),
+            )],
+        ),
+        (
+            "j13",
+            &json,
+            "Say hello.\n",
+            &["noblock", "exceeding"],
+            vec![(follow_up_exceeding.0, follow_up_exceeding.1, None)],
+        ),
+        (
+            "j14",
+            &sj,
+            "Say hello.\n",
+            &["one-exceeding"],
+            vec![(one.0, one.1, Some(one.1))],
+        ),
+        (
+            "j15",
+            &sj,
+            "Say hello.\n",
+            &["durations"],
+            vec![(durations.0, durations.1, Some(durations.1))],
+        ),
+        (
+            "j16",
+            &input,
+            prompts,
+            &["first", "exceeding"],
+            vec![
+                (first_prompt.0, first_prompt.1, Some(first_prompt.1)),
+                // The session's model usage: the first prompt's request and this one's, each
+                // counted on its own.
+                (
+                    second_prompt_exceeding.0,
+                    follow_up_exceeding.1,
+                    Some(second_prompt_exceeding.1),
+                ),
+            ],
+        ),
+        (
+            "j17",
+            &input,
+            prompts,
+            &["first", "second"],
+            vec![
+                (first_prompt.0, first_prompt.1, Some(first_prompt.1)),
+                (second_prompt.0, follow_up.1, Some(second_prompt.1)),
+            ],
+        ),
+    ];
+    for (case, argv, stdin, queued, expected) in cases {
+        // Names the case in a failure's output.
+        eprintln!("case {case}");
+        let mut mock = vec!["--reply", "Follow-up reply.", "--target-model", MODEL];
+        let paths: Vec<String> = queued
+            .iter()
+            .map(|name| format!("{{dir}}/{name}.sse"))
+            .collect();
+        for path in &paths {
+            mock.extend(["--queue-events", path.as_str()]);
+        }
+        let run = Run::new(argv, stdin, &mock, &files);
+
+        assert_eq!(run.stderr, "", "{case}");
+        assert_eq!(run.code, Some(0), "{case}: {}", run.stdout);
+        assert_eq!(run.requests.len(), queued.len(), "{case}");
+        let records = run.records();
+        let results: Vec<&Json> = records
+            .iter()
+            .filter(|record| record["type"].str() == "result")
+            .collect();
+        assert_eq!(results.len(), expected.len(), "{case}: {}", run.stdout);
+        for (result, (usage, model_usage, since)) in results.into_iter().zip(expected) {
+            let checks = [
+                ("usage", Some(usage)),
+                ("modelUsage", Some(model_usage)),
+                ("model_usage_since_last_result", since),
+            ];
+            for (member, wanted) in checks {
+                match wanted {
+                    Some(wanted) => {
+                        assert_like(&result[member], &Json::parse(wanted), member, "", &no_extra)
+                    }
+                    None => assert!(result.get(member).is_none(), "{case}: {member}"),
+                }
+            }
+        }
+    }
+}
+
+/// A Messages stream with `start` as message_start's usage, one text block holding `text` unless
+/// it is empty, and `end` as the usage of message_delta, which ends the turn.
+fn stream(start: &str, text: &str, end: &str) -> String {
+    let block = match text {
+        "" => String::new(),
+        text => format!(
+            "event: content_block_start\n\
+             data: {{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{{\"type\":\"text\",\"text\":\"\"}}}}\n\n\
+             event: content_block_delta\n\
+             data: {{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{{\"type\":\"text_delta\",\"text\":\"{text}\"}}}}\n\n\
+             event: content_block_stop\n\
+             data: {{\"type\":\"content_block_stop\",\"index\":0}}\n\n"
+        ),
+    };
+    format!(
+        "event: message_start\n\
+         data: {{\"type\":\"message_start\",\"message\":{{\"id\":\"msg_usage\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"{{{{model}}}}\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{start}}}}}\n\n\
+         {block}\
+         event: message_delta\n\
+         data: {{\"type\":\"message_delta\",\"delta\":{{\"stop_reason\":\"end_turn\",\"stop_sequence\":null}},\"usage\":{end}}}\n\n\
+         event: message_stop\n\
+         data: {{\"type\":\"message_stop\"}}\n"
+    )
 }
 
 /// A server that sends no request-id header, as the local Ollama server does: the assistant
