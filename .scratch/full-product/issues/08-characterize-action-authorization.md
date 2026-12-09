@@ -335,7 +335,7 @@ Not covered by this round: the wave 8 report's finding 12 (the "about 10 s" word
 Hygiene:
 
 - The git stub logged nothing. The refusing logger saw no connection. No run created or removed a Credential Manager target (41 names before and after each run).
-- No run held a non-loopback connection or left a process of the comparator's tree. Four leftover entries had reused PIDs (`sameProcess` false).
+- No run held a non-loopback connection or left a process of the comparator's tree. Three leftover entries had reused PIDs (`sameProcess` false): claude.exe in P45r2 and N61r1, and reg.exe in D61r1. The other 17 runs left none. The capture's PROBE.md says "four summaries", but its 20 `summary.json` files hold these three.
 - Redactions: only the host name, in the harness's mid-run copies of `.claude.json` and `sessions/` files. A rescan found no account name, home path, host name or real-profile name.
 
 ### Register proposal (F08)
@@ -437,3 +437,6 @@ MultiEdit, notebook edits, questions, task tools, ask rules and interactive dont
   - The runs agreed with each other, with the verifier and with R3. The fixture now states the measured lengths, gives cases[2]'s wrapped layout and lists the missing rows. No entry is blocked.
   - The changes are listed under "Wave 9 re-verification". The register proposal's interactive Read row and its evidence list are updated; the register itself is not edited on this branch.
   - The wave 8 report's finding 12, the rest of the C08 rider, stays open.
+- 2026-12-09, wave 9 re-verification fix round: answers the verifier's round 2 at `cc82c94`, which left two captures, `bdb60a01-6415-48a1-bc51-428d8f5c67a6` and `2b1e6c26-0ab9-4173-9f3b-f89e41aff177`. Its runs at 48, 58, 59 and 61 characters agreed with the fixture, and so did its reading of the author's 20 runs in `dd270c56-1208-4a1c-baf2-d13137a95d93`. It rejected no case.
+  - It raised one hygiene issue: the "Wave 9 re-verification" hygiene list said that four leftover entries had reused PIDs. The 20 `summary.json` files of `dd270c56-1208-4a1c-baf2-d13137a95d93` hold three, which this round counted again. The list now says three and names their runs.
+  - No case was measured again, and the fixture and the register proposal do not change.
