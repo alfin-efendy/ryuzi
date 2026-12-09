@@ -20,6 +20,9 @@ pub struct Recording {
     /// The parts of the reply in place of the pieces and the block's end, and the failure the
     /// message ends with, if any.
     script: Option<Vec<Delta>>,
+    /// The content of each reply in turn, in place of the pieces: a reply with a tool use stops
+    /// for tool use.
+    turns: Option<Vec<Vec<Content>>>,
     failure: Mutex<Option<TurnError>>,
     /// Each part, the block's end and the message's end wait for one release.
     gate: Mutex<Option<Receiver<()>>>,
@@ -48,6 +51,7 @@ impl Recording {
             pieces: None,
             replies: None,
             script: None,
+            turns: None,
             failure: Mutex::new(None),
             gate: Mutex::new(None),
             requests: Mutex::new(Vec::new()),
@@ -83,6 +87,15 @@ impl Recording {
         self.failure = Mutex::new(failure);
         self.gate = Mutex::new(Some(gate));
         (self, release)
+    }
+
+    /// The Provider answers the n-th request with `turns[n - 1]`'s blocks, each streamed as the
+    /// Anthropic adapter reports it: a tool use's start and its complete block, a text block's
+    /// start, text and end. A reply with a tool use stops for tool use; later requests get
+    /// '<name> reply <n>.'.
+    pub fn turns(mut self, turns: Vec<Vec<Content>>) -> Recording {
+        self.turns = Some(turns);
+        self
     }
 
     pub fn shared(self) -> Arc<Recording> {
@@ -141,6 +154,32 @@ impl Provider for Recording {
             requests.push(request.clone());
             requests.len()
         };
+        if let Some(content) = self.turns.as_ref().and_then(|turns| turns.get(count - 1)) {
+            let mut text = String::new();
+            let mut tool_use = false;
+            for block in content {
+                match block {
+                    Content::ToolUse(call) => {
+                        tool_use = true;
+                        delta(Delta::ToolStart(call.name.clone()));
+                        delta(Delta::ToolUse(call.clone()));
+                    }
+                    Content::Text(piece) => {
+                        text.push_str(piece);
+                        delta(Delta::BlockStart { thinking: false });
+                        delta(Delta::Text(piece.clone()));
+                        delta(Delta::BlockEnd);
+                    }
+                    _ => {}
+                }
+            }
+            let mut reply = complete(&request.model, text);
+            reply.content = content.clone();
+            if tool_use {
+                reply.stop_reason = Some("tool_use".to_owned());
+            }
+            return Ok(reply);
+        }
         if let Some(script) = &self.script {
             let mut text = String::new();
             for part in script {

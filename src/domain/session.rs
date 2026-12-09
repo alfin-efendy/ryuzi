@@ -267,13 +267,6 @@ impl Session {
 
     /// The running Turn completed, adding `messages` after its prompt: its replies' content
     /// blocks and the results that answered their tool uses.
-    #[cfg_attr(
-        all(),
-        expect(
-            dead_code,
-            reason = "the shell's tool loop of P20's interactive entries uses it"
-        )
-    )]
     pub fn complete_with(&mut self, messages: Vec<Message>) {
         if let Some(prompt) = self.running.take() {
             self.history.push(Message::User(prompt));

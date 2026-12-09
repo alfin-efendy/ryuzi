@@ -16,6 +16,7 @@ use crate::adapters::output::credentials::{self, Memory, Protected};
 use crate::adapters::output::profile::tests::Scratch;
 use crate::adapters::output::recording::Recording;
 use crate::application::chat::{Credential, CredentialStore, Delta, Provider, Request};
+use crate::domain::action::{Content, ToolResult, ToolUse};
 use crate::domain::session::Message;
 use crate::domain::turn::TurnError;
 
@@ -1855,4 +1856,441 @@ fn a_blank_text_block_draws_nothing() {
         ["❯ Say hello.", "", "● Follow-up reply.", ""]
     );
     assert!(screen[10].starts_with("✻ Worked for "), "{:?}", screen[10]);
+}
+
+/// Effects in memory for the shell's tool loop: the commands run, each ending at once with no
+/// output, except a held one, which runs until it is cancelled or released.
+struct MemoryEffects {
+    ran: Arc<Mutex<Vec<String>>>,
+    held: Option<(&'static str, Arc<std::sync::atomic::AtomicBool>)>,
+}
+
+impl Effects for MemoryEffects {
+    fn has_shell(&self) -> bool {
+        true
+    }
+
+    fn bash(
+        &mut self,
+        command: &str,
+        _cwd: &Path,
+        cancel: &crate::application::tools::Cancel,
+    ) -> Result<crate::application::tools::ShellRun, String> {
+        self.ran.lock().unwrap().push(command.to_owned());
+        if let Some((held, release)) = &self.held {
+            if command == *held {
+                while !cancel.is_cancelled() && !release.load(std::sync::atomic::Ordering::SeqCst) {
+                    thread::sleep(Duration::from_millis(2));
+                }
+            }
+        }
+        Ok(crate::application::tools::ShellRun {
+            code: Some(0),
+            interrupted: cancel.is_cancelled(),
+            ..Default::default()
+        })
+    }
+
+    fn read(&mut self, _path: &Path) -> io::Result<String> {
+        Err(io::ErrorKind::NotFound.into())
+    }
+
+    fn write(&mut self, _path: &Path, _content: &str) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// What a tool shell recorded: the requests, the commands run and the rules saved.
+struct ToolRecord {
+    provider: Arc<Recording>,
+    ran: Arc<Mutex<Vec<String>>>,
+    rules: Arc<Mutex<Vec<String>>>,
+}
+
+impl ToolRecord {
+    fn ran(&self) -> Vec<String> {
+        self.ran.lock().unwrap().clone()
+    }
+
+    fn rules(&self) -> Vec<String> {
+        self.rules.lock().unwrap().clone()
+    }
+}
+
+/// A shell logged in to a Provider that answers each request with the next of `turns`, running
+/// calls under `policy` in the workspace D:\p\ws with in-memory effects, `held` running until
+/// released.
+fn tool_shell<'a>(
+    boot: &'a mut Boot,
+    turns: Vec<Vec<Content>>,
+    policy: Policy,
+    held: Option<(&'static str, Arc<std::sync::atomic::AtomicBool>)>,
+) -> (Shell<'a>, ToolRecord) {
+    let provider = anthropic().turns(turns).shared();
+    let (conversation, _) = talk(chat(std::slice::from_ref(&provider)));
+    let ran = Arc::new(Mutex::new(Vec::new()));
+    let effects: Box<dyn Effects + Send> = Box::new(MemoryEffects {
+        ran: ran.clone(),
+        held,
+    });
+    let places = Places {
+        working: vec![PathBuf::from(r"D:\p\ws")],
+        home: None,
+    };
+    let actions = Arc::new(Mutex::new(Actions::new(policy, places, effects)));
+    let rules = Arc::new(Mutex::new(Vec::new()));
+    let saved = rules.clone();
+    let save_rule: SaveRule = Box::new(move |rule: &Rule| saved.lock().unwrap().push(rule.text()));
+    let mut shell = shell(boot, conversation.with_actions(actions, save_rule));
+    shell.enter("/login anthropic");
+    shell.transcript.clear();
+    (
+        shell,
+        ToolRecord {
+            provider,
+            ran,
+            rules,
+        },
+    )
+}
+
+fn bash_call(id: &str, command: &str, description: &str) -> Content {
+    let input = serde_json::json!({"command": command, "description": description});
+    let serde_json::Value::Object(input) = input else {
+        unreachable!()
+    };
+    Content::ToolUse(ToolUse {
+        id: id.into(),
+        name: "Bash".into(),
+        input,
+    })
+}
+
+fn text(reply: &str) -> Vec<Content> {
+    vec![Content::Text(reply.into())]
+}
+
+/// A group row's first two cells blink between '● ' and two spaces.
+fn assert_blinking(row: &str, text: &str) {
+    assert!(
+        row == format!("● {text}") || row == format!("  {text}"),
+        "{row:?} is not the blinking row {text:?}"
+    );
+}
+
+/// The Bash prompt's rows from its rule to its hint for `mkdir marker` in D:\p\ws, with `focus`
+/// on a choice from 0: the comparator's layout without its auto-mode choice (ADR 0025) and
+/// without the amend hint, which waits for the amend input.
+fn mkdir_prompt(focus: usize) -> Vec<String> {
+    let marker = |index| if index == focus { '❯' } else { ' ' };
+    let mut rows = vec![
+        "─".repeat(WIDTH),
+        " Bash command".to_owned(),
+        " Create a marker directory".to_owned(),
+        String::new(),
+        "╌".repeat(WIDTH),
+        " mkdir marker".to_owned(),
+        "╌".repeat(WIDTH),
+        String::new(),
+        " Do you want to proceed?".to_owned(),
+    ];
+    let choices = [
+        "Yes",
+        r"Yes, and always allow access to D:\p\ws from this project",
+        "No",
+    ];
+    for (index, label) in choices.iter().enumerate() {
+        rows.push(format!(" {} {}. {label}", marker(index), index + 1));
+    }
+    rows.extend([String::new(), " Esc to cancel".to_owned()]);
+    rows
+}
+
+const REJECTION: &str = "The user doesn't want to proceed with this tool use. The tool use was \
+                         rejected (eg. if it was a file edit, the new_string was NOT written to \
+                         the file). STOP what you are doing and wait for the user to tell you how \
+                         to proceed.";
+
+/// fixtures/authorization/bash-prompt-deny-120x40.json: a Bash call that needs approval draws its
+/// running row and the prompt in the composer's place, bottom-anchored, with nothing run. Up on
+/// the first choice wraps to the last; Down on the last stays. Esc, or Enter on No after an extra
+/// Down undone by an Up, denies it: 'Did not run 1 call', the command and the interruption, no
+/// request. The next prompt's request carries the rejection, the interruption with its LF and the
+/// prompt, in that order.
+#[test]
+fn a_bash_call_that_needs_approval_asks_and_esc_or_no_denies_it() {
+    for by_enter in [false, true] {
+        let mut boot = Boot::default();
+        let call = bash_call(
+            "toolu_c08_000011",
+            "mkdir marker",
+            "Create a marker directory",
+        );
+        let turns = vec![vec![call.clone()], text("Second answer.")];
+        let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+        shell.enter("Create the marker directory.");
+        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        let screen = shell.screen();
+        assert_eq!(screen[6], "❯ Create the marker directory.");
+        assert_blinking(&screen[8], "Creating a marker directory");
+        assert_eq!(screen[9], "  ⎿  $ mkdir marker");
+        assert!(screen[10..26].iter().all(String::is_empty), "{screen:#?}");
+        assert_eq!(screen[26..], mkdir_prompt(0));
+
+        match by_enter {
+            false => {
+                shell.key(Key::Up);
+                assert_eq!(shell.screen()[26..], mkdir_prompt(2));
+                shell.key(Key::Down);
+                assert_eq!(shell.screen()[26..], mkdir_prompt(2));
+                shell.key(Key::Esc);
+            }
+            true => {
+                shell.key(Key::Down);
+                assert_eq!(shell.screen()[26..], mkdir_prompt(1));
+                shell.key(Key::Down);
+                shell.key(Key::Down);
+                shell.key(Key::Up);
+                assert_eq!(shell.screen()[26..], mkdir_prompt(2));
+                shell.key(Key::Enter);
+            }
+        }
+        shell.wait(|shell| !shell.conversation.busy());
+        let screen = shell.screen();
+        assert_eq!(
+            screen[8..=10],
+            [
+                "  Did not run 1 call",
+                "  ⎿ \u{a0}$ mkdir marker",
+                "  ⎿ \u{a0}Interrupted · What should Ryuzi do instead?",
+            ]
+        );
+        assert!(screen[11].is_empty());
+        assert!(record.ran().is_empty(), "nothing runs");
+        assert_eq!(
+            record.provider.requests().len(),
+            1,
+            "no request after a denial"
+        );
+
+        shell.prompt("Second prompt.");
+        let screen = shell.screen();
+        assert_eq!(screen[12], "❯ Second prompt.");
+        assert_eq!(screen[14], "● Second answer.");
+        assert!(screen[16].starts_with("✻ Worked for "), "{:?}", screen[16]);
+        let requests = record.provider.requests();
+        assert_eq!(
+            requests[1].messages,
+            [
+                user("Create the marker directory."),
+                Message::AssistantBlocks(vec![call]),
+                Message::UserBlocks(vec![
+                    Content::ToolResult(ToolResult::not_run("toolu_c08_000011", REJECTION)),
+                    Content::Text("[Request interrupted by user for tool use]\n".into()),
+                ]),
+                user("Second prompt."),
+            ]
+        );
+        assert_eq!(
+            requests[0]
+                .tools
+                .iter()
+                .map(|tool| tool.name)
+                .collect::<Vec<_>>(),
+            ["Bash", "Edit", "Read", "Write"]
+        );
+    }
+}
+
+/// A digit picks its choice at once, and 1 runs the call once: the group stays until the reply
+/// after the call ends, then collapses to 'Ran 1 shell command' above it, and the call's empty
+/// result goes back in the next request (fixtures/authorization/bash-repeat-approval-120x40.json,
+/// prompt-digits-and-mode-cycle-120x40.json).
+#[test]
+fn yes_runs_the_call_once_and_its_group_collapses_after_the_reply() {
+    let mut boot = Boot::default();
+    let call = bash_call("toolu_c08_081002", "mkdir m1", "Create directory m1");
+    let turns = vec![vec![call.clone()], text("Done 1.")];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    shell.enter("Second.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    assert_blinking(&shell.screen()[8], "Creating directory m1");
+    shell.key(Key::Char('1'));
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(record.ran(), ["mkdir m1"]);
+    let screen = shell.screen();
+    assert_eq!(screen[8], "  Ran 1 shell command");
+    assert_eq!(screen[10], "● Done 1.");
+    assert!(screen[12].starts_with("✻ Worked for "), "{:?}", screen[12]);
+    let requests = record.provider.requests();
+    let result = ToolResult {
+        tool_use_id: "toolu_c08_081002".into(),
+        content: "(Bash completed with no output)".into(),
+        outcome: crate::domain::action::Outcome::Ran(Some(false)),
+    };
+    assert_eq!(
+        requests[1].messages[1..],
+        [
+            Message::AssistantBlocks(vec![call]),
+            Message::UserBlocks(vec![Content::ToolResult(result)]),
+        ]
+    );
+}
+
+/// fixtures/authorization/bash-repeat-approval-120x40.json: for a command without a path target,
+/// choice 2 is "don’t ask again" for its first word; 1 grants that call only, 2 saves
+/// `Bash(ping *)` and the third call runs without a prompt. The hint names Esc alone while
+/// choice 2 has focus.
+#[test]
+fn choice_two_saves_a_rule_for_the_commands_first_word() {
+    let mut boot = Boot::default();
+    let ping = |id: &str| bash_call(id, "ping -n 1 127.0.0.1", "Ping the loopback address once");
+    let turns = vec![
+        vec![ping("t1")],
+        text("First done."),
+        vec![ping("t2")],
+        text("Second done."),
+        vec![ping("t3")],
+        text("Third done."),
+    ];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    shell.enter("Create the marker directory.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let screen = shell.screen();
+    assert_blinking(&screen[8], "Pinging the loopback address once");
+    assert_eq!(
+        screen[36],
+        "   2. Yes, and don\u{2019}t ask again for: ping *"
+    );
+    assert_eq!(screen[37], "   3. No");
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert!(record.rules().is_empty());
+
+    shell.enter("Again.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.key(Key::Down);
+    let screen = shell.screen();
+    assert_eq!(screen[35], "   1. Yes");
+    assert_eq!(
+        screen[36],
+        " ❯ 2. Yes, and don\u{2019}t ask again for: ping *"
+    );
+    assert_eq!(screen[39], " Esc to cancel");
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(record.rules(), ["Bash(ping *)"]);
+
+    shell.prompt("Once more.");
+    assert!(shell.conversation.panel(WIDTH).is_none());
+    assert_eq!(record.ran().len(), 3);
+    let screen = shell.screen();
+    assert_eq!(screen[22], "❯ Once more.");
+    assert_eq!(screen[24], "  Ran 1 shell command");
+    assert_eq!(screen[26], "● Third done.");
+}
+
+/// fixtures/terminal/esc-during-tool-call-120x40.json: Esc while an allowed command runs ends it
+/// at once: 'No result recorded for 1 call', the command and the interruption; the next prompt's
+/// request carries the rejection and the interruption before it.
+#[test]
+fn esc_during_a_running_call_ends_it_and_records_no_result() {
+    let mut boot = Boot::default();
+    let command = "ping -n 30 127.0.0.1";
+    let call = bash_call(
+        "toolu_c05w3_000001",
+        command,
+        "Ping the loopback address for thirty seconds",
+    );
+    let launch = permission::Launch {
+        allow: vec![Rule::parse("Bash(ping -n 30 127.0.0.1)").unwrap()],
+        ..permission::Launch::default()
+    };
+    let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let turns = vec![vec![call.clone()], text("Second answer.")];
+    let policy = Policy::new(&launch, &[], true);
+    let (mut shell, record) = tool_shell(&mut boot, turns, policy, Some((command, release)));
+    shell.enter("Ping the loopback address.");
+    shell.wait(|_| !record.ran().is_empty());
+    shell.wait(|shell| {
+        shell.screen()[8].ends_with("Pinging the loopback address for thirty seconds")
+    });
+    assert_eq!(shell.screen()[9], "  ⎿  $ ping -n 30 127.0.0.1");
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(
+        screen[8..=10],
+        [
+            "  No result recorded for 1 call",
+            "  ⎿ \u{a0}$ ping -n 30 127.0.0.1",
+            "  ⎿ \u{a0}Interrupted · What should Ryuzi do instead?",
+        ]
+    );
+    assert_eq!(record.provider.requests().len(), 1);
+    shell.prompt("Second prompt.");
+    let screen = shell.screen();
+    assert_eq!(screen[12], "❯ Second prompt.");
+    assert_eq!(screen[14], "● Second answer.");
+    let requests = record.provider.requests();
+    assert_eq!(
+        requests[1].messages[2],
+        Message::UserBlocks(vec![
+            Content::ToolResult(ToolResult::not_run("toolu_c05w3_000001", REJECTION)),
+            Content::Text("[Request interrupted by user for tool use]\n".into()),
+        ])
+    );
+}
+
+/// fixtures/terminal/thinking-and-tool-blocks-120x40.json, the tool prompt: an allowed command
+/// shows its description in the -ing form while it runs, with the command under it; the group
+/// collapses to 'Ran 1 shell command' when the follow-up's block stops.
+#[test]
+fn a_running_call_shows_its_description_and_collapses_after_the_follow_up() {
+    let mut boot = Boot::default();
+    let command = "echo c05w3-marker";
+    let launch = permission::Launch {
+        allow: vec![Rule::parse("Bash(echo c05w3-marker)").unwrap()],
+        ..permission::Launch::default()
+    };
+    let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let turns = vec![
+        vec![bash_call("toolu_c05w3_000002", command, "Print a marker")],
+        text("Done."),
+    ];
+    let policy = Policy::new(&launch, &[], true);
+    let held = Some((command, release.clone()));
+    let (mut shell, record) = tool_shell(&mut boot, turns, policy, held);
+    shell.enter("Run the marker command.");
+    shell.wait(|_| !record.ran().is_empty());
+    shell.wait(|shell| shell.screen()[8].ends_with("Printing a marker"));
+    assert_blinking(&shell.screen()[8], "Printing a marker");
+    assert_eq!(shell.screen()[9], "  ⎿  $ echo c05w3-marker");
+    release.store(true, std::sync::atomic::Ordering::SeqCst);
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(screen[6], "❯ Run the marker command.");
+    assert_eq!(screen[8..=10], ["  Ran 1 shell command", "", "● Done."]);
+    assert!(screen[12].starts_with("✻ Worked for "), "{:?}", screen[12]);
+}
+
+#[test]
+fn a_description_is_shown_in_its_ing_form() {
+    use super::conversation::gerund;
+    for (description, shown) in [
+        ("Create a marker directory", "Creating a marker directory"),
+        ("Print a marker", "Printing a marker"),
+        (
+            "Ping the loopback address once",
+            "Pinging the loopback address once",
+        ),
+        ("Run the tests", "Running the tests"),
+        ("Stop", "Stopping"),
+        ("Edit the file", "Editing the file"),
+        ("List files", "Listing files"),
+        ("Tie the knot", "Tying the knot"),
+        ("See it", "Seeing it"),
+    ] {
+        assert_eq!(gerund(description), shown);
+    }
 }

@@ -19,6 +19,7 @@ mod wrap;
 use std::io::{self, Stdout};
 use std::path::{Path, PathBuf, MAIN_SEPARATOR};
 use std::process::ExitCode;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use ratatui::backend::CrosstermBackend;
@@ -28,18 +29,21 @@ use ratatui::{Terminal, TerminalOptions, Viewport};
 
 use super::cli;
 use crate::adapters::output::{
-    agents, commands, credentials, files, history, process, profile, settings, temporary,
+    agents, commands, credentials, files, git_ignore, history, process, profile, settings,
+    temporary, tools,
 };
 use crate::application::chat::{Chat, Credential};
 use crate::application::model::{ModelSources, Origin};
+use crate::application::tools::{Actions, Effects};
 use crate::application::workspace::{Opening, Profile};
 use crate::domain::agent;
 use crate::domain::command::Catalog;
 use crate::domain::mention;
+use crate::domain::permission::{self, Places, Policy, Rule};
 use crate::domain::renderer::{self, Launch, Pending, Renderer, Verdict, HEALTHY_AFTER};
 use crate::domain::workspace::{Decision, SettingsError, TrustRoot};
 use composer::{Composer, Effect, Paths, EXIT_WINDOW};
-use conversation::{Conversation, Pin, Save};
+use conversation::{Conversation, Pin, Save, SaveRule, SharedActions};
 use joined::Joined;
 use keys::{Input, Key};
 use menu::Menu;
@@ -79,6 +83,7 @@ pub fn run<P: Profile>(
     chat: Chat,
     models: Models,
     key: Option<EnvironmentKey>,
+    permissions: permission::Launch,
 ) -> ExitCode {
     temporary::create_directory();
     let renderer = start_renderer();
@@ -88,6 +93,7 @@ pub fn run<P: Profile>(
         chat,
         models,
         key,
+        permissions,
     };
     let ended = Console::open().and_then(|mut console| {
         let ending = session(&mut console, opening, renderer, launch, &mut boot)?;
@@ -194,6 +200,39 @@ struct Launched {
     chat: Chat,
     models: Models,
     key: Option<EnvironmentKey>,
+    permissions: permission::Launch,
+}
+
+/// The shell's Actions in `workspace`: the command line's permissions over the user, project and
+/// local settings files of the open (trusted) Workspace, judged against it and the home
+/// directory, with Git Bash and the local files (ADR 0025: the interactive default is the default
+/// mode).
+fn shell_actions(workspace: &Path, launch: &permission::Launch) -> SharedActions {
+    let sources = settings::permission_settings(workspace);
+    let sources: Vec<_> = sources
+        .iter()
+        .map(|(source, settings)| (*source, settings))
+        .collect();
+    let places = Places {
+        working: vec![workspace.to_path_buf()],
+        home: profile::home_dir(),
+    };
+    let effects: Box<dyn Effects + Send> =
+        Box::new(tools::Local::new(|name| std::env::var(name).ok(), false));
+    let policy = Policy::new(launch, &sources, true);
+    Arc::new(Mutex::new(Actions::new(policy, places, effects)))
+}
+
+/// Saves a prompt's lasting rule in `workspace`'s local settings file and lists that file in the
+/// global git ignore file, as the comparator does for its own
+/// (fixtures/authorization/bash-repeat-approval-120x40.json).
+fn rule_saver(workspace: &Path) -> SaveRule {
+    let workspace = workspace.to_path_buf();
+    Box::new(move |rule: &Rule| {
+        if settings::add_local_allow_rule(&workspace, &rule.text()).is_ok() {
+            let _ = git_ignore::ignore_local_settings();
+        }
+    })
 }
 
 fn session<P: Profile>(
@@ -261,7 +300,10 @@ fn session<P: Profile>(
     let mut shell = Shell {
         shown,
         composer: Composer::new(catalog, Some(Box::new(paths))).with_agents(agents),
-        conversation: conversation(chat, launch.models, &workspace, save),
+        conversation: conversation(chat, launch.models, &workspace, save).with_actions(
+            shell_actions(&workspace, &launch.permissions),
+            rule_saver(&workspace),
+        ),
         workspace,
         session: history::new_session_id(),
         transcript: failures

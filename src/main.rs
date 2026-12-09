@@ -30,6 +30,7 @@ fn main() -> ExitCode {
         Ok(Invocation::Interactive {
             slash_commands,
             model,
+            permissions,
         }) => match open_workspace() {
             Some(opening) => {
                 // The shell has the environment's Provider even without a key, as the
@@ -51,7 +52,7 @@ fn main() -> ExitCode {
                     option: model,
                     environment: env::var("ANTHROPIC_MODEL").ok(),
                 };
-                tui::run(opening, slash_commands, chat, models, key)
+                tui::run(opening, slash_commands, chat, models, key, permissions)
             }
             None => cli::unsupported(),
         },

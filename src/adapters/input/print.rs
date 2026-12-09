@@ -89,7 +89,7 @@ where
         &messages,
         &mut |wire| send(wire, &mut |_| {}),
         &mut |_, _| Answer::Unanswerable,
-        &mut |_, _, _| {},
+        &mut |_| {},
         &Cancel::default(),
     );
     match outcome {

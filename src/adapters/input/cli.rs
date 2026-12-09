@@ -34,6 +34,8 @@ pub enum Invocation {
     Interactive {
         slash_commands: bool,
         model: Option<String>,
+        /// `--permission-mode`.
+        permissions: Launch,
     },
     /// One prompt, answered on stdout without a session.
     Print(PrintOptions),
@@ -184,15 +186,26 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
         Some([]) => Ok(Invocation::Interactive {
             slash_commands: true,
             model: None,
+            permissions: Launch::default(),
         }),
         Some(["--disable-slash-commands"]) => Ok(Invocation::Interactive {
             slash_commands: false,
             model: None,
+            permissions: Launch::default(),
+        }),
+        Some(["--permission-mode", mode]) => Ok(Invocation::Interactive {
+            slash_commands: true,
+            model: None,
+            permissions: Launch {
+                mode: Some(permission_mode(mode)?),
+                ..Launch::default()
+            },
         }),
         Some(["--model", model]) if !model.is_empty() && !model.starts_with('-') => {
             Ok(Invocation::Interactive {
                 slash_commands: true,
                 model: Some(model.to_string()),
+                permissions: Launch::default(),
             })
         }
         Some(["--version" | "-v" | "-V"]) => version(false),

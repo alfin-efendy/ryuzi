@@ -211,13 +211,6 @@ impl Outgoing {
     /// Sends `messages` in place of the request's, to the same recipient and Model with the same
     /// tools: a later request of the same Turn, such as one carrying tool results, which the
     /// Turn's dispatch check already covers.
-    #[cfg_attr(
-        all(),
-        expect(
-            dead_code,
-            reason = "the shell's tool loop of P20's interactive entries uses it"
-        )
-    )]
     pub fn continue_with(
         &self,
         messages: &[Message],
@@ -268,13 +261,6 @@ impl Chat {
     }
 
     /// Offers `tools` with every submitted prompt from now on.
-    #[cfg_attr(
-        all(),
-        expect(
-            dead_code,
-            reason = "the shell's tool loop of P20's interactive entries uses it"
-        )
-    )]
     pub fn offer(&mut self, tools: Vec<ToolSpec>) {
         self.tools = tools;
     }
@@ -589,13 +575,6 @@ impl Chat {
 
     /// The running Turn completed, adding `messages` after its prompt: its replies' blocks and
     /// the results that answered their tool uses.
-    #[cfg_attr(
-        all(),
-        expect(
-            dead_code,
-            reason = "the shell's tool loop of P20's interactive entries uses it"
-        )
-    )]
     pub fn finish_with(&mut self, messages: Vec<Message>) {
         self.session.complete_with(messages);
     }

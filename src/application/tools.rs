@@ -12,7 +12,9 @@ use std::sync::Arc;
 use serde_json::{Map, Value};
 
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
-use crate::domain::permission::{Ask, Call, Decision, Denial, Grant, Mode, Places, Policy, Source};
+use crate::domain::permission::{
+    Ask, Call, Decision, Denial, Grant, Mode, Places, Policy, Rule, Source,
+};
 use crate::domain::session::Message;
 use crate::domain::turn::{Reply, TurnError};
 
@@ -177,23 +179,57 @@ pub enum Answer {
     /// Nobody can be asked, as in print mode: the call is denied with the reason's text.
     Unanswerable,
     /// Run it.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the shell's tool loop of P20's interactive entries uses it"
-        )
-    )]
     Yes,
+    /// Run it, and allow what [`lasting_rule`] names for its reason from now on; a reason with no
+    /// such rule allows this call only (fixtures/authorization/bash-repeat-approval-120x40.json).
+    Always,
+    /// Run it, and switch the Session to acceptEdits (the Edit prompt's second choice,
+    /// fixtures/authorization/prompt-digits-and-mode-cycle-120x40.json).
+    AcceptEdits,
     /// Do not run it: the Turn stops, as after an interrupt.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the shell's tool loop of P20's interactive entries uses it"
-        )
-    )]
     No,
+}
+
+impl Effects for Box<dyn Effects + Send> {
+    fn has_shell(&self) -> bool {
+        (**self).has_shell()
+    }
+
+    fn bash(&mut self, command: &str, cwd: &Path, cancel: &Cancel) -> Result<ShellRun, String> {
+        (**self).bash(command, cwd, cancel)
+    }
+
+    fn read(&mut self, path: &Path) -> io::Result<String> {
+        (**self).read(path)
+    }
+
+    fn write(&mut self, path: &Path, content: &str) -> io::Result<()> {
+        (**self).write(path, content)
+    }
+}
+
+/// What a running Turn reports about its calls.
+#[derive(Debug, Clone, Copy)]
+pub enum Step<'a> {
+    /// A call is about to run.
+    Running,
+    /// A call ran or was refused: its result, and how it is reported.
+    Answered(&'a ToolUse, &'a ToolResult, &'a Report),
+}
+
+/// The rule a prompt's second choice saves for a call that needs approval for `ask`: for a
+/// command without a path target, its first word with a wildcard, `Bash(ping *)`; none for a
+/// command that changes a path in a working directory, which that choice allows once
+/// (fixtures/authorization/bash-repeat-approval-120x40.json).
+pub fn lasting_rule(ask: &Ask) -> Option<Rule> {
+    let Ask::Command(part) = ask else {
+        return None;
+    };
+    let word = part.split_whitespace().next()?;
+    Some(Rule {
+        tool: "Bash".to_owned(),
+        content: Some(format!("{word} *")),
+    })
 }
 
 /// The Actions of a Session: the policy and places calls are judged against, the effects they
@@ -219,35 +255,14 @@ impl<E: Effects> Actions<E> {
         self.policy.mode
     }
 
-    #[cfg_attr(
-        all(),
-        expect(
-            dead_code,
-            reason = "the shell's tool loop of P20's interactive entries uses it"
-        )
-    )]
     pub fn set_mode(&mut self, mode: Mode) {
         self.policy.mode = mode;
     }
 
-    #[cfg_attr(
-        all(),
-        expect(
-            dead_code,
-            reason = "the shell's tool loop of P20's interactive entries uses it"
-        )
-    )]
     pub fn policy_mut(&mut self) -> &mut Policy {
         &mut self.policy
     }
 
-    #[cfg_attr(
-        all(),
-        expect(
-            dead_code,
-            reason = "the shell's tool loop of P20's interactive entries uses it"
-        )
-    )]
     pub fn places(&self) -> &Places {
         &self.places
     }
@@ -519,7 +534,7 @@ pub fn run_turn<E: Effects>(
     messages: &[Message],
     send: &mut dyn FnMut(&[Message]) -> Result<Reply, TurnError>,
     ask: &mut dyn FnMut(&ToolUse, &Ask) -> Answer,
-    observe: &mut dyn FnMut(&ToolUse, &ToolResult, &Report),
+    observe: &mut dyn FnMut(Step<'_>),
     cancel: &Cancel,
 ) -> Result<Turn, TurnError> {
     let mut wire = messages.to_vec();
@@ -557,22 +572,37 @@ pub fn run_turn<E: Effects>(
         let mut results = Vec::new();
         let mut stopped = false;
         for call in &calls {
+            let mut run = |actions: &mut Actions<E>, grant| {
+                observe(Step::Running);
+                actions.run(call, grant, cancel)
+            };
             let (result, report) = match actions.check(call) {
-                Check::Run(grant) => actions.run(call, grant, cancel),
+                Check::Run(grant) => run(actions, grant),
                 Check::Refuse(result, report) => (result, report),
                 Check::Ask(why) => match ask(call, &why) {
                     Answer::Unanswerable => (
                         ToolResult::not_run(&call.id, unanswered_text(&call.name, &why)),
                         Report::Denied,
                     ),
-                    Answer::Yes => actions.run(call, Grant::Rule(Source::Session), cancel),
+                    Answer::Yes => run(actions, Grant::Rule(Source::Session)),
+                    Answer::Always => match lasting_rule(&why) {
+                        Some(rule) => {
+                            actions.policy_mut().allow(rule, Source::Local);
+                            run(actions, Grant::Rule(Source::Local))
+                        }
+                        None => run(actions, Grant::Rule(Source::Session)),
+                    },
+                    Answer::AcceptEdits => {
+                        actions.set_mode(Mode::AcceptEdits);
+                        run(actions, Grant::Mode)
+                    }
                     Answer::No => (ToolResult::not_run(&call.id, REJECTED), Report::Rejected),
                 },
             };
             if report == Report::Denied {
                 denials.push(call.clone());
             }
-            observe(call, &result, &report);
+            observe(Step::Answered(call, &result, &report));
             results.push(Content::ToolResult(result));
             if report == Report::Rejected {
                 stopped = true;
@@ -596,7 +626,7 @@ pub fn run_turn<E: Effects>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::permission::{Launch, Rule};
+    use crate::domain::permission::Launch;
     use crate::domain::turn::{Timeline, Usage};
     use std::collections::HashMap;
     use std::time::Instant;
@@ -702,7 +732,7 @@ mod tests {
                 Ok(replies.pop().unwrap())
             },
             &mut |_, _| Answer::Unanswerable,
-            &mut |_, _, _| {},
+            &mut |_| {},
             &Cancel::default(),
         )
         .unwrap();
@@ -806,7 +836,7 @@ mod tests {
                     assert_eq!(*why, Ask::Command("ping -n 1 127.0.0.1".into()));
                     answer
                 },
-                &mut |_, _, _| {},
+                &mut |_| {},
                 &Cancel::default(),
             )
             .unwrap();
@@ -843,7 +873,7 @@ mod tests {
             r#"{"file_path": "D:\\p\\ws\\a.txt", "old_string": "alpha", "new_string": "beta"}"#,
         );
         let (result, _) = actions.run(&edit, Grant::Mode, &Cancel::default());
-        assert!(result.is_error());
+        assert_eq!(result.outcome, Outcome::NotRun);
         let read = call("t1", "Read", r#"{"file_path": "D:\\p\\ws\\a.txt"}"#);
         let (result, _) = actions.run(&read, Grant::Workspace, &Cancel::default());
         assert_eq!(result.content, "1\talpha\n2\t");

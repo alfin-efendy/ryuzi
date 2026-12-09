@@ -69,6 +69,34 @@ fn set_model_in(file: &Path, model: &str) -> io::Result<()> {
     })
 }
 
+/// Adds `rule` to the allow rules of `workspace`'s local settings file,
+/// `.ryuzi/settings.local.json` (ADR 0005), keeping every other key in its place, as a prompt's
+/// "don't ask again" choice saves it (fixtures/authorization/bash-repeat-approval-120x40.json:
+/// `{"permissions": {"allow": ["Bash(ping *)"]}}`, two-space indents and a final LF). A rule
+/// already there is not added again.
+pub fn add_local_allow_rule(workspace: &Path, rule: &str) -> io::Result<()> {
+    let file = workspace.join(".ryuzi").join("settings.local.json");
+    change(&file, |settings| {
+        let permissions = settings
+            .entry("permissions")
+            .or_insert_with(|| Value::Object(Map::new()));
+        let Some(permissions) = permissions.as_object_mut() else {
+            return false;
+        };
+        let allow = permissions
+            .entry("allow")
+            .or_insert_with(|| Value::Array(Vec::new()));
+        let Some(allow) = allow.as_array_mut() else {
+            return false;
+        };
+        if allow.iter().any(|known| known.as_str() == Some(rule)) {
+            return false;
+        }
+        allow.push(rule.into());
+        true
+    })
+}
+
 /// Applies `edit` to the JSON object in the settings file `file`, or to an empty one when there
 /// is no file, and writes the result when `edit` returns true. A file that is not a JSON object
 /// is left as it is, and the error is of the kind `InvalidData`. A missing directory is made.
@@ -364,6 +392,24 @@ mod tests {
             None
         );
         assert_eq!(read(r#"{"model": "m"}"#), Some(SourceSettings::default()));
+    }
+
+    #[test]
+    fn a_saved_rule_joins_the_local_allow_rules_once() {
+        let scratch = profile::tests::Scratch::new("local-rule");
+        let file = scratch.0.join(".ryuzi").join("settings.local.json");
+        add_local_allow_rule(&scratch.0, "Bash(ping *)").unwrap();
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(ping *)\"\n    ]\n  }\n}\n"
+        );
+        add_local_allow_rule(&scratch.0, "Bash(ping *)").unwrap();
+        add_local_allow_rule(&scratch.0, "Bash(git *)").unwrap();
+        let settings: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        assert_eq!(
+            settings["permissions"]["allow"],
+            serde_json::json!(["Bash(ping *)", "Bash(git *)"])
+        );
     }
 
     #[test]

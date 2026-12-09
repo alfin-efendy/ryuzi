@@ -106,13 +106,6 @@ impl Rule {
     }
 
     /// The rule as a settings file writes it.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the shell's tool loop of P20's interactive entries uses it"
-        )
-    )]
     pub fn text(&self) -> String {
         match &self.content {
             Some(content) => format!("{}({content})", self.tool),
@@ -292,13 +285,6 @@ impl Policy {
     }
 
     /// Adds an allow rule from `source`.
-    #[cfg_attr(
-        all(),
-        expect(
-            dead_code,
-            reason = "the shell's tool loop of P20's interactive entries uses it"
-        )
-    )]
     pub fn allow(&mut self, rule: Rule, source: Source) {
         self.allow.push((rule, source));
     }

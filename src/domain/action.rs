@@ -47,21 +47,6 @@ impl ToolResult {
             outcome: Outcome::NotRun,
         }
     }
-
-    /// Whether the result reports an error.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the shell's tool loop of P20's interactive entries uses it"
-        )
-    )]
-    pub fn is_error(&self) -> bool {
-        match self.outcome {
-            Outcome::Ran(is_error) => is_error.unwrap_or(false),
-            Outcome::NotRun => true,
-        }
-    }
 }
 
 /// One block of a message's content.

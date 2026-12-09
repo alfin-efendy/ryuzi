@@ -14,7 +14,7 @@ use super::{cli, fail, json_line, model_usage, object, string, uuid_v4, Turn, CO
 use crate::adapters::output::anthropic::{tool_result_json, Block, Event, Part};
 use crate::adapters::output::process;
 use crate::application::tools::{
-    self, run_turn, Actions, Answer, Cancel, Effects, Report, INTERRUPTED,
+    self, run_turn, Actions, Answer, Cancel, Effects, Report, Step, INTERRUPTED,
 };
 use crate::domain::action::{ToolResult, ToolUse};
 use crate::domain::permission::{Grant, Mode, Source};
@@ -131,7 +131,11 @@ impl Records {
                 })
             },
             &mut |_, _| Answer::Unanswerable,
-            &mut |call, result, report| self.tool_result(call, result, report),
+            &mut |step| {
+                if let Step::Answered(call, result, report) = step {
+                    self.tool_result(call, result, report)
+                }
+            },
             &Cancel::default(),
         );
         let usage = match &outcome {
