@@ -430,6 +430,12 @@ Neither is decided here; the entries record the comparator's behavior.
 - Bash: "Move to background and exit" (it hands the session to a process outside the probe's job), "x to stop" and ← in the task panel, ctrl+b on a command that prompts, `BASH_MAX_OUTPUT_LENGTH`, and a `sleep` after another command.
 - WebFetch and WebSearch: host-name wildcards (a fetch would need a lookup outside loopback), wildcards in settings files, an https-to-http redirect, PDF pages, the default deadline, Tab on the WebFetch prompt, WebSearch's choice 3, and query-pattern rules.
 
+### Wave 9 fix round
+
+An independent verifier checked `9e80581` and rejected four fixtures: plan-ctrlg-and-names-120x40, bash-prompt-amend-120x40, prompt-digits-and-mode-cycle-120x40 and webfetch-limits-print. Every other stated value reproduced. Each rejected case was measured again in a new probe folder on the same drive. The proxy variables pointed at `127.0.0.1:19131`, this fix node's assigned port, held by the refusing logger. The other conditions are wave 9's, and the drivers are wave 9's with the changes each item names.
+
+- Entry 22, [webfetch-limits-print](../../../fixtures/authorization/webfetch-limits-print.json), evidence `e018c4db-eb4b-45b8-a90c-6fc3e57dd47a`: the binary and large pages case, two runs. The helper requests' message texts are 615, 4642 and 100584 characters, counted as code points (the same as UTF-16 units here). Each request has one user message with one text block. The fixture had given 809, 6957 and 103708, which are the length of the content array as serialized JSON, the measure the author's pdump.py printed. Both new runs and both of `0740e13f`'s runs give the same three sizes. The PNG's and the octet-stream's texts hold 13 and 2048 U+FFFD, one per byte that is not valid UTF-8. Every tool_result, page request and saved file agreed with the fixture.
+
 ### Register proposal (F08)
 
 The proposed text for the F08 part of [the compatibility register](../../../plans/compatibility-register.md) replaces everything from **F08 entries characterized (comparator only).** up to, but not including, the F09 heading. Its links are relative to `plans/`. The register itself is not edited on this branch.
