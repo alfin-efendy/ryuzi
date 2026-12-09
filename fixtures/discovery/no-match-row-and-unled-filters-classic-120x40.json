@@ -1,0 +1,988 @@
+{
+ "case": "no-match-row-and-unled-filters-classic-120x40",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "cc10048e-9c91-40ed-97b7-9f74f472ee06",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "fresh profile, home, app data, temporary and workspace directories for each run, all in one run directory under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH (System32, Windows, Wbem, WindowsPowerShell) without git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a refusing loopback logger on the node's assigned proxy port (measured: 127.0.0.1:19150), which answers every connection with 403; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok')",
+  "git egress guard in every launch, although git is not on PATH: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a stub that logs its arguments in the run directory and exits 255; the stub logged nothing in any run",
+  "seeded onboarding: before launch 1 the probe wrote the profile's .claude.json (hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters in customApiKeyResponses.approved, and hasTrustDialogAccepted true for the workspace, keyed by the path with forward slashes) and settings.json ({\"theme\": \"auto\"}, \"tui\": \"default\"). No onboarding screen or trust dialog was shown",
+  "launch 1 of every run is the seeded profile's first start: the composer, 8 s idle, then Ctrl+C twice. In it the comparator tried the official plugin marketplace through the proxy (CONNECT downloads.claude.ai:443), which the logger refused; git is not on PATH, so it recorded the attempt in .claude.json with fail reason git_unavailable and a next retry 7,200,000 ms after it. The measured launches are relaunches into that profile within that time; none opened a proxy connection (fixtures/discovery/warmup-marketplace-record-120x40.json gives the precondition)",
+  "API key profile without a claude.ai account; default model and effort; ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset",
+  "keys are win32-input-mode records; typed text is sent in one write",
+  "a probe watcher polled the profile's top level, sessions/ and backups/ and the temporary directory's claude/ tree about once a millisecond in every launch (as in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc); a load monitor sampled CPU use, and other probe nodes ran on the machine at the same time",
+  "the workspace is not a git repository and holds README.md, notes.txt, alpha.txt, alpine/one.txt and docs/guide.md",
+  "the mock answers every request with a streamed 'ok'",
+  "the terminal is 120x40 from launch 1 on; the classic renderer (settings.json tui \"default\") in every launch",
+  "the queries of launch 3: /setup, /mode-s, /onb, /mark, /pl, /cont, /res, /bg, /cfg, /stat (Down, then Up); /hepl, /renderer, /modle, /stickrs (Up twice; Down twice; Tab); Enter on /hepl, /renderer, /cnfg"
+ ],
+ "size": {"columns": 120, "rows": 40},
+ "argv": [],
+ "stdinUtf8": null,
+ "contributions": {},
+ "summary": "Esc on the no-match row, and filters with and without a selected first match: Up, Down, Tab and Enter pressed from no selection, in the classic renderer",
+ "observed": {
+  "escOnNoMatchRow": "as in the default renderer: Esc on the no-match row changes nothing, Esc Esc clears the draft and the row, '/he' Esc closes the menu and keeps the draft, and Enter on the no-match row submits '/zzq' as an unknown command",
+  "ledFilters": "the same queries select the same first matches, and Down and Up move as in the default renderer; on '/cfg' Down changes nothing and Up recalls '/zzq' with '─── History 1/1 ───' in place of the composer's upper rule",
+  "unledFilters": "the same queries list the same entries with none selected, and Up, Down and Tab from no selection do as in the default renderer",
+  "enterUnled": "the same notices as in the default renderer",
+  "layout": "the list and the no-match row are drawn below the composer's lower rule in place of the status row, which returns when the list closes; each notice is drawn above the composer, which moves down with the transcript"
+ },
+ "staticReading": "Up from no selection, or from the first entry, selects the last entry; Down from no selection, or from the last entry, selects the first (both wrap). Tab with no selection completes the first entry. Enter with no selection runs the first match only when it would have been selected (the leading rule), so otherwise the draft is submitted as typed. The no-match row is a message with no entries: the autocomplete keys (Up, Down, Tab, Esc) are active only while entries are listed (or an inline suggestion is shown), so on the no-match row Esc and the arrows go to the composer. The row is drawn for an empty match whose first word passes the menu's character test",
+ "launches": [
+  {
+   "name": "launch 2: Esc on the no-match row",
+   "startRows": {
+    "rowRange": [0, 39],
+    "0": "{logo} {productName} v{version}",
+    "1": "{logo} {activeModelLabel} · {billingLabel}",
+    "2": "{logo} {workspace}",
+    "5": "{ruleFullWidth}",
+    "6": "❯",
+    "7": "{ruleFullWidth}",
+    "8": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 6, "column": 2},
+   "steps": [
+    {
+     "label": "e1",
+     "input": {"text": "/zzq", "readAfterMs": 1000},
+     "draft": "/zzq",
+     "selected": null,
+     "rowsChanged": {"6": "❯ /zzq", "8": "  No commands match \"/zzq\""},
+     "drawnCursor": {"row": 6, "column": 6}
+    },
+    {
+     "label": "e2",
+     "input": {"keys": ["Esc"]},
+     "draft": "/zzq",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 6, "column": 6}
+    },
+    {
+     "label": "e3",
+     "input": {"readAfterMs": 1500},
+     "draft": "/zzq",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 6, "column": 6}
+    },
+    {
+     "label": "e4",
+     "input": {"keys": ["Esc"]},
+     "draft": "/zzq",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 6, "column": 6}
+    },
+    {
+     "label": "e5",
+     "input": {"readAfterMs": 1500},
+     "draft": "/zzq",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 6, "column": 6}
+    },
+    {
+     "label": "e7",
+     "input": {"text": "/zzq", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/zzq",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 6, "column": 6}
+    },
+    {
+     "label": "e8",
+     "input": {"keys": ["Esc", "Esc"], "gapMs": 150},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"6": "❯", "8": "  ⏵⏵ auto mode on (shift+tab to cycle)"},
+     "drawnCursor": {"row": 6, "column": 2}
+    },
+    {
+     "label": "e9",
+     "input": {"readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 6, "column": 2}
+    },
+    {
+     "label": "e10",
+     "input": {"text": "/he", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/he",
+     "selected": "/help",
+     "rowsChanged": {
+      "6": "❯ /he",
+      "8": "  ❯ /help                       Show help and available commands",
+      "9": "    /theme                      Change the theme",
+      "10": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "11": "                                {bundledSkillDescription '/doctor' line 2}",
+      "12": "    /rewind                     Restore earlier code, conversation, or both",
+      "13": "    /tasks                      View and manage this session's background work",
+      "14": "    /dataviz                    {bundledSkillDescription '/dataviz' line 1}",
+      "15": "    /debug                      {bundledSkillDescription '/debug' line 1}",
+      "16": "    /fork                       Copy this conversation into a new background session and keep working here",
+      "17": "    /subtask                    Send a subagent off with your full context; its result comes back here",
+      "18": "    /team-onboarding            Help teammates ramp on {productName} with a guide from your usage"
+     },
+     "drawnCursor": {"row": 6, "column": 5}
+    },
+    {
+     "label": "e11",
+     "input": {"keys": ["Esc"]},
+     "draft": "/he",
+     "selected": null,
+     "rowsChanged": {
+      "8": "  ⏵⏵ auto mode on (shift+tab to cycle)",
+      "9": "",
+      "10": "",
+      "11": "",
+      "12": "",
+      "13": "",
+      "14": "",
+      "15": "",
+      "16": "",
+      "17": "",
+      "18": ""
+     },
+     "drawnCursor": {"row": 6, "column": 5}
+    },
+    {
+     "label": "e12",
+     "input": {"text": "q", "readAfterMs": 1000},
+     "draft": "/heq",
+     "selected": null,
+     "rowsChanged": {"6": "❯ /heq", "8": "  No commands match \"/heq\""},
+     "drawnCursor": {"row": 6, "column": 6}
+    },
+    {
+     "label": "e13",
+     "input": {"keys": ["Esc"]},
+     "draft": "/heq",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 6, "column": 6}
+    },
+    {
+     "label": "e15",
+     "input": {"text": "/zzq", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/zzq",
+     "selected": null,
+     "rowsChanged": {"6": "❯ /zzq", "8": "  No commands match \"/zzq\""},
+     "drawnCursor": {"row": 6, "column": 6}
+    },
+    {
+     "label": "e16",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "5": "∷ Unknown command: /zzq",
+      "6": "",
+      "8": "❯",
+      "9": "{ruleFullWidth}",
+      "10": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 8, "column": 2}
+    }
+   ],
+   "files": {
+    "profile": [
+     "added history.jsonl",
+     "added projects",
+     "added projects/{projectKey}",
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": ["/zzq"],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  },
+  {
+   "name": "launch 3: filters, Up, Down, Tab and Enter",
+   "startRows": {
+    "rowRange": [0, 39],
+    "0": "{logo} {productName} v{version}",
+    "1": "{logo} {activeModelLabel} · {billingLabel}",
+    "2": "{logo} {workspace}",
+    "5": "{ruleFullWidth}",
+    "6": "❯",
+    "7": "{ruleFullWidth}",
+    "8": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 6, "column": 2},
+   "steps": [
+    {
+     "label": "l1a",
+     "input": {"text": "/setup", "readAfterMs": 1000},
+     "draft": "/setup",
+     "selected": "/terminal-setup",
+     "rowsChanged": {
+      "6": "❯ /setup",
+      "8": "  ❯ /terminal-setup             Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)",
+      "9": "    /auto-mode-setup            Teach auto mode about your environment",
+      "10": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "11": "                                {bundledSkillDescription '/doctor' line 2}",
+      "12": "    /status                     Show version, account, model, MCP servers, and setup warnings"
+     },
+     "drawnCursor": {"row": 6, "column": 8}
+    },
+    {
+     "label": "l1b",
+     "input": {"keys": ["Down"]},
+     "draft": "/setup",
+     "selected": "/auto-mode-setup",
+     "rowsChanged": {
+      "8": "    /terminal-setup             Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)",
+      "9": "  ❯ /auto-mode-setup            Teach auto mode about your environment"
+     },
+     "drawnCursor": {"row": 6, "column": 8}
+    },
+    {
+     "label": "l1c",
+     "input": {"keys": ["Up"]},
+     "draft": "/setup",
+     "selected": "/terminal-setup",
+     "rowsChanged": {
+      "8": "  ❯ /terminal-setup             Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)",
+      "9": "    /auto-mode-setup            Teach auto mode about your environment"
+     },
+     "drawnCursor": {"row": 6, "column": 8}
+    },
+    {
+     "label": "l2a",
+     "input": {"text": "/mode-s", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/mode-s",
+     "selected": "/auto-mode-setup",
+     "rowsChanged": {
+      "6": "❯ /mode-s",
+      "8": "  ❯ /auto-mode-setup            Teach auto mode about your environment",
+      "9": "",
+      "10": "",
+      "11": "",
+      "12": ""
+     },
+     "drawnCursor": {"row": 6, "column": 9}
+    },
+    {
+     "label": "l2b",
+     "input": {"keys": ["Down"]},
+     "draft": "/mode-s",
+     "selected": "/auto-mode-setup",
+     "rowsChanged": {},
+     "drawnCursor": {"row": 6, "column": 9}
+    },
+    {
+     "label": "l2c",
+     "input": {"keys": ["Up"]},
+     "draft": "/mode-s",
+     "selected": "/auto-mode-setup",
+     "rowsChanged": {},
+     "drawnCursor": {"row": 6, "column": 9}
+    },
+    {
+     "label": "l3a",
+     "input": {"text": "/onb", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/onb",
+     "selected": "/team-onboarding",
+     "rowsChanged": {
+      "6": "❯ /onb",
+      "8": "  ❯ /team-onboarding            Help teammates ramp on {productName} with a guide from your usage"
+     },
+     "drawnCursor": {"row": 6, "column": 6}
+    },
+    {
+     "label": "l3b",
+     "input": {"keys": ["Down"]},
+     "draft": "/onb",
+     "selected": "/team-onboarding",
+     "rowsChanged": {},
+     "drawnCursor": {"row": 6, "column": 6}
+    },
+    {
+     "label": "l3c",
+     "input": {"keys": ["Up"]},
+     "draft": "/onb",
+     "selected": "/team-onboarding",
+     "rowsChanged": {},
+     "drawnCursor": {"row": 6, "column": 6}
+    },
+    {
+     "label": "l4a",
+     "input": {"text": "/mark", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/mark",
+     "selected": "/plugin (marketplace)",
+     "rowsChanged": {
+      "6": "❯ /mark",
+      "8": "  ❯ /plugin (marketplace)       Manage {productName} plugins",
+      "9": "    /dataviz                    {bundledSkillDescription '/dataviz' line 1}"
+     },
+     "drawnCursor": {"row": 6, "column": 7}
+    },
+    {
+     "label": "l4b",
+     "input": {"keys": ["Down"]},
+     "draft": "/mark",
+     "selected": "/dataviz",
+     "rowsChanged": {
+      "8": "    /plugin (marketplace)       Manage {productName} plugins",
+      "9": "  ❯ /dataviz                    {bundledSkillDescription '/dataviz' line 1}"
+     },
+     "drawnCursor": {"row": 6, "column": 7}
+    },
+    {
+     "label": "l4c",
+     "input": {"keys": ["Up"]},
+     "draft": "/mark",
+     "selected": "/plugin (marketplace)",
+     "rowsChanged": {
+      "8": "  ❯ /plugin (marketplace)       Manage {productName} plugins",
+      "9": "    /dataviz                    {bundledSkillDescription '/dataviz' line 1}"
+     },
+     "drawnCursor": {"row": 6, "column": 7}
+    },
+    {
+     "label": "l5a",
+     "input": {"text": "/pl", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/pl",
+     "selected": "/plan",
+     "rowsChanged": {
+      "6": "❯ /pl",
+      "8": "  ❯ /plan                       Turn on plan mode or view the plan",
+      "9": "    /plugin (plugins)           Manage {productName} plugins",
+      "10": "    /plugin-authoring           {bundledSkillDescription '/plugin-authoring' line 1}",
+      "11": "    /reload-plugins             Activate pending plugin changes in the current session",
+      "12": "    /simplify                   {bundledSkillDescription '/simplify' line 1}",
+      "13": "    /dataviz                    {bundledSkillDescription '/dataviz' line 1}",
+      "14": "    /code-review                {bundledSkillDescription '/code-review' line 1}",
+      "15": "    /batch                      {bundledSkillDescription '/batch' line 1}",
+      "16": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "17": "                                {bundledSkillDescription '/doctor' line 2}",
+      "18": "    /usage                      Show session cost, plan usage, and activity stats"
+     },
+     "drawnCursor": {"row": 6, "column": 5}
+    },
+    {
+     "label": "l5b",
+     "input": {"keys": ["Down"]},
+     "draft": "/pl",
+     "selected": "/plugin (plugins)",
+     "rowsChanged": {
+      "8": "    /plan                       Turn on plan mode or view the plan",
+      "9": "  ❯ /plugin (plugins)           Manage {productName} plugins"
+     },
+     "drawnCursor": {"row": 6, "column": 5}
+    },
+    {
+     "label": "l5c",
+     "input": {"keys": ["Up"]},
+     "draft": "/pl",
+     "selected": "/plan",
+     "rowsChanged": {
+      "8": "  ❯ /plan                       Turn on plan mode or view the plan",
+      "9": "    /plugin (plugins)           Manage {productName} plugins"
+     },
+     "drawnCursor": {"row": 6, "column": 5}
+    },
+    {
+     "label": "l6a",
+     "input": {"text": "/cont", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/cont",
+     "selected": "/context",
+     "rowsChanged": {
+      "6": "❯ /cont",
+      "8": "  ❯ /context                    Show what fills the context",
+      "9": "    /resume (continue)          Resume a previous session",
+      "10": "    /config                     Open settings",
+      "11": "    /update-config              {bundledSkillDescription '/update-config' line 1}",
+      "12": "    /usage                      Show session cost, plan usage, and activity stats",
+      "13": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "14": "                                {bundledSkillDescription '/doctor' line 2}",
+      "15": "    /autocompact                Set how full the context gets before auto-summarizing",
+      "16": "    /subtask                    Send a subagent off with your full context; its result comes back here",
+      "17": "    /clear                      Start a new session with empty context; loops carry over, and the old one stays in",
+      "18": "                                /resume",
+      "19": "    /compact                    Free up context by summarizing the conversation so far"
+     },
+     "drawnCursor": {"row": 6, "column": 7}
+    },
+    {
+     "label": "l6b",
+     "input": {"keys": ["Down"]},
+     "draft": "/cont",
+     "selected": "/resume (continue)",
+     "rowsChanged": {
+      "8": "    /context                    Show what fills the context",
+      "9": "  ❯ /resume (continue)          Resume a previous session"
+     },
+     "drawnCursor": {"row": 6, "column": 7}
+    },
+    {
+     "label": "l6c",
+     "input": {"keys": ["Up"]},
+     "draft": "/cont",
+     "selected": "/context",
+     "rowsChanged": {
+      "8": "  ❯ /context                    Show what fills the context",
+      "9": "    /resume (continue)          Resume a previous session"
+     },
+     "drawnCursor": {"row": 6, "column": 7}
+    },
+    {
+     "label": "l7a",
+     "input": {"text": "/res", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/res",
+     "selected": "/resume",
+     "rowsChanged": {
+      "6": "❯ /res",
+      "8": "  ❯ /resume                     Resume a previous session",
+      "9": "    /clear (reset)              Start a new session with empty context; loops carry over, and the old one stays in",
+      "10": "                                /resume",
+      "11": "    /deep-research              [dynamic workflow] {bundledSkillDescription '/deep-research' line 1}",
+      "12": "                                                   {bundledSkillDescription '/deep-research' line 2}",
+      "13": "    /batch                      {bundledSkillDescription '/batch' line 1}",
+      "14": "    /workflow-authoring         {bundledSkillDescription '/workflow-authoring' line 1}",
+      "15": "    /subtask                    Send a subagent off with your full context; its result comes back here",
+      "16": "    /copy                       Copy the last response to clipboard (/copy 2 for the one before)",
+      "17": "    /focus                      Toggle focus view: just your prompt, summary, and response",
+      "18": "    /rewind                     Restore earlier code, conversation, or both",
+      "19": ""
+     },
+     "drawnCursor": {"row": 6, "column": 6}
+    },
+    {
+     "label": "l7b",
+     "input": {"keys": ["Down"]},
+     "draft": "/res",
+     "selected": "/clear (reset)",
+     "rowsChanged": {
+      "8": "    /resume                     Resume a previous session",
+      "9": "  ❯ /clear (reset)              Start a new session with empty context; loops carry over, and the old one stays in"
+     },
+     "drawnCursor": {"row": 6, "column": 6}
+    },
+    {
+     "label": "l7c",
+     "input": {"keys": ["Up"]},
+     "draft": "/res",
+     "selected": "/resume",
+     "rowsChanged": {
+      "8": "  ❯ /resume                     Resume a previous session",
+      "9": "    /clear (reset)              Start a new session with empty context; loops carry over, and the old one stays in"
+     },
+     "drawnCursor": {"row": 6, "column": 6}
+    },
+    {
+     "label": "l8a",
+     "input": {"text": "/bg", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/bg",
+     "selected": "/background (bg)",
+     "rowsChanged": {
+      "6": "❯ /bg",
+      "8": "  ❯ /background (bg)            Send this session to the background and free the terminal",
+      "9": "",
+      "10": "",
+      "11": "",
+      "12": "",
+      "13": "",
+      "14": "",
+      "15": "",
+      "16": "",
+      "17": "",
+      "18": ""
+     },
+     "drawnCursor": {"row": 6, "column": 5}
+    },
+    {
+     "label": "l8b",
+     "input": {"keys": ["Down"]},
+     "draft": "/bg",
+     "selected": "/background (bg)",
+     "rowsChanged": {},
+     "drawnCursor": {"row": 6, "column": 5}
+    },
+    {
+     "label": "l8c",
+     "input": {"keys": ["Up"]},
+     "draft": "/bg",
+     "selected": "/background (bg)",
+     "rowsChanged": {},
+     "drawnCursor": {"row": 6, "column": 5}
+    },
+    {
+     "label": "l9a",
+     "input": {"text": "/cfg", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/cfg",
+     "selected": null,
+     "rowsChanged": {"6": "❯ /cfg", "8": "  No commands match \"/cfg\""},
+     "drawnCursor": {"row": 6, "column": 6}
+    },
+    {
+     "label": "l9b",
+     "input": {"keys": ["Down"]},
+     "draft": "/cfg",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 6, "column": 6}
+    },
+    {
+     "label": "l9c",
+     "input": {"keys": ["Up"]},
+     "draft": "/zzq",
+     "selected": null,
+     "rowsChanged": {
+      "5": "─── History 1/1 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "6": "❯ /zzq",
+      "8": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 6, "column": 6}
+    },
+    {
+     "label": "l10a",
+     "input": {"text": "/stat", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/stat",
+     "selected": "/status",
+     "rowsChanged": {
+      "5": "{ruleFullWidth}",
+      "6": "❯ /stat",
+      "8": "  ❯ /status                     Show version, account, model, MCP servers, and setup warnings",
+      "9": "    /statusline                 Set up the status line",
+      "10": "    /usage (stats)              Show session cost, plan usage, and activity stats",
+      "11": "    /dataviz                    {bundledSkillDescription '/dataviz' line 1}",
+      "12": "    /plugin-authoring           {bundledSkillDescription '/plugin-authoring' line 1}",
+      "13": "    /ide                        Manage IDE integrations and show status"
+     },
+     "drawnCursor": {"row": 6, "column": 7}
+    },
+    {
+     "label": "l10b",
+     "input": {"keys": ["Down"]},
+     "draft": "/stat",
+     "selected": "/statusline",
+     "rowsChanged": {
+      "8": "    /status                     Show version, account, model, MCP servers, and setup warnings",
+      "9": "  ❯ /statusline                 Set up the status line"
+     },
+     "drawnCursor": {"row": 6, "column": 7}
+    },
+    {
+     "label": "l10c",
+     "input": {"keys": ["Up"]},
+     "draft": "/stat",
+     "selected": "/status",
+     "rowsChanged": {
+      "8": "  ❯ /status                     Show version, account, model, MCP servers, and setup warnings",
+      "9": "    /statusline                 Set up the status line"
+     },
+     "drawnCursor": {"row": 6, "column": 7}
+    },
+    {
+     "label": "u1a",
+     "input": {"text": "/hepl", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/hepl",
+     "selected": null,
+     "rowsChanged": {
+      "6": "❯ /hepl",
+      "8": "    /help                       Show help and available commands",
+      "9": "",
+      "10": "",
+      "11": "",
+      "12": "",
+      "13": ""
+     },
+     "drawnCursor": {"row": 6, "column": 7}
+    },
+    {
+     "label": "u1b",
+     "input": {"keys": ["Up"]},
+     "draft": "/hepl",
+     "selected": "/help",
+     "rowsChanged": {"8": "  ❯ /help                       Show help and available commands"},
+     "drawnCursor": {"row": 6, "column": 7}
+    },
+    {
+     "label": "u1c",
+     "input": {"keys": ["Up"]},
+     "draft": "/hepl",
+     "selected": "/help",
+     "rowsChanged": {},
+     "drawnCursor": {"row": 6, "column": 7}
+    },
+    {
+     "label": "u1e",
+     "input": {"text": "/hepl", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/hepl",
+     "selected": null,
+     "rowsChanged": {"8": "    /help                       Show help and available commands"},
+     "drawnCursor": {"row": 6, "column": 7}
+    },
+    {
+     "label": "u1f",
+     "input": {"keys": ["Down"]},
+     "draft": "/hepl",
+     "selected": "/help",
+     "rowsChanged": {"8": "  ❯ /help                       Show help and available commands"},
+     "drawnCursor": {"row": 6, "column": 7}
+    },
+    {
+     "label": "u1g",
+     "input": {"keys": ["Down"]},
+     "draft": "/hepl",
+     "selected": "/help",
+     "rowsChanged": {},
+     "drawnCursor": {"row": 6, "column": 7}
+    },
+    {
+     "label": "u1i",
+     "input": {"text": "/hepl", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/hepl",
+     "selected": null,
+     "rowsChanged": {"8": "    /help                       Show help and available commands"},
+     "drawnCursor": {"row": 6, "column": 7}
+    },
+    {
+     "label": "u1j",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "/help  [command]",
+     "selected": null,
+     "rowsChanged": {"6": "❯ /help  [command]", "8": "  ⏵⏵ auto mode on (shift+tab to cycle)"},
+     "drawnCursor": {"row": 6, "column": 8}
+    },
+    {
+     "label": "u2a",
+     "input": {"text": "/renderer", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/renderer",
+     "selected": null,
+     "rowsChanged": {
+      "6": "❯ /renderer",
+      "8": "    /tui                        Set the terminal UI renderer (classic | fullscreen)"
+     },
+     "drawnCursor": {"row": 6, "column": 11}
+    },
+    {
+     "label": "u2b",
+     "input": {"keys": ["Up"]},
+     "draft": "/renderer",
+     "selected": "/tui",
+     "rowsChanged": {"8": "  ❯ /tui                        Set the terminal UI renderer (classic | fullscreen)"},
+     "drawnCursor": {"row": 6, "column": 11}
+    },
+    {
+     "label": "u2c",
+     "input": {"keys": ["Up"]},
+     "draft": "/renderer",
+     "selected": "/tui",
+     "rowsChanged": {},
+     "drawnCursor": {"row": 6, "column": 11}
+    },
+    {
+     "label": "u2e",
+     "input": {"text": "/renderer", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/renderer",
+     "selected": null,
+     "rowsChanged": {"8": "    /tui                        Set the terminal UI renderer (classic | fullscreen)"},
+     "drawnCursor": {"row": 6, "column": 11}
+    },
+    {
+     "label": "u2f",
+     "input": {"keys": ["Down"]},
+     "draft": "/renderer",
+     "selected": "/tui",
+     "rowsChanged": {"8": "  ❯ /tui                        Set the terminal UI renderer (classic | fullscreen)"},
+     "drawnCursor": {"row": 6, "column": 11}
+    },
+    {
+     "label": "u2g",
+     "input": {"keys": ["Down"]},
+     "draft": "/renderer",
+     "selected": "/tui",
+     "rowsChanged": {},
+     "drawnCursor": {"row": 6, "column": 11}
+    },
+    {
+     "label": "u2i",
+     "input": {"text": "/renderer", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/renderer",
+     "selected": null,
+     "rowsChanged": {"8": "    /tui                        Set the terminal UI renderer (classic | fullscreen)"},
+     "drawnCursor": {"row": 6, "column": 11}
+    },
+    {
+     "label": "u2j",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "/tui  [classic|fullscreen]",
+     "selected": null,
+     "rowsChanged": {"6": "❯ /tui  [classic|fullscreen]", "8": "    classic", "9": "    fullscreen"},
+     "drawnCursor": {"row": 6, "column": 7}
+    },
+    {
+     "label": "u3a",
+     "input": {"text": "/modle", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/modle",
+     "selected": null,
+     "rowsChanged": {
+      "6": "❯ /modle",
+      "8": "    /auto-mode-setup            Teach auto mode about your environment",
+      "9": "    /model                      Switch model (currently {activeModelLabel})"
+     },
+     "drawnCursor": {"row": 6, "column": 8}
+    },
+    {
+     "label": "u3b",
+     "input": {"keys": ["Up"]},
+     "draft": "/modle",
+     "selected": "/model",
+     "rowsChanged": {"9": "  ❯ /model                      Switch model (currently {activeModelLabel})"},
+     "drawnCursor": {"row": 6, "column": 8}
+    },
+    {
+     "label": "u3c",
+     "input": {"keys": ["Up"]},
+     "draft": "/modle",
+     "selected": "/auto-mode-setup",
+     "rowsChanged": {
+      "8": "  ❯ /auto-mode-setup            Teach auto mode about your environment",
+      "9": "    /model                      Switch model (currently {activeModelLabel})"
+     },
+     "drawnCursor": {"row": 6, "column": 8}
+    },
+    {
+     "label": "u3e",
+     "input": {"text": "/modle", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/modle",
+     "selected": null,
+     "rowsChanged": {"8": "    /auto-mode-setup            Teach auto mode about your environment"},
+     "drawnCursor": {"row": 6, "column": 8}
+    },
+    {
+     "label": "u3f",
+     "input": {"keys": ["Down"]},
+     "draft": "/modle",
+     "selected": "/auto-mode-setup",
+     "rowsChanged": {"8": "  ❯ /auto-mode-setup            Teach auto mode about your environment"},
+     "drawnCursor": {"row": 6, "column": 8}
+    },
+    {
+     "label": "u3g",
+     "input": {"keys": ["Down"]},
+     "draft": "/modle",
+     "selected": "/model",
+     "rowsChanged": {
+      "8": "    /auto-mode-setup            Teach auto mode about your environment",
+      "9": "  ❯ /model                      Switch model (currently {activeModelLabel})"
+     },
+     "drawnCursor": {"row": 6, "column": 8}
+    },
+    {
+     "label": "u3i",
+     "input": {"text": "/modle", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/modle",
+     "selected": null,
+     "rowsChanged": {"9": "    /model                      Switch model (currently {activeModelLabel})"},
+     "drawnCursor": {"row": 6, "column": 8}
+    },
+    {
+     "label": "u3j",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "/auto-mode-setup",
+     "selected": null,
+     "rowsChanged": {"6": "❯ /auto-mode-setup", "8": "  ⏵⏵ auto mode on (shift+tab to cycle)", "9": ""},
+     "drawnCursor": {"row": 6, "column": 19}
+    },
+    {
+     "label": "u4a",
+     "input": {"text": "/stickrs", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/stickrs",
+     "selected": null,
+     "rowsChanged": {"6": "❯ /stickrs", "8": "    /stickers                   Check {productName} sticker availability"},
+     "drawnCursor": {"row": 6, "column": 10}
+    },
+    {
+     "label": "u4b",
+     "input": {"keys": ["Up"]},
+     "draft": "/stickrs",
+     "selected": "/stickers",
+     "rowsChanged": {"8": "  ❯ /stickers                   Check {productName} sticker availability"},
+     "drawnCursor": {"row": 6, "column": 10}
+    },
+    {
+     "label": "u4c",
+     "input": {"keys": ["Up"]},
+     "draft": "/stickrs",
+     "selected": "/stickers",
+     "rowsChanged": {},
+     "drawnCursor": {"row": 6, "column": 10}
+    },
+    {
+     "label": "u4e",
+     "input": {"text": "/stickrs", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/stickrs",
+     "selected": null,
+     "rowsChanged": {"8": "    /stickers                   Check {productName} sticker availability"},
+     "drawnCursor": {"row": 6, "column": 10}
+    },
+    {
+     "label": "u4f",
+     "input": {"keys": ["Down"]},
+     "draft": "/stickrs",
+     "selected": "/stickers",
+     "rowsChanged": {"8": "  ❯ /stickers                   Check {productName} sticker availability"},
+     "drawnCursor": {"row": 6, "column": 10}
+    },
+    {
+     "label": "u4g",
+     "input": {"keys": ["Down"]},
+     "draft": "/stickrs",
+     "selected": "/stickers",
+     "rowsChanged": {},
+     "drawnCursor": {"row": 6, "column": 10}
+    },
+    {
+     "label": "u4i",
+     "input": {"text": "/stickrs", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/stickrs",
+     "selected": null,
+     "rowsChanged": {"8": "    /stickers                   Check {productName} sticker availability"},
+     "drawnCursor": {"row": 6, "column": 10}
+    },
+    {
+     "label": "u4j",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "/stickers",
+     "selected": null,
+     "rowsChanged": {"6": "❯ /stickers", "8": "  ⏵⏵ auto mode on (shift+tab to cycle)"},
+     "drawnCursor": {"row": 6, "column": 12}
+    },
+    {
+     "label": "n1a",
+     "input": {"text": "/hepl", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/hepl",
+     "selected": null,
+     "rowsChanged": {"6": "❯ /hepl", "8": "    /help                       Show help and available commands"},
+     "drawnCursor": {"row": 6, "column": 7}
+    },
+    {
+     "label": "n1b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "5": "∷ Unknown command: /hepl. Did you mean /help?",
+      "6": "",
+      "8": "❯",
+      "9": "{ruleFullWidth}",
+      "10": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 8, "column": 2}
+    },
+    {
+     "label": "n2a",
+     "input": {"text": "/renderer", "readAfterMs": 1000},
+     "draft": "/renderer",
+     "selected": null,
+     "rowsChanged": {
+      "8": "❯ /renderer",
+      "10": "    /tui                        Set the terminal UI renderer (classic | fullscreen)"
+     },
+     "drawnCursor": {"row": 8, "column": 11}
+    },
+    {
+     "label": "n2b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "7": "∷ Unknown command: /renderer",
+      "8": "",
+      "10": "❯",
+      "11": "{ruleFullWidth}",
+      "12": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 10, "column": 2}
+    },
+    {
+     "label": "n3a",
+     "input": {"text": "/cnfg", "readAfterMs": 1000},
+     "draft": "/cnfg",
+     "selected": null,
+     "rowsChanged": {"10": "❯ /cnfg", "12": "  No commands match \"/cnfg\""},
+     "drawnCursor": {"row": 10, "column": 7}
+    },
+    {
+     "label": "n3b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "9": "∷ Unknown command: /cnfg. Did you mean /config?",
+      "10": "",
+      "12": "❯",
+      "13": "{ruleFullWidth}",
+      "14": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 12, "column": 2}
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": ["/zzq", "/hepl", "/renderer", "/cnfg"],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  }
+ ],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-120x40.json: in built-in descriptions {productName} stands for the product name, {assistantName} for the assistant's name, {activeModelLabel} for the active model's label and {instructionsFile} for the instructions file's name (ADR 0001); in this fixture every occurrence of the assistant's name in a description is {assistantName}, as in fixtures/discovery/menu-and-mention-list-40x20.json, and 'Anthropic' is recorded as shown. {productName[0:k]}… is the product name cut after k characters with '…'. {bundledSkillDescription '/name' line k} stands for the k-th row of a bundled skill's description and ' cut' marks a row that ends with '…'; that text is not copied. {ruleFullWidth} is a rule of '─' across the whole width. {workspace} is the launch folder and {runDir} the run directory, both with backslashes; {workspace[0:n]}… is the launch folder cut after n characters with '…', as in fixtures/terminal/classic-header-path.json. {logo}, {version}, {activeModelLabel} and {billingLabel} in header rows follow fixtures/terminal/relaunch-trusted-workspace.json.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), as in fixtures/terminal/composer-editing-120x40.json; prompt echoes in the transcript use an ordinary space. drawnCursor is the single inverse cell the comparator draws as its cursor.",
+  "Step inputs: text is typed in one write at the cursor. keys are sent in order, gapMs apart when given; repeat n sends the key n times, one press at a time once the screen has settled (200 ms of quiet). A reading is taken readAfterMs (500 when not given) after the output that followed the input settled: 400 ms of quiet, or 1500 ms for an Enter that submits. An input {} is a reading with no other input, readAfterMs after the previous reading.",
+  "afterDraft \"\" means the driver first deleted the previous draft with End, then Backspace presses (at least two more than its length) and checked that the composer was empty in both runs before typing; clearDraft marks a reading after such a deletion with no other input.",
+  "startRows gives the whole screen at the composer before the launch's first step, with startDrawnCursor. Each step's rowsChanged lists the rows of the whole screen that differ from the previous reading (from startRows for the first step), after the substitutions; '' marks a row that became blank, and unlisted rows are unchanged. rowsChangedAfterEachPress does the same after each press of a repeat.",
+  "The effort notice, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json; the effort notice row is listed only when a list row or notice holds it, and footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch added, modified or removed, read from the step snapshots and the watcher; timedTemp lists the file-watch probe claude/fswatch-probe-{hex12}/ and its file probe. Both are timed effects, observed but not compared (ADR 0015); sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {hex12} and gives the order of the writes.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
+  "proxyEvents lists the connections the refusing logger received during the launch; empty means none. They depend on launch 1 having recorded the marketplace attempt (conditions).",
+  "historyAfterLaunch gives the display field of every line of the profile's history.jsonl after the launch, oldest first, read from the copies conpty-capture keeps; null means the file did not exist.",
+  "A step's draft and selected are read from its rows: draft is the text after the composer's prompt on its first row (null when no composer is drawn), including an argument hint drawn after the typed text (the drawn cursor marks where the typed text ends), selected the label of the list entry drawn with '  ❯ ' (null when none).",
+  "The classic renderer's status row is listed without the effort notice drawn at its right end (a timed effect, as the effort notice row above)."
+ ],
+ "coverage": "Two runs, each in its own fresh run directory (nmcl-1 and nmcl-2 of this evidence), agreed on every listed row, drawn cursor, history line, exit status, file change, mock request and proxy event of every listed launch after the normalizations."
+}

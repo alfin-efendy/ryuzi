@@ -26,7 +26,7 @@
     },
     "hintEndings": {
       "draft": { "row37": "❯ ab [Pasted text #1 +4 lines]", "drawnCursor": 30, "footer": "  paste again to expand" },
-      "rule": "the footer's paste hint lasts while a placeholder is in the draft and ends with it, whatever removes it; it did not return within 3 s",
+      "rule": "the footer's paste hint lasts while a placeholder is in the draft and ends with it, whatever removes it; it did not return within 3 s. Wave 8 found that it also ends on its own 8008-8012 ms after the paste while the placeholder stays (fixtures/terminal/second-paste-expand-120x40.json, evidence 97906d6f-ee55-4f0f-abbf-e732fd5c80fc); every snapshot here falls within that time",
       "ph-bs": { "afterKey": { "row37": "❯ ab ", "drawnCursor": 5, "footer": "  ⏵⏵ auto mode on (shift+tab to cycle)" }, "note": "Backspace after the placeholder removes it; the typed space stays" },
       "ph-del": { "cursorBefore": 5, "afterKey": { "row37": "❯ ab ", "drawnCursor": 5, "footer": "  ⏵⏵ auto mode on (shift+tab to cycle)" } },
       "ph-esc2": { "afterFirstEsc": { "row35": "{padTo100}esc again to clear", "row37": "❯ ab [Pasted text #1 +4 lines]", "footer": "  paste again to expand" }, "afterKey": { "row35": "{padTo100}◐ medium · /effort", "row37": "❯ ", "footer": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents" }, "note": "the second Esc clears the draft with its placeholder; both hints end" },

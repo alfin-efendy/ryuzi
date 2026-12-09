@@ -1,0 +1,85 @@
+{
+  "case": "glob-tool-results-print",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "6ee10295-7e46-454c-b918-fc07e1608f62",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "directories, environment, proxy guard and mock as in prompt-sources-print.json; stdin at end of file; no .claude.json seeded; no --allowedTools (print mode's default permission mode)",
+    "the mock answers the first request with one streamed tool_use turn (id toolu_c07glob1, name Glob, the case's input, stop_reason tool_use) and the next with 'Mock reply.'",
+    "modification times were set after writing, relative to a fixed probe time {t0}: two.txt +100 s, sub\\four.txt +200 s, one.txt +300 s, sub\\five.md +400 s, three.txt +500 s; in the cap case f001.txt to f150.txt at +10 s to +1500 s in name order"
+  ],
+  "provider": { "tool": "tools/mock-provider", "reply": "Mock reply.", "queuedTurns": 1 },
+  "argv": ["-p", "Reply with one line."],
+  "layout": {
+    "{ws}\\g\\one.txt": "one\n",
+    "{ws}\\g\\two.txt": "two\n",
+    "{ws}\\g\\three.txt": "three\n",
+    "{ws}\\g\\sub\\four.txt": "four\n",
+    "{ws}\\g\\sub\\five.md": "five\n",
+    "{home}\\outside\\x.txt": "x\n (outside cases only)",
+    "{home}\\outside\\y.txt": "y\n (outside cases only)"
+  },
+  "requestLayout": "as in read-tool-results-print.json: two requests; request 2's messages[3] holds only the tool_result with cache_control ephemeral; success members tool_use_id, type, content (no is_error); error members type, content, is_error (true), tool_use_id",
+  "cases": [
+    {
+      "name": "result order",
+      "input": { "pattern": "g/**/*" },
+      "toolResult": { "content": "g\\two.txt\ng\\sub\\four.txt\ng\\one.txt\ng\\sub\\five.md\ng\\three.txt" },
+      "note": "files only, least recently modified first, across folders; paths relative to the working directory with backslashes, one per line, no count line and no final LF"
+    },
+    {
+      "name": "negative: no match",
+      "input": { "pattern": "**/*.nosuch" },
+      "toolResult": { "content": "No files found" },
+      "note": "not an error: no is_error member"
+    },
+    {
+      "name": "negative: a pattern that reaches outside the workspace",
+      "files": "the layout with {home}\\outside\\x.txt and y.txt",
+      "input": { "pattern": "../outside/*.txt" },
+      "toolResult": { "content": "No files found" },
+      "note": "the pattern is matched below the working directory only: the two files outside are not listed, no permission is asked and no error is given"
+    },
+    {
+      "name": "negative: a path outside the workspace",
+      "files": "the layout with {home}\\outside\\x.txt and y.txt",
+      "input": { "pattern": "*.txt", "path": "{home}\\outside" },
+      "toolResult": { "is_error": true, "content": "Claude requested permissions to read from {home}\\outside, but you haven't granted it yet." },
+      "note": "the permission message of authorization/read-outside-workspace-print.json; the turn goes on to exit 0"
+    },
+    {
+      "name": "result count past the cap",
+      "files": { "{ws}\\many\\f001.txt … f150.txt": "'file N\\n' each" },
+      "input": { "pattern": "many/*.txt" },
+      "toolResult": { "content": "'many\\\\f001.txt' … 'many\\\\f100.txt', one per line (the 100 least recently modified), then a line '(Showing 100 of 150 matching files; 50 more are not listed. Narrow the pattern or path to see the rest.)'" },
+      "note": "100 paths and one notice line, 101 lines in all; the notice gives the total"
+    }
+  ],
+  "expected": {
+    "everyCase": {
+      "providerRequests": 2,
+      "model": "claude-opus-5-5",
+      "tools": 14,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "workspaceAfterExit": "unchanged",
+      "profileAfterExit": "the entries of instruction-files-print.json",
+      "temporaryDirectoryAfterExit": ["claude/"]
+    }
+  },
+  "negativePath": "No match and a '../' pattern give 'No files found' without an error; a path outside the workspace is refused with the permission message as an error result; past 100 matches the list is cut with a notice that counts the rest. Every case exits 0.",
+  "staticReading": "The cap is 100 by default. When the total is not known or not complete, the notice reads '(Results are truncated. Consider using a more specific path or pattern.)' or '(Showing the first {n} files; there are more than {total} matches. …)' (not measured). A timed-out search prefixes a notice (not measured).",
+  "ryuziDifference": {
+    "adr": "docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md and docs/adr/0003-substitute-identity-in-root-help.md",
+    "decided": [
+      "The tool name Glob, its inputs, the result order, the cap and these texts are the tool interface Ryuzi keeps (ADR 0025, parity). The permission message names the comparator's assistant ('Claude requested permissions …'); ADR 0025 substitutes product-identity spans by ADR 0003's rule, so Ryuzi names itself there."
+    ]
+  },
+  "normalizations": [
+    "{home}, {ws} and {profile} as in instruction-files-print.json; {t0} is a fixed probe time; the tool_result is compared member for member, in wire order and byte for byte."
+  ],
+  "coverage": "Two runs per case (run-1 and run-2), each in a fresh home under its own probe directory, agreed on stdout, stderr, exit status, the request count, both requests' block kinds and order and the tool_result byte for byte. No listener appeared on the proxy port, the Credential Manager target names did not change, and the comparator's sha256 matched the pin before the first and after the last run. Not measured: an absolute pattern, a path inside the workspace, .gitignore and hidden files, directories in the result, equal modification times, an outside path allowed by --allowedTools or --add-dir, a timed-out search, and interactive rows."
+}

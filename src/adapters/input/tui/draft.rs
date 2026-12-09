@@ -1,8 +1,11 @@
 //! The composer's draft: its text, the cursor, and the rows it wraps into. Text wraps by cell
 //! width at word boundaries, breaking words longer than a row, as the comparator's input does
 //! (fixtures/terminal/composer-editing-120x40.json): a space stays at the end of the row it
-//! follows, and a word that would cross the edge starts the next row.
+//! follows, and a word that would cross the edge starts the next row. Widths are counted, rows
+//! broken and the cursor moved by whole graphemes, each taking the cells [`grapheme_cells`] gives
+//! it (fixtures/terminal/emoji-sequences-draft-transcript-header-120x40.json).
 
+use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthChar;
 
 /// One drawn row of the draft: the characters `start..end` of its text.
@@ -22,6 +25,43 @@ pub struct Draft {
 /// The cells a character takes.
 pub fn cells(c: char) -> usize {
     c.width().unwrap_or(0)
+}
+
+/// The cells a grapheme takes as the comparator counts them: two for an emoji sequence with a
+/// zero-width joiner or a skin-tone modifier, else the sum of its characters' cells, which is two
+/// for a flag's pair of regional indicators
+/// (fixtures/terminal/header-emoji-and-combining-paths-120x40.json,
+/// emoji-sequences-draft-transcript-header-120x40.json).
+pub fn grapheme_cells(grapheme: &str) -> usize {
+    let joined = grapheme
+        .chars()
+        .any(|c| c == '\u{200d}' || ('\u{1f3fb}'..='\u{1f3ff}').contains(&c));
+    match joined {
+        true => 2,
+        false => grapheme.chars().map(cells).sum(),
+    }
+}
+
+/// The graphemes of `text[start..end]`: the index each starts at, the index it ends at and its
+/// cells.
+fn graphemes(text: &[char], start: usize, end: usize) -> Vec<(usize, usize, usize)> {
+    let span: String = text[start..end].iter().collect();
+    let mut at = start;
+    span.graphemes(true)
+        .map(|grapheme| {
+            let from = at;
+            at += grapheme.chars().count();
+            (from, at, grapheme_cells(grapheme))
+        })
+        .collect()
+}
+
+/// The cells `text[start..end]` takes.
+fn span_cells(text: &[char], start: usize, end: usize) -> usize {
+    graphemes(text, start, end)
+        .iter()
+        .map(|(_, _, cells)| cells)
+        .sum()
 }
 
 impl Draft {
@@ -115,18 +155,46 @@ impl Draft {
         self.text.drain(self.cursor..end);
     }
 
+    /// The paste placeholders in the text: the index each starts at, the index it ends at and its
+    /// number.
+    pub fn placeholders(&self) -> Vec<(usize, usize, usize)> {
+        let prefix = PLACEHOLDER_START.chars().count();
+        (0..self.text.len())
+            .filter(|start| self.text[*start] == '[')
+            .filter_map(|start| {
+                let length = placeholder_length(&self.text[start..])?;
+                let number: String = self.text[start + prefix..]
+                    .iter()
+                    .take_while(|c| c.is_ascii_digit())
+                    .collect();
+                Some((start, start + length, number.parse().ok()?))
+            })
+            .collect()
+    }
+
+    /// Replaces the characters `start..end` with `text` and moves the cursor after it.
+    pub fn replace(&mut self, start: usize, end: usize, text: &str) {
+        self.text.drain(start..end);
+        self.cursor = start;
+        self.insert(text);
+    }
+
     /// The start of the paste placeholder that ends at `end`, if one does.
     fn placeholder_ending_at(&self, end: usize) -> Option<usize> {
         let start = self.text[..end].iter().rposition(|c| *c == '[')?;
         (placeholder_length(&self.text[start..]) == Some(end - start)).then_some(start)
     }
 
+    /// To the start of the grapheme before the cursor.
     pub fn left(&mut self) {
-        self.cursor = self.cursor.saturating_sub(1);
+        let before = graphemes(&self.text, 0, self.cursor);
+        self.cursor = before.last().map_or(0, |(from, _, _)| *from);
     }
 
+    /// To the end of the grapheme after the cursor.
     pub fn right(&mut self) {
-        self.cursor = (self.cursor + 1).min(self.text.len());
+        let after = graphemes(&self.text, self.cursor, self.text.len());
+        self.cursor = after.first().map_or(self.text.len(), |(_, to, _)| *to);
     }
 
     /// To the start of the word before the cursor.
@@ -188,7 +256,7 @@ impl Draft {
     /// To the end of the cursor's row.
     pub fn end(&mut self, width: usize) {
         let rows = self.rows(width);
-        self.cursor = limit(&rows, self.position(&rows).0);
+        self.cursor = limit(&self.text, &rows, self.position(&rows).0);
     }
 
     /// The rows the text wraps into at `width` cells.
@@ -207,11 +275,7 @@ impl Draft {
             .iter()
             .rposition(|row| row.start <= self.cursor)
             .unwrap_or(0);
-        let column = self.text[rows[row].start..self.cursor]
-            .iter()
-            .map(|c| cells(*c))
-            .sum();
-        (row, column)
+        (row, span_cells(&self.text, rows[row].start, self.cursor))
     }
 }
 
@@ -261,12 +325,16 @@ fn placeholder_length(text: &[char]) -> Option<usize> {
     (text.get(at) == Some(&PLACEHOLDER_END)).then_some(at + 1)
 }
 
-/// The last place the cursor can take in row `index`: its end, or before its last character
-/// when the next row continues it, since its end is the next row's start.
-fn limit(rows: &[Row], index: usize) -> usize {
+/// The last place the cursor can take in row `index`: its end, or before its last grapheme when
+/// the next row continues it, since its end is the next row's start.
+fn limit(text: &[char], rows: &[Row], index: usize) -> usize {
     let row = rows[index];
     match rows.get(index + 1) {
-        Some(next) if next.start == row.end && row.end > row.start => row.end - 1,
+        Some(next) if next.start == row.end && row.end > row.start => {
+            graphemes(text, row.start, row.end)
+                .last()
+                .map_or(row.start, |(from, _, _)| *from)
+        }
         _ => row.end,
     }
 }
@@ -274,12 +342,14 @@ fn limit(rows: &[Row], index: usize) -> usize {
 /// The index in row `index` whose cells before it come closest to `column` without passing it.
 fn column_in(text: &[char], rows: &[Row], index: usize, column: usize) -> usize {
     let start = rows[index].start;
-    let limit = limit(rows, index);
     let mut used = 0;
     let mut at = start;
-    while at < limit && used + cells(text[at]) <= column {
-        used += cells(text[at]);
-        at += 1;
+    for (_, to, cells) in graphemes(text, start, limit(text, rows, index)) {
+        if used + cells > column {
+            break;
+        }
+        used += cells;
+        at = to;
     }
     at
 }
@@ -300,7 +370,7 @@ pub fn wrap(text: &[char], width: usize) -> Vec<Row> {
 fn wrap_line(text: &[char], start: usize, end: usize, width: usize, rows: &mut Vec<Row>) {
     let row_width = |rows: &Vec<Row>| -> usize {
         let row: &Row = rows.last().expect("a row");
-        text[row.start..row.end].iter().map(|c| cells(*c)).sum()
+        span_cells(text, row.start, row.end)
     };
     rows.push(Row { start, end: start });
     let mut word_start = start;
@@ -324,7 +394,7 @@ fn wrap_line(text: &[char], start: usize, end: usize, width: usize, rows: &mut V
             used += 1;
         }
         first = false;
-        let length: usize = text[word_start..word_end].iter().map(|c| cells(*c)).sum();
+        let length = span_cells(text, word_start, word_end);
         if length > width {
             let remaining = width.saturating_sub(used);
             let breaks_here = 1 + (length - remaining - 1) / width;
@@ -349,27 +419,23 @@ fn wrap_line(text: &[char], start: usize, end: usize, width: usize, rows: &mut V
     }
 }
 
-/// Lays the word `start..end` out character by character, starting a row at the edge.
+/// Lays the word `start..end` out grapheme by grapheme, starting a row at the edge.
 fn break_word(text: &[char], start: usize, end: usize, width: usize, rows: &mut Vec<Row>) {
     let last = rows.last().expect("a row");
-    let mut visible: usize = text[last.start..last.end].iter().map(|c| cells(*c)).sum();
-    for (at, c) in text.iter().enumerate().take(end).skip(start) {
-        let cell = cells(*c);
-        if visible + cell <= width {
-            rows.last_mut().expect("a row").end = at + 1;
+    let mut visible = span_cells(text, last.start, last.end);
+    for (from, to, cells) in graphemes(text, start, end) {
+        if visible + cells <= width {
+            rows.last_mut().expect("a row").end = to;
         } else {
             rows.push(Row {
-                start: at,
-                end: at + 1,
+                start: from,
+                end: to,
             });
             visible = 0;
         }
-        visible += cell;
-        if visible == width && at + 1 < end {
-            rows.push(Row {
-                start: at + 1,
-                end: at + 1,
-            });
+        visible += cells;
+        if visible == width && to < end {
+            rows.push(Row { start: to, end: to });
             visible = 0;
         }
     }
@@ -451,6 +517,50 @@ mod tests {
         let draft = typed("漢字テスト 👍 one");
         let rows = draft.rows(116);
         assert_eq!(draft.position(&rows), (0, 17));
+    }
+
+    const WT: &str = "\u{1f469}\u{200d}\u{1f4bb}";
+    const JP: &str = "\u{1f1ef}\u{1f1f5}";
+    const TH: &str = "\u{1f44d}\u{1f3fd}";
+
+    #[test]
+    fn emoji_sequences_take_the_two_cells_the_comparator_counts() {
+        // fixtures/terminal/emoji-sequences-draft-transcript-header-120x40.json, draftWrap.
+        for (start, first, second) in [
+            (String::new(), 116, 14),
+            (WT.to_owned(), 114, 16),
+            (JP.to_owned(), 114, 16),
+            (TH.to_owned(), 114, 16),
+            (format!("{WT}{WT}"), 112, 18),
+        ] {
+            let draft = typed(&format!("{start}{}", "x".repeat(130)));
+            assert_eq!(
+                shown(&draft, 116),
+                [format!("{start}{}", "x".repeat(first)), "x".repeat(second)],
+                "{start}"
+            );
+            assert_eq!(draft.position(&draft.rows(116)), (1, second), "{start}");
+        }
+        let draft = typed(&format!("{WT}{WT} b"));
+        assert_eq!(draft.position(&draft.rows(116)), (0, 6));
+    }
+
+    #[test]
+    fn left_and_right_move_by_whole_graphemes() {
+        // draftRows.leftSteps: x, h, the space, the thumb and the flag, one Left each.
+        let mut draft = typed(&format!("g {JP}{TH} hx"));
+        let rows = draft.rows(116);
+        let mut columns = vec![draft.position(&rows).1];
+        for _ in 0..5 {
+            draft.left();
+            columns.push(draft.position(&rows).1);
+        }
+        assert_eq!(columns, [9, 8, 7, 6, 4, 2]);
+        draft.right();
+        assert_eq!(draft.position(&rows).1, 4);
+        assert_eq!(draft.cursor(), 4);
+        draft.end(116);
+        assert_eq!(draft.position(&rows).1, 9);
     }
 
     #[test]
