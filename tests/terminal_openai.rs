@@ -5,7 +5,8 @@
 //! reply-rendering-120x40.json, three-prompts-120x40.json and error-400-120x40.json. The OpenAI
 //! key is saved once through `/login openai` (P07), the Model is named `openai::gpt-mock` at
 //! launch, and its ID is sent unchanged (ADR 0001). A key saved that way is also what `auth
-//! status` reports and `auth logout openai` removes.
+//! status` reports and `auth logout openai`, or a bare `auth logout` with the OpenAI Provider
+//! active (ADR 0035), removes.
 //!
 //! Rows 36 to 39 (the composer and its footer, ADR 0018) and the comparator's identity in the
 //! header are outside these entries; the spinner's verb, the completion row's verb, the elapsed
@@ -564,6 +565,87 @@ fn a_saved_openai_key_is_reported_and_removed_by_the_auth_commands() {
     assert!(!saved("openai"));
     assert_eq!(
         run(&["auth", "status", "--text"]),
+        (
+            "Not logged in. Run /login in ryuzi to authenticate.\n".into(),
+            String::new(),
+            Some(1)
+        )
+    );
+    probe.assert_no_provider_request();
+}
+
+/// ADR 0035 with keys saved through `/login`: with both Providers' keys saved and no Model
+/// configured, a bare `auth logout` disconnects nothing, lists both and exits 1. With the OpenAI
+/// Model configured it removes the saved OpenAI key alone; then, with Anthropic the one Provider
+/// connected, it removes the Anthropic key with the comparator's line. Nothing is sent.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_bare_auth_logout_removes_only_the_active_providers_saved_key() {
+    const ANTHROPIC_KEY: &str = "sk-ant-api03-p09-saved-tty-key-NOT-REAL-0123456789abcdefghij";
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    // The probe's environment holds an Anthropic key; blank, it gives no access, so the saved
+    // keys are the only ones.
+    let no_anthropic_key = [("ANTHROPIC_API_KEY", String::new())];
+    probe.save_key(&workspace, "openai", "OpenAI", KEY, &no_anthropic_key);
+    probe.save_key(
+        &workspace,
+        "anthropic",
+        "Anthropic",
+        ANTHROPIC_KEY,
+        &no_anthropic_key,
+    );
+    let credentials = probe.profile.join("credentials.json");
+    let saved = |provider: &str| {
+        let text = fs::read_to_string(&credentials).unwrap();
+        assert!(!text.contains(KEY) && !text.contains(ANTHROPIC_KEY));
+        Json::parse(&text).get(provider).is_some()
+    };
+    assert!(saved("openai") && saved("anthropic"));
+    let run = |args: &[&str], extra: &[(&'static str, String)]| {
+        let mut environment = no_anthropic_key.to_vec();
+        environment.extend(extra.iter().cloned());
+        let output = probe.run_piped_with(args, &workspace, &environment);
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        for key in [KEY, ANTHROPIC_KEY] {
+            assert!(!stdout.contains(key) && !stderr.contains(key));
+        }
+        (stdout, stderr, output.status.code())
+    };
+    let line = |name: &str| format!("Successfully logged out from your {name} account.\n");
+
+    let listed = "More than one provider is connected and none is active: Anthropic (anthropic), \
+                  OpenAI (openai). Log out of one with ryuzi auth logout <provider-id>\n";
+    assert_eq!(
+        run(&["auth", "logout"], &[]),
+        (String::new(), listed.into(), Some(1))
+    );
+    assert!(saved("openai") && saved("anthropic"));
+
+    let openai_model = [("ANTHROPIC_MODEL", format!("openai::{MODEL}"))];
+    assert_eq!(
+        run(&["auth", "logout"], &openai_model),
+        (line("OpenAI"), String::new(), Some(0))
+    );
+    assert!(!saved("openai") && saved("anthropic"));
+    assert_eq!(
+        run(&["auth", "status", "--text"], &[]),
+        (
+            "Anthropic API key: /login managed key\n".into(),
+            String::new(),
+            Some(0)
+        )
+    );
+
+    assert_eq!(
+        run(&["auth", "logout"], &[]),
+        (line("Anthropic"), String::new(), Some(0))
+    );
+    assert!(!saved("anthropic"));
+    assert_eq!(
+        run(&["auth", "status", "--text"], &[]),
         (
             "Not logged in. Run /login in ryuzi to authenticate.\n".into(),
             String::new(),
