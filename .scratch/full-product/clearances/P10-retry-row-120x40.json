@@ -48,7 +48,7 @@
     "fixtures/terminal/connection-reset-120x40.json"
   ],
   "tests": ["src/adapters/input/tui/tests.rs"],
-  "source": [],
+  "source": ["src/adapters/input/tui/conversation.rs", "src/adapters/input/tui.rs", "src/adapters/input/tui/view.rs", "src/adapters/input/failure.rs", "src/application/chat.rs", "src/application/retry.rs", "src/adapters/output/anthropic.rs", "src/adapters/output/recording.rs"],
   "bootstrap": false,
   "clearedBy": "workflow under owner delegation (2026-12-09)"
 }

@@ -88,9 +88,7 @@ fn main() -> ExitCode {
                     .ok_or(print::Unconfigured::Unsupported),
             };
             let mut ignore_local_settings = print_ignores_local_settings();
-            // Ctrl+C on the console interrupts the run's Turn (ADR 0040).
             let interrupt = Interrupt::default();
-            process::interrupt_on_console_events(interrupt.clone());
             print::run(
                 options,
                 &notices,
@@ -99,10 +97,13 @@ fn main() -> ExitCode {
                         let model = model.clone();
                         move |messages: &[Message], event: &mut dyn FnMut(Event)| {
                             // Housekeeping, as on the comparator, once before the run's first
-                            // request: a failure does not stop the turn.
+                            // request: a failure does not stop the turn. From then on Ctrl+C on
+                            // the console interrupts the Turn (ADR 0040); before it, the input
+                            // is still being read and Ctrl+C ends the process as before.
                             if std::mem::take(&mut ignore_local_settings) {
                                 let _ = git_ignore::ignore_local_settings();
                             }
+                            process::interrupt_on_console_events(interrupt.clone());
                             provider.converse(&model, messages, event, &interrupt)
                         }
                     };

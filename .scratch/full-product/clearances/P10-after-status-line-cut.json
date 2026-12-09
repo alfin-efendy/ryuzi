@@ -27,8 +27,8 @@
     "fixtures/print/connection-reset-after-response-start.json",
     "fixtures/print/connection-reset-non-streaming-fallback.json"
   ],
-  "tests": ["tests/stream_json.rs", "tests/common/mock.rs"],
-  "source": [],
+  "tests": ["tests/stream_json.rs", "tests/common/mock.rs", "tests/print.rs", "src/domain/retry.rs", "src/application/retry.rs", "src/adapters/output/anthropic.rs", "src/adapters/input/failure.rs"],
+  "source": ["src/domain/retry.rs", "src/domain/turn.rs", "src/domain.rs", "src/application/retry.rs", "src/application.rs", "src/application/chat.rs", "src/adapters/output/anthropic.rs", "src/adapters/output/http.rs", "src/adapters/input/failure.rs", "src/adapters/input/print.rs", "src/adapters/input/print/records.rs", "src/main.rs"],
   "bootstrap": false,
   "clearedBy": "workflow under owner delegation (2026-12-09)"
 }

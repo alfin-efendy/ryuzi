@@ -52,8 +52,8 @@
     "fixtures/print/interrupt-text-output.json",
     "fixtures/print/interrupt-held-stream.json"
   ],
-  "tests": ["src/adapters/input/tui/tests.rs", "tests/print_interrupt.rs"],
-  "source": [],
+  "tests": ["src/adapters/input/tui/tests.rs", "tests/print_interrupt.rs", "src/application/retry.rs"],
+  "source": ["src/adapters/input/tui/conversation.rs", "src/adapters/input/tui.rs", "src/adapters/input/tui/composer.rs", "src/application/retry.rs", "src/adapters/output/anthropic.rs", "src/adapters/output/http.rs", "src/adapters/output/process.rs", "src/adapters/input/print.rs", "src/adapters/input/print/records.rs", "src/main.rs"],
   "bootstrap": false,
   "clearedBy": "workflow under owner delegation (2026-12-09)"
 }

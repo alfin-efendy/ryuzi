@@ -42,6 +42,13 @@ Observe a partial Turn, interrupt it, then submit another.
   - usage over a follow-up's two requests (a first reply with no content block) and over two prompts of stream-json input: the counts added up, and the later request's `service_tier`, `inference_geo` and `speed`, with 'standard', '' and 'standard' when it names none;
   - model usage's cache writes by duration, counted request by request (the one-hour writes up to that request's cache-creation count, the five-minute writes up to the rest) and then added up, while the result's usage adds up the writes as reported; and writes by duration giving the cache-creation count when a request's is 0;
   - not observed, only read in `chunk-apeq4vjx.js`: a 0 or null count in a later usage object keeping the earlier value, an output count of 0 replacing it, and writes by duration that add up to 0 leaving the earlier ones.
+- [ ] Queued by [P10](24-bound-and-interrupt-a-turn.md) in wave 9 on `p10/w9-p10-retry-engine-and-interrupts`, which is not integrated. Its retry-engine clearances rest on the fixtures and on static reading for these points, which no fixture records:
+  - the repeated-529 limit for a Model outside the comparator's opus, fable and mythos families with an API key and no `--fallback-model` (static reading of `chunk-apeq4vjx.js`: no limit, ten retries); every fixture measured `claude-opus-5-5`;
+  - json output (`--output-format json`) for a failure before response content after the retries, and for a console Ctrl+C before the first event or during a wait;
+  - Esc with a draft before the first event or during a retry wait, interactively;
+  - after eleven streaming attempts cut right after the status line, the request without streaming answered with a reply, and its `max_tokens` for a Model outside the comparator's catalog;
+  - the retry row's label for 529 and 503 answers from the third attempt, and the reset time of a rate limit more than 24 hours ahead;
+  - the stderr notice on a terminal for a 429, a 401 and a `retry-after` wait (only 500 and 529 were measured).
 
 ### Probe conditions
 
