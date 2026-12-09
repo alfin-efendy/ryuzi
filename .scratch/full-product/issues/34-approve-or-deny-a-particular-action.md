@@ -14,11 +14,11 @@ Requires gates: D0, M2
 
 Predecessors: none
 
-Clearance: pending
+Clearance: recorded
 
 Integrated: pending
 
-Blocked by: [Milestone entry](../../../plans/README.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md).
+Blocked by: [Milestone entry](../../../plans/README.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md). Wave 9's clearances cover only the entries their files name ([P20.json](../clearances/P20.json): the print tool loop; [P20-settings-rules.json](../clearances/P20-settings-rules.json): settings rules at the decision in print mode; later files for the interactive prompts, plan mode, interrupts and tool blocks), each with its narrowed parts. Every other P20 entry stays blocked on its own clearance.
 
 ## Delivery
 

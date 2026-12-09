@@ -1,0 +1,1379 @@
+//! P20 in print mode: the tool loop through the Anthropic adapter's event stream. A tool_use
+//! block, the permission decision made before any effect, the tool's execution or its denial, the
+//! correlated tool_result and the next request, checked against C08's and C09's print fixtures and
+//! C05's stream-json tool records with the packaged binary and `tools/mock-provider` (seams S1, S3
+//! and S4). Ryuzi keeps the comparator's tool names, inputs, rule syntax and short results, with
+//! its own name in their identity spans, and has no auto mode or hosted check (ADR 0025).
+
+mod common;
+
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+use common::json::{quote, Json};
+use common::mock::MockProvider;
+use common::FreshDirs;
+
+/// The dummy key the adapter is given.
+const DUMMY_KEY: &str = "sk-ant-mock-not-a-real-key";
+/// The Model the fixtures' requests name, given through `ANTHROPIC_MODEL` (ADR 0020).
+const MODEL: &str = "claude-opus-5-5";
+/// The tools Ryuzi offers in print mode, in the comparator's order (ADR 0025). The comparator's
+/// other ten belong to later tickets and are not offered until they run.
+const OFFERED: [&str; 4] = ["Bash", "Edit", "Read", "Write"];
+/// The rejection a call the user refused or interrupted gets (ADR 0025).
+const REJECTED: &str = "The user doesn't want to proceed with this tool use. The tool use was \
+                        rejected (eg. if it was a file edit, the new_string was NOT written to \
+                        the file). STOP what you are doing and wait for the user to tell you how \
+                        to proceed.";
+
+/// A queued mock script of six events: one tool_use block of `name` with `input` (JSON text),
+/// then `tool_use` as the stop reason (the shape of authorization/bash-default-deny-print.json).
+fn tool_use_script(message: &str, id: &str, name: &str, input: &str) -> String {
+    let events = [
+        format!(
+            r#"{{"type":"message_start","message":{{"id":"{message}","type":"message","role":"assistant","model":"{{{{model}}}}","content":[],"stop_reason":null,"stop_sequence":null,"usage":{{"input_tokens":12,"output_tokens":1}}}}}}"#
+        ),
+        format!(
+            r#"{{"type":"content_block_start","index":0,"content_block":{{"type":"tool_use","id":"{id}","name":"{name}","input":{{}}}}}}"#
+        ),
+        format!(
+            r#"{{"type":"content_block_delta","index":0,"delta":{{"type":"input_json_delta","partial_json":{}}}}}"#,
+            quote(input)
+        ),
+        r#"{"type":"content_block_stop","index":0}"#.to_owned(),
+        r#"{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":5}}"#.to_owned(),
+        r#"{"type":"message_stop"}"#.to_owned(),
+    ];
+    events
+        .iter()
+        .map(|data| {
+            let kind = Json::parse(&data.replace("{{model}}", "m"))["type"]
+                .str()
+                .to_owned();
+            format!("event: {kind}\ndata: {data}\n\n")
+        })
+        .collect()
+}
+
+/// A Bash call's input object as JSON text.
+fn bash_input(command: &str, description: &str) -> String {
+    format!(
+        "{{\"command\": {}, \"description\": {}}}",
+        quote(command),
+        quote(description)
+    )
+}
+
+/// A Write call's input object as JSON text.
+fn write_input(path: &Path, content: &str) -> String {
+    format!(
+        "{{\"file_path\": {}, \"content\": {}}}",
+        quote(&path.to_string_lossy()),
+        quote(content)
+    )
+}
+
+/// A run's setup: the settings files placed (a source and its content), whether the workspace is
+/// trusted, extra environment variables, and the files placed under the probe root before the run.
+#[derive(Default)]
+struct Setup {
+    settings: Vec<(&'static str, String)>,
+    trusted: bool,
+    env: Vec<(&'static str, String)>,
+    files: Vec<(&'static str, &'static str)>,
+}
+
+/// One finished run of the packaged binary against the mock.
+struct ToolRun {
+    output: Output,
+    requests: Vec<Json>,
+    dirs: FreshDirs,
+}
+
+impl ToolRun {
+    /// Runs `argv` with stdin at EOF against the mock, whose queued scripts are built by `scripts`
+    /// from the workspace's path; every later request gets the mock's default reply.
+    fn new(argv: &[&str], setup: &Setup, scripts: impl Fn(&Path) -> Vec<String>) -> ToolRun {
+        let dirs = FreshDirs::new();
+        for (source, content) in &setup.settings {
+            let file = settings_file(&dirs, source);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, content).unwrap();
+        }
+        if setup.trusted {
+            fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+        }
+        for (relative, content) in &setup.files {
+            let file = probe_file(&dirs, relative);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, content).unwrap();
+        }
+        let mut mock_args = vec![];
+        for (index, script) in scripts(&dirs.workspace).iter().enumerate() {
+            let file = dirs.harness().join(format!("queue-{}.sse", index + 1));
+            fs::write(&file, script).unwrap();
+            mock_args.push("--queue-events".to_owned());
+            mock_args.push(file.to_string_lossy().into_owned());
+        }
+        let mock_args: Vec<&str> = mock_args.iter().map(String::as_str).collect();
+        let mock = MockProvider::start_with(dirs.harness(), &mock_args);
+        let mut command = dirs.command(argv);
+        command
+            .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+            .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+            .env("ANTHROPIC_MODEL", MODEL)
+            .env("ANTHROPIC_BASE_URL", mock.base_url());
+        for (name, value) in &setup.env {
+            command.env(name, value);
+        }
+        let output = feed(&mut command);
+        ToolRun {
+            output,
+            requests: mock.finish(),
+            dirs,
+        }
+    }
+
+    fn stdout(&self) -> &str {
+        std::str::from_utf8(&self.output.stdout).expect("UTF-8 stdout")
+    }
+
+    fn stderr(&self) -> String {
+        String::from_utf8_lossy(&self.output.stderr).into_owned()
+    }
+
+    fn code(&self) -> Option<i32> {
+        self.output.status.code()
+    }
+
+    fn bodies(&self) -> Vec<Json> {
+        self.requests
+            .iter()
+            .map(|request| Json::parse(request["bodyUtf8"].str()))
+            .collect()
+    }
+
+    /// The JSON result on stdout.
+    fn result(&self) -> Json {
+        let line = self.stdout().strip_suffix('\n').expect("a final LF");
+        Json::parse(line)
+    }
+
+    /// The tool_result blocks of the last user message of request `index` (counted from 0).
+    fn tool_results(&self, index: usize) -> Vec<Json> {
+        let body = &self.bodies()[index];
+        let message = body["messages"].array().last().unwrap().clone();
+        assert_eq!(message["role"].str(), "user");
+        message["content"]
+            .array()
+            .iter()
+            .filter(|block| block["type"].str() == "tool_result")
+            .cloned()
+            .collect()
+    }
+
+    /// The workspace's entries after the run.
+    fn workspace(&self) -> Vec<String> {
+        self.dirs.entries("workspace")
+    }
+
+    /// The names of the tools each request offered.
+    fn offered(&self) -> Vec<Vec<String>> {
+        self.bodies()
+            .iter()
+            .map(|body| {
+                body["tools"]
+                    .array()
+                    .iter()
+                    .map(|tool| tool["name"].str().to_owned())
+                    .collect()
+            })
+            .collect()
+    }
+}
+
+/// Starts `command` with piped streams and stdin closed at once, and waits for its output.
+fn feed(command: &mut Command) -> Output {
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("launch the packaged binary");
+    drop(child.stdin.take());
+    child
+        .wait_with_output()
+        .expect("wait for the packaged binary")
+}
+
+/// Where a settings source's file lies with Ryuzi's names (ADR 0004, ADR 0005).
+fn settings_file(dirs: &FreshDirs, source: &str) -> PathBuf {
+    match source {
+        "user" => dirs.dir("config").join("settings.json"),
+        "project" => dirs.workspace.join(r".ryuzi\settings.json"),
+        "local" => dirs.workspace.join(r".ryuzi\settings.local.json"),
+        other => panic!("no settings source {other}"),
+    }
+}
+
+/// A file placed before the run: under the workspace (`ws/…`) or the home directory (`home/…`).
+fn probe_file(dirs: &FreshDirs, relative: &str) -> PathBuf {
+    match relative.split_once('/') {
+        Some(("ws", rest)) => dirs.workspace.join(rest),
+        Some(("home", rest)) => dirs.dir("home").join(rest),
+        _ => panic!("no probe file {relative}"),
+    }
+}
+
+/// The global state file in the profile directory (ADR 0004).
+fn state_file(dirs: &FreshDirs) -> PathBuf {
+    dirs.dir("config").join(".ryuzi.json")
+}
+
+/// A global state file whose one `projects` entry trusts the workspace.
+fn trust_record(dirs: &FreshDirs) -> String {
+    let key = dirs.workspace.to_string_lossy().replace('\\', "/");
+    format!("{{\"projects\": {{\"{key}\": {{\"hasTrustDialogAccepted\": true}}}}}}\n")
+}
+
+/// A fixture text with Ryuzi's identity (ADR 0025, ADR 0003) and the run's workspace.
+fn ryuzi_text(text: &str, workspace: &Path) -> String {
+    text.replace("{ws}", &workspace.to_string_lossy())
+        .replace("{workspace}", &workspace.to_string_lossy())
+        .replace("{productName}", "Ryuzi")
+        .replace("{assistantName}", "Ryuzi")
+        .replace("Claude Code", "Ryuzi")
+        .replace("Claude requested", "Ryuzi requested")
+}
+
+/// A fixture's tool_result with Ryuzi's identity, compared as a JSON value with its members in
+/// the recorded order, without cache_control (the fixtures' normalization).
+fn expected_result(result: &Json, workspace: &Path) -> Json {
+    let Json::Object(members) = result else {
+        panic!("a tool_result object: {result:?}")
+    };
+    Json::Object(
+        members
+            .iter()
+            .map(|(name, value)| match value {
+                Json::String(text) => (name.clone(), Json::String(ryuzi_text(text, workspace))),
+                other => (name.clone(), other.clone()),
+            })
+            .collect(),
+    )
+}
+
+/// The member names of an object, in order.
+fn names(object: &Json) -> Vec<&str> {
+    match object {
+        Json::Object(members) => members.iter().map(|(name, _)| name.as_str()).collect(),
+        other => panic!("not an object: {other:?}"),
+    }
+}
+
+/// The tool names a fixture records as offered, narrowed to the tools Ryuzi offers.
+fn offered_of(names: &Json) -> Vec<String> {
+    names
+        .strings()
+        .into_iter()
+        .filter(|name| OFFERED.contains(&name.as_str()))
+        .collect()
+}
+
+/// A permission denial as the JSON result lists it, with the run's workspace.
+fn denial(tool: &str, id: &str, input: &str, workspace: &Path) -> Json {
+    let input = input.replace("{ws}", &workspace.to_string_lossy().replace('\\', "\\\\"));
+    Json::parse(&format!(
+        "{{\"tool_name\":{},\"tool_use_id\":{},\"tool_input\":{}}}",
+        quote(tool),
+        quote(id),
+        input
+    ))
+}
+
+/// The JSON result's members that the fixtures compare exactly, besides the denials.
+fn assert_success(result: &Json, turns: i64, context: &str) {
+    assert_eq!(result["type"].str(), "result", "{context}");
+    assert_eq!(result["subtype"].str(), "success", "{context}");
+    assert!(!result["is_error"].bool(), "{context}");
+    assert_eq!(result["num_turns"].integer(), turns, "{context}");
+    assert_eq!(result["result"].str(), "Mock reply.", "{context}");
+    assert_eq!(result["stop_reason"].str(), "end_turn", "{context}");
+    assert_eq!(result["terminal_reason"].str(), "completed", "{context}");
+    assert_eq!(result["api_error_status"], Json::Null, "{context}");
+    assert_eq!(result["safety_stops"].integer(), 0, "{context}");
+    let json_result = common::fixture("print/json-result.json");
+    let template = &json_result["expected"]["stdoutJsonTemplate"];
+    assert_eq!(names(result), names(template), "{context}: the 26 keys in order");
+}
+
+/// authorization/bash-default-deny-print.json: with no rule and the default mode, print mode
+/// cannot ask, so the Bash call that would create a directory in the workspace is denied before
+/// it runs; the model is told it needs approval in the tool_result of a second request, the
+/// denial is listed in the result, and the run succeeds. Text output prints the final reply.
+#[test]
+fn print_denies_a_bash_call_that_needs_approval() {
+    let fixture = common::fixture("authorization/bash-default-deny-print.json");
+    let expected = &fixture["expected"];
+    let input = bash_input("mkdir marker", "Create a marker directory");
+    let script = |_: &Path| {
+        vec![tool_use_script(
+            "msg_toolu_c08_000001",
+            "toolu_c08_000001",
+            "Bash",
+            &input,
+        )]
+    };
+    let setup = Setup {
+        trusted: true,
+        ..Setup::default()
+    };
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let argv = case["argv"].strings();
+        let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let run = ToolRun::new(&argv, &setup, script);
+        let ws = &run.dirs.workspace;
+
+        assert_eq!(run.stderr(), expected["stderrUtf8"].str(), "{name}");
+        assert_eq!(run.code(), Some(0), "{name}");
+        assert_eq!(run.requests.len(), 2, "{name}");
+        let offered = offered_of(&expected["toolsOffered"]);
+        assert_eq!(run.offered(), [offered.clone(), offered], "{name}");
+        for body in run.bodies() {
+            assert_eq!(body["model"].str(), MODEL, "{name}");
+            assert!(body.get("safeguards").is_none(), "{name}");
+        }
+        let results = run.tool_results(1);
+        assert_eq!(
+            results,
+            [expected_result(&expected["secondRequestToolResult"], ws)],
+            "{name}"
+        );
+        assert_eq!(
+            names(&results[0]),
+            ["type", "content", "is_error", "tool_use_id"],
+            "{name}"
+        );
+        // The second request repeats the tool_use block as streamed.
+        let body = &run.bodies()[1];
+        let assistant = &body["messages"].array()[1];
+        assert_eq!(assistant["role"].str(), "assistant", "{name}");
+        let tool_use = &assistant["content"].array()[0];
+        assert_eq!(tool_use["type"].str(), "tool_use", "{name}");
+        assert_eq!(tool_use["id"].str(), "toolu_c08_000001", "{name}");
+        assert_eq!(tool_use["name"].str(), "Bash", "{name}");
+        assert_eq!(tool_use["input"], Json::parse(&input), "{name}");
+        assert!(run.workspace().is_empty(), "{name}: no marker");
+        match case["expect"].get("stdoutUtf8") {
+            Some(stdout) => assert_eq!(run.stdout(), stdout.str(), "{name}"),
+            None => {
+                let result = run.result();
+                assert_success(&result, 2, name);
+                assert_eq!(
+                    result["permission_denials"],
+                    Json::Array(vec![denial("Bash", "toolu_c08_000001", &input, ws)]),
+                    "{name}"
+                );
+            }
+        }
+    }
+}
+
+/// authorization/bash-allowed-tools-print.json: a matching `--allowedTools` rule lets the same
+/// call run without asking. The directory is created and the model gets the command's empty
+/// result; nothing is denied.
+#[test]
+fn print_runs_a_bash_call_its_allowed_tools_rule_allows() {
+    let fixture = common::fixture("authorization/bash-allowed-tools-print.json");
+    let expected = &fixture["expected"];
+    let input = bash_input("mkdir marker", "Create a marker directory");
+    let setup = Setup {
+        trusted: true,
+        ..Setup::default()
+    };
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let argv = case["argv"].strings();
+        let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let run = ToolRun::new(&argv, &setup, |_| {
+            vec![tool_use_script(
+                "msg_toolu_c08_000001",
+                "toolu_c08_000001",
+                "Bash",
+                &input,
+            )]
+        });
+        let ws = &run.dirs.workspace;
+
+        assert_eq!(run.stderr(), "", "{name}");
+        assert_eq!(run.code(), Some(0), "{name}");
+        assert_eq!(run.requests.len(), 2, "{name}");
+        let results = run.tool_results(1);
+        assert_eq!(
+            results,
+            [expected_result(&expected["secondRequestToolResult"], ws)],
+            "{name}"
+        );
+        assert_eq!(
+            names(&results[0]),
+            ["tool_use_id", "type", "content", "is_error"],
+            "{name}"
+        );
+        assert_eq!(run.workspace(), ["marker/"], "{name}");
+        match case["expect"].get("stdoutUtf8") {
+            Some(stdout) => assert_eq!(run.stdout(), stdout.str(), "{name}"),
+            None => {
+                let result = run.result();
+                assert_success(&result, 2, name);
+                assert_eq!(result["permission_denials"], Json::Array(vec![]), "{name}");
+            }
+        }
+    }
+}
+
+/// authorization/write-default-and-accept-edits-print.json: the default mode denies a Write that
+/// would create a file in the workspace; acceptEdits lets it run, and the file holds exactly the
+/// content given, LF kept.
+#[test]
+fn print_denies_a_write_by_default_and_runs_it_under_accept_edits() {
+    let fixture = common::fixture("authorization/write-default-and-accept-edits-print.json");
+    let setup = Setup {
+        trusted: true,
+        ..Setup::default()
+    };
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let expect = &case["expect"];
+        let argv = case["argv"].strings();
+        let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let run = ToolRun::new(&argv, &setup, |ws| {
+            vec![tool_use_script(
+                "msg_toolu_c08_000002",
+                "toolu_c08_000002",
+                "Write",
+                &write_input(&ws.join("note.txt"), "c08 note\n"),
+            )]
+        });
+        let ws = &run.dirs.workspace;
+
+        assert_eq!(run.stderr(), expect["stderrUtf8"].str(), "{name}");
+        assert_eq!(run.code(), Some(0), "{name}");
+        assert_eq!(run.requests.len(), 2, "{name}");
+        let results = run.tool_results(1);
+        let recorded = &expect["secondRequestToolResult"];
+        assert_eq!(results, [expected_result(recorded, ws)], "{name}");
+        assert_eq!(names(&results[0]), names(recorded), "{name}");
+        assert_eq!(
+            run.workspace(),
+            expect["workspaceAfterExit"].strings(),
+            "{name}"
+        );
+        if let Some(bytes) = expect.get("noteTxtBytesUtf8") {
+            assert_eq!(
+                fs::read_to_string(ws.join("note.txt")).unwrap(),
+                bytes.str(),
+                "{name}"
+            );
+        }
+        let result = run.result();
+        assert_success(&result, 2, name);
+        let denials: Vec<Json> = expect["stdoutJson"]["permission_denials"]
+            .array()
+            .iter()
+            .map(|denied| {
+                denial(
+                    denied["tool_name"].str(),
+                    denied["tool_use_id"].str(),
+                    &denied["tool_input"].to_text(),
+                    ws,
+                )
+            })
+            .collect();
+        assert_eq!(result["permission_denials"], Json::Array(denials), "{name}");
+    }
+}
+
+/// authorization/disallowed-tools-and-plan-print.json: `--disallowedTools Bash` removes Bash from
+/// the tools offered, and a Bash tool_use gets a tool_use_error without any permission check, so
+/// nothing is denied. In print mode plan mode makes no hosted check under ADR 0025: the call goes
+/// through the rest of the permission flow as in the default mode and is denied as needing
+/// approval, with no `safeguards` member, no `errors` array, nothing on stderr and exit status 0.
+#[test]
+fn print_disallowed_tools_remove_bash_and_plan_mode_asks_as_the_default_mode() {
+    let fixture = common::fixture("authorization/disallowed-tools-and-plan-print.json");
+    let input = bash_input("mkdir marker", "Create a marker directory");
+    let default_deny = common::fixture("authorization/bash-default-deny-print.json");
+    let setup = Setup {
+        trusted: true,
+        ..Setup::default()
+    };
+    let cases = fixture["cases"].array();
+    let disallowed = &cases[0]["expect"];
+    for case in cases {
+        let name = case["name"].str();
+        let argv = case["argv"].strings();
+        let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let run = ToolRun::new(&argv, &setup, |_| {
+            vec![tool_use_script(
+                "msg_toolu_c08_000001",
+                "toolu_c08_000001",
+                "Bash",
+                &input,
+            )]
+        });
+        let ws = &run.dirs.workspace;
+        let without_bash = argv.contains(&"--disallowedTools");
+
+        assert_eq!(run.stderr(), "", "{name}");
+        assert_eq!(run.code(), Some(0), "{name}");
+        assert_eq!(run.requests.len(), 2, "{name}");
+        for body in run.bodies() {
+            assert!(body.get("safeguards").is_none(), "{name}: ADR 0025");
+        }
+        let result = run.result();
+        assert_success(&result, 2, name);
+        assert!(result.get("errors").is_none(), "{name}");
+        let (offered, tool_result, denials) = match without_bash {
+            true => (
+                offered_of(&disallowed["toolsOffered"]),
+                expected_result(&disallowed["secondRequestToolResult"], ws),
+                vec![],
+            ),
+            false => (
+                offered_of(&default_deny["expected"]["toolsOffered"]),
+                expected_result(&default_deny["expected"]["secondRequestToolResult"], ws),
+                vec![denial("Bash", "toolu_c08_000001", &input, ws)],
+            ),
+        };
+        assert_eq!(run.offered(), [offered.clone(), offered], "{name}");
+        assert_eq!(run.tool_results(1), [tool_result], "{name}");
+        assert_eq!(result["permission_denials"], Json::Array(denials), "{name}");
+        assert!(run.workspace().is_empty(), "{name}");
+    }
+}
+
+/// authorization/dont-ask-and-bypass-print.json: dontAsk denies every call the default mode would
+/// deny for want of approval, naming the tool and the mode first; bypassPermissions and
+/// `--dangerously-skip-permissions` run both calls without asking. No mode changes the tools
+/// offered or the exit status.
+#[test]
+fn print_dont_ask_denies_and_bypass_runs_both_calls() {
+    let fixture = common::fixture("authorization/dont-ask-and-bypass-print.json");
+    let bash = bash_input("mkdir marker", "Create a marker directory");
+    let setup = Setup {
+        trusted: true,
+        ..Setup::default()
+    };
+    let cases = fixture["cases"].array();
+    for case in cases {
+        let name = case["name"].str();
+        let argv = case["argv"].strings();
+        let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let run = ToolRun::new(&argv, &setup, |ws| {
+            vec![
+                tool_use_script("msg_c08_080301", "toolu_c08_080301", "Bash", &bash),
+                tool_use_script(
+                    "msg_c08_080302",
+                    "toolu_c08_080302",
+                    "Write",
+                    &write_input(&ws.join("note.txt"), "c08 note\n"),
+                ),
+            ]
+        });
+        let ws = &run.dirs.workspace;
+        let write = write_input(&ws.join("note.txt"), "c08 note\n");
+        // --dangerously-skip-permissions is exactly the bypassPermissions case.
+        let expect = match &case["expect"] {
+            Json::String(_) => &cases[2]["expect"],
+            expect => expect,
+        };
+
+        assert_eq!(run.stderr(), "", "{name}");
+        assert_eq!(run.code(), Some(0), "{name}");
+        assert_eq!(run.requests.len(), 3, "{name}");
+        let offered: Vec<String> = OFFERED.iter().map(|name| name.to_string()).collect();
+        assert_eq!(run.offered(), vec![offered; 3], "{name}");
+        let result = run.result();
+        assert_success(&result, 3, name);
+        let dont_ask = argv.contains(&"dontAsk");
+        for (index, (key, id, tool)) in [
+            ("secondRequestToolResult", "toolu_c08_080301", "Bash"),
+            ("thirdRequestToolResult", "toolu_c08_080302", "Write"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let results = run.tool_results(index + 1);
+            match dont_ask {
+                // Ryuzi's own guidance follows the first sentence (ADR 0025).
+                true => {
+                    let content = results[0]["content"].str();
+                    let first = format!(
+                        "Permission to use {tool} has been denied because Ryuzi is running in \
+                         don't ask mode. "
+                    );
+                    assert!(content.starts_with(&first), "{name}: {content}");
+                    assert!(content.len() > first.len(), "{name}: guidance follows");
+                    assert!(results[0]["is_error"].bool(), "{name}");
+                    assert_eq!(results[0]["tool_use_id"].str(), id, "{name}");
+                    assert_eq!(
+                        names(&results[0]),
+                        ["type", "content", "is_error", "tool_use_id"],
+                        "{name}"
+                    );
+                }
+                false => {
+                    let recorded = &expect[key];
+                    assert_eq!(results, [expected_result(recorded, ws)], "{name}");
+                    assert_eq!(names(&results[0]), names(recorded), "{name}");
+                }
+            }
+        }
+        let ran = argv
+            .iter()
+            .any(|arg| ["bypassPermissions", "--dangerously-skip-permissions"].contains(arg));
+        match ran {
+            true => {
+                assert_eq!(run.workspace(), ["marker/", "note.txt"], "{name}");
+                assert_eq!(
+                    fs::read_to_string(ws.join("note.txt")).unwrap(),
+                    "c08 note\n"
+                );
+                assert_eq!(result["permission_denials"], Json::Array(vec![]), "{name}");
+            }
+            false => {
+                assert!(run.workspace().is_empty(), "{name}");
+                assert_eq!(
+                    result["permission_denials"],
+                    Json::Array(vec![
+                        denial("Bash", "toolu_c08_080301", &bash, ws),
+                        denial("Write", "toolu_c08_080302", &write, ws),
+                    ]),
+                    "{name}"
+                );
+            }
+        }
+    }
+}
+
+/// One rule-precedence case of C09's settings fixtures: the rules placed in each source, whether
+/// the workspace is trusted, and the outcome named by the fixture.
+struct RuleCase {
+    name: String,
+    rules: Vec<(&'static str, String)>,
+    trusted: bool,
+    outcome: String,
+}
+
+/// The tool_result text of each outcome of the C09 rule fixtures, for `mkdir c09-marker`.
+fn rule_outcome_text(outcome: &str, workspace: &Path) -> (String, bool) {
+    let text = match outcome {
+        "ran" | "allowed" => "(Bash completed with no output)".to_owned(),
+        "denied" | "deny" => "Permission to use Bash with command mkdir c09-marker has been \
+                              denied."
+            .to_owned(),
+        "ask" => "Ryuzi requested permissions to use Bash, but you haven't granted it yet."
+            .to_owned(),
+        "needsApproval" => format!(
+            "mkdir in '{ws}\\c09-marker' needs approval. The path is inside the working \
+             directories for this session ('{ws}'), and Ryuzi asks before a shell command \
+             creates, changes or removes files there.",
+            ws = workspace.to_string_lossy()
+        ),
+        other => panic!("no outcome {other}"),
+    };
+    let ran = matches!(outcome, "ran" | "allowed");
+    (text, ran)
+}
+
+/// Runs one rule case with the C09 Bash call and checks its outcome.
+fn assert_rule_case(case: &RuleCase, argv: &[&str], description: &str) {
+    let input = bash_input("mkdir c09-marker", description);
+    let settings = case
+        .rules
+        .iter()
+        .map(|(source, content)| (*source, content.clone()))
+        .collect();
+    let setup = Setup {
+        settings,
+        trusted: case.trusted,
+        ..Setup::default()
+    };
+    let run = ToolRun::new(argv, &setup, |_| {
+        vec![tool_use_script(
+            "msg_toolu_c09_000001",
+            "toolu_c09_000001",
+            "Bash",
+            &input,
+        )]
+    });
+    let name = &case.name;
+    let ws = &run.dirs.workspace;
+    let (text, ran) = rule_outcome_text(&case.outcome, ws);
+
+    assert_eq!(run.code(), Some(0), "{name}: {}", run.stderr());
+    assert_eq!(run.requests.len(), 2, "{name}");
+    let results = run.tool_results(1);
+    assert_eq!(results.len(), 1, "{name}");
+    assert_eq!(results[0]["content"].str(), text, "{name}");
+    assert_eq!(results[0]["is_error"].bool(), !ran, "{name}");
+    assert_eq!(results[0]["tool_use_id"].str(), "toolu_c09_000001", "{name}");
+    let result = run.result();
+    assert_success(&result, 2, name);
+    let denials = match ran {
+        true => vec![],
+        false => vec![denial("Bash", "toolu_c09_000001", &input, ws)],
+    };
+    assert_eq!(result["permission_denials"], Json::Array(denials), "{name}");
+    let marker = run.workspace().contains(&"c09-marker/".to_owned());
+    assert_eq!(marker, ran, "{name}: {:?}", run.workspace());
+    for (source, content) in &setup.settings {
+        let now = fs::read_to_string(settings_file(&run.dirs, source)).unwrap();
+        assert_eq!(&now, content, "{name}: the {source} file is unchanged");
+    }
+}
+
+/// A settings file holding one permission list with one rule.
+fn rule_file(list: &str, rule: &str) -> String {
+    format!("{{\"permissions\": {{\"{list}\": [{}]}}}}\n", quote(rule))
+}
+
+/// settings/permission-allow-vs-deny-print.json, permission-project-allow-vs-user-deny-print.json
+/// and permission-local-rules-print.json: between user, project and local settings a matching
+/// deny always wins over an allow, trusted or not; an untrusted project's allow is dropped (with
+/// the notice), its deny still applies, and a local allow applies untrusted.
+/// settings/permission-ask-rules-print.json: a matching ask rule denies the call in print mode,
+/// which cannot ask; ask outranks a matching allow from any source and a deny outranks ask.
+#[test]
+fn print_settings_rules_decide_the_call_as_measured() {
+    let rule = "Bash(mkdir c09-marker)";
+    let mut cases = vec![];
+    let allow_deny = common::fixture("settings/permission-allow-vs-deny-print.json");
+    for case in allow_deny["cases"].array() {
+        let mut rules = vec![];
+        for (key, source) in [("userSettings", "user"), ("projectSettings", "project")] {
+            if let Some(settings) = case.get(key) {
+                rules.push((source, format!("{}\n", settings.to_text())));
+            }
+        }
+        let denied = case["expect"].get("stdoutJson").is_some();
+        cases.push(RuleCase {
+            name: case["name"].str().to_owned(),
+            rules,
+            trusted: false,
+            outcome: if denied { "denied" } else { "ran" }.to_owned(),
+        });
+    }
+    let project_user = common::fixture("settings/permission-project-allow-vs-user-deny-print.json");
+    for case in project_user["cases"].array() {
+        let mut rules = vec![];
+        for (key, source) in [("userSettings", "user"), ("projectSettings", "project")] {
+            if let Some(settings) = case.get(key) {
+                rules.push((source, format!("{}\n", settings.to_text())));
+            }
+        }
+        let denied = case.get("userSettings").is_some();
+        cases.push(RuleCase {
+            name: case["name"].str().to_owned(),
+            rules,
+            trusted: case["trusted"].bool(),
+            outcome: if denied { "denied" } else { "ran" }.to_owned(),
+        });
+    }
+    let local = common::fixture("settings/permission-local-rules-print.json");
+    for case in local["cases"].array() {
+        let rules = ["user", "project", "local"]
+            .into_iter()
+            .filter_map(|source| {
+                let list = case.get(source)?.str();
+                Some((source, rule_file(list, rule)))
+            })
+            .collect();
+        cases.push(RuleCase {
+            name: case["name"].str().to_owned(),
+            rules,
+            trusted: case["trusted"].bool(),
+            outcome: case["outcome"].str().to_owned(),
+        });
+    }
+    let ask = common::fixture("settings/permission-ask-rules-print.json");
+    for case in ask["cases"].array() {
+        let Json::Object(placed) = &case["rules"] else {
+            panic!("rules")
+        };
+        let rules = placed
+            .iter()
+            .map(|(source, list)| {
+                let source = match source.as_str() {
+                    "user" => "user",
+                    "project" => "project",
+                    "local" => "local",
+                    other => panic!("no source {other}"),
+                };
+                (source, rule_file(list.str(), rule))
+            })
+            .collect();
+        cases.push(RuleCase {
+            name: case["name"].str().to_owned(),
+            rules,
+            trusted: case.get("trusted").is_none_or(Json::bool),
+            outcome: case["result"].str().to_owned(),
+        });
+    }
+    for case in &cases {
+        assert_rule_case(
+            case,
+            &["-p", "Create the marker directory.", "--output-format", "json"],
+            "Create a marker directory",
+        );
+    }
+}
+
+/// settings/permission-default-mode-print.json: `permissions.defaultMode` from the merged
+/// settings, a later source winning and `--permission-mode` over all of them. Project and local
+/// files may set acceptEdits, plan or default, untrusted too, but their bypassPermissions is
+/// ignored silently. `manual` is the default mode. Plan mode refuses the Write itself and, with
+/// no hosted check (ADR 0025), asks for the Bash call as the default mode does. A user `auto` is
+/// ignored: Ryuzi has no auto mode (ADR 0025). An unknown value on the command line is a parser
+/// error.
+#[test]
+fn print_default_mode_setting_decides_the_mode_as_measured() {
+    let fixture = common::fixture("settings/permission-default-mode-print.json");
+    let outcomes = &fixture["outcomes"];
+    let bash = bash_input("mkdir c09-marker", "Create a marker directory");
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let mut outcome = case.get("outcome").map(|o| o.str().to_owned());
+        // ADR 0025: no auto mode, so a user `auto` leaves the default mode.
+        if name == "user auto" {
+            outcome = Some("default".into());
+        }
+        let Json::Object(files) = &case["files"] else {
+            panic!("files")
+        };
+        let settings: Vec<(&'static str, String)> = files
+            .iter()
+            .map(|(source, mode)| {
+                let source = match source.as_str() {
+                    "user" => "user",
+                    "project" => "project",
+                    "local" => "local",
+                    other => panic!("no source {other}"),
+                };
+                (
+                    source,
+                    format!("{{\"permissions\": {{\"defaultMode\": {}}}}}\n", quote(mode.str())),
+                )
+            })
+            .collect();
+        let mut argv: Vec<String> = match case.get("argv") {
+            Some(argv) => argv.strings(),
+            None => ["-p", "Make the note and the marker.", "--output-format", "json"]
+                .map(String::from)
+                .to_vec(),
+        };
+        if let Some(extra) = case.get("caseArguments") {
+            argv.extend(extra.strings());
+        }
+        let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let setup = Setup {
+            settings,
+            trusted: case.get("trusted").is_none_or(Json::bool),
+            ..Setup::default()
+        };
+        let run = ToolRun::new(&argv, &setup, |ws| {
+            vec![
+                tool_use_script(
+                    "msg_toolu_c09_000001",
+                    "toolu_c09_000001",
+                    "Write",
+                    &write_input(&ws.join("c09-note.txt"), "c09 note\n"),
+                ),
+                tool_use_script("msg_toolu_c09_000002", "toolu_c09_000002", "Bash", &bash),
+            ]
+        });
+        let ws = &run.dirs.workspace;
+
+        let Some(outcome) = outcome else {
+            // The parser error: nothing is sent.
+            let message = case["stderrUtf8"]
+                .str()
+                .replace("auto, bypassPermissions", "bypassPermissions");
+            assert_eq!(run.stderr(), message, "{name}");
+            assert_eq!(run.code(), Some(1), "{name}");
+            assert!(run.requests.is_empty(), "{name}");
+            continue;
+        };
+        let outcome = match outcome.as_str() {
+            "ranBoth" => "acceptEdits",
+            other => other,
+        };
+        let expected = &outcomes[outcome];
+        assert_eq!(run.requests.len(), 3, "{name}");
+        let write = run.tool_results(1);
+        let bash_result = run.tool_results(2);
+        let (write_text, bash_text) = match outcome {
+            "dontAsk" => {
+                let first = |tool: &str| {
+                    format!(
+                        "Permission to use {tool} has been denied because Ryuzi is running in \
+                         don't ask mode. "
+                    )
+                };
+                assert!(write[0]["content"].str().starts_with(&first("Write")), "{name}");
+                assert!(bash_result[0]["content"].str().starts_with(&first("Bash")), "{name}");
+                (None, None)
+            }
+            // ADR 0025: plan mode asks for the Bash call as the default mode does.
+            "plan" => (
+                Some(ryuzi_text(expected["writeResult"].str(), ws)),
+                Some(ryuzi_text(outcomes["default"]["bashResult"].str(), ws)),
+            ),
+            _ => (
+                Some(ryuzi_text(expected["writeResult"].str(), ws)),
+                Some(ryuzi_text(expected["bashResult"].str(), ws)),
+            ),
+        };
+        if let Some(text) = write_text {
+            assert_eq!(write[0]["content"].str(), text, "{name}");
+        }
+        if let Some(text) = bash_text {
+            assert_eq!(bash_result[0]["content"].str(), text, "{name}");
+        }
+        let errors: Vec<bool> = expected["isError"]
+            .array()
+            .iter()
+            .map(Json::bool)
+            .collect();
+        let write_error = write[0].get("is_error").is_some_and(Json::bool);
+        assert_eq!(
+            [write_error, bash_result[0]["is_error"].bool()],
+            [errors[0], errors[1]],
+            "{name}"
+        );
+        assert_eq!(run.code(), Some(0), "{name}: {}", run.stderr());
+        match case.get("stdoutUtf8") {
+            Some(stdout) => {
+                assert_eq!(run.stdout(), stdout.str(), "{name}");
+                // The settings schema notice of text output is the settings-schema-errors
+                // entry's, narrowed out of this cycle (the clearance names it).
+                if case["stderrUtf8"].str().is_empty() {
+                    assert_eq!(run.stderr(), "", "{name}");
+                }
+            }
+            None => {
+                // Ryuzi reports a settings schema error only in text output (C09's rule); the
+                // JSON cases print nothing on stderr, plan mode included (ADR 0025).
+                assert_eq!(run.stderr(), "", "{name}");
+                let result = run.result();
+                assert_success(&result, 3, name);
+                let denied: Vec<String> = result["permission_denials"]
+                    .array()
+                    .iter()
+                    .map(|denial| denial["tool_name"].str().to_owned())
+                    .collect();
+                let expected_denied: Vec<String> = expected["permissionDenials"]
+                    .strings()
+                    .into_iter()
+                    .map(|tool| tool.split(' ').next().unwrap().to_owned())
+                    .collect();
+                assert_eq!(denied, expected_denied, "{name}");
+            }
+        }
+        let created = run.workspace();
+        let ran = outcome == "acceptEdits";
+        assert_eq!(
+            created.contains(&"c09-note.txt".to_owned()),
+            ran,
+            "{name}: {created:?}"
+        );
+        assert_eq!(created.contains(&"c09-marker/".to_owned()), ran, "{name}");
+    }
+}
+
+/// settings/disable-bypass-permissions-mode-print.json: `permissions.disableBypassPermissionsMode`
+/// "disable" in any source, trusted or not, makes print mode drop `--dangerously-skip-permissions`,
+/// `--permission-mode bypassPermissions` and a user defaultMode of bypassPermissions silently: the
+/// run falls back to the next mode named, or the default mode. A value other than "disable" skips
+/// the user file.
+#[test]
+fn print_disable_bypass_permissions_mode_drops_bypass_as_measured() {
+    let fixture = common::fixture("settings/disable-bypass-permissions-mode-print.json");
+    let disable = "{\"permissions\": {\"disableBypassPermissionsMode\": \"disable\"}}\n";
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let mut rules: Vec<(&'static str, String)> = vec![];
+        let setting = case["setting"].clone();
+        match case.get("userFile") {
+            Some(file) => rules.push(("user", format!("{}\n", file.to_text()))),
+            None => {
+                if let Json::String(source) = &setting {
+                    match source.as_str() {
+                        "user" => rules.push(("user", disable.to_owned())),
+                        "project" => rules.push(("project", disable.to_owned())),
+                        "local" => rules.push(("local", disable.to_owned())),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        let mut argv: Vec<String> = match case.get("argv") {
+            Some(argv) => argv.strings(),
+            None => ["-p", "Create the marker directory.", "--output-format", "json"]
+                .map(String::from)
+                .to_vec(),
+        };
+        if case.get("argv").is_none() {
+            argv.extend(case["caseArguments"].strings());
+        }
+        // Inline --settings is narrowed out of this cycle (the clearance names it).
+        if argv.iter().any(|arg| arg == "--settings") {
+            continue;
+        }
+        let rule_case = RuleCase {
+            name: name.to_owned(),
+            rules,
+            trusted: case.get("trusted").is_none_or(Json::bool),
+            outcome: case["result"].str().to_owned(),
+        };
+        let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+        if case.get("stdoutUtf8").is_some() {
+            assert_text_rule_case(&rule_case, &argv, case);
+        } else {
+            assert_rule_case(&rule_case, &argv, "Run the check");
+        }
+    }
+}
+
+/// A text-output case: stdout is the final reply, stderr as measured with Ryuzi's names, and the
+/// call ran or not as the case says.
+fn assert_text_rule_case(case: &RuleCase, argv: &[&str], fixture_case: &Json) {
+    let input = bash_input("mkdir c09-marker", "Run the check");
+    let setup = Setup {
+        settings: case.rules.clone(),
+        trusted: case.trusted,
+        ..Setup::default()
+    };
+    let run = ToolRun::new(argv, &setup, |_| {
+        vec![tool_use_script(
+            "msg_toolu_c09_000001",
+            "toolu_c09_000001",
+            "Bash",
+            &input,
+        )]
+    });
+    let name = &case.name;
+    let (text, ran) = rule_outcome_text(&case.outcome, &run.dirs.workspace);
+    assert_eq!(run.stdout(), fixture_case["stdoutUtf8"].str(), "{name}");
+    // The settings schema notice of text output is the settings-schema-errors entry's, narrowed
+    // out of this cycle (the clearance names it).
+    if fixture_case["stderrUtf8"].str().is_empty() {
+        assert_eq!(run.stderr(), "", "{name}");
+    }
+    assert_eq!(run.code(), Some(0), "{name}");
+    assert_eq!(run.tool_results(1)[0]["content"].str(), text, "{name}");
+    assert_eq!(
+        run.workspace().contains(&"c09-marker/".to_owned()),
+        ran,
+        "{name}"
+    );
+}
+
+/// settings/permission-rule-forms-print.json, its Bash and Edit groups: Bash rules match a
+/// trailing ' *' at a word boundary and 'mkdir*' and the legacy 'mkdir:*' as plain prefixes, from
+/// settings and `--allowedTools` alike, and `--disallowedTools` beats a settings allow. A compound
+/// command runs only when every part is allowed; a part not allowed blocks it and a deny on one
+/// part denies it all. Edit rules take gitignore-style globs relative to the workspace, '~/' the
+/// home directory, and an absolute path in its plain drive form but not as '//D:/…'; a deny gives
+/// a tool_use_error. The Read groups belong to P21.
+#[test]
+fn print_bash_and_edit_rule_forms_decide_as_measured() {
+    let fixture = common::fixture("settings/permission-rule-forms-print.json");
+    let texts = &fixture["texts"];
+    for case in fixture["cases"].array() {
+        let group = case["group"].str();
+        if group.starts_with("Read") {
+            continue;
+        }
+        let name = format!("{group}: {}", case["name"].str());
+        let tools = case["tools"].strings();
+        let expected = case["result"].str();
+        // The fixture's home holds its workspace, {home}\ws; here the probe root, which holds
+        // the workspace directory, is the home directory of these runs.
+        let rules_of = |root: &str| -> Vec<(&'static str, String)> {
+            let Some(Json::Object(files)) = case.get("files") else {
+                return vec![];
+            };
+            files
+                .iter()
+                .map(|(source, lists)| {
+                    let source = match source.as_str() {
+                        "user" => "user",
+                        "project" => "project",
+                        other => panic!("no source {other}"),
+                    };
+                    let text = lists
+                        .to_text()
+                        .replace("{homeFwd}/ws/", &format!("{root}/workspace/"))
+                        .replace("~/ws/", "~/workspace/");
+                    (source, format!("{{\"permissions\": {text}}}\n"))
+                })
+                .collect()
+        };
+        let mut extra: Vec<String> = case
+            .get("caseArguments")
+            .map(Json::strings)
+            .unwrap_or_default();
+        let mut argv: Vec<String> = ["-p", "Run the rule checks.", "--output-format", "json"]
+            .map(String::from)
+            .to_vec();
+        argv.append(&mut extra);
+        let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let edit = group.starts_with("Edit");
+        let files = if edit {
+            vec![("ws/src/a.txt", "alpha\n")]
+        } else {
+            vec![]
+        };
+        let run = rule_form_run(&argv, files, &rules_of, |ws| {
+            if edit {
+                let read = format!("{{\"file_path\": {}}}", quote(&ws.join(r"src\a.txt").to_string_lossy()));
+                let edit = format!(
+                    "{{\"file_path\": {}, \"old_string\": \"alpha\", \"new_string\": \"beta\"}}",
+                    quote(&ws.join(r"src\a.txt").to_string_lossy())
+                );
+                return vec![
+                    tool_use_script("msg_toolu_c09_000001", "toolu_c09_000001", "Read", &read),
+                    tool_use_script("msg_toolu_c09_000002", "toolu_c09_000002", "Edit", &edit),
+                ];
+            }
+            let command = tools[0].strip_prefix("Bash ").unwrap();
+            vec![tool_use_script(
+                "msg_toolu_c09_000001",
+                "toolu_c09_000001",
+                "Bash",
+                &bash_input(command, "Run the check"),
+            )]
+        });
+        let ws = run.dirs.workspace.clone();
+        let home = run.dirs.harness().to_path_buf();
+        assert_eq!(run.code(), Some(0), "{name}: {}", run.stderr());
+        assert_eq!(run.requests.len(), tools.len() + 1, "{name}");
+        let last = tools.len();
+        assert_eq!(run.stderr(), "", "{name}");
+        let content = run.tool_results(last)[0]["content"].str().to_owned();
+        let is_error = run.tool_results(last)[0]
+            .get("is_error")
+            .is_some_and(Json::bool);
+        let text = |key: &str| {
+            ryuzi_text(texts[key].str(), &ws)
+                .replace("{home}", &home.to_string_lossy())
+                .replace("{workspace}", &ws.to_string_lossy())
+        };
+        let word = expected.split([' ', ';', ':']).next().unwrap();
+        match word {
+            "bashRan" => {
+                assert_eq!(content, text("bashRan"), "{name}");
+                assert!(!is_error, "{name}");
+            }
+            "bashNeedsApproval" => {
+                let dir = expected
+                    .split("(dir ")
+                    .nth(1)
+                    .unwrap()
+                    .split(')')
+                    .next()
+                    .unwrap();
+                assert_eq!(content, text("bashNeedsApproval").replace("{dir}", dir), "{name}");
+                assert!(is_error, "{name}");
+            }
+            "bashDenied" => {
+                let command = expected.split('\'').nth(1).unwrap();
+                assert_eq!(
+                    content,
+                    text("bashDenied").replace("{command}", command),
+                    "{name}"
+                );
+                assert!(is_error, "{name}");
+            }
+            "ran," => {
+                assert!(content.starts_with("git version "), "{name}: {content}");
+                assert!(!is_error, "{name}");
+            }
+            "writeNotGranted" => {
+                assert_eq!(content, text("writeNotGranted"), "{name}");
+                assert!(is_error, "{name}");
+                assert_eq!(fs::read_to_string(ws.join(r"src\a.txt")).unwrap(), "alpha\n");
+            }
+            "editDone" => {
+                assert_eq!(content, text("editDone"), "{name}");
+                assert_eq!(fs::read_to_string(ws.join(r"src\a.txt")).unwrap(), "beta\n");
+            }
+            "pathDenied" => {
+                assert_eq!(content, text("pathDenied"), "{name}");
+                assert!(is_error, "{name}");
+                assert_eq!(fs::read_to_string(ws.join(r"src\a.txt")).unwrap(), "alpha\n");
+            }
+            other => panic!("{name}: no outcome {other}"),
+        }
+        let success = matches!(word, "bashRan" | "ran," | "editDone");
+        let command = tools[0].strip_prefix("Bash ").unwrap_or_default();
+        for made in ["c09-marker", "c09-a", "c09-b"] {
+            let should = success && command.split(' ').any(|word| word == made);
+            assert_eq!(
+                run.workspace().contains(&format!("{made}/")),
+                should,
+                "{name}: {:?}",
+                run.workspace()
+            );
+        }
+        let result = run.result();
+        assert_eq!(result["subtype"].str(), "success", "{name}");
+        let denied = result["permission_denials"].array().len();
+        assert_eq!(denied, usize::from(!success), "{name}");
+    }
+}
+
+/// A rule-forms run: the files placed, the rules written with the run's own paths, and the mock's
+/// scripts.
+fn rule_form_run(
+    argv: &[&str],
+    files: Vec<(&'static str, &'static str)>,
+    rules_of: &dyn Fn(&str) -> Vec<(&'static str, String)>,
+    scripts: impl Fn(&Path) -> Vec<String>,
+) -> ToolRun {
+    let dirs = FreshDirs::new();
+    let root = dirs.harness().to_string_lossy().replace('\\', "/");
+    for (source, content) in rules_of(&root) {
+        let file = settings_file(&dirs, source);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, content).unwrap();
+    }
+    fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+    for (relative, content) in files {
+        let file = probe_file(&dirs, relative);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, content).unwrap();
+    }
+    let mut mock_args = vec![];
+    for (index, script) in scripts(&dirs.workspace).iter().enumerate() {
+        let file = dirs.harness().join(format!("queue-{}.sse", index + 1));
+        fs::write(&file, script).unwrap();
+        mock_args.push("--queue-events".to_owned());
+        mock_args.push(file.to_string_lossy().into_owned());
+    }
+    let mock_args: Vec<&str> = mock_args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(dirs.harness(), &mock_args);
+    let mut command = dirs.command(argv);
+    command
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+        .env("ANTHROPIC_MODEL", MODEL)
+        .env("ANTHROPIC_BASE_URL", mock.base_url())
+        .env("HOME", dirs.harness())
+        .env("USERPROFILE", dirs.harness());
+    let output = feed(&mut command);
+    ToolRun {
+        output,
+        requests: mock.finish(),
+        dirs,
+    }
+}
+
+/// print/stream-json-thinking-and-tool.json, variant tool-then-text: the tool_use block's
+/// assistant record, the user record of the tool's result with its tool_use_result and
+/// tool_result_meta, the follow-up's text record and a result over both requests.
+#[test]
+fn stream_json_reports_a_tool_call_and_its_result() {
+    let fixture = common::fixture("print/stream-json-thinking-and-tool.json");
+    let variant = fixture["variants"]
+        .array()
+        .iter()
+        .find(|variant| variant["variant"].str() == "tool-then-text")
+        .unwrap()
+        .clone();
+    let expected = &variant["expected"]["records"];
+    let argv = variant["argv"].strings();
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let setup = Setup {
+        settings: vec![(
+            "user",
+            "{\"permissions\":{\"allow\":[\"Bash(ping -n 30 127.0.0.1)\",\"Bash(echo c05w3-marker)\"]}}\n"
+                .to_owned(),
+        )],
+        ..Setup::default()
+    };
+    let input = bash_input("echo c05w3-marker", "Print a marker");
+    let run = ToolRun::new(&argv, &setup, |_| {
+        vec![tool_use_script(
+            "msg_c05w3_tool_echo",
+            "toolu_c05w3_000002",
+            "Bash",
+            &input,
+        )]
+    });
+
+    assert_eq!(run.stderr(), "");
+    assert_eq!(run.code(), Some(0));
+    assert_eq!(run.requests.len(), 2);
+    let records: Vec<Json> = run
+        .stdout()
+        .lines()
+        .map(Json::parse)
+        .collect();
+    let kinds: Vec<String> = records
+        .iter()
+        .map(|record| match record.get("subtype") {
+            Some(subtype) => format!("{}/{}", record["type"].str(), subtype.str()),
+            None => record["type"].str().to_owned(),
+        })
+        .collect();
+    assert_eq!(
+        kinds,
+        ["system/init", "assistant", "user", "assistant", "result/success"]
+    );
+    let tool_use = &records[1]["message"];
+    assert_eq!(tool_use["id"].str(), "msg_c05w3_tool_echo");
+    assert_eq!(tool_use["stop_reason"], Json::Null);
+    let block = &tool_use["content"].array()[0];
+    assert_eq!(names(block), ["type", "id", "name", "input"]);
+    assert_eq!(block["id"].str(), "toolu_c05w3_000002");
+    assert_eq!(block["name"].str(), "Bash");
+    assert_eq!(block["input"], Json::parse(&input));
+    let user = &records[2];
+    let recorded = &expected.array()[2];
+    assert_eq!(user["message"], recorded["message"]);
+    assert_eq!(names(&user["message"]["content"].array()[0]), ["tool_use_id", "type", "content", "is_error"]);
+    assert_eq!(user["tool_use_result"], recorded["fields"]["tool_use_result"]);
+    assert_eq!(user["tool_result_meta"], recorded["fields"]["tool_result_meta"]);
+    assert_eq!(user["parent_tool_use_id"], Json::Null);
+    assert_eq!(records[3]["message"]["content"].array()[0]["text"].str(), "Mock reply.");
+    let result = &records[4];
+    assert_eq!(result["num_turns"].integer(), 2);
+    assert_eq!(result["stop_reason"].str(), "end_turn");
+    assert!(!result["is_error"].bool());
+    assert_eq!(result["usage"]["input_tokens"].integer(), 24);
+    assert_eq!(result["usage"]["output_tokens"].integer(), 10);
+    // The follow-up request ends with the tool_result 'c05w3-marker', its line break trimmed.
+    let results = run.tool_results(1);
+    assert_eq!(results[0]["content"].str(), "c05w3-marker");
+    assert!(!results[0]["is_error"].bool());
+}
+
+/// The Bash tool is found where the comparator looks for Git Bash; without it Bash is not
+/// offered. This guards the lane's own precondition, so a machine without Git for Windows fails
+/// here first with a clear message.
+#[test]
+fn git_bash_is_installed_where_the_bash_tool_looks() {
+    let default = Path::new(r"C:\Program Files\Git\bin\bash.exe");
+    let fallback = Path::new(r"C:\Program Files (x86)\Git\bin\bash.exe");
+    assert!(
+        default.exists() || fallback.exists(),
+        "the Bash tool needs Git for Windows at its default location"
+    );
+    let _ = std::io::stdout().flush();
+}
