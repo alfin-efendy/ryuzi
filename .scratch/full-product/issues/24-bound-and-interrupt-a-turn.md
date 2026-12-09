@@ -18,7 +18,7 @@ Clearance: recorded
 
 Integrated: pending
 
-Blocked by: [Milestone entry](../../../plans/README.md); [P06: Prove provider routing and consent offline](../../multi-provider-chat/issues/01-offline-provider-routing.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md). Wave 9's clearances cover, entry by entry, print mode's retry engine ([P10.json](../clearances/P10.json)) and the after-status-line cut ([P10-after-status-line-cut.json](../clearances/P10-after-status-line-cut.json)); every other part of this ticket stays pending until a clearance names it.
+Blocked by: [Milestone entry](../../../plans/README.md); [P06: Prove provider routing and consent offline](../../multi-provider-chat/issues/01-offline-provider-routing.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md). Wave 9's clearances cover, entry by entry, print mode's retry engine ([P10.json](../clearances/P10.json)), the after-status-line cut ([P10-after-status-line-cut.json](../clearances/P10-after-status-line-cut.json)), the retry row at 120x40 ([P10-retry-row-120x40.json](../clearances/P10-retry-row-120x40.json)) and the interrupts during a retry wait ([P10-retry-wait-interrupts.json](../clearances/P10-retry-wait-interrupts.json)); every other part of this ticket stays pending until a clearance names it.
 
 ## Delivery
 

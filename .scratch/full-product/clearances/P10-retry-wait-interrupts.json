@@ -1,0 +1,59 @@
+{
+  "ticket": "P10",
+  "entry": "Interrupts during a retry wait: esc-during-retry-wait-120x40, interrupt-during-retry-wait (print, console control event), esc-during-401-retry-120x40, esc-during-first-and-second-401-wait-120x40 and draft-during-retry-wait-120x40; with them the interrupt before the reply's first event that the same withdrawal covers (esc-before-first-event-120x40, interrupt-before-first-event in stream-json and the before-first-event case of interrupt-text-output) and Ctrl+Break during a held stream (interrupt-held-stream, sj-break).",
+  "seam": "S2 through the shell's own input step and frame on TestBackend at 120x40 with a scripted recording Provider (S3); S1 for print mode, the packaged binary on a hidden console of its own with piped streams, the console control event raised by a helper process attached to that console, against tools/mock-provider with --manual-ticks and --respond plans (S3)",
+  "conditions": "Interactive: Esc while a Turn runs and none of its reply has arrived — before the first event, or during any wait before a retry (the first, second or a later one) — withdraws the Turn (ADR 0009, D7): the Turn's thread is interrupted, which ends its wait or closes its connection, so no further request is sent; the retry row and the prompt row leave the screen, the prompt leaves the Session and comes back to the composer as its draft with the cursor at its end, no interruption row is drawn, and Enter sends it again as a request identical to the one before. A draft typed during a wait goes to the composer while the countdown and the retries go on; the footer's '  esc to interrupt' shows only while the draft is empty; after the reply the draft stays, neither sent nor cleared. Print: Ctrl+C (CTRL_C_EVENT) on the console interrupts the run's Turn; before the first event or during a wait it sends nothing more, and stream-json writes, after system/init and any api_retry records, the user record {type, message {role user, content [text '[Request interrupted by user]']}, parent_tool_use_id, session_id, uuid, timestamp} and result/error_during_execution with the fixtures' keys in order (duration_api_ms, stop_reason null, session_id, total_cost_usd 0, the all-zero usage, modelUsage {}, permission_denials, terminal_reason aborted_streaming, fast_mode_state, fast_mode_disabled_reason, subagent_stats, safety_stops, is_error true, num_turns 2, subtype error_during_execution, errors ['[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null'], type, duration_ms, uuid, queued_turn_count, result_index, model_usage_since_last_result {}, written_at); exit 0 with an empty stderr. Text output writes 'Execution error' with no line feed and exits 0. Ctrl+Break (CTRL_BREAK_EVENT) ends the process at once with exit status 0 and nothing more on stdout. Unverified, with reasons: (1) Enter during a wait queues the draft ('❯ Draft text' with '⎿  Queued · ctrl+x ctrl+s to send now' and the placeholder 'Press up to edit queued messages', run as the next Turn): the queued-prompt entry is not delivered in this cycle (see the ticket); (2) Esc with a draft before the first event or during a wait is unmeasured; Ryuzi keeps the draft and drops the prompt; (3) json output's interrupt is unmeasured; Ryuzi writes 'Execution error' as for text; (4) Ctrl+C before the first event and during a wait are compared; Ctrl+C after reply content (the aborted partial assistant record) is the stream-interrupt entry's, which this cycle leaves pending; (5) the S2 pseudo-console runs of the Esc fixtures were not made: the shell's frame and the request are compared on TestBackend, and the interrupt's ending of the wait and of the held connection in the engine's unit tests and print's S1 tests.",
+  "evidence": {
+    "F05": [
+      "fixtures/terminal/esc-during-retry-wait-120x40.json",
+      "evidence d6407e41-aa8f-49d6-a3cf-2fe6d7abc973",
+      "fixtures/print/interrupt-during-retry-wait.json",
+      "evidence 87f6fad0-50d9-421f-a2ba-3e730f466a17",
+      "fixtures/terminal/esc-during-401-retry-120x40.json",
+      "evidence c9c42bc0-e589-4151-bfc3-d0577c07a017",
+      "fixtures/terminal/esc-during-first-and-second-401-wait-120x40.json",
+      "evidence 694b91d0-ea05-43dc-811f-408890afe199",
+      "fixtures/terminal/draft-during-retry-wait-120x40.json",
+      "evidence 36de7fbc-56ff-44aa-9bb8-747f13438027",
+      "fixtures/terminal/esc-before-first-event-120x40.json",
+      "evidence 6a9f3d16-23ca-4746-9489-4c5397e71368",
+      "fixtures/print/interrupt-before-first-event.json",
+      "evidence 5e7877d0-51c4-4d69-8add-48cdcccbb50c",
+      "fixtures/print/interrupt-text-output.json",
+      "evidence ac26de5e-7991-4f30-9096-732a56cd13b8",
+      "fixtures/print/interrupt-held-stream.json",
+      "evidence 35525bb8-1915-4fe3-894d-459667d2d757",
+      "docs/adr/0009-retry-only-before-response-content.md",
+      "docs/adr/0040-build-the-retry-engine-in-p10.md"
+    ]
+  },
+  "gates": ["D0", "M1"],
+  "predecessors": [
+    "P06 (verified on p06/w7-p06-offline-routing-and-consent at bda50d0, code e413f0f, evidence cf36ea9b-91af-4e49-8525-f345a1740034; carried by main at 36a5cc9)"
+  ],
+  "builtOn": "p08/w9-p08-merge-main-and-verify at e92eb24, which carries main at c6633a9 (P08's wave 9 cycle; its integration is still pending with the owner), and this branch's print engine at 2189bef.",
+  "testName": [
+    "esc_during_a_retry_wait_withdraws_the_turn_and_gives_back_the_prompt",
+    "esc_before_the_first_event_withdraws_the_turn",
+    "a_draft_typed_during_a_retry_wait_stays_in_the_composer",
+    "ctrl_c_before_the_first_event_ends_the_turn_as_interrupted",
+    "ctrl_c_during_a_retry_wait_cancels_the_retry",
+    "ctrl_break_ends_the_process_with_no_final_record",
+    "an_interrupt_ends_a_wait_and_sends_nothing_more"
+  ],
+  "read": [
+    "fixtures/terminal/esc-during-retry-wait-120x40.json",
+    "fixtures/print/interrupt-during-retry-wait.json",
+    "fixtures/terminal/esc-during-401-retry-120x40.json",
+    "fixtures/terminal/esc-during-first-and-second-401-wait-120x40.json",
+    "fixtures/terminal/draft-during-retry-wait-120x40.json",
+    "fixtures/terminal/esc-before-first-event-120x40.json",
+    "fixtures/print/interrupt-before-first-event.json",
+    "fixtures/print/interrupt-text-output.json",
+    "fixtures/print/interrupt-held-stream.json"
+  ],
+  "tests": ["src/adapters/input/tui/tests.rs", "tests/print_interrupt.rs"],
+  "source": [],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-09)"
+}

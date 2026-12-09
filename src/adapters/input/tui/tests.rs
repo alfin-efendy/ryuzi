@@ -16,8 +16,9 @@ use crate::adapters::output::credentials::{self, Memory, Protected};
 use crate::adapters::output::profile::tests::Scratch;
 use crate::adapters::output::recording::Recording;
 use crate::application::chat::{Credential, CredentialStore, Delta, Provider, Request};
+use crate::application::retry::Retrying;
 use crate::domain::session::Message;
-use crate::domain::turn::{Answer, TurnError};
+use crate::domain::turn::{Answer, Connection, Limit, TurnError};
 
 const WIDTH: usize = 120;
 const HEIGHT: usize = 40;
@@ -1851,4 +1852,346 @@ fn a_blank_text_block_draws_nothing() {
         ["❯ Say hello.", "", "● Follow-up reply.", ""]
     );
     assert!(screen[10].starts_with("✻ Worked for "), "{:?}", screen[10]);
+}
+
+// The retry engine in the shell (P10, ADR 0040): the retry row during each wait, the display
+// after the last attempt, and Esc during a wait or before the first event.
+
+/// A wait the engine announces: retry `attempt` after `ms` milliseconds, following `error`.
+fn retrying(attempt: u32, ms: u64, error: TurnError) -> Delta {
+    Delta::Retry(Retrying {
+        attempt,
+        max_retries: 10,
+        delay: Duration::from_millis(ms),
+        error,
+    })
+}
+
+/// An answer with `status` and the mock's message for it, from a server other than the
+/// Provider's own.
+fn answered(status: u16, message: &str) -> TurnError {
+    TurnError::Answered(Box::new(Answer {
+        status,
+        message: message.into(),
+        gateway: Some("127.0.0.1:9".into()),
+        ..Answer::default()
+    }))
+}
+
+/// Releases one scripted part and takes it.
+fn deliver(shell: &mut Shell, release: &Sender<()>) {
+    release.send(()).unwrap();
+    thread::sleep(Duration::from_millis(30));
+    shell.tick(Instant::now());
+}
+
+/// The composer's row: the one that starts with '❯' and a no-break space.
+fn composer_row(shell: &Shell) -> String {
+    shell
+        .screen()
+        .into_iter()
+        .find(|row| row.starts_with("❯\u{a0}"))
+        .unwrap_or_else(|| panic!("no composer row: {:#?}", shell.screen()))
+}
+
+/// fixtures/terminal/error-401-120x40.json (evidence b2536fc3-7e97-44eb-a910-b74caab29f98): each
+/// wait replaces the spinner row with the retry row, '✻ API error · retrying in 1s · attempt
+/// 1/10', counting down in whole seconds and reading 'retrying…' once the wait is up; from the
+/// third attempt the label is the status and the Provider's message. After the last 401 the
+/// prompt gets the result row 'Invalid API key · Fix external API key' and the composer the
+/// placeholder 'Once fixed, resend your message', with no completion row.
+#[test]
+fn a_persistent_401_counts_down_each_wait_and_ends_with_the_invalid_key_row() {
+    let key = || answered(401, "invalid x-api-key");
+    let deltas = vec![
+        retrying(1, 600, key()),
+        retrying(2, 1_200, key()),
+        retrying(3, 2_400, key()),
+        retrying(10, 36_000, key()),
+    ];
+    let mut boot = Boot::default();
+    let (mut shell, release) = scripted(&mut boot, deltas, Some(key()));
+    shell.enter("Say hello.");
+    deliver(&mut shell, &release);
+    let row = |shell: &Shell, after: u64| {
+        shell
+            .conversation
+            .spinner(Instant::now() + Duration::from_millis(after))
+            .unwrap()
+    };
+    assert_eq!(
+        row(&shell, 0),
+        "✻ API error · retrying in 1s · attempt 1/10"
+    );
+    assert_eq!(row(&shell, 700), "✻ API error · retrying… · attempt 1/10");
+    deliver(&mut shell, &release);
+    assert_eq!(
+        row(&shell, 0),
+        "✻ API error · retrying in 2s · attempt 2/10"
+    );
+    assert_eq!(
+        row(&shell, 300),
+        "✻ API error · retrying in 1s · attempt 2/10"
+    );
+    deliver(&mut shell, &release);
+    assert_eq!(
+        row(&shell, 0),
+        "✻ 401 invalid x-api-key · retrying in 3s · attempt 3/10"
+    );
+    deliver(&mut shell, &release);
+    assert_eq!(
+        row(&shell, 0),
+        "✻ 401 invalid x-api-key · retrying in 36s · attempt 10/10"
+    );
+    assert_eq!(shell.screen()[34], row(&shell, 0));
+    release.send(()).unwrap();
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(
+        screen[6..=8],
+        [
+            "❯ Say hello.",
+            "  ⎿ \u{a0}Invalid API key · Fix external API key",
+            ""
+        ]
+    );
+    assert!(screen[8..=35].iter().all(String::is_empty), "{screen:#?}");
+    assert_eq!(
+        composer_row(&shell),
+        "❯\u{a0}Once fixed, resend your message"
+    );
+    // The placeholder goes with the next prompt.
+    shell.enter("Again.");
+    assert_eq!(composer_row(&shell), "❯\u{a0}");
+}
+
+/// The request going out again ends the retry row: the spinner row is back
+/// (fixtures/terminal/retry-before-stream-120x40.json).
+#[test]
+fn the_spinner_row_comes_back_when_the_request_is_sent_again() {
+    let deltas = vec![
+        retrying(1, 600, answered(529, "Overloaded")),
+        Delta::Resent,
+        Delta::Text("Hello world.".into()),
+        Delta::BlockEnd,
+    ];
+    let mut boot = Boot::default();
+    let (mut shell, release) = scripted(&mut boot, deltas, None);
+    shell.enter("Say hello.");
+    deliver(&mut shell, &release);
+    let spinner = |shell: &Shell| shell.conversation.spinner(Instant::now()).unwrap();
+    assert!(spinner(&shell).starts_with("✻ API error · retrying in 1s"));
+    deliver(&mut shell, &release);
+    assert!(spinner(&shell).ends_with("Working…"), "{}", spinner(&shell));
+    for _ in 0..3 {
+        release.send(()).unwrap();
+    }
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(shell.screen()[8], "● Hello world.");
+}
+
+/// The label names a refused connection from the first attempt, a connection dropped before
+/// the status line from the third, as 'Connection dropped (ECONNRESET)', and a rate limit the
+/// Provider names from the first, with its local reset time after the countdown; a wait of a
+/// minute or more counts in minutes and seconds (fixtures/terminal/connection-error-120x40.json,
+/// connection-reset-120x40.json, rate-limit-unified-429-120x40.json and
+/// retry-after-http-date-and-sixty-120x40.json).
+#[test]
+fn the_retry_row_names_what_failed_as_the_comparator_does() {
+    let refused = TurnError::Unreachable(Connection::Refused);
+    let dropped = TurnError::Unreachable(Connection::Dropped);
+    let limited = TurnError::Answered(Box::new(Answer {
+        status: 429,
+        message: "mock-provider: rate limited".into(),
+        limit: Some(Limit {
+            claim: "five_hour".into(),
+            reset: Some(3_600 * 7),
+        }),
+        ..Answer::default()
+    }));
+    let deltas = vec![
+        retrying(1, 900, refused),
+        retrying(2, 900, dropped.clone()),
+        retrying(3, 900, dropped),
+        retrying(3, 900, TurnError::Cut),
+        retrying(1, 900, limited),
+        retrying(1, 65_000, answered(429, "mock-provider: rate limited")),
+        retrying(4, 4_400, answered(500, "Internal server error")),
+    ];
+    let mut boot = Boot::default();
+    let (mut shell, release) = scripted(&mut boot, deltas, None);
+    shell.enter("Say hello.");
+    let mut rows = Vec::new();
+    for _ in 0..7 {
+        deliver(&mut shell, &release);
+        rows.push(shell.conversation.spinner(Instant::now()).unwrap());
+    }
+    let reset = rows[4]
+        .split('(')
+        .nth(1)
+        .and_then(|rest| rest.split(')').next())
+        .unwrap()
+        .to_owned();
+    assert!(
+        reset.ends_with("am") || reset.ends_with("pm"),
+        "{reset:?} in {:?}",
+        rows[4]
+    );
+    assert_eq!(
+        rows,
+        [
+            "✻ Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED) · \
+             retrying in 1s · attempt 1/10"
+                .to_owned(),
+            "✻ API error · retrying in 1s · attempt 2/10".to_owned(),
+            "✻ Connection dropped (ECONNRESET) · retrying in 1s · attempt 3/10".to_owned(),
+            "✻ Connection dropped (ECONNRESET) · retrying in 1s · attempt 3/10".to_owned(),
+            format!("✻ 5-hour limit reached · retrying in 1s ({reset}) · attempt 1/10"),
+            "✻ API error · retrying in 1m 5s · attempt 1/10".to_owned(),
+            "✻ 500 Internal server error · retrying in 5s · attempt 4/10".to_owned(),
+        ]
+    );
+    drop(release);
+}
+
+/// After the last attempt, a server error or a connection that failed is the comparator's API
+/// error notice under the prompt, wrapped as notices wrap, and the composer's placeholder says to
+/// send the prompt again; a 429 leaves the composer empty (fixtures/terminal/x-should-retry-120x40.json,
+/// rate-limit-429-120x40.json and connection-error-120x40.json).
+#[test]
+fn a_failure_after_the_last_attempt_shows_the_api_error_notice() {
+    let gateway = "If it persists, check your inference gateway (127.0.0.1:9).";
+    let cases = [
+        (
+            answered(500, "Internal server error"),
+            vec![
+                "∷ API Error: 500 Internal server error. This is a server-side issue, usually \
+                 temporary — try again in a moment."
+                    .to_owned(),
+                format!("  {gateway}"),
+            ],
+            "❯\u{a0}Resend your message to try again",
+        ),
+        (
+            answered(429, "mock-provider: rate limited"),
+            vec!["∷ API Error: Request rejected (429) · mock-provider: rate limited".to_owned()],
+            "❯\u{a0}",
+        ),
+        (
+            TurnError::Unreachable(Connection::Refused),
+            vec![
+                "∷ API Error: Connection refused — a firewall or proxy may be blocking it \
+                 (ECONNREFUSED)"
+                    .to_owned(),
+            ],
+            "❯\u{a0}Resend your message to try again",
+        ),
+        (
+            TurnError::Unreachable(Connection::Dropped),
+            vec![
+                "∷ API Error: Connection dropped (ECONNRESET). Check the gateway set in \
+                 ANTHROPIC_BASE_URL, then try again."
+                    .to_owned(),
+            ],
+            "❯\u{a0}Resend your message to try again",
+        ),
+    ];
+    for (failure, notice, composer) in cases {
+        let mut boot = Boot::default();
+        let (mut shell, release) = scripted(&mut boot, Vec::new(), Some(failure));
+        shell.enter("Say hello.");
+        release.send(()).unwrap();
+        shell.wait(|shell| !shell.conversation.busy());
+        let screen = shell.screen();
+        assert_eq!(screen[6..=7], ["❯ Say hello.", ""]);
+        assert_eq!(screen[8..8 + notice.len()], notice[..], "{screen:#?}");
+        assert_eq!(screen[8 + notice.len()], "");
+        assert_eq!(composer_row(&shell), composer);
+    }
+}
+
+/// fixtures/terminal/esc-during-retry-wait-120x40.json (evidence
+/// d6407e41-aa8f-49d6-a3cf-2fe6d7abc973), esc-during-401-retry-120x40.json and
+/// esc-during-first-and-second-401-wait-120x40.json: Esc during a wait withdraws the Turn. The
+/// retry row and the prompt row go, the prompt comes back to the composer as its draft, no
+/// interruption row is drawn and nothing more is sent; Enter sends the prompt again, the same
+/// request as before.
+#[test]
+fn esc_during_a_retry_wait_withdraws_the_turn_and_gives_back_the_prompt() {
+    let deltas = vec![
+        retrying(1, 30_000, answered(401, "invalid x-api-key")),
+        Delta::Text("never".into()),
+    ];
+    let (anthropic, release) = anthropic().scripted(deltas, None);
+    let anthropic = anthropic.shared();
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[anthropic.clone()])).0);
+    shell.enter("/login anthropic");
+    shell.transcript.clear();
+    shell.enter("Say hello.");
+    deliver(&mut shell, &release);
+    assert!(shell.screen()[34].starts_with("✻ API error · retrying in"));
+    shell.key(Key::Esc);
+    assert!(!shell.conversation.busy());
+    let screen = shell.screen();
+    assert!(screen[6..=36].iter().all(String::is_empty), "{screen:#?}");
+    assert_eq!(composer_row(&shell), "❯\u{a0}Say hello.");
+    assert!(shell.transcript.is_empty(), "{:?}", shell.transcript);
+    // Withdrawn, the prompt is not in the history: sent again, the request is the same.
+    shell.key(Key::Enter);
+    assert!(shell.conversation.busy());
+    let requests = anthropic.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[1], requests[0]);
+    assert_eq!(requests[1].messages, [user("Say hello.")]);
+    drop(release);
+}
+
+/// fixtures/terminal/esc-before-first-event-120x40.json (evidence
+/// 6a9f3d16-23ca-4746-9489-4c5397e71368): Esc before the reply's first event withdraws the Turn in
+/// the same way.
+#[test]
+fn esc_before_the_first_event_withdraws_the_turn() {
+    let mut boot = Boot::default();
+    let (mut shell, release) = scripted(&mut boot, vec![Delta::Text("late".into())], None);
+    shell.enter("Say hello.");
+    shell.key(Key::Esc);
+    assert!(!shell.conversation.busy());
+    assert!(shell.transcript.is_empty());
+    assert_eq!(composer_row(&shell), "❯\u{a0}Say hello.");
+    release.send(()).unwrap();
+    thread::sleep(Duration::from_millis(30));
+    shell.tick(Instant::now());
+    assert!(shell.screen()[6..=36].iter().all(String::is_empty));
+}
+
+/// fixtures/terminal/draft-during-retry-wait-120x40.json (evidence
+/// 36de7fbc-56ff-44aa-9bb8-747f13438027): text typed during a wait goes to the composer while the
+/// countdown goes on; the footer shows 'esc to interrupt' only while the draft is empty; after
+/// the reply the draft stays, neither sent nor cleared.
+#[test]
+fn a_draft_typed_during_a_retry_wait_stays_in_the_composer() {
+    let deltas = vec![
+        retrying(4, 4_400, answered(500, "Internal server error")),
+        Delta::Resent,
+        Delta::Text("Hello world.".into()),
+        Delta::BlockEnd,
+    ];
+    let mut boot = Boot::default();
+    let (mut shell, release) = scripted(&mut boot, deltas, None);
+    shell.enter("Say hello.");
+    deliver(&mut shell, &release);
+    assert_eq!(shell.screen()[39], "  esc to interrupt");
+    for c in "Draft text".chars() {
+        shell.key(Key::Char(c));
+    }
+    assert_eq!(composer_row(&shell), "❯\u{a0}Draft text");
+    assert!(shell.screen()[34].starts_with("✻ 500 Internal server error · retrying in"));
+    assert_eq!(shell.screen()[39], "");
+    for _ in 0..4 {
+        release.send(()).unwrap();
+    }
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(shell.screen()[8], "● Hello world.");
+    assert_eq!(composer_row(&shell), "❯\u{a0}Draft text");
 }
