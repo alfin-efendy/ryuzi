@@ -188,8 +188,8 @@
       "temporary directory": ["claude/"],
       "fileWatchProbe": {
         "entries": ["claude/fswatch-probe-{hex}/", "claude/fswatch-probe-{hex}/probe"],
-        "rule": "timed, not compared (ADR 0015): the probe's two entries are present after exit when the process exits before the probe removes itself, 306-369 ms after creating it. Every run of this invocation exits sooner (99-150 ms after the creation in 8 runs), so they were present after each run here; fixtures/print/file-watch-probe-timing.json states the rule",
-        "evidence": "5dd60c80-e921-425a-8a0b-8f4c0601fb25"
+        "rule": "timed, not compared (ADR 0015): the probe's two entries are present after exit when the process exits before the probe removes itself, which by static reading comes at least 300 ms after the probe file's rewrite and later when the process is busy; fixtures/print/file-watch-probe-timing.json states the rule. Every run of this invocation exited 98.5-149.7 ms after the probe's creation (8 runs of 5dd60c80) or 116.5-173.7 ms after it (4 runs of 5868bc6d), and the entries were present after all 12",
+        "evidence": "5dd60c80-e921-425a-8a0b-8f4c0601fb25, re-measured in 5868bc6d-a978-4942-8227-790fd6b1db28"
       }
     },
     "stillEmptyAfterExit": ["workspace", "home (excluding the probe directories inside it)", "local app data", "roaming app data"]

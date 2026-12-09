@@ -55,10 +55,10 @@
     "closedBefore": "2539-2679 ms",
     "closedOnRequest": "2522-2762 ms",
     "readToEnd": "494-643 ms",
-    "rule": "with no reader, the exit comes about 2 s later than with one; observed values from the harness's process-creation call, not compared bounds"
+    "rule": "with no reader, the exit came at 2522-2762 ms, against 494-643 ms with one (a9c169ad-0719-4f5b-8a9d-68a434102e90); observed values from the harness's process-creation call, not compared bounds"
   },
   "staticReading": "Print mode installs a stdout error handler that, for EPIPE, EIO, ENXIO or EBADF, destroys the stream and only in an interactive session shuts down; it also marks stdout as errored, after which no bytes count as outstanding. At exit, print mode ends stdout and waits for it to flush within a 2000 ms budget; an errored stream never confirms, so the wait runs out. The 'end of the output was dropped' warning needs outstanding bytes, of which an errored stream has none, so nothing is written to stderr.",
-  "forRyuzi": "A reader that goes away (ticket 20): the comparator finishes the turn, records it, prints nothing on stderr and exits 0. The extra wait of about 2 s is its drain budget; Ryuzi need not copy the delay, which is observed, not compared.",
+  "forRyuzi": "A reader that goes away (ticket 20): the comparator finishes the turn, records it, prints nothing on stderr and exits 0. The later exit (2522-2762 ms against 494-643 ms with a reader) is its 2000 ms drain budget running out, by static reading; Ryuzi need not copy the delay, which is observed, not compared.",
   "identity": "No message is involved.",
   "normalizations": [
     "{epochMs} is the backup's time stamp; {projectKey}, {sessionId} and {builtinPluginRecord} are the comparator's per-run names. Profile entries are the comparator's own layout under its configuration directory (ADR 0001, ADR 0004); compare the workspace, home and temporary-directory effects, with claude/ named ryuzi/ (ADR 0019).",
