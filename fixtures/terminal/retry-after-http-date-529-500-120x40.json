@@ -930,7 +930,7 @@
     }
   ],
   "expected": {
-    "summary": "An HTTP-date retry-after an hour ahead on a 529 or a 500 is ignored, as in print mode (print/retry-after-http-date-529-500.json): the row '✻ API error · retrying in {n}s · attempt 1/10' shows the first backoff wait (1s), the request is re-sent unchanged about half a second after the error and its reply '● Hello world.' is drawn with the completion row. The row does not show the date or a long wait.",
+    "summary": "An HTTP-date retry-after an hour ahead on a 529 or a 500 is ignored, as in print mode (print/retry-after-http-date-529-500.json): the row '✻ API error · retrying in {n}s · attempt 1/10' shows the first backoff wait (1s), the request is re-sent unchanged after that wait (500-625 ms by the rule of print/retry-before-stream.json) and its reply '● Hello world.' is drawn with the completion row. The row does not show the date or a long wait.",
     "staticRule": "chunk-0efmjznq.js: retry-after is read with parseInt, so a date gives NaN and the backoff applies."
   },
   "normalizations": [
