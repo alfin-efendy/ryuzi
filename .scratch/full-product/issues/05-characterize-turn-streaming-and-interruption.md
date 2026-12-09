@@ -49,6 +49,10 @@ Observe a partial Turn, interrupt it, then submit another.
   - after eleven streaming attempts cut right after the status line, the request without streaming answered with a reply, and its `max_tokens` for a Model outside the comparator's catalog;
   - the retry row's label for 529 and 503 answers from the third attempt, and the reset time of a rate limit more than 24 hours ahead;
   - the stderr notice on a terminal for a 429, a 401 and a `retry-after` wait (only 500 and 529 were measured).
+- [ ] Queued by [P10](24-bound-and-interrupt-a-turn.md)'s wave 9 fix round on the same branch, for points its clearances leave unverified:
+  - the composer's placeholder at 120x40 after a Turn that ends on a 4xx status other than 400, 401 and 429 (403, 404, 408, 409, 413, 422); by static reading of `chunk-7efwbsvy.js` (`aRo`, `sRo`) it follows the comparator's error class, and an `unknown` error gets 'Resend your message to try again' unless it is marked as one a resend cannot cure;
+  - the placeholder after a 429 that carries `anthropic-ratelimit-unified-overage-disabled-reason` (other than `fetch_error` or `unknown`) or names the error code `enforced_spend_limit_reached` or `contract_spend_limit_reached`; by static reading of `chunk-apeq4vjx.js` (`Mjs`) the comparator takes it as an account limit and shows none, as after `x-should-retry: false`;
+  - text output's console Ctrl+C during a retry wait (only stream-json was measured there, and text output only before the first event and after the first text delta).
 
 ### Probe conditions
 
