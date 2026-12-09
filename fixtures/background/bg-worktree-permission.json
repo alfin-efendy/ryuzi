@@ -31,7 +31,7 @@
       "exitCode": 0,
       "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
       "stderrUtf8": "Starting background service…\n",
-      "stderrNote": "empty for session 2, which started while the service still ran",
+      "stderrNote": "empty for session 2 when the service still runs; the service exits 5 s after the last session settled (stop-and-kill.json). Session 2 printed nothing on stderr in both original runs and in three re-measurement runs (eb299348-f9d1-4bbb-a806-89131061385e), where it started 3.33 to 3.36 s after the `rm` of session 1 returned. In the fourth the driver started it 6.25 s after that `rm`, the service had logged its idle exit 5.00 s after the settle, and session 2 printed 'Starting background service…'",
       "sessionProcess": "claude.exe --session-id {S} -w c12wt --permission-mode default \"Create the marker directory.\" in the pty host's 200x50 pseudo terminal; the worker's cwd is {ws} and the session creates the worktree itself (roster isolation 'none', respawnFlags ['-w', 'c12wt', '--permission-mode', 'default', the prompt])",
       "worktree": [
         "{wt} = {ws}\\.claude\\worktrees\\c12wt holds .git (a file) and README.md",
@@ -76,7 +76,8 @@
           "46": "   4. No",
           "48": " Esc to cancel · Tab to amend",
           "49": "{rule179} c12 probe greeting ─"
-        }
+        },
+        "row44Widths": "one row at the measured lengths of {wt}: 124 columns at 68, 127 at 71 and 128 at 72 characters (evidence c5f2f3de-4143-4429-bc9c-e60cf48d480d and eb299348-f9d1-4bbb-a806-89131061385e); a {wt} long enough to pass 199 columns was not measured"
       }
     },
     "attach": {
@@ -94,7 +95,7 @@
             "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
             "3": " ▝▝   ▝▝   ~\\ws\\.claude\\worktrees\\c12wt",
             "6": "❯ Create the marker directory.",
-            "8": "● Running 1 shell command…",
+            "8": "{blinkGlyph} Running 1 shell command…",
             "9": "  ⎿  $ mkdir marker",
             "23": "{rule120}",
             "24": " Bash command",
@@ -104,12 +105,21 @@
             "29": "{dashedRule120}",
             "31": " Do you want to proceed?",
             "32": " ❯ 1. Yes",
-            "33": "   2. Yes, and always allow access to {wt} from this",
-            "34": "      project",
+            "33": "{choice2First}",
+            "34": "{choice2Rest}",
             "35": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
             "36": "   4. No",
             "38": " Esc to cancel · Tab to amend",
             "39": "{rule99} c12 probe greeting ─"
+          },
+          "choice2Wrap": {
+            "rule": "choice 2's label 'Yes, and always allow access to {wt} from this project' is word-wrapped at spaces: {choice2First} is '   2. ' followed by as many of its words as keep the row within 119 columns, and {choice2Rest} is 6 spaces followed by the remaining words. Where the wrap falls depends on the length of {wt}",
+            "measured": [
+              { "wtLength": 68, "evidenceId": "c5f2f3de-4143-4429-bc9c-e60cf48d480d", "row33": "   2. Yes, and always allow access to {wt} from this", "row33Width": 116, "row34": "      project" },
+              { "wtLength": 71, "evidenceId": "eb299348-f9d1-4bbb-a806-89131061385e", "row33": "   2. Yes, and always allow access to {wt} from this", "row33Width": 119, "row34": "      project" },
+              { "wtLength": 72, "evidenceId": "eb299348-f9d1-4bbb-a806-89131061385e", "row33": "   2. Yes, and always allow access to {wt} from", "row33Width": 115, "row34": "      this project" }
+            ],
+            "notMeasured": "lengths of {wt} up to 63, where the whole label would fit on row 33 and the dialog might take one row less, and lengths from 73; a {wt} with spaces"
           }
         },
         {
@@ -186,7 +196,15 @@
   "normalizations": [
     "{short}, {S}, {S2}, {sessionPid}, {deadPid}, {sessionStartMs}, {jobCreatedMs}, {sha}, {ws}, {wt}, {wt2} (backslash paths; {wtSlash} with forward slashes), {profile} and {mockPort} are substituted.",
     "{rule200}, {rule179}, {rule120} and {rule99} are runs of '─'; {dashedRule200} and {dashedRule120} runs of '╌' as wide as the screen. {blinkGlyph} is ' ' or '●' (the replay catches the blinking dot in either phase). {verb}, {n} and {clock} are the done line's verb, seconds and clock.",
-    "{consoleDefaultTitle} is the pseudo console's initial title (the client executable's path)."
+    "{consoleDefaultTitle} is the pseudo console's initial title (the client executable's path).",
+    "{choice2First} and {choice2Rest} follow expected.attach.steps[0].choice2Wrap: rows 33 and 34 of the 120-column dialog depend on the length of {wt}."
   ],
-  "coverage": "Two runs agreed on every exit status, stdout, stderr, agents listing, git output and screen row after the substitutions. Not covered: choices 2 to 4 and Esc in the dialog, answering from the interactive agents list, a worktree with commits not on any remote (--discard-unpushed), --force-remove-worktree, `-w` without a name, a repository with a remote, and `--bg -w` outside a git repository."
+  "remeasure": {
+    "evidenceId": "eb299348-f9d1-4bbb-a806-89131061385e",
+    "cases": ["this fixture's scenario with {wt} 71 characters long (wtlen71) and 72 characters long (wtlen-72)"],
+    "conditions": ["the conditions of this fixture, in fresh probe roots, two runs at each length, after an independent verification of commit 3dc956215c45cf94858f0e96236f39533e089f8c found that the wrap point of choice 2 depends on the length of {wt}"],
+    "observed": "at 71 characters rows 33 and 34 have the layout of the original runs (68 characters), row 33 is 119 columns wide; at 72 characters 'this' moves to row 34. Apart from rows 33 and 34, every screen row of the attach agrees across the four runs and with the original run-1 after the substitutions, the blinking dot and the done line; the git commands and output agree (16 commands, 0 differences); every command's exit status, stdout and stderr agrees, except the second launch's stderr in one run (launch.stderrNote). Row 8 of the attach's first step showed the blinking dot in either phase (' ' in one run at 71 characters, '●' in the other runs)",
+    "correction": "the earlier version gave rows 33 and 34 for one length of {wt} without saying so, and row 8 of the attach's first step with '●' only"
+  },
+  "coverage": "Two runs agreed on every exit status, stdout, stderr, agents listing, git output and screen row after the substitutions; four re-measurement runs at two lengths of {wt} (eb299348-f9d1-4bbb-a806-89131061385e) agreed with them apart from the wrap of choice 2, the blinking dot and one launch's stderr (see remeasure). Not covered: choices 2 to 4 and Esc in the dialog, answering from the interactive agents list, a worktree with commits not on any remote (--discard-unpushed), --force-remove-worktree, `-w` without a name, a repository with a remote, and `--bg -w` outside a git repository."
 }
