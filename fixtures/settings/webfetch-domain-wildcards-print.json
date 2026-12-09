@@ -81,7 +81,7 @@
     { "name": "localhost, allow domain:localhost", "url": "localhost", "files": {"user": {"allow": ["WebFetch(domain:localhost)"]}}, "outcome": "dotlessRefused" },
     { "name": "localhost, allow domain:*", "url": "localhost", "files": {"user": {"allow": ["WebFetch(domain:*)"]}}, "outcome": "dotlessRefused" },
     { "name": "localhost, deny domain:localhost", "url": "localhost", "files": {"user": {"deny": ["WebFetch(domain:localhost)"]}}, "outcome": "denied", "host": "localhost" },
-    { "name": "c09host, allow domain:c09host", "url": "dotless", "files": {"user": {"allow": ["WebFetch(domain:c09host)"]}}, "outcome": "dotlessRefused", "note": "no proxy or name lookup was attempted: no listener on the proxy port was seen" },
+    { "name": "c09host, allow domain:c09host", "url": "dotless", "files": {"user": {"allow": ["WebFetch(domain:c09host)"]}}, "outcome": "dotlessRefused", "note": "the page server saw no request; by static reading the refusal comes before any connection" },
     { "name": "http://, allow domain:127.0.0.1, HTTPS server", "url": "httpIp", "files": {"user": {"allow": ["WebFetch(domain:127.0.0.1)"]}}, "outcome": "fetched", "note": "the page request arrived over TLS on the same port" },
     { "name": "http://, allow domain:127.0.0.1, plain-HTTP server", "url": "httpIp", "files": {"user": {"allow": ["WebFetch(domain:127.0.0.1)"]}}, "page": "plain", "outcome": "tlsFailed" },
     { "name": "http://, no rule", "url": "httpIp", "files": {}, "outcome": "notGranted" },
