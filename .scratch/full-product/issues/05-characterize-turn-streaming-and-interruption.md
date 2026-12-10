@@ -42,6 +42,7 @@ Observe a partial Turn, interrupt it, then submit another.
   - usage over a follow-up's two requests (a first reply with no content block) and over two prompts of stream-json input: the counts added up, and the later request's `service_tier`, `inference_geo` and `speed`, with 'standard', '' and 'standard' when it names none;
   - model usage's cache writes by duration, counted request by request (the one-hour writes up to that request's cache-creation count, the five-minute writes up to the rest) and then added up, while the result's usage adds up the writes as reported; and writes by duration giving the cache-creation count when a request's is 0;
   - not observed, only read in `chunk-apeq4vjx.js`: a 0 or null count in a later usage object keeping the earlier value, an output count of 0 replacing it, and writes by duration that add up to 0 leaving the earlier ones.
+- [ ] Queued by [P20](34-approve-or-deny-a-particular-action.md) on 2026-12-10 (wave 9, second fix round), from P20's parity check `2b311321-c5e5-4c21-9d79-70f980665caf` (its P08 interactive regression): the model of the comparator's session-title request. In both fresh runs of seven P08 cases at 06:20 and 08:28 on 2026-12-10 the title request went to `claude-opus-5-5`; in every other run, on 2026-12-09 and on 2026-12-10 at 01:24, 02:07 and 07:07 to 08:27, it went to `claude-haiku-5-5`. Measure what decides it, with repeated runs of one interactive case.
 
 ### Probe conditions
 
