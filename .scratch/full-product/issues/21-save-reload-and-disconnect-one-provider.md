@@ -284,3 +284,100 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - Confirmation (finding 9): the S6 DPAPI proof under the current Windows account is accepted for now. A check under a separate Windows account moves to [P50](64-close-the-release-scope-against-evidence.md).
   - Owner edit (finding 6): the save-failure test sample in `src/adapters/input/tui/view.rs` now uses the neutral path `D:\examples\sample-data\trial-1\…`, of the same length, so its wrapped rows are unchanged, and the unit test passes.
 - 2026-12-09, owner rulings under delegation: the owner edit of [ADR 0035](../../../docs/adr/0035-log-out-of-the-active-provider-only.md) settles a bare logout with several Providers connected and none active. It disconnects nothing, lists the connected Providers, each with its ID, and says to use `ryuzi auth logout <provider-id>` or `/logout <provider-id>`. `ryuzi auth logout` then exits 1. P07's next cycle words the list in its clearance and tests both forms. One connected Provider with none active in a build with several Providers, and a bare logout with no Provider connected, are not covered; P07's next cycle proposes them.
+- 2026-12-10, workflow under owner delegation, wave 9 (P07's cycle 2) on `p07/w9-p07-logout-effort-relaunch`. This is not integration: `Integrated:` and the Delivery boxes are left to Decide and Integrate.
+  - Base: P06's wave 9 head `7ddb044`, where P06's ten wave 9 clearances passed their checks (evidence `06ec11a1`); their integration is pending with the owner. `p07/w7-p07-save-reload-disconnect-provider` and `main` (`c6633a9`) are already ancestors of that head, so no merge was needed.
+  - Eligibility: D0 is Approved; M1 does not hold the ticket back (ADR 0029); the contracts are ADR 0035 with its owner edit, ADR 0036, `fixtures/access/auth-logout-no-credential.json` and `fixtures/access/status-and-logout-interactive-120x40.json`.
+  - Scope, by entry of this cycle:
+    1. ADR 0035's bare logout and the reworded named forms: delivered ([P07-bare-logout-active-provider](../clearances/P07-bare-logout-active-provider.json)).
+    2. ADR 0035's owner edit and the two cases it leaves open: delivered at S3 and on the Ratatui backend ([P07-bare-logout-no-active-provider](../clearances/P07-bare-logout-no-active-provider.json)). The two open cases are implemented as proposed below and stay unverified until Decide rules. None of them is reachable at binary level, since this build has one Provider.
+    3. The effort half of the relaunch, `/model`'s effort keys and `/effort`: not delivered (below).
+    4. The relaunch after `s`: not delivered (below).
+    5. Wave 7 finding 9: done. The fix-round comment above now cites `6fb4c80b` for `effort-levels-and-ultracode-120x40.json` rows 11-12, and [P07-dpapi-failure](../clearances/P07-dpapi-failure.json) lists that fixture and its evidence, as Spec's minor finding asked.
+    6. Regression parity of the seven integrated entries on the merged code: delivered ([P07-regression-parity](../clearances/P07-regression-parity.json)).
+  - Commits:
+    - `4c15386`: the clearances, the citation fix, the failing tests, and `BareLogout` with `Chat::logout_active` left as `todo!()`.
+    - `8b4d559`: the implementation.
+    - `c1783358`: a correction to `Chat::logout_active`'s doc comment, which named the owner edit's case as proposed. The code is otherwise `8b4d559`'s.
+    - This comment.
+  - Behavior delivered:
+    - `Chat::logout_active` logs out of the Active Model's Provider, as naming it would. A chat with one Provider treats that Provider as active even with no Model.
+    - With several Providers and none active:
+      - one connected Provider counts as active (proposal a);
+      - several connected Providers are listed and nothing changes;
+      - with none connected, there is nothing to log out of (proposal b).
+    - Bare `/logout` in the shell: one result row, 'Successfully logged out from your <Name> account.' The history stays and the shell goes on. `/logout <provider>` now uses the same line in place of 'Logged out of <Name>'.
+    - Bare `ryuzi auth logout` logs in to every Provider with a credential and selects the configured Model (`ANTHROPIC_MODEL`, then the settings files' `model`) as an interactive launch does, then logs out of that Model's Provider. The adapters connect without a request (ADR 0021). Its answers:
+      - the line, or with `--json` `{"message":…}`, on stdout, exit 0;
+      - the list on stderr, exit 1;
+      - for proposal b, the line 'No provider is connected, so there is nothing to log out of.' on stdout, exit 0.
+    - The list reads 'Several providers are connected and none is active, so none was logged out:', then '<Name> (<id>)' per connected Provider (two spaces in on stderr, five cells in as result rows), then 'Use ryuzi auth logout <provider-id> or /logout <provider-id> to log out of one.'
+  - Test first, at `4c15386`:
+    - 12 of 339 unit tests failed. Ten failed with 'not yet implemented: P07': the six new chat tests, the two new Ratatui tests and the selection and CLI wording tests. The other two were Ratatui tests that still showed 'Logged out of Anthropic'.
+    - 2 of 5 cli_auth tests failed with empty stdout, because the binary panicked at the stub; the other 3 passed.
+    - The new pseudo-console test failed at its step 20, the wait for the logout line.
+  - Checks at `8b4d559` and again at `c1783358`, with `RYUZI_TEST_ROOT`, TEMP and TMP under the probe root:
+    - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` pass.
+    - `cargo test --locked` passes: 339 unit, cli_auth 5, cli_root 23, cli_version 1, print 28 (1 ignored), stream_json 21 (2 ignored), terminal_discovery 2 (15 ignored) and terminal_shell 1 (11 ignored).
+    - The ignored lane at `c1783358` (`--ignored --test-threads=1`, `RYUZI_TEST_PROXY` at the node's refusing logger, which received no connection) passes:
+      - Without the serial lock, since these tests compare no millisecond bounds: terminal_access 8 of 8 (the new test included), print 1 and terminal_live 1 (the live S6 tests against the local Ollama server), stream_json 2, terminal_discovery 15, terminal_help 11, terminal_model 6 and terminal_shell 11.
+      - Under the serial lock (held 11:16:29 to 11:39:55): terminal_composer 8, terminal_default_renderer 13 and terminal_exit 6.
+    - The logs are in the differential's evidence, under `checks/`.
+  - Differential: evidence `19b89dbe-0ec6-4815-bf4d-d5bfb64d699d`, which checked Ryuzi built from `8b4d559` (the same code as `c1783358`).
+    - The comparator's sha256 was `22c67de3…a9a` before the first run and after the last.
+    - ADR 0035, piped, runs 1 and 2: `auth logout` and `--json` with `ANTHROPIC_MODEL` set to `claude-sonnet-4-6` or to `openai::gpt-5` matched byte for byte in all 12 pairs (stdout, empty stderr, exit 0).
+    - ADR 0035, interactive `/logout`, with an approved environment key and with no credential, runs 1 and 2:
+      - The comparator clears the screen, prints 'Successfully logged out from your Anthropic account.' on row 1 and exits 0.
+      - Ryuzi shows the same text as the result row of '❯ /logout' (rows 6 and 7) and keeps the shell open. The next prompt is refused with 'No model selected · Run /model to choose one', and it exits 0 after Ctrl+C twice.
+      - The comparator's exit, cleared screen, onboarding reset and removed key approvals are single-account effects that ADR 0035 does not copy.
+    - Ryuzi only, run 1: with a key saved at `/login` and a Model set, bare `/logout` cleared header row 2 and kept the transcript. `/logout anthropic` gave the same line, and `credentials.json` became `{}`. `auth status --text` then reported no key (exit 1), and `auth logout`, `--json` and `auth logout anthropic` gave the line (exit 0).
+    - Regression of `ef56fdbc`'s cases. Every verdict of `ef56fdbc` held, with `/logout anthropic` now reading ADR 0035's line:
+      - `auth status` JSON matched in 6 of 6 pairs on `loggedIn`, `analyticsDisabled`, `configDirectory`, `authMethod`, `loginExpiresAt`, `apiKeySource`, the exit status and empty stderr. The text forms differ only as the clearance states.
+      - `auth logout` matched byte for byte in 8 of 8 pairs.
+      - Pseudo-console screens: 26 of 28 checks matched row for row. The other two are stated differences:
+        - the login menu's options (Ryuzi's one Provider in place of three login methods);
+        - the relaunch header (identity, and the Model ID in place of the catalog label, with no effort notice).
+      - The hidden cursor differs where `ef56fdbc` recorded it.
+      - The turns went to `claude-sonnet-4-6` with the launch key.
+      - Yes, No and Esc on the key dialog were recorded as HMAC-SHA256 digests; Ctrl+C and declining trust recorded nothing.
+      - No Ryuzi file or screen held any part of a key.
+      - The Ryuzi-only cases matched `ef56fdbc`'s results, including the save-failure row at 80x24 with a 69-character folder name.
+    - Hygiene:
+      - The refusing logger on 127.0.0.1:19250 saw 17 `CONNECT api.anthropic.com:443` connections, all during the comparator's keyed piped runs, as in `ef56fdbc`. It saw none from Ryuzi and none from any pseudo-console run.
+      - The git egress guard (`GIT_ALLOW_PROTOCOL=file`, `GIT_TERMINAL_PROMPT=0`, a logging `GIT_SSH_COMMAND` stub that exits 255; PATH held no git) logged nothing.
+      - Credential Manager kept the same 41 target names before and after each batch.
+      - Redactions, recorded in the capture's REDACTIONS.md: the host name became `<host>` in 95 of the comparator's files, and its `machineID` became `<machine-id>` in 123. No account name or home path was found, and a second scan found none of them.
+  - Proposed for Decide: the two cases ADR 0035 leaves open, implemented as proposed and pinned by tests.
+    - (a) One connected Provider with none active, in a build with several Providers. That Provider counts as active, as the single Provider of a one-Provider build does. A bare logout disconnects it and prints its line; `auth logout` exits 0. Rationale: it is the only access the user has, so naming it adds nothing. The alternative is to list it as in the several-Providers case, with exit 1.
+    - (b) No Provider connected, in a build with several Providers. Nothing is logged out. The row, or `auth logout`'s stdout, reads 'No provider is connected, so there is nothing to log out of.', and `auth logout` exits 0, as the comparator's logout with nothing stored succeeds. A saved key that cannot be read leaves its Provider unconnected. It stays until that Provider is named.
+  - Not delivered, and proposed for Decide: effort and the session-only choice. Each of these fixtures depends on the comparator's built-in catalog in every screen, saved value and request parameter:
+    - `model-picker-effort-120x40`, `model-picker-effort-nondefault-120x40`;
+    - `effort-command-120x40`, `effort-levels-and-ultracode-120x40`, `effort-save-unsupported-level-120x40`;
+    - the effort half of `relaunch-after-model-effort-save-120x40`;
+    - `relaunch-after-session-only-120x40`, `model-picker-session-only-120x40`, `model-picker-session-only-effort-120x40`.
+
+    The catalog supplies the picker's five entries with their labels, descriptions and prices; each Model's effort levels; and each Model's default level (medium for `claude-opus-5-5`, high for `claude-sonnet-4-6`). ADR 0001 forbids a built-in list. ADR 0034 puts levels, defaults and the cap in the Provider's listing or Provider settings, and neither exists yet for effort. This build's only adapter, Anthropic's, reads no catalog (`connect` returns an empty one, so a launch sends nothing, ADR 0021), and no setting describes a Model's levels. A picker would therefore list no other Model to reach with `s` or the arrows. Three points need a ruling:
+    1. **The bare `/model` picker's entries for a Provider that lists none.** Options:
+       - (i) read the Provider's model listing (Anthropic's `GET /v1/models`) when the user opens the picker. ADR 0007 would have to allow this as a user-run listing request that carries no Session content and goes to no model. When it fails, the picker would list the Models in use.
+       - (ii) list Models from user configuration only, a per-Provider list in Ryuzi's settings.
+       - (iii) list only the Models in use: the Session's, the launch's configured one and the saved `model` setting.
+
+       Recommended: (i), with (iii) as its offline fallback. Each ID is shown unchanged, and as `<provider>::<id>` when the build has several Providers.
+    2. **A Model's effort levels and default.** The values of `output_config.effort` (low, medium, high, xhigh, max) are the Anthropic API's own. Which of them a Model takes, its default, and what replaces a level it does not take are catalog data. Options:
+       - (i) from the Provider's listing when it reports them, else from Provider settings in Ryuzi's user settings;
+       - (ii) from Provider settings only;
+       - (iii) every Model of the Provider offers the API's whole list with no default shown, and a level a Model rejects fails its Turn visibly.
+
+       Recommended: (i). A Model with neither shows the comparator's measured row '○ Effort not supported for <Model>' (`fixtures/terminal/model-origin-display.json` row 37), `/effort` says so, and its requests carry no `output_config.effort`. The start-up effort notice ('◐ medium · /effort', row 35 of every composer fixture) follows the same source.
+    3. **Per-Provider storage of effort and scope of a session-only choice.** Recommended:
+       - A saved effort goes to user settings as `modelSettings["<provider>::<id>"].effortLevel`. The comparator keys by the bare ID. Qualifying the key keeps two Providers that serve the same ID apart, and Ryuzi's settings layout is its own (ADR 0004).
+       - `/effort <level>` and the picker's Enter save the effort for the Model in effect. `max` stays session-only, as measured.
+       - A session-only choice (`s`, `/effort max`, Enter at Max) applies to this Session and is never written. The Session keeps one Active Model, as now.
+       - A session effort follows the Session across Models of the same Provider, as the comparator shows it on every entry. It is dropped when the Active Model moves to another Provider, whose levels may differ. A level the new Model does not take is replaced as ADR 0034 says.
+       - A relaunch starts from the saved and configured selection only, as both relaunch fixtures measure.
+
+    Ultracode also attaches the comparator's bundled workflow content and system instruction, a feature of its own. It needs its own ruling; compare ADR 0038's treatment of hosted commands.
+  - Unverified, in addition to the lists above:
+    - A second Provider at binary level: the active-Provider choice among several Providers, the list and proposals a and b are checked at S3 and on the Ratatui backend only.
+    - Proposals a and b, until Decide rules.
+    - Effort, `/effort`, the picker's effort keys and `s`, the effort half of the relaunch and the relaunch after `s`: not delivered (three points above).
+    - `auth logout`'s active Provider when a Provider's `connect` makes a request: no such adapter is on this base. Bare `auth logout` logs in as a launch does, so a future adapter that reads its catalog at login would make that request here too.
