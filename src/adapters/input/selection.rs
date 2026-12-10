@@ -89,14 +89,22 @@ pub fn denied(denied: &Denied) -> String {
 /// Provider's name in place of its account's (ADR 0035;
 /// fixtures/access/auth-logout-no-credential.json).
 pub fn logged_out(name: &str) -> String {
-    todo!("P07: the logout line for {name}")
+    format!("Successfully logged out from your {name} account.")
 }
 
 /// A logout that named no Provider while several are connected and none is active (ADR 0035's
 /// owner edit): nothing was disconnected. The first line says so, one line follows per connected
 /// Provider, given as its ID and name, and the last names the forms that log out of one.
 pub fn no_active_provider(providers: &[(String, String)]) -> Vec<String> {
-    todo!("P07: the {} connected Providers", providers.len())
+    let mut lines = vec![
+        "Several providers are connected and none is active, so none was logged out:".to_owned(),
+    ];
+    lines.extend(providers.iter().map(|(id, name)| format!("{name} ({id})")));
+    lines.push(
+        "Use ryuzi auth logout <provider-id> or /logout <provider-id> to log out of one."
+            .to_owned(),
+    );
+    lines
 }
 
 /// A logout that named no Provider while none is connected, in a build with several Providers:

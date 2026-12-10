@@ -405,7 +405,26 @@ impl Chat {
     /// several Providers and none active, one connected Provider counts as active; with several
     /// connected, or none, nothing is logged out (the last two cases proposed for Decide).
     pub fn logout_active(&mut self) -> Result<BareLogout, LogoutError> {
-        todo!("P07: a logout that names no Provider")
+        let provider = match (self.session.active(), &self.providers[..]) {
+            (Some(model), _) => model.provider.clone(),
+            (None, [only]) => only.id().to_owned(),
+            (None, _) => {
+                let mut connected: Vec<(String, String)> = self
+                    .providers
+                    .iter()
+                    .filter(|provider| self.has_access(provider.id()))
+                    .map(|provider| (provider.id().to_owned(), provider.name().to_owned()))
+                    .collect();
+                match connected.len() {
+                    0 => return Ok(BareLogout::NoneConnected),
+                    1 => connected.remove(0).0,
+                    _ => return Ok(BareLogout::Unnamed(connected)),
+                }
+            }
+        };
+        self.logout(&provider)?;
+        let name = self.name(&provider).unwrap_or_default().to_owned();
+        Ok(BareLogout::LoggedOut(name))
     }
 
     /// `model` is no longer offered.

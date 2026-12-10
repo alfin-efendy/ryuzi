@@ -14,7 +14,7 @@ use std::process::ExitCode;
 
 use serde_json::{json, Map, Value};
 
-use super::print;
+use super::{print, selection};
 use crate::adapters::output::temporary;
 use crate::application::chat::{Access, Source};
 
@@ -57,8 +57,8 @@ pub enum Invocation {
     AuthStatus {
         text: bool,
     },
-    /// `auth logout`: of the Provider `provider` names, or of every Provider, answered as text
-    /// or, with `json`, as JSON.
+    /// `auth logout`: of the Provider `provider` names, or of the active one (ADR 0035), answered
+    /// as text or, with `json`, as JSON.
     AuthLogout {
         provider: Option<String>,
         json: bool,
@@ -450,17 +450,27 @@ pub fn auth_status(access: &[Access], config: Option<&Path>, text: bool) -> (Str
 /// `auth logout`'s answer on stdout: `line` and LF, or with `json` the comparator's object with
 /// `line` as its message, compact, and LF (fixtures/access/auth-logout-no-credential.json).
 pub fn logged_out(line: &str, json: bool) -> String {
-    todo!("P07: auth logout's answer {line:?}, json {json}")
+    match json {
+        true => format!("{}\n", json!({ "message": line })),
+        false => format!("{line}\n"),
+    }
 }
 
 /// `auth logout`'s refusal when it names no Provider while several are connected and none is
 /// active (ADR 0035's owner edit), for stderr without its last LF: the lines the shell shows, with
 /// each Provider's line two spaces in.
 pub fn unnamed_logout(providers: &[(String, String)]) -> String {
-    todo!(
-        "P07: auth logout's refusal for {} Providers",
-        providers.len()
-    )
+    // The lines between the first and the last name the Providers.
+    let named = 1..=providers.len();
+    selection::no_active_provider(providers)
+        .iter()
+        .enumerate()
+        .map(|(index, line)| match named.contains(&index) {
+            true => format!("  {line}"),
+            false => line.clone(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Writes `text` to stdout as [`answer`] does, and ends with `status`.
@@ -577,7 +587,6 @@ fn is_option(spelling: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::adapters::input::selection;
 
     /// `auth logout`'s answers: the measured line and its JSON form, the proposed line when no
     /// Provider is connected, and the refusal that lists several connected Providers with none

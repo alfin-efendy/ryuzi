@@ -391,7 +391,7 @@ impl Conversation {
         let result = match outcome {
             Ok(BareLogout::LoggedOut(name)) => {
                 self.settle();
-                vec![format!("Logged out of {name}")]
+                vec![selection::logged_out(&name)]
             }
             Ok(BareLogout::Unnamed(providers)) => selection::no_active_provider(&providers),
             Ok(BareLogout::NoneConnected) => vec![selection::NOTHING_CONNECTED.to_owned()],
