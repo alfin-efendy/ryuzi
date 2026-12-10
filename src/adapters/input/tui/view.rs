@@ -133,6 +133,13 @@ pub fn add_directory_dialog(width: usize, folder: &Path, focus: usize, armed: bo
     rows
 }
 
+/// The line a launch leaves on the main screen once the add-directory dialog was declined, where
+/// the dialog was (P21 differential, read-outside-prompt-120x40's cases[2]: 'Starting without
+/// {folder}…' on the main screen's first row after the comparator ended).
+pub fn starting_without(folders: &[String]) -> String {
+    format!("Starting without {}…", folders.join(", "))
+}
+
 /// The information notice of a launch that started without the folders `--add-dir` named
 /// (fixtures/authorization/read-outside-prompt-120x40.json, cases[2]).
 pub fn started_without(folders: &[String]) -> String {
