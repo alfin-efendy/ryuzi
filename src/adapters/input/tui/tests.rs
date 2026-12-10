@@ -323,7 +323,10 @@ fn a_selection_from_none_waits_for_consent_and_going_back_leaves_no_model() {
     shell.enter("/logout anthropic");
     assert_eq!(
         shell.transcript.last(),
-        Some(&result("/logout anthropic", "Logged out of Anthropic"))
+        Some(&result(
+            "/logout anthropic",
+            "Successfully logged out from your Anthropic account."
+        ))
     );
     assert_eq!(shell.screen()[2], "  █▀█");
     // A Provider with a Default Model logs in: it gets no history and no Model.
@@ -1467,7 +1470,10 @@ fn logout_removes_one_saved_key_and_keeps_the_other() {
     shell.enter("/logout anthropic");
     assert_eq!(
         shell.transcript.last(),
-        Some(&result("/logout anthropic", "Logged out of Anthropic"))
+        Some(&result(
+            "/logout anthropic",
+            "Successfully logged out from your Anthropic account."
+        ))
     );
     assert_eq!(shell.screen()[2], "  █▀█");
     assert_eq!(shell.conversation.access_sources(), [false, true]);
@@ -1478,6 +1484,111 @@ fn logout_removes_one_saved_key_and_keeps_the_other() {
         Ok(Some(Credential::api_key(OPENAI_KEY)))
     );
     assert_eq!(anthropic.keys(), [ANTHROPIC_KEY]);
+}
+
+/// ADR 0035: bare /logout disconnects the Provider of the Active Model and says which; the other
+/// Provider keeps its access, the transcript stays, and the next prompt has no Model to go to.
+#[test]
+fn a_bare_logout_disconnects_the_active_provider_and_keeps_the_history() {
+    let anthropic = anthropic().shared();
+    let openai = openai().shared();
+    let mut boot = Boot::default();
+    let (conversation, _) = talk(chat(&[anthropic.clone(), openai.clone()]));
+    let mut shell = shell(&mut boot, conversation);
+    shell.enter("/login anthropic");
+    shell.enter("/login openai");
+    shell.prompt("First prompt.");
+    assert!(shell
+        .enter("/logout")
+        .contains(&Effect::History("/logout".into())));
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result(
+            "/logout",
+            "Successfully logged out from your Anthropic account."
+        ))
+    );
+    assert_eq!(shell.screen()[2], "  █▀█");
+    assert_eq!(shell.conversation.access_sources(), [false, true]);
+    assert!(shell.screen().iter().any(|row| row == "❯ First prompt."));
+    shell.enter("Second prompt.");
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result(
+            "Second prompt.",
+            "No model selected · Run /model to choose one"
+        ))
+    );
+    assert_eq!(anthropic.requests().len(), 1);
+    assert_eq!(openai.requests(), []);
+}
+
+/// ADR 0035's owner edit: with several Providers connected and none active, bare /logout
+/// disconnects nothing and lists them, each with its ID, with the forms that name one. The
+/// proposed rules follow: one connected Provider counts as active, and with none connected there
+/// is nothing to log out of.
+#[test]
+fn a_bare_logout_with_no_active_provider_lists_the_connected_ones() {
+    let quiet = |id: &'static str, name| Recording::new(id, name, &["shared"], None).shared();
+    let mut boot = Boot::default();
+    let providers = [quiet("anthropic", "Anthropic"), quiet("openai", "OpenAI")];
+    let (conversation, _) = talk(chat(&providers));
+    let mut shell = shell(&mut boot, conversation);
+    shell.enter("/login anthropic");
+    shell.enter("/login openai");
+    shell.enter("/logout");
+    let rows = [
+        "Several providers are connected and none is active, so none was logged out:",
+        "Anthropic (anthropic)",
+        "OpenAI (openai)",
+        "Use ryuzi auth logout <provider-id> or /logout <provider-id> to log out of one.",
+    ];
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&Entry::Submitted {
+            line: "/logout".into(),
+            result: rows.map(String::from).to_vec(),
+        })
+    );
+    assert_eq!(shell.conversation.access_sources(), [true, true]);
+    let screen = shell.screen();
+    let echo = screen.iter().rposition(|row| row == "❯ /logout").unwrap();
+    assert_eq!(
+        screen[echo + 1..echo + 5],
+        [
+            format!("  ⎿ \u{a0}{}", rows[0]),
+            format!("     {}", rows[1]),
+            format!("     {}", rows[2]),
+            format!("     {}", rows[3]),
+        ]
+    );
+
+    shell.enter("/logout openai");
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result(
+            "/logout openai",
+            "Successfully logged out from your OpenAI account."
+        ))
+    );
+    assert_eq!(shell.conversation.access_sources(), [true, false]);
+    shell.enter("/logout");
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result(
+            "/logout",
+            "Successfully logged out from your Anthropic account."
+        ))
+    );
+    shell.enter("/logout");
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result(
+            "/logout",
+            "No provider is connected, so there is nothing to log out of."
+        ))
+    );
+    assert_eq!(shell.conversation.access_sources(), [false, false]);
 }
 
 /// A shell logged in to a Provider that answers the n-th prompt with `replies[n - 1]`.

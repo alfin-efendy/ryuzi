@@ -808,3 +808,188 @@ fn a_saved_key_that_cannot_be_read_is_an_error_not_a_login() {
     assert_eq!(anthropic.logins(), Vec::<String>::new());
     assert_eq!(chat.active(), None);
 }
+
+/// Anthropic and OpenAI over an in-memory store with a key for each Provider in `keyed`. Each
+/// lists its two Models and `shared`; with `defaults`, each has a Default Model.
+fn two(keyed: &[&str], shared: &[&str], defaults: bool) -> (Chat, Arc<Recording>, Arc<Recording>) {
+    let provider = |id: &'static str, name: &'static str| {
+        let mut models = vec![format!("{id}-default"), format!("{id}-other")];
+        models.extend(shared.iter().map(|model| model.to_string()));
+        let models: Vec<&str> = models.iter().map(String::as_str).collect();
+        let default = format!("{id}-default");
+        Recording::new(id, name, &models, defaults.then_some(default.as_str())).shared()
+    };
+    let anthropic = provider("anthropic", "Anthropic");
+    let openai = provider("openai", "OpenAI");
+    let mut store = Memory::default();
+    for (id, key) in [("anthropic", ANTHROPIC_KEY), ("openai", OPENAI_KEY)] {
+        if keyed.contains(&id) {
+            store = store.with(id, Credential::api_key(key));
+        }
+    }
+    let providers = vec![anthropic.clone() as Arc<dyn Provider>, openai.clone()];
+    (Chat::new(providers, Box::new(store)), anthropic, openai)
+}
+
+fn connected(providers: &[(&str, &str)]) -> BareLogout {
+    BareLogout::Unnamed(
+        providers
+            .iter()
+            .map(|(id, name)| (id.to_string(), name.to_string()))
+            .collect(),
+    )
+}
+
+/// ADR 0035: a logout that names no Provider disconnects the Provider of the Active Model, as
+/// naming it would; the other keeps its key and access, and the history stays.
+#[test]
+fn a_bare_logout_disconnects_only_the_active_provider() {
+    let (mut chat, anthropic, openai) = two(&["anthropic", "openai"], &[], true);
+    assert_eq!(chat.login_all(), []);
+    assert_eq!(
+        chat.active(),
+        Some(&model("anthropic", "anthropic-default"))
+    );
+    exchange(&mut chat, "First prompt.").unwrap();
+
+    assert_eq!(
+        chat.logout_active(),
+        Ok(BareLogout::LoggedOut("Anthropic".into()))
+    );
+    assert_eq!(chat.active(), None);
+    assert_eq!(chat.history().len(), 2);
+    assert_eq!(chat.access()[0].source, Ok(None));
+    assert_eq!(chat.access()[1].source, Ok(Some(Source::Saved)));
+    assert_eq!(chat.submit("Again.").unwrap_err(), Denied::NoModel);
+
+    // OpenAI kept its access: once its Model is active, a bare logout disconnects it.
+    assert!(matches!(
+        chat.choose("openai::openai-other"),
+        Ok(Choice::Confirm(_))
+    ));
+    assert_eq!(chat.confirm(), Some(model("openai", "openai-other")));
+    assert_eq!(
+        chat.logout_active(),
+        Ok(BareLogout::LoggedOut("OpenAI".into()))
+    );
+    assert_eq!(chat.access()[1].source, Ok(None));
+    assert_eq!(anthropic.requests().len(), 1);
+    assert_eq!(openai.requests(), []);
+}
+
+/// ADR 0035's owner edit: several connected Providers and no Active Model name no Provider, so
+/// nothing is disconnected and the connected Providers are listed in the chat's order.
+#[test]
+fn a_bare_logout_with_several_connected_providers_and_none_active_disconnects_nothing() {
+    let (mut chat, _, _) = two(&["anthropic", "openai"], &[], false);
+    assert_eq!(chat.login_all(), []);
+    assert_eq!(chat.active(), None);
+    assert_eq!(
+        chat.logout_active(),
+        Ok(connected(&[
+            ("anthropic", "Anthropic"),
+            ("openai", "OpenAI")
+        ]))
+    );
+    assert_eq!(chat.access()[0].source, Ok(Some(Source::Saved)));
+    assert_eq!(chat.access()[1].source, Ok(Some(Source::Saved)));
+    // Both kept their access: a Model of either can still be selected.
+    assert_eq!(
+        chat.choose("anthropic::anthropic-other"),
+        Ok(Choice::Selected(model("anthropic", "anthropic-other")))
+    );
+    assert_eq!(
+        chat.logout_active(),
+        Ok(BareLogout::LoggedOut("Anthropic".into()))
+    );
+}
+
+/// Proposed for Decide (ADR 0035 leaves it open): with one connected Provider and none active,
+/// that Provider counts as active, as the single Provider of a one-Provider build does.
+#[test]
+fn a_bare_logout_with_one_connected_provider_and_none_active_disconnects_it() {
+    let (mut chat, _, _) = two(&["openai"], &[], false);
+    assert_eq!(chat.login_all(), []);
+    assert_eq!(chat.active(), None);
+    assert_eq!(
+        chat.logout_active(),
+        Ok(BareLogout::LoggedOut("OpenAI".into()))
+    );
+    assert_eq!(chat.access()[1].source, Ok(None));
+}
+
+/// Proposed for Decide (ADR 0035 leaves it open): with no Provider connected, nothing is
+/// disconnected. A saved key that cannot be read gives no access, so it is not connected, and it
+/// stays until its Provider is named.
+#[test]
+fn a_bare_logout_with_no_connected_provider_disconnects_nothing() {
+    let (mut chat, _, _) = two(&[], &[], true);
+    assert_eq!(chat.login_all(), []);
+    assert_eq!(chat.logout_active(), Ok(BareLogout::NoneConnected));
+
+    let (_scratch, file) = saved("chat-bare-unreadable");
+    let mut store = Protected::at(Some(file.clone()), Scrambling);
+    store
+        .save("anthropic", &Credential::api_key(ANTHROPIC_KEY))
+        .unwrap();
+    let (mut chat, _, _) = chat_over(Box::new(Protected::at(Some(file.clone()), Refusing)));
+    assert_eq!(chat.login_all().len(), 1);
+    assert_eq!(chat.logout_active(), Ok(BareLogout::NoneConnected));
+    assert!(std::fs::read_to_string(&file)
+        .unwrap()
+        .contains("anthropic"));
+    assert_eq!(chat.logout("anthropic"), Ok(()));
+    assert!(!std::fs::read_to_string(&file)
+        .unwrap()
+        .contains("anthropic"));
+}
+
+/// ADR 0035: a build with one Provider treats it as active even with no Model, so the measured
+/// logout keeps its line, with or without anything to remove.
+#[test]
+fn in_a_build_with_one_provider_a_bare_logout_disconnects_it_even_without_a_model() {
+    let lonely = Recording::new("anthropic", "Anthropic", &[], None).shared();
+    let store = Memory::default().with("anthropic", Credential::api_key(ANTHROPIC_KEY));
+    let mut chat = Chat::new(vec![lonely as Arc<dyn Provider>], Box::new(store));
+    assert_eq!(chat.login_all(), []);
+    assert_eq!(chat.active(), None);
+    for _ in 0..2 {
+        assert_eq!(
+            chat.logout_active(),
+            Ok(BareLogout::LoggedOut("Anthropic".into()))
+        );
+        assert_eq!(chat.access()[0].source, Ok(None));
+    }
+}
+
+/// ADR 0035 with ADR 0036: `auth logout` has no Session, so it logs in to every Provider with a
+/// credential and selects the configured Model as a launch does, then disconnects that Model's
+/// Provider only. A configured Model that names none leaves no Provider active.
+#[test]
+fn auth_logout_finds_the_active_provider_as_a_launch_would() {
+    let (mut chat, anthropic, openai) = two(&["anthropic", "openai"], &["org/model"], false);
+    assert_eq!(chat.login_all(), []);
+    assert_eq!(
+        chat.choose_headless("openai-other"),
+        Ok("openai-other".into())
+    );
+    assert_eq!(
+        chat.logout_active(),
+        Ok(BareLogout::LoggedOut("OpenAI".into()))
+    );
+    assert_eq!(chat.access()[0].source, Ok(Some(Source::Saved)));
+    assert_eq!(chat.access()[1].source, Ok(None));
+
+    let (mut chat, _, _) = two(&["anthropic", "openai"], &["org/model"], false);
+    assert_eq!(chat.login_all(), []);
+    assert!(chat.choose_headless("org/model").is_err());
+    assert_eq!(
+        chat.logout_active(),
+        Ok(connected(&[
+            ("anthropic", "Anthropic"),
+            ("openai", "OpenAI")
+        ]))
+    );
+    assert_eq!(anthropic.requests(), []);
+    assert_eq!(openai.requests(), []);
+}

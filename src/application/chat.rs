@@ -162,6 +162,18 @@ pub enum LogoutError {
     NotRemoved { name: String, reason: String },
 }
 
+/// What a logout that names no Provider did (ADR 0035).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BareLogout {
+    /// It logged out of the active Provider, which has this name.
+    LoggedOut(String),
+    /// Several Providers are connected and none is active, so it logged out of none; holds each
+    /// connected Provider's ID and name, in the chat's order.
+    Unnamed(Vec<(String, String)>),
+    /// No Provider is connected, so there was none to log out of.
+    NoneConnected,
+}
+
 /// A login: the Provider's name and what it did to the selection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoggedIn {
@@ -386,6 +398,14 @@ impl Chat {
         self.access.retain(|(id, _)| id != provider);
         self.session.lose(provider);
         Ok(())
+    }
+
+    /// A logout that names no Provider (ADR 0035): of the active Provider, the Active Model's, as
+    /// naming it would. A chat with one Provider treats it as active even with no Model. With
+    /// several Providers and none active, one connected Provider counts as active; with several
+    /// connected, or none, nothing is logged out (the last two cases proposed for Decide).
+    pub fn logout_active(&mut self) -> Result<BareLogout, LogoutError> {
+        todo!("P07: a logout that names no Provider")
     }
 
     /// `model` is no longer offered.

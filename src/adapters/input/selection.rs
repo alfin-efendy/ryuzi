@@ -1,7 +1,7 @@
 //! How print mode and the shell word a Model selection that names no Model, a headless selection
-//! refused because it needs consent (ADR 0010 part 3), and a prompt the dispatch check refuses.
-//! The wording is Ryuzi's own where the comparator has no Providers to choose between (ADR 0001,
-//! ADR 0036).
+//! refused because it needs consent (ADR 0010 part 3), a prompt the dispatch check refuses, and
+//! what a logout did, as the shell and `auth logout` both say it (ADR 0035). The wording is
+//! Ryuzi's own where the comparator has no Providers to choose between (ADR 0001, ADR 0036).
 
 use crate::application::chat::Refused;
 use crate::domain::model::{Unconnected, Unresolved};
@@ -84,6 +84,24 @@ pub fn denied(denied: &Denied) -> String {
         Denied::AwaitingPrompt | Denied::TurnRunning => "Not sent".to_owned(),
     }
 }
+
+/// The line of a logout, naming the Provider it disconnected in the comparator's words, with the
+/// Provider's name in place of its account's (ADR 0035;
+/// fixtures/access/auth-logout-no-credential.json).
+pub fn logged_out(name: &str) -> String {
+    todo!("P07: the logout line for {name}")
+}
+
+/// A logout that named no Provider while several are connected and none is active (ADR 0035's
+/// owner edit): nothing was disconnected. The first line says so, one line follows per connected
+/// Provider, given as its ID and name, and the last names the forms that log out of one.
+pub fn no_active_provider(providers: &[(String, String)]) -> Vec<String> {
+    todo!("P07: the {} connected Providers", providers.len())
+}
+
+/// A logout that named no Provider while none is connected, in a build with several Providers:
+/// nothing to disconnect (proposed for Decide; ADR 0035 leaves the case open).
+pub const NOTHING_CONNECTED: &str = "No provider is connected, so there is nothing to log out of.";
 
 #[cfg(test)]
 mod tests {
@@ -182,6 +200,32 @@ mod tests {
         assert_eq!(
             refused(&Refused::Unresolved(Unresolved::Unknown("m".into()))),
             "No provider offers the model m"
+        );
+    }
+
+    /// ADR 0035: the comparator's line with the Provider's name; and its owner edit: several
+    /// connected Providers with none active are listed, each with its ID, with the two forms
+    /// that name one.
+    #[test]
+    fn a_logout_that_names_no_provider_lists_the_connected_ones_with_the_forms_that_name_one() {
+        assert_eq!(
+            logged_out("Anthropic"),
+            "Successfully logged out from your Anthropic account."
+        );
+        assert_eq!(
+            logged_out("OpenAI"),
+            "Successfully logged out from your OpenAI account."
+        );
+        let providers = [("anthropic", "Anthropic"), ("openai", "OpenAI")]
+            .map(|(id, name)| (id.to_owned(), name.to_owned()));
+        assert_eq!(
+            no_active_provider(&providers),
+            [
+                "Several providers are connected and none is active, so none was logged out:",
+                "Anthropic (anthropic)",
+                "OpenAI (openai)",
+                "Use ryuzi auth logout <provider-id> or /logout <provider-id> to log out of one.",
+            ]
         );
     }
 }
