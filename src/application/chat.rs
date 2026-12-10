@@ -402,8 +402,9 @@ impl Chat {
 
     /// A logout that names no Provider (ADR 0035): of the active Provider, the Active Model's, as
     /// naming it would. A chat with one Provider treats it as active even with no Model. With
-    /// several Providers and none active, one connected Provider counts as active; with several
-    /// connected, or none, nothing is logged out (the last two cases proposed for Decide).
+    /// several Providers and none active, several connected ones are listed and nothing is logged
+    /// out (ADR 0035's owner edit); one connected Provider counts as active, and with none
+    /// connected nothing is logged out (both proposed for Decide).
     pub fn logout_active(&mut self) -> Result<BareLogout, LogoutError> {
         let provider = match (self.session.active(), &self.providers[..]) {
             (Some(model), _) => model.provider.clone(),
