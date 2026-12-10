@@ -397,7 +397,15 @@ fn acquire(lock: &Path, nonce: &str) -> Result<(), OpenError> {
                     None if filling() && started.elapsed() < LOCK_FILLING => {
                         thread::sleep(Duration::from_millis(10));
                     }
+                    // A dead owner's lock goes. Another process that reads it at that moment, or
+                    // removes it first, keeps Windows from removing it for a moment.
                     _ => match fs::remove_file(lock) {
+                        Err(error)
+                            if error.kind() == io::ErrorKind::PermissionDenied
+                                && started.elapsed() < LOCK_FILLING =>
+                        {
+                            thread::sleep(Duration::from_millis(10));
+                        }
                         Err(error) if error.kind() != io::ErrorKind::NotFound => {
                             return Err(OpenError::Io(error))
                         }
