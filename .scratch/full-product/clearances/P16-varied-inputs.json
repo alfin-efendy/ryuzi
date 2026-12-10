@@ -1,0 +1,25 @@
+{
+  "ticket": "P16",
+  "entry": "Inspect the request at the mock for each varied input (working root, added directory, prompt source, attachment), as the ticket's Delivery asks.",
+  "seam": "S3 (the request at tools/mock-provider), with S1 and S4 as each fixture's case gives them",
+  "conditions": "Each input is varied one at a time against an otherwise fixed layout, and the request is read at the mock, not inferred from Ryuzi's output: the working root (a workspace with no instruction ancestors, a workspace below a parent with AGENTS.md, two workspaces sharing one profile in sequence and concurrently, a repository's subfolder), an added directory (--add-dir with and without RYUZI_ADDITIONAL_DIRECTORIES_AGENTS_MD), the prompt source (argument, stdin, argument and stdin, one and two stream-json user records) and an attachment (a workspace file, a file outside the workspace, a binary, a missing and an oversized file). Only eligible AGENTS.md instructions are read as project instructions: a CLAUDE name, a child folder before a Read, a scoped rule before a matching Read, an added directory without the variable, and imports outside the workspace without the approval are never sent. The negative path of each entry is compared as its fixture records it.",
+  "evidence": {
+    "F07": [
+      "fixtures/context/instruction-files-print.json", "fixtures/context/ancestor-local-user-print.json",
+      "fixtures/context/imports-and-rules-print.json", "fixtures/context/import-paths-and-cycles-print.json",
+      "fixtures/context/environment-git-add-dir-print.json", "fixtures/context/workspace-isolation-print.json",
+      "fixtures/context/prompt-sources-print.json", "fixtures/context/system-prompt-options-print.json",
+      "fixtures/context/file-mentions-print.json",
+      "docs/adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md"
+    ]
+  },
+  "gates": ["D0"],
+  "predecessors": [],
+  "builtOn": "p20/w9-p20-tool-loop-approvals at f650096, which contains main at c6633a9; P20's integration is pending with the owner",
+  "testName": "every test of tests/context.rs: each_workspace_sends_only_its_own_context (working root), the_environment_names_the_repository_and_added_directories (added directory), the_prompt_source_does_not_move_the_reminders (prompt source), a_mentioned_file_is_attached_as_a_read (attachment), and the instruction-file tests for the layouts",
+  "read": [],
+  "tests": ["tests/context.rs"],
+  "source": [],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-09)"
+}

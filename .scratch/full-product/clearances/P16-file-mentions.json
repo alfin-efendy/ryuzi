@@ -1,0 +1,30 @@
+{
+  "ticket": "P16",
+  "entry": "@file mentions as attachments: file-mentions-print, consistent with P04's submitted-mention fixtures.",
+  "seam": "S1 (the packaged binary with piped streams), S3 (the request at tools/mock-provider) and S4 (the mentioned files left unchanged)",
+  "conditions": "In print mode an '@path' word of the prompt (an '@' at the start or after whitespace, then everything up to the next whitespace) that names an existing text file, resolved against the working directory, is attached as if the Model had called Read: before the prompt's message comes a user message with string content, Ryuzi's reminder that Read was called with the compact JSON input {\"file_path\": absolute path}, and the prompt's message starts with Ryuzi's reminder holding the Read result, the file's lines numbered from 1 with a tab as the Read tool returns them, followed by the instructions and git context reminders, the attribution reminder and the prompt, sent unchanged with the mention. A file outside the working directory is attached the same way, without asking and without notice, also in an untrusted workspace (ADR 0026). A file with a binary extension or holding a NUL byte, a missing path and a directory are dropped silently. A file over 262144 bytes is not attached; the environment message then starts with Ryuzi's notice naming its absolute path and size ('293KB' for 300042 bytes: the size in kilobytes to one decimal, a trailing '.0' dropped), then a blank line and the environment text. P04's mention-submit fixtures put the git context between the Read result and the attribution reminder, as here. The reminder and notice wording is Ryuzi's own; the Read tool's name and its file_path key are the comparator's (ADR 0025).",
+  "evidence": {
+    "F07": [
+      "fixtures/context/file-mentions-print.json", "evidence 8b847778-7190-4023-91b2-2abf081d9a09",
+      "docs/adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md",
+      "docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md"
+    ],
+    "F03": [
+      "fixtures/discovery/mention-submit-120x40.json (the attachment's request shape)",
+      "fixtures/discovery/mention-submit-git-changes-120x40.json (the git context after the Read result)"
+    ]
+  },
+  "gates": ["D0"],
+  "predecessors": [],
+  "builtOn": "p20/w9-p20-tool-loop-approvals at f650096, which contains main at c6633a9; P20's integration is pending with the owner",
+  "testName": "a_mentioned_file_is_attached_as_a_read",
+  "read": ["fixtures/context/file-mentions-print.json", "fixtures/discovery/mention-submit-120x40.json", "fixtures/discovery/mention-submit-git-changes-120x40.json"],
+  "tests": ["tests/context.rs"],
+  "source": [],
+  "narrowed": {
+    "interactive": "the shell's attachment and its '⎿  Read README.md (3 lines)' row (mention-submit-120x40.json) are not delivered here: the request shape is shared, the row is P04's presentation and not drawn yet. Unverified.",
+    "unmeasured": "a binary file with a text extension, a file just under the limits, the comparator's 25000-token limit (only the byte limit is applied), a directory mention, a line range (@file#L1-2), quoted paths with spaces, image files, several mentions in one prompt, mentions in stream-json records and an instructions reminder together with a mention are not measured, unverified."
+  },
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-09)"
+}

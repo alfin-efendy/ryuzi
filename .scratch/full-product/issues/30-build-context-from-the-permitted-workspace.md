@@ -14,11 +14,11 @@ Requires gates: D0, M1, M2
 
 Predecessors: none
 
-Clearance: pending
+Clearance: recorded
 
 Integrated: pending
 
-Blocked by: [Milestone entry](../../../plans/README.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md).
+Blocked by: [Milestone entry](../../../plans/README.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md). The six wave 9 entries (instruction files, the system field, environment context, file mentions, the interactive Loaded rows and the varied-input inspection) are cleared on C07's fixtures and ADRs 0026, 0043 and 0044 ([P16.json](../clearances/P16.json) and the P16-*.json files beside it); the external-imports dialog stays blocked on its C07 fixture.
 
 ## Delivery
 

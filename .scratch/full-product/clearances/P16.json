@@ -1,0 +1,37 @@
+{
+  "ticket": "P16",
+  "entry": "Instruction files as project instructions in print mode: instruction-files-print, ancestor-local-user-print, imports-and-rules-print and import-paths-and-cycles-print, piped with stdin at EOF against tools/mock-provider. AGENTS.md is read where the comparator reads CLAUDE.md (ADR 0026). External imports load only when hasAgentsMdExternalIncludesApproved is set (ADR 0043). The approval dialog waits for a C07 fixture.",
+  "seam": "S1 (the packaged binary with piped streams), S3 (the request at tools/mock-provider) and S4 (the workspace, profile and instruction files left unchanged)",
+  "conditions": "The first user message of every request starts with one instructions reminder block when at least one source loads, then the attribution reminder, then the prompt; the reminder lists each source in load order as 'Contents of {absolute path} ({label}):', a blank line and the file's text trimmed, sources separated by a blank line. Ryuzi's sources follow the comparator's with ADR 0026's names: the user file AGENTS.md in the profile directory (RYUZI_CONFIG_DIR or ~/.ryuzi), labelled user; then each directory from the outermost ancestor down to the working directory, in each AGENTS.md, .ryuzi/AGENTS.md, the .md files of .ryuzi/rules (recursively, sorted by name, those with paths front matter left out) as project, then AGENTS.local.md as local. CLAUDE.md, CLAUDE.local.md and .claude/ are never read. A folder below the working directory is not read at start. An @path line imports a file, which follows the file that imports it with that file's kind, in order of appearance, to import depth 4; imports in fenced or indented code, in a code span or in a block-level HTML comment are not followed, a '#' fragment is dropped, a backslash ends the path, '~/' is the home directory, and a missing target, a cycle, a self-import and an import beyond depth 4 are dropped silently. A block-level HTML comment and the blank lines after it are removed from the sent text. A project or local file's import whose target lies outside the working directory loads only when the state file's projects entry for the folder print trust reads (the repository root's, or the working directory's) has hasAgentsMdExternalIncludesApproved true (ADR 0043); the user file's imports are not limited. RYUZI_DISABLE_AGENTS_MDS (a true value: 1, true, yes or on) removes every source. The preamble and labels are Ryuzi's own prose (ADR 0025). Stdout, stderr and exit status stay as in the fixtures: 'Mock reply.' and LF, nothing, 0.",
+  "evidence": {
+    "F07": [
+      "fixtures/context/instruction-files-print.json", "evidence 92eb33a5-f854-4a0f-bd16-fde1c0cbf277",
+      "fixtures/context/ancestor-local-user-print.json", "evidence 4f25f667-5eee-4b0e-86f6-08871f62d087", "remeasure c09808f9-7405-4b7d-afeb-bf4a83599111",
+      "fixtures/context/imports-and-rules-print.json", "evidence fef47f7f-ed6b-4bdc-a1fd-32b359dc12e0",
+      "fixtures/context/import-paths-and-cycles-print.json", "evidence e434e588-cb76-4d2b-8884-961711752fff",
+      "docs/adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md",
+      "docs/adr/0043-approve-external-imports-as-the-comparator-does.md",
+      "docs/adr/0004-own-profile-and-environment-namespace.md",
+      "docs/adr/0005-project-settings-under-ryuzi-directory.md",
+      "docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md"
+    ]
+  },
+  "gates": ["D0"],
+  "predecessors": [],
+  "builtOn": "p20/w9-p20-tool-loop-approvals at f650096, which contains main at c6633a9; P20's integration is pending with the owner, and the child folder's file and the scoped rule ride on its Read tool result (owner direction)",
+  "testName": "instruction_files_follow_the_comparators_layouts; ancestor_local_and_user_sources_load_in_the_comparators_order; imports_and_rules_follow_the_comparators_rules; import_paths_code_and_cycles_follow_the_comparator; a_read_attaches_a_child_folders_agents_md_and_a_matching_scoped_rule",
+  "read": [
+    "fixtures/context/instruction-files-print.json",
+    "fixtures/context/ancestor-local-user-print.json",
+    "fixtures/context/imports-and-rules-print.json",
+    "fixtures/context/import-paths-and-cycles-print.json"
+  ],
+  "tests": ["tests/context.rs", "tests/common/mock.rs", "tests/common/mod.rs"],
+  "source": [],
+  "narrowed": {
+    "approvalDialog": "the interactive external-imports dialog that sets hasAgentsMdExternalIncludesApproved (ADR 0043) is not measured; C07 is asked for its fixture, and it is not delivered. Print mode never asks, as measured.",
+    "unmeasured": "imports to outside the workspace from AGENTS.local.md or a rules file, symbolic links, an import naming a directory, a non-.md target, a quoted or escaped path with spaces, an inline HTML comment, a '~' path when HOME and USERPROFILE differ, identical text in two files, rules in the user directory, and the approval key in a repository subfolder are not measured; Ryuzi applies the rules above to them by construction, unverified."
+  },
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-09)"
+}
