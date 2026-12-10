@@ -290,8 +290,10 @@ mod tests {
 
     #[test]
     fn a_full_row_costs_the_next_one_a_cell_however_it_was_filled() {
-        // A word exactly as wide as the row after a full row starts a row of its own, leaving the
-        // row between blank but for the space.
+        // The comparator's reply at 120x40 and 80x24 (evidence
+        // 99f99725-7a2f-4d31-a752-88a6b76a2ca4, zwj-fr2-m, zwj-fr2a-80-m and zwj-fr2b-80-m), here
+        // in five cells. A word exactly as wide as the row after a full row starts a row of its
+        // own, leaving the row between blank but for the space.
         assert_eq!(hard("abcde fghij", 5), ["abcde", " ", "fghij"]);
         // A word wider than the row is broken from the row the space starts.
         assert_eq!(hard("abcde fghijkl", 5), ["abcde", "fghi", "jkl"]);
@@ -307,7 +309,8 @@ mod tests {
         );
         // Spaces after a full row: the first starts the next row and is not drawn.
         assert_eq!(hard("abcde  fg", 5), ["abcde", " fg"]);
-        // Only a lone space is left out: a row starting with a space that a mark joins keeps it.
+        // Only a lone space is left out: a row starting with a space that a mark joins keeps it
+        // (a reading of the comparator, not run).
         assert_eq!(hard("abcde \u{301}fg", 5), ["abcde", " \u{301}fg"]);
     }
 
