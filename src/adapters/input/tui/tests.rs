@@ -85,6 +85,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         session: "session".into(),
         composer: Composer::new(Catalog::new(Vec::new(), Vec::new(), false), None),
         conversation,
+        housekeeping: None,
         transcript: Vec::new(),
         scroll: 0,
         boot,
@@ -2172,6 +2173,31 @@ fn yes_runs_the_call_once_and_its_group_collapses_after_the_reply() {
             Message::UserBlocks(vec![Content::ToolResult(result)]),
         ]
     );
+}
+
+/// The housekeeping runs when the first prompt is submitted, before its request, and never again;
+/// a draft being typed does not run it (fixtures/settings/local-settings-git-ignore-write.json,
+/// interactive.writeTiming: the excludes file is never written while the composer waits).
+#[test]
+fn the_first_prompt_runs_the_housekeeping_once() {
+    let mut boot = Boot::default();
+    let turns = vec![text("First done."), text("Second done.")];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    let runs = Arc::new(Mutex::new(Vec::new()));
+    let seen = runs.clone();
+    let provider = record.provider.clone();
+    shell.housekeeping = Some(Box::new(move || {
+        seen.lock().unwrap().push(provider.requests().len());
+    }));
+    for c in "First.".chars() {
+        shell.key(Key::Char(c));
+    }
+    assert!(runs.lock().unwrap().is_empty(), "nothing runs while typing");
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    shell.prompt("Second.");
+    assert_eq!(*runs.lock().unwrap(), [0], "once, before the first request");
+    assert_eq!(record.provider.requests().len(), 2);
 }
 
 /// fixtures/authorization/bash-repeat-approval-120x40.json: for a command without a path target,

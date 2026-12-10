@@ -193,9 +193,11 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
             model: None,
             permissions: Launch::default(),
         }),
-        // The shell starts in the default mode only: a session started in acceptEdits, plan,
-        // dontAsk or bypassPermissions has no fixture yet (ADR 0025's consequences;
-        // prompt-digits-and-mode-cycle-120x40.json leaves it uncovered).
+        // The shell starts in the default mode only. Plan mode's start is characterized
+        // (fixtures/authorization/plan-mode-120x40.json, ADR 0041) but its two-choice prompt,
+        // plan file and dialog are not delivered, so it is refused until they are; a start in
+        // acceptEdits, dontAsk or bypassPermissions has no fixture
+        // (prompt-digits-and-mode-cycle-120x40.json covers only the default start).
         Some(["--permission-mode", mode]) => match permission_mode(mode)? {
             Mode::Default => Ok(Invocation::Interactive {
                 slash_commands: true,

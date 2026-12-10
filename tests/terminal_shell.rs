@@ -14,10 +14,11 @@ use std::fs;
 use std::time::Duration;
 
 use common::json::Json;
+use common::mock::MockProvider;
 use common::shell::{
     assert_restored, assert_rows, assert_screen, assert_shell_modes, fixture_rows, forward,
-    header_row, keys, keys_apart, row, sleep, substitute, tree, wait_exit, wait_for, Probe, Step,
-    COMMAND, PRODUCT, TEMPORARY, VERSION,
+    header_row, keys, keys_apart, row, sleep, substitute, text, tree, wait_exit, wait_for, Probe,
+    Step, COMMAND, PRODUCT, TEMPORARY, VERSION,
 };
 
 const TRUST_HEADING: &str = "Accessing workspace:";
@@ -1259,5 +1260,87 @@ fn the_home_directory_asks_for_trust_each_session() {
     assert_eq!(tree(&probe.profile), [".ryuzi.json", "settings.json"]);
     assert_eq!(tree(&home), ["child"]);
     assert_eq!(tree(&probe.temp), TEMPORARY);
+    probe.assert_no_provider_request();
+}
+
+/// The composer, a pause, then `prompt` and Enter and its reply, if any, then Ctrl+C twice.
+fn prompt_steps(prompt: Option<&str>) -> Vec<Step> {
+    let mut steps = vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        sleep("idle", 1000),
+    ];
+    if let Some(prompt) = prompt {
+        steps.extend([
+            text("prompt", prompt),
+            keys("send", &["Enter"]),
+            wait_for("reply", "Mock reply."),
+            sleep("replied", 500),
+        ]);
+    }
+    steps.extend([
+        keys("ctrl-c-1", &["Ctrl+C"]),
+        keys("ctrl-c-2", &["Ctrl+C"]),
+        wait_exit("exit"),
+    ]);
+    steps
+}
+
+/// fixtures/settings/local-settings-git-ignore-write.json, interactive (valid, untracked; here
+/// without git, as permission-ask-rules-prompt-120x40.json's expected.files has it 'when a local
+/// file exists'): in a trusted workspace whose local settings file loads, the global git ignore
+/// file is not written while the composer waits, and the first prompt lists the local file there
+/// with Ryuzi's rule (ADR 0004, ADR 0005); the local file's model is sent and the file is left as
+/// it was. Without a local file a prompt writes nothing in the home directory.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_first_prompt_lists_a_loading_local_settings_file_in_the_git_ignore_file() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    probe.write_settings("{\"model\": \"claude-sonnet-4-6\"}\n");
+    let mock = MockProvider::start(&probe.dir("mock"), "Mock reply.");
+    let extra = [("ANTHROPIC_BASE_URL", mock.base_url())];
+    let config = probe.home.join(".config");
+    let models = || -> Vec<String> {
+        mock.log()
+            .iter()
+            .filter(|record| record["type"].str() == "request")
+            .map(|record| {
+                Json::parse(record["bodyUtf8"].str())["model"]
+                    .str()
+                    .to_owned()
+            })
+            .collect()
+    };
+
+    let prompt = Some("Reply with one line.");
+    let capture = probe.launch_with(&[], &workspace, SIZE, &prompt_steps(prompt), &extra);
+    assert_eq!(capture.exit_code(), 0, "no local file");
+    assert_eq!(models(), ["claude-sonnet-4-6"], "no local file");
+    assert!(
+        !config.exists(),
+        "no local file: nothing in the home directory"
+    );
+
+    let local = workspace.join(r".ryuzi\settings.local.json");
+    fs::create_dir(workspace.join(".ryuzi")).unwrap();
+    let placed = b"{\"model\": \"claude-haiku-4-5\"}";
+    fs::write(&local, placed).unwrap();
+    let capture = probe.launch_with(&[], &workspace, SIZE, &prompt_steps(None), &extra);
+    assert_eq!(capture.exit_code(), 0, "composer only");
+    assert!(
+        !config.exists(),
+        "nothing is written while the composer waits"
+    );
+
+    let capture = probe.launch_with(&[], &workspace, SIZE, &prompt_steps(prompt), &extra);
+    assert_eq!(capture.exit_code(), 0, "local file");
+    assert_eq!(models(), ["claude-sonnet-4-6", "claude-haiku-4-5"]);
+    assert_eq!(tree(&config), ["git", "git/ignore"]);
+    assert_eq!(
+        fs::read_to_string(config.join(r"git\ignore")).unwrap(),
+        "**/.ryuzi/settings.local.json\n"
+    );
+    assert_eq!(fs::read(&local).unwrap(), placed);
     probe.assert_no_provider_request();
 }

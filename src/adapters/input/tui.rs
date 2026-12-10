@@ -205,8 +205,10 @@ struct Launched {
 
 /// The shell's Actions in `workspace`: the rules of the user, project and local settings files of
 /// the open (trusted) Workspace, judged against it and the home directory, with Git Bash and the
-/// local files. The shell starts in the default mode (ADR 0025), whatever a `defaultMode` setting
-/// says: a session started in another mode has no fixture yet.
+/// local files. The shell starts in the default mode, whatever a `defaultMode` setting says, as
+/// `cli` refuses another mode on the command line: plan mode's start is characterized
+/// (fixtures/authorization/plan-mode-120x40.json, ADR 0041) but its prompt, plan file and dialog
+/// are not delivered, and a start in acceptEdits, dontAsk or bypassPermissions has no fixture.
 fn shell_actions(workspace: &Path, launch: &permission::Launch) -> SharedActions {
     let sources = settings::permission_settings(workspace);
     let sources: Vec<_> = sources
@@ -231,6 +233,23 @@ fn rule_saver(workspace: &Path) -> SaveRule {
     let workspace = workspace.to_path_buf();
     Box::new(move |rule: &Rule| {
         if settings::add_local_allow_rule(&workspace, &rule.text()).is_ok() {
+            let _ = git_ignore::ignore_local_settings();
+        }
+    })
+}
+
+/// What the shell does once, when the first prompt is submitted.
+type Housekeeping = Box<dyn FnOnce()>;
+
+/// The comparator's housekeeping at the first prompt: when `workspace`'s local settings file
+/// loads, that file is listed in the global git ignore file, as print mode lists it before its
+/// request (fixtures/settings/local-settings-git-ignore-write.json, interactive: never while the
+/// composer waits; permission-ask-rules-prompt-120x40.json, expected.files). The shell opens only
+/// a trusted Workspace.
+fn housekeeping(workspace: &Path) -> Housekeeping {
+    let workspace = workspace.to_path_buf();
+    Box::new(move || {
+        if settings::local_settings_load(&workspace) {
             let _ = git_ignore::ignore_local_settings();
         }
     })
@@ -305,6 +324,7 @@ fn session<P: Profile>(
             shell_actions(&workspace, &launch.permissions),
             rule_saver(&workspace),
         ),
+        housekeeping: Some(housekeeping(&workspace)),
         workspace,
         session: history::new_session_id(),
         transcript: failures
@@ -612,6 +632,8 @@ struct Shell<'a> {
     session: String,
     composer: Composer,
     conversation: Conversation,
+    /// Run at the first submitted prompt, then gone.
+    housekeeping: Option<Housekeeping>,
     /// The notices and command results shown above the composer.
     transcript: Vec<Entry>,
     /// How many rows the fullscreen transcript is scrolled up from its bottom.
@@ -683,6 +705,9 @@ impl Shell<'_> {
                 Effect::Transcript(entry) => self.transcript.push(entry),
                 Effect::Submit(prompt) => {
                     self.scroll = 0;
+                    if let Some(housekeeping) = self.housekeeping.take() {
+                        housekeeping();
+                    }
                     self.conversation.submit(prompt, now, &mut self.transcript)
                 }
                 Effect::Login { provider, line } => {

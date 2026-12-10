@@ -77,13 +77,15 @@ fn write_input(path: &Path, content: &str) -> String {
 }
 
 /// A run's setup: the settings files placed (a source and its content), whether the workspace is
-/// trusted, extra environment variables, and the files placed under the probe root before the run.
+/// trusted, extra environment variables, and the files and empty folders placed under the probe
+/// root before the run.
 #[derive(Default)]
 struct Setup {
     settings: Vec<(&'static str, String)>,
     trusted: bool,
     env: Vec<(&'static str, String)>,
     files: Vec<(&'static str, &'static str)>,
+    folders: Vec<&'static str>,
 }
 
 /// One finished run of the packaged binary against the mock.
@@ -110,6 +112,9 @@ impl ToolRun {
             let file = probe_file(&dirs, relative);
             fs::create_dir_all(file.parent().unwrap()).unwrap();
             fs::write(file, content).unwrap();
+        }
+        for relative in &setup.folders {
+            fs::create_dir_all(probe_file(&dirs, relative)).unwrap();
         }
         let mut mock_args = vec![];
         for (index, script) in scripts(&dirs.workspace).iter().enumerate() {
@@ -676,6 +681,116 @@ struct RuleCase {
 }
 
 /// The tool_result text of each outcome of the C09 rule fixtures, for `mkdir c09-marker`.
+/// A file-command case: the arguments added, the command, the denial text if it is denied, and
+/// the workspace's entries after the run.
+type FileCase<'a> = (&'a [&'a str], &'a str, Option<String>, &'a [&'a str]);
+
+/// The file commands as the comparator was observed deciding them in print mode (P20 probe
+/// evidence e55720c8-0424-42ce-83e0-e30a2cce3910, queued for C08): acceptEdits runs rm, rmdir,
+/// mv, cp and touch on paths in the workspace; the default mode denies them with the inside text
+/// naming the first path; a path outside the working directories is denied in either mode with
+/// the outside text, naming the first path outside.
+#[test]
+fn print_file_commands_decide_inside_and_outside_as_observed() {
+    const INSIDE: &str = "needs approval. The path is inside the working directories for this \
+                          session ('{ws}'), and Ryuzi asks before a shell command creates, \
+                          changes or removes files there.";
+    const OUTSIDE: &str = "needs approval. The path is outside the working directories for this \
+                           session ('{ws}'). Allowing runs the command as written.";
+    let accept = ["--permission-mode", "acceptEdits"];
+    let inside = |path: &str| Some(format!("{path} {INSIDE}"));
+    let outside = |path: &str| Some(format!("{path} {OUTSIDE}"));
+    let cases: [FileCase; 9] = [
+        (&accept, "rm old.txt", None, &["emptydir/"]),
+        (&accept, "rmdir emptydir", None, &["old.txt"]),
+        (
+            &accept,
+            "mv old.txt new.txt",
+            None,
+            &["emptydir/", "new.txt"],
+        ),
+        (
+            &accept,
+            "cp old.txt copy.txt",
+            None,
+            &["copy.txt", "emptydir/", "old.txt"],
+        ),
+        (
+            &accept,
+            "touch fresh.txt",
+            None,
+            &["emptydir/", "fresh.txt", "old.txt"],
+        ),
+        (
+            &[],
+            "mv old.txt new.txt",
+            inside("mv in '{ws}\\old.txt'"),
+            &["emptydir/", "old.txt"],
+        ),
+        (
+            &[],
+            "mv old.txt ../home/moved.txt",
+            outside("mv in '{home}\\moved.txt'"),
+            &["emptydir/", "old.txt"],
+        ),
+        (
+            &accept,
+            "rm ../home/outside.txt",
+            outside("rm in '{home}\\outside.txt'"),
+            &["emptydir/", "old.txt"],
+        ),
+        (
+            &accept,
+            "cp ../home/outside.txt here.txt",
+            outside("cp in '{home}\\outside.txt'"),
+            &["emptydir/", "old.txt"],
+        ),
+    ];
+    let setup = Setup {
+        trusted: true,
+        files: vec![
+            ("ws/old.txt", "old line\n"),
+            ("home/outside.txt", "outside line\n"),
+        ],
+        folders: vec!["ws/emptydir"],
+        ..Setup::default()
+    };
+    for (extra, command, denied, entries) in cases {
+        let input = bash_input(command, "Run the check");
+        let script = |_: &Path| vec![tool_use_script("msg_q", "toolu_q", "Bash", &input)];
+        let mut argv = vec!["-p", "Run the command.", "--output-format", "json"];
+        argv.extend(extra);
+        let run = ToolRun::new(&argv, &setup, script);
+        let ws = run.dirs.workspace.to_string_lossy().into_owned();
+        let home = run.dirs.dir("home").to_string_lossy().into_owned();
+        let context = format!("{extra:?} {command}");
+        assert_eq!(run.code(), Some(0), "{context}");
+        assert_eq!(run.stderr(), "", "{context}");
+        let results = run.tool_results(1);
+        let denials = run.result()["permission_denials"].array().len();
+        match &denied {
+            Some(text) => {
+                let text = text.replace("{ws}", &ws).replace("{home}", &home);
+                assert_eq!(results[0]["content"].str(), text, "{context}");
+                assert!(results[0]["is_error"].bool(), "{context}");
+                assert_eq!(denials, 1, "{context}");
+            }
+            None => {
+                let content = results[0]["content"].str();
+                assert_eq!(content, "(Bash completed with no output)", "{context}");
+                assert!(!results[0]["is_error"].bool(), "{context}");
+                assert_eq!(denials, 0, "{context}");
+            }
+        }
+        assert_eq!(run.workspace(), entries, "{context}");
+        assert_eq!(
+            run.dirs.entries("home"),
+            ["outside.txt"],
+            "{context}: nothing changes outside"
+        );
+    }
+}
+
 fn rule_outcome_text(outcome: &str, workspace: &Path) -> (String, bool) {
     let text = match outcome {
         "ran" | "allowed" => "(Bash completed with no output)".to_owned(),

@@ -240,6 +240,13 @@ pub enum Ask {
         path: PathBuf,
         working: PathBuf,
     },
+    /// A command that changes files outside every working directory: its name, the first path
+    /// it changes there and the Session's working directories.
+    ShellOutside {
+        command: String,
+        path: PathBuf,
+        working: Vec<PathBuf>,
+    },
     /// A command no rule allows, with the part that needs approval.
     Command(String),
     /// A change to this file.
@@ -249,8 +256,10 @@ pub enum Ask {
 }
 
 /// Commands that create, change or remove files: in acceptEdits they run when every path they
-/// name lies in a working directory, and otherwise the approval names the path. Only `mkdir` is
-/// measured (fixtures/authorization/bash-default-deny-print.json).
+/// name lies in a working directory, and otherwise the approval names the path
+/// (fixtures/authorization/bash-default-deny-print.json for `mkdir`; the others, and paths outside,
+/// observed in P20 probe evidence e55720c8-0424-42ce-83e0-e30a2cce3910). The comparator's list
+/// also holds `sed`, which this build asks about.
 const FILE_COMMANDS: [&str; 6] = ["mkdir", "touch", "rm", "rmdir", "mv", "cp"];
 
 /// The tools whose rules govern a change to a file by `tool`: Edit rules govern every file
@@ -377,7 +386,16 @@ impl Policy {
                         working: held[0].to_path_buf(),
                     })
                 }
-                None => return Decision::Ask(Ask::Command(part.clone())),
+                // The first path outside is named, whatever the mode (P20 probe evidence
+                // e55720c8-0424-42ce-83e0-e30a2cce3910, q06 and q16 to q20).
+                None => {
+                    let path = paths.iter().find(|path| places.holding(path).is_none());
+                    return Decision::Ask(Ask::ShellOutside {
+                        command: name,
+                        path: path.unwrap_or(&paths[0]).clone(),
+                        working: places.working.clone(),
+                    });
+                }
             }
         }
         match grant {
@@ -1259,6 +1277,74 @@ mod tests {
             "mkdir -p marker",
         ] {
             assert!(!hidden(part), "{part}");
+        }
+    }
+
+    /// The file commands inside and outside the workspace (P20 probe evidence
+    /// e55720c8-0424-42ce-83e0-e30a2cce3910): inside, acceptEdits runs each of them and the
+    /// default mode asks, naming the first path; a path outside is asked about in either mode,
+    /// naming the first path outside and the working directories.
+    #[test]
+    fn file_commands_run_under_accept_edits_inside_and_ask_outside() {
+        let places = places();
+        let accept = policy(
+            Launch {
+                mode: Some(Mode::AcceptEdits),
+                ..Launch::default()
+            },
+            &[],
+            true,
+        );
+        let open = Policy::default();
+        for command in [
+            "rm old.txt",
+            "rmdir emptydir",
+            "mv old.txt new.txt",
+            "cp old.txt copy.txt",
+            "touch fresh.txt",
+            "mkdir -p deep/er",
+        ] {
+            assert_eq!(
+                accept.decide(Call::Bash(command), &places),
+                Decision::Allow(Grant::Mode),
+                "{command}"
+            );
+            assert!(
+                matches!(
+                    open.decide(Call::Bash(command), &places),
+                    Decision::Ask(Ask::ShellPath { .. })
+                ),
+                "{command}"
+            );
+        }
+        assert_eq!(
+            open.decide(Call::Bash("mv old.txt new.txt"), &places),
+            Decision::Ask(Ask::ShellPath {
+                command: "mv".into(),
+                path: PathBuf::from(r"D:\p\ws\old.txt"),
+                working: PathBuf::from(r"D:\p\ws"),
+            })
+        );
+        let outside = |command: &str, path: &str| {
+            Decision::Ask(Ask::ShellOutside {
+                command: command.into(),
+                path: PathBuf::from(path),
+                working: vec![PathBuf::from(r"D:\p\ws")],
+            })
+        };
+        for mode in [&accept, &open] {
+            assert_eq!(
+                mode.decide(Call::Bash("rm ../outside.txt"), &places),
+                outside("rm", r"D:\p\outside.txt")
+            );
+            assert_eq!(
+                mode.decide(Call::Bash("mv old.txt ../moved.txt"), &places),
+                outside("mv", r"D:\p\moved.txt")
+            );
+            assert_eq!(
+                mode.decide(Call::Bash("cp ../outside.txt here.txt"), &places),
+                outside("cp", r"D:\p\outside.txt")
+            );
         }
     }
 

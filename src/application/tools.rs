@@ -314,7 +314,8 @@ impl<E: Effects> Actions<E> {
     }
 
     /// The question a call that needs approval for `ask` is put with: what its prompt's second
-    /// choice offers.
+    /// choice offers. A command that changes a path outside the working directories is offered
+    /// nothing lasting: its prompt is not measured.
     fn question(&self, call: &ToolUse, ask: Ask) -> Question {
         let offer = match (&ask, call.name.as_str()) {
             (Ask::ShellPath { path, .. }, _) => {
@@ -574,6 +575,24 @@ pub fn unanswered_text(tool: &str, ask: &Ask) -> String {
             path.display(),
             working.display()
         ),
+        // P20 probe evidence e55720c8-0424-42ce-83e0-e30a2cce3910, with one working directory;
+        // several are quoted and comma-separated by a static reading of the comparator's bundle.
+        Ask::ShellOutside {
+            command,
+            path,
+            working,
+        } => {
+            let working: Vec<String> = working
+                .iter()
+                .map(|dir| format!("'{}'", dir.display()))
+                .collect();
+            format!(
+                "{command} in '{}' needs approval. The path is outside the working directories \
+                 for this session ({}). Allowing runs the command as written.",
+                path.display(),
+                working.join(", ")
+            )
+        }
         Ask::Edit(path) => format!(
             "Ryuzi requested permissions to write to {}, but you haven't granted it yet.",
             path.display()
@@ -928,6 +947,30 @@ mod tests {
             ]
         );
         assert!(memory.commands.is_empty());
+    }
+
+    /// A file command whose path lies outside the working directories is denied in print mode
+    /// with the comparator's outside text (P20 probe evidence e55720c8-0424-42ce-83e0-e30a2cce3910,
+    /// q16), and its prompt offers nothing lasting.
+    #[test]
+    fn a_path_outside_the_working_directories_gets_the_outside_text() {
+        let mut memory = Memory::default();
+        let actions = Actions::new(Policy::default(), places(), &mut memory);
+        let rm = call("t1", "Bash", r#"{"command": "rm ../outside.txt"}"#);
+        let Check::Ask(question) = actions.check(&rm) else {
+            panic!("rm outside needs approval")
+        };
+        assert_eq!(question.offer, Offer::Nothing);
+        assert_eq!(
+            unanswered_text("Bash", &question.ask),
+            r"rm in 'D:\p\outside.txt' needs approval. The path is outside the working directories for this session ('D:\p\ws'). Allowing runs the command as written."
+        );
+        let two = Ask::ShellOutside {
+            command: "mkdir".into(),
+            path: PathBuf::from(r"D:\q\made"),
+            working: vec![PathBuf::from(r"D:\p\ws"), PathBuf::from(r"D:\p\ws\m")],
+        };
+        assert!(unanswered_text("Bash", &two).contains(r"session ('D:\p\ws', 'D:\p\ws\m')."));
     }
 
     /// An allowed call runs, a disabled tool is refused without a denial, and an interrupted call
