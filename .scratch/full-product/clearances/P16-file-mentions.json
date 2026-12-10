@@ -20,11 +20,12 @@
   "testName": "a_mentioned_file_is_attached_as_a_read",
   "read": ["fixtures/context/file-mentions-print.json", "fixtures/discovery/mention-submit-120x40.json", "fixtures/discovery/mention-submit-git-changes-120x40.json"],
   "tests": ["tests/context.rs"],
-  "source": [],
+  "source": ["src/main.rs", "src/domain.rs", "src/domain/context.rs", "src/domain/instructions.rs", "src/domain/session.rs", "src/application/chat.rs", "src/application/tools.rs", "src/adapters/output.rs", "src/adapters/output/anthropic.rs", "src/adapters/output/instructions.rs", "src/adapters/output/git.rs", "src/adapters/output/files.rs", "src/adapters/output/profile.rs", "src/adapters/input/cli.rs", "src/adapters/input/print.rs", "src/adapters/input/print/records.rs"],
   "narrowed": {
     "interactive": "the shell's attachment and its '⎿  Read README.md (3 lines)' row (mention-submit-120x40.json) are not delivered here: the request shape is shared, the row is P04's presentation and not drawn yet. Unverified.",
-    "unmeasured": "a binary file with a text extension, a file just under the limits, the comparator's 25000-token limit (only the byte limit is applied), a directory mention, a line range (@file#L1-2), quoted paths with spaces, image files, several mentions in one prompt, mentions in stream-json records and an instructions reminder together with a mention are not measured, unverified."
+    "unmeasured": "a binary file with a text extension, a file just under the limits, the comparator's 25000-token limit (only the byte limit is applied), a directory mention, a line range (@file#L1-2), quoted paths with spaces, image files, several mentions in one prompt and mentions in stream-json records are not measured, unverified. An instructions reminder together with a mention rests on the differential's observation (h-mention-with-instructions), queued for C07."
   },
+  "differential": "evidence c7f8f577-d5de-46a9-a247-4b02fa079132 checked e11fdfa: cases h-text, h-outside, h-binary, h-missing and h-oversized match (roles, the Read call's path, the numbered result, the block order, the oversized notice's path and size); case h-mention-with-instructions, outside any fixture, matches too: the prompt's message holds the Read result, the instructions reminder, the attribution reminder and the prompt. It is queued for C07.",
   "bootstrap": false,
   "clearedBy": "workflow under owner delegation (2026-12-09)"
 }

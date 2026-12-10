@@ -2,7 +2,7 @@
   "ticket": "P16",
   "entry": "Interactive instruction layouts: the Loaded rows of interactive-instruction-layouts-120x40. A child folder's AGENTS.md reminder after a Read's tool_result (ADR 0026's confirmation) is delivered where P21's Read is on the base, and narrowed otherwise.",
   "seam": "S2 (the pseudo console at 120x40), S3 (the requests at tools/mock-provider) and S4",
-  "conditions": "The shell's requests carry the same context as print mode's: the system field with the interactive client line, the instructions reminder with the same sources, order and kinds, the attribution reminder and the environment message. After a Read of a file in a folder below the working directory that holds AGENTS.md, the Read's tool_result is followed in the same user message by the nested reminder 'Contents of {absolute path}:', a blank line and the file's text, with the last block's cache_control, as in print mode (ADR 0026's owner confirmation, 2026-12-09), and the transcript draws '  ⎿  Loaded child\\AGENTS.md' (the path relative to the working directory, after '⎿' two spaces) under the '  Read 1 file' row. A file is attached once per session. Ryuzi's 'claude' layout counterpart is ~/.ryuzi/AGENTS.md, AGENTS.md in the parent and the workspace, the import, .ryuzi/rules/style.md and AGENTS.local.md. The Read tool ran on P20's base, which offers Read in the shell; P21 is not on the base.",
+  "conditions": "The shell's requests carry the same context as print mode's: the system field with the interactive client line, the instructions reminder with the same sources, order and kinds, the attribution reminder and the environment message. After a Read of a file in a folder below the working directory that holds AGENTS.md, the Read's tool_result is followed in the same user message by the nested reminder 'Contents of {absolute path}:', a blank line and the file's text, with the last block's cache_control, as in print mode (ADR 0026's owner confirmation, 2026-12-09), and the transcript draws '  ⎿  Loaded child\\AGENTS.md' (the path relative to the working directory; after '⎿' a space and a no-break space, as the shell's committed result rows have them) under the '  Read 1 file' row. A file is attached once per session. Ryuzi's 'claude' layout counterpart is ~/.ryuzi/AGENTS.md, AGENTS.md in the parent and the workspace, the import, .ryuzi/rules/style.md and AGENTS.local.md. The Read tool ran on P20's base, which offers Read in the shell; P21 is not on the base.",
   "evidence": {
     "F07": [
       "fixtures/context/interactive-instruction-layouts-120x40.json", "evidence 61d76d54-372c-45d8-9f7a-84536634d4bd",
@@ -15,12 +15,13 @@
   "testName": "the_shell_sends_the_context_and_draws_a_loaded_row_after_a_read",
   "read": ["fixtures/context/interactive-instruction-layouts-120x40.json"],
   "tests": ["tests/terminal_context.rs", "tests/common/shell.rs"],
-  "source": [],
+  "source": ["src/main.rs", "src/domain.rs", "src/domain/context.rs", "src/domain/instructions.rs", "src/domain/session.rs", "src/application/chat.rs", "src/application/tools.rs", "src/adapters/output.rs", "src/adapters/output/anthropic.rs", "src/adapters/output/instructions.rs", "src/adapters/output/git.rs", "src/adapters/output/files.rs", "src/adapters/output/profile.rs", "src/adapters/input/cli.rs", "src/adapters/input/print.rs", "src/adapters/input/print/records.rs", "src/adapters/input/tui.rs", "src/adapters/input/tui/conversation.rs"],
   "narrowed": {
     "sessionNamingRequest": "the comparator's first request is its session-naming helper to claude-haiku-5-5; Ryuzi sends no title request (no ticket has built it), so its first request is the prompt's. Not claimed.",
     "startScreen": "rows 2 to 4, 6 to 9 and 36 to 40 are the comparator's start screen and auto-mode notice, not compared by the fixture; Ryuzi starts in its default mode (ADR 0025).",
     "unmeasured": "AGENTS.local.md or rules in the agents layout, imports beyond one level, a scoped rule in the shell, a second read in the same folder, a Read the user must approve, 80x24 and Windows Terminal are not measured, unverified."
   },
+  "differential": "the_shell_sends_the_context_and_draws_a_loaded_row_after_a_read passes at e11fdfa on the pseudo console against the fixture's recorded rows and requests; the comparator was not re-run for this entry in this differential (no ms bound; its side is the fixture's evidence 61d76d54-372c-45d8-9f7a-84536634d4bd).",
   "bootstrap": false,
   "clearedBy": "workflow under owner delegation (2026-12-09)"
 }

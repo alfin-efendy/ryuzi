@@ -19,11 +19,12 @@
   "testName": "the_system_field_has_three_blocks_and_the_options_join_as_measured; the_prompt_source_does_not_move_the_reminders",
   "read": ["fixtures/context/system-prompt-options-print.json", "fixtures/context/prompt-sources-print.json"],
   "tests": ["tests/context.rs"],
-  "source": [],
+  "source": ["src/main.rs", "src/domain.rs", "src/domain/context.rs", "src/domain/instructions.rs", "src/domain/session.rs", "src/application/chat.rs", "src/application/tools.rs", "src/adapters/output.rs", "src/adapters/output/anthropic.rs", "src/adapters/output/instructions.rs", "src/adapters/output/git.rs", "src/adapters/output/files.rs", "src/adapters/output/profile.rs", "src/adapters/input/cli.rs", "src/adapters/input/print.rs", "src/adapters/input/print/records.rs"],
   "firstBlockProposal": "ADR 0044 leaves the first block's wording to P16. Proposed: 'Ryuzi {version}, {mode} mode.' with {mode} print or interactive. It names Ryuzi and its version where the comparator names its own, has no key-value form a vendor could read as a billing header, and is stable across runs of one build and mode, so that it does not change the cached prefix (the comparator's cc_version suffix varies per run; Ryuzi has no reason to vary it).",
   "narrowed": {
-    "unmeasured": "interactive mode's options, Remote Control, an empty option value, a directory, an unreadable file ('Error reading system prompt file: …' by static reading), CRLF, a BOM, a relative option path and the settings or environment sources the comparator also merges are not measured (ADR 0044); Ryuzi does not accept the options interactively, and reports an unreadable file as missing, unverified."
+    "unmeasured": "interactive mode's options, Remote Control, an empty option value, a directory, an unreadable file ('Error reading system prompt file: …' by static reading), CRLF, a BOM, a relative option path and the settings or environment sources the comparator also merges are not measured (ADR 0044); Ryuzi does not accept the options interactively, and reports a file that exists but cannot be read as 'Error reading system prompt file: {error}' (or 'append system prompt'), exit 1, unverified."
   },
+  "differential": "evidence c7f8f577-d5de-46a9-a247-4b02fa079132 checked e11fdfa: cases d-none, d-sp, d-sp-spf, d-asp, d-asp-aspf, d-sp-asp, d-spf-missing, d-aspf-missing, e-stdin, e-arg-stdin and e-two-records all match: three system blocks with cache_control on the second and third only, the identity block unchanged without an append option and switched with one, the main block replaced or added to with the measured joins, the reminders and the environment message unchanged, the missing-file lines, exit 1 and an empty temporary directory, and the reminders in the first prompt's message only with the breakpoint on the last block of a later request.",
   "bootstrap": false,
   "clearedBy": "workflow under owner delegation (2026-12-09)"
 }

@@ -27,11 +27,12 @@
     "fixtures/context/import-paths-and-cycles-print.json"
   ],
   "tests": ["tests/context.rs", "tests/common/mock.rs", "tests/common/mod.rs"],
-  "source": [],
+  "source": ["src/main.rs", "src/domain.rs", "src/domain/context.rs", "src/domain/instructions.rs", "src/domain/session.rs", "src/application/chat.rs", "src/application/tools.rs", "src/adapters/output.rs", "src/adapters/output/anthropic.rs", "src/adapters/output/instructions.rs", "src/adapters/output/git.rs", "src/adapters/output/files.rs", "src/adapters/output/profile.rs", "src/adapters/input/cli.rs", "src/adapters/input/print.rs", "src/adapters/input/print/records.rs"],
   "narrowed": {
     "approvalDialog": "the interactive external-imports dialog that sets hasAgentsMdExternalIncludesApproved (ADR 0043) is not measured; C07 is asked for its fixture, and it is not delivered. Print mode never asks, as measured.",
     "unmeasured": "imports to outside the workspace from AGENTS.local.md or a rules file, symbolic links, an import naming a directory, a non-.md target, a quoted or escaped path with spaces, an inline HTML comment, a '~' path when HOME and USERPROFILE differ, identical text in two files, rules in the user directory, and the approval key in a repository subfolder are not measured; Ryuzi applies the rules above to them by construction, unverified."
   },
+  "differential": "evidence c7f8f577-d5de-46a9-a247-4b02fa079132 checked e11fdfa (one run per side, comparator sha256 checked before the first and after the last run, refusing proxy 127.0.0.1:19280 with no listener, git egress guard with no stub line, the same 41 Credential Manager target names before and after): cases a-all, a-disabled, a-read-child, b-imports, b-rules-order, b-code-cycle-forms, b-scoped-read, c-external-unapproved and c-external-approved all match after ADR 0026's name mapping (sources' paths, kinds and texts, block kinds and order, the tool_result members and the attached file's reminder with its cache breakpoint, environment lines, stdout, stderr and exit status).",
   "bootstrap": false,
   "clearedBy": "workflow under owner delegation (2026-12-09)"
 }
