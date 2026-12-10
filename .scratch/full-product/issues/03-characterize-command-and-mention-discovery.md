@@ -58,6 +58,9 @@ Discover a command, an alias and a workspace mention; dismiss one and invoke ano
   - the menu's rows for a description with joined emoji sequences (ZWJ, flags, skin tones) on a host that draws them: the inbox conhost keeps only their first code point (entry 53);
   - front matter beyond entry 51's cases: a key with no value and nothing nested (`description:`), duplicate top-level keys, comments, and a further-indented line without a key after a plain value, which YAML folds into the value;
   - an agent's description with wide characters in the @ list, which Ryuzi cuts at 60 characters.
+- [ ] Queued by [P03](18-edit-a-draft-and-leave-the-terminal-clean.md) on 2026-12-10, in wave 9's fix round (P03's differential `99f99725-7a2f-4d31-a752-88a6b76a2ca4`, cases wr-notice, wr-notice-80 and wr-nomatch-21). [P03-wrap-cells.json](../clearances/P03-wrap-cells.json) relies on these observations, which P04's long80 and long120 did not reach, and no fixture records them: after a notice row or a no-match row that its words fill exactly, the next row holds one cell less.
+  - '/nosuch' and arguments whose 'Args from unknown skill: ' row fills the notice column exactly (110 cells at 120x40, 70 at 80x24), then words one cell short of a full row and ' dddd', put 'dddd' on a third row in both sizes.
+  - At 21 columns 'No commands match' fills the no-match row's 17-cell column exactly: the quoted draft '"/' and 13 'x' and '"' (16 cells) takes the next row, and with a 14th 'x' (17 cells) it takes the row after a blank one.
 
 ### Probe conditions
 

@@ -39,9 +39,13 @@ Observe a partial Turn, interrupt it, then submit another.
   - the session file after a follow-up.
 - [ ] Queued by [P03](18-edit-a-draft-and-leave-the-terminal-clean.md) on 2026-12-09, in wave 9 (its differential `694b6f36-cf78-48de-b5e2-598987e0358d`, cases zwj-wide-m and zwj-hard-m, runs r01 and r02). [P03-wrap-cells.json](../clearances/P03-wrap-cells.json) relies on these observations of a reply's rows, and no fixture records them. Characterize them interactively at 120x40 and at another width:
   - A word longer than the row after another word starts on that word's row unless that takes more rows: 'ab ' and 130 'x' give '● ab ' and 115 'x', then 15 'x'; 113 'w' and 130 'y' put the 'y' on the next rows, 118 and 12. A wide character that does not fit starts the next row: 'ws ' and 70 U+6F22 give 57, then 13.
-  - Spaces are kept as they are ('one  two   three'), and the space after an exactly full row is dropped (118 'z' and ' tail').
+  - Spaces are kept as they are ('one  two   three'), and after an exactly full row the next row is drawn from the next word (118 'z' and ' tail'); the next item refines this.
   - A sequence with a zero-width joiner in a row's last two cells: on the harness the comparator's row shows the joiner and the second emoji after the first, and Ryuzi's the first alone (P03 narrows it).
   - Leading spaces, tabs and the markdown the comparator renders in a reply were not run.
+- [ ] Queued by [P03](18-edit-a-draft-and-leave-the-terminal-clean.md) on 2026-12-10, in wave 9's fix round (the independent check `0a59ade9-9b6a-470f-883a-bb7feeb07bcf`, cases zwj-words-120-m, zwj-fullrow-m and zwj-fullrow-80-m, and P03's differential `99f99725-7a2f-4d31-a752-88a6b76a2ca4`). [P03-wrap-cells.json](../clearances/P03-wrap-cells.json) relies on these observations of a reply's rows, and no fixture records them. Characterize them interactively at 120x40 and 80x24:
+  - After a row its words fill exactly, the next row holds one cell less, though it is drawn from the next word at the usual column: at 120x40 the line 58 'x', 59 'y', 113 'z', 'dddd' puts 'dddd' on a third row, and with 58 'y' (a first row of 117 cells) on the second. The prose of zwj-words-120-m breaks after '... behind the' (118 cells), then after '... the sun goes' (113).
+  - The same rule's consequences: two words each as wide as the row leave a blank row between them; a word wider than the row after a full row is broken 117 and 13 at 120x40; a row that the cell and the next words fill is full in its turn, and so is a row a broken word fills; two spaces after a full row leave one visible at the next row's start.
+  - A submitted prompt's echo breaks the same way in its column three cells narrower than the screen: a first row of exactly 117 cells at 120x40 (77 at 80x24), then words one cell short of a full row and ' dddd', put 'dddd' on a third row.
 
 ### Probe conditions
 
