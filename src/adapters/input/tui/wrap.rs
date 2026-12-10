@@ -220,6 +220,83 @@ mod tests {
     }
 
     #[test]
+    fn after_a_full_row_the_space_starts_the_next_row_and_takes_one_of_its_cells() {
+        // The comparator's reply at 120x40 (evidence 0a59ade9-9b6a-470f-883a-bb7feeb07bcf,
+        // zwj-fullrow-m): the next row is drawn without the space but holds 117 cells, so its
+        // last word goes on to a third row; after a first row one cell short, the space ends that
+        // row and the next holds 118.
+        let full = format!("{} {}", "x".repeat(58), "y".repeat(59));
+        let short = format!("{} {}", "x".repeat(58), "y".repeat(58));
+        let z = "z".repeat(113);
+        assert_eq!(
+            hard(&format!("{full} {z} dddd"), 118),
+            [full.clone(), z.clone(), "dddd".to_owned()]
+        );
+        assert_eq!(
+            hard(&format!("{short} {z} dddd"), 118),
+            [format!("{short} "), format!("{z} dddd")]
+        );
+        // With a cell to spare the rows are the same either way.
+        let m = "m".repeat(118);
+        let n = "n".repeat(112);
+        assert_eq!(
+            hard(&format!("{m} {n} ooo"), 118),
+            [m.clone(), format!("{n} ooo")]
+        );
+        // The same at 80x24 (zwj-fullrow-80-m), in a 78-cell column.
+        let full = format!("{} {}", "x".repeat(38), "y".repeat(39));
+        let z = "z".repeat(73);
+        assert_eq!(
+            hard(&format!("{full} {z} dddd"), 78),
+            [full, z, "dddd".to_owned()]
+        );
+    }
+
+    #[test]
+    fn prose_after_a_full_row() {
+        // zwj-words-120-m (evidence 0a59ade9, runs r01 and r02): the first row ends exactly at
+        // 118 cells, so the second holds 117 and 'down' starts the third.
+        const SENTENCE: &str = "The quick brown fox jumps over the lazy dog and keeps running \
+                                across the open field until the sun goes down behind the far hills, ";
+        let rows = hard(SENTENCE.repeat(3).trim_end(), 118);
+        assert_eq!(
+            rows,
+            [
+                "The quick brown fox jumps over the lazy dog and keeps running across the open \
+                 field until the sun goes down behind the",
+                "far hills, The quick brown fox jumps over the lazy dog and keeps running across \
+                 the open field until the sun goes ",
+                "down behind the far hills, The quick brown fox jumps over the lazy dog and keeps \
+                 running across the open field until ",
+                "the sun goes down behind the far hills,",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_full_row_costs_the_next_one_a_cell_however_it_was_filled() {
+        // A word exactly as wide as the row after a full row starts a row of its own, leaving the
+        // row between blank but for the space.
+        assert_eq!(hard("abcde fghij", 5), ["abcde", " ", "fghij"]);
+        // A word wider than the row is broken from the row the space starts.
+        assert_eq!(hard("abcde fghijkl", 5), ["abcde", "fghi", "jkl"]);
+        // A row that the space and the next word fill is full in its turn.
+        assert_eq!(
+            hard("abcde fghi jkl mn", 5),
+            ["abcde", "fghi", "jkl ", "mn"]
+        );
+        // A word broken to fill its last row exactly.
+        assert_eq!(
+            hard("abcdefghij klm no", 5),
+            ["abcde", "fghij", "klm ", "no"]
+        );
+        // Spaces after a full row: the first starts the next row and is not drawn.
+        assert_eq!(hard("abcde  fg", 5), ["abcde", " fg"]);
+        // Only a lone space is left out: a row starting with a space that a mark joins keeps it.
+        assert_eq!(hard("abcde \u{301}fg", 5), ["abcde", " \u{301}fg"]);
+    }
+
+    #[test]
     fn a_path_breaks_by_cells_without_regard_to_separators() {
         let path = format!(r"D:\{}", "x".repeat(99));
         let rows = graphemes(&path, 78);

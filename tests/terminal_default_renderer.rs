@@ -302,6 +302,80 @@ fn a_reply_breaks_a_long_word_from_the_row_it_follows() {
     assert_eq!(capture.exit_code(), 0);
 }
 
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_reply_row_after_a_full_row_holds_one_cell_less() {
+    // The comparator at 120x40 and 80x24 (evidence 0a59ade9-9b6a-470f-883a-bb7feeb07bcf,
+    // zwj-fullrow-m and zwj-fullrow-80-m): after a reply row that its words fill exactly, the
+    // space at the break starts the next row, which is drawn without it and holds one cell less.
+    // The same line with a first row one cell short, and a line whose next row has a cell to
+    // spare, break as before.
+    for (columns, rows_high) in [(120, 40), (80, 24)] {
+        let column = columns - 2;
+        let full = format!(
+            "{} {}",
+            "x".repeat(column / 2 - 1),
+            "y".repeat(column - column / 2)
+        );
+        let short = format!(
+            "{} {}",
+            "x".repeat(column / 2 - 1),
+            "y".repeat(column - column / 2 - 1)
+        );
+        let z = "z".repeat(column - 5);
+        let m = "m".repeat(column);
+        let n = "n".repeat(column - 6);
+        let reply = format!("{full} {z} dddd\n\n{short} {z} dddd\n\n{m} {n} ooo");
+        let probe = Probe::new();
+        let workspace = probe.dir("ws");
+        probe.seed_profile(&[&workspace]);
+        let mock = MockProvider::start(&probe.dir("mock"), &reply);
+        let mut steps = vec![
+            composer(),
+            sleep("idle", 2500),
+            text("a", "a"),
+            keys("submit", &["Enter"]),
+            wait_for("reply", " ooo"),
+            sleep("reply-w", 1000),
+        ];
+        steps.extend(exit_steps());
+        let extra = [
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.to_owned()),
+        ];
+        let capture = probe.launch_with(&[], &workspace, (columns, rows_high), &steps, &extra);
+        let screen = capture.screen("reply-w");
+        let rows: Vec<String> = (0..rows_high)
+            .map(|index| row(screen, index).replace('\u{a0}', " "))
+            .collect();
+        let echo = rows
+            .iter()
+            .position(|text| text == "❯ a")
+            .expect("the echo");
+        let transcript = [
+            String::new(),
+            format!("● {full}"),
+            format!("  {z}"),
+            "  dddd".to_owned(),
+            String::new(),
+            format!("  {short}"),
+            format!("  {z} dddd"),
+            String::new(),
+            format!("  {m}"),
+            format!("  {n} ooo"),
+        ];
+        for (offset, text) in transcript.iter().enumerate() {
+            let index = echo + 1 + offset;
+            assert_eq!(
+                &rows[index], text,
+                "{columns}x{rows_high}: transcript row {index}"
+            );
+        }
+        mock.finish();
+        assert_eq!(capture.exit_code(), 0, "{columns}x{rows_high}");
+    }
+}
+
 /// A grapheme of a workspace name: its text, the cells the header counts for it, and what the
 /// pseudo console showed for it in the comparator's header (header-emoji-and-combining-paths
 /// -120x40.json).
