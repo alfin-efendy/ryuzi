@@ -1026,9 +1026,11 @@ impl Conversation {
                     _ => None,
                 });
                 if let Some(blocks) = results {
-                    let interrupted = Content::Text(format!("{INTERRUPTED}\n"));
-                    blocks.push(interrupted.clone());
-                    let marker = Message::UserBlocks(vec![interrupted]);
+                    blocks.push(Content::Text(format!("{INTERRUPTED}\n")));
+                    // The journal keeps the marker without its LF, which a reopened Session sends
+                    // as it is (P13 differential, evidence 3cc1f419-b4cc-491a-b920-69a12d728110;
+                    // fixtures/sessions/esc-interrupt-resume-120x40.json).
+                    let marker = Message::UserBlocks(vec![Content::Text(INTERRUPTED.to_owned())]);
                     self.record(|journal| journal.message(&marker));
                 }
                 self.chat.finish_with(messages);

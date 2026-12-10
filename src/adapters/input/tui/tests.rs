@@ -2708,7 +2708,8 @@ fn a_reopened_esc_interrupted_call_is_shown_as_live_and_closed_once() {
         assert_eq!(shell.screen()[8..=10], no_result_rows(command));
     }
     let rejected = Content::ToolResult(ToolResult::not_run("toolu_c06w8_000002", REJECTION));
-    let marker = Content::Text("[Request interrupted by user for tool use]\n".into());
+    // Kept, and sent after a reopen, without the LF the live request carries.
+    let marker = Content::Text("[Request interrupted by user for tool use]".into());
     assert_eq!(
         kept(&path),
         [
