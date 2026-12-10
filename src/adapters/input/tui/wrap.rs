@@ -38,10 +38,12 @@ pub fn words(text: &str, width: usize) -> Vec<String> {
 }
 
 /// Breaks `text` into rows at most `width` cells wide as the comparator wraps a notice or the
-/// no-match row (evidence 72a1d676, long80 and long120): each line at single spaces, filling
-/// rows greedily, the space at a break ending the row it follows; after a row that is exactly
-/// full, the space is dropped. A word wider than a row is broken by grapheme, from the row it
-/// follows unless that takes more rows than starting a new one.
+/// no-match row (evidence 72a1d676, long80 and long120) and a reply's lines (evidence
+/// 0a59ade9-9b6a-470f-883a-bb7feeb07bcf, zwj-fullrow-m, zwj-fullrow-80-m and zwj-words-120-m):
+/// each line at single spaces, filling rows greedily, the space at a break ending the row it
+/// follows. After a row that is exactly full, the space starts the next row, which is drawn
+/// without it but holds one cell less. A word wider than a row is broken by grapheme, from the row
+/// it follows unless that takes more rows than starting a new one.
 pub fn hard(text: &str, width: usize) -> Vec<String> {
     let width = width.max(1);
     text.split('\n')
@@ -54,10 +56,11 @@ fn hard_line(line: &str, width: usize) -> Vec<String> {
     for (index, word) in line.split(' ').enumerate() {
         let length = cells(word);
         let mut used = rows.last().map_or(0, |row| cells(row));
-        if index > 0 && used >= width {
-            rows.push(String::new());
-            used = 0;
-        } else if index > 0 {
+        if index > 0 {
+            if used >= width {
+                rows.push(String::new());
+                used = 0;
+            }
             push(&mut rows, " ");
             used += 1;
         }
@@ -75,7 +78,19 @@ fn hard_line(line: &str, width: usize) -> Vec<String> {
         }
         push(&mut rows, word);
     }
+    for row in rows.iter_mut().skip(1) {
+        *row = unseen_space(std::mem::take(row));
+    }
     rows
+}
+
+/// A row after a line's first as the comparator draws it: without the lone space a break after a
+/// full row started it with, unless nothing would be left to see.
+fn unseen_space(row: String) -> String {
+    match row.graphemes(true).next() {
+        Some(" ") if cells(&row[1..]) > 0 => row[1..].to_owned(),
+        _ => row,
+    }
 }
 
 /// Adds `word` to the last row and the ones after it, grapheme by grapheme, starting a row at
@@ -230,7 +245,7 @@ mod tests {
         let z = "z".repeat(113);
         assert_eq!(
             hard(&format!("{full} {z} dddd"), 118),
-            [full.clone(), z.clone(), "dddd".to_owned()]
+            [full.clone(), format!("{z} "), "dddd".to_owned()]
         );
         assert_eq!(
             hard(&format!("{short} {z} dddd"), 118),
@@ -248,7 +263,7 @@ mod tests {
         let z = "z".repeat(73);
         assert_eq!(
             hard(&format!("{full} {z} dddd"), 78),
-            [full, z, "dddd".to_owned()]
+            [full, format!("{z} "), "dddd".to_owned()]
         );
     }
 
