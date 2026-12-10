@@ -91,6 +91,57 @@ pub fn trust_dialog(
     rows
 }
 
+/// The add-directory dialog's rows, from the blank row above its rule to its footer, in the
+/// comparator's layout and words with Ryuzi's name, re-wrapped (ADR 0003;
+/// fixtures/authorization/read-outside-prompt-120x40.json, cases[1]). `focus` is 0 for 'No, start
+/// without it' and 1 for 'Yes, add it'.
+pub fn add_directory_dialog(width: usize, folder: &Path, focus: usize, armed: bool) -> Vec<String> {
+    let text = width.saturating_sub(2);
+    let indent = |rows: Vec<String>| rows.into_iter().map(|row| format!(" {row}"));
+    let mut rows = vec![
+        String::new(),
+        rule(width),
+        " Adding a new directory:".into(),
+    ];
+    rows.push(String::new());
+    rows.extend(indent(wrap::characters(&folder.to_string_lossy(), text)));
+    rows.push(String::new());
+    let question = "This session hasn't worked here before. Is this a directory you created or \
+                    one you trust?";
+    rows.extend(indent(wrap::words(question, text)));
+    let able = format!(
+        "{PRODUCT}'ll be able to read, edit, and execute files here. Its skills, commands, and \
+         agents load and can run commands, and so can the git settings of its repository. Your \
+         answer holds for this session. Starting {PRODUCT} in this directory and trusting it \
+         there lasts, and covers its whole repository or everything below it."
+    );
+    rows.extend(indent(wrap::words(&able, text)));
+    rows.push(String::new());
+    rows.push(" Security guide".into());
+    rows.push(String::new());
+    for (index, label) in ["No, start without it", "Yes, add it"].iter().enumerate() {
+        let marker = if index == focus { '❯' } else { ' ' };
+        rows.push(format!(" {marker} {label}"));
+    }
+    rows.push(String::new());
+    let footer = if armed {
+        CTRL_C_HINT
+    } else {
+        "Enter to confirm · Esc to exit"
+    };
+    rows.push(format!(" {footer}"));
+    rows
+}
+
+/// The information notice of a launch that started without the folders `--add-dir` named
+/// (fixtures/authorization/read-outside-prompt-120x40.json, cases[2]).
+pub fn started_without(folders: &[String]) -> String {
+    format!(
+        "Started without --add-dir {} · use /add-dir to add a directory",
+        folders.join(", ")
+    )
+}
+
 /// The notice on stderr when a fullscreen start failed and this launch uses the classic
 /// renderer. The terminal wraps it.
 pub fn strike_notice() -> String {
@@ -439,6 +490,8 @@ pub struct Frame<'a> {
     pub notice: Option<String>,
     pub footer: Option<&'static str>,
     pub model: Option<String>,
+    /// The information notice under the header, after [`INFO`].
+    pub info: Option<String>,
     pub startup: Option<String>,
     pub spinner: Option<String>,
     pub panel: Option<Vec<String>>,
@@ -458,6 +511,10 @@ const SCROLLED: &str = "Jump to bottom (ctrl+End) ↓";
 /// The glyph and space before each row of a notice under the header
 /// (evidence 9073b279-a8ab-44a8-8a15-b92411b8c6d4, a-project-haiku).
 const STARTUP: &str = "▎ ";
+
+/// The glyph and space before an information notice under the header, whose later rows are two
+/// cells in (fixtures/authorization/read-outside-prompt-120x40.json, cases[2]).
+const INFO: &str = "ℹ ";
 
 /// The footer of the detailed transcript, as far as Ryuzi offers its keys.
 pub const DETAILED_FOOTER: &str = "  Showing detailed transcript · ctrl+o to toggle";
@@ -606,6 +663,7 @@ impl Frame<'_> {
         above.extend(header(width, self.workspace, self.model.as_deref()));
         above.push(String::new());
         above.extend(self.message.map(String::from));
+        above.extend(info_rows(self.info.as_deref(), width));
         above.extend(startup_rows(self.startup.as_deref(), width));
         let mut prompts = Vec::new();
         for entry in self.transcript {
@@ -678,19 +736,43 @@ fn startup_rows(startup: Option<&str>, width: usize) -> Vec<String> {
         .collect()
 }
 
+/// The information notice under the header, its text wrapped at spaces two cells in, the first
+/// row after [`INFO`]: 'ℹ Started without --add-dir {folder} · use /add-dir to add a directory'
+/// breaks after 'add a' once it passes the screen's width
+/// (fixtures/authorization/read-outside-prompt-120x40.json, cases[2]).
+fn info_rows(info: Option<&str>, width: usize) -> Vec<String> {
+    let Some(text) = info else {
+        return Vec::new();
+    };
+    wrap::words(text, width.saturating_sub(2).max(1))
+        .into_iter()
+        .enumerate()
+        .map(|(index, row)| match index {
+            0 => format!("{INFO}{row}"),
+            _ => format!("  {row}"),
+        })
+        .collect()
+}
+
 /// The classic renderer's rows printed once above its frame: the header, then the message, if
-/// any, between blank rows, and the notice under the header.
+/// any, between blank rows, the information notice and the notice under the header.
 pub fn classic_header(
     width: usize,
     workspace: &str,
     message: Option<&str>,
     model: Option<&str>,
+    info: Option<&str>,
     startup: Option<&str>,
 ) -> Vec<String> {
     let mut rows = header(width, workspace, model);
     rows.push(String::new());
     if let Some(message) = message {
         rows.push(message.into());
+        rows.push(String::new());
+    }
+    let info = info_rows(info, width);
+    if !info.is_empty() {
+        rows.extend(info);
         rows.push(String::new());
     }
     let startup = startup_rows(startup, width);
@@ -1563,7 +1645,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            classic_header(40, frame.workspace, Some(CLASSIC_ON), None, None)[3..],
+            classic_header(40, frame.workspace, Some(CLASSIC_ON), None, None, None)[3..],
             ["", CLASSIC_ON, "", ""]
         );
         let rows = classic_frame(40, 24, &frame);
@@ -1590,5 +1672,48 @@ mod tests {
             echo("/tui fullscreen"),
             ["❯ /tui fullscreen", "", "", ""].map(String::from)
         );
+    }
+
+    /// fixtures/authorization/read-outside-prompt-120x40.json, cases[1]: the add-directory
+    /// dialog's rows at 120 columns, with Ryuzi's name, its default on 'No, start without it'.
+    #[test]
+    fn the_add_directory_dialog_asks_about_the_folder() {
+        let rows = add_directory_dialog(120, Path::new(r"D:\p\outside"), 0, false);
+        assert_eq!(rows[0], "");
+        assert_eq!(rows[1], rule(120));
+        assert_eq!(rows[2], " Adding a new directory:");
+        assert_eq!(rows[4], r" D:\p\outside");
+        assert_eq!(
+            rows[6],
+            " This session hasn't worked here before. Is this a directory you created or one you \
+             trust?"
+        );
+        assert!(rows[7].starts_with(" Ryuzi'll be able to read, edit, and execute files here."));
+        let last = rows.len() - 1;
+        // The fixture's rows 10 to 16, as its row 6 question and three rows of text above them.
+        assert_eq!(last, 16);
+        assert_eq!(rows[last - 5], " Security guide");
+        assert_eq!(rows[last - 3], " ❯ No, start without it");
+        assert_eq!(rows[last - 2], "   Yes, add it");
+        assert_eq!(rows[last], " Enter to confirm · Esc to exit");
+        let yes = add_directory_dialog(120, Path::new(r"D:\p\outside"), 1, false);
+        assert_eq!(yes[last - 2], " ❯ Yes, add it");
+    }
+
+    /// fixtures/authorization/read-outside-prompt-120x40.json, cases[2] and its outsideLength
+    /// rule: the notice is 62 cells plus the folder's length; it takes one row up to a folder of
+    /// 58 characters and breaks after 'add a' from 59.
+    #[test]
+    fn the_started_without_notice_wraps_after_add_a() {
+        let folder = |length: usize| format!(r"D:\{}", "f".repeat(length - 3));
+        let notice = |length: usize| info_rows(Some(&started_without(&[folder(length)])), 120);
+        let fits = notice(58);
+        assert_eq!(fits.len(), 1);
+        assert_eq!(cells(&fits[0]), 120);
+        assert!(fits[0].starts_with("ℹ Started without --add-dir D:\\"));
+        let wrapped = notice(59);
+        assert_eq!(wrapped.len(), 2);
+        assert!(wrapped[0].ends_with(" · use /add-dir to add a"));
+        assert_eq!(wrapped[1], "  directory");
     }
 }

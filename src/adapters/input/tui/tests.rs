@@ -87,6 +87,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         conversation,
         housekeeping: None,
         transcript: Vec::new(),
+        info: None,
         scroll: 0,
         boot,
     }
