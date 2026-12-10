@@ -37,6 +37,7 @@ Create, continue, fork, export and reopen a disposable Session; repeat with pers
 - [x] Wave 8 entry 7: interactive `--fork-session`, `--session-id` and `--no-session-persistence`.
 - [x] Wave 8 entry 8: interactive `/export` without an argument, absolute and `..` paths, and workspace paths of 40 to 45 characters.
 - [ ] The items under [Still open after wave 8](#still-open-after-wave-8).
+- [ ] Raised by P13 (wave 9): how `--continue` redraws a call the user refused at the permission prompt (No), where the live transcript says 'Did not run 1 call'; whether print `-c` continues a Session made in the shell; and interactive `--resume <uuid>` when the UUID names no Session (the line, the screen and the exit status).
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
 

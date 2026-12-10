@@ -23,8 +23,10 @@
     "rows": "without the held-stream Turn the fixture's rows move up by the six rows it takes (rows 6 to 14 of launches 2 and 3 are absent): the tool-call prompt is drawn at row 6 and its call rows at 8 to 10, 'After continue.' at row 12, its reply at 14 and its completion row at 16.",
     "titleRequests": "the claude-haiku-5-5 session-title requests: Ryuzi sends none (ADR 0007).",
     "timedRows": "rows 35 and 39 stay blank as in every Ryuzi launch (ADR 0018, ADR 0025).",
-    "exitHint": "as in P13-reopen-unknown-outcome.json: the exit's 'Resume this session with:' rows are not drawn."
+    "exitHint": "as in P13-reopen-unknown-outcome.json: the exit's 'Resume this session with:' rows are not drawn.",
+    "liveLayout": "launch 1's live screen differs only by the comparator's auto-mode notice on rows 5 to 9 (ADR 0025), which moves its transcript four rows down; the reopened launches draw no notice on either side."
   },
+  "differential": "evidence 3cc1f419-b4cc-491a-b920-69a12d728110 (case esctool under conpty-capture at 120x40 on conhost, one run per side, the comparator's pin checked before and after, refusing proxy 127.0.0.1:19260, git egress stub with nothing logged). Batch tty-b1 at 2d87237 found one difference: after a reopen the comparator sends '[Request interrupted by user for tool use]' without the LF the live request carries, where Ryuzi sent the LF. 5fe7404 records the marker without it. Batch tty-b2 at 5fe7404: the screens after `--continue`, after 'After continue.', after `--resume {S1}` and after 'After resume.' match on rows 5 to 34 after the fixture's normalizations, and the three claude-opus-5-5 requests match, including the rejected tool_result and the marker in one user message, one 'No response requested.' and no new synthetic record in launch 3. Rows 35 and 39 differ as narrowed.timedRows says.",
   "bootstrap": false,
   "clearedBy": "workflow under owner delegation (2026-12-09)"
 }

@@ -18,8 +18,10 @@
   "source": ["src/adapters/output/journal.rs", "src/domain/journal.rs", "src/application/session.rs", "src/adapters/input/print.rs"],
   "narrowed": {
     "byteCounts": "the tear's byte counts (602 bytes kept of a 1205-byte record, a 658-byte G line) are the probe's choice on the comparator's own record; Ryuzi's test tears its own reply record at its middle byte, the shape the fixture describes.",
-    "otherTears": "a tear inside a prompt or result record, in the first line, a BOM and CRLF line ends are not covered by the fixture and are not claimed beyond the general rule (a line that fails its checksum is skipped)."
+    "otherTears": "a tear inside a prompt or result record, in the first line, a BOM and CRLF line ends are not covered by the fixture and are not claimed beyond the general rule (a line that fails its checksum is skipped).",
+    "memoryFolder": "the comparator's project folder also holds its empty memory/ (private layout, not claimed)."
   },
+  "differential": "evidence 3cc1f419-b4cc-491a-b920-69a12d728110 checked 1a50458 (batch print-b1) and 5fe7404 (batch print-b3, the final commit), with the same outcomes (batch print-b1, cases tornT_c, tornG_c, tornT_r and tornG_r, one run per side; each side's own reply record cut at its middle, with the 32 NUL bytes and the garbage tail in the G cases): on both sides steps 2 and 3 exit 0 with empty stderr and the same session_id, step 2's request is [user 'First prompt.'], [assistant 'No response requested.'], [user 'Second prompt.'] and step 3's adds [assistant 'Reply two.'], [user 'Third prompt.']; the torn bytes are kept and followed by an LF, and still kept after step 3; no backup, lock or side file beside the journal.",
   "bootstrap": false,
   "clearedBy": "workflow under owner delegation (2026-12-09)"
 }
