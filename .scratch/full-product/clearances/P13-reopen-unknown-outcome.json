@@ -1,0 +1,32 @@
+{
+  "ticket": "P13",
+  "entry": "Reopen with the valid prefix and the outcome unknown, with no automatic replay: killed-action-continue-120x40 (--continue at 120x40), and print-killed-action's --continue and --resume in print mode.",
+  "seam": "S4 (the reopened journal, the counted harmless effect counter.txt and the kill of the process alone), S3 (the next request's messages at tools/mock-provider), S1 (print streams and exit status) and S2 (the reopened transcript at 120x40)",
+  "conditions": "Print mode, both orders of print-killed-action.json (kill-c: step 2 `-c -p`, step 3 `--resume {S1} -p`; kill-r: the reverse): after the run was ended with TerminateProcess during an allowed Bash call (`echo started >> counter.txt && ping -n 30 127.0.0.1`, the profile's user settings allowing Bash), the next run finds the same Session, keeps every record before the kill unchanged, and before its prompt appends one user record holding a tool_result for the unanswered tool use, is_error true, with the comparator's text '[Tool call interrupted: the session ended before this call's result was recorded, so its outcome is unknown. Check whether it took effect before relying on it or running it again.]' (a short functional message that names no product, kept under ADR 0025), then one assistant record 'No response requested.' (model '<synthetic>'). Its request sends [user 'Count and wait.'], [assistant tool_use], [user tool_result as above, members type, content, is_error, tool_use_id], [assistant 'No response requested.'], [user 'Next prompt.']; it answers with exit 0, empty stderr and the JSON result naming the same session_id, and the Action does not run again (counter.txt keeps one line). The repair is written once: the third run appends no new synthetic record and sends the second run's history and reply before its own prompt. Interactive, killed-action-continue-120x40.json: launch 1 records its Session as print mode does (entrypoint 'cli'); after the whole process tree was ended, `--continue` opens the session written last in the working directory's project (print sessions are not continued interactively, resume-picker-and-continue-120x40.json), sends nothing before a prompt, and draws the transcript from the journal: row 6 '❯ Count and wait.', row 8 '  No result recorded for 1 call', row 9 '  ⎿  $ echo started >> counter.txt && ping -n 30 127.0.0.1', row 10 '  ⎿  Interrupted · What should Ryuzi do instead?' (identity substituted, ADR 0001). The next prompt is drawn at row 12, its reply at row 14 and the completion row at row 16; its request carries the same synthetic result and 'No response requested.', and the Action is not run again. Interactive `--continue` with no interactive session in the project writes 'No conversation found to continue' on row 0 of the main screen and exits 1 with no request (resume-picker-and-continue-120x40.json, launch 8 and printSessionsOnly).",
+  "evidence": {
+    "F06": [
+      "fixtures/sessions/print-killed-action.json (steps 2 and 3)", "evidence ecb5d2b3-6730-4b17-8251-e077c08372ab",
+      "fixtures/sessions/killed-action-continue-120x40.json", "evidence 21dad7ad-deb0-4916-8cc2-50aa9cf8677e",
+      "fixtures/sessions/resume-picker-and-continue-120x40.json (launch 8 and printSessionsOnly only: --continue with no interactive session)",
+      "docs/adr/0010-credentials-rejected-prompts-headless-consent-and-journal.md (part 4)",
+      "docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md",
+      "docs/adr/0001-parity-contract.md"
+    ]
+  },
+  "gates": ["D0"],
+  "predecessors": [],
+  "builtOn": "p20/w9-p20-tool-loop-approvals at f650096 (see P13.json)",
+  "testName": "print_reopens_a_killed_action_with_its_outcome_unknown_and_never_runs_it_again; a_reopened_turn_left_at_an_action_gets_its_outcome_unknown_and_no_response; continue_shows_a_killed_call_and_sends_its_unknown_outcome_once; continue_without_an_interactive_session_refuses",
+  "read": ["fixtures/sessions/print-killed-action.json", "fixtures/sessions/killed-action-continue-120x40.json", "fixtures/sessions/resume-picker-and-continue-120x40.json"],
+  "tests": ["tests/sessions.rs", "src/domain/journal.rs", "src/adapters/input/tui/tests.rs"],
+  "source": ["src/domain/journal.rs", "src/domain/action.rs", "src/application/session.rs", "src/adapters/output/journal.rs", "src/adapters/input/print.rs", "src/adapters/input/tui.rs", "src/adapters/input/tui/conversation.rs", "src/main.rs"],
+  "narrowed": {
+    "exitHint": "the comparator's 'Resume this session with:' and '{command} --resume {S1}' rows after exit (launch 2's last step) are not delivered: they appear on every interactive exit path of C02, C03, C04 and C07's fixtures, including sessions with no prompt, and P03 left them to M3 (P03.json). Drawing them changes P03's exit contract and every exit test; they stay unverified and are raised for P14 (continue a named Session), which owns how a Session is named and offered again.",
+    "timedRows": "rows 35 and 39 (the effort notice and the auto-mode footer) stay blank as in every Ryuzi launch (ADR 0018, ADR 0025).",
+    "titleRequest": "launch 1's claude-haiku-5-5 session-title request: Ryuzi sends none (ADR 0007).",
+    "childProcesses": "print-killed-action.json's 'processesAfterKillingClaudeOnly' (the Bash tree keeps running when only the comparator is ended) is not claimed: Ryuzi's command runs in a job object that ends it when Ryuzi's last handle closes (P20-interrupt-during-tool-call.json), so ending Ryuzi alone also ends its command. The journal and the no-replay contract are the same either way.",
+    "recordKinds": "the comparator's own record kinds and counts (23 records at the kill, 14 and 11 appended) are its private format (ADR 0010); Ryuzi's records are compared by what they hold and their order, not by kind or count."
+  },
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-09)"
+}

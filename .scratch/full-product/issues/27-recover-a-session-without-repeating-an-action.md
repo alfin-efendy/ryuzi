@@ -14,11 +14,11 @@ Requires gates: D0, M1, M2
 
 Predecessors: none
 
-Clearance: pending
+Clearance: recorded
 
 Integrated: pending
 
-Blocked by: [Milestone entry](../../../plans/README.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md).
+Blocked by: [Milestone entry](../../../plans/README.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md). Wave 9's six entries are cleared under owner delegation (2026-12-09) against C06's wave 5 and wave 8 fixtures and ADRs 0010, 0015 and 0027: [durable records](../clearances/P13.json), [reopen with the outcome unknown](../clearances/P13-reopen-unknown-outcome.json), [a torn last record](../clearances/P13-torn-record.json), [the exclusive writer](../clearances/P13-exclusive-writer.json), [Esc and reopen](../clearances/P13-esc-and-reopen.json) (its tool-call half; the held-stream half is unverified) and [the reopen paths](../clearances/P13-reopen-paths.json). The branch builds on P20 (`p20/w9-p20-tool-loop-approvals`), whose integration is pending with the owner.
 
 ## Delivery
 

@@ -1,0 +1,30 @@
+{
+  "ticket": "P13",
+  "entry": "Esc during a held stream and during a tool call, then reopening: esc-interrupt-resume-120x40.",
+  "seam": "S2 (the shell at 120x40: the live and the reopened transcript), S3 (the reopened prompts' requests) and S4 (the journal across three launches)",
+  "conditions": "The tool-call half of esc-interrupt-resume-120x40.json. Launch 1: an allowed Bash call (`ping -n 30 127.0.0.1`) interrupted by Esc while it runs gets the rejection as its tool_result (ADR 0025) and '[Request interrupted by user for tool use]' after it, both recorded in the journal when the Turn stops; no completion record is written for the interrupted Turn. Launch 2, `--continue`: the transcript is drawn from the journal as it was shown live ('❯ Ping the loopback address.', '  No result recorded for 1 call', '  ⎿  $ ping -n 30 127.0.0.1', '  ⎿  Interrupted · What should Ryuzi do instead?'); nothing is sent before a prompt; 'After continue.' sends [user 'Ping the loopback address.'], [assistant tool_use], [user: the rejected tool_result and the marker in one message], [assistant 'No response requested.'], [user 'After continue.'], and the synthetic reply is stored once, with the Turn's reply and its completion record ('✻ Worked for {elapsed} · done {clock}'). Launch 3, `--resume {S1}`: the same transcript, then '❯ After continue.', '● Later reply.' and the completion row; 'After resume.' sends launch 2's history, then [assistant 'Later reply.'], [user 'After resume.'], with no new synthetic record.",
+  "evidence": {
+    "F06": [
+      "fixtures/sessions/esc-interrupt-resume-120x40.json (the tool-call half)", "evidence 59642ccb-ed18-44d5-9db8-212937c5f46a",
+      "fixtures/terminal/esc-during-tool-call-120x40.json (the live Esc, P20)",
+      "docs/adr/0010-credentials-rejected-prompts-headless-consent-and-journal.md (part 4)",
+      "docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md"
+    ]
+  },
+  "gates": ["D0"],
+  "predecessors": [],
+  "builtOn": "p20/w9-p20-tool-loop-approvals at f650096 (see P13.json); the live Esc during a tool call is P20's (P20-interrupt-during-tool-call.json)",
+  "testName": "a_reopened_esc_interrupted_call_is_shown_as_live_and_closed_once; resume_by_id_shows_the_finished_turns_and_owes_nothing",
+  "read": ["fixtures/sessions/esc-interrupt-resume-120x40.json"],
+  "tests": ["src/adapters/input/tui/tests.rs", "src/domain/journal.rs"],
+  "source": ["src/adapters/input/tui.rs", "src/adapters/input/tui/conversation.rs", "src/domain/journal.rs", "src/application/session.rs", "src/main.rs"],
+  "narrowed": {
+    "heldStream": "not delivered: Esc during a held stream ('● Held', '∷ Interrupted · What should Ryuzi do instead?' and the '[Request interrupted by user]' record with the partial reply stored with stop_reason null) needs the shell's interrupt of a held stream, which no ticket has built on this base (fixtures/terminal/esc-interrupt-then-second-prompt-120x40.json is F05's; P10's interrupt engine covers print mode only). The journal therefore never holds such a Turn. Unverified until the interactive stream interrupt lands; its reopening then follows the same rule (a chain ending on the user's side is closed once by 'No response requested.').",
+    "rows": "without the held-stream Turn the fixture's rows move up by the six rows it takes (rows 6 to 14 of launches 2 and 3 are absent): the tool-call prompt is drawn at row 6 and its call rows at 8 to 10, 'After continue.' at row 12, its reply at 14 and its completion row at 16.",
+    "titleRequests": "the claude-haiku-5-5 session-title requests: Ryuzi sends none (ADR 0007).",
+    "timedRows": "rows 35 and 39 stay blank as in every Ryuzi launch (ADR 0018, ADR 0025).",
+    "exitHint": "as in P13-reopen-unknown-outcome.json: the exit's 'Resume this session with:' rows are not drawn."
+  },
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-09)"
+}

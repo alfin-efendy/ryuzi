@@ -1,0 +1,27 @@
+{
+  "ticket": "P13",
+  "entry": "The Session journal's durable start and result records for an Action, and their order on disk: print-create, and print-killed-action (a Bash Action killed between its start and its result). ADR 0010 and ADR 0015.",
+  "seam": "S4 (the packaged binary's Session journal in a fresh profile and workspace, its file left after exit and after a kill, and the workspace's counted harmless effect), with S1 (piped streams and exit status) and S3 (tools/mock-provider's recorded requests)",
+  "conditions": "Every print run (text, json and stream-json output, and stream-json input) records its Session in Ryuzi's own journal under ADR 0010 part 4, at Ryuzi's profile path (ADR 0004): {data}/projects/{projectKey}/{sessionId}.jsonl, where {data} is RYUZI_CONFIG_DIR or ~/.ryuzi and {projectKey} is the working directory's absolute path with every character outside A-Z, a-z and 0-9 replaced by '-' (print-create.json). One fresh UUID v4 names the Session: the JSON result's session_id, every stream-json record's session_id, every record's sessionId and the file's name (Ryuzi sends no session header, ADR 0017). The file is UTF-8 without BOM, one compact JSON object per line, each ended by LF, appended and flushed durably record by record; each record carries a CRC-32 checksum of its own bytes as its last member (ADR 0010). Records with a uuid form one parentUuid chain from a prompt record with a null parent. Order on disk: the Turn's prompt before its first request; each reply's blocks as soon as the reply is complete and before any Action it asks for runs (the Action's durable start); each Action's tool_result as soon as the Action has one, a cancelled or missing result included (the durable result); then the next request. A run killed while an Action runs leaves the file ending with the reply that holds the tool_use and no result (print-killed-action.json step 1); a clean exit leaves only the journal (the writer's lock file is removed, ADR 0015). The record kinds and member names are Ryuzi's own, not the comparator's: print-create.json lists the comparator's 24 records (api-request-route, queue-operation, atis-latch, attachments, api-request-blob and the like) as its private format, which ADR 0001 and ADR 0010 do not mirror; Ryuzi holds the records that rebuild the Conversation History: prompts, replies, results and system messages. A write that fails, or a writer that no longer owns the Session, ends the Turn before any further request or Action (ADR 0010).",
+  "evidence": {
+    "F06": [
+      "fixtures/sessions/print-create.json", "evidence 6eff9fba-7a4a-44a3-8104-c312ecbe6ccb",
+      "fixtures/sessions/print-killed-action.json (step 1)", "evidence ecb5d2b3-6730-4b17-8251-e077c08372ab",
+      "docs/adr/0010-credentials-rejected-prompts-headless-consent-and-journal.md (part 4)",
+      "docs/adr/0015-compare-persistent-files-not-transient-ones.md",
+      "docs/adr/0004-own-profile-and-environment-namespace.md",
+      "docs/adr/0001-parity-contract.md"
+    ]
+  },
+  "gates": ["D0"],
+  "predecessors": [],
+  "builtOn": "p20/w9-p20-tool-loop-approvals at f650096, which contains main at c6633a9 (no merge was needed). P20 passed its checks on that branch (P20.json, evidence e20af053) and its integration is pending with the owner; P13 builds on its executed Actions as the owner directed. P13 has no ticket predecessor.",
+  "conditionalPrerequisites": "M2 does not hold the ticket back (ADR 0029). The writer-handoff and crash contract is ADR 0010 part 4 (settled), so the format is Ryuzi's own and may change before a format freeze.",
+  "testName": "print_creates_one_session_named_by_its_id; print_records_an_actions_start_before_it_runs_and_no_result_when_killed; a_reply_is_recorded_before_its_actions_and_each_result_as_it_comes; records_round_trip_with_their_checksums; the_project_key_replaces_every_character_outside_ascii_letters_and_digits",
+  "read": ["fixtures/sessions/print-create.json", "fixtures/sessions/print-killed-action.json"],
+  "tests": ["tests/sessions.rs", "tests/common/mod.rs", "tests/common/mock.rs", "src/application/tools.rs", "src/adapters/output/journal.rs"],
+  "source": ["src/main.rs", "src/domain.rs", "src/domain/action.rs", "src/domain/journal.rs", "src/application.rs", "src/application/session.rs", "src/application/tools.rs", "src/adapters/output.rs", "src/adapters/output/journal.rs", "src/adapters/output/process.rs", "src/adapters/output/anthropic.rs", "src/adapters/input/cli.rs", "src/adapters/input/print.rs", "src/adapters/input/print/records.rs"],
+  "narrowed": {},
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-09)"
+}
