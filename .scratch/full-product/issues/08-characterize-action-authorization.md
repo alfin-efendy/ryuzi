@@ -56,6 +56,12 @@ Raised by P20 (wave 9), open:
 - [ ] Interactive 120x40, the Write prompt: its rows, title (static reading of `modules/chunk-9mrg4cy5.js`: ' Create file'), question and choices for a new file in the workspace, and what each choice does. P20 draws ' Create file' with the Edit prompt's question and choices.
 - [ ] Interactive 120x40, a permission prompt's arrival during a Turn: keys typed in the composer just before a call's prompt is drawn (a digit, Enter, Esc, a pasted batch arriving as one write), and a call that asks while a dialog opened during the Turn is open (bare `/login`'s menu, a key half entered). Which takes each key, whether a key can answer a prompt not yet drawn, and when the prompt appears. P20 drops every key read before a frame shows its prompt and holds the prompt until the open dialog closes (its own handling, after the standards review of 17550dc).
 
+Raised by [P21](35-read-or-search-permitted-files.md) (wave 9), open:
+
+- [ ] Interactive 120x40, `--add-dir`: Esc and Ctrl+C on the add-directory dialog ('Esc to exit'), two folders on one `--add-dir`, a folder that already has a trust entry, a missing folder and a folder inside the workspace. Also the line the comparator leaves on the main screen after 'No, start without it', 'Starting without {folder}…' on its first row once it ended (P21 differential, evidence `f717eba1-e3bd-4662-8e9b-5f3fdc40570e`, batch i1, e13-adddir-no and e13-adddir-no-wrap-len; P21 writes it since `0bb1ed8`), and that line with two folders. The dialog's first frame drew '   No, start without it' without its pointer in every run of that batch (it appears by the step 1.5 s later); measure when the pointer appears.
+- [ ] Interactive 120x40: a Glob or Grep whose folder lies outside the working directories, and a Read outside them in acceptEdits: the prompt's rows and choices. P21 asks with its own ' {tool}' layout and the folder choice for Glob and Grep.
+- [ ] Interactive 120x40, a Read an ask rule matches: the comparator's frame right after Enter showed '  Waiting for permission…' and the composer before the prompt appeared (P21 differential, batch i1, read-user-ask-accept-edits steps p1-enter and p2-enter); measure when the prompt appears. P21 draws the prompt in that frame.
+
 ### Probe conditions
 
 All entries share these conditions, unless an entry says otherwise:
