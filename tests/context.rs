@@ -42,6 +42,17 @@ const LABELS: [(&str, &str); 3] = [
     ("local", "the user's private instructions for this project"),
 ];
 
+/// Expected sources as written in a case: each one's path in the probe folder, kind and text.
+type Wanted = Vec<(&'static str, &'static str, String)>;
+/// A mention case: its name, the prompt, the files placed and the file it attaches with its
+/// numbered text, if any.
+type MentionCase = (
+    &'static str,
+    &'static str,
+    Vec<(&'static str, Vec<u8>)>,
+    Option<(&'static str, &'static str)>,
+);
+
 /// Probe-owned instruction text for `tag`, ending with one LF as the fixtures' files do.
 fn marker(tag: &str) -> String {
     format!("P16 probe marker {tag}: this line is probe-owned instruction text.\n")
@@ -375,7 +386,7 @@ fn plain_environment(ws: &str) -> Vec<String> {
 /// never read; and `RYUZI_DISABLE_AGENTS_MDS` removes the whole block.
 #[test]
 fn instruction_files_follow_the_comparators_layouts() {
-    let cases: Vec<(&str, Case, Vec<(&str, &str, String)>)> = vec![
+    let cases: Vec<(&str, Case, Wanted)> = vec![
         (
             "AGENTS.md alone",
             Case::new(&[("workspace/AGENTS.md", marker("ws-AGENTS.md"))]),
@@ -1511,7 +1522,7 @@ fn each_workspace_sends_only_its_own_context() {
 /// start of the environment message, with its path and size.
 #[test]
 fn a_mentioned_file_is_attached_as_a_read() {
-    let cases: Vec<(&str, &str, Vec<(&str, Vec<u8>)>, Option<(&str, &str)>)> = vec![
+    let cases: Vec<MentionCase> = vec![
         (
             "workspace text file",
             "Summarize @notes.txt please",

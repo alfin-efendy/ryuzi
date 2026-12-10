@@ -128,6 +128,7 @@ impl Running {
             description: None,
             phase,
             started: now,
+            loaded: Vec::new(),
         });
         shown.tool.clone_from(&call.name);
         shown.command = call.text("command").map(str::to_owned);
@@ -164,7 +165,9 @@ impl Running {
     }
 
     /// A call that ran collapses to one row naming what ran, once the reply after it ends
-    /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json: 'Ran 1 shell command').
+    /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json: 'Ran 1 shell command'), with a
+    /// row under it for each file a read attached (fixtures/context/
+    /// interactive-instruction-layouts-120x40.json: '⎿  Loaded child\CLAUDE.md', ADR 0026).
     fn collapse_call(&mut self, transcript: &mut Vec<Entry>) {
         if let Some(call) = self.call.take_if(|call| call.phase == Phase::Ran) {
             let row = match call.tool.as_str() {
@@ -172,7 +175,18 @@ impl Running {
                 "Read" => "  Read 1 file".to_owned(),
                 _ => format!("  Ran 1 {}", noun(&call.tool)),
             };
-            transcript.push(Entry::Row(row));
+            match call.loaded.is_empty() {
+                true => transcript.push(Entry::Row(row)),
+                false => {
+                    let mut rows = vec![row];
+                    rows.extend(
+                        call.loaded
+                            .iter()
+                            .map(|file| format!("  ⎿ \u{a0}Loaded {file}")),
+                    );
+                    transcript.push(Entry::Rows(rows));
+                }
+            }
         }
     }
 
@@ -195,6 +209,8 @@ struct Call {
     description: Option<String>,
     phase: Phase,
     started: Instant,
+    /// The files the call's read attached, named relative to the working directory.
+    loaded: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -293,6 +309,8 @@ enum Event {
     Running,
     /// The call ran or was refused.
     Answered(Report),
+    /// The read that ran attached these files, named relative to the working directory.
+    Loaded(Vec<String>),
     /// The Turn ended: with the shell's Actions, the Turn and the messages it added.
     End(Result<Option<tools::Turn>, TurnError>),
 }
@@ -821,6 +839,7 @@ impl Conversation {
                         description: None,
                         phase: Phase::Streaming,
                         started: now,
+                        loaded: Vec::new(),
                     });
                 }
                 Ok(Event::Delta(Delta::ToolInput(text))) => {
@@ -850,6 +869,11 @@ impl Conversation {
                     }
                 }
                 Ok(Event::Answered(report)) => running.answered(&report, transcript),
+                Ok(Event::Loaded(files)) => {
+                    if let Some(call) = &mut running.call {
+                        call.loaded.extend(files);
+                    }
+                }
                 Ok(Event::End(result)) => break result,
                 Err(TryRecvError::Empty) => return,
                 Err(TryRecvError::Disconnected) => {
@@ -1237,6 +1261,7 @@ fn start(outgoing: Outgoing, actions: Option<SharedActions>, now: Instant) -> Ru
                         let _ = steps.send(match step {
                             Step::Running => Event::Running,
                             Step::Answered(_, _, report) => Event::Answered(report.clone()),
+                            Step::Loaded(files) => Event::Loaded(files.to_vec()),
                         });
                     },
                     &stop,

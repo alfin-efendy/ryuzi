@@ -6,6 +6,7 @@
 //! Turn ends, so that consent always covers everything the next prompt sends.
 
 use super::action::Content;
+use super::context::Attachment;
 use super::model::ModelRef;
 
 /// One message of the Conversation History.
@@ -20,6 +21,9 @@ pub enum Message {
     /// A system message in the history, such as the one that announces working directories added
     /// during the Session.
     System(String),
+    /// The files a prompt's mentions attached, just before the prompt, as if the Model had read
+    /// them (fixtures/context/file-mentions-print.json).
+    Attached(Vec<Attachment>),
 }
 
 /// Why a request would be sent.

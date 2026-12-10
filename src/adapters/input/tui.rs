@@ -29,8 +29,8 @@ use ratatui::{Terminal, TerminalOptions, Viewport};
 
 use super::cli;
 use crate::adapters::output::{
-    agents, commands, credentials, files, git_ignore, history, process, profile, settings,
-    temporary, tools,
+    agents, commands, credentials, files, git_ignore, history, instructions, process, profile,
+    settings, temporary, tools,
 };
 use crate::application::chat::{Chat, Credential};
 use crate::application::model::{ModelSources, Origin};
@@ -38,6 +38,7 @@ use crate::application::tools::{Actions, Effects};
 use crate::application::workspace::{Opening, Profile};
 use crate::domain::agent;
 use crate::domain::command::Catalog;
+use crate::domain::context::SystemOptions;
 use crate::domain::mention;
 use crate::domain::permission::{self, Places, Policy, Rule};
 use crate::domain::renderer::{self, Launch, Pending, Renderer, Verdict, HEALTHY_AFTER};
@@ -317,13 +318,20 @@ fn session<P: Profile>(
             unsaved(&error, file.as_deref(), home.as_deref())
         })
     });
+    // The instruction files and the rest of the context are read once the Workspace is open and
+    // trusted, and go with every prompt's request (ADR 0026, ADR 0044).
+    let (context, attachments) =
+        instructions::session("interactive", &workspace, &SystemOptions::default(), &[]);
+    chat.set_context(context);
+    let actions = shell_actions(&workspace, &launch.permissions);
+    if let (Some(attachments), Ok(mut shared)) = (attachments, actions.lock()) {
+        shared.attach_with(Box::new(attachments));
+    }
     let mut shell = Shell {
         shown,
         composer: Composer::new(catalog, Some(Box::new(paths))).with_agents(agents),
-        conversation: conversation(chat, launch.models, &workspace, save).with_actions(
-            shell_actions(&workspace, &launch.permissions),
-            rule_saver(&workspace),
-        ),
+        conversation: conversation(chat, launch.models, &workspace, save)
+            .with_actions(actions, rule_saver(&workspace)),
         housekeeping: Some(housekeeping(&workspace)),
         workspace,
         session: history::new_session_id(),

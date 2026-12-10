@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use super::tools::ToolSpec;
 use crate::domain::action::ToolUse;
+use crate::domain::context::Context;
 use crate::domain::model::{ModelRef, Offer, SelectedModel, Unresolved};
 use crate::domain::session::{Choice, Denied, Intent, Login, Message, Session};
 use crate::domain::turn::{Reply, TurnError};
@@ -38,12 +39,14 @@ pub struct Catalog {
     pub default: Option<String>,
 }
 
-/// One request: the Model ID, unchanged, the messages it carries and the tools it offers.
+/// One request: the Model ID, unchanged, the messages it carries, the tools it offers and the
+/// Session's context around the messages.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
     pub model: String,
     pub messages: Vec<Message>,
     pub tools: Vec<ToolSpec>,
+    pub context: Arc<Context>,
 }
 
 /// A part of a streamed reply.
@@ -246,6 +249,8 @@ pub struct Chat {
     session: Session,
     /// The tools a submitted prompt's request offers.
     tools: Vec<ToolSpec>,
+    /// The context a submitted prompt's request carries.
+    context: Arc<Context>,
 }
 
 impl Chat {
@@ -257,12 +262,18 @@ impl Chat {
             access: Vec::new(),
             session: Session::default(),
             tools: Vec::new(),
+            context: Arc::default(),
         }
     }
 
     /// Offers `tools` with every submitted prompt from now on.
     pub fn offer(&mut self, tools: Vec<ToolSpec>) {
         self.tools = tools;
+    }
+
+    /// Sends `context` with every submitted prompt from now on.
+    pub fn set_context(&mut self, context: Context) {
+        self.context = Arc::new(context);
     }
 
     /// Uses `credential`, from the environment variable `variable`, for `provider` in this
@@ -525,6 +536,7 @@ impl Chat {
                 model: model.id,
                 messages,
                 tools: self.tools.clone(),
+                context: self.context.clone(),
             },
         })
     }
@@ -545,6 +557,7 @@ impl Chat {
                 model: model.id,
                 messages: self.session.history().to_vec(),
                 tools: Vec::new(),
+                context: Arc::default(),
             },
         })
     }

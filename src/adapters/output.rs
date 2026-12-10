@@ -1,7 +1,7 @@
 //! Adapters that read and write state outside the process, and carry requests to Providers: the
-//! profile and project files, the global git ignore file, the prompt history, the repository a
-//! Workspace is in, the temporary directory, other processes, the Anthropic Messages API, and the
-//! shell and files Actions use.
+//! profile and project files, the instruction files, the global git ignore file, the prompt
+//! history, the repository a Workspace is in and what git says about it, the temporary directory,
+//! other processes, the Anthropic Messages API, and the shell and files Actions use.
 
 pub mod agents;
 pub mod anthropic;
@@ -9,9 +9,11 @@ pub mod commands;
 pub mod credentials;
 pub mod files;
 mod front_matter;
+pub mod git;
 pub mod git_ignore;
 pub mod history;
 mod http;
+pub mod instructions;
 pub mod process;
 pub mod profile;
 #[cfg(test)]

@@ -12,6 +12,7 @@ use std::sync::Arc;
 use serde_json::{Map, Value};
 
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
+use crate::domain::context::nested_reminder;
 use crate::domain::permission::{
     self, Ask, Call, Decision, Denial, Grant, Mode, Places, Policy, Rule, Source,
 };
@@ -160,6 +161,14 @@ pub trait Effects {
     fn is_dir(&self, path: &Path) -> bool;
 }
 
+/// The files a tool's read attaches after its result, behind a port: a child folder's instruction
+/// file and the rules whose paths cover the file read (ADR 0026; fixtures/context/
+/// ancestor-local-user-print.json and imports-and-rules-print.json).
+pub trait Attachments {
+    /// The files a read of `path` attaches that were not attached before, each with its text.
+    fn after_read(&mut self, path: &Path) -> Vec<(PathBuf, String)>;
+}
+
 /// What happened to a call, as records report it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Report {
@@ -260,6 +269,8 @@ pub enum Step<'a> {
     Running,
     /// A call ran or was refused: its result, and how it is reported.
     Answered(&'a ToolUse, &'a ToolResult, &'a Report),
+    /// The read that just ran attached these files, named relative to the working directory.
+    Loaded(&'a [String]),
 }
 
 /// The rule a prompt's second choice saves for a command without a path target: its first word
@@ -288,12 +299,13 @@ fn directories_added(dirs: &[PathBuf]) -> String {
 }
 
 /// The Actions of a Session: the policy and places calls are judged against, the effects they
-/// may have, and the files read so far, which Edit may change.
+/// may have, the files read so far, which Edit may change, and what a read attaches.
 pub struct Actions<E: Effects> {
     policy: Policy,
     places: Places,
     effects: E,
     read: Vec<PathBuf>,
+    attachments: Option<Box<dyn Attachments + Send>>,
 }
 
 impl<E: Effects> Actions<E> {
@@ -303,7 +315,33 @@ impl<E: Effects> Actions<E> {
             places,
             effects,
             read: Vec::new(),
+            attachments: None,
         }
+    }
+
+    /// Attaches what `attachments` finds after each read that runs.
+    pub fn attach_with(&mut self, attachments: Box<dyn Attachments + Send>) {
+        self.attachments = Some(attachments);
+    }
+
+    /// The files the read `call` that ran attaches, each with its text.
+    fn after_read(&mut self, call: &ToolUse) -> Vec<(PathBuf, String)> {
+        let (Some(attachments), Some(path)) = (&mut self.attachments, call.text("file_path"))
+        else {
+            return Vec::new();
+        };
+        attachments.after_read(&self.places.resolve(Path::new(path)))
+    }
+
+    /// `path` as the transcript names it: relative to the working directory when it is inside
+    /// it.
+    fn shown(&self, path: &Path) -> String {
+        self.places
+            .root()
+            .and_then(|root| path.strip_prefix(root).ok())
+            .unwrap_or(path)
+            .display()
+            .to_string()
     }
 
     /// Whether `path` was read, or written, in this Session, ignoring case as Windows does.
@@ -684,7 +722,7 @@ fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 /// A file's lines numbered from 1, each number and its line joined by a tab, as the Read tool
 /// returns them (fixtures/settings/permission-rule-forms-print.json: 'alpha' and LF give
 /// '1\talpha\n2\t').
-fn numbered(text: &str) -> String {
+pub fn numbered(text: &str) -> String {
     text.split('\n')
         .enumerate()
         .map(|(index, line)| format!("{}\t{line}", index + 1))
@@ -798,6 +836,20 @@ pub fn run_turn<E: Effects>(
             }
             observe(Step::Answered(call, &result, &report));
             results.push(Content::ToolResult(result));
+            // A read that ran attaches what it finds after its result, in the same message.
+            if call.name == "Read" && matches!(report, Report::Ran { .. }) {
+                let attached = actions.after_read(call);
+                if !attached.is_empty() {
+                    let shown: Vec<String> = attached
+                        .iter()
+                        .map(|(path, _)| actions.shown(path))
+                        .collect();
+                    for (path, text) in &attached {
+                        results.push(Content::Text(nested_reminder(path, text)));
+                    }
+                    observe(Step::Loaded(&shown));
+                }
+            }
             stopped = report == Report::Rejected;
         }
         let mut messages = vec![Message::UserBlocks(results)];

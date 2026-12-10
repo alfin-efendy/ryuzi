@@ -139,7 +139,8 @@ impl ToolRun {
         Json::parse(line)
     }
 
-    /// The tool_result blocks of the last user message of request `index` (counted from 0).
+    /// The tool_result blocks of the last user message of request `index` (counted from 0),
+    /// without the cache breakpoint the last block carries, which the fixtures do not compare.
     fn tool_results(&self, index: usize) -> Vec<Json> {
         let body = &self.bodies()[index];
         let message = body["messages"].array().last().unwrap().clone();
@@ -148,7 +149,16 @@ impl ToolRun {
             .array()
             .iter()
             .filter(|block| block["type"].str() == "tool_result")
-            .cloned()
+            .map(|block| match block {
+                Json::Object(members) => Json::Object(
+                    members
+                        .iter()
+                        .filter(|(name, _)| name != "cache_control")
+                        .cloned()
+                        .collect(),
+                ),
+                other => other.clone(),
+            })
             .collect()
     }
 
@@ -172,6 +182,26 @@ impl ToolRun {
     }
 }
 
+/// A request's messages without Ryuzi's environment message, which follows the first prompt's
+/// message (P16; fixtures/context/prompt-sources-print.json).
+fn conversation(body: &Json) -> Vec<Json> {
+    body["messages"]
+        .array()
+        .iter()
+        .filter(|message| {
+            let text = match &message["content"] {
+                Json::String(text) => text.as_str(),
+                content => content
+                    .array()
+                    .first()
+                    .and_then(|block| block.get("text"))
+                    .map_or("", Json::str),
+            };
+            !(message["role"].str() == "system" && text.starts_with("# Environment"))
+        })
+        .cloned()
+        .collect()
+}
 /// Starts `command` with piped streams and stdin closed at once, and waits for its output.
 fn feed(command: &mut Command) -> Output {
     let mut child = command
@@ -341,7 +371,7 @@ fn print_denies_a_bash_call_that_needs_approval() {
         );
         // The second request repeats the tool_use block as streamed.
         let body = &run.bodies()[1];
-        let assistant = &body["messages"].array()[1];
+        let assistant = &conversation(body)[1];
         assert_eq!(assistant["role"].str(), "assistant", "{name}");
         let tool_use = &assistant["content"].array()[0];
         assert_eq!(tool_use["type"].str(), "tool_use", "{name}");
@@ -1820,7 +1850,7 @@ fn print_conforms_a_tool_uses_input_to_its_schema() {
     let conformed = r#"{"command":"mkdir marker","description":"Create a marker directory"}"#;
     let denial = run.result()["permission_denials"].array()[0].clone();
     assert_eq!(denial["tool_input"].to_text(), conformed);
-    let echo = run.bodies()[1]["messages"].array()[1]["content"].array()[0].clone();
+    let echo = conversation(&run.bodies()[1])[1]["content"].array()[0].clone();
     assert_eq!(echo["input"].to_text(), conformed);
 
     let files = Setup {
@@ -1853,7 +1883,7 @@ fn print_conforms_a_tool_uses_input_to_its_schema() {
         ["file_path", "old_string", "new_string", "replace_all"]
     );
     assert_eq!(denial["tool_input"]["replace_all"], Json::Bool(false));
-    let echo = run.bodies()[2]["messages"].array()[3]["content"].array()[0].clone();
+    let echo = conversation(&run.bodies()[2])[3]["content"].array()[0].clone();
     assert_eq!(
         names(&echo["input"]),
         ["replace_all", "file_path", "old_string", "new_string"]

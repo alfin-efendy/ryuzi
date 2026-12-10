@@ -1,12 +1,15 @@
 //! Pure decisions and the data they work on, free of terminal, network and filesystem I/O: the
 //! rules of a Turn, of opening a Workspace, of a Model's identity and of the renderer a launch
-//! falls back to after a failed fullscreen start, of finding a command, an agent or a mention, and
-//! of whether an Action may run.
+//! falls back to after a failed fullscreen start, of finding a command, an agent or a mention, of
+//! whether an Action may run, and of the context a request carries and the instruction files'
+//! text.
 
 pub mod action;
 pub mod agent;
 pub mod command;
+pub mod context;
 pub mod fuzzy;
+pub mod instructions;
 pub mod mention;
 pub mod model;
 pub mod permission;

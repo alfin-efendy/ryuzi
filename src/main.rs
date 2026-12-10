@@ -13,11 +13,12 @@ use adapters::output::anthropic::{Anthropic, Event};
 use adapters::output::credentials::{Memory, Protected};
 use adapters::output::profile::{self, GlobalState};
 use adapters::output::tools::Local;
-use adapters::output::{git_ignore, repository, settings, temporary};
+use adapters::output::{files, git_ignore, instructions, repository, settings, temporary};
 use application::chat::{Chat, LogoutError, Provider};
 use application::model::ModelSources;
 use application::tools::Actions;
 use application::workspace::{Opening, Profile};
+use domain::context::{Context, SystemOptions};
 use domain::permission::{Launch, Places, Policy, Source, SourceSettings};
 use domain::session::Message;
 use domain::workspace::{ProjectValues, TrustRoot};
@@ -57,6 +58,18 @@ fn main() -> ExitCode {
             None => cli::unsupported(),
         },
         Ok(Invocation::Print(mut options)) => {
+            // The system prompt options' files are read before anything else (fixtures/context/
+            // system-prompt-options-print.json: a missing one ends the run with nothing left).
+            let system = match system_options(&options.system) {
+                Ok(system) => system,
+                Err(message) => return cli::refuse(&message, 1),
+            };
+            let workspace = env::current_dir().unwrap_or_default();
+            let added: Vec<PathBuf> = options
+                .add_dirs
+                .iter()
+                .map(|dir| instructions::normalize(&workspace.join(dir)))
+                .collect();
             let (project_env, notices) = print_settings();
             let var = |name: &str| {
                 let same = |other: &String| match cfg!(windows) {
@@ -80,7 +93,12 @@ fn main() -> ExitCode {
                     .unwrap_or_default(),
             };
             let anthropic = Anthropic::from_vars(var).map(Arc::new);
-            let actions = print_actions(&options.permissions);
+            let mut actions = print_actions(&options.permissions, &added);
+            let (context, attachments) =
+                instructions::session("print", &workspace, &system, &added);
+            if let Some(attachments) = attachments {
+                actions.attach_with(Box::new(attachments));
+            }
             let tools = actions.offered();
             let mut chat = chat_with(anthropic.clone());
             let provider = match sources.pick() {
@@ -99,18 +117,22 @@ fn main() -> ExitCode {
                 provider.map(|(provider, model)| {
                     let send = {
                         let model = model.clone();
-                        move |messages: &[Message], event: &mut dyn FnMut(Event)| {
+                        move |messages: &[Message],
+                              context: &Context,
+                              event: &mut dyn FnMut(Event)| {
                             // Housekeeping, as on the comparator, once before the run's first
                             // request: a failure does not stop the turn.
                             if std::mem::take(&mut ignore_local_settings) {
                                 let _ = git_ignore::ignore_local_settings();
                             }
-                            provider.converse(&model, messages, &tools, event)
+                            provider.converse(&model, messages, &tools, context, event)
                         }
                     };
                     (model, send)
                 }),
                 actions,
+                context,
+                &|prompt| files::attachments(prompt, &workspace),
             )
         }
         Ok(Invocation::AuthStatus { text }) => {
@@ -171,6 +193,32 @@ fn main() -> ExitCode {
     }
 }
 
+/// The system prompt options with their files read: a file's text as it is, joined to the text
+/// option as the comparator joins them (fixtures/context/system-prompt-options-print.json). A
+/// missing file gives the measured line, with the path as given.
+fn system_options(system: &cli::SystemPrompt) -> Result<SystemOptions, String> {
+    let read = |path: &Option<String>, what: &str| -> Result<Option<String>, String> {
+        let Some(path) = path else {
+            return Ok(None);
+        };
+        match std::fs::read(path) {
+            Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                Err(format!("Error: {what} file not found: {path}"))
+            }
+            Err(error) => Err(format!(
+                "Error reading {} file: {error}",
+                what.to_lowercase()
+            )),
+        }
+    };
+    Ok(SystemOptions::from_parts(
+        system.replace.clone(),
+        read(&system.replace_file, "System prompt")?,
+        system.append.clone(),
+        read(&system.append_file, "Append system prompt")?,
+    ))
+}
 /// The environment's key for the Anthropic adapter, when it is set and not blank.
 fn environment_key(anthropic: &Anthropic) -> Option<tui::EnvironmentKey> {
     let credential = anthropic.credential()?;
@@ -213,9 +261,10 @@ fn chat_with(anthropic: Option<Arc<Anthropic>>) -> Chat {
 
 /// Print mode's Actions in the current directory: the command line's permissions over the user,
 /// project and local settings files, an untrusted workspace's project allow rules dropped, judged
-/// against the workspace and the home directory, with Git Bash and the local files. A console
+/// against the workspace, the `added` directories and the home directory, with Git Bash and the
+/// local files. A console
 /// interrupt stops a running command (fixtures/print/interrupt-during-tool-call.json).
-fn print_actions(launch: &Launch) -> Actions<Local> {
+fn print_actions(launch: &Launch, added: &[PathBuf]) -> Actions<Local> {
     let workspace = env::current_dir().unwrap_or_default();
     let trusted = print_trust(&workspace).1;
     let sources = settings::permission_settings(&workspace);
@@ -223,8 +272,10 @@ fn print_actions(launch: &Launch) -> Actions<Local> {
         .iter()
         .map(|(source, settings)| (*source, settings))
         .collect();
+    let mut working = vec![workspace];
+    working.extend(added.iter().cloned());
     let places = Places {
-        working: vec![workspace],
+        working,
         home: profile::home_dir(),
     };
     let effects = Local::new(|name| env::var(name).ok(), true);

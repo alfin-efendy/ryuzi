@@ -19,6 +19,7 @@ use crate::adapters::output::settings::PROJECT_FILE;
 use crate::adapters::output::temporary;
 use crate::application::tools::{self, run_turn, Actions, Answer, Cancel, Effects};
 use crate::domain::action::ToolUse;
+use crate::domain::context::{Attachment, Context};
 use crate::domain::session::Message;
 pub(super) use crate::domain::turn::is_blank;
 use crate::domain::turn::{Reply, TurnError, Usage};
@@ -33,6 +34,9 @@ const STREAM_JSON_NEEDS_VERBOSE: &str =
 /// ADR 0020's line for print mode without a configured Model.
 const NO_MODEL: &str = "Error: No model is configured. Pass --model, set \"model\" in settings, or set ANTHROPIC_MODEL.";
 
+/// Reads the files a prompt's mentions attach, with the notices for those too large to attach.
+pub type Attach<'a> = dyn Fn(&str) -> (Vec<Attachment>, Vec<String>) + 'a;
+
 /// Why print mode has no Provider to send a prompt to.
 pub enum Unconfigured {
     /// No Model is configured, and Ryuzi has none of its own (ADR 0020).
@@ -44,8 +48,10 @@ pub enum Unconfigured {
 }
 
 /// Reads the prompt from the prompt argument and stdin and answers it on stdout with `provider`,
-/// the configured Model's ID and the request that sends the history and the prompt to it, after
-/// writing `notices` to stderr. The input errors, then the stream-json output check, then a
+/// the configured Model's ID and the request that sends the history and the prompt to it with the
+/// Session's `context`, after writing `notices` to stderr. The files the prompt's mentions name
+/// are attached before it as `attach` reads them, and the notices for those too large open the
+/// environment message (fixtures/context/file-mentions-print.json). The input errors, then the stream-json output check, then a
 /// missing Model, are reported before anything is sent. Without a usable Provider the prompt is
 /// not answered yet; that, and a missing Model, leave nothing behind. With stream-json input the
 /// prompts are the user records on stdin instead.
@@ -54,14 +60,16 @@ pub fn run<F, E>(
     notices: &[String],
     provider: Result<(String, F), Unconfigured>,
     mut actions: Actions<E>,
+    context: Context,
+    attach: &Attach<'_>,
 ) -> ExitCode
 where
-    F: FnMut(&[Message], &mut dyn FnMut(Event)) -> Result<Reply, TurnError>,
+    F: FnMut(&[Message], &Context, &mut dyn FnMut(Event)) -> Result<Reply, TurnError>,
     E: Effects,
 {
     let started = Instant::now();
     if options.records {
-        return answer_records(notices, provider, actions, started);
+        return answer_records(notices, provider, actions, &context, started);
     }
     let prompt = read_input(options.prompt.as_deref());
     if let Some(message) = input_error(&prompt) {
@@ -72,10 +80,17 @@ where
         temporary::create_directory();
         return cli::refuse(STREAM_JSON_NEEDS_VERBOSE, 1);
     }
-    let Some((model, mut send)) = configured(provider, notices) else {
+    let Some((model, mut request)) = configured(provider, notices) else {
         return ExitCode::FAILURE;
     };
-    let messages = [Message::User(prompt)];
+    let (attached, oversized) = attach(&prompt);
+    let context = context.with_notices(&oversized);
+    let mut send = |wire: &[Message], event: &mut dyn FnMut(Event)| request(wire, &context, event);
+    let mut messages = Vec::new();
+    if !attached.is_empty() {
+        messages.push(Message::Attached(attached));
+    }
+    messages.push(Message::User(prompt));
     if options.output == OutputFormat::StreamJson {
         let mut records = Records::new(model, actions.mode());
         records.init(&actions);
@@ -118,10 +133,11 @@ fn answer_records<F, E>(
     notices: &[String],
     provider: Result<(String, F), Unconfigured>,
     mut actions: Actions<E>,
+    context: &Context,
     started: Instant,
 ) -> ExitCode
 where
-    F: FnMut(&[Message], &mut dyn FnMut(Event)) -> Result<Reply, TurnError>,
+    F: FnMut(&[Message], &Context, &mut dyn FnMut(Event)) -> Result<Reply, TurnError>,
     E: Effects,
 {
     let prompts = match records::read_prompts(&read_stdin()) {
@@ -136,9 +152,10 @@ where
         temporary::create_directory();
         return ExitCode::SUCCESS;
     }
-    let Some((model, mut send)) = configured(provider, notices) else {
+    let Some((model, mut request)) = configured(provider, notices) else {
         return ExitCode::FAILURE;
     };
+    let mut send = |wire: &[Message], event: &mut dyn FnMut(Event)| request(wire, context, event);
     let mut records = Records::new(model, actions.mode());
     let mut history = Vec::new();
     for (turn, prompt) in records::turns(prompts).into_iter().enumerate() {

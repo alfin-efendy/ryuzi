@@ -476,7 +476,7 @@ pub fn read_prompts(input: &str) -> Result<Vec<String>, Unread> {
             serde_json::from_str(line).map_err(|_| Unread::Malformed(malformed(line)))?;
         let message = &record["message"];
         match (record["type"].as_str(), message["role"].as_str()) {
-            (Some("user"), Some("user")) => match message["content"].as_str() {
+            (Some("user"), Some("user")) => match text_content(&message["content"]) {
                 Some(text) => prompts.push(text.to_owned()),
                 None => return Err(Unread::Unsupported),
             },
@@ -484,6 +484,20 @@ pub fn read_prompts(input: &str) -> Result<Vec<String>, Unread> {
         }
     }
     Ok(prompts)
+}
+
+/// A user record's text: its string content, or a list of one text block, which is sent as the
+/// one text block it is (fixtures/context/prompt-sources-print.json, two stream-json user records).
+/// Other lists are not read yet.
+fn text_content(content: &Value) -> Option<&str> {
+    match content {
+        Value::String(text) => Some(text),
+        Value::Array(blocks) => match blocks.as_slice() {
+            [block] if block["type"] == "text" => block["text"].as_str(),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// The prompts of the Turns that user records written at once run: the first record's as soon
