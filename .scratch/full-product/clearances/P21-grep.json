@@ -1,0 +1,18 @@
+{
+  "ticket": "P21",
+  "entry": "Grep, built natively into the single executable with no external rg: the modes, flags and result shapes of grep-tool-results-print (files_with_matches, content with -n and -C, count, a glob filter, a type filter, the order of files_with_matches and of content mode, no match and an invalid pattern), piped with stdin at EOF against tools/mock-provider with a queued Grep tool_use and no ripgrep on PATH.",
+  "seam": "S1, S3 (tools/mock-provider with a queued Grep tool_use) and S4 (the workspace left unchanged)",
+  "conditions": "Grep takes the comparator's input keys (pattern, path, glob, output_mode, -B, -A, -C, context, -n, -i, -o, type, head_limit, offset, multiline; ADR 0025) and needs no rule inside the working directories. It searches as the comparator's embedded ripgrep does, in Ryuzi's own code with ripgrep's libraries (regex and ignore): the pattern wrapped as '(?:{pattern})', matched line by line, the folder walked with hidden files, its ignore files honored, .git, .svn, .hg, .bzr, .jj and .sl left out, links not followed, --glob filters relative to the working directory and the built-in file types. files_with_matches (the default) answers 'Found {n} file(s)' and the paths, relative to the working directory with backslashes, most recently modified first; content answers ripgrep's lines, 'path:line:text' for a match and 'path-line-text' for context, '--' between groups when context is asked for, line numbers on unless -n is false, files in path order; count answers 'path:count' lines in path order, a blank line and 'Found {m} total occurrence(s) across {n} file(s).'. No match gives 'No files found' as an ordinary result. An invalid pattern, glob or type gives the error result 'Search failed — ripgrep rejected the pattern, glob, or file type without searching:' and ripgrep's own message on the next line ('rg: regex parse error:' with the wrapped pattern and the caret). The Turn goes on and the run exits 0.",
+  "evidence": {
+    "F07": ["fixtures/context/grep-tool-results-print.json", "evidence 3b8e88c1-2fec-44c3-9729-e037a2df95e4", "docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md"]
+  },
+  "gates": ["D0"],
+  "predecessors": ["P20"],
+  "builtOn": "p20/w9-p20-tool-loop-approvals at f650096, which contains main at c6633a9; P20's integration is pending with the owner",
+  "testName": "print_grep_returns_the_measured_results",
+  "read": ["fixtures/context/grep-tool-results-print.json"],
+  "tests": ["tests/tool_loop.rs"],
+  "source": ["Cargo.toml", "Cargo.lock", "src/application/tools.rs", "src/application/tools/search.rs", "src/adapters/output/search.rs", "src/adapters/output/tools.rs"],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-09)"
+}

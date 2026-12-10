@@ -1,0 +1,18 @@
+{
+  "ticket": "P21",
+  "entry": "Glob: the ordering, limits and no-match result of glob-tool-results-print (result order, no match, a '../' pattern, a path outside the workspace and the 100-file cap), piped with stdin at EOF against tools/mock-provider with a queued Glob tool_use.",
+  "seam": "S1, S3 (tools/mock-provider with a queued Glob tool_use) and S4 (the workspace left unchanged)",
+  "conditions": "Glob takes the comparator's input keys pattern and path (ADR 0025). It lists files only, as the comparator's ripgrep lists them with --files --glob {pattern} --no-ignore --hidden --sort=modified: the folder given (the working directory when absent) walked with hidden files and no ignore files, links not followed, the pattern matched as a ripgrep --glob relative to the working directory, least recently modified first across folders, as paths relative to the working directory with backslashes, one per line with no count line and no final LF. No match gives 'No files found' as an ordinary result; a '../' pattern matches nothing below the working directory and asks nothing. A path outside the working directories is judged as a read of that folder: in print mode it is refused with 'Ryuzi requested permissions to read from {path}, but you haven't granted it yet.' as an error result (the comparator's text with Ryuzi's name, ADR 0025 and ADR 0003) and listed in permission_denials. Past 100 matches the first 100 are listed, then '(Showing 100 of {total} matching files; {rest} more are not listed. Narrow the pattern or path to see the rest.)'. Every case exits 0.",
+  "evidence": {
+    "F07": ["fixtures/context/glob-tool-results-print.json", "evidence 6ee10295-7e46-454c-b918-fc07e1608f62", "docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md", "docs/adr/0003-substitute-identity-in-root-help.md"]
+  },
+  "gates": ["D0"],
+  "predecessors": ["P20"],
+  "builtOn": "p20/w9-p20-tool-loop-approvals at f650096, which contains main at c6633a9; P20's integration is pending with the owner",
+  "testName": "print_glob_returns_the_measured_results",
+  "read": ["fixtures/context/glob-tool-results-print.json"],
+  "tests": ["tests/tool_loop.rs"],
+  "source": ["Cargo.toml", "Cargo.lock", "src/application/tools.rs", "src/application/tools/search.rs", "src/adapters/output/search.rs", "src/adapters/output/tools.rs"],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-09)"
+}

@@ -1900,6 +1900,8 @@ fn a_blank_text_block_draws_nothing() {
 struct MemoryEffects {
     ran: Arc<Mutex<Vec<String>>>,
     held: Option<(&'static str, Arc<std::sync::atomic::AtomicBool>)>,
+    /// The files a Read finds.
+    files: Vec<(PathBuf, Vec<u8>)>,
 }
 
 impl Effects for MemoryEffects {
@@ -1928,8 +1930,12 @@ impl Effects for MemoryEffects {
         })
     }
 
-    fn read(&mut self, _path: &Path) -> io::Result<Vec<u8>> {
-        Err(io::ErrorKind::NotFound.into())
+    fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {
+        self.files
+            .iter()
+            .find(|(file, _)| file == path)
+            .map(|(_, bytes)| bytes.clone())
+            .ok_or_else(|| io::ErrorKind::NotFound.into())
     }
 
     fn write(&mut self, _path: &Path, _content: &[u8]) -> io::Result<()> {
@@ -1937,7 +1943,7 @@ impl Effects for MemoryEffects {
     }
 
     fn exists(&self, path: &Path) -> bool {
-        self.is_dir(path)
+        self.is_dir(path) || self.files.iter().any(|(file, _)| file == path)
     }
 
     /// A folder a command made: `mkdir -p {name}` makes `D:\p\ws\{name}`.
@@ -1976,17 +1982,30 @@ fn tool_shell<'a>(
     policy: Policy,
     held: Option<(&'static str, Arc<std::sync::atomic::AtomicBool>)>,
 ) -> (Shell<'a>, ToolRecord) {
+    let places = Places {
+        working: vec![PathBuf::from(r"D:\p\ws")],
+        home: None,
+    };
+    tool_shell_in(boot, turns, policy, held, places, Vec::new())
+}
+
+/// As [`tool_shell`], judged against `places`, with `files` for a Read to find.
+fn tool_shell_in<'a>(
+    boot: &'a mut Boot,
+    turns: Vec<Vec<Content>>,
+    policy: Policy,
+    held: Option<(&'static str, Arc<std::sync::atomic::AtomicBool>)>,
+    places: Places,
+    files: Vec<(PathBuf, Vec<u8>)>,
+) -> (Shell<'a>, ToolRecord) {
     let provider = anthropic().turns(turns).shared();
     let (conversation, _) = talk(chat(std::slice::from_ref(&provider)));
     let ran = Arc::new(Mutex::new(Vec::new()));
     let effects: Box<dyn Effects + Send> = Box::new(MemoryEffects {
         ran: ran.clone(),
         held,
+        files,
     });
-    let places = Places {
-        working: vec![PathBuf::from(r"D:\p\ws")],
-        home: None,
-    };
     let actions = Arc::new(Mutex::new(Actions::new(policy, places, effects)));
     let rules = Arc::new(Mutex::new(Vec::new()));
     let saved = rules.clone();
@@ -2147,7 +2166,7 @@ fn a_bash_call_that_needs_approval_asks_and_esc_or_no_denies_it() {
                 .iter()
                 .map(|tool| tool.name)
                 .collect::<Vec<_>>(),
-            ["Bash", "Edit", "Read", "Write"]
+            ["Bash", "Edit", "Glob", "Grep", "Read", "Write"]
         );
     }
 }
@@ -2557,4 +2576,288 @@ fn a_description_is_shown_in_its_ing_form() {
     ] {
         assert_eq!(gerund(description), shown);
     }
+}
+
+/// A Read call of `path`.
+fn read_call(id: &str, path: &str) -> Content {
+    let serde_json::Value::Object(input) = serde_json::json!({"file_path": path}) else {
+        unreachable!()
+    };
+    Content::ToolUse(ToolUse {
+        id: id.into(),
+        name: "Read".into(),
+        input,
+    })
+}
+
+/// The places of the Read prompt tests: the workspace D:\p\ws in the home directory D:\p, as the
+/// fixtures' run root holds their workspace.
+fn read_places() -> Places {
+    Places {
+        working: vec![PathBuf::from(r"D:\p\ws")],
+        home: Some(PathBuf::from(r"D:\p")),
+    }
+}
+
+/// The outside notes of fixtures/authorization/read-outside-prompt-120x40.json.
+const OUTSIDE: &str = r"D:\p\outside\notes.txt";
+
+fn outside_files() -> Vec<(PathBuf, Vec<u8>)> {
+    vec![(
+        PathBuf::from(OUTSIDE),
+        b"outside line 1\noutside line 2\n".to_vec(),
+    )]
+}
+
+/// The Read prompt's rows from its rule to its hint for `path`, with `choices` and the focus on a
+/// choice from 0, in the comparator's layout (fixtures/authorization/read-outside-prompt-120x40.json,
+/// settings/webfetch-read-ask-prompt-120x40.json): no description row and no row between the
+/// question and the choices. The hint leaves out ' · Tab to amend', which waits for the amend
+/// input (P20).
+fn read_prompt(path: &str, choices: &[&str], focus: usize) -> Vec<String> {
+    let marker = |index| if index == focus { '❯' } else { ' ' };
+    let mut rows = vec![
+        "─".repeat(WIDTH),
+        " Read file".to_owned(),
+        String::new(),
+        "╌".repeat(WIDTH),
+        format!(" Read({path})"),
+        "╌".repeat(WIDTH),
+        String::new(),
+        " Do you want to proceed?".to_owned(),
+    ];
+    for (index, label) in choices.iter().enumerate() {
+        rows.push(format!(" {} {}. {label}", marker(index), index + 1));
+    }
+    rows.extend([String::new(), " Esc to cancel".to_owned()]);
+    rows
+}
+
+/// The outside Read's three choices: choice 2 names the file's folder in POSIX form.
+const OUTSIDE_CHOICES: [&str; 3] = [
+    "Yes",
+    "Yes, allow reading from /d/p/outside during this session",
+    "No",
+];
+
+/// fixtures/authorization/read-outside-prompt-120x40.json, its steps: a Read outside the working
+/// directories asks. The running rows name the file under '~', the prompt names the full path and
+/// choice 2 the folder; Down stops on the last choice and the next Up only undoes the extra Down.
+/// Yes reads the file at once: the group collapses to 'Read 1 file' above the reply, and the
+/// result request carries the numbered lines.
+#[test]
+fn a_read_outside_the_workspace_asks_with_the_folder_choice() {
+    let mut boot = Boot::default();
+    let call = read_call("toolu_c08_081301", OUTSIDE);
+    let turns = vec![vec![call.clone()], text("Read done.")];
+    let (mut shell, record) = tool_shell_in(
+        &mut boot,
+        turns,
+        Policy::default(),
+        None,
+        read_places(),
+        outside_files(),
+    );
+    shell.enter("Read the outside notes.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let screen = shell.screen();
+    assert_eq!(screen[6], "❯ Read the outside notes.");
+    assert_blinking(&screen[8], r"Reading ~\outside\notes.txt");
+    assert_eq!(screen[9], r"  ⎿  ~\outside\notes.txt");
+    assert!(screen[10..27].iter().all(String::is_empty), "{screen:#?}");
+    assert_eq!(screen[27..], read_prompt(OUTSIDE, &OUTSIDE_CHOICES, 0));
+
+    shell.key(Key::Down);
+    assert_eq!(
+        shell.screen()[27..],
+        read_prompt(OUTSIDE, &OUTSIDE_CHOICES, 1)
+    );
+    shell.key(Key::Down);
+    assert_eq!(
+        shell.screen()[27..],
+        read_prompt(OUTSIDE, &OUTSIDE_CHOICES, 2)
+    );
+    shell.key(Key::Down);
+    shell.key(Key::Up);
+    assert_eq!(
+        shell.screen()[27..],
+        read_prompt(OUTSIDE, &OUTSIDE_CHOICES, 2)
+    );
+    shell.key(Key::Up);
+    shell.key(Key::Up);
+    assert_eq!(
+        shell.screen()[27..],
+        read_prompt(OUTSIDE, &OUTSIDE_CHOICES, 0)
+    );
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+
+    let screen = shell.screen();
+    assert_eq!(screen[8], "  Read 1 file");
+    assert_eq!(screen[9], "");
+    assert_eq!(screen[10], "● Read done.");
+    assert!(screen[12].starts_with("✻ Worked for "), "{:?}", screen[12]);
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 2);
+    let result = ToolResult {
+        tool_use_id: "toolu_c08_081301".into(),
+        content: "1\toutside line 1\n2\toutside line 2\n3\t".into(),
+        outcome: crate::domain::action::Outcome::Ran(None),
+    };
+    assert_eq!(
+        requests[1].messages[1..],
+        [
+            Message::AssistantBlocks(vec![call]),
+            Message::UserBlocks(vec![Content::ToolResult(result)]),
+        ]
+    );
+}
+
+/// fixtures/authorization/read-outside-prompt-120x40.json, cases[0] (e13-deny): Esc at the Read
+/// prompt reads nothing and sends nothing: the group leaves 'Read 1 file' and the interruption.
+/// The next prompt's request carries the rejection, the interruption with its LF and the prompt.
+#[test]
+fn esc_at_the_read_prompt_denies_the_read() {
+    let mut boot = Boot::default();
+    let call = read_call("toolu_c08_081301", OUTSIDE);
+    let turns = vec![vec![call.clone()], text("Second answer.")];
+    let (mut shell, record) = tool_shell_in(
+        &mut boot,
+        turns,
+        Policy::default(),
+        None,
+        read_places(),
+        outside_files(),
+    );
+    shell.enter("Read the outside notes.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(screen[6], "❯ Read the outside notes.");
+    assert_eq!(screen[8], "  Read 1 file");
+    assert_eq!(
+        screen[9],
+        "  ⎿ \u{a0}Interrupted · What should Ryuzi do instead?"
+    );
+    assert_eq!(
+        record.provider.requests().len(),
+        1,
+        "nothing is sent at Esc"
+    );
+
+    shell.prompt("Second prompt.");
+    let screen = shell.screen();
+    assert_eq!(screen[11], "❯ Second prompt.");
+    assert_eq!(screen[13], "● Second answer.");
+    let requests = record.provider.requests();
+    assert_eq!(
+        requests[1].messages,
+        [
+            user("Read the outside notes."),
+            Message::AssistantBlocks(vec![call]),
+            Message::UserBlocks(vec![
+                Content::ToolResult(ToolResult::not_run("toolu_c08_081301", REJECTION)),
+                Content::Text("[Request interrupted by user for tool use]\n".into()),
+            ]),
+            user("Second prompt."),
+        ]
+    );
+}
+
+/// settings/webfetch-read-ask-prompt-120x40.json, read-outside-session: choice 2 reads the file
+/// and allows reading its folder for the rest of the Session, so the next Read of it runs without
+/// a prompt; nothing is saved.
+#[test]
+fn choice_two_allows_reading_the_folder_for_the_session() {
+    let mut boot = Boot::default();
+    let turns = vec![
+        vec![read_call("toolu_c09_000001", OUTSIDE)],
+        text("Done."),
+        vec![read_call("toolu_c09_000003", OUTSIDE)],
+        text("Done again."),
+    ];
+    let (mut shell, record) = tool_shell_in(
+        &mut boot,
+        turns,
+        Policy::default(),
+        None,
+        read_places(),
+        outside_files(),
+    );
+    shell.enter("Read the outside notes.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.key(Key::Down);
+    assert_eq!(shell.screen()[39], " Esc to cancel");
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(shell.screen()[10], "● Done.");
+
+    shell.prompt("Read it again.");
+    assert!(shell.conversation.panel(WIDTH).is_none(), "no prompt");
+    assert!(record.rules().is_empty(), "nothing is saved");
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 4);
+    let Some(Message::UserBlocks(results)) = requests[3].messages.last() else {
+        panic!("{:?}", requests[3].messages)
+    };
+    assert!(
+        matches!(&results[0], Content::ToolResult(result) if result.content.starts_with("1\toutside line 1")),
+        "{results:?}"
+    );
+}
+
+/// settings/webfetch-read-ask-prompt-120x40.json, read-user-ask-accept-edits: a Read an ask rule
+/// matches asks, with choice 2 switching the Session to acceptEdits; it reads the file. The same
+/// Read asks again in acceptEdits with Yes and No only, one row lower, and Esc ends the Turn.
+#[test]
+fn a_read_ask_rule_offers_accept_edits_then_asks_yes_or_no() {
+    let mut boot = Boot::default();
+    let source = r"D:\p\ws\src\a.txt";
+    let turns = vec![
+        vec![read_call("toolu_c09_000001", source)],
+        text("Done."),
+        vec![read_call("toolu_c09_000003", source)],
+        text("Done again."),
+    ];
+    let settings = permission::SourceSettings {
+        ask: vec![Rule::parse("Read(src/**)").unwrap()],
+        ..Default::default()
+    };
+    let policy = Policy::new(
+        &permission::Launch::default(),
+        &[(permission::Source::User, &settings)],
+        true,
+    );
+    let files = vec![(PathBuf::from(source), b"alpha\n".to_vec())];
+    let (mut shell, record) = tool_shell_in(&mut boot, turns, policy, None, read_places(), files);
+    shell.enter("Read the source.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let screen = shell.screen();
+    assert_blinking(&screen[8], r"Reading src\a.txt");
+    assert_eq!(screen[9], r"  ⎿  src\a.txt");
+    let accept = "Yes, and switch to accept edits (auto-approve file edits and common file \
+                  commands) for this session";
+    assert_eq!(screen[27..], read_prompt(source, &["Yes", accept, "No"], 0));
+    shell.key(Key::Char('2'));
+    shell.wait(|shell| !shell.conversation.busy());
+    let requests = record.provider.requests();
+    let Some(Message::UserBlocks(results)) = requests[1].messages.last() else {
+        panic!("{:?}", requests[1].messages)
+    };
+    assert!(
+        matches!(&results[0], Content::ToolResult(result) if result.content == "1\talpha\n2\t"),
+        "{results:?}"
+    );
+
+    shell.enter("Read it again.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    assert_eq!(shell.screen()[28..], read_prompt(source, &["Yes", "No"], 0));
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(
+        record.provider.requests().len(),
+        3,
+        "nothing is sent at Esc"
+    );
 }
