@@ -301,8 +301,6 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let mut models = vec![];
     let mut verbose = false;
     let mut permissions = Launch::default();
-    // The permission options, which the stream-json argument lists below do not take.
-    let mut permission_words = 0;
     let mut words = args.iter().copied().peekable();
     while let Some(word) = words.next() {
         let (values, option, choices) = match word {
@@ -316,7 +314,6 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
             }
             "--dangerously-skip-permissions" => {
                 permissions.skip = true;
-                permission_words += 1;
                 continue;
             }
             "--permission-mode" => {
@@ -324,7 +321,6 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                     .next()
                     .ok_or(UsageError::MissingValue(PERMISSION_MODE))?;
                 permissions.mode = Some(permission_mode(value)?);
-                permission_words += 2;
                 continue;
             }
             // A variadic option: every following word that is not an option is a value.
@@ -347,7 +343,6 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                     true => permissions.allow.extend(rules),
                     false => permissions.deny.extend(rules),
                 }
-                permission_words += 1 + values.len();
                 continue;
             }
             "--model" => {
@@ -408,10 +403,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     };
     let stream_json = OutputFormat::StreamJson;
     // The stream-json lists are matched without the permission options.
-    let listed: Vec<&str> = match permission_words {
-        0 => args.to_vec(),
-        _ => without_permission_options(args),
-    };
+    let listed = without_permission_options(args);
     let (output, records) = match (listed.as_slice(), output, input, long) {
         (["-p", "--output-format", "stream-json"], ..) => (stream_json, false),
         (["-p", "--output-format", "stream-json", "--verbose"], ..) => (stream_json, false),

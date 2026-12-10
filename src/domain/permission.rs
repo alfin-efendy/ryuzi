@@ -139,8 +139,9 @@ pub struct Launch {
     pub deny: Vec<Rule>,
 }
 
-/// The directories a call's paths are judged against: the working directories, the workspace
-/// first, which relative rule patterns start from, and the home directory.
+/// The directories a call's paths are judged against: the working directories of the Workspace,
+/// its project root first, which relative paths and rule patterns start from, and the home
+/// directory.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Places {
     pub working: Vec<PathBuf>,
@@ -148,9 +149,9 @@ pub struct Places {
 }
 
 impl Places {
-    /// The workspace: the first working directory, unless it is missing or empty, when calls have
-    /// nothing to be judged against.
-    pub fn workspace(&self) -> Option<&Path> {
+    /// The project root: the first working directory, unless it is missing or empty, when calls
+    /// have nothing to be judged against.
+    pub fn root(&self) -> Option<&Path> {
         self.working
             .first()
             .map(PathBuf::as_path)
@@ -175,9 +176,9 @@ impl Places {
             .find(|dir| inside(path, dir))
     }
 
-    /// `path` resolved against the workspace, `.` and `..` removed.
+    /// `path` resolved against the project root, `.` and `..` removed.
     pub fn resolve(&self, path: &Path) -> PathBuf {
-        let path = match (path.is_absolute(), self.workspace()) {
+        let path = match (path.is_absolute(), self.root()) {
             (false, Some(root)) => root.join(path),
             _ => path.to_path_buf(),
         };
@@ -742,9 +743,9 @@ fn shell_words(part: &str) -> Vec<String> {
 
 /// Whether a path rule's gitignore-style pattern matches `path`: `//d/…` is an absolute POSIX
 /// path (a drive letter after `//`; `//D:/…` never matches), `~/` the home directory, `D:/…` an
-/// absolute drive path, `/` and `./` the workspace, and any other pattern is relative to the
-/// workspace, matching at any depth when it holds no `/`. `**` matches any number of folders and
-/// `*` any text within one. Case is ignored, as Windows paths are.
+/// absolute drive path, `/` and `./` the project root, and any other pattern is relative to the
+/// project root, matching at any depth when it holds no `/`. `**` matches any number of folders
+/// and `*` any text within one. Case is ignored, as Windows paths are.
 fn path_matches(pattern: &str, path: &Path, places: &Places) -> bool {
     let forward = |path: &Path| path.to_string_lossy().replace('\\', "/");
     let pattern = pattern.replace('\\', "/");
@@ -1132,7 +1133,7 @@ mod tests {
 
     /// fixtures/settings/permission-rule-forms-print.json, the Edit and Read groups.
     #[test]
-    fn path_rules_are_gitignore_globs_from_the_workspace() {
+    fn path_rules_are_gitignore_globs_from_the_project_root() {
         let places = places();
         let file = PathBuf::from(r"D:\p\ws\src\a.txt");
         let matches = |pattern: &str| path_matches(pattern, &file, &places);

@@ -366,7 +366,7 @@ impl<E: Effects> Actions<E> {
     /// The tools offered: those Ryuzi runs, less any a deny rule disables, and Bash only with a
     /// shell; none without a workspace to judge calls against.
     pub fn offered(&self) -> Vec<ToolSpec> {
-        if self.places.workspace().is_none() {
+        if self.places.root().is_none() {
             return Vec::new();
         }
         TOOLS
@@ -437,7 +437,7 @@ impl<E: Effects> Actions<E> {
         match (call.name.as_str(), path) {
             ("Bash", _) => {
                 let command = call.text("command").unwrap_or_default();
-                let Some(cwd) = self.places.workspace().map(Path::to_path_buf) else {
+                let Some(cwd) = self.places.root().map(Path::to_path_buf) else {
                     return failed("No working directory to run the command in".into());
                 };
                 match self.effects.bash(command, &cwd, cancel) {
@@ -458,8 +458,13 @@ impl<E: Effects> Actions<E> {
                     Err(error) => failed(error),
                 }
             }
+            // A Write over a file that was read says it updated it
+            // (fixtures/authorization/write-over-and-edit-failures-print.json, existing.txt). The
+            // comparator also overwrites a file the Session never read; that, and the overwrite's
+            // 'Overwrite file' prompt and its preview, are P22's.
             ("Write", Some(path)) => {
-                if self.effects.exists(&path) && !self.was_read(&path) {
+                let existed = self.effects.exists(&path);
+                if existed && !self.was_read(&path) {
                     return failed(
                         "File has not been read yet. Read it first before writing to it.".into(),
                     );
@@ -467,11 +472,17 @@ impl<E: Effects> Actions<E> {
                 let content = call.text("content").unwrap_or_default();
                 match self.effects.write(&path, content.as_bytes()) {
                     Ok(()) => {
-                        self.read.push(path.clone());
+                        let text = match existed {
+                            true => format!(
+                                "The file {} has been updated successfully.",
+                                path.display()
+                            ),
+                            false => format!("File created successfully at: {}", path.display()),
+                        };
+                        self.read.push(path);
                         let text = format!(
-                            "File created successfully at: {} (file state is current in your \
-                             context — no need to Read it back)",
-                            path.display()
+                            "{text} (file state is current in your context — no need to Read it \
+                             back)"
                         );
                         (ran(text, None), Report::Ran { grant, shell: None })
                     }
@@ -1105,6 +1116,44 @@ mod tests {
             r"The file D:\p\ws\a.txt has been updated successfully. (file state is current in your context — no need to Read it back)"
         );
         assert_eq!(memory.files[&file], b"beta\n");
+    }
+
+    /// A Write of a new file says it created it; a Write over a file that was read says it updated
+    /// it, as the comparator's does
+    /// (fixtures/authorization/write-default-and-accept-edits-print.json;
+    /// write-over-and-edit-failures-print.json, existing.txt).
+    #[test]
+    fn a_write_says_whether_it_created_or_updated_the_file() {
+        let mut memory = Memory::default();
+        let file = PathBuf::from(r"D:\p\ws\existing.txt");
+        memory.files.insert(file.clone(), "old line\n".into());
+        let launch = Launch {
+            mode: Some(Mode::AcceptEdits),
+            ..Launch::default()
+        };
+        let mut actions = Actions::new(Policy::new(&launch, &[], true), places(), &mut memory);
+        let write = |id: &str, name: &str| {
+            let input = format!(r#"{{"file_path": "D:\\p\\ws\\{name}", "content": "new line\n"}}"#);
+            call(id, "Write", &input)
+        };
+        let (result, _) = actions.run(&write("t1", "note.txt"), Grant::Mode, &Cancel::default());
+        assert_eq!(
+            result.content,
+            r"File created successfully at: D:\p\ws\note.txt (file state is current in your context — no need to Read it back)"
+        );
+        let read = call("t2", "Read", r#"{"file_path": "D:\\p\\ws\\existing.txt"}"#);
+        actions.run(&read, Grant::Workspace, &Cancel::default());
+        let (result, _) = actions.run(
+            &write("t3", "existing.txt"),
+            Grant::Mode,
+            &Cancel::default(),
+        );
+        assert_eq!(result.outcome, Outcome::Ran(None));
+        assert_eq!(
+            result.content,
+            r"The file D:\p\ws\existing.txt has been updated successfully. (file state is current in your context — no need to Read it back)"
+        );
+        assert_eq!(memory.files[&file], b"new line\n");
     }
 
     /// An Edit replaces bytes, so bytes that are not UTF-8 elsewhere in the file are kept; a path

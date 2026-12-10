@@ -8,12 +8,11 @@
 mod common;
 
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use common::json::{quote, Json};
-use common::mock::MockProvider;
+use common::mock::{tool_use_script, MockProvider};
 use common::FreshDirs;
 
 /// The dummy key the adapter is given.
@@ -28,35 +27,6 @@ const REJECTED: &str = "The user doesn't want to proceed with this tool use. The
                         rejected (eg. if it was a file edit, the new_string was NOT written to \
                         the file). STOP what you are doing and wait for the user to tell you how \
                         to proceed.";
-
-/// A queued mock script of six events: one tool_use block of `name` with `input` (JSON text),
-/// then `tool_use` as the stop reason (the shape of authorization/bash-default-deny-print.json).
-fn tool_use_script(message: &str, id: &str, name: &str, input: &str) -> String {
-    let events = [
-        format!(
-            r#"{{"type":"message_start","message":{{"id":"{message}","type":"message","role":"assistant","model":"{{{{model}}}}","content":[],"stop_reason":null,"stop_sequence":null,"usage":{{"input_tokens":12,"output_tokens":1}}}}}}"#
-        ),
-        format!(
-            r#"{{"type":"content_block_start","index":0,"content_block":{{"type":"tool_use","id":"{id}","name":"{name}","input":{{}}}}}}"#
-        ),
-        format!(
-            r#"{{"type":"content_block_delta","index":0,"delta":{{"type":"input_json_delta","partial_json":{}}}}}"#,
-            quote(input)
-        ),
-        r#"{"type":"content_block_stop","index":0}"#.to_owned(),
-        r#"{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":5}}"#.to_owned(),
-        r#"{"type":"message_stop"}"#.to_owned(),
-    ];
-    events
-        .iter()
-        .map(|data| {
-            let kind = Json::parse(&data.replace("{{model}}", "m"))["type"]
-                .str()
-                .to_owned();
-            format!("event: {kind}\ndata: {data}\n\n")
-        })
-        .collect()
-}
 
 /// A Bash call's input object as JSON text.
 fn bash_input(command: &str, description: &str) -> String {
@@ -671,16 +641,6 @@ fn print_dont_ask_denies_and_bypass_runs_both_calls() {
     }
 }
 
-/// One rule-precedence case of C09's settings fixtures: the rules placed in each source, whether
-/// the workspace is trusted, and the outcome named by the fixture.
-struct RuleCase {
-    name: String,
-    rules: Vec<(&'static str, String)>,
-    trusted: bool,
-    outcome: String,
-}
-
-/// The tool_result text of each outcome of the C09 rule fixtures, for `mkdir c09-marker`.
 /// A file-command case: the arguments added, the command, the denial text if it is denied, and
 /// the workspace's entries after the run.
 type FileCase<'a> = (&'a [&'a str], &'a str, Option<String>, &'a [&'a str]);
@@ -791,6 +751,16 @@ fn print_file_commands_decide_inside_and_outside_as_observed() {
     }
 }
 
+/// One rule-precedence case of C09's settings fixtures: the rules placed in each source, whether
+/// the workspace is trusted, and the outcome named by the fixture.
+struct RuleCase {
+    name: String,
+    rules: Vec<(&'static str, String)>,
+    trusted: bool,
+    outcome: String,
+}
+
+/// The tool_result text of each outcome of the C09 rule fixtures, for `mkdir c09-marker`.
 fn rule_outcome_text(outcome: &str, workspace: &Path) -> (String, bool) {
     let text = match outcome {
         "ran" | "allowed" => "(Bash completed with no output)".to_owned(),
@@ -1890,16 +1860,17 @@ fn print_conforms_a_tool_uses_input_to_its_schema() {
     );
 }
 
-/// The Bash tool is found where the comparator looks for Git Bash; without it Bash is not
-/// offered. This guards the lane's own precondition, so a machine without Git for Windows fails
-/// here first with a clear message.
+/// The lane's own precondition: these runs scrub the environment, so neither
+/// `RYUZI_GIT_BASH_PATH` nor the git on `PATH` reaches the packaged binary, and the Bash tool
+/// finds Git Bash only at Git for Windows' default install locations. Without it Bash is not
+/// offered and the Bash cases fail; this case fails first and says why.
+#[cfg(windows)]
 #[test]
-fn git_bash_is_installed_where_the_bash_tool_looks() {
+fn git_bash_is_installed_where_the_lanes_bash_tool_looks() {
     let default = Path::new(r"C:\Program Files\Git\bin\bash.exe");
     let fallback = Path::new(r"C:\Program Files (x86)\Git\bin\bash.exe");
     assert!(
         default.exists() || fallback.exists(),
-        "the Bash tool needs Git for Windows at its default location"
+        "the lane's scrubbed runs need Git for Windows at its default location"
     );
-    let _ = std::io::stdout().flush();
 }

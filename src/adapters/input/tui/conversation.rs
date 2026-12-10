@@ -90,6 +90,9 @@ struct Running {
     /// The text of the block being received, and of the reply's visible blocks.
     block: String,
     reply: String,
+    /// The permission prompt of a call that asked while a panel the user opened during the Turn
+    /// was open; it opens once that panel closes.
+    waiting: Option<Prompt>,
     /// The reply's thinking, until the text block after it stops.
     thinking: Option<Thinking>,
     /// When the block after a thinking block started, and how long the thinking took to then.
@@ -295,12 +298,14 @@ enum Event {
 }
 
 /// The permission prompt: the call, what it is asked with, the focused choice, how many Downs
-/// past the last choice have not been undone by an Up yet, and where the answer goes.
+/// past the last choice have not been undone by an Up yet, whether a frame has shown it, and where
+/// the answer goes.
 struct Prompt {
     call: ToolUse,
     question: Question,
     focus: usize,
     past: usize,
+    drawn: bool,
     reply: Sender<Answer>,
 }
 
@@ -414,10 +419,22 @@ impl Conversation {
         self.panel.is_some() || self.detailed
     }
 
+    /// A frame showing the open panel is on the screen: a permission prompt takes keys from now
+    /// on.
+    pub fn drawn(&mut self) {
+        if let Some(Panel::Permission(prompt)) = &mut self.panel {
+            prompt.drawn = true;
+        }
+    }
+
     /// Whether the conversation takes a key before the composer: every key while a panel is open
     /// or the detailed transcript is shown, and Ctrl+O, which toggles that transcript.
     pub fn key(&mut self, key: Key, transcript: &mut Vec<Entry>) -> bool {
         match &mut self.panel {
+            // A permission prompt opens when the Turn asks, not when a key opens it, so a key read
+            // before a frame showed it was meant for what the screen showed then: it is dropped,
+            // and never answers a prompt the user has not seen.
+            Some(Panel::Permission(prompt)) if !prompt.drawn => {}
             // Up from the first choice wraps to the last; Down on the last stays there, and each
             // Down past it must be undone by an Up before Up moves again. Enter or a choice's
             // digit picks it at once; Esc is No
@@ -754,11 +771,15 @@ impl Conversation {
     /// Takes the events the running Turn's thread sent: a text block's end adds the reply, unless
     /// it holds only whitespace, and the Turn's end adds the completion row. A reply with no
     /// visible output draws nothing while its follow-up runs (ADR 0039,
-    /// fixtures/terminal/no-content-block-120x40.json).
+    /// fixtures/terminal/no-content-block-120x40.json). A permission prompt that waited for a
+    /// panel opens once no panel is open.
     pub fn poll(&mut self, now: Instant, transcript: &mut Vec<Entry>) {
         let Some(running) = &mut self.running else {
             return;
         };
+        if self.panel.is_none() {
+            self.panel = running.waiting.take().map(Panel::Permission);
+        }
         let ended = loop {
             match running.events.try_recv() {
                 Ok(Event::Delta(Delta::BlockStart { thinking: true })) => {
@@ -808,13 +829,20 @@ impl Conversation {
                 Ok(Event::Delta(Delta::ToolUse(call))) => running.show(&call, Phase::Stopped, now),
                 Ok(Event::Ask(call, question, reply)) => {
                     running.show(&call, Phase::Asking, now);
-                    self.panel = Some(Panel::Permission(Prompt {
+                    let prompt = Prompt {
                         call,
                         question,
                         focus: 0,
                         past: 0,
+                        drawn: false,
                         reply,
-                    }));
+                    };
+                    // A panel the user opened during the Turn, such as /login's, keeps what was
+                    // typed into it and the keys meant for it; the prompt waits for it to close.
+                    match self.panel.is_some() {
+                        true => running.waiting = Some(prompt),
+                        false => self.panel = Some(Panel::Permission(prompt)),
+                    }
                 }
                 Ok(Event::Running) => {
                     if let Some(call) = &mut running.call {
@@ -1226,6 +1254,7 @@ fn start(outgoing: Outgoing, actions: Option<SharedActions>, now: Instant) -> Ru
         received: 0,
         block: String::new(),
         reply: String::new(),
+        waiting: None,
         thinking: None,
         thought: None,
     }

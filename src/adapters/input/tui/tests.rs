@@ -112,8 +112,20 @@ impl Shell<'_> {
         effects
     }
 
-    /// Polls the running Turn until `done` holds.
+    /// Polls the running Turn until `done` holds, as the shell's loop does while no key comes: it
+    /// takes the Turn's events, then draws the screen, so an open permission prompt has been shown.
     fn wait(&mut self, done: impl Fn(&Shell) -> bool) {
+        let until = Instant::now() + Duration::from_secs(10);
+        while !done(self) {
+            assert!(Instant::now() < until, "timed out: {:#?}", self.screen());
+            self.tick(Instant::now());
+            self.conversation.drawn();
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// Takes the running Turn's events, with no frame drawn, until `done` holds.
+    fn take_until(&mut self, done: impl Fn(&Shell) -> bool) {
         let until = Instant::now() + Duration::from_secs(10);
         while !done(self) {
             assert!(Instant::now() < until, "timed out: {:#?}", self.screen());
@@ -2255,6 +2267,104 @@ fn choice_two_saves_a_rule_for_the_commands_first_word() {
     assert_eq!(screen[22], "❯ Once more.");
     assert_eq!(screen[24], "  Ran 1 shell command");
     assert_eq!(screen[26], "● Third done.");
+}
+
+/// A Provider's turns: bash-repeat-approval-120x40's ping call, then the reply `after` it.
+fn ping_turns(after: &str) -> Vec<Vec<Content>> {
+    let ping = bash_call(
+        "t1",
+        "ping -n 1 127.0.0.1",
+        "Ping the loopback address once",
+    );
+    vec![vec![ping], text(after)]
+}
+
+/// A permission prompt opens when the shell takes the Turn's events, which its loop does just
+/// before it acts on the key it read, so keys can come before any frame shows the prompt, one
+/// typed in the composer or a batch of them. Every key until the prompt is drawn is dropped: none
+/// picks a choice, moves the focus, saves a rule or reaches the hidden draft. Once drawn, the
+/// prompt takes keys, and 2 saves `Bash(ping *)` and runs the call (P20 standards review).
+#[test]
+fn keys_before_the_prompt_is_drawn_do_not_answer_it() {
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell(&mut boot, ping_turns("Done."), Policy::default(), None);
+    shell.enter("Ping it.");
+    shell.take_until(|shell| shell.conversation.panel(WIDTH).is_some());
+    for key in [
+        Key::Char('2'),
+        Key::Down,
+        Key::Enter,
+        Key::Char('1'),
+        Key::Esc,
+    ] {
+        shell.key(key);
+    }
+    shell.input(Input::Paste("3".into()), Instant::now(), WIDTH, HEIGHT);
+    thread::sleep(Duration::from_millis(50));
+    shell.tick(Instant::now());
+    assert!(record.ran().is_empty(), "nothing runs");
+    assert!(record.rules().is_empty(), "nothing is saved");
+    assert!(shell.conversation.busy());
+    assert_eq!(shell.composer.draft().text(), "");
+    let screen = shell.screen();
+    assert_eq!(
+        screen[35..=37],
+        [
+            " ❯ 1. Yes",
+            "   2. Yes, and don\u{2019}t ask again for: ping *",
+            "   3. No",
+        ]
+    );
+
+    shell.conversation.drawn();
+    shell.key(Key::Char('2'));
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(record.ran(), ["ping -n 1 127.0.0.1"]);
+    assert_eq!(record.rules(), ["Bash(ping *)"]);
+}
+
+/// A call that asks while a panel the user opened during the Turn is open, here bare /login's
+/// menu, waits for it: the call's row shows it asking, the menu stays and takes the keys meant
+/// for it, and the prompt opens once the menu closes, taking keys once drawn.
+#[test]
+fn a_prompt_waits_for_a_panel_opened_during_the_turn() {
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell(&mut boot, ping_turns("Done."), Policy::default(), None);
+    shell.enter("Ping it.");
+    shell.enter("/login");
+    let open = |shell: &Shell, row: &str| {
+        let rows = shell.conversation.panel(WIDTH).unwrap_or_default();
+        rows.iter().any(|shown| shown == row)
+    };
+    assert!(
+        open(&shell, "  Select a provider:"),
+        "{:#?}",
+        shell.screen()
+    );
+    shell.wait(|shell| {
+        let rows = shell.conversation.group(Instant::now(), WIDTH);
+        rows.is_some_and(|rows| rows[0].ends_with("Pinging the loopback address once"))
+    });
+    assert!(
+        open(&shell, "  Select a provider:"),
+        "{:#?}",
+        shell.screen()
+    );
+    // The menu lists one Provider, so 2 picks nothing; Esc closes the menu.
+    shell.key(Key::Char('2'));
+    assert!(open(&shell, "  Select a provider:"));
+    shell.key(Key::Esc);
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result("/login", "Login interrupted"))
+    );
+    assert!(record.ran().is_empty() && record.rules().is_empty());
+
+    shell.wait(|shell| open(shell, " Bash command"));
+    shell.key(Key::Char('1'));
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(record.ran(), ["ping -n 1 127.0.0.1"]);
+    assert!(record.rules().is_empty());
 }
 
 /// fixtures/authorization/bash-repeat-approval-120x40.json, the path case (`mkdir -p marker`):

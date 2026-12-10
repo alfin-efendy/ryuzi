@@ -753,7 +753,8 @@ impl Shell<'_> {
         let mut drawing = self.open(console, renderer, None)?;
         loop {
             // Keys read in one batch, such as text typed in one write, are drawn once, after the
-            // last: the menu a '/' would open is not drawn for a whole command line.
+            // last: the menu a '/' would open is not drawn for a whole command line, and a
+            // permission prompt the Turn opens during the batch takes none of its keys.
             if !console.queued() {
                 self.draw(&mut drawing)?;
             }
@@ -934,11 +935,14 @@ impl Shell<'_> {
         (shown, frame)
     }
 
-    /// Draws the composer when anything it shows changed.
+    /// Draws the composer when anything it shows changed. The screen then shows any open panel,
+    /// which takes keys from then on: a permission prompt opened by the Turn's events, which the
+    /// loop takes just before the key it read, never takes a key read before it was drawn.
     fn draw(&mut self, drawing: &mut Drawing) -> io::Result<()> {
         let (width, height) = size()?;
         let (shown, frame) = self.frame(drawing.message, width, height);
         if drawing.shown.as_ref() == Some(&shown) {
+            self.conversation.drawn();
             return Ok(());
         }
         match &mut drawing.screen {
@@ -962,6 +966,7 @@ impl Shell<'_> {
             }
         }
         drawing.shown = Some(shown);
+        self.conversation.drawn();
         Ok(())
     }
 }

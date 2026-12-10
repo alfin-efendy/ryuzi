@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::OnceLock;
 
-use super::json::Json;
+use super::json::{quote, Json};
 
 /// A running mock that logs every request it receives.
 pub struct MockProvider {
@@ -102,6 +102,36 @@ impl Drop for MockProvider {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+/// A queued mock script (`--queue-events`) of six events: one tool_use block of `name` with
+/// `input` (JSON text), then `tool_use` as the stop reason (the shape of
+/// fixtures/authorization/bash-default-deny-print.json).
+pub fn tool_use_script(message: &str, id: &str, name: &str, input: &str) -> String {
+    let events = [
+        format!(
+            r#"{{"type":"message_start","message":{{"id":"{message}","type":"message","role":"assistant","model":"{{{{model}}}}","content":[],"stop_reason":null,"stop_sequence":null,"usage":{{"input_tokens":12,"output_tokens":1}}}}}}"#
+        ),
+        format!(
+            r#"{{"type":"content_block_start","index":0,"content_block":{{"type":"tool_use","id":"{id}","name":"{name}","input":{{}}}}}}"#
+        ),
+        format!(
+            r#"{{"type":"content_block_delta","index":0,"delta":{{"type":"input_json_delta","partial_json":{}}}}}"#,
+            quote(input)
+        ),
+        r#"{"type":"content_block_stop","index":0}"#.to_owned(),
+        r#"{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":5}}"#.to_owned(),
+        r#"{"type":"message_stop"}"#.to_owned(),
+    ];
+    events
+        .iter()
+        .map(|data| {
+            let kind = Json::parse(&data.replace("{{model}}", "m"))["type"]
+                .str()
+                .to_owned();
+            format!("event: {kind}\ndata: {data}\n\n")
+        })
+        .collect()
 }
 
 /// Builds `tools/mock-provider` into its own target directory once per test run.

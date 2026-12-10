@@ -14,7 +14,7 @@ use std::fs;
 use std::time::Duration;
 
 use common::json::Json;
-use common::mock::MockProvider;
+use common::mock::{tool_use_script, MockProvider};
 use common::shell::{
     assert_restored, assert_rows, assert_screen, assert_shell_modes, fixture_rows, forward,
     header_row, keys, keys_apart, row, sleep, substitute, text, tree, wait_exit, wait_for, Probe,
@@ -1342,5 +1342,93 @@ fn the_first_prompt_lists_a_loading_local_settings_file_in_the_git_ignore_file()
         "**/.ryuzi/settings.local.json\n"
     );
     assert_eq!(fs::read(&local).unwrap(), placed);
+    probe.assert_no_provider_request();
+}
+
+/// fixtures/authorization/bash-prompt-deny-120x40.json's prompt through the shell's own loop on a
+/// console: a call that needs approval draws the prompt in the composer's place, bottom-anchored,
+/// and a key typed once it is drawn answers it, 1 running the call once; the next request carries
+/// the call's result. A key read before a frame shows the prompt is dropped instead (the unit test
+/// keys_before_the_prompt_is_drawn_do_not_answer_it).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_bash_prompt_takes_a_key_once_it_is_drawn() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    probe.write_settings("{\"model\": \"claude-sonnet-4-6\"}\n");
+    let harness = probe.dir("harness");
+    let queued = harness.join("queue-1.sse");
+    let input = "{\"command\": \"mkdir marker\", \"description\": \"Create a marker directory\"}";
+    let script = tool_use_script("msg_p20_000001", "toolu_p20_000001", "Bash", input);
+    fs::write(&queued, script).unwrap();
+    let queued = queued.to_string_lossy().into_owned();
+    let mock = MockProvider::start_with(&probe.dir("mock"), &["--queue-events", &queued]);
+    // The git egress guard of the workflow's run conditions: git may use only file remotes, and
+    // its ssh command is a stub that logs and fails.
+    let stub = harness.join("ssh-stub.sh");
+    let log = harness.join("ssh.log");
+    let line = format!("printf '%s\\n' \"$*\" >> '{}'", forward(&log));
+    fs::write(&stub, format!("#!/bin/sh\n{line}\nexit 255\n")).unwrap();
+    let extra = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("GIT_ALLOW_PROTOCOL", "file".to_owned()),
+        ("GIT_TERMINAL_PROMPT", "0".to_owned()),
+        ("GIT_SSH_COMMAND", format!("sh '{}'", forward(&stub))),
+    ];
+    let steps = [
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        sleep("idle", 1000),
+        text("prompt", "Create the marker directory."),
+        keys("send", &["Enter"]),
+        wait_for("asked", "Do you want to proceed?"),
+        text("yes", "1"),
+        wait_for("reply", "Mock reply."),
+        sleep("replied", 500),
+        keys("ctrl-c-1", &["Ctrl+C"]),
+        keys("ctrl-c-2", &["Ctrl+C"]),
+        wait_exit("exit"),
+    ];
+    let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
+    assert_eq!(capture.exit_code(), 0);
+
+    let asked = capture.screen("asked");
+    let rows: Vec<String> = (0..SIZE.1).map(|index| row(asked, index)).collect();
+    let question = rows
+        .iter()
+        .position(|text| text == " Do you want to proceed?")
+        .unwrap_or_else(|| panic!("no prompt: {rows:#?}"));
+    assert_eq!(rows[question - 3], " mkdir marker");
+    assert_eq!(rows[question + 1], " ❯ 1. Yes");
+    assert_eq!(rows[SIZE.1 - 1], " Esc to cancel");
+    let replied = capture.screen("replied");
+    let rows: Vec<String> = (0..SIZE.1).map(|index| row(replied, index)).collect();
+    assert!(
+        !rows.iter().any(|text| text == " Esc to cancel"),
+        "{rows:#?}"
+    );
+    assert!(
+        rows.iter().any(|text| text == "  Ran 1 shell command"),
+        "{rows:#?}"
+    );
+
+    assert_eq!(tree(&workspace), ["marker"]);
+    let bodies: Vec<Json> = mock
+        .log()
+        .iter()
+        .filter(|record| record["type"].str() == "request")
+        .map(|record| Json::parse(record["bodyUtf8"].str()))
+        .collect();
+    assert_eq!(bodies.len(), 2);
+    let messages = bodies[1]["messages"].array();
+    let result = &messages[messages.len() - 1]["content"].array()[0];
+    assert_eq!(result["type"].str(), "tool_result");
+    assert_eq!(result["tool_use_id"].str(), "toolu_p20_000001");
+    assert_eq!(result["content"].str(), "(Bash completed with no output)");
+    assert_eq!(
+        fs::read_to_string(&log).unwrap_or_default(),
+        "",
+        "git tried ssh"
+    );
     probe.assert_no_provider_request();
 }
