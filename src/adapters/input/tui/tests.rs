@@ -1954,6 +1954,24 @@ impl Effects for MemoryEffects {
                 .is_some_and(|name| path == Path::new(r"D:\p\ws").join(name))
         })
     }
+
+    fn resolved(&self, _path: &Path) -> Option<PathBuf> {
+        None
+    }
+
+    fn find_files(
+        &mut self,
+        _query: &crate::application::tools::search::FileQuery,
+    ) -> Result<Vec<crate::application::tools::search::Found>, String> {
+        Ok(Vec::new())
+    }
+
+    fn search(
+        &mut self,
+        _query: &crate::application::tools::search::LineQuery,
+    ) -> Result<Vec<crate::application::tools::search::FileHits>, String> {
+        Ok(Vec::new())
+    }
 }
 
 /// What a tool shell recorded: the requests, the commands run and the rules saved.
@@ -2192,11 +2210,11 @@ fn yes_runs_the_call_once_and_its_group_collapses_after_the_reply() {
     assert_eq!(screen[10], "● Done 1.");
     assert!(screen[12].starts_with("✻ Worked for "), "{:?}", screen[12]);
     let requests = record.provider.requests();
-    let result = ToolResult {
-        tool_use_id: "toolu_c08_081002".into(),
-        content: "(Bash completed with no output)".into(),
-        outcome: crate::domain::action::Outcome::Ran(Some(false)),
-    };
+    let result = ToolResult::ran(
+        "toolu_c08_081002",
+        "(Bash completed with no output)",
+        Some(false),
+    );
     assert_eq!(
         requests[1].messages[1..],
         [
@@ -2699,11 +2717,11 @@ fn a_read_outside_the_workspace_asks_with_the_folder_choice() {
     assert!(screen[12].starts_with("✻ Worked for "), "{:?}", screen[12]);
     let requests = record.provider.requests();
     assert_eq!(requests.len(), 2);
-    let result = ToolResult {
-        tool_use_id: "toolu_c08_081301".into(),
-        content: "1\toutside line 1\n2\toutside line 2\n3\t".into(),
-        outcome: crate::domain::action::Outcome::Ran(None),
-    };
+    let result = ToolResult::ran(
+        "toolu_c08_081301",
+        "1\toutside line 1\n2\toutside line 2\n3\t",
+        None,
+    );
     assert_eq!(
         requests[1].messages[1..],
         [

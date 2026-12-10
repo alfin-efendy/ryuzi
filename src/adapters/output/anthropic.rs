@@ -422,12 +422,22 @@ fn echoed(call: &ToolUse) -> Map<String, Value> {
     }
 }
 
+/// A tool_result's content: its text, or a list of one image block, `{type, source: {type, data,
+/// media_type}}` (fixtures/context/read-tool-results-print.json, the PNG case).
 fn tool_result(result: &ToolResult) -> Value {
     let ToolResult {
         tool_use_id,
         content,
+        image,
         outcome,
     } = result;
+    let content = match image {
+        Some(image) => json!([{
+            "type": "image",
+            "source": {"type": "base64", "data": image.data, "media_type": image.media_type},
+        }]),
+        None => Value::from(content.as_str()),
+    };
     match outcome {
         Outcome::NotRun => json!({
             "type": "tool_result",
@@ -940,11 +950,7 @@ mod tests {
             body["messages"][2]["content"].to_string(),
             r#"[{"type":"tool_result","content":"No.","is_error":true,"tool_use_id":"t1"},{"type":"text","text":"[Request interrupted by user for tool use]\n"},{"type":"text","text":"Again."}]"#
         );
-        let ran = |is_error| ToolResult {
-            tool_use_id: "t2".into(),
-            content: "ok".into(),
-            outcome: Outcome::Ran(is_error),
-        };
+        let ran = |is_error| ToolResult::ran("t2", "ok", is_error);
         assert_eq!(
             tool_result_json(&ran(Some(false))),
             r#"{"tool_use_id":"t2","type":"tool_result","content":"ok","is_error":false}"#

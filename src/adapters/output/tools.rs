@@ -1,6 +1,6 @@
 //! The effects of Actions on this machine (ADR 0025): the Bash tool runs Git for Windows' bash,
 //! found where the comparator finds it, in a job of its own so that an interrupt ends the whole
-//! process tree, and the file tools read and write the local filesystem.
+//! process tree, the file tools read and write the local filesystem, and the search tools walk it.
 
 use std::fs;
 use std::io::{self, Read};
@@ -9,6 +9,8 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::Duration;
 
+use super::search;
+use crate::application::tools::search::{FileHits, FileQuery, Found, LineQuery};
 use crate::application::tools::{Cancel, Effects, ShellRun};
 
 /// How often a running command is looked at for its end or an interrupt.
@@ -172,6 +174,27 @@ impl Effects for Local {
 
     fn is_dir(&self, path: &Path) -> bool {
         path.is_dir()
+    }
+
+    /// The path with every link and junction followed, without the verbatim prefix Windows gives
+    /// it, when it is not `path` itself.
+    fn resolved(&self, path: &Path) -> Option<PathBuf> {
+        let resolved = fs::canonicalize(path).ok()?;
+        let text = resolved.to_string_lossy();
+        let plain = match text.strip_prefix(r"\\?\UNC\") {
+            Some(share) => PathBuf::from(format!(r"\\{share}")),
+            None => PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(&text)),
+        };
+        let same = plain.to_string_lossy().to_lowercase() == path.to_string_lossy().to_lowercase();
+        (!same).then_some(plain)
+    }
+
+    fn find_files(&mut self, query: &FileQuery) -> Result<Vec<Found>, String> {
+        search::find_files(query)
+    }
+
+    fn search(&mut self, query: &LineQuery) -> Result<Vec<FileHits>, String> {
+        search::search(query)
     }
 }
 

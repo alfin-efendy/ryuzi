@@ -237,11 +237,11 @@ fn assert_like(
                 "{packageVersion}" => {
                     assert_eq!(actual.str(), env!("CARGO_PKG_VERSION"), "{path}")
                 }
-                // Print mode offers the tools Ryuzi runs (P20, ADR 0025), and no commands,
-                // agents, skills, plugins or capabilities yet.
+                // Print mode offers the tools Ryuzi runs (P20 and P21, ADR 0025), and no
+                // commands, agents, skills, plugins or capabilities yet.
                 "{builtInInventory}" if path == "tools" => {
-                    let tools =
-                        ["Bash", "Edit", "Read", "Write"].map(|name| Json::String(name.to_owned()));
+                    let tools = ["Bash", "Edit", "Glob", "Grep", "Read", "Write"]
+                        .map(|name| Json::String(name.to_owned()));
                     assert_eq!(actual, &Json::Array(tools.to_vec()), "{path}")
                 }
                 "{builtInInventory}" => assert_eq!(actual, &Json::Array(vec![]), "{path}"),

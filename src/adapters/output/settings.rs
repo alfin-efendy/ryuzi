@@ -232,12 +232,24 @@ fn permissions(settings: &Value) -> Option<SourceSettings> {
         Some(Value::String(value)) if value == "disable" => true,
         Some(_) => return None,
     };
+    let directories = permissions
+        .get("additionalDirectories")
+        .and_then(Value::as_array)
+        .map(|entries| {
+            entries
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
     Some(SourceSettings {
         allow: rules("allow"),
         deny: rules("deny"),
         ask: rules("ask"),
         default_mode,
         disable_bypass,
+        directories,
     })
 }
 
@@ -270,11 +282,17 @@ fn values(settings: &Value) -> ProjectValues {
                 .collect()
         })
         .unwrap_or_default();
-    let allow_rules = settings
-        .pointer("/permissions/allow")
-        .and_then(Value::as_array)
-        .map_or(0, Vec::len);
-    ProjectValues { env, allow_rules }
+    let count = |pointer: &str| {
+        settings
+            .pointer(pointer)
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len)
+    };
+    ProjectValues {
+        env,
+        allow_rules: count("/permissions/allow"),
+        additional_directories: count("/permissions/additionalDirectories"),
+    }
 }
 
 /// Classifies a settings file's contents. An empty or blank file counts as absent.
@@ -339,6 +357,7 @@ mod tests {
             ProjectValues {
                 env: vec![("Z".into(), "1".into()), ("A".into(), "2".into())],
                 allow_rules: 2,
+                additional_directories: 0,
             }
         );
         let empty = serde_json::from_str(r#"{"permissions": {"deny": ["a"]}}"#).unwrap();
@@ -372,9 +391,10 @@ mod tests {
     fn permission_settings_read_rules_modes_and_skip_an_invalid_file() {
         let read = |text: &str| permissions(&serde_json::from_str(text).unwrap());
         let settings = read(
-            r#"{"permissions": {"allow": ["Bash(mkdir *)", 4], "deny": ["Edit"], "ask": ["Read(x)"], "defaultMode": "manual", "disableBypassPermissionsMode": "disable"}}"#,
+            r#"{"permissions": {"allow": ["Bash(mkdir *)", 4], "deny": ["Edit"], "ask": ["Read(x)"], "defaultMode": "manual", "disableBypassPermissionsMode": "disable", "additionalDirectories": ["~/extra", 5]}}"#,
         )
         .unwrap();
+        assert_eq!(settings.directories, ["~/extra"]);
         assert_eq!(settings.allow, [Rule::parse("Bash(mkdir *)").unwrap()]);
         assert_eq!(settings.deny, [Rule::parse("Edit").unwrap()]);
         assert_eq!(settings.ask, [Rule::parse("Read(x)").unwrap()]);
