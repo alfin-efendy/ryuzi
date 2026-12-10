@@ -285,6 +285,17 @@ impl Session {
             self.revision += 1;
         }
     }
+
+    /// The Session is reopened with `history`, read back from its journal: no Turn runs, and the
+    /// wait for a submitted prompt stays. The Active Model is the launch's; every Session this
+    /// build reopens was answered by the same Provider, the only one it reaches (ADR 0008), and
+    /// keeping a reopened Session's route is P14's.
+    pub fn restore(&mut self, history: Vec<Message>) {
+        self.history = history;
+        self.running = None;
+        self.pending = None;
+        self.revision += 1;
+    }
 }
 
 #[cfg(test)]

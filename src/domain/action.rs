@@ -36,7 +36,18 @@ pub enum Outcome {
     /// It did not run: the call was denied, rejected or refused before any effect. The result is
     /// an error.
     NotRun,
+    /// Whether it ran is unknown: its start was recorded and its result was not, as when the
+    /// process ended while it ran (ADR 0010, part 4). It is never run again. The result is an
+    /// error.
+    Unknown,
 }
+
+/// The result a reopened Session gives a call whose start was recorded without a result: the
+/// comparator's text, a short functional message that names no product (ADR 0025;
+/// fixtures/sessions/print-killed-action.json `interruptedToolResult`).
+pub const UNKNOWN_OUTCOME: &str = "[Tool call interrupted: the session ended before this call's \
+                                   result was recorded, so its outcome is unknown. Check whether \
+                                   it took effect before relying on it or running it again.]";
 
 impl ToolResult {
     /// A result of a call that did not run.
@@ -45,6 +56,15 @@ impl ToolResult {
             tool_use_id: tool_use_id.to_owned(),
             content: content.into(),
             outcome: Outcome::NotRun,
+        }
+    }
+
+    /// The result of a call whose outcome is unknown.
+    pub fn unknown(tool_use_id: &str) -> ToolResult {
+        ToolResult {
+            tool_use_id: tool_use_id.to_owned(),
+            content: UNKNOWN_OUTCOME.to_owned(),
+            outcome: Outcome::Unknown,
         }
     }
 }

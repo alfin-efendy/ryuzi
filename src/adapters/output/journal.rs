@@ -1,0 +1,791 @@
+//! The Session journal on disk (ADR 0010, part 4) in Ryuzi's profile (ADR 0004):
+//! `{data}/projects/{projectKey}/{sessionId}.jsonl`, the layout the comparator keeps in its own
+//! profile (fixtures/sessions/print-create.json), with Ryuzi's own records. Each line is one
+//! compact JSON object ended by LF, UTF-8 without BOM, whose last member is the CRC-32 of the
+//! record without it, and is flushed to disk before the Turn goes on. A line that fails its
+//! checksum or does not parse is skipped, so a torn tail keeps the valid prefix; it is left as it
+//! is, and the next record starts on a line of its own (fixtures/sessions/print-torn-record.json).
+//!
+//! One writer at a time owns a journal. Its lock file `{sessionId}.lock`, created atomically
+//! beside the journal, names the owner's process id, that process's start time and a random
+//! nonce. A writer takes the lock over only once its owner is verified dead, and checks before
+//! each append that the lock still holds its own nonce, so a writer whose ownership passed to
+//! another cannot append.
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Map, Value};
+
+use super::{history, process};
+use crate::application::session::Journal;
+use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
+use crate::domain::journal::{Record, NO_RESPONSE};
+use crate::domain::session::Message;
+
+/// The Model a reply the reopened Session wrote itself names, as the comparator's synthetic reply
+/// does.
+const SYNTHETIC: &str = "<synthetic>";
+/// What a writer that no longer holds the lock is told.
+const NOT_OWNER: &str = "this process no longer owns the Session";
+/// The longest a project key keeps of its path before the hash is added.
+const KEY_LIMIT: usize = 200;
+/// How long a lock file may stay without a readable owner while its writer fills it in.
+const LOCK_FILLING: Duration = Duration::from_secs(2);
+
+/// Who writes a Session: print mode or the shell, which the comparator records as the
+/// entrypoints `sdk-cli` and `cli`. Interactive `--continue` opens only the shell's Sessions
+/// (fixtures/sessions/resume-picker-and-continue-120x40.json, printSessionsOnly).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Entrypoint {
+    Print,
+    Shell,
+}
+
+impl Entrypoint {
+    fn name(self) -> &'static str {
+        match self {
+            Entrypoint::Print => "sdk-cli",
+            Entrypoint::Shell => "cli",
+        }
+    }
+}
+
+/// Why a journal cannot be opened for writing.
+#[derive(Debug)]
+pub enum OpenError {
+    /// A live process owns it; holds that process's id.
+    InUse(u32),
+    Io(io::Error),
+}
+
+/// A folder's key among the profile's projects: its absolute path with every character outside
+/// A-Z, a-z and 0-9 replaced by `-` (fixtures/sessions/print-create.json). A key longer than 200
+/// characters keeps its first 200, then `-` and a base-36 hash of the whole path, so that it fits
+/// a Windows path; the comparator's hash is its own (static reading, not measured).
+pub fn project_key(workspace: &Path) -> String {
+    let path = workspace.to_string_lossy();
+    let key: String = path
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    if key.len() <= KEY_LIMIT {
+        return key;
+    }
+    // FNV-1a over the path's bytes.
+    let hash = path.bytes().fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("{}-{}", &key[..KEY_LIMIT], base36(hash))
+}
+
+fn base36(mut value: u64) -> String {
+    let mut digits = Vec::new();
+    loop {
+        digits.push(char::from_digit((value % 36) as u32, 36).unwrap_or('0'));
+        value /= 36;
+        if value == 0 {
+            break;
+        }
+    }
+    digits.iter().rev().collect()
+}
+
+/// The journal of Session `session` made in `workspace`, in the profile at `data`.
+pub fn path(data: &Path, workspace: &Path, session: &str) -> PathBuf {
+    data.join("projects")
+        .join(project_key(workspace))
+        .join(format!("{session}.jsonl"))
+}
+
+/// The journal of Session `session` in any project of the profile at `data`.
+pub fn find(data: &Path, session: &str) -> Option<PathBuf> {
+    let name = format!("{session}.jsonl");
+    fs::read_dir(data.join("projects"))
+        .ok()?
+        .flatten()
+        .map(|project| project.path().join(&name))
+        .find(|journal| journal.is_file())
+}
+
+/// The journal of `workspace`'s project modified last, among the Sessions `only` wrote when it is
+/// given.
+pub fn latest(data: &Path, workspace: &Path, only: Option<Entrypoint>) -> Option<PathBuf> {
+    let project = data.join("projects").join(project_key(workspace));
+    fs::read_dir(project)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|journal| journal.extension().is_some_and(|ext| ext == "jsonl"))
+        .filter(|journal| journal.is_file())
+        .filter(|journal| only.is_none_or(|only| entrypoint(journal) == Some(only)))
+        .max_by_key(|journal| fs::metadata(journal).and_then(|meta| meta.modified()).ok())
+}
+
+/// The Session ID a journal's name gives.
+pub fn session_of(journal: &Path) -> String {
+    journal
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// Who wrote the journal's first valid record.
+fn entrypoint(journal: &Path) -> Option<Entrypoint> {
+    let file = File::open(journal).ok()?;
+    BufReader::new(file)
+        .split(b'\n')
+        .map_while(Result::ok)
+        .find_map(|line| {
+            let record = checked(std::str::from_utf8(&line).ok()?)?;
+            let Value::Object(record) = serde_json::from_str(&record).ok()? else {
+                return None;
+            };
+            match record.get("entrypoint")?.as_str()? {
+                "sdk-cli" => Some(Entrypoint::Print),
+                "cli" => Some(Entrypoint::Shell),
+                _ => None,
+            }
+        })
+}
+
+/// The writer of one Session's journal.
+pub struct Writer {
+    journal: PathBuf,
+    lock: PathBuf,
+    session: String,
+    cwd: String,
+    entrypoint: Entrypoint,
+    nonce: String,
+    /// Whether this writer took the lock.
+    owned: bool,
+    /// The uuid of the last record, the next record's parent.
+    leaf: Option<String>,
+    /// Whether the journal ends inside a line, which the next record ends first.
+    open_line: bool,
+}
+
+impl Writer {
+    /// The writer of a new Session's journal, written by `entrypoint` from `cwd`. Nothing is
+    /// written, and no lock taken, until its first record.
+    pub fn create(journal: PathBuf, cwd: &Path, entrypoint: Entrypoint) -> Writer {
+        Writer {
+            lock: journal.with_extension("lock"),
+            session: session_of(&journal),
+            journal,
+            cwd: cwd.to_string_lossy().into_owned(),
+            entrypoint,
+            nonce: history::new_session_id(),
+            owned: false,
+            leaf: None,
+            open_line: false,
+        }
+    }
+
+    /// Takes the lock of the existing journal at `path` and reads its valid records; the writer
+    /// appends after them as `entrypoint` from `cwd`.
+    pub fn open(
+        journal: PathBuf,
+        cwd: &Path,
+        entrypoint: Entrypoint,
+    ) -> Result<(Writer, Vec<Record>), OpenError> {
+        let mut writer = Writer::create(journal, cwd, entrypoint);
+        acquire(&writer.lock, &writer.nonce)?;
+        writer.owned = true;
+        let bytes = fs::read(&writer.journal).map_err(OpenError::Io)?;
+        let mut records = Vec::new();
+        for line in bytes.split(|byte| *byte == b'\n') {
+            if let Some((record, uuid)) = decode(line) {
+                records.push(record);
+                writer.leaf = Some(uuid);
+            }
+        }
+        writer.open_line = bytes.last().is_some_and(|byte| *byte != b'\n');
+        Ok((writer, records))
+    }
+
+    /// Whether the lock still holds this writer's nonce.
+    fn holds(&self) -> bool {
+        owner(&self.lock).is_some_and(|owner| owner.nonce == self.nonce)
+    }
+
+    /// The line of `record`, with `uuid`.
+    fn encode(&self, record: &Record, uuid: &str) -> String {
+        let mut object = Map::new();
+        let message = |role: &str, content: Value| json!({"role": role, "content": content});
+        let (kind, members): (&str, Vec<(&str, Value)>) = match record {
+            Record::Message(Message::User(prompt)) => {
+                ("user", vec![("message", message("user", json!(prompt)))])
+            }
+            Record::Message(Message::UserBlocks(blocks)) => (
+                "user",
+                vec![("message", message("user", blocks_json(blocks)))],
+            ),
+            Record::Message(Message::Assistant(text)) => {
+                let text = blocks_json(&[Content::Text(text.clone())]);
+                ("assistant", vec![("message", message("assistant", text))])
+            }
+            Record::Message(Message::AssistantBlocks(blocks)) => (
+                "assistant",
+                vec![("message", message("assistant", blocks_json(blocks)))],
+            ),
+            Record::Message(Message::System(text)) => (
+                "system",
+                vec![("subtype", json!("message")), ("content", json!(text))],
+            ),
+            Record::NoResponse => (
+                "assistant",
+                vec![(
+                    "message",
+                    json!({
+                        "role": "assistant",
+                        "model": SYNTHETIC,
+                        "content": [{"type": "text", "text": NO_RESPONSE}],
+                        "stop_reason": "stop_sequence",
+                    }),
+                )],
+            ),
+            Record::TurnEnded { elapsed_ms, clock } => (
+                "system",
+                vec![
+                    ("subtype", json!("turn_duration")),
+                    ("durationMs", json!(elapsed_ms)),
+                    ("clock", json!(clock)),
+                ],
+            ),
+        };
+        object.insert("type".into(), json!(kind));
+        object.insert("uuid".into(), json!(uuid));
+        object.insert("parentUuid".into(), json!(self.leaf));
+        object.insert("sessionId".into(), json!(self.session));
+        object.insert(
+            "timestamp".into(),
+            json!(process::iso_time(process::now_ms())),
+        );
+        object.insert("cwd".into(), json!(self.cwd));
+        object.insert("entrypoint".into(), json!(self.entrypoint.name()));
+        object.insert("version".into(), json!(env!("CARGO_PKG_VERSION")));
+        for (name, value) in members {
+            object.insert(name.into(), value);
+        }
+        let body = Value::Object(object).to_string();
+        format!(
+            "{},\"crc\":\"{:08x}\"}}",
+            &body[..body.len() - 1],
+            crc32(body.as_bytes())
+        )
+    }
+
+    fn write(&mut self, record: &Record) -> io::Result<()> {
+        if !self.owned {
+            if let Some(project) = self.journal.parent() {
+                fs::create_dir_all(project)?;
+            }
+            acquire(&self.lock, &self.nonce).map_err(|error| match error {
+                OpenError::Io(error) => error,
+                OpenError::InUse(pid) => io::Error::other(format!("in use by process {pid}")),
+            })?;
+            self.owned = true;
+        }
+        if !self.holds() {
+            return Err(io::Error::other(NOT_OWNER));
+        }
+        let uuid = history::new_session_id();
+        let mut bytes = Vec::new();
+        if self.open_line {
+            bytes.push(b'\n');
+        }
+        bytes.extend_from_slice(self.encode(record, &uuid).as_bytes());
+        bytes.push(b'\n');
+        let mut file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.journal)?;
+        file.write_all(&bytes)?;
+        file.sync_data()?;
+        self.open_line = false;
+        self.leaf = Some(uuid);
+        Ok(())
+    }
+}
+
+impl Journal for Writer {
+    fn append(&mut self, record: &Record) -> Result<(), String> {
+        self.write(record).map_err(|error| match error.to_string() {
+            reason if reason == NOT_OWNER => reason,
+            reason => format!("{}: {reason}", self.journal.display()),
+        })
+    }
+}
+
+impl Drop for Writer {
+    /// A writer that still owns the journal gives it up: its lock goes.
+    fn drop(&mut self) {
+        if self.owned && self.holds() {
+            let _ = fs::remove_file(&self.lock);
+        }
+    }
+}
+
+/// A lock's owner as its file names it.
+struct Owner {
+    pid: u32,
+    started: Option<u64>,
+    nonce: String,
+}
+
+impl Owner {
+    /// Whether the owner still runs: its process id names a running process that started when
+    /// the owner did. A process whose start cannot be read counts as the owner.
+    fn alive(&self) -> bool {
+        if process::gone(self.pid) {
+            return false;
+        }
+        match (process::started(self.pid), self.started) {
+            (Some(now), Some(then)) => now == then,
+            _ => true,
+        }
+    }
+}
+
+/// The owner the lock file at `lock` names, if it can be read.
+fn owner(lock: &Path) -> Option<Owner> {
+    let text = fs::read_to_string(lock).ok()?;
+    let Value::Object(owner) = serde_json::from_str(&text).ok()? else {
+        return None;
+    };
+    Some(Owner {
+        pid: u32::try_from(owner.get("pid")?.as_u64()?).ok()?,
+        started: owner.get("started").and_then(Value::as_u64),
+        nonce: owner.get("nonce")?.as_str()?.to_owned(),
+    })
+}
+
+/// Takes the lock at `lock` for this process with `nonce`: creates it, or, when it exists, takes
+/// it over once its owner is verified dead. A live owner keeps it.
+fn acquire(lock: &Path, nonce: &str) -> Result<(), OpenError> {
+    let started = Instant::now();
+    loop {
+        match OpenOptions::new().write(true).create_new(true).open(lock) {
+            Ok(mut file) => {
+                let pid = std::process::id();
+                let owner = json!({"pid": pid, "started": process::started(pid), "nonce": nonce});
+                return file
+                    .write_all(owner.to_string().as_bytes())
+                    .and_then(|()| file.sync_all())
+                    .map_err(OpenError::Io);
+            }
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::AlreadyExists | io::ErrorKind::PermissionDenied
+                ) =>
+            {
+                let filling = || {
+                    fs::metadata(lock)
+                        .and_then(|meta| meta.modified())
+                        .ok()
+                        .and_then(|at| at.elapsed().ok())
+                        .is_some_and(|age| age < LOCK_FILLING)
+                };
+                match owner(lock) {
+                    Some(owner) if owner.alive() => return Err(OpenError::InUse(owner.pid)),
+                    // Being filled in by the writer that just made it.
+                    None if filling() && started.elapsed() < LOCK_FILLING => {
+                        thread::sleep(Duration::from_millis(10));
+                    }
+                    _ => match fs::remove_file(lock) {
+                        Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                            return Err(OpenError::Io(error))
+                        }
+                        _ => {}
+                    },
+                }
+            }
+            Err(error) => return Err(OpenError::Io(error)),
+        }
+    }
+}
+
+/// The record a line holds, with its uuid: `None` for a line that fails its checksum, does not
+/// parse or holds no record this journal knows.
+fn decode(line: &[u8]) -> Option<(Record, String)> {
+    let body = checked(std::str::from_utf8(line).ok()?)?;
+    let Value::Object(record) = serde_json::from_str(&body).ok()? else {
+        return None;
+    };
+    let uuid = record.get("uuid")?.as_str()?.to_owned();
+    let message = record.get("message");
+    let content = || message?.get("content");
+    let decoded = match record.get("type")?.as_str()? {
+        "user" => match content()? {
+            Value::String(prompt) => Record::Message(Message::User(prompt.clone())),
+            Value::Array(blocks) => Record::Message(Message::UserBlocks(blocks_from(blocks)?)),
+            _ => return None,
+        },
+        "assistant" if message?.get("model").and_then(Value::as_str) == Some(SYNTHETIC) => {
+            Record::NoResponse
+        }
+        "assistant" => Record::Message(Message::AssistantBlocks(blocks_from(
+            content()?.as_array()?,
+        )?)),
+        "system" => match record.get("subtype")?.as_str()? {
+            "message" => {
+                Record::Message(Message::System(record.get("content")?.as_str()?.to_owned()))
+            }
+            "turn_duration" => Record::TurnEnded {
+                elapsed_ms: record.get("durationMs")?.as_u64()?,
+                clock: record.get("clock")?.as_str()?.to_owned(),
+            },
+            _ => return None,
+        },
+        _ => return None,
+    };
+    Some((decoded, uuid))
+}
+
+/// The record of a line whose last member is the checksum of the record without it,
+/// `{...,"crc":"xxxxxxxx"}`, as JSON text without that member; `None` when the check fails.
+fn checked(line: &str) -> Option<String> {
+    const TAIL: usize = r#","crc":"00000000"}"#.len();
+    let start = line.len().checked_sub(TAIL)?;
+    let hex = line
+        .get(start..)?
+        .strip_prefix(r#","crc":""#)?
+        .strip_suffix(r#""}"#)?;
+    let body = format!("{}}}", &line[..start]);
+    (u32::from_str_radix(hex, 16).ok()? == crc32(body.as_bytes())).then_some(body)
+}
+
+/// CRC-32 (IEEE 802.3, reflected).
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for byte in bytes {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg());
+        }
+    }
+    !crc
+}
+
+/// Content blocks as the journal keeps them. A tool_result says whether its call ran, did not
+/// run or has an unknown outcome, and, for one that ran, whether its result says it failed.
+fn blocks_json(blocks: &[Content]) -> Value {
+    let blocks = blocks.iter().map(|block| match block {
+        Content::Text(text) => json!({"type": "text", "text": text}),
+        Content::Thinking {
+            thinking,
+            signature,
+        } => json!({"type": "thinking", "thinking": thinking, "signature": signature}),
+        Content::ToolUse(call) => json!({
+            "type": "tool_use",
+            "id": call.id,
+            "name": call.name,
+            "input": Value::Object(call.input.clone()),
+        }),
+        Content::ToolResult(result) => {
+            let mut block = json!({
+                "type": "tool_result",
+                "tool_use_id": result.tool_use_id,
+                "content": result.content,
+            });
+            let (outcome, is_error) = match result.outcome {
+                Outcome::Ran(is_error) => ("ran", is_error),
+                Outcome::NotRun => ("not-run", None),
+                Outcome::Unknown => ("unknown", None),
+            };
+            block["outcome"] = json!(outcome);
+            if let Some(is_error) = is_error {
+                block["is_error"] = json!(is_error);
+            }
+            block
+        }
+    });
+    Value::Array(blocks.collect())
+}
+
+/// The content blocks the journal kept; `None` when one of them cannot be read.
+fn blocks_from(blocks: &[Value]) -> Option<Vec<Content>> {
+    blocks
+        .iter()
+        .map(|block| {
+            let text = |key: &str| Some(block.get(key)?.as_str()?.to_owned());
+            Some(match block.get("type")?.as_str()? {
+                "text" => Content::Text(text("text")?),
+                "thinking" => Content::Thinking {
+                    thinking: text("thinking")?,
+                    signature: text("signature")?,
+                },
+                "tool_use" => Content::ToolUse(ToolUse {
+                    id: text("id")?,
+                    name: text("name")?,
+                    input: block.get("input")?.as_object()?.clone(),
+                }),
+                "tool_result" => Content::ToolResult(ToolResult {
+                    tool_use_id: text("tool_use_id")?,
+                    content: text("content")?,
+                    outcome: match block.get("outcome")?.as_str()? {
+                        "ran" => Outcome::Ran(block.get("is_error").and_then(Value::as_bool)),
+                        "not-run" => Outcome::NotRun,
+                        "unknown" => Outcome::Unknown,
+                        _ => return None,
+                    },
+                }),
+                _ => return None,
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::adapters::output::profile::tests::Scratch;
+
+    fn prompt(text: &str) -> Record {
+        Record::Message(Message::User(text.into()))
+    }
+
+    fn records(scratch: &Scratch) -> Vec<Record> {
+        let journal = scratch.0.join("projects").join("ws").join("s1.jsonl");
+        Writer::open(journal, Path::new("ws"), Entrypoint::Print)
+            .map(|(_, records)| records)
+            .unwrap()
+    }
+
+    fn writer(scratch: &Scratch) -> Writer {
+        let journal = scratch.0.join("projects").join("ws").join("s1.jsonl");
+        Writer::create(journal, Path::new(r"D:\w\ws"), Entrypoint::Print)
+    }
+
+    /// Every kind of record is read back as written, each line ending with the checksum of the
+    /// record before it, and each record's parent the record before it.
+    #[test]
+    fn records_round_trip_with_their_checksums() {
+        let scratch = Scratch::new("journal-round-trip");
+        let mut input = Map::new();
+        input.insert("command".into(), json!("echo é"));
+        let written = vec![
+            prompt("First prompt."),
+            Record::Message(Message::AssistantBlocks(vec![
+                Content::Thinking {
+                    thinking: "Hmm.".into(),
+                    signature: "sig".into(),
+                },
+                Content::Text("Running it.".into()),
+                Content::ToolUse(ToolUse {
+                    id: "t1".into(),
+                    name: "Bash".into(),
+                    input,
+                }),
+            ])),
+            Record::Message(Message::UserBlocks(vec![
+                Content::ToolResult(ToolResult {
+                    tool_use_id: "t1".into(),
+                    content: "é\n".into(),
+                    outcome: Outcome::Ran(Some(false)),
+                }),
+                Content::ToolResult(ToolResult {
+                    tool_use_id: "t2".into(),
+                    content: "Written.".into(),
+                    outcome: Outcome::Ran(None),
+                }),
+                Content::ToolResult(ToolResult::not_run("t3", "No.")),
+                Content::ToolResult(ToolResult::unknown("t4")),
+                Content::Text("[Request interrupted by user for tool use]\n".into()),
+            ])),
+            Record::Message(Message::System("Directories added.".into())),
+            Record::NoResponse,
+            Record::TurnEnded {
+                elapsed_ms: 1234,
+                clock: "1:02 PM".into(),
+            },
+        ];
+        let mut writer = writer(&scratch);
+        for record in &written {
+            writer.append(record).unwrap();
+        }
+        drop(writer);
+        assert_eq!(records(&scratch), written);
+        let text = fs::read_to_string(scratch.0.join("projects/ws/s1.jsonl")).unwrap();
+        let mut parent = Value::Null;
+        for line in text.lines() {
+            let body = checked(line).expect("a valid checksum");
+            let record: Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(record["sessionId"], "s1");
+            assert_eq!(record["parentUuid"], parent);
+            assert_eq!(record["entrypoint"], "sdk-cli");
+            assert_eq!(record["cwd"], r"D:\w\ws");
+            parent = record["uuid"].clone();
+        }
+        assert!(text.ends_with('\n') && !text.contains('\r'));
+        assert!(
+            !scratch.0.join("projects/ws/s1.lock").exists(),
+            "the lock goes with its writer"
+        );
+    }
+
+    /// A line cut in the middle, with or without a garbage tail, is skipped and kept; the next
+    /// record ends it with an LF first, and the record after the tear follows the last whole
+    /// record.
+    #[test]
+    fn a_torn_or_garbage_line_is_skipped_and_the_next_append_ends_it_first() {
+        for garbage in [false, true] {
+            let scratch = Scratch::new("journal-torn");
+            let mut writer = writer(&scratch);
+            writer.append(&prompt("First prompt.")).unwrap();
+            writer
+                .append(&Record::Message(Message::Assistant("Reply one.".into())))
+                .unwrap();
+            drop(writer);
+            let journal = scratch.0.join("projects/ws/s1.jsonl");
+            let text = fs::read_to_string(&journal).unwrap();
+            let (first, second) = text.trim_end().split_once('\n').unwrap();
+            let mut torn = format!("{first}\n").into_bytes();
+            torn.extend_from_slice(&second.as_bytes()[..second.len() / 2]);
+            if garbage {
+                torn.extend_from_slice(&[0; 32]);
+                torn.extend_from_slice(b"#garbage tail, not JSON#");
+            }
+            fs::write(&journal, &torn).unwrap();
+            let (mut reopened, kept) =
+                Writer::open(journal.clone(), Path::new("ws"), Entrypoint::Print).unwrap();
+            assert_eq!(kept, [prompt("First prompt.")]);
+            reopened.append(&Record::NoResponse).unwrap();
+            drop(reopened);
+            let bytes = fs::read(&journal).unwrap();
+            assert!(bytes.starts_with(&torn));
+            assert_eq!(bytes[torn.len()], b'\n');
+            let appended = std::str::from_utf8(&bytes[torn.len() + 1..]).unwrap();
+            let record: Value =
+                serde_json::from_str(&checked(appended.trim_end()).unwrap()).unwrap();
+            let first: Value = serde_json::from_str(&checked(first).unwrap()).unwrap();
+            assert_eq!(record["parentUuid"], first["uuid"]);
+            assert_eq!(
+                records(&scratch),
+                [prompt("First prompt."), Record::NoResponse]
+            );
+        }
+    }
+
+    /// ADR 0010's fence: once the lock names another writer, as a handoff or a takeover leaves
+    /// it, this writer cannot append and the journal stays as it was.
+    #[test]
+    fn a_stale_writer_cannot_append_after_a_handoff() {
+        let scratch = Scratch::new("journal-stale");
+        let mut writer = writer(&scratch);
+        writer.append(&prompt("First prompt.")).unwrap();
+        let journal = scratch.0.join("projects/ws/s1.jsonl");
+        let lock = scratch.0.join("projects/ws/s1.lock");
+        let before = fs::read(&journal).unwrap();
+        let pid = std::process::id();
+        let handed = json!({"pid": pid, "started": process::started(pid), "nonce": "other"});
+        fs::write(&lock, handed.to_string()).unwrap();
+        assert_eq!(
+            writer.append(&prompt("Second prompt.")),
+            Err(NOT_OWNER.to_owned())
+        );
+        assert_eq!(fs::read(&journal).unwrap(), before);
+        drop(writer);
+        assert!(lock.exists(), "a stale writer leaves the new owner's lock");
+    }
+
+    /// A live owner keeps its journal; a lock whose process is gone, or whose process id now names
+    /// a process started at another time, is taken over.
+    #[test]
+    fn a_live_owner_keeps_the_session_and_a_dead_ones_lock_is_taken_over() {
+        let scratch = Scratch::new("journal-owner");
+        let mut first = writer(&scratch);
+        first.append(&prompt("First prompt.")).unwrap();
+        let journal = scratch.0.join("projects/ws/s1.jsonl");
+        let lock = scratch.0.join("projects/ws/s1.lock");
+        match Writer::open(journal.clone(), Path::new("ws"), Entrypoint::Print) {
+            Err(OpenError::InUse(pid)) => assert_eq!(pid, std::process::id()),
+            other => panic!("not refused: {:?}", other.map(|(_, records)| records)),
+        }
+        drop(first);
+        assert!(!lock.exists());
+        // A process that has exited.
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--list")
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let gone = child.id();
+        child.wait().unwrap();
+        drop(child);
+        fs::write(
+            &lock,
+            json!({"pid": gone, "started": 1, "nonce": "dead"}).to_string(),
+        )
+        .unwrap();
+        let (taken, kept) =
+            Writer::open(journal.clone(), Path::new("ws"), Entrypoint::Print).unwrap();
+        assert_eq!(kept, [prompt("First prompt.")]);
+        assert!(taken.holds());
+        drop(taken);
+        assert!(!lock.exists());
+        // This process's id with another start time: the id was reused.
+        let pid = std::process::id();
+        fs::write(
+            &lock,
+            json!({"pid": pid, "started": process::started(pid).unwrap() + 1, "nonce": "old"})
+                .to_string(),
+        )
+        .unwrap();
+        let (taken, _) = Writer::open(journal, Path::new("ws"), Entrypoint::Print).unwrap();
+        assert!(taken.holds());
+    }
+
+    #[test]
+    fn the_project_key_replaces_every_character_outside_ascii_letters_and_digits() {
+        assert_eq!(project_key(Path::new(r"D:\probe\ws-a")), "D--probe-ws-a");
+        assert_eq!(
+            project_key(Path::new(r"D:\é ü\x_y.z")),
+            "D------x-y-z",
+            "one '-' for each character, whatever its UTF-8 length"
+        );
+        let long = format!(r"D:\{}", "a".repeat(250));
+        let key = project_key(Path::new(&long));
+        assert!(key.starts_with(&format!("D--{}", "a".repeat(197))));
+        assert_eq!(&key[200..201], "-");
+        assert!(key[201..].chars().all(|c| c.is_ascii_alphanumeric()));
+        assert_ne!(key, project_key(Path::new(&format!("{long}b"))));
+    }
+
+    /// `--continue` takes the project's journal modified last, of the shell's Sessions only when
+    /// asked; `--resume` finds a journal in any project.
+    #[test]
+    fn the_newest_journal_of_a_project_and_a_journal_by_id_are_found() {
+        let scratch = Scratch::new("journal-find");
+        let data = &scratch.0;
+        let workspace = Path::new(r"D:\w\ws");
+        let mut print = Writer::create(path(data, workspace, "p1"), workspace, Entrypoint::Print);
+        print.append(&prompt("Print.")).unwrap();
+        drop(print);
+        thread::sleep(Duration::from_millis(30));
+        let mut shell = Writer::create(path(data, workspace, "s1"), workspace, Entrypoint::Shell);
+        shell.append(&prompt("Shell.")).unwrap();
+        drop(shell);
+        thread::sleep(Duration::from_millis(30));
+        let mut later = Writer::create(path(data, workspace, "p2"), workspace, Entrypoint::Print);
+        later.append(&prompt("Later.")).unwrap();
+        drop(later);
+        assert_eq!(
+            latest(data, workspace, None),
+            Some(path(data, workspace, "p2"))
+        );
+        assert_eq!(
+            latest(data, workspace, Some(Entrypoint::Shell)),
+            Some(path(data, workspace, "s1"))
+        );
+        assert_eq!(latest(data, Path::new(r"D:\w\other"), None), None);
+        assert_eq!(find(data, "s1"), Some(path(data, workspace, "s1")));
+        assert_eq!(find(data, "s9"), None);
+        assert_eq!(session_of(&path(data, workspace, "s1")), "s1");
+    }
+}

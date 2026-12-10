@@ -1,0 +1,267 @@
+//! A Session's journal as the Session sees it (ADR 0010, part 4; plans/001-product-design.md
+//! "Data, recovery and trust"): the records that keep its Conversation History, each made durable
+//! as the Turn produces it, and how a reopened Session reads them back. A Turn's prompt is recorded
+//! before its request, a reply before any Action it asks for runs, and each Action's result as soon
+//! as it has one. A reopened Session keeps the valid prefix and never runs an Action again: one
+//! whose start was recorded without a result gets the unknown outcome, and a Turn left without a
+//! reply is closed by one that says none was requested (fixtures/sessions/print-killed-action.json,
+//! print-torn-record.json, esc-interrupt-resume-120x40.json).
+
+use std::collections::HashSet;
+
+use super::action::{Content, ToolResult};
+use super::session::Message;
+
+/// The reply that closes a Turn the journal left without one: the comparator's synthetic reply, a
+/// short functional message kept under ADR 0025.
+pub const NO_RESPONSE: &str = "No response requested.";
+
+/// One record of a Session's journal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Record {
+    /// A message of the Conversation History: a prompt (a Turn's start), a reply's blocks (the
+    /// durable start of each Action it asks for), a user message of results (each Action's
+    /// durable result) and interruptions, or a system message.
+    Message(Message),
+    /// The reply a reopened Session gives a Turn the journal left unanswered.
+    NoResponse,
+    /// A Turn finished after `elapsed_ms` at the local time `clock`, as its completion row says.
+    TurnEnded { elapsed_ms: u64, clock: String },
+}
+
+/// A Session read back from its journal.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Reopened {
+    /// The records as they were kept, which the transcript is drawn from.
+    pub records: Vec<Record>,
+    /// The Conversation History to send: the kept messages, then the repairs'.
+    pub history: Vec<Message>,
+    /// What the reopened Session owes its journal, written before its next prompt: a result for
+    /// each Action whose start has none, then a reply for a Turn left on the user's side.
+    pub repairs: Vec<Record>,
+}
+
+/// Reads a Session back from the valid `records` of its journal.
+pub fn reopen(records: Vec<Record>) -> Reopened {
+    let kept = history(&records);
+    let repairs = repairs(&kept);
+    let mut all = records.clone();
+    all.extend(repairs.iter().cloned());
+    Reopened {
+        history: history(&all),
+        records,
+        repairs,
+    }
+}
+
+/// The Conversation History `records` keep. The results of one reply, recorded one by one as
+/// each Action ended, and the interruption after them join into one user message, as the Turn
+/// kept them.
+pub fn history(records: &[Record]) -> Vec<Message> {
+    let mut history: Vec<Message> = Vec::new();
+    for record in records {
+        let message = match record {
+            Record::Message(message) => message.clone(),
+            Record::NoResponse => Message::AssistantBlocks(vec![Content::Text(NO_RESPONSE.into())]),
+            Record::TurnEnded { .. } => continue,
+        };
+        match (history.last_mut(), message) {
+            (Some(Message::UserBlocks(joined)), Message::UserBlocks(blocks)) => {
+                joined.extend(blocks);
+            }
+            (_, message) => history.push(message),
+        }
+    }
+    history
+}
+
+/// What a reopened `history` owes its journal: a result with the unknown outcome for each tool
+/// use of the last reply that has none, then, when the history ends on the user's side, a reply
+/// that says none was requested. A finished Session owes nothing.
+fn repairs(history: &[Message]) -> Vec<Record> {
+    let mut repairs = Vec::new();
+    let replied = history.iter().rposition(|message| {
+        matches!(message, Message::Assistant(_) | Message::AssistantBlocks(_))
+    });
+    if let Some(Message::AssistantBlocks(blocks)) = replied.map(|at| &history[at]) {
+        let answered: HashSet<&str> = history[replied.unwrap_or_default() + 1..]
+            .iter()
+            .flat_map(|message| match message {
+                Message::UserBlocks(blocks) => blocks.as_slice(),
+                _ => &[],
+            })
+            .filter_map(|block| match block {
+                Content::ToolResult(result) => Some(result.tool_use_id.as_str()),
+                _ => None,
+            })
+            .collect();
+        let unknown: Vec<Content> = blocks
+            .iter()
+            .filter_map(|block| match block {
+                Content::ToolUse(call) if !answered.contains(call.id.as_str()) => {
+                    Some(Content::ToolResult(ToolResult::unknown(&call.id)))
+                }
+                _ => None,
+            })
+            .collect();
+        if !unknown.is_empty() {
+            repairs.push(Record::Message(Message::UserBlocks(unknown)));
+        }
+    }
+    let user_side = match repairs.last() {
+        Some(_) => true,
+        None => matches!(
+            history.last(),
+            Some(Message::User(_) | Message::UserBlocks(_) | Message::System(_))
+        ),
+    };
+    if user_side {
+        repairs.push(Record::NoResponse);
+    }
+    repairs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::action::{Outcome, ToolUse, UNKNOWN_OUTCOME};
+    use serde_json::Map;
+
+    fn call(id: &str) -> Content {
+        Content::ToolUse(ToolUse {
+            id: id.into(),
+            name: "Bash".into(),
+            input: Map::new(),
+        })
+    }
+
+    fn prompt(text: &str) -> Record {
+        Record::Message(Message::User(text.into()))
+    }
+
+    fn reply(blocks: Vec<Content>) -> Record {
+        Record::Message(Message::AssistantBlocks(blocks))
+    }
+
+    fn results(blocks: Vec<Content>) -> Record {
+        Record::Message(Message::UserBlocks(blocks))
+    }
+
+    fn ran(id: &str) -> Content {
+        Content::ToolResult(ToolResult {
+            tool_use_id: id.into(),
+            content: "ok".into(),
+            outcome: Outcome::Ran(Some(false)),
+        })
+    }
+
+    fn text(text: &str) -> Content {
+        Content::Text(text.into())
+    }
+
+    /// fixtures/sessions/print-killed-action.json: the journal ends with the reply that asked for
+    /// the Action, with no result. The reopened Session owes the call its unknown outcome, then a
+    /// reply that closes the Turn, and sends both after the kept history.
+    #[test]
+    fn a_reopened_turn_left_at_an_action_gets_its_outcome_unknown_and_no_response() {
+        let kept = vec![prompt("Count and wait."), reply(vec![call("t1")])];
+        let reopened = reopen(kept.clone());
+        let unknown = Content::ToolResult(ToolResult::unknown("t1"));
+        assert_eq!(
+            reopened.repairs,
+            [results(vec![unknown.clone()]), Record::NoResponse]
+        );
+        assert_eq!(reopened.records, kept);
+        assert_eq!(
+            reopened.history,
+            [
+                Message::User("Count and wait.".into()),
+                Message::AssistantBlocks(vec![call("t1")]),
+                Message::UserBlocks(vec![unknown]),
+                Message::AssistantBlocks(vec![text(NO_RESPONSE)]),
+            ]
+        );
+        let result = ToolResult::unknown("t1");
+        assert_eq!(
+            (result.content.as_str(), result.outcome),
+            (UNKNOWN_OUTCOME, Outcome::Unknown)
+        );
+        // Killed between two calls of one reply: only the call without a result gets one.
+        let between = reopen(vec![
+            prompt("Two calls."),
+            reply(vec![call("t1"), call("t2")]),
+            results(vec![ran("t1")]),
+        ]);
+        assert_eq!(
+            between.repairs,
+            [
+                results(vec![Content::ToolResult(ToolResult::unknown("t2"))]),
+                Record::NoResponse
+            ]
+        );
+        assert_eq!(
+            between.history[2],
+            Message::UserBlocks(vec![
+                ran("t1"),
+                Content::ToolResult(ToolResult::unknown("t2"))
+            ])
+        );
+    }
+
+    /// fixtures/sessions/print-torn-record.json and esc-interrupt-resume-120x40.json: a Turn whose
+    /// reply was torn away, or that stopped at an interrupted call, ends on the user's side and is
+    /// closed by one reply; once that reply and a later Turn are kept, nothing more is owed.
+    #[test]
+    fn a_turn_left_without_a_reply_is_closed_once() {
+        assert_eq!(
+            reopen(vec![prompt("First prompt.")]).repairs,
+            [Record::NoResponse]
+        );
+        let interrupted = vec![
+            prompt("Ping the loopback address."),
+            reply(vec![call("t2")]),
+            results(vec![Content::ToolResult(ToolResult::not_run(
+                "t2", "rejected",
+            ))]),
+            results(vec![text("[Request interrupted by user for tool use]\n")]),
+        ];
+        let reopened = reopen(interrupted.clone());
+        assert_eq!(reopened.repairs, [Record::NoResponse]);
+        assert_eq!(
+            reopened.history[2],
+            Message::UserBlocks(vec![
+                Content::ToolResult(ToolResult::not_run("t2", "rejected")),
+                text("[Request interrupted by user for tool use]\n"),
+            ]),
+            "the result and the interruption join into one message"
+        );
+        let mut later = interrupted;
+        later.extend([
+            Record::NoResponse,
+            prompt("After continue."),
+            reply(vec![text("Later reply.")]),
+            Record::TurnEnded {
+                elapsed_ms: 10,
+                clock: "1:02 PM".into(),
+            },
+        ]);
+        let reopened = reopen(later);
+        assert!(reopened.repairs.is_empty());
+        assert_eq!(
+            reopened.history.last(),
+            Some(&Message::AssistantBlocks(vec![text("Later reply.")]))
+        );
+    }
+
+    #[test]
+    fn a_finished_session_owes_nothing() {
+        assert!(reopen(Vec::new()).repairs.is_empty());
+        let finished = vec![
+            prompt("Run it."),
+            reply(vec![call("t1")]),
+            results(vec![ran("t1")]),
+            reply(vec![text("Done.")]),
+        ];
+        assert!(reopen(finished).repairs.is_empty());
+    }
+}

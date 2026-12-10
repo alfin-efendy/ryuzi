@@ -13,10 +13,13 @@ use ratatui::Terminal;
 use super::*;
 use crate::adapters::output::credentials::tests::{Refusing, Scrambling};
 use crate::adapters::output::credentials::{self, Memory, Protected};
+use crate::adapters::output::journal::{Entrypoint, Writer};
 use crate::adapters::output::profile::tests::Scratch;
 use crate::adapters::output::recording::Recording;
 use crate::application::chat::{Credential, CredentialStore, Delta, Provider, Request};
+use crate::application::session::Recorder;
 use crate::domain::action::{Content, ToolResult, ToolUse};
+use crate::domain::journal::{self, Record, Reopened, NO_RESPONSE};
 use crate::domain::session::Message;
 use crate::domain::turn::TurnError;
 
@@ -2503,6 +2506,314 @@ fn esc_during_a_running_call_ends_it_and_records_no_result() {
             Content::ToolResult(ToolResult::not_run("toolu_c05w3_000001", REJECTION)),
             Content::Text("[Request interrupted by user for tool use]\n".into()),
         ])
+    );
+}
+
+/// A shell over the Session journal at `journal`, otherwise as `tool_shell`: a new Session's
+/// while the file does not exist, or the reopened one's, with its transcript drawn from it. The
+/// journal is attached after the login that selects the Model, as a launch selects its Model
+/// before it restores a reopened Session.
+fn journal_shell<'a>(
+    boot: &'a mut Boot,
+    turns: Vec<Vec<Content>>,
+    policy: Policy,
+    held: Option<(&'static str, Arc<std::sync::atomic::AtomicBool>)>,
+    journal: &Path,
+) -> (Shell<'a>, ToolRecord) {
+    let (mut shell, record) = tool_shell(boot, turns, policy, held);
+    let workspace = Path::new(r"D:\p\ws");
+    let (recorder, reopened) = match journal.exists() {
+        false => {
+            let writer = Writer::create(journal.to_path_buf(), workspace, Entrypoint::Shell);
+            (Recorder::new(Box::new(writer)), Reopened::default())
+        }
+        true => {
+            let (writer, kept) =
+                Writer::open(journal.to_path_buf(), workspace, Entrypoint::Shell).unwrap();
+            let reopened = journal::reopen(kept);
+            (Recorder::reopened(Box::new(writer), &reopened), reopened)
+        }
+    };
+    shell.transcript = shell.conversation.open_journal(recorder, &reopened);
+    (shell, record)
+}
+
+/// The records the journal at `path` keeps, read without changing it.
+fn kept(path: &Path) -> Vec<Record> {
+    let (_, kept) = Writer::open(path.to_path_buf(), Path::new(r"D:\p\ws"), Entrypoint::Shell)
+        .expect("the journal opens");
+    kept
+}
+
+fn allow_bash() -> Policy {
+    let launch = permission::Launch {
+        allow: vec![Rule::parse("Bash").unwrap()],
+        ..permission::Launch::default()
+    };
+    Policy::new(&launch, &[], true)
+}
+
+/// The rows an interrupted call, or one without a recorded result, leaves.
+fn no_result_rows(command: &str) -> [String; 3] {
+    [
+        "  No result recorded for 1 call".to_owned(),
+        format!("  ⎿ \u{a0}$ {command}"),
+        "  ⎿ \u{a0}Interrupted · What should Ryuzi do instead?".to_owned(),
+    ]
+}
+
+/// fixtures/sessions/killed-action-continue-120x40.json: the shell records the reply that asks
+/// for the Action before the Action runs. Reopened from the journal a kill leaves at that moment,
+/// `--continue` draws the call with 'No result recorded for 1 call' and sends nothing; the next
+/// prompt sends the call's unknown outcome and 'No response requested.' before it, written once,
+/// and the Action does not run again. A later reopen draws the finished Turn too and owes nothing.
+#[test]
+fn continue_shows_a_killed_call_and_sends_its_unknown_outcome_once() {
+    let scratch = Scratch::new("tui-killed-action");
+    let path = scratch.0.join("S1.jsonl");
+    let command = "echo started >> counter.txt && ping -n 30 127.0.0.1";
+    let call = bash_call("toolu_c06w8_000001", command, "Count and wait");
+    let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let killed = {
+        let mut boot = Boot::default();
+        let turns = vec![vec![call.clone()], text("Done.")];
+        let held = Some((command, release.clone()));
+        let (mut shell, record) = journal_shell(&mut boot, turns, allow_bash(), held, &path);
+        shell.enter("Count and wait.");
+        shell.wait(|_| !record.ran().is_empty());
+        // The journal as a kill during the Action leaves it.
+        let killed = std::fs::read(&path).unwrap();
+        release.store(true, std::sync::atomic::Ordering::SeqCst);
+        shell.wait(|shell| !shell.conversation.busy());
+        killed
+    };
+    std::fs::write(&path, &killed).unwrap();
+    let prompt = Record::Message(user("Count and wait."));
+    let asked = Record::Message(Message::AssistantBlocks(vec![call.clone()]));
+    assert_eq!(kept(&path), [prompt.clone(), asked.clone()]);
+
+    let mut boot = Boot::default();
+    let (mut shell, record) = journal_shell(
+        &mut boot,
+        vec![text("Next reply.")],
+        allow_bash(),
+        None,
+        &path,
+    );
+    let screen = shell.screen();
+    assert_eq!(screen[6], "❯ Count and wait.");
+    assert_eq!(screen[7], "");
+    assert_eq!(screen[8..=10], no_result_rows(command));
+    assert!(
+        record.provider.requests().is_empty(),
+        "nothing before a prompt"
+    );
+    shell.prompt("Next prompt.");
+    let screen = shell.screen();
+    assert_eq!(screen[12], "❯ Next prompt.");
+    assert_eq!(screen[14], "● Next reply.");
+    assert!(screen[16].starts_with("✻ Worked for "), "{:?}", screen[16]);
+    let unknown = Message::UserBlocks(vec![Content::ToolResult(ToolResult::unknown(
+        "toolu_c06w8_000001",
+    ))]);
+    let closed = Message::AssistantBlocks(text(NO_RESPONSE));
+    let history = vec![
+        user("Count and wait."),
+        Message::AssistantBlocks(vec![call.clone()]),
+        unknown.clone(),
+        closed.clone(),
+    ];
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(
+        requests[0].messages,
+        [history.clone(), vec![user("Next prompt.")]].concat()
+    );
+    assert!(record.ran().is_empty(), "the Action did not run again");
+    drop(shell);
+    let records = kept(&path);
+    assert_eq!(
+        records[..6],
+        [
+            prompt,
+            asked,
+            Record::Message(unknown),
+            Record::NoResponse,
+            Record::Message(user("Next prompt.")),
+            Record::Message(Message::AssistantBlocks(text("Next reply."))),
+        ]
+    );
+    assert!(matches!(records[6..], [Record::TurnEnded { .. }]));
+
+    let mut boot = Boot::default();
+    let (mut shell, record) = journal_shell(
+        &mut boot,
+        vec![text("Third reply.")],
+        allow_bash(),
+        None,
+        &path,
+    );
+    let screen = shell.screen();
+    assert_eq!(screen[8..=10], no_result_rows(command));
+    assert_eq!(screen[12], "❯ Next prompt.");
+    assert_eq!(screen[14], "● Next reply.");
+    assert!(
+        screen[16].starts_with("✻ Worked for 0s · done "),
+        "{:?}",
+        screen[16]
+    );
+    shell.prompt("Third prompt.");
+    let requests = record.provider.requests();
+    assert_eq!(
+        requests[0].messages,
+        [
+            history,
+            vec![
+                user("Next prompt."),
+                Message::AssistantBlocks(text("Next reply.")),
+                user("Third prompt."),
+            ],
+        ]
+        .concat(),
+        "no new synthetic record"
+    );
+}
+
+/// fixtures/sessions/esc-interrupt-resume-120x40.json, its tool-call half: Esc during an allowed
+/// command records the rejection and the interruption and no completion. `--continue` draws the
+/// call as it was shown live and sends nothing; the first reopened prompt sends the rejection
+/// and the interruption in one message, then one 'No response requested.', stored once; a later
+/// `--resume` draws the finished Turn too and sends no new synthetic record.
+#[test]
+fn a_reopened_esc_interrupted_call_is_shown_as_live_and_closed_once() {
+    let scratch = Scratch::new("tui-esc-reopen");
+    let path = scratch.0.join("S1.jsonl");
+    let command = "ping -n 30 127.0.0.1";
+    let call = bash_call(
+        "toolu_c06w8_000002",
+        command,
+        "Ping the loopback address for thirty seconds",
+    );
+    {
+        let mut boot = Boot::default();
+        let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let held = Some((command, release));
+        let turns = vec![vec![call.clone()]];
+        let (mut shell, record) = journal_shell(&mut boot, turns, allow_bash(), held, &path);
+        shell.enter("Ping the loopback address.");
+        shell.wait(|_| !record.ran().is_empty());
+        shell.wait(|shell| shell.screen()[9] == format!("  ⎿  $ {command}"));
+        shell.key(Key::Esc);
+        shell.wait(|shell| !shell.conversation.busy());
+        assert_eq!(shell.screen()[8..=10], no_result_rows(command));
+    }
+    let rejected = Content::ToolResult(ToolResult::not_run("toolu_c06w8_000002", REJECTION));
+    let marker = Content::Text("[Request interrupted by user for tool use]\n".into());
+    assert_eq!(
+        kept(&path),
+        [
+            Record::Message(user("Ping the loopback address.")),
+            Record::Message(Message::AssistantBlocks(vec![call.clone()])),
+            Record::Message(Message::UserBlocks(vec![rejected.clone()])),
+            Record::Message(Message::UserBlocks(vec![marker.clone()])),
+        ],
+        "no completion for an interrupted Turn"
+    );
+
+    let mut boot = Boot::default();
+    let (mut shell, record) = journal_shell(
+        &mut boot,
+        vec![text("Later reply.")],
+        allow_bash(),
+        None,
+        &path,
+    );
+    let screen = shell.screen();
+    assert_eq!(screen[6], "❯ Ping the loopback address.");
+    assert_eq!(screen[8..=10], no_result_rows(command));
+    assert!(record.provider.requests().is_empty());
+    shell.prompt("After continue.");
+    let screen = shell.screen();
+    assert_eq!(screen[12], "❯ After continue.");
+    assert_eq!(screen[14], "● Later reply.");
+    assert!(screen[16].starts_with("✻ Worked for "), "{:?}", screen[16]);
+    let history = vec![
+        user("Ping the loopback address."),
+        Message::AssistantBlocks(vec![call.clone()]),
+        Message::UserBlocks(vec![rejected, marker]),
+        Message::AssistantBlocks(text(NO_RESPONSE)),
+        user("After continue."),
+    ];
+    assert_eq!(record.provider.requests()[0].messages, history);
+    drop(shell);
+
+    let mut boot = Boot::default();
+    let (mut shell, record) = journal_shell(
+        &mut boot,
+        vec![text("Later reply.")],
+        allow_bash(),
+        None,
+        &path,
+    );
+    let screen = shell.screen();
+    assert_eq!(screen[8..=10], no_result_rows(command));
+    assert_eq!(screen[12], "❯ After continue.");
+    assert_eq!(screen[14], "● Later reply.");
+    assert!(
+        screen[16].starts_with("✻ Worked for 0s · done "),
+        "{:?}",
+        screen[16]
+    );
+    shell.prompt("After resume.");
+    let screen = shell.screen();
+    assert_eq!(screen[18], "❯ After resume.");
+    assert_eq!(screen[20], "● Later reply.");
+    assert_eq!(
+        record.provider.requests()[0].messages,
+        [
+            history,
+            vec![
+                Message::AssistantBlocks(text("Later reply.")),
+                user("After resume.")
+            ]
+        ]
+        .concat()
+    );
+}
+
+/// A Session whose Turns finished is reopened as drawn live: the prompt, the call that ran
+/// collapsed to its row, the reply and the completion row; it owes nothing, and the next prompt
+/// sends the history as it was kept.
+#[test]
+fn resume_by_id_shows_the_finished_turns_and_owes_nothing() {
+    let scratch = Scratch::new("tui-finished-reopen");
+    let path = scratch.0.join("S1.jsonl");
+    let call = bash_call("toolu_p13_000001", "echo marker", "Print a marker");
+    let live = {
+        let mut boot = Boot::default();
+        let turns = vec![vec![call.clone()], text("Printed.")];
+        let (mut shell, _) = journal_shell(&mut boot, turns, allow_bash(), None, &path);
+        shell.prompt("Print a marker.");
+        shell.screen()
+    };
+    assert_eq!(live[8], "  Ran 1 shell command");
+    let mut boot = Boot::default();
+    let (mut shell, record) =
+        journal_shell(&mut boot, vec![text("Again.")], allow_bash(), None, &path);
+    let screen = shell.screen();
+    assert_eq!(screen[6..=10], live[6..=10]);
+    assert!(screen[12].starts_with("✻ Worked for "), "{:?}", screen[12]);
+    shell.prompt("Once more.");
+    let sent = &record.provider.requests()[0].messages;
+    assert_eq!(sent[0], user("Print a marker."));
+    assert_eq!(sent[1], Message::AssistantBlocks(vec![call]));
+    assert!(matches!(&sent[2], Message::UserBlocks(results) if results.len() == 1));
+    assert_eq!(
+        sent[3..],
+        [
+            Message::AssistantBlocks(text("Printed.")),
+            user("Once more.")
+        ]
     );
 }
 

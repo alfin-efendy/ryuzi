@@ -33,9 +33,10 @@ pub struct Records {
 }
 
 impl Records {
-    pub fn new(model: String, mode: Mode) -> Records {
+    /// The records of a run in Session `session`.
+    pub fn new(model: String, mode: Mode, session: String) -> Records {
         Records {
-            session: uuid_v4(),
+            session,
             model,
             mode,
             cwd: env::current_dir()
@@ -101,13 +102,14 @@ impl Records {
     /// completes, a user record for each tool call's result, the interruption after an
     /// interrupted call, then the Turn's result. A dropped connection writes the comparator's
     /// synthetic assistant record and an error result; the run then fails, as it does after any
-    /// other failure.
+    /// other failure. The Turn's messages go to `record`, the Session's journal, as they come.
     pub fn turn<F, E>(
         &mut self,
         send: &mut F,
         actions: &mut Actions<E>,
         messages: &[Message],
         started: Instant,
+        record: &mut dyn FnMut(&Message) -> Result<(), String>,
     ) -> Result<tools::Turn, ExitCode>
     where
         F: FnMut(&[Message], &mut dyn FnMut(Event)) -> Result<Reply, TurnError>,
@@ -137,6 +139,7 @@ impl Records {
                 }
             },
             &Cancel::default(),
+            record,
         );
         let usage = match &outcome {
             Ok(turn) => turn.reply.usage.clone(),
@@ -527,50 +530,12 @@ fn named_type(line: &str) -> Option<&str> {
 
 /// The current UTC time in ISO 8601 with milliseconds.
 fn now() -> String {
-    iso_time(process::now_ms())
-}
-
-/// `ms` since the Unix epoch as `YYYY-MM-DDTHH:MM:SS.mmmZ`.
-fn iso_time(ms: u64) -> String {
-    let (days, of_day) = (ms / 86_400_000, ms % 86_400_000);
-    // Days to a civil date in the proleptic Gregorian calendar, by 400-year eras of 146097 days
-    // that start on 1 March.
-    let days = days as i64 + 719_468;
-    let era = days.div_euclid(146_097);
-    let of_era = days.rem_euclid(146_097);
-    let year_of_era = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
-    let of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let march_month = (5 * of_year + 2) / 153;
-    let day = of_year - (153 * march_month + 2) / 5 + 1;
-    let month = if march_month < 10 {
-        march_month + 3
-    } else {
-        march_month - 9
-    };
-    let year = year_of_era + era * 400 + i64::from(month <= 2);
-    format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
-        of_day / 3_600_000,
-        of_day / 60_000 % 60,
-        of_day / 1000 % 60,
-        of_day % 1000
-    )
+    process::iso_time(process::now_ms())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn iso_times_are_utc_with_milliseconds() {
-        assert_eq!(iso_time(0), "1970-01-01T00:00:00.000Z");
-        assert_eq!(iso_time(1_733_616_000_123), "2024-12-08T00:00:00.123Z");
-        assert_eq!(
-            iso_time(951_782_400_000 + 3_723_004),
-            "2000-02-29T01:02:03.004Z"
-        );
-        assert_eq!(iso_time(4_102_444_799_999), "2099-12-31T23:59:59.999Z");
-    }
 
     #[test]
     fn user_records_give_their_prompts_and_a_malformed_line_refuses_all() {

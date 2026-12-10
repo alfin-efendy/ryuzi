@@ -715,6 +715,11 @@ pub struct Turn {
 /// reply gets the cancellation without running, and the Turn stops there without another request.
 /// Every tool use the Turn adds to the history has its result: a reply that holds tool uses but
 /// stopped for another reason ends the Turn with [`MISSING`] for each.
+///
+/// Each message the Turn adds goes to `record` as soon as it is complete (ADR 0010, part 4): a
+/// reply's blocks before any of its calls runs, which records each call's start, and each call's
+/// result as soon as it has one. A message that cannot be recorded ends the Turn there, before
+/// any further call or request.
 pub fn run_turn<E: Effects>(
     actions: &mut Actions<E>,
     messages: &[Message],
@@ -722,7 +727,14 @@ pub fn run_turn<E: Effects>(
     ask: &mut dyn FnMut(&ToolUse, &Question) -> Answer,
     observe: &mut dyn FnMut(Step<'_>),
     cancel: &Cancel,
+    record: &mut dyn FnMut(&Message) -> Result<(), String>,
 ) -> Result<Turn, TurnError> {
+    let mut record = |message: &Message| {
+        record(message)
+            .map_err(|why| TurnError::Failed(format!("the Session could not be recorded: {why}")))
+    };
+    let result =
+        |result: &ToolResult| Message::UserBlocks(vec![Content::ToolResult(result.clone())]);
     let mut wire = messages.to_vec();
     let mut added = Vec::new();
     let mut denials = Vec::new();
@@ -744,6 +756,9 @@ pub fn run_turn<E: Effects>(
             Some(total) => total.followed_by(reply),
             None => reply,
         };
+        if let Some(blocks) = &blocks {
+            record(blocks)?;
+        }
         added.extend(blocks.clone());
         if calls.is_empty() || !tool_use {
             if !calls.is_empty() {
@@ -751,7 +766,9 @@ pub fn run_turn<E: Effects>(
                     .iter()
                     .map(|call| Content::ToolResult(ToolResult::not_run(&call.id, MISSING)))
                     .collect();
-                added.push(Message::UserBlocks(missing));
+                let missing = Message::UserBlocks(missing);
+                record(&missing)?;
+                added.push(missing);
             }
             return Ok(Turn {
                 reply: turn,
@@ -767,16 +784,16 @@ pub fn run_turn<E: Effects>(
         let mut stopped = false;
         for call in &calls {
             if stopped {
-                results.push(Content::ToolResult(ToolResult::not_run(
-                    &call.id, CANCELLED,
-                )));
+                let cancelled = ToolResult::not_run(&call.id, CANCELLED);
+                record(&result(&cancelled))?;
+                results.push(Content::ToolResult(cancelled));
                 continue;
             }
             let mut run = |actions: &mut Actions<E>, grant| {
                 observe(Step::Running);
                 actions.run(call, grant, cancel)
             };
-            let (result, report) = match actions.check(call) {
+            let (answered, report) = match actions.check(call) {
                 Check::Run(grant) => run(actions, grant),
                 Check::Refuse(result, report) => (result, report),
                 Check::Ask(question) => match ask(call, &question) {
@@ -793,16 +810,19 @@ pub fn run_turn<E: Effects>(
                     Answer::No => (ToolResult::not_run(&call.id, REJECTED), Report::Rejected),
                 },
             };
+            record(&result(&answered))?;
             if report == Report::Denied {
                 denials.push(call.clone());
             }
-            observe(Step::Answered(call, &result, &report));
-            results.push(Content::ToolResult(result));
+            observe(Step::Answered(call, &answered, &report));
+            results.push(Content::ToolResult(answered));
             stopped = report == Report::Rejected;
         }
         let mut messages = vec![Message::UserBlocks(results)];
         if !directories.is_empty() {
-            messages.push(Message::System(directories_added(&directories)));
+            let update = Message::System(directories_added(&directories));
+            record(&update)?;
+            messages.push(update);
         }
         added.extend(messages.iter().cloned());
         if stopped {
@@ -917,6 +937,92 @@ mod tests {
         }
     }
 
+    /// ADR 0010, part 4: the reply that asks for a call is recorded before the call runs, and the
+    /// call's result as soon as it has one, before it is reported and before the next request; a
+    /// reply that cannot be recorded ends the Turn before its call runs.
+    #[test]
+    fn a_reply_is_recorded_before_its_actions_and_each_result_as_it_comes() {
+        let launch = Launch {
+            allow: vec![Rule::parse("Bash(mkdir marker)").unwrap()],
+            ..Launch::default()
+        };
+        let bash = call("t1", "Bash", r#"{"command": "mkdir marker"}"#);
+        let replies = || {
+            vec![
+                reply(vec![Content::Text("Done.".into())], "end_turn"),
+                reply(vec![Content::ToolUse(bash.clone())], "tool_use"),
+            ]
+        };
+        let log = std::cell::RefCell::new(Vec::new());
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::new(&launch, &[], true), places(), &mut memory);
+        let mut pending = replies();
+        let turn = run_turn(
+            &mut actions,
+            &[Message::User("Make it.".into())],
+            &mut |_| {
+                log.borrow_mut().push("send".to_owned());
+                Ok(pending.pop().unwrap())
+            },
+            &mut |_, _| panic!("nothing is asked"),
+            &mut |step| {
+                log.borrow_mut().push(match step {
+                    Step::Running => "run".to_owned(),
+                    Step::Answered(..) => "answered".to_owned(),
+                })
+            },
+            &Cancel::default(),
+            &mut |message| {
+                log.borrow_mut().push(match message {
+                    Message::AssistantBlocks(blocks) => format!("record reply of {}", blocks.len()),
+                    Message::UserBlocks(blocks) => format!("record results of {}", blocks.len()),
+                    other => format!("record {other:?}"),
+                });
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert!(!turn.stopped);
+        assert_eq!(memory.commands, ["mkdir marker"]);
+        assert_eq!(
+            log.into_inner(),
+            [
+                "send",
+                "record reply of 1",
+                "run",
+                "record results of 1",
+                "answered",
+                "send",
+                "record reply of 1",
+            ]
+        );
+
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::new(&launch, &[], true), places(), &mut memory);
+        let mut pending = replies();
+        let mut sent = 0;
+        let failed = run_turn(
+            &mut actions,
+            &[Message::User("Make it.".into())],
+            &mut |_| {
+                sent += 1;
+                Ok(pending.pop().unwrap())
+            },
+            &mut |_, _| panic!("nothing is asked"),
+            &mut |_| {},
+            &Cancel::default(),
+            &mut |_| Err("this process no longer owns the Session".into()),
+        );
+        assert_eq!(
+            failed.unwrap_err(),
+            TurnError::Failed(
+                "the Session could not be recorded: this process no longer owns the Session".into()
+            )
+        );
+        assert_eq!(sent, 1);
+        assert!(memory.commands.is_empty(), "the call did not run");
+    }
+
     /// A Bash call that needs approval in print mode: denied with the needs-approval text, the
     /// next request carries the tool_use and its result, and the Turn's reply is the second's.
     #[test]
@@ -939,6 +1045,7 @@ mod tests {
             &mut |_, _| Answer::Unanswerable,
             &mut |_| {},
             &Cancel::default(),
+            &mut |_| Ok(()),
         )
         .unwrap();
         assert_eq!(turn.reply.text, "Done.");
@@ -1071,6 +1178,7 @@ mod tests {
                 },
                 &mut |_| {},
                 &Cancel::default(),
+                &mut |_| Ok(()),
             )
             .unwrap();
             assert_eq!(sent, requests, "{answer:?}");
@@ -1227,6 +1335,7 @@ mod tests {
             },
             &mut |_| {},
             &Cancel::default(),
+            &mut |_| Ok(()),
         )
         .unwrap();
         assert!(turn.stopped);
@@ -1256,6 +1365,7 @@ mod tests {
             &mut |_, _| panic!("nothing is asked"),
             &mut |_| {},
             &Cancel::default(),
+            &mut |_| Ok(()),
         )
         .unwrap();
         assert!(!turn.stopped);
@@ -1309,6 +1419,7 @@ mod tests {
             &mut |_, _| Answer::Always,
             &mut |_| {},
             &Cancel::default(),
+            &mut |_| Ok(()),
         )
         .unwrap();
         let update = r"# Environment update
