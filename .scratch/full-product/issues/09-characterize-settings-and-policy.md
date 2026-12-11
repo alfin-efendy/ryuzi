@@ -98,6 +98,8 @@ Wave 8 assignments, measured as entries 34 to 41 (comparator only):
 - [x] `disableBypassPermissionsMode` against `--dangerously-skip-permissions` and `--permission-mode bypassPermissions`, print (P27): entry 41.
 - [x] Wave 8 fix round, after the check of `4806901`: re-measure entries 35 and 40, record U+00A0 where the comparator draws it, and correct the case counts in entries 35 and 37.
 - [x] Wave 8 second fix round, after the check of `cb601d3`: re-measure entries 35 and 40 with fast-paced cases, state the composer footer's ` · ← for agents` suffix as timed, and correct entry 35's seed note and entry 40's rows after accept edits.
+- [x] Wave 9 re-verification fix, after the check of `befd8c3`: re-measure entry 40's Read prompts at stated probe-root lengths and give their rows for each length, and re-measure entry 35's screen after Esc on a malformed rule and when the excludes file is written.
+- [x] Wave 9 re-verification third fix, after the check of `a7ecc23`: state entry 40's typed prompts, re-measure its cases with them, measure when a prompt sends the session-title request (prompts shorter than 10 characters), and give the first row of choice 2 for each root length from 70 to 85.
 
 Wave 9 assignments, measured as entries 42 to 49 (comparator only; the C09 re-verification node owns `permissions-panel-120x40` and `webfetch-read-ask-prompt-120x40`, including the panel's addInvalid footer, so this wave changes neither):
 
@@ -203,6 +205,30 @@ All entries share these conditions, unless an entry says otherwise:
   - Entry 43: the twelve cases, twice each, with the wave 9 queues and step scripts unchanged. The six interactive cases also ran twice under the longer probe directory (runs 3 and 4), with roots 64 to 79 characters long instead of 50 to 65.
   - Batches: each batch was scanned and committed before the next started. No millisecond bound is compared, so the serial lock was not taken.
   - Pin, credentials and hygiene: the comparator's SHA-256 matched the pin before the first and after the last probe of each batch, and Credential Manager held the same 41 target names before and after each. Each capture's session files held the host name, and the shell snapshots of its Bash case (tui-yes-continue, recent-blocked-no-check, session-accept-edits) the account name inside the comparator's install path; both were replaced (`<host>`, `<user>`) as each `REDACTIONS.md` lists, and a second scan with the home path and the real-profile names found none. The term list was created for each scan and deleted after it.
+- Probe-root length (entry 40). The rows of entry 40's Read prompts depend on the probe root's length L, which the wave 8 rounds did not set. Their runs used these lengths:
+  - `b4f08359-…`: 52, 53 and 57 for the Read outside the workspace, 54 and 63 for the ask-rule Read, and 48 to 70 for the WebFetch cases.
+  - `ec9931e6-…`: 53 to 58, 55 and 64, and 49 to 71.
+  - `a16f0dfa-…`: 54 to 59, 56 to 70, and 50 to 72.
+  - The rows given before this round hold up to 61 (Read outside the workspace) and up to 73 (ask-rule Read).
+  - From 62 to 68, the Read outside the workspace has choice 2 on two rows and the rows above it moved up by one (rule 26 to question 33).
+  - From 69, the blank rows around the tool line are left out (rule 28 to question 33 from 69 to 85, and rule 27 to question 32 from 86 to 93, where choice 2 takes three rows).
+  - From 74, the ask-rule Read has the rule on 29 and the question on 34, and after accept edits the rule on 30 and the question on 35.
+  - Entry 40 gives every layout. The fixture's `rootLength` blocks give the rows.
+- Wave 9 re-verification of entry 40 (evidence `aa09570d-014d-4fa4-b0ff-c7e8120edbab`) used the second fix round's conditions and driver, with these differences:
+  - Probe roots: each root's path was padded to exactly L characters. Every case ran at 48 and 90. The Read outside the workspace also ran at 61, 62, 68, 69, 70, 74, 75, 81, 82, 85, 86 and 93, and the ask-rule Read with accept edits at 73 and 74. Each length ran twice.
+  - Proxy and tools: the proxy variables pointed at 127.0.0.1:19191, the port assigned to this runner, which nothing bound. conpty-capture and mock-provider were built from the branch at `befd8c3`.
+  - Probe directory and certificate: a new probe directory and a new test CA and leaf certificate.
+  - Polled files: the home excludes file joined the polled settings files.
+  - Batches: one batch at a time. The serial lock was not taken, because no timing is compared.
+- Wave 9 re-verification of entry 35 (evidence `b98026b4-b6fd-40b1-8648-04cbd1342218`) used the same driver and conditions, without the root padding. The batch ran these cases twice each:
+  - `add-invalid` and `fast-add-invalid`;
+  - `add-invalid-idle`, which is `add-invalid` with a 10 s wait and a snapshot right after the composer appears.
+- Wave 9 re-verification third fix of entry 40 (evidence `62fde6b4-aded-4a78-beaa-96b1dfb0d6f6`) used the entry 40 conditions above, with these differences:
+  - Driver: `probe.py` and `askui_cases.py` unchanged, wrapped by `rv9p.py`, which adds six variants that change only the typed prompts (see entry 40).
+  - Probe roots: every root padded to exactly 56 characters. The ten cases and the six variants ran twice each, 32 runs in all.
+  - Proxy and tools: the proxy variables pointed at 127.0.0.1:19191, the port assigned to this runner, which nothing bound (1,862 polls, no listener). conpty-capture and mock-provider were built from the branch at `a7ecc23`.
+  - Probe directory and certificate: a new probe directory and a new test CA and leaf certificate, removed with their keys after the batch.
+  - Batches: one batch, run in two invocations (run-1, then run-2). The serial lock was not taken, because no timing is compared.
 
 ### Entries
 
@@ -527,7 +553,7 @@ All entries share these conditions, unless an entry says otherwise:
    - Two runs per case in fresh probe roots agreed on stdout, stderr, exit status, request count, the excludes file and every directory entry added.
    - Ryuzi writes nothing on these runs (P05's I1 and I2). Whether it should write first is a decision for the owner; this entry records the comparator.
    - Not measured: git on `PATH` with an input error, interactive start-up errors, other print errors after start-up, and an existing excludes file.
-35. **`/permissions`, 120x40.** [permissions-panel-120x40](../../../fixtures/settings/permissions-panel-120x40.json), evidence `ece5e518-d385-4df2-9c4b-edba9f35a6f3`, re-measured in `40c32bac-0879-49e7-9882-5426f2f1e0fd` and `112b45a6-86f9-4e39-97c4-6150f286e29c`.
+35. **`/permissions`, 120x40.** [permissions-panel-120x40](../../../fixtures/settings/permissions-panel-120x40.json), evidence `ece5e518-d385-4df2-9c4b-edba9f35a6f3`, re-measured in `40c32bac-0879-49e7-9882-5426f2f1e0fd` and `112b45a6-86f9-4e39-97c4-6150f286e29c`; the malformed-rule case and the excludes-file write in `b98026b4-b6fd-40b1-8648-04cbd1342218`.
    - Invocation: interactive, `--allowedTools "Bash(echo cli-allow)" --disallowedTools "Bash(echo cli-deny)"` (auto mode, the interactive default). Trusted, onboarded profile. Type `/permissions` and press Enter; the menu's first line is `/permissions  Manage allow and deny tool permission rules`.
    - Preconditions, 20 cases: the user, project and local files each hold one allow, one ask and one deny rule (`Bash(echo user-allow)` and so on). Five cases use an empty profile, with only `{"theme": "auto"}` in the user file, and either no arguments or a single `--allowedTools` or `--disallowedTools` rule.
    - Observed, layout: the panel is drawn upwards from row 39 and opens on Allow. The tab row reads `  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace`, and the active tab is shown inverse. Tab moves through Allow, Ask, Deny, Auto mode and Workspace. Right from Workspace wraps to Recently blocked, and Left goes back. Each tab has a one-line description: Allow reads `Claude Code won't ask for these. Rules off in auto mode aren't listed.`
@@ -538,7 +564,12 @@ All entries share these conditions, unless an entry says otherwise:
      - `1. Project settings (local)  Saved in .claude\settings.local.json`
      - `2. Project settings          Checked in at .claude\settings.json`
      - `3. User settings             Saved in ~/.claude/settings.json`. The label stays `~/.claude` although `CLAUDE_CONFIG_DIR` is set; the write goes to `{profile}\settings.json`.
-   - Observed, invalid rule: `Bash(` shows `✘ Malformed Tool(content) rule.` and how rules must close. Esc returns to the list, and nothing is written.
+   - Observed, invalid rule: `Bash(` shows `✘ Malformed Tool(content) rule.` and how rules must close. Nothing is written.
+   - Esc on the malformed rule returns to the Allow list with the list focused:
+     - Rows 26 to 37 are those of the panel's first screen, with `❯ Add a new rule…` on row 33.
+     - Row 39 is the list's footer, `  ↑/↓ to navigate · ←/→ to switch · / to search · Enter to select · Esc to close`, the footer that the first Down shows.
+     - The hidden cursor is at row 39, column 80. When the panel opened, focus was in the search field with the `  ↓ to navigate …` footer and the cursor at column 60.
+     - All 17 malformed-rule runs show this: 14 in the four captures, `b98026b4-…` included, and the verifier's 3.
    - Observed, writes:
      - Adding a rule appends it to the chosen file's array for that kind.
      - Deleting a rule removes it from the file that holds it. The array stays, empty (`"allow": []`).
@@ -548,7 +579,11 @@ All entries share these conditions, unless an entry says otherwise:
    - Observed, other tabs: Auto mode lists the built-in soft-allow (16), soft-deny (72) and hard-deny (1) rule sets and an environment document (its text is the comparator's and is not recorded). Workspace shows `Started in:  {workspace}` and `Add directory…`. Recently blocked reads `No recent blocks. Commands auto mode blocks will appear here.`
    - Observed, closing: Esc closes the panel. After an add or delete the transcript shows `❯ /permissions` and, below it, `⎿`, a space, a no-break space (U+00A0) and `Added {kind} rule {rule}` or `Deleted {kind} rule {rule}`. After closing without a change, nothing is added to the transcript. The composer's prompt is `❯` followed by U+00A0, also in front of the typed `/permissions`; the menu pointer and the echo of the command use ordinary spaces.
    - Observed, the footer after closing: `⏵⏵ auto mode on (shift+tab to cycle)`. Closing leaves the draft empty, so the footer ends with ` · ← for agents` when the panel closes before that suffix expires. This is C03's timed rule, and the suffix is not compared. In `112b45a6-86f9-4e39-97c4-6150f286e29c` every empty-draft composer screen up to 9,981 ms after the composer's first frame showed it, and none from 10,053 ms on did (observed). Eight fast runs (the deny-tab cases and empty) closed the panel 7,754 to 8,317 ms after the first frame and showed it. The other four fast runs and all the paced runs closed it 10,399 to 50,549 ms after the first frame and did not.
-   - Every case: no provider request, exit 0 after Esc and Ctrl+C twice. The seeded cases have a local file, so the home excludes file is written, as in entry 33. An add or delete also adds the session transcript under `projects/`.
+   - Every case: no provider request, exit 0 after Esc and Ctrl+C twice. An add or delete also adds the session transcript under `projects/`.
+   - The excludes file: the seeded cases have a local file, so the home excludes file is written, as in entry 33. It is written after the first submitted input, Enter on `/permissions`, not at start-up.
+     - In 96 of the 100 seeded runs of the four captures it was first seen in the step of that Enter, and in the other 4 in the next step, the wait for the panel. No run saw it earlier.
+     - In `add-invalid-idle` (`b98026b4-…`), the composer waited 10 s before `/permissions` was typed. The file stayed absent until that Enter.
+     - The 38 empty-profile runs never wrote it.
    - Negative path: the malformed rule, cancelled delete dialogs and the command-line delete.
    - Two runs per case in fresh profiles agreed on every snapshot's rows, inverse spans and cursor, the exit status, the step outcomes, the settings files before and after, every settings content seen, and the directory entries. The timed footer suffix is removed before comparing.
    - Static reading: the add dialog (`chunk-tghfrfc6.js`), the rule check (`chunk-w5hzhzjk.js`), the source names (`chunk-3j5m6x2e.js`) and the command-line rules with source `cliArg` (`chunk-kcay3hjs.js`, `chunk-ahg017qv.js`).
@@ -599,9 +634,9 @@ All entries share these conditions, unless an entry says otherwise:
    - Negative path: the not-granted and denied cases.
    - Two runs per case in fresh profiles agreed on stdout (volatile fields removed), stderr, exit status, every request, the tool result, the page requests, the settings files and every directory entry added.
    - Not measured: the domain preflight (kept off to avoid a vendor request), the http upgrade, redirects, dotless host names, wildcard domains and managed rules.
-40. **The WebFetch and Read permission prompts and "don't ask again", 120x40.** [webfetch-read-ask-prompt-120x40](../../../fixtures/settings/webfetch-read-ask-prompt-120x40.json), evidence `b4f08359-cd63-4db4-9011-3fb8215ae385`, re-measured in `ec9931e6-c8f3-4b58-8674-1cc19309289c` and `a16f0dfa-015b-4692-bc46-39285702f7ac`. Interactive counterpart of entry 39.
+40. **The WebFetch and Read permission prompts and "don't ask again", 120x40.** [webfetch-read-ask-prompt-120x40](../../../fixtures/settings/webfetch-read-ask-prompt-120x40.json), evidence `b4f08359-cd63-4db4-9011-3fb8215ae385`, re-measured in `ec9931e6-c8f3-4b58-8674-1cc19309289c` and `a16f0dfa-015b-4692-bc46-39285702f7ac`, at stated probe-root lengths in `aa09570d-014d-4fa4-b0ff-c7e8120edbab`, and with stated prompts in `62fde6b4-aded-4a78-beaa-96b1dfb0d6f6`. Interactive counterpart of entry 39.
    - Invocation: interactive, `--permission-mode default`, trusted and onboarded profile. The user file sets `skipWebFetchPreflight: true`. The page is entry 39's loopback HTTPS server.
-   - The mock queues the case's tool call, `Done.`, the same call again and `Done again.`. The second prompt (`Fetch it again.` or `Read it again.`) is typed after `Done.`. Down moves through the choices, and Enter picks one.
+   - The mock queues the case's tool call, `Done.`, the same call again and `Done again.`. The first prompt is `Fetch the page.` (15 characters) in the WebFetch cases, `Read the note.` (14) in the cases that Read outside the workspace and `Read the source.` (16) in the ask-rule Read cases. The second prompt (`Fetch it again.` or `Read it again.`, 15 or 14 characters) is typed after `Done.`. Down moves through the choices, and Enter picks one. The request lists depend on these prompts: each is at least 10 characters after trimming (see Requests).
    - Preconditions, 10 cases:
      - WebFetch of `https://127.0.0.1:{pagePort}/c09.txt` with no rule, with a user ask rule, and with a local ask rule `WebFetch(domain:127.0.0.1)`.
      - Read of `{home}\outside\notes.txt`, outside the workspace, with no rule.
@@ -610,7 +645,8 @@ All entries share these conditions, unless an entry says otherwise:
    - With an ask rule, two lines come before the question: ` Rule WebFetch(domain:127.0.0.1) from {user settings|project local settings} says to ask.` and ` /permissions to update rules`.
    - Observed, WebFetch choices:
      - Yes fetches the page, and the result row reads `⎿`, a space, a no-break space (U+00A0) and `Received 45 bytes (200 OK)`. The next fetch asks again.
-     - "Don't ask again" appends `WebFetch(domain:127.0.0.1)` to `allow` in `{workspace}\.claude\settings.local.json`. It creates the file (`{"permissions": {"allow": [rule]}}`, indented by two spaces, trailing LF), or adds `allow` after an existing `ask`. It also writes the home excludes file.
+     - "Don't ask again" appends `WebFetch(domain:127.0.0.1)` to `allow` in `{workspace}\.claude\settings.local.json`. It creates the file (`{"permissions": {"allow": [rule]}}`, indented by two spaces, trailing LF), or adds `allow` after an existing `ask`.
+     - The home excludes file (`**/.claude/settings.local.json` and LF) appears only in the three "don't ask again" cases. Where the choice creates the local file, the excludes file is first seen in the step after Enter on choice 2. Where the local file is seeded (the local ask rule), it is written when the first prompt is submitted: first seen in the Enter step or the step after it, never before. This holds in every run of the five captures.
      - Without an ask rule, the second fetch then runs with no prompt. It sends no page request (one GET in the session), but the page text goes to the helper again.
      - With a user or local ask rule, the second fetch asks again even though the allow rule is now in the local file. The user file is never changed.
    - Observed, Read outside the workspace: ` Read file`, `Read({home}\outside\notes.txt)` and ` Do you want to proceed?`, with three choices:
@@ -619,15 +655,47 @@ All entries share these conditions, unless an entry says otherwise:
      - `3. No`
      - The footer reads ` Esc to cancel · Tab to amend`, without `Tab to amend` when choice 2 is focused.
      - Choice 2 lets the second Read run with no prompt and writes no file. Yes asks again the next time.
+   - Probe-root length. The Read prompts' rows depend on L, the number of characters of `{home}`. No other row of this entry does. The fixture's `rootLength` blocks give the rule and the rows for each layout.
+     - Measured lengths:
+       - Main evidence: 52, 53 and 57 for the Read outside the workspace, 54 and 63 for the ask-rule Read, and 48 to 70 for the WebFetch cases.
+       - `ec9931e6-…`: 53 to 58, 55 and 64, and 49 to 71.
+       - `a16f0dfa-…`: 54 to 59, 56 to 70, and 50 to 72.
+       - `aa09570d-…`: every case at 48 and 90; the Read outside the workspace at 61, 62, 68, 69, 70, 74, 75, 81, 82, 85, 86 and 93; the ask-rule Read with accept edits at 73 and 74.
+       - `62fde6b4-…`: every case and the prompt variants at 56.
+     - Each prompt is drawn up from its footer on row 39. Two rules move its rows:
+       - Choice 2's label, `Yes, allow reading from {homePosix}/outside during this session` (L + 52 characters), wraps at 113 columns, with each further row indented by six spaces.
+       - The blank rows after ` Read file` and before the question are left out once `file_path: "{path}"` (the path's length + 13) reaches 100 characters, the columns minus 20 (`chunk-7efwbsvy.js`). The path is L + 18 characters for the Read outside the workspace and L + 13 for the ask-rule Read.
+     - Read outside the workspace:
+       - Up to 61: rule 27, ` Read file` 28, dashed rules 30 and 32 around the Read row 31, question 34, choices 35, 36 and 37, footer 39.
+       - 62 to 68: rule 26, title 27, dashed rule 29, Read 30, dashed rule 31, question 33, Yes 34, choice 2 on 35 (`   2. Yes, allow reading from {homePosix}/outside during this`) and 36 (`      session`), No 37.
+       - 69 (no blank rows): rule 28, title 29, dashed rule 30, Read 31, dashed rule 32, question 33, Yes 34, choice 2 on 35 and 36 as at 62 to 68, No 37.
+       - 70 to 85: the rows of 69, except that choice 2's words break at another place on rows 35 and 36:
+         - 70 to 74: `   2. Yes, allow reading from {homePosix}/outside during`, then `      this session`.
+         - 75 to 81: `   2. Yes, allow reading from {homePosix}/outside`, then `      during this session`.
+         - 82 to 85: `   2. Yes, allow reading from`, then `      {homePosix}/outside during this session`.
+       - 86 to 93: choice 2 takes three rows, `   2. Yes, allow reading from` on 34, `      {homePosix}/outside during this` on 35 and `      session` on 36, and the rows above move up by one: rule 27, title 28, dashed rule 29, Read 30, dashed rule 31, question 32, Yes 33.
+     - Ask-rule Read:
+       - Up to 73: the same rows as the Read outside the workspace up to 61.
+       - From 74: rule 29, title 30, dashed rule 31, Read 32, dashed rule 33, question 34. Rows 35 to 39 are unchanged.
+       - After accept edits, from 74: rule 30, title 31, dashed rule 32, Read 33, dashed rule 34, question 35, ` ❯ 1. Yes` 36, `   2. No` 37, footer 39.
+     - Each length was run twice and both runs agreed. The rows were checked at both sides of every change, including 85|86 and 93, the top of the last layout.
    - Observed, Read with an ask rule: the same prompt, but choice 2 is `Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session`. No line names the rule. Choice 2 reads the file and changes the footer to `⏵⏵ accept edits on (shift+tab to cycle)`. The second Read still asks, now with only two choices: row 36 reads ` ❯ 1. Yes` and row 37 `   2. No`, with one space before the pointer and three before `2.`. No file is written.
    - Observed, No and Esc: the turn ends with a result row of `⎿`, a space, U+00A0 and `Interrupted · What should Claude do instead?`, and the composer's prompt is `❯` followed by U+00A0. No page request and no further provider request are sent. The Read prompts' pending detail row (`⎿  ~\outside\notes.txt`) uses two ordinary spaces.
    - Observed, the composer footer: `⏸ manual mode on · ? for shortcuts` with an empty draft, `· esc to interrupt` in place of `· ? for shortcuts` while a turn runs, and `⏸ manual mode on` while the draft holds text. After the accept-edits choice it is `⏵⏵ accept edits on (shift+tab to cycle)`, with `· esc to interrupt` added while a turn runs; that is also row 39 after Esc in that case. With an empty draft it ends with ` · ← for agents` until that suffix expires; this is C03's timed rule, and the suffix is not compared. It shows on the interrupted screen and after the accept-edits choice when they come early. In `a16f0dfa-015b-4692-bc46-39285702f7ac` every empty-draft composer screen up to 9,992 ms after the composer's first frame showed it, and none from 10,028 ms on did (observed). The fast cases' interrupted screens came 8,258 to 9,573 ms after the first frame and showed it; the paced cases' came 11,060 to 11,897 ms after it and did not.
-   - Requests: every main request (claude-opus-5-5) carries 15 tools. Each prompt adds a session-title request to claude-haiku-5-5, and each fetch adds the helper request. The WebFetch tool result is the helper's reply (`ok`). The Read results are `1\toutside line 1\n2\t` and `1\talpha\n2\t`. Every launch exits 0 after Ctrl+C twice.
-   - Request order: each prompt's title request and main request are sent together and arrived 0 to 19 ms apart. The title came first in 115 of the 116 prompts of the three captures. In `webfetch-user-ask-dont-ask-again` run-2 of `a16f0dfa-…` the main request came 3 ms before it. The order within that pair is not compared.
+   - Requests: every main request (claude-opus-5-5) carries 15 tools. Each prompt of the cases adds a session-title request to claude-haiku-5-5, carrying the prompt between `<session>` lines, and each fetch adds the helper request. The WebFetch tool result is the helper's reply (`ok`). The Read results are `1\toutside line 1\n2\t` and `1\talpha\n2\t`. Every launch exits 0 after Ctrl+C twice.
+   - Session-title request and prompt length (fixture `titleRequest`, evidence `62fde6b4-…`). While the session has no title, a prompt of at least 10 characters after trimming sends a title request with its own text. A shorter prompt sends one only when an earlier prompt's title request got a reply that is not a title, and then carries that earlier prompt's text. Otherwise it sends none. The mock's `ok` is not a title, so every prompt of the cases sends one. Six variants, two runs each:
+     - read-outside-no with `Go ahead.` (9 characters) or `  Go ahead.  ` (9 after trimming): the main request only. With `Do it now.` (10): title and main.
+     - read-outside-yes with `Read the note.` then `Go again.`: the second prompt's title request carries `Read the note.`. With `Go ahead.` then `Read it again.`: no title request for the first prompt, and one with `Read it again.` for the second.
+     - webfetch-yes with `Go ahead.` then `Go again.`: no title request at all; the helper request is unchanged.
+     - The screens equal those of the case each variant varies, apart from the typed text. The verifier's runs x01 and x02 (`ce889171-…`) agree, and so does entry 33's second prompt `Again.`.
+     - Static reading: `chunk-7sw1rd8g.js` (`e.trim().length>=b`, `b=10`) and `chunk-7efwbsvy.js`.
+   - Request order: each prompt's title request and main request are sent together. Gaps observed, not compared: 0 to 1 ms in `b4f08359-…`, 0 to 3 ms in `ec9931e6-…`, 0 to 19 ms in `a16f0dfa-…`, 0 to 11 ms in `aa09570d-…`, 0 to 1 ms in `62fde6b4-…` and 0 to 31 ms in the verifier's `ce889171-…`. The title came first in 115 of the 116 prompts of the first three captures and in every pair of the others. In `webfetch-user-ask-dont-ask-again` run-2 of `a16f0dfa-…` the main request came 3 ms before it. The order within that pair is not compared.
    - Negative path: No, Esc, and the ask rule that keeps prompting after "don't ask again".
    - Two runs per case in fresh profiles agreed on every snapshot's rows, inverse spans and cursor, the exit status, the step outcomes, every request's model, tool count and tool results, the page requests, the settings files before and after, every settings content seen, and the directory entries. The pending tool line's blinking `●` is normalized, and the timed footer suffix is removed before comparing.
+   - In `aa09570d-…`, the two runs of each case and length also agreed on these items, except for one hidden cursor. On the interrupted screen of the Read outside the workspace, the cursor was at column 36, the end of the footer, in 5 of 28 runs, and at 119 in the others and in the main evidence. The fixture gives no cursor for that screen. Against run-1 of the main evidence, the runs differ only in that cursor and in the Read prompts' snapshots at the lengths with another layout.
+   - In `62fde6b4-…` (root of 56 characters), the two runs of each case and each variant agreed on every compared item, that cursor included. Every run of the ten cases agreed with run-1 of the main evidence on every item.
    - Static reading: `chunk-7efwbsvy.js` builds "Yes, and don't ask again for {host}" from a suggested `WebFetch(domain:{hostname})` rule. When the suggestion's destination is the user file, it adds ` in any project (user settings)`; that destination did not occur here.
-   - Not measured: Tab to amend, the text sent after No or Esc (held until the next prompt), a project ask rule, Edit and Write prompts, other modes and an untrusted workspace.
+   - Not measured: Tab to amend, the text sent after No or Esc (held until the next prompt), a project ask rule, Edit and Write prompts, other modes, an untrusted workspace, probe roots longer than 93 characters (Read outside the workspace) or 90 (ask-rule Read), a title reply that the comparator accepts as a title, a third short prompt after a short second one, and prompts that wrap to a second row.
 41. **`disableBypassPermissionsMode` against the bypass options, print.** [disable-bypass-permissions-mode-print](../../../fixtures/settings/disable-bypass-permissions-mode-print.json), evidence `41385b6d-b78f-4d1a-8ef2-a78effed3b5e`.
    - Invocation: `-p "Create the marker directory." --output-format json` (and twice with text output), stdin at end of file, with `--dangerously-skip-permissions`, `--permission-mode bypassPermissions`, both of them with `--permission-mode acceptEdits`, `--settings` or no option. The mock queues the Bash call `mkdir c09-marker`.
    - Preconditions, 17 cases: `{"permissions": {"disableBypassPermissionsMode": "disable"}}` in the user, project or local file (trusted, and project and local untrusted) or inline; a user file that also sets `defaultMode` `bypassPermissions`; the value `true` instead of `"disable"`; and controls without the setting.
@@ -1148,3 +1216,113 @@ These are comparator observations, not verification of a Ryuzi binary. Ryuzi's p
   - Conditions: the comparator's SHA-256 matched the pin before the first and after the last probe of every batch, and again at the end. The proxy variables pointed at 127.0.0.1:19141, which had no listener in any poll. Credential Manager held the same 41 target names before and after every batch, with none created or removed. The git egress stub logged nothing. No millisecond bound is compared, so the serial lock was not taken.
   - Cleanup and hygiene of the captures: no instruction file or `.git` sat between the probe directory and the drive root. The host name was replaced with `<host>` in 38, 158 and 172 files of the captures of entries 49, 42 and 43, and the account name with `<user>` in 2, 2 and 4 of their shell snapshots (the comparator's install path), as each `REDACTIONS.md` lists. A second scan, with the home path and the real-profile names, found none. The term list was created for each scan and deleted after it. Every probe root was removed after its run, and no process this runner started is left.
   - Still open: as in the wave 9 comment above. No verifier other than the author has checked this round.
+- 2026-12-09, wave 9 re-verification fix on `c09/w9-reverify-ask-prompt-and-panel`, comparator only. The independent verifier `fdb4a020-42aa-4696-9556-0cbcc2248e0d` checked `befd8c331139a1c9d7434456038b85f0b5ac970f`. It rejected entry 35's and entry 40's fixtures and asked for hygiene fixes in entry 40 and the wave 8 probe conditions. Each entry was re-measured in its own batch, collected, scanned and committed before the next one: entry 40 first, then entry 35.
+  - Rejected statement, entry 40: the fixture stated no probe-root length, although the Read prompts' rows depend on it. The verifier found these layouts:
+    - Read outside the workspace, 62 to 68: the rows above choice 2 move up by one, and choice 2 takes rows 35 and 36.
+    - Read outside the workspace, from 70: the blank rows are left out (rule 28 at 70; rule 27 and choice 2 on 34 to 36 at 90).
+    - Ask-rule Read, and its second prompt after accept edits, from 74: the rows above the question move down by two.
+    - The rows given held at 42 and, for the ask-rule Read, at 66, 70 and 72.
+  - Rejected statements, entry 35:
+    - `addInvalid.note` said Esc returns to the Allow list unchanged. After Esc, rows 26 to 37 equal allowTab's, but row 39 is `  ↑/↓ to navigate · ←/→ to switch · / to search · Enter to select · Esc to close` and the cursor is at row 39, column 80, not 60.
+    - `expected.otherFiles` said the seeded cases write the excludes file at start-up. It follows the first submitted input, Enter on `/permissions`.
+  - Hygiene, entry 40: entry 40 and the wave 8 probe conditions now state the measured lengths and these layouts.
+  - Re-measured, entry 40: `aa09570d-014d-4fa4-b0ff-c7e8120edbab`, 68 runs, two at each case and length (see the wave 9 re-verification under Probe conditions):
+    - every case at roots of 48 and 90 characters;
+    - the Read outside the workspace at 61, 62, 68, 69, 70, 74, 75, 81, 82, 85, 86 and 93;
+    - the ask-rule Read with accept edits at 73 and 74.
+  - Rule: two rules give the layouts, and the runs confirm them on both sides of each change.
+    - Choice 2 wraps at 113 columns (measured).
+    - The blank rows around the tool line are left out once `file_path: "{path}"` reaches 100 characters (static reading of `chunk-7efwbsvy.js`, confirmed by the runs).
+    - The changes come at 61|62, 68|69, 69|70, 74|75, 81|82 and 85|86 for the Read outside the workspace, and at 73|74 for the ask-rule Read. The longest roots measured are 93 for the Read outside the workspace and 90 for the ask-rule Read.
+  - Agreement, entry 40: the two runs at each case and length agreed with each other on every compared item, except for one hidden cursor. On the Read outside the workspace's interrupted screen it was at column 36 in 5 of 28 runs, and at 119 in the others. Against run-1 of the main evidence, the WebFetch cases agree at 48 and 90. Apart from that cursor, the Read cases agree at the lengths that share its layout.
+  - Row check, entry 40: every row the corrected fixture gives as text was compared with each snapshot it describes, using the layout that holds for the run's root length. Unlisted rows of each Read prompt were checked blank. The prompt's cursor, and the focused choice and footer after Down, were also checked. All were equal:
+    - 1,474 checks in `aa09570d-…`;
+    - 1,554 in `b4f08359-…`, `ec9931e6-…` and `a16f0dfa-…`;
+    - 704 over the verifier's runs (read only), at roots of 42, 62 to 64, 66, 68, 70, 72, 74, 78 and 90 characters.
+  - Re-measured, entry 35: `b98026b4-b6fd-40b1-8648-04cbd1342218`, `add-invalid`, `fast-add-invalid` and `add-invalid-idle` twice each (see the wave 9 re-verification of entry 35 under Probe conditions).
+  - Agreement, entry 35: the two runs of each case agreed with each other on every compared item. `add-invalid` agrees with run-1 of the main evidence, and `fast-add-invalid` with run-1 of `112b45a6-…`. `add-invalid-idle` differs from `add-invalid` only in two ways:
+    - its extra snapshot;
+    - the hidden cursor of its menu snapshot. That snapshot is taken after the footer's suffix has expired, and the cursor is at row 37, column 15. The fixture gives no cursor for that screen.
+  - Checks, entry 35:
+    - After Esc on the malformed rule, rows 26 to 37 equal allowTab's in every run. Row 39 and the cursor (39, 80) equal the new `addInvalid.afterEsc` in every run. That is 238 checks over 17 runs: the 6 here, the 8 earlier runs, and the verifier's 3.
+    - Every row given as text was compared: 104 comparisons here and 3,764 in the three earlier captures, all exact.
+    - The excludes file, over the 100 seeded runs of the four captures: 96 first saw it in the step of the Enter on `/permissions`, and 4 in the wait for the panel right after it. None saw it earlier. In `add-invalid-idle` it stayed absent through the 10 s at the composer. None of the 38 empty-profile runs wrote it.
+  - Fixed in the fixtures:
+    - Entry 40:
+      - `conditions` states L and each capture's lengths.
+      - `readOutsidePrompt`, `readAskRulePrompt` and `afterAcceptEdits` each gain a `rootLength` block: the rule, the static reading, and every layout with its rows and the lengths measured. Their notes give the lengths at which their rows hold.
+      - `expected.otherFiles` and the local-ask case state when the excludes file is written: with the created local file after choice 2, or at the first prompt's submission when the local file is seeded. Every run of the four captures shows this.
+    - Entry 35:
+      - `addInvalid.note` is corrected.
+      - A new `addInvalid.afterEsc` gives row 39 and the cursor.
+      - `expected.otherFiles` states that the excludes file is written after the first submitted input.
+    - Both:
+      - `remeasure` gains a third item with this round and the correction.
+      - `coverage` names this round. Entry 40's also names the lengths not measured.
+  - Ticket:
+    - Entry 40 states the lengths and every layout.
+    - Entry 35 states the screen after Esc and when the excludes file is written.
+    - The Probe conditions gain a probe-root length bullet under wave 8, and the wave 9 re-verification's conditions.
+    - The measurement checklist gains this round.
+  - Conditions, both batches: the comparator's SHA-256 matched the pin before the first and after the last run of every invocation. The proxy variables pointed at 127.0.0.1:19191, which nothing bound. Credential Manager held the same 41 target names before and after, with none created or removed. The git egress stub logged nothing.
+  - Cleanup and hygiene of the captures:
+    - No instruction file or `.git` sat between the probe directory and the drive root before either batch.
+    - The host name in the comparator's session files and copies of `profile/.claude.json` was replaced with `<host>`: 588 files in `aa09570d-…` and 30 in `b98026b4-…`, listed in each `REDACTIONS.md`. A second scan found none, and no real-profile content was found. The term list was created for each scan and deleted after it.
+    - Every probe root was removed after its run. The probe directory and the test CA's key were removed at the end, and no process this runner started is left.
+  - Register proposal: the wave 8 rows keep their text except for these changes.
+    - In the row for the WebFetch and Read permission prompts, add to the Limit column: "The Read prompts' rows depend on the probe root's length. The fixture's `rootLength` blocks give the layouts measured from 48 to 93 characters for a Read outside the workspace, and from 48 to 90 for a Read matched by an ask rule, before and after the switch to accept edits; longer roots are unmeasured."
+    - In the `/permissions` row, the Observation text "Adding refuses a malformed rule (`✘ Malformed Tool(content) rule.`), then asks where to save" becomes "Adding refuses a malformed rule (`✘ Malformed Tool(content) rule.`); Esc then returns to the list with the list focused. A valid rule asks where to save".
+    - The "Evidence (wave 8)" line becomes:
+
+    Evidence (wave 8): the excludes-file write before an input error `8c15e0cd-2980-4dd9-959f-9f8e2ba8a423`; `/permissions` `ece5e518-d385-4df2-9c4b-edba9f35a6f3`, re-measured in `40c32bac-0879-49e7-9882-5426f2f1e0fd`, `112b45a6-86f9-4e39-97c4-6150f286e29c` and `b98026b4-b6fd-40b1-8648-04cbd1342218`; rule forms `26faed57-217c-4ae2-97f0-cacf551004f2`; `permissions.defaultMode` `4dbb371a-c492-40d0-a56a-84a2e60b7db5`; added directories `9dfc2421-51ae-482a-93c5-1b1a2743f2cb`; WebFetch domain rules `cc9dc6fe-d8b4-4b4e-9903-3d1e1a2f675a`; the WebFetch and Read prompts `b4f08359-cd63-4db4-9011-3fb8215ae385`, re-measured in `ec9931e6-c8f3-4b58-8674-1cc19309289c`, `a16f0dfa-015b-4692-bc46-39285702f7ac` and `aa09570d-014d-4fa4-b0ff-c7e8120edbab`; `disableBypassPermissionsMode` `41385b6d-b78f-4d1a-8ef2-a78effed3b5e`. Wave 8's one timed effect is the composer footer's ` · ← for agents` suffix in the two interactive entries (C03's rule), observed and not compared.
+
+  - Still open: as in the wave 8 comment above.
+- 2026-12-09, wave 9 re-verification second fix round on `c09/w9-reverify-ask-prompt-and-panel`, records only. The independent verifier `e4ca908f-97d6-4620-9ddd-2015dde66bd7` checked `9cd78e2c33c820c5ec633e44204be99031896cee`. It rejected neither fixture and raised two hygiene issues. Both are fixed here without a re-measurement, and no comparator or Ryuzi run was made.
+  - Hygiene, `aa09570d-014d-4fa4-b0ff-c7e8120edbab`: its `REDACTIONS.md` said that no file held any term and nothing was replaced. In fact 588 files hold the `<host>` placeholder, all under `files/NN/root/profile/`. The rescan by `_driver/scan.py` had found no term and overwritten the list that `_driver/redact.py` wrote.
+    - The list was rebuilt with `redact.py aa09570d-014d-4fa4-b0ff-c7e8120edbab --report`. It has 588 rows, each `<host>` once, and they are the same files as the verifier's listing, `e4ca908f-…/_driver/aa09570d-host-placeholders.txt`. A note in the file records the rebuild.
+    - No other file of the capture was changed.
+    - A scan afterwards for the account name, the host name and the home path found none in `aa09570d-…` (1,945 files) or `b98026b4-…` (149 files). The terms were read from the environment and held in memory only.
+    - `b98026b4-…/REDACTIONS.md` lists its 30 files, as the verifier found. The comment above says the replaced files are listed in each `REDACTIONS.md`, and that now holds for both.
+  - Hygiene, register proposal: item (1) of the comment above said the fixture's `rootLength` gives layouts measured from 48 to 93 characters. The ask-rule Read and its prompt after accept edits were measured only up to 90 (`readAskRulePrompt.rootLength`, `coverage`).
+    - Item (1) is corrected in place: up to 93 for the Read outside the workspace, and up to 90 for the ask-rule Read, before and after the switch to accept edits.
+    - The proposal now names the register's columns, Limit for item (1) and Observation for item (2), instead of "Limit or observation notes" and "behavior text".
+    - The comment's rule summary also names both longest roots, instead of "93 is the top of the last layout".
+  - Fixtures: unchanged. The corrected register proposal in the comment above stands and is not applied to the register.
+  - Conditions: the comparator's SHA-256 still matched the pin. No probe ran, so no proxy, credential, git egress or serial-lock condition applies.
+  - Still open: as in the wave 8 comment above.
+- 2026-12-09, wave 9 re-verification, resumed run on `c09/w9-reverify-ask-prompt-and-panel`, records only. The task to answer the independent verifier `fdb4a020-42aa-4696-9556-0cbcc2248e0d`, which checked `befd8c331139a1c9d7434456038b85f0b5ac970f`, was issued again. Its two rejections and its hygiene issue are already answered by `3f04b3625b288342eb29e6f41abb167061d3641e` (entry 40) and `9cd78e2c33c820c5ec633e44204be99031896cee` (entry 35). The independent verifier `e4ca908f-97d6-4620-9ddd-2015dde66bd7` checked `9cd78e2c33c820c5ec633e44204be99031896cee`, rejected neither fixture, and its two hygiene issues are fixed by `691e9143d556d90d85c281af2bb3ae09ed2616db`. This run re-measured nothing and ran neither the comparator nor Ryuzi.
+  - Read-only checks of the retained captures against the fixtures as committed at `691e9143d556d90d85c281af2bb3ae09ed2616db`. All agree:
+    - `aa09570d-014d-4fa4-b0ff-c7e8120edbab`, L68 run-2 and L69 run-1 of `read-outside-no`: rows 25 to 39 of the prompt equal the 62-to-68 and 69 layouts of `readOutsidePrompt.rootLength`, and the L69 cursor is row 8, column 1, hidden.
+    - The same capture, L73 and L74 run-2 of `read-user-ask-accept-edits`: rows 25 to 39 equal `readAskRulePrompt.rows` and its 74-to-90 layout.
+    - The retained summaries still read 1,474 checks in `aa09570d-…`, 1,554 in the earlier three captures and 704 over the verifier's runs `fdb4a020-…`, each with 0 failures.
+    - `b98026b4-b6fd-40b1-8648-04cbd1342218`, `add-invalid` run-1: after Esc on the malformed rule, row 39 is the list-focused footer and the hidden cursor is at row 39, column 80, as `addInvalid.afterEsc` gives.
+    - The same capture, `add-invalid-idle` runs 1 and 2: the home excludes file is absent through the 10 s at the composer, and first appears in the step of the Enter on `/permissions` (run-1) or in the step after it (run-2), as `expected.otherFiles` gives.
+  - Records: `691e9143d556d90d85c281af2bb3ae09ed2616db` had dropped this ticket's final line feed, which is restored here. The fixtures are unchanged.
+  - Integration note: `main` has appended its wave 8 integration comment and the owner rulings after the same closing line as this branch's wave 9 comments, so merging this branch adds both sets of comments at the end of the ticket (an append-append conflict in this file only).
+  - Conditions: the comparator's SHA-256 matched the pin. No probe ran, so no proxy, credential, git egress or serial-lock condition applies.
+  - Still open: as in the wave 8 comment above.
+- 2026-12-09, wave 9 re-verification third fix on `c09/w9-reverify-ask-prompt-and-panel`, comparator only. The independent verifier `ce889171-f73b-4011-bd4b-2707090513a9` checked `a7ecc23da4e448e19b506fb404fd889909491deb`. It found the probe-root rejection of `fdb4a020-…` fixed (35 runs, 1,991 checks, 0 failures). It rejected entry 40's fixture again for one unstated condition and raised one hygiene issue in entry 40. Entry 35 was not rejected.
+  - Rejected statement, entry 40: the request lists depend on the typed prompts, which the fixture did not state, and its normalization said that each submitted prompt sends a session-title request. The verifier's run x01 (read-outside-no, first prompt `Go ahead.`, 9 characters) sent only the main request; x02 (`Do it now.`, 10 characters) sent both.
+  - Hygiene, entry 40: the `70 or more` bullet read as if choice 2's first row were `   2. Yes, allow reading from` from 70 to 85. The verifier's layouts (`ce889171-…/_driver/layouts.txt`, runs b05 to b10) show a different first row for 70 to 74, 75 to 81 and 82 to 85, as the fixture's `rootLength` gives. The bullet now gives both rows of choice 2 for each range, and the 62-to-68, 69 and 86-to-93 bullets give choice 2's rows too.
+  - Re-measured: `62fde6b4-aded-4a78-beaa-96b1dfb0d6f6`, 32 runs at a root of 56 characters (see the third fix under Probe conditions): the ten cases with the prompts the fixture now states, and six variants with shorter prompts, two runs each. The runs were compared with the fixture at `a7ecc23da4e448e19b506fb404fd889909491deb` and with the corrected fixture of this commit, whose rows are unchanged.
+  - Agreement: the two runs of each case and variant agreed on every compared item (`_driver/tui_compare.txt`). Every run of the ten cases agreed with run-1 of the same case in `b4f08359-…`. Every variant run agreed with run-1 of the case it varies once the typed prompts were masked, requests aside (`_driver/cross40p.txt`). The excludes file appeared where the fixture says.
+  - Requests (`_driver/requests40.txt`): each of the 36 prompts of the ten cases sent a title request with its own text. The variants sent the requests the new `titleRequest` block gives. This agrees with x01 and x02, and with entry 33's second prompt `Again.` (`e22960de-…`), whose title request carries the first prompt.
+  - Row check: every row the corrected fixture gives as text was compared with each snapshot it describes, with the blank rows of the Read prompts, the Read prompt's cursor and the focus after Down. All were equal: 760 checks in `62fde6b4-…`, 1,474 in `aa09570d-…` and 1,554 in the first three captures.
+  - Fixed in the fixture:
+    - `conditions` give every typed prompt and its length, and a new condition says that the request lists depend on them.
+    - A new `titleRequest` block gives the rule, the static reading, the six variants with their requests, and what is not measured.
+    - The requests normalization is limited to the cases' prompts and gives the pair gaps of each capture, observed and not compared.
+    - `remeasure` gains a fourth item. `coverage`, the probe-root length condition, the `measuredAt` lists and `expected.otherFiles` name this round.
+  - Ticket: entry 40 states the prompts, the title-request rule and the gaps of each capture. Its choice 2 rows are given for every root length. The Probe conditions and the checklist gain this round.
+  - Conditions: the comparator's SHA-256 matched the pin before the first and after the last run of both invocations, and again after the probe directory was removed. The proxy variables pointed at 127.0.0.1:19191, which nothing bound. Credential Manager held the same 41 target names before and after, with none created or removed. The git egress stub logged nothing.
+  - Cleanup and hygiene of the capture:
+    - No instruction file or `.git` sat between the probe directory and the drive root.
+    - The host name in the comparator's session files and copies of `profile/.claude.json` was replaced with `<host>` in 297 files, listed in `REDACTIONS.md`. A second scan found none, and no account name, home path or real-profile content. The term list was deleted after the scan.
+    - Every probe root was removed after its run, then the probe directory with the built tools, the test CA and its keys. No process this runner started is left.
+  - Register proposal: as in the wave 9 re-verification comment above, except that the WebFetch and Read prompts item of the "Evidence (wave 8)" line ends with `a16f0dfa-015b-4692-bc46-39285702f7ac`, `aa09570d-014d-4fa4-b0ff-c7e8120edbab` and `62fde6b4-aded-4a78-beaa-96b1dfb0d6f6`. It is not applied to the register.
+  - Still open: as in the wave 8 comment above.
+- 2026-12-09, wave 9 re-verification fourth fix on `c09/w9-reverify-ask-prompt-and-panel`, records only. The independent verifier `a249f2af-b067-4c78-8c22-c48940361182` checked `f42b4841625e5bf288897e9afeab587b5353e8a9`. It rejected no fixture and raised one hygiene issue: the prompt count of the ten cases in `62fde6b4-…`.
+  - Hygiene, entry 40: the fixture's fourth `remeasure` item and the third-fix comment above said that the ten cases sent 34 prompts. Each run set has 18: eight cases with two prompts and two with one. That makes 36 over run-1 and run-2, each with its own title request. The retained `62fde6b4-…/_driver/requests40.txt` gives 54 prompts and 44 title requests. That is the ten cases' 36 prompts with 36 title requests, plus the variants' 18 prompts with 8 title requests, as the fixture's requests normalization gives. The verifier's runs show the same 18 case prompts per root length. Both places now say 36.
+  - Fixtures: only that count changed. No row, condition or expectation changed. The register proposal in the third-fix comment above stands and is not applied to the register.
+  - Conditions: the comparator's SHA-256 matched the pin. No probe ran, so no proxy, credential, git egress or serial-lock condition applies.
+  - Still open: as in the wave 8 comment above.
