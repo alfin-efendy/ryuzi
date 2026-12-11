@@ -9,6 +9,7 @@ mod conversation;
 mod draft;
 mod joined;
 mod keys;
+mod markdown;
 mod mentions;
 mod menu;
 mod terminal;
@@ -267,6 +268,7 @@ fn session<P: Profile>(
             .into_iter()
             .map(|failure| Entry::Notice(conversation::login_failed(failure)))
             .collect(),
+        scroll: 0,
         boot,
     };
     shell.run(console, renderer)
@@ -569,6 +571,8 @@ struct Shell<'a> {
     conversation: Conversation,
     /// The notices and command results shown above the composer.
     transcript: Vec<Entry>,
+    /// How many rows the fullscreen transcript is scrolled up from its bottom.
+    scroll: usize,
     boot: &'a mut Boot,
 }
 
@@ -603,17 +607,23 @@ struct Shown {
     spinner: Option<String>,
     panel: Option<Vec<String>>,
     detailed: bool,
+    scroll: usize,
+    group: Option<Vec<String>>,
 }
 
 impl Shell<'_> {
     /// Acts on `input` at `now` on a screen `width` columns wide and `height` rows high, and
     /// returns the effects that read or write outside the shell. A panel and the detailed
     /// transcript take keys before the composer, and a paste does not reach the draft they hide:
-    /// the key panel takes it.
+    /// the key panel takes it. PageUp, PageDown and Ctrl+End move the transcript.
     fn input(&mut self, input: Input, now: Instant, width: usize, height: usize) -> Vec<Effect> {
         match input {
             Input::Key(key) if self.conversation.key(key, &mut self.transcript) => {
                 return Vec::new()
+            }
+            Input::Key(key @ (Key::PageUp | Key::PageDown | Key::CtrlEnd)) => {
+                self.page(key, width, height);
+                return Vec::new();
             }
             Input::Paste(text) if self.conversation.modal() => {
                 self.conversation.paste(&text);
@@ -623,10 +633,12 @@ impl Shell<'_> {
         }
         self.composer.set_busy(self.conversation.busy());
         let mut effects = Vec::new();
-        for effect in self.composer.handle(input, now, width, height) {
+        let text_width = view::text_width(width);
+        for effect in self.composer.handle(input, now, text_width, height) {
             match effect {
                 Effect::Transcript(entry) => self.transcript.push(entry),
                 Effect::Submit(prompt) => {
+                    self.scroll = 0;
                     self.conversation.submit(prompt, now, &mut self.transcript)
                 }
                 Effect::Login { provider, line } => {
@@ -645,6 +657,21 @@ impl Shell<'_> {
             }
         }
         effects
+    }
+
+    /// PageUp and PageDown move the fullscreen transcript by half its rows, PageUp no further
+    /// than its top; Ctrl+End goes back to its bottom (fixtures/terminal/reply-rendering-120x40.json,
+    /// reply-rendering-80x24.json and three-prompts-120x40.json).
+    fn page(&mut self, key: Key, width: usize, height: usize) {
+        let (_, frame) = self.frame(None, width, height);
+        let Some((rows, limit)) = frame.scroll_bounds(width, height) else {
+            return;
+        };
+        self.scroll = match key {
+            Key::PageUp => (self.scroll + rows / 2).min(limit),
+            Key::PageDown => self.scroll.saturating_sub(rows / 2),
+            _ => 0,
+        };
     }
 
     /// Takes the running Turn's events at `now`.
@@ -678,7 +705,6 @@ impl Shell<'_> {
                 Some(Event::Resize) => drawing.shown = None,
                 Some(Event::Input(input)) => {
                     let (width, height) = size()?;
-                    let width = view::text_width(width);
                     self.composer.set_typing(console.typing());
                     for effect in self.input(input, now, width, height) {
                         match effect {
@@ -815,6 +841,8 @@ impl Shell<'_> {
             spinner: self.conversation.spinner(Instant::now()),
             panel: self.conversation.panel(width),
             detailed: self.conversation.detailed(),
+            scroll: self.scroll,
+            group: self.conversation.group(Instant::now(), width),
         };
         let frame = Frame {
             workspace: &self.shown,
@@ -829,6 +857,8 @@ impl Shell<'_> {
             spinner: shown.spinner.clone(),
             panel: shown.panel.clone(),
             detailed: shown.detailed,
+            scroll: shown.scroll,
+            group: shown.group.clone(),
         };
         (shown, frame)
     }

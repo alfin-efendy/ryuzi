@@ -1,6 +1,10 @@
 //! Print mode: one prompt, from the prompt argument and piped stdin, answered on stdout as the
-//! reply's text or as one JSON result object.
+//! reply's text, as one JSON result object or as stream-json records; or, with stream-json input,
+//! a Turn for the first user record on stdin and one for the records queued behind it.
 
+mod records;
+
+use std::fmt::Write;
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, IsTerminal, Read};
 use std::process::ExitCode;
@@ -9,10 +13,15 @@ use std::time::Instant;
 use serde_json::Value;
 
 use super::cli::{self, OutputFormat, PrintOptions};
+use super::failure::{self, CONNECTION_DROPPED};
+use crate::adapters::output::anthropic::Event;
 use crate::adapters::output::settings::PROJECT_FILE;
 use crate::adapters::output::temporary;
-use crate::domain::turn::{Reply, TurnError};
+use crate::domain::session::Message;
+pub(super) use crate::domain::turn::is_blank;
+use crate::domain::turn::{Reply, TurnError, Usage};
 use crate::domain::workspace::PrintValues;
+use records::Records;
 
 const NO_INPUT: &str =
     "Error: Input must be provided either through stdin or as a prompt argument when using --print";
@@ -32,39 +41,48 @@ pub enum Unconfigured {
     Unsupported,
 }
 
-/// Reads the prompt from the prompt argument and stdin and answers it on stdout with `reply`,
-/// the configured Provider, after writing `notices` to stderr. The input errors, then the
-/// stream-json output check, then a missing Model, are reported before `reply` is called, so they
-/// send nothing. Without a usable Provider the prompt is not answered yet; that, and a missing
-/// Model, leave nothing behind.
-pub fn run(
+/// Reads the prompt from the prompt argument and stdin and answers it on stdout with `provider`,
+/// the configured Model's ID and the request that sends the history and the prompt to it, after
+/// writing `notices` to stderr. The input errors, then the stream-json output check, then a
+/// missing Model, are reported before anything is sent. Without a usable Provider the prompt is
+/// not answered yet; that, and a missing Model, leave nothing behind. With stream-json input the
+/// prompts are the user records on stdin instead.
+pub fn run<F>(
     options: PrintOptions,
     notices: &[String],
-    reply: Result<impl FnOnce(&str) -> Result<Reply, TurnError>, Unconfigured>,
-) -> ExitCode {
+    provider: Result<(String, F), Unconfigured>,
+) -> ExitCode
+where
+    F: FnMut(&[Message], &mut dyn FnMut(Event)) -> Result<Reply, TurnError>,
+{
     let started = Instant::now();
+    if options.records {
+        return answer_records(notices, provider, started);
+    }
     let prompt = read_input(options.prompt.as_deref());
     if let Some(message) = input_error(&prompt) {
         temporary::create_directory();
         return cli::refuse(message, 1);
     }
-    if options.output == OutputFormat::StreamJson {
+    if options.output == OutputFormat::StreamJson && !options.verbose {
         temporary::create_directory();
         return cli::refuse(STREAM_JSON_NEEDS_VERBOSE, 1);
     }
-    let reply = match reply {
-        Ok(reply) => reply,
-        Err(Unconfigured::NoModel) => return cli::refuse(NO_MODEL, 1),
-        Err(Unconfigured::Unsupported) => return cli::unsupported(),
+    let Some((model, mut send)) = configured(provider, notices) else {
+        return ExitCode::FAILURE;
     };
-    temporary::create_directory();
-    for notice in notices {
-        cli::report(notice);
+    let messages = [Message::User(prompt)];
+    if options.output == OutputFormat::StreamJson {
+        let mut records = Records::new(model);
+        records.init();
+        return match records.turn(&mut send, &messages, started) {
+            Ok(_) => ExitCode::SUCCESS,
+            Err(code) => code,
+        };
     }
-    match reply(&prompt) {
+    match send(&messages, &mut |_| {}) {
         Ok(reply) => cli::answer(&match options.output {
-            OutputFormat::Json => format!("{}\n", result(&reply, started)),
-            // Stream-json never gets here: it was refused above.
+            OutputFormat::Json => json_line(&result(&reply, started)),
             OutputFormat::Text | OutputFormat::StreamJson => format!("{}\n", reply.text),
         }),
         // As the comparator does, the message is the turn's text result, and the run fails.
@@ -72,11 +90,83 @@ pub fn run(
             let _ = cli::answer(&format!("{message}\n"));
             ExitCode::FAILURE
         }
-        Err(TurnError::Failed(reason) | TurnError::Invalid(reason)) => {
-            cli::report(format_args!("ryuzi: {reason}"));
+        Err(TurnError::Dropped(_)) if options.output == OutputFormat::Text => {
+            let _ = cli::answer(&format!("{CONNECTION_DROPPED}\n"));
             ExitCode::FAILURE
         }
+        Err(error) => fail(&error),
     }
+}
+
+/// Answers the user records on stdin as stream-json records: the first record in a Turn of its
+/// own, then the records queued behind it in one more Turn, each Turn's request carrying the
+/// exchanges before it. A line that is not JSON ends the run before any Turn; no record at all
+/// ends it without output.
+fn answer_records<F>(
+    notices: &[String],
+    provider: Result<(String, F), Unconfigured>,
+    started: Instant,
+) -> ExitCode
+where
+    F: FnMut(&[Message], &mut dyn FnMut(Event)) -> Result<Reply, TurnError>,
+{
+    let prompts = match records::read_prompts(&read_stdin()) {
+        Ok(prompts) => prompts,
+        Err(records::Unread::Malformed(message)) => {
+            temporary::create_directory();
+            return cli::refuse(&message, 1);
+        }
+        Err(records::Unread::Unsupported) => return cli::unsupported(),
+    };
+    if prompts.is_empty() {
+        temporary::create_directory();
+        return ExitCode::SUCCESS;
+    }
+    let Some((model, mut send)) = configured(provider, notices) else {
+        return ExitCode::FAILURE;
+    };
+    let mut records = Records::new(model);
+    let mut history = Vec::new();
+    for (turn, prompt) in records::turns(prompts).into_iter().enumerate() {
+        let started = if turn == 0 { started } else { Instant::now() };
+        history.push(Message::User(prompt));
+        records.init();
+        match records.turn(&mut send, &history, started) {
+            Ok(reply) => history.push(Message::Assistant(reply.text)),
+            Err(code) => return code,
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+/// The configured Model's ID and request, after setting up the temporary directory and writing
+/// `notices`; `None` after reporting why there is none.
+fn configured<F>(
+    provider: Result<(String, F), Unconfigured>,
+    notices: &[String],
+) -> Option<(String, F)> {
+    let provider = match provider {
+        Ok(provider) => provider,
+        Err(Unconfigured::NoModel) => {
+            cli::report(NO_MODEL);
+            return None;
+        }
+        Err(Unconfigured::Unsupported) => {
+            let _ = cli::unsupported();
+            return None;
+        }
+    };
+    temporary::create_directory();
+    for notice in notices {
+        cli::report(notice);
+    }
+    Some(provider)
+}
+
+/// Reports a Turn that got no reply on stderr; the run fails.
+fn fail(error: &TurnError) -> ExitCode {
+    cli::report(format_args!("ryuzi: {}", failure::reason(error)));
+    ExitCode::FAILURE
 }
 
 /// The lines written before the request about what an untrusted Workspace's project settings
@@ -146,65 +236,166 @@ fn join_input(argument: &str, stdin: &str) -> String {
         .join("\n")
 }
 
-/// Whether `text` is only whitespace; an empty text is.
-pub(super) fn is_blank(text: &str) -> bool {
-    text.chars().all(is_whitespace)
-}
-
-/// Whitespace and line terminators as the comparator trims them (ECMAScript's set).
-fn is_whitespace(c: char) -> bool {
-    const SINGLES: &str =
-        "\t\n\u{B}\u{C}\r \u{A0}\u{1680}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}";
-    SINGLES.contains(c) || ('\u{2000}'..='\u{200A}').contains(&c)
-}
-
 /// The compact JSON result of a successful reply, its keys in the characterized order.
 fn result(reply: &Reply, started: Instant) -> String {
-    let usage = &reply.usage;
-    let timeline = &reply.timeline;
-    let finished = Instant::now();
-    let first_content = timeline.first_text.unwrap_or(timeline.first_event);
-    let zero = || "0".to_owned();
-    let zeros = |names: &[&'static str]| -> Vec<(&'static str, String)> {
-        names.iter().map(|name| (*name, zero())).collect()
+    let turn = Turn {
+        session: &uuid_v4(),
+        model: &reply.model,
+        usage: &reply.usage,
+        total: &reply.usage,
+        index: 0,
+        started,
     };
-    let usage_object = object(&[
-        ("input_tokens", usage.input_tokens.to_string()),
+    object(&turn.result(Some(reply)))
+}
+
+/// A Turn as its result reports it: the run's session ID, the Model ID as sent, the Turn's usage
+/// and the run's so far, the results before it, and when it started.
+struct Turn<'a> {
+    session: &'a str,
+    model: &'a str,
+    usage: &'a Usage,
+    total: &'a Usage,
+    index: usize,
+    started: Instant,
+}
+
+impl Turn<'_> {
+    /// The result's members, in the characterized order: of `reply`, or with `None` of a Turn
+    /// whose connection dropped after the response started
+    /// (fixtures/print/connection-reset-after-response-start.json), which has no first-content
+    /// timings.
+    fn result(&self, reply: Option<&Reply>) -> Vec<(&'static str, String)> {
+        let finished = Instant::now();
+        let zero = || "0".to_owned();
+        let null = || "null".to_owned();
+        let api_ms = reply.map_or(ms(self.started, finished), |reply| {
+            ms(reply.timeline.sent, reply.timeline.finished)
+        });
+        let stop_reason = match reply {
+            Some(reply) => reply.stop_reason.as_deref().map_or(null(), string),
+            None => string("stop_sequence"),
+        };
+        let mut members = vec![
+            ("duration_api_ms", api_ms),
+            ("stop_reason", stop_reason),
+            ("session_id", string(self.session)),
+            ("total_cost_usd", zero()),
+            ("usage", usage_object(self.usage)),
+            ("modelUsage", model_usage(self.model, self.total)),
+            ("permission_denials", "[]".to_owned()),
+            (
+                "terminal_reason",
+                string(reply.map_or("api_error", |_| "completed")),
+            ),
+            ("fast_mode_state", string("off")),
+            ("fast_mode_disabled_reason", string("sdk_opt_in_required")),
+            ("subagent_stats", subagent_stats()),
+            ("safety_stops", zero()),
+            ("is_error", reply.is_none().to_string()),
+            (
+                "num_turns",
+                reply.map_or(1, |reply| reply.requests).to_string(),
+            ),
+            ("subtype", string("success")),
+            ("api_error_status", null()),
+        ];
+        let Some(reply) = reply else {
+            members.extend([
+                ("api_error", string("connection_failed")),
+                ("result", string(CONNECTION_DROPPED)),
+                ("type", string("result")),
+                ("duration_ms", ms(self.started, finished)),
+                ("uuid", string(&uuid_v4())),
+                ("queued_turn_count", zero()),
+                ("result_index", self.index.to_string()),
+            ]);
+            return members;
+        };
+        // A reply without text has no first-content timings
+        // (fixtures/print/no-content-block-follow-up.json, repeated-json).
+        let timeline = &reply.timeline;
+        let first_text = |name| timeline.first_text.map(|at| (name, ms(self.started, at)));
+        members.push(("result", string(&reply.text)));
+        members.extend(first_text("ttft_ms"));
+        members.extend([
+            ("type", string("result")),
+            ("duration_ms", ms(self.started, finished)),
+            ("uuid", string(&uuid_v4())),
+            ("ttft_stream_ms", ms(self.started, timeline.first_event)),
+            ("time_to_request_ms", ms(self.started, timeline.sent)),
+        ]);
+        members.extend(first_text("first_content_frame_ms"));
+        members.extend([
+            ("queued_turn_count", zero()),
+            ("result_index", self.index.to_string()),
+        ]);
+        members
+    }
+}
+
+fn zeros(names: &[&'static str]) -> Vec<(&'static str, String)> {
+    names.iter().map(|name| (*name, "0".to_owned())).collect()
+}
+
+/// A result's usage object: the Turn's counts and what the Provider said about serving it, with
+/// the comparator's values where it said nothing: tier and speed 'standard' and no region
+/// (fixtures/print/stream-json-usage-and-request-id.json).
+fn usage_object(usage: &Usage) -> String {
+    let count = |tokens: u64| tokens.to_string();
+    let named = |name: &Option<String>, otherwise| string(name.as_deref().unwrap_or(otherwise));
+    object(&[
+        ("input_tokens", count(usage.input_tokens)),
         (
             "cache_creation_input_tokens",
-            usage.cache_creation_input_tokens.to_string(),
+            count(usage.cache_creation_input_tokens),
         ),
         (
             "cache_read_input_tokens",
-            usage.cache_read_input_tokens.to_string(),
+            count(usage.cache_read_input_tokens),
         ),
-        ("output_tokens", usage.output_tokens.to_string()),
+        ("output_tokens", count(usage.output_tokens)),
         (
             "output_tokens_details",
-            object(&zeros(&["thinking_tokens"])),
+            object(&[("thinking_tokens", count(usage.thinking_tokens))]),
         ),
         (
             "server_tool_use",
-            object(&zeros(&["web_search_requests", "web_fetch_requests"])),
+            object(&[
+                ("web_search_requests", count(usage.web_search_requests)),
+                ("web_fetch_requests", count(usage.web_fetch_requests)),
+            ]),
         ),
-        ("service_tier", string("standard")),
+        ("service_tier", named(&usage.service_tier, "standard")),
         (
             "cache_creation",
-            object(&zeros(&[
-                "ephemeral_1h_input_tokens",
-                "ephemeral_5m_input_tokens",
-            ])),
+            object(&[
+                (
+                    "ephemeral_1h_input_tokens",
+                    count(usage.cache_creation_1h_tokens),
+                ),
+                (
+                    "ephemeral_5m_input_tokens",
+                    count(usage.cache_creation_5m_tokens),
+                ),
+            ]),
         ),
-        ("inference_geo", string("")),
+        ("inference_geo", named(&usage.inference_geo, "")),
         ("iterations", "[]".to_owned()),
-        ("speed", string("standard")),
+        ("speed", named(&usage.speed, "standard")),
         ("fallback_credit", "null".to_owned()),
-    ]);
-    // ADR 0020: no cost, and no context window or output limit without a model listing, which
-    // this Provider does not read; the Provider's registry ID; the Model ID as sent; and the
-    // comparator's own cost basis for a model with no known price.
-    let model_usage = object(&[(
-        reply.model.as_str(),
+    ])
+}
+
+/// A result's model usage of `usage` for `model`. ADR 0020: no cost, and no context window or
+/// output limit without a model listing, which this Provider does not read; the Provider's
+/// registry ID; the Model ID as sent; and the comparator's own cost basis for a model with no
+/// known price. The cache writes by duration are the counted ones, each request's capped by its
+/// own cache-creation count as the comparator counts them (chunk-48dbct1s.js, IKn).
+fn model_usage(model: &str, usage: &Usage) -> String {
+    let zero = || "0".to_owned();
+    object(&[(
+        model,
         object(&[
             ("inputTokens", usage.input_tokens.to_string()),
             ("outputTokens", usage.output_tokens.to_string()),
@@ -216,19 +407,30 @@ fn result(reply: &Reply, started: Instant) -> String {
                 "cacheCreationInputTokens",
                 usage.cache_creation_input_tokens.to_string(),
             ),
-            ("webSearchRequests", zero()),
+            ("webSearchRequests", usage.web_search_requests.to_string()),
             ("costUSD", zero()),
             ("contextWindow", zero()),
             ("maxOutputTokens", zero()),
-            ("thinkingTokens", zero()),
-            ("cacheCreationEphemeral5mInputTokens", zero()),
-            ("cacheCreationEphemeral1hInputTokens", zero()),
-            ("canonicalModel", string(&reply.model)),
+            ("thinkingTokens", usage.thinking_tokens.to_string()),
+            (
+                "cacheCreationEphemeral5mInputTokens",
+                usage.counted_5m_tokens.to_string(),
+            ),
+            (
+                "cacheCreationEphemeral1hInputTokens",
+                usage.counted_1h_tokens.to_string(),
+            ),
+            ("canonicalModel", string(model)),
             ("provider", string("anthropic")),
             ("costBasis", string("unknown")),
         ]),
-    )]);
-    let subagent_stats = object(&[
+    )])
+}
+
+/// A result's subagent statistics: none.
+fn subagent_stats() -> String {
+    let zero = || "0".to_owned();
+    object(&[
         ("spawned", zero()),
         (
             "requested",
@@ -245,40 +447,6 @@ fn result(reply: &Reply, started: Instant) -> String {
             object(&zeros(&["depth_limit", "concurrency_limit", "budget"])),
         ),
         ("by_type", "{}".to_owned()),
-    ]);
-    object(&[
-        ("duration_api_ms", ms(timeline.sent, timeline.finished)),
-        (
-            "stop_reason",
-            reply
-                .stop_reason
-                .as_deref()
-                .map_or("null".to_owned(), string),
-        ),
-        ("session_id", string(&uuid_v4())),
-        ("total_cost_usd", zero()),
-        ("usage", usage_object),
-        ("modelUsage", model_usage),
-        ("permission_denials", "[]".to_owned()),
-        ("terminal_reason", string("completed")),
-        ("fast_mode_state", string("off")),
-        ("fast_mode_disabled_reason", string("sdk_opt_in_required")),
-        ("subagent_stats", subagent_stats),
-        ("safety_stops", zero()),
-        ("is_error", "false".to_owned()),
-        ("num_turns", "1".to_owned()),
-        ("subtype", string("success")),
-        ("api_error_status", "null".to_owned()),
-        ("result", string(&reply.text)),
-        ("ttft_ms", ms(started, first_content)),
-        ("type", string("result")),
-        ("duration_ms", ms(started, finished)),
-        ("uuid", string(&uuid_v4())),
-        ("ttft_stream_ms", ms(started, timeline.first_event)),
-        ("time_to_request_ms", ms(started, timeline.sent)),
-        ("first_content_frame_ms", ms(started, first_content)),
-        ("queued_turn_count", zero()),
-        ("result_index", zero()),
     ])
 }
 
@@ -294,6 +462,56 @@ fn object(members: &[(&str, String)]) -> String {
 /// A JSON string.
 fn string(text: &str) -> String {
     Value::from(text).to_string()
+}
+
+/// `json` as the comparator writes a JSON line on stdout: as it is, except that U+007F to U+009F,
+/// U+2028, U+2029 and the format characters (Cf), which can only stand in its strings, are
+/// written as lowercase `\uXXXX` escapes of their UTF-16 code units; then LF.
+fn json_line(json: &str) -> String {
+    let mut line = String::with_capacity(json.len() + 1);
+    for c in json.chars() {
+        if !is_escaped(c) {
+            line.push(c);
+            continue;
+        }
+        for unit in c.encode_utf16(&mut [0; 2]) {
+            let _ = write!(line, "\\u{unit:04x}");
+        }
+    }
+    line.push('\n');
+    line
+}
+
+/// Whether the comparator's writer escapes `c`: U+007F to U+009F, U+2028 and U+2029, and the
+/// format characters of its runtime's Unicode tables (evidence
+/// f9391fa4-092d-4289-bc24-c02191e9f370, x-all-sj and x-all-json, which cover every code point of
+/// the BMP and of planes 1 and 14; Unicode places no format character in the other planes).
+fn is_escaped(c: char) -> bool {
+    const RANGES: [(char, char); 22] = [
+        ('\u{7F}', '\u{9F}'),
+        ('\u{AD}', '\u{AD}'),
+        ('\u{600}', '\u{605}'),
+        ('\u{61C}', '\u{61C}'),
+        ('\u{6DD}', '\u{6DD}'),
+        ('\u{70F}', '\u{70F}'),
+        ('\u{890}', '\u{891}'),
+        ('\u{8E2}', '\u{8E2}'),
+        ('\u{180E}', '\u{180E}'),
+        ('\u{200B}', '\u{200F}'),
+        ('\u{2028}', '\u{202E}'),
+        ('\u{2060}', '\u{2064}'),
+        ('\u{2066}', '\u{206F}'),
+        ('\u{FEFF}', '\u{FEFF}'),
+        ('\u{FFF9}', '\u{FFFB}'),
+        ('\u{110BD}', '\u{110BD}'),
+        ('\u{110CD}', '\u{110CD}'),
+        ('\u{13430}', '\u{1343F}'),
+        ('\u{1BCA0}', '\u{1BCA3}'),
+        ('\u{1D173}', '\u{1D17A}'),
+        ('\u{E0001}', '\u{E0001}'),
+        ('\u{E0020}', '\u{E007F}'),
+    ];
+    RANGES.iter().any(|(low, high)| (*low..=*high).contains(&c))
 }
 
 /// Whole milliseconds from `from` to `to`.
@@ -353,15 +571,6 @@ mod tests {
     }
 
     #[test]
-    fn whitespace_follows_the_comparators_trim() {
-        assert!(" \t\r\n\u{B}\u{C}\u{A0}\u{2007}\u{3000}\u{FEFF}"
-            .chars()
-            .all(is_whitespace));
-        assert!(!is_whitespace('\u{85}'));
-        assert!(!is_whitespace('\u{200B}'));
-    }
-
-    #[test]
     fn uuids_are_random_version_4() {
         let (one, two) = (uuid_v4(), uuid_v4());
         assert_ne!(one, two);
@@ -377,9 +586,114 @@ mod tests {
         }
     }
 
+    /// fixtures/print/stream-json-usage-and-request-id.json: the result's usage with the
+    /// comparator's values where the Provider said nothing, and with what it said; the model
+    /// usage's cache writes by duration as counted, the usage's as reported.
+    #[test]
+    fn a_results_usage_reports_what_the_provider_said_about_serving_it() {
+        assert_eq!(
+            usage_object(&Usage::default()),
+            r#"{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0,"output_tokens_details":{"thinking_tokens":0},"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":"standard","cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0},"inference_geo":"","iterations":[],"speed":"standard","fallback_credit":null}"#
+        );
+        let rich = Usage {
+            input_tokens: 21,
+            output_tokens: 9,
+            cache_creation_input_tokens: 3,
+            cache_read_input_tokens: 5,
+            thinking_tokens: 4,
+            web_search_requests: 1,
+            web_fetch_requests: 2,
+            cache_creation_1h_tokens: 2,
+            cache_creation_5m_tokens: 1,
+            counted_1h_tokens: 2,
+            counted_5m_tokens: 1,
+            service_tier: Some("priority".into()),
+            inference_geo: Some("us".into()),
+            speed: Some("fast".into()),
+        };
+        assert_eq!(
+            usage_object(&rich),
+            r#"{"input_tokens":21,"cache_creation_input_tokens":3,"cache_read_input_tokens":5,"output_tokens":9,"output_tokens_details":{"thinking_tokens":4},"server_tool_use":{"web_search_requests":1,"web_fetch_requests":2},"service_tier":"priority","cache_creation":{"ephemeral_1h_input_tokens":2,"ephemeral_5m_input_tokens":1},"inference_geo":"us","iterations":[],"speed":"fast","fallback_credit":null}"#
+        );
+        assert_eq!(
+            model_usage("m", &rich),
+            r#"{"m":{"inputTokens":21,"outputTokens":9,"cacheReadInputTokens":5,"cacheCreationInputTokens":3,"webSearchRequests":1,"costUSD":0,"contextWindow":0,"maxOutputTokens":0,"thinkingTokens":4,"cacheCreationEphemeral5mInputTokens":1,"cacheCreationEphemeral1hInputTokens":2,"canonicalModel":"m","provider":"anthropic","costBasis":"unknown"}}"#
+        );
+        // Two requests, the second with more one-hour writes than its cache-creation count: the
+        // usage reports the writes as summed, the model usage as each request counted them
+        // (evidence 99829239-4ecb-4eff-95c9-c75187536876, j12 and j13).
+        let turn = Usage {
+            cache_creation_input_tokens: 5,
+            cache_creation_1h_tokens: 6,
+            cache_creation_5m_tokens: 2,
+            counted_1h_tokens: 4,
+            counted_5m_tokens: 1,
+            ..Usage::default()
+        };
+        let usage: Value = serde_json::from_str(&usage_object(&turn)).unwrap();
+        assert_eq!(
+            (
+                usage["cache_creation"]["ephemeral_1h_input_tokens"].as_u64(),
+                usage["cache_creation"]["ephemeral_5m_input_tokens"].as_u64(),
+            ),
+            (Some(6), Some(2))
+        );
+        let model: Value = serde_json::from_str(&model_usage("m", &turn)).unwrap();
+        assert_eq!(
+            (
+                model["m"]["cacheCreationInputTokens"].as_u64(),
+                model["m"]["cacheCreationEphemeral5mInputTokens"].as_u64(),
+                model["m"]["cacheCreationEphemeral1hInputTokens"].as_u64(),
+            ),
+            (Some(5), Some(1), Some(4))
+        );
+    }
+
     #[test]
     fn objects_keep_their_member_order_and_escape_names_and_strings() {
         let json = object(&[("b", "1".to_owned()), ("a\"", string("x\ny"))]);
         assert_eq!(json, r#"{"b":1,"a\"":"x\ny"}"#);
+    }
+
+    /// The comparator's JSON writer also escapes U+007F to U+009F, U+2028, U+2029 and every
+    /// format character (Cf), as lowercase `\uXXXX`, an astral one as its surrogate pair
+    /// (evidence f9391fa4-092d-4289-bc24-c02191e9f370, x-all-sj and x-all-json: every code point
+    /// of the BMP and of planes 1 and 14; static: chunk-9w54w8k8.js and chunk-vd2fm24t.js).
+    #[test]
+    fn json_lines_escape_what_the_comparators_writer_escapes() {
+        // Both ends of each escaped range.
+        let escaped = "\u{7F}\u{85}\u{9F}\u{AD}\u{600}\u{605}\u{61C}\u{6DD}\u{70F}\u{890}\u{891}\
+                       \u{8E2}\u{180E}\u{200B}\u{200F}\u{2028}\u{2029}\u{202A}\u{202E}\u{2060}\
+                       \u{2064}\u{2066}\u{206F}\u{FEFF}\u{FFF9}\u{FFFB}\u{110BD}\u{110CD}\u{13430}\
+                       \u{1343F}\u{1BCA0}\u{1BCA3}\u{1D173}\u{1D17A}\u{E0001}\u{E0020}\u{E007F}";
+        for c in escaped.chars() {
+            let units: String = c
+                .encode_utf16(&mut [0; 2])
+                .iter()
+                .map(|unit| format!("\\u{unit:04x}"))
+                .collect();
+            let line = json_line(&string(&c.to_string()));
+            assert_eq!(line, format!("\"{units}\"\n"), "U+{:04X}", u32::from(c));
+        }
+        assert_eq!(
+            json_line(&string("\u{2029}\u{E0001}\u{1D173}")),
+            "\"\\u2029\\udb40\\udc01\\ud834\\udd73\"\n"
+        );
+        // Their neighbours stay as they are.
+        let raw = "~\u{A0}\u{AC}\u{AE}\u{5FF}\u{606}\u{61B}\u{61D}\u{6DC}\u{6DE}\u{70E}\u{710}\
+                   \u{88F}\u{892}\u{8E1}\u{8E3}\u{180D}\u{180F}\u{200A}\u{2010}\u{2027}\u{202F}\
+                   \u{205F}\u{2065}\u{2070}\u{FEFE}\u{FF00}\u{FFF8}\u{FFFC}\u{110BC}\u{110BE}\
+                   \u{110CC}\u{110CE}\u{1342F}\u{13440}\u{1BC9F}\u{1BCA4}\u{1D172}\u{1D17B}\
+                   \u{E0000}\u{E0002}\u{E001F}\u{E0080}\u{F0000} é✓\u{1F600}<>";
+        assert_eq!(json_line(&string(raw)), format!("\"{raw}\"\n"));
+        // JSON's own escapes, and JSON outside strings, are unchanged.
+        assert_eq!(
+            json_line(&string("\"\\\u{1}\t\u{B}")),
+            "\"\\\"\\\\\\u0001\\t\\u000b\"\n"
+        );
+        assert_eq!(
+            json_line(r#"{"a":[1,true,null]}"#),
+            "{\"a\":[1,true,null]}\n"
+        );
     }
 }

@@ -12,6 +12,7 @@ use ratatui::widgets::Widget;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::draft::{self, Draft};
+use super::markdown;
 use super::menu::Menu;
 use super::wrap;
 use crate::application::chat::Billing;
@@ -339,7 +340,7 @@ pub enum Entry {
     /// right edge (fixtures/selection/effort-command-120x40.json rows 14-15 and 27-28).
     Submitted { line: String, result: Vec<String> },
     /// A reply's text: '● ' before its first row and two spaces before the others
-    /// (fixtures/terminal/stream-two-chunks-120x40.json).
+    /// (fixtures/terminal/stream-two-chunks-120x40.json), its markdown rendered.
     Reply(String),
 }
 
@@ -347,7 +348,7 @@ impl Entry {
     /// The entry's rows on a screen `width` columns wide. A notice's text wraps as the
     /// comparator wraps it, in a column [`NOTICE_MARGIN`] cells narrower than the screen that
     /// starts after the glyph's two cells; a result row wraps the same way five cells in, up to
-    /// the right edge. A reply wraps at words two cells in.
+    /// the right edge. A reply's markdown is rendered in a column two cells in.
     pub fn rows(&self, width: usize) -> Vec<String> {
         match self {
             Entry::Notice(text) => wrap::hard(text, width.saturating_sub(NOTICE_MARGIN))
@@ -379,12 +380,8 @@ impl Entry {
                     });
                 echo.chain(result).collect()
             }
-            Entry::Reply(text) => text
-                .split('\n')
-                .flat_map(|line| match line.is_empty() {
-                    true => vec![String::new()],
-                    false => wrap::words(line, width.saturating_sub(2).max(1)),
-                })
+            Entry::Reply(text) => markdown::rows(text, width.saturating_sub(2))
+                .into_iter()
                 .enumerate()
                 .map(|(index, row)| match index {
                     0 => format!("● {row}"),
@@ -446,7 +443,15 @@ pub struct Frame<'a> {
     pub spinner: Option<String>,
     pub panel: Option<Vec<String>>,
     pub detailed: bool,
+    /// How many rows the transcript is scrolled up from its bottom.
+    pub scroll: usize,
+    /// The running Turn's thinking group, drawn after the transcript.
+    pub group: Option<Vec<String>>,
 }
+
+/// What the transcript's last row shows while it is scrolled up, centered with a blank cell on each
+/// side (fixtures/terminal/reply-rendering-120x40.json, reply-rendering-80x24.json).
+const SCROLLED: &str = "Jump to bottom (ctrl+End) ↓";
 
 /// The glyph and space before each row of a notice under the header
 /// (evidence 9073b279-a8ab-44a8-8a15-b92411b8c6d4, a-project-haiku).
@@ -479,7 +484,7 @@ impl Widget for &Frame<'_> {
                 }
             }
         };
-        let above = self.above(width);
+        let (above, prompts) = self.above(width);
         let height = usize::from(area.height);
         // The consent panel takes the place of the composer and its footer; the detailed
         // transcript leaves only the lower rule and its own footer.
@@ -501,18 +506,9 @@ impl Widget for &Frame<'_> {
         }
         let rows = &self.draft.rows;
         let (cursor_row, cursor_column) = self.draft.cursor;
-        let area_rows = draft_area(height);
-        let shown = rows.len().min(area_rows);
-        let skipped_rows = cursor_row
-            .saturating_sub(area_rows / 2)
-            .min(rows.len() - shown);
-        let footer = match (has_footer_row(shown, height), self.footer) {
-            (false, _) => Vec::new(),
-            (true, Some(footer)) => footer_rows(footer, width),
-            (true, None) => vec![String::new()],
-        };
+        let (shown, skipped_rows, footer) = self.shown_draft(width, height);
         let lower = height.saturating_sub(footer.len() + 1);
-        let Some(top) = lower.checked_sub(shown) else {
+        let Some((top, room)) = self.room(width, height) else {
             for (row, text) in above.iter().enumerate() {
                 put(row, text);
             }
@@ -538,9 +534,12 @@ impl Widget for &Frame<'_> {
             }
             _ => None,
         };
-        // A running Turn's spinner takes the row above the notice row.
-        let room = top.saturating_sub(2 + usize::from(self.spinner.is_some()));
-        let skipped = above.len().saturating_sub(room);
+        // A running Turn's spinner takes the row above the notice row. Scrolled up, the view
+        // keeps the last prompt above it on its first row and says how to go back down on its
+        // last.
+        let bottom = above.len().saturating_sub(room);
+        let scroll = self.scroll.min(bottom);
+        let skipped = bottom - scroll;
         if let (Some(spinner), Some(row)) = (&self.spinner, top.checked_sub(3)) {
             put(row, spinner);
         }
@@ -549,6 +548,18 @@ impl Widget for &Frame<'_> {
             .map_or(room, |(from, _)| from.saturating_sub(1).min(room));
         for (row, text) in (0..end).zip(&above[skipped..]) {
             put(row, text);
+        }
+        if let (true, Some(last)) = (scroll > 0, end.checked_sub(1)) {
+            if let Some(&prompt) = prompts.iter().rev().find(|&&at| at < skipped) {
+                put(0, &overlay("", 0, &above[prompt], width));
+            }
+            // The hint clears one cell on each side of it.
+            let column = width.saturating_sub(cells(SCROLLED)) / 2;
+            let under = above.get(skipped + last).map_or("", String::as_str);
+            put(
+                last,
+                &overlay(under, column, &format!(" {SCROLLED} "), width),
+            );
         }
         match (list, top.checked_sub(2)) {
             (Some((from, rows)), _) => {
@@ -578,18 +589,71 @@ impl Widget for &Frame<'_> {
 
 impl Frame<'_> {
     /// The rows above the composer: a blank row, the header, a blank row, the message, the notice
-    /// under the header, and each transcript entry after a blank row.
-    fn above(&self, width: usize) -> Vec<String> {
+    /// under the header, each transcript entry after a blank row and the running Turn's thinking
+    /// group after one; and which of them are the rows of submitted lines.
+    fn above(&self, width: usize) -> (Vec<String>, Vec<usize>) {
         let mut above = vec![String::new()];
         above.extend(header(width, self.workspace, self.model.as_deref()));
         above.push(String::new());
         above.extend(self.message.map(String::from));
         above.extend(startup_rows(self.startup.as_deref(), width));
+        let mut prompts = Vec::new();
         for entry in self.transcript {
             above.push(String::new());
+            if let Entry::Submitted { .. } = entry {
+                prompts.push(above.len());
+            }
             above.extend(entry.rows(width));
         }
-        above
+        if let Some(group) = &self.group {
+            above.push(String::new());
+            above.extend(group.iter().cloned());
+        }
+        (above, prompts)
+    }
+
+    /// On a screen `width` x `height`: how many of the draft's rows its area shows, how many rows
+    /// above them it scrolls past to keep the cursor's row near its middle, and the footer rows
+    /// under the lower rule.
+    fn shown_draft(&self, width: usize, height: usize) -> (usize, usize, Vec<String>) {
+        let rows = self.draft.rows.len();
+        let area_rows = draft_area(height);
+        let shown = rows.min(area_rows);
+        let skipped = self
+            .draft
+            .cursor
+            .0
+            .saturating_sub(area_rows / 2)
+            .min(rows - shown);
+        let footer = match (has_footer_row(shown, height), self.footer) {
+            (false, _) => Vec::new(),
+            (true, Some(footer)) => footer_rows(footer, width),
+            (true, None) => vec![String::new()],
+        };
+        (shown, skipped, footer)
+    }
+
+    /// The composer's first row and how many transcript rows are above the notice row on a screen
+    /// `width` x `height`, when the composer is shown and fits.
+    fn room(&self, width: usize, height: usize) -> Option<(usize, usize)> {
+        if self.panel.is_some() || self.detailed {
+            return None;
+        }
+        let (shown, _, footer) = self.shown_draft(width, height);
+        let lower = height.saturating_sub(footer.len() + 1);
+        let top = lower.checked_sub(shown)?;
+        Some((
+            top,
+            top.saturating_sub(2 + usize::from(self.spinner.is_some())),
+        ))
+    }
+
+    /// How many rows the transcript area of a screen `width` x `height` has, and how far it can
+    /// scroll up; `None` while it does not show the composer.
+    pub fn scroll_bounds(&self, width: usize, height: usize) -> Option<(usize, usize)> {
+        let (_, room) = self.room(width, height)?;
+        let (above, _) = self.above(width);
+        Some((room, above.len().saturating_sub(room)))
     }
 }
 
@@ -694,6 +758,28 @@ fn inverse_at(text: &str, column: usize) -> String {
         used += draft::cells(c);
     }
     format!("{text}\x1b[7m \x1b[27m")
+}
+
+/// `row` with `text` drawn over it from cell `column`, as wide as the screen's `width` cells: a
+/// character of `row` that `text` covers in part leaves spaces in its cells.
+fn overlay(row: &str, column: usize, text: &str, width: usize) -> String {
+    let end = column + cells(text);
+    let (mut before, mut after, mut used) = (String::new(), String::new(), 0);
+    for c in row.chars() {
+        let size = draft::cells(c);
+        if used + size <= column {
+            before.push(c);
+        } else if used >= end {
+            after.push(c);
+        } else if used + size > end {
+            after.push_str(&" ".repeat(used + size - end));
+        }
+        used += size;
+    }
+    let pad = " ".repeat(column - cells(&before));
+    let drawn = format!("{before}{pad}{text}{after}");
+    let rest = " ".repeat(width.saturating_sub(cells(&drawn)));
+    format!("{drawn}{rest}")
 }
 
 /// `text` right-aligned to end at cell `end`.

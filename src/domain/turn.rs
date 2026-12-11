@@ -1,15 +1,86 @@
 //! A Turn's reply as its Provider streamed it: the text, why it stopped, the tokens it used and
-//! when each part arrived.
+//! when each part arrived; and the follow-up a reply without visible output gets (ADR 0039).
 
+use std::ops::Add;
 use std::time::Instant;
 
-/// Token counts a Provider reports for one reply.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// What follows up a reply that ended normally with no visible output (ADR 0039,
+/// fixtures/print/no-content-block-follow-up.json): a short functional message to the Model,
+/// kept as the comparator sends it (ADR 0025).
+const NO_VISIBLE_OUTPUT: &str = "[Your previous response had no visible output. Please continue \
+                                 and produce a user-visible response.]";
+/// What follows up such a reply that stopped at the output limit.
+const OUTPUT_LIMIT: &str = "Output token limit hit. Resume directly — no apology, no recap of \
+                            what you were doing. Pick up mid-thought if that is where the cut \
+                            happened. Break remaining work into smaller pieces.";
+
+/// Token counts a Provider reports for one reply, and how it served the request where it says.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Usage {
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub cache_creation_input_tokens: u64,
     pub cache_read_input_tokens: u64,
+    /// The output tokens the Provider counts as thinking.
+    pub thinking_tokens: u64,
+    /// The web searches and web fetches the Provider ran itself.
+    pub web_search_requests: u64,
+    pub web_fetch_requests: u64,
+    /// The cache-creation tokens written to the one-hour and to the five-minute cache.
+    pub cache_creation_1h_tokens: u64,
+    pub cache_creation_5m_tokens: u64,
+    /// The cache writes by duration as model usage counts them: each request's one-hour writes up
+    /// to its cache-creation count, then its five-minute writes up to the rest (chunk-48dbct1s.js,
+    /// IKn), added up over requests (chunk-apeq4vjx.js, hTo). `count_cache_writes` sets them for
+    /// one request.
+    pub counted_1h_tokens: u64,
+    pub counted_5m_tokens: u64,
+    /// The service tier, inference region and speed the Provider names.
+    pub service_tier: Option<String>,
+    pub inference_geo: Option<String>,
+    pub speed: Option<String>,
+}
+
+impl Usage {
+    /// Counts one request's cache writes by duration as model usage counts them, from that
+    /// request's own counts: the one-hour writes up to the cache-creation count, then the
+    /// five-minute writes up to what is left of it.
+    pub fn count_cache_writes(&mut self) {
+        let created = self.cache_creation_input_tokens;
+        self.counted_1h_tokens = self.cache_creation_1h_tokens.min(created);
+        self.counted_5m_tokens = self
+            .cache_creation_5m_tokens
+            .min(created - self.counted_1h_tokens);
+    }
+}
+
+/// The usage of two requests, as the comparator adds them up (chunk-apeq4vjx.js, hWt and hTo): the
+/// counts summed, each request's counted cache writes too, and the later request's service tier,
+/// inference region and speed.
+impl Add for Usage {
+    type Output = Usage;
+
+    fn add(self, other: Usage) -> Usage {
+        Usage {
+            input_tokens: self.input_tokens + other.input_tokens,
+            output_tokens: self.output_tokens + other.output_tokens,
+            cache_creation_input_tokens: self.cache_creation_input_tokens
+                + other.cache_creation_input_tokens,
+            cache_read_input_tokens: self.cache_read_input_tokens + other.cache_read_input_tokens,
+            thinking_tokens: self.thinking_tokens + other.thinking_tokens,
+            web_search_requests: self.web_search_requests + other.web_search_requests,
+            web_fetch_requests: self.web_fetch_requests + other.web_fetch_requests,
+            cache_creation_1h_tokens: self.cache_creation_1h_tokens
+                + other.cache_creation_1h_tokens,
+            cache_creation_5m_tokens: self.cache_creation_5m_tokens
+                + other.cache_creation_5m_tokens,
+            counted_1h_tokens: self.counted_1h_tokens + other.counted_1h_tokens,
+            counted_5m_tokens: self.counted_5m_tokens + other.counted_5m_tokens,
+            service_tier: other.service_tier,
+            inference_geo: other.inference_geo,
+            speed: other.speed,
+        }
+    }
 }
 
 /// When the parts of a reply arrived.
@@ -35,6 +106,57 @@ pub struct Reply {
     pub stop_reason: Option<String>,
     pub usage: Usage,
     pub timeline: Timeline,
+    /// How many requests the reply took: two after a follow-up.
+    pub requests: u64,
+}
+
+impl Reply {
+    /// The text that follows up this reply in the same Turn, if it needs one: a first reply that
+    /// stopped at the end of its turn, at a stop sequence or at the output limit with no text
+    /// block holding more than whitespace (no block, blank text or thinking only). Only one
+    /// follow-up is sent per Turn.
+    pub fn follow_up(&self) -> Option<&'static str> {
+        if self.requests > 1 || !is_blank(&self.text) {
+            return None;
+        }
+        match self.stop_reason.as_deref()? {
+            "end_turn" | "stop_sequence" => Some(NO_VISIBLE_OUTPUT),
+            "max_tokens" => Some(OUTPUT_LIMIT),
+            _ => None,
+        }
+    }
+
+    /// This reply followed by `next`, its follow-up's reply: the Turn's reply is the follow-up's,
+    /// with the usage of both requests, timed from the first request.
+    pub fn followed_by(self, next: Reply) -> Reply {
+        Reply {
+            usage: self.usage + next.usage,
+            timeline: Timeline {
+                sent: self.timeline.sent,
+                first_event: self.timeline.first_event,
+                ..next.timeline
+            },
+            requests: self.requests + next.requests,
+            ..next
+        }
+    }
+}
+
+/// How a follow-up's text is sent: as a system reminder of its own.
+pub fn reminder(text: &str) -> String {
+    format!("<system-reminder>\n{text}\n</system-reminder>")
+}
+
+/// Whether `text` is only whitespace; an empty text is.
+pub fn is_blank(text: &str) -> bool {
+    text.chars().all(is_whitespace)
+}
+
+/// Whitespace and line terminators as the comparator trims them (ECMAScript's set).
+pub fn is_whitespace(c: char) -> bool {
+    const SINGLES: &str =
+        "\t\n\u{B}\u{C}\r \u{A0}\u{1680}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}";
+    SINGLES.contains(c) || ('\u{2000}'..='\u{200A}').contains(&c)
 }
 
 /// Why a prompt got no reply.
@@ -42,7 +164,164 @@ pub struct Reply {
 pub enum TurnError {
     /// The request was sent but did not end in a complete reply; holds the reason.
     Failed(String),
+    /// The Provider answered the request with an error status; holds it and the error's message,
+    /// or the response's body when it names none.
+    Answered { status: u16, message: String },
+    /// The connection ended after the response started and before the message was complete; holds
+    /// the usage the Provider reported. The Turn is not re-sent (ADR 0009).
+    Dropped(Box<Usage>),
     /// The Provider's settings cannot make a valid request, so nothing was sent; holds the
     /// message that says which setting to fix.
     Invalid(String),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reply(text: &str, stop_reason: Option<&str>) -> Reply {
+        let now = Instant::now();
+        Reply {
+            model: "m".into(),
+            text: text.into(),
+            stop_reason: stop_reason.map(str::to_owned),
+            usage: Usage {
+                input_tokens: 12,
+                output_tokens: 5,
+                ..Usage::default()
+            },
+            timeline: Timeline {
+                sent: now,
+                first_event: now,
+                first_text: None,
+                finished: now,
+            },
+            requests: 1,
+        }
+    }
+
+    #[test]
+    fn usage_sums_its_counts_and_keeps_the_later_requests_service() {
+        let first = Usage {
+            input_tokens: 1,
+            output_tokens: 2,
+            cache_creation_input_tokens: 3,
+            cache_read_input_tokens: 4,
+            thinking_tokens: 5,
+            web_search_requests: 6,
+            web_fetch_requests: 7,
+            cache_creation_1h_tokens: 8,
+            cache_creation_5m_tokens: 9,
+            counted_1h_tokens: 3,
+            counted_5m_tokens: 0,
+            service_tier: Some("priority".into()),
+            inference_geo: Some("us".into()),
+            speed: Some("fast".into()),
+        };
+        let second = Usage {
+            input_tokens: 10,
+            web_search_requests: 1,
+            cache_creation_5m_tokens: 1,
+            counted_5m_tokens: 1,
+            inference_geo: Some("eu".into()),
+            ..Usage::default()
+        };
+        assert_eq!(
+            first + second,
+            Usage {
+                input_tokens: 11,
+                output_tokens: 2,
+                cache_creation_input_tokens: 3,
+                cache_read_input_tokens: 4,
+                thinking_tokens: 5,
+                web_search_requests: 7,
+                web_fetch_requests: 7,
+                cache_creation_1h_tokens: 8,
+                cache_creation_5m_tokens: 10,
+                counted_1h_tokens: 3,
+                counted_5m_tokens: 1,
+                service_tier: None,
+                inference_geo: Some("eu".into()),
+                speed: None,
+            }
+        );
+    }
+
+    /// Model usage counts a request's one-hour writes up to its cache-creation count and its
+    /// five-minute writes up to the rest, request by request, so two requests count more than
+    /// their summed counts would allow when one of them reports more writes than its
+    /// cache-creation count (evidence 99829239-4ecb-4eff-95c9-c75187536876, j12 to j16).
+    #[test]
+    fn cache_writes_are_counted_up_to_each_requests_cache_creation_count() {
+        let request = |created, one_hour, five_minutes| {
+            let mut usage = Usage {
+                cache_creation_input_tokens: created,
+                cache_creation_1h_tokens: one_hour,
+                cache_creation_5m_tokens: five_minutes,
+                ..Usage::default()
+            };
+            usage.count_cache_writes();
+            usage
+        };
+        let counted = |usage: &Usage| (usage.counted_1h_tokens, usage.counted_5m_tokens);
+        assert_eq!(counted(&request(3, 2, 1)), (2, 1));
+        assert_eq!(counted(&request(3, 5, 1)), (3, 0));
+        assert_eq!(counted(&request(3, 1, 5)), (1, 2));
+        assert_eq!(counted(&request(2, 4, 1)), (2, 0));
+        assert_eq!(counted(&request(0, 1, 1)), (0, 0));
+        let turn = request(3, 2, 1) + request(2, 4, 1);
+        assert_eq!(counted(&turn), (4, 1));
+        assert_eq!(
+            (turn.cache_creation_1h_tokens, turn.cache_creation_5m_tokens),
+            (6, 2)
+        );
+    }
+
+    #[test]
+    fn whitespace_follows_the_comparators_trim() {
+        assert!(" \t\r\n\u{B}\u{C}\u{A0}\u{2007}\u{3000}\u{FEFF}"
+            .chars()
+            .all(is_whitespace));
+        assert!(!is_whitespace('\u{85}'));
+        assert!(!is_whitespace('\u{200B}'));
+    }
+
+    #[test]
+    fn a_first_reply_without_visible_text_is_followed_up_by_its_stop_reason() {
+        for stop in ["end_turn", "stop_sequence"] {
+            assert_eq!(reply("", Some(stop)).follow_up(), Some(NO_VISIBLE_OUTPUT));
+            assert_eq!(
+                reply(" \n\t", Some(stop)).follow_up(),
+                Some(NO_VISIBLE_OUTPUT)
+            );
+        }
+        assert_eq!(
+            reply("", Some("max_tokens")).follow_up(),
+            Some(OUTPUT_LIMIT)
+        );
+        assert_eq!(reply("Hi.", Some("end_turn")).follow_up(), None);
+        assert_eq!(reply("", Some("refusal")).follow_up(), None);
+        assert_eq!(reply("", None).follow_up(), None);
+        let followed = reply("", Some("end_turn")).followed_by(reply("", Some("end_turn")));
+        assert_eq!(followed.follow_up(), None);
+    }
+
+    #[test]
+    fn a_followed_up_reply_is_the_follow_ups_with_both_requests_usage() {
+        let first = reply("", Some("max_tokens"));
+        let sent = first.timeline.sent;
+        let followed = first.followed_by(reply("Follow-up reply.", Some("end_turn")));
+        assert_eq!(followed.text, "Follow-up reply.");
+        assert_eq!(followed.stop_reason.as_deref(), Some("end_turn"));
+        assert_eq!(
+            (followed.usage.input_tokens, followed.usage.output_tokens),
+            (24, 10)
+        );
+        assert_eq!(followed.requests, 2);
+        assert_eq!(followed.timeline.sent, sent);
+        assert_eq!(
+            reminder("text"),
+            "<system-reminder>\ntext\n</system-reminder>"
+        );
+    }
 }

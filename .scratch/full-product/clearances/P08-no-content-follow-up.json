@@ -1,0 +1,54 @@
+{
+  "ticket": "P08",
+  "entry": "ADR 0039 (D36): after a reply that ends normally with no visible output, Ryuzi sends the comparator's follow-up request in the same Turn, at most once, and shows the follow-up's reply; compared with C05's c-no-block-end fixtures in text, JSON and stream-json output and in the fullscreen shell.",
+  "seam": "S1 and S3 (tools/mock-provider with --queue-events); S2 (tools/conpty-capture) for the shell",
+  "conditions": "Contracts: fixtures/print/no-content-block-follow-up.json and fixtures/terminal/no-content-block-120x40.json (C05 wave 8, evidence 51c71dfe-daf7-47d6-bb02-83575a9cad7d and c9dedb36-18fe-49fb-ab58-fe0488373cee), and ADR 0039. A first reply needs a follow-up when no text block holds more than whitespace (ECMAScript's whitespace and line terminators: no content block, whitespace-only text or thinking only) and its stop reason is end_turn or stop_sequence, with or without message_stop after message_delta; the follow-up text is '[Your previous response had no visible output. Please continue and produce a user-visible response.]'. With stop reason max_tokens it is the output-limit text 'Output token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.' Other stop reasons get none. The follow-up request repeats the history, with LF added to the prompt's text block and a second text block '<system-reminder>\\n{text}\\n</system-reminder>' in the same user message. Only one follow-up is sent per Turn: when its reply is empty too, the Turn ends with it (noblock queued three times: two requests). The Turn's reply is the follow-up's. Text output writes it and LF (an empty reply writes LF). The JSON result has num_turns 2, the two requests' usage summed, and leaves out ttft_ms and first_content_frame_ms when no text arrived. stream-json writes the first reply's records as usual (a thinking-only reply's thinking_tokens and thinking assistant record; no assistant record for a whitespace-only text block), then the synthetic user record {type 'user', message {role 'user', content [{type 'text', text}]}, parent_tool_use_id null, session_id, uuid, timestamp, isSynthetic true}, then the follow-up's records and the result. The shell draws nothing for the empty reply and keeps the spinner; no row shows the follow-up text; the follow-up's reply is drawn as the Turn's reply, and a whitespace-only text block is never drawn. Print differential, evidence 84d6d299-1239-40a5-8921-59d29076ec92 (conditions as in P08-fix-round-c9084acf.json, Ryuzi at 6866442): all 17 variants of the print fixture (n00 to n16: noblock, noblock-nostop and noblock three times in text, JSON and stream-json; ws-text, think-only, noblock-stopseq and noblock-max in text and stream-json) matched: text stdout byte for byte, the JSON result and every stream-json record after P08.json's normalizations, exit 0, no stderr, two requests on both targets, and the follow-up request's last user message (the prompt with LF and the reminder block) equal. The comparator's own blocks around it (its attribution reminder and its system-role environment message) and its adaptive thinking stay P08.json's dispositions. Interactive differential, evidence 84d6d299-1239-40a5-8921-59d29076ec92: the comparator (sha256 22c67de30d21ccd540329b9c81d045f023338be79ebfbce700be8656bae44a9a, checked before the first and after the last run) and Ryuzi (6866442 for the first runs, 5747885 for the re-runs after the fixes below) under tools/conpty-capture on the inbox pseudo console, holding the serial lock, each run in fresh directories under the probe root (home the workspace's parent, the profile, app data and TEMP/TMP inside it), a scrubbed environment with NO_COLOR=1, WT_SESSION set, a dummy key, ANTHROPIC_BASE_URL at the run's own loopback mock with the fixture's provider plan and SSE scripts, HTTPS_PROXY and HTTP_PROXY at a refusing logger on 127.0.0.1:19190 that refused every connection (each interactive comparator launch made one CONNECT to downloads.claude.ai:443 0.6 s after it started, 18 in all, despite DISABLE_AUTOUPDATER=1 and CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1; Ryuzi made none), NO_PROXY=127.0.0.1,localhost, and the git egress guard (GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND at a stub that logged nothing; git not on PATH). The comparator's profile was seeded as the fixtures' first launch leaves it (onboarding done, the key approved, the workspace trusted, the release notes and the auto-mode notice seen); Ryuzi's with onboarding, the approved key's fingerprint and the trusted workspace, and ANTHROPIC_MODEL naming the Model. The prompt was typed 12.5 s after the composer's first frame, as in the fixtures. Each step's screen was compared row by row after the fixtures' normalizations (trailing spaces, U+00A0 as a space, the product name, the header rows, the spinner's glyph and verb, the completion row's past verb, elapsed seconds and the clock). Known differences outside these entries were set apart and not counted: the comparator's effort notice '◐ medium · /effort' (Ryuzi has no effort levels), its footer '⏵⏵ auto mode on' (ADR 0018), its 'Resume this session with:' rows after exit (sessions are M3's), and its session-title request to claude-haiku-5-5 before each main request (Ryuzi sends none). Shell runs noblock120 (the fixture's once variant) and noblock3x120 (repeated), Ryuzi at 5747885: every row of the transcript area, the composer and the footer matched at every step after the normalizations, and both targets sent two main requests (the comparator also its title request). Not claimed: the session file after a follow-up (Ryuzi writes none until M3), a follow-up after tool use, the classic renderer, 80x24 and color (the fixture's coverage leaves them out), and the timing of the spinner during the follow-up. Queued for C05: the max_tokens follow-up's LF, which the fixture's prose and data state differently (Ryuzi follows the data, LF added as for the other reasons, and the differential agrees: n12 and n16).",
+  "evidence": {
+    "F05": [
+      "docs/adr/0039-follow-up-a-reply-with-no-content-block.md",
+      "fixtures/print/no-content-block-follow-up.json",
+      "fixtures/terminal/no-content-block-120x40.json",
+      "evidence 51c71dfe-daf7-47d6-bb02-83575a9cad7d",
+      "evidence c9dedb36-18fe-49fb-ab58-fe0488373cee",
+      "evidence 86ddc7f9-361b-4d5f-9466-1a56d1fa8512",
+      "evidence f9391fa4-092d-4289-bc24-c02191e9f370",
+      "evidence 84d6d299-1239-40a5-8921-59d29076ec92"
+    ]
+  },
+  "gates": [
+    "D0",
+    "M1"
+  ],
+  "predecessors": [
+    "P06 (verified on p06/w7-p06-offline-routing-and-consent at bda50d0, code e413f0f, evidence cf36ea9b-91af-4e49-8525-f345a1740034; carried by main at 36a5cc9)"
+  ],
+  "builtOn": "p08/w7-p08-stream-anthropic-reply at f6e5b13, with c05/w8-c05-p08-record-queue merged (1674c68), which carries main at 36a5cc9 and C05's wave 8 fixtures",
+  "testName": [
+    "a_reply_with_no_visible_output_is_followed_up_once",
+    "a_follow_up_adds_a_lf_to_the_prompt_and_its_text_as_a_system_reminder",
+    "whitespace_follows_the_comparators_trim",
+    "a_first_reply_without_visible_text_is_followed_up_by_its_stop_reason",
+    "a_followed_up_reply_is_the_follow_ups_with_both_requests_usage",
+    "a_blank_text_block_draws_nothing"
+  ],
+  "read": [
+    "docs/adr/0039-follow-up-a-reply-with-no-content-block.md",
+    "fixtures/print/no-content-block-follow-up.json",
+    "fixtures/terminal/no-content-block-120x40.json"
+  ],
+  "tests": [
+    "tests/stream_json.rs",
+    "src/domain/turn.rs",
+    "src/adapters/output/anthropic.rs",
+    "src/adapters/input/tui/tests.rs"
+  ],
+  "source": [
+    "src/domain/turn.rs",
+    "src/adapters/output/anthropic.rs",
+    "src/adapters/input/print.rs",
+    "src/adapters/input/print/records.rs",
+    "src/adapters/input/tui/conversation.rs"
+  ],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-08)"
+}

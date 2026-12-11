@@ -45,9 +45,13 @@ pub struct Request {
 /// A part of a streamed reply.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Delta {
+    /// A text or thinking block started.
+    BlockStart { thinking: bool },
     /// Text of the reply's text block.
     Text(String),
-    /// The text block is complete.
+    /// Text of a thinking block.
+    Thinking(String),
+    /// The text or thinking block is complete.
     BlockEnd,
 }
 

@@ -653,19 +653,14 @@ fn print_boundaries_stay_non_successful_without_a_request() {
         run.assert_settings_untouched(&settings, trusted, &[], &[]);
     }
 
+    // P08 delivers -p [prompt] --output-format stream-json --verbose and
+    // -p --input-format stream-json --output-format stream-json --verbose (tests/stream_json.rs).
     let lists: [(&[&str], &str); 16] = [
-        (&["-p", output, "stream-json", "--verbose"], line),
         (
-            &[
-                "-p",
-                input,
-                "stream-json",
-                output,
-                "stream-json",
-                "--verbose",
-            ],
+            &["-p", output, "stream-json", "--verbose", "--verbose"],
             line,
         ),
+        (&["-p", "--verbose", output, "stream-json"], line),
         (&[output, "stream-json", "-p"], line),
         (&["-p", prompt, output, "stream-json"], ""),
         (&["--print", "--print"], line),

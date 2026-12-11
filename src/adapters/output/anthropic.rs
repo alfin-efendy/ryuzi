@@ -3,15 +3,15 @@
 //! with its own User-Agent and sends no other client's headers (ADR 0017); the user's own
 //! `ANTHROPIC_CUSTOM_HEADERS` are sent after them.
 
-use std::io::{BufRead, Read};
-use std::time::Instant;
+use std::io::{self, BufRead, Read};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
 use super::http::{self, Endpoint};
 use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
 use crate::domain::session::Message;
-use crate::domain::turn::{Reply, Timeline, TurnError, Usage};
+use crate::domain::turn::{reminder, Reply, Timeline, TurnError, Usage};
 
 /// The Messages API version the request and stream follow.
 const API_VERSION: &str = "2023-06-01";
@@ -40,6 +40,51 @@ const INVALID_CUSTOM_HEADERS: &str =
 
 /// The base URL of the Anthropic API, which requests go to when `ANTHROPIC_BASE_URL` is unset.
 const DEFAULT_BASE_URL: &str = "https://api.anthropic.com";
+
+/// What a streamed reply reports as its events arrive, for print mode's stream-json records.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    /// A content block of any type started.
+    BlockStart,
+    /// A thinking delta: its text, and the token estimate the event itself carries, if it is a
+    /// JSON number.
+    Thinking {
+        text: String,
+        estimated_tokens: Option<f64>,
+    },
+    /// A signature delta of a thinking block.
+    Signature(String),
+    /// A text or thinking block completed.
+    Block(Box<Part>),
+    /// A reply with no visible output is followed up with this text (ADR 0039).
+    FollowUp(&'static str),
+}
+
+/// A complete text or thinking block, with the message it belongs to: the message's ID and Model
+/// as `message_start` named them, the request ID the response's `request-id` header gave, if
+/// any, the usage reported so far, and `message_start`'s usage object as the Provider sent it,
+/// which the comparator copies into its records.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Part {
+    pub message_id: String,
+    pub model: String,
+    pub request_id: Option<String>,
+    pub usage: Usage,
+    pub started_usage: Option<String>,
+    pub block: Block,
+}
+
+/// A complete content block of a reply.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Block {
+    Text(String),
+    /// The Model's thinking, its signature, and how long the block took to stream.
+    Thinking {
+        thinking: String,
+        signature: String,
+        duration: Duration,
+    },
+}
 
 /// The Messages endpoint of one Anthropic-compatible server, or why this build cannot reach its
 /// base URL, with the environment's key, if any, and the user's custom headers, or the message
@@ -82,22 +127,52 @@ impl Anthropic {
         self.api_key.clone().map(Credential::api_key)
     }
 
-    /// Sends `prompt` to `model` as the only user message and reads the streamed reply to its end.
-    pub fn reply(&self, model: &str, prompt: &str) -> Result<Reply, TurnError> {
-        let messages = [Message::User(prompt.to_owned())];
+    /// Sends `messages`, the history and the prompt, to `model` with the environment's key, reports
+    /// the stream's events to `event` as they arrive, and reads the streamed reply to its end.
+    pub fn converse(
+        &self,
+        model: &str,
+        messages: &[Message],
+        event: &mut dyn FnMut(Event),
+    ) -> Result<Reply, TurnError> {
         let api_key = self.api_key.as_deref().unwrap_or_default();
-        self.send(model, &messages, api_key, &mut |_| {})
+        self.send(model, messages, api_key, &mut |_| {}, event)
     }
 
-    /// Sends `messages` to `model` with `api_key`, reports each part of the reply to `delta` as
-    /// it arrives, and reads the reply to its end. A custom header value that cannot be sent, or a
-    /// base URL this build cannot reach, refuses the turn before any request.
+    /// Sends `messages` to `model` with `api_key`, reports each part of the reply to `delta` and
+    /// the stream's events to `event` as they arrive, and reads the reply to its end. A reply
+    /// with no visible output is followed up once, with the same messages and the follow-up's
+    /// text, and the Turn's reply is the follow-up's (ADR 0039).
     fn send(
         &self,
         model: &str,
         messages: &[Message],
         api_key: &str,
         delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+    ) -> Result<Reply, TurnError> {
+        let reply = self.exchange(model, messages, None, api_key, delta, event)?;
+        let Some(follow_up) = reply.follow_up() else {
+            return Ok(reply);
+        };
+        event(Event::FollowUp(follow_up));
+        let next = self.exchange(model, messages, Some(follow_up), api_key, delta, event)?;
+        Ok(reply.followed_by(next))
+    }
+
+    /// One request of a Turn: `messages`, with `follow_up`'s text after the prompt when there is
+    /// one. A custom header value that cannot be sent, or a base URL this build cannot reach,
+    /// refuses the turn before any request. Once the response has started, a connection that ends
+    /// before the message is complete, by a reset or an orderly close, drops the Turn, which is
+    /// not re-sent (ADR 0009).
+    fn exchange(
+        &self,
+        model: &str,
+        messages: &[Message],
+        follow_up: Option<&str>,
+        api_key: &str,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
     ) -> Result<Reply, TurnError> {
         let custom_headers = self
             .custom_headers
@@ -107,7 +182,7 @@ impl Anthropic {
             .endpoint
             .as_ref()
             .map_err(|why| failed(format!("cannot reach the Provider: {why}")))?;
-        let body = request_body(model, messages);
+        let body = request_body(model, messages, follow_up);
         let mut headers = vec![
             ("Accept", "application/json"),
             ("Content-Type", "application/json"),
@@ -125,17 +200,18 @@ impl Anthropic {
         let response = http::post(endpoint, &target, &headers, body.as_bytes())
             .map_err(|error| failed(format!("cannot reach the Provider: {error}")))?;
         let status = response.status;
+        let request_id = request_id(|name| response.header(name));
         let mut body = response.body();
         if status != 200 {
             let mut text = String::new();
             let _ = body.read_to_string(&mut text);
-            return Err(failed(format!(
-                "the Provider answered {status}: {}",
-                error_message(&text).unwrap_or(text)
-            )));
+            return Err(TurnError::Answered {
+                status,
+                message: error_message(&text).unwrap_or(text),
+            });
         }
-        let mut stream = Stream::new(sent);
-        read_events(body, |event| stream.apply(event, delta))?;
+        let mut stream = Stream::new(sent, model, request_id);
+        read_events(body, |data| stream.apply(data, delta, event))?;
         stream.finish(model)
     }
 }
@@ -166,6 +242,7 @@ impl Provider for Anthropic {
             &request.messages,
             credential.secret(),
             delta,
+            &mut |_| {},
         )
         .map(|_| ())
     }
@@ -233,16 +310,24 @@ fn line_break(value: &str) -> Option<String> {
 }
 
 /// The request: the Model ID unchanged, each message's text as its one text block, thinking off
-/// and a streamed reply.
-fn request_body(model: &str, messages: &[Message]) -> String {
+/// and a streamed reply. A follow-up's prompt gains a LF and its text follows as a system
+/// reminder in the same message (fixtures/print/no-content-block-follow-up.json).
+fn request_body(model: &str, messages: &[Message], follow_up: Option<&str>) -> String {
+    let last = messages.len().saturating_sub(1);
     let messages: Vec<Value> = messages
         .iter()
-        .map(|message| {
+        .enumerate()
+        .map(|(at, message)| {
             let (role, text) = match message {
                 Message::User(text) => ("user", text),
                 Message::Assistant(text) => ("assistant", text),
             };
-            serde_json::json!({"role": role, "content": [{"type": "text", "text": text}]})
+            let block = |text: &str| serde_json::json!({"type": "text", "text": text});
+            let content = match follow_up.filter(|_| at == last) {
+                Some(follow_up) => vec![block(&format!("{text}\n")), block(&reminder(follow_up))],
+                None => vec![block(text)],
+            };
+            serde_json::json!({"role": role, "content": content})
         })
         .collect();
     format!(
@@ -252,6 +337,16 @@ fn request_body(model: &str, messages: &[Message]) -> String {
     )
 }
 
+/// The request's ID, from the response's headers as `header` gives them: its `request-id`, else
+/// its `x-amzn-requestid`, as the comparator reads them (chunk-19h2agpx.js); an empty value names
+/// none (fixtures/print/stream-json-usage-and-request-id.json).
+fn request_id<'a>(header: impl Fn(&str) -> Option<&'a str>) -> Option<String> {
+    ["request-id", "x-amzn-requestid"]
+        .into_iter()
+        .find_map(|name| header(name).filter(|id| !id.is_empty()))
+        .map(str::to_owned)
+}
+
 /// The `error.message` of an API error body.
 fn error_message(body: &str) -> Option<String> {
     let body: Value = serde_json::from_str(body).ok()?;
@@ -259,18 +354,24 @@ fn error_message(body: &str) -> Option<String> {
 }
 
 /// Calls `apply` with the data of each server-sent event, in order, until the body ends or
-/// `apply` reports that the reply is complete or failed.
+/// `apply` reports that the reply is complete or failed. Lines are read as UTF-8, any invalid
+/// sequence replaced. A connection cut by a reset or in the middle of a chunk ends the body like
+/// an orderly close: the stream then says whether its message was complete. Any other read error
+/// fails the Turn with its reason.
 fn read_events(
     mut body: Box<dyn BufRead>,
     mut apply: impl FnMut(&str) -> Result<bool, TurnError>,
 ) -> Result<(), TurnError> {
     let mut data = String::new();
-    let mut line = String::new();
+    let mut bytes = Vec::new();
     loop {
-        line.clear();
-        let read = body
-            .read_line(&mut line)
-            .map_err(|error| failed(format!("the reply stream broke off: {error}")))?;
+        bytes.clear();
+        let read = match body.read_until(b'\n', &mut bytes) {
+            Ok(read) => read,
+            Err(error) if is_cut(&error) => 0,
+            Err(error) => return Err(failed(format!("the reply stream broke off: {error}"))),
+        };
+        let line = String::from_utf8_lossy(&bytes);
         let text = line.trim_end_matches(['\r', '\n']);
         if read == 0 || text.is_empty() {
             if !data.is_empty() && apply(&data)? {
@@ -290,58 +391,175 @@ fn read_events(
     }
 }
 
+/// Whether a read error means the connection was cut: reset or aborted by the peer, or closed in
+/// the middle of a chunk.
+fn is_cut(error: &io::Error) -> bool {
+    use io::ErrorKind::{BrokenPipe, ConnectionAborted, ConnectionReset, UnexpectedEof};
+    matches!(
+        error.kind(),
+        ConnectionReset | ConnectionAborted | BrokenPipe | UnexpectedEof
+    )
+}
+
 /// A reply being assembled from its stream events.
 struct Stream {
     sent: Instant,
     first_event: Option<Instant>,
     first_text: Option<Instant>,
     text: String,
-    /// The index of the text block being streamed.
-    text_block: Option<u64>,
+    /// The message's ID and Model as `message_start` names them, and the request's ID.
+    message_id: String,
+    model: String,
+    request_id: Option<String>,
+    /// The usage object of `message_start`, as the Provider sent it.
+    started_usage: Option<String>,
+    /// The text or thinking block being streamed.
+    block: Option<Streaming>,
+    /// Whether a content block of any type has started and not stopped.
+    in_block: bool,
     stop_reason: Option<String>,
+    /// Whether message_delta gave a stop reason after the last content event.
+    stop_reason_last: bool,
     usage: Usage,
+    /// Whether message_stop arrived.
     complete: bool,
 }
 
+/// A text or thinking block being streamed: its index, its text so far and, for thinking, its
+/// signature, and when it started.
+struct Streaming {
+    index: u64,
+    thinking: bool,
+    text: String,
+    signature: String,
+    started: Instant,
+}
+
 impl Stream {
-    fn new(sent: Instant) -> Stream {
+    fn new(sent: Instant, model: &str, request_id: Option<String>) -> Stream {
         Stream {
             sent,
             first_event: None,
             first_text: None,
             text: String::new(),
-            text_block: None,
+            message_id: String::new(),
+            model: model.to_owned(),
+            request_id,
+            started_usage: None,
+            block: None,
+            in_block: false,
             stop_reason: None,
+            stop_reason_last: false,
             usage: Usage::default(),
             complete: false,
         }
     }
 
-    /// Applies one event's data and reports a text part or a text block's end to `delta`;
+    /// Applies one event's data, reports a text part or a text block's end to `delta` and a block's
+    /// start, a thinking or signature delta or a completed text or thinking block to `report`;
     /// `Ok(true)` once the message has stopped.
-    fn apply(&mut self, data: &str, delta: &mut dyn FnMut(Delta)) -> Result<bool, TurnError> {
+    fn apply(
+        &mut self,
+        data: &str,
+        delta: &mut dyn FnMut(Delta),
+        report: &mut dyn FnMut(Event),
+    ) -> Result<bool, TurnError> {
         let now = Instant::now();
         self.first_event.get_or_insert(now);
         let event: Value = serde_json::from_str(data)
             .map_err(|error| failed(format!("unreadable reply event: {error}")))?;
-        match event["type"].as_str() {
-            Some("message_start") => self.count(&event["message"]["usage"]),
-            Some("content_block_start") if event["content_block"]["type"] == "text" => {
-                self.text_block = Some(event["index"].as_u64().unwrap_or_default());
-                self.push_text(event["content_block"]["text"].as_str(), now, delta);
+        let kind = event["type"].as_str();
+        if let Some("content_block_start" | "content_block_delta" | "content_block_stop") = kind {
+            self.stop_reason_last = false;
+        }
+        match kind {
+            Some("message_start") => {
+                let message = &event["message"];
+                if let Some(id) = message["id"].as_str() {
+                    self.message_id = id.to_owned();
+                }
+                if let Some(model) = message["model"].as_str() {
+                    self.model = model.to_owned();
+                }
+                if message["usage"].is_object() {
+                    self.started_usage = Some(message["usage"].to_string());
+                }
+                self.count(&message["usage"]);
             }
-            Some("content_block_delta") if event["delta"]["type"] == "text_delta" => {
-                self.push_text(event["delta"]["text"].as_str(), now, delta);
+            Some("content_block_start") => {
+                self.in_block = true;
+                report(Event::BlockStart);
+                let block = &event["content_block"];
+                let thinking = match block["type"].as_str() {
+                    Some("text") => false,
+                    Some("thinking") => true,
+                    // Tool use and other blocks are not reported yet.
+                    _ => return Ok(false),
+                };
+                delta(Delta::BlockStart { thinking });
+                self.block = Some(Streaming {
+                    index: event["index"].as_u64().unwrap_or_default(),
+                    thinking,
+                    text: String::new(),
+                    signature: block["signature"].as_str().unwrap_or_default().to_owned(),
+                    started: now,
+                });
+                match thinking {
+                    true => self.push_thinking(block["thinking"].as_str()),
+                    false => self.push_text(block["text"].as_str(), now, delta),
+                }
             }
-            Some("content_block_stop")
-                if self.text_block == Some(event["index"].as_u64().unwrap_or_default()) =>
-            {
-                self.text_block = None;
-                delta(Delta::BlockEnd);
+            Some("content_block_delta") => {
+                let change = &event["delta"];
+                match change["type"].as_str() {
+                    Some("text_delta") => self.push_text(change["text"].as_str(), now, delta),
+                    Some("thinking_delta") => {
+                        let text = change["thinking"].as_str();
+                        self.push_thinking(text);
+                        delta(Delta::Thinking(text.unwrap_or_default().to_owned()));
+                        report(Event::Thinking {
+                            text: text.unwrap_or_default().to_owned(),
+                            estimated_tokens: change["estimated_tokens"].as_f64(),
+                        });
+                    }
+                    // The block keeps its last signature delta, as on the comparator.
+                    Some("signature_delta") => {
+                        let signature = change["signature"].as_str().unwrap_or_default();
+                        if let Some(block) = self.block.as_mut().filter(|block| block.thinking) {
+                            signature.clone_into(&mut block.signature);
+                        }
+                        report(Event::Signature(signature.to_owned()));
+                    }
+                    _ => {}
+                }
+            }
+            Some("content_block_stop") => {
+                self.in_block = false;
+                let index = event["index"].as_u64().unwrap_or_default();
+                if let Some(block) = self.block.take_if(|block| block.index == index) {
+                    delta(Delta::BlockEnd);
+                    let block = match block.thinking {
+                        true => Block::Thinking {
+                            thinking: block.text,
+                            signature: block.signature,
+                            duration: now.saturating_duration_since(block.started),
+                        },
+                        false => Block::Text(block.text),
+                    };
+                    report(Event::Block(Box::new(Part {
+                        message_id: self.message_id.clone(),
+                        model: self.model.clone(),
+                        request_id: self.request_id.clone(),
+                        started_usage: self.started_usage.clone(),
+                        usage: self.usage.clone(),
+                        block,
+                    })));
+                }
             }
             Some("message_delta") => {
                 if let Some(reason) = event["delta"]["stop_reason"].as_str() {
                     self.stop_reason = Some(reason.to_owned());
+                    self.stop_reason_last = true;
                 }
                 self.count(&event["usage"]);
             }
@@ -365,36 +583,91 @@ impl Stream {
         if let Some(text) = text.filter(|text| !text.is_empty()) {
             self.first_text.get_or_insert(now);
             self.text.push_str(text);
+            if let Some(block) = self.block.as_mut().filter(|block| !block.thinking) {
+                block.text.push_str(text);
+            }
             delta(Delta::Text(text.to_owned()));
         }
     }
 
-    /// Takes the counts a usage object reports, keeping earlier ones it leaves out.
-    fn count(&mut self, usage: &Value) {
-        let fields = [
-            ("input_tokens", &mut self.usage.input_tokens),
-            ("output_tokens", &mut self.usage.output_tokens),
-            (
-                "cache_creation_input_tokens",
-                &mut self.usage.cache_creation_input_tokens,
-            ),
-            (
-                "cache_read_input_tokens",
-                &mut self.usage.cache_read_input_tokens,
-            ),
-        ];
-        for (name, count) in fields {
-            if let Some(value) = usage[name].as_u64() {
-                *count = value;
-            }
+    fn push_thinking(&mut self, thinking: Option<&str>) {
+        if let Some(block) = self.block.as_mut().filter(|block| block.thinking) {
+            block.text.push_str(thinking.unwrap_or_default());
         }
     }
 
+    /// Takes what a usage object of message_start or message_delta reports, as the comparator
+    /// updates a reply's usage (chunk-apeq4vjx.js, wwe): a member it leaves out or sets to null
+    /// keeps the earlier value, and so does an input, cache-read or cache-creation count of 0. The
+    /// cache writes by duration are taken whenever they add up to more than 0, and then, without a
+    /// cache-creation count, their sum gives it. Model usage's count of those writes follows.
+    fn count(&mut self, usage: &Value) {
+        let count = |value: &Value| value.as_u64();
+        let positive = |name: &str| count(&usage[name]).filter(|&tokens| tokens > 0);
+        let text = |name: &str| usage[name].as_str().map(str::to_owned);
+        let cache = &usage["cache_creation"];
+        let one_hour = count(&cache["ephemeral_1h_input_tokens"]);
+        let five_minutes = count(&cache["ephemeral_5m_input_tokens"]);
+        let written = one_hour.unwrap_or(0) + five_minutes.unwrap_or(0);
+        let tools = &usage["server_tool_use"];
+        let reported = &mut self.usage;
+        let updates = [
+            (&mut reported.input_tokens, positive("input_tokens")),
+            (
+                &mut reported.cache_creation_input_tokens,
+                positive("cache_creation_input_tokens").or((written > 0).then_some(written)),
+            ),
+            (
+                &mut reported.cache_read_input_tokens,
+                positive("cache_read_input_tokens"),
+            ),
+            (&mut reported.output_tokens, count(&usage["output_tokens"])),
+            (
+                &mut reported.thinking_tokens,
+                count(&usage["output_tokens_details"]["thinking_tokens"]),
+            ),
+            (
+                &mut reported.web_search_requests,
+                count(&tools["web_search_requests"]),
+            ),
+            (
+                &mut reported.web_fetch_requests,
+                count(&tools["web_fetch_requests"]),
+            ),
+            (
+                &mut reported.cache_creation_1h_tokens,
+                one_hour.filter(|_| written > 0),
+            ),
+            (
+                &mut reported.cache_creation_5m_tokens,
+                five_minutes.filter(|_| written > 0),
+            ),
+        ];
+        for (field, value) in updates {
+            if let Some(value) = value {
+                *field = value;
+            }
+        }
+        for (field, value) in [
+            (&mut reported.service_tier, text("service_tier")),
+            (&mut reported.inference_geo, text("inference_geo")),
+            (&mut reported.speed, text("speed")),
+        ] {
+            if value.is_some() {
+                *field = value;
+            }
+        }
+        reported.count_cache_writes();
+    }
+
+    /// The complete reply to a request for `model`. The message is complete once message_stop
+    /// arrived, or, as on the comparator, once message_delta gave a stop reason with no block
+    /// open and no content event after it. A stream that ended before then dropped the Turn,
+    /// with the usage reported until then.
     fn finish(self, model: &str) -> Result<Reply, TurnError> {
-        let (true, Some(first_event)) = (self.complete, self.first_event) else {
-            return Err(failed(
-                "the reply stream ended before the message was complete".to_owned(),
-            ));
+        let complete = self.complete || (self.stop_reason_last && !self.in_block);
+        let (true, Some(first_event)) = (complete, self.first_event) else {
+            return Err(TurnError::Dropped(Box::new(self.usage)));
         };
         Ok(Reply {
             model: model.to_owned(),
@@ -407,6 +680,7 @@ impl Stream {
                 first_text: self.first_text,
                 finished: Instant::now(),
             },
+            requests: 1,
         })
     }
 }
@@ -416,9 +690,9 @@ mod tests {
     use super::*;
 
     fn events(wire: &'static str) -> Result<Reply, TurnError> {
-        let mut stream = Stream::new(Instant::now());
+        let mut stream = Stream::new(Instant::now(), "m", None);
         read_events(Box::new(wire.as_bytes()), |event| {
-            stream.apply(event, &mut |_| {})
+            stream.apply(event, &mut |_| {}, &mut |_| {})
         })?;
         stream.finish("m")
     }
@@ -427,7 +701,7 @@ mod tests {
     fn the_request_carries_the_prompt_unchanged_as_the_last_user_text_block() {
         let messages = [Message::User("Say \"hi\".\n".into())];
         let body: Value =
-            serde_json::from_str(&request_body("claude-opus-5-5", &messages)).unwrap();
+            serde_json::from_str(&request_body("claude-opus-5-5", &messages, None)).unwrap();
         assert_eq!(body["model"], "claude-opus-5-5");
         assert_eq!(body["messages"][0]["role"], "user");
         assert_eq!(body["messages"][0]["content"][0]["text"], "Say \"hi\".\n");
@@ -459,11 +733,183 @@ mod tests {
             Usage {
                 input_tokens: 12,
                 output_tokens: 5,
-                cache_creation_input_tokens: 0,
                 cache_read_input_tokens: 3,
+                ..Usage::default()
             }
         );
         assert!(reply.timeline.first_text.is_some());
+    }
+
+    /// fixtures/print/stream-json-usage-and-request-id.json, message-start-usage-with-extra-fields:
+    /// message_start's usage and then message_delta's, as the comparator updates a reply's usage
+    /// (chunk-apeq4vjx.js); and that update's rules for zero, null and missing members.
+    #[test]
+    fn a_replys_usage_takes_each_usage_object_as_the_comparator_does() {
+        let usage = |start: &str, delta: &str| {
+            let wire = format!(
+                "data: {{\"type\":\"message_start\",\"message\":{{\"usage\":{start}}}}}\n\n\
+                 data: {{\"type\":\"message_delta\",\"delta\":{{\"stop_reason\":\"end_turn\"}},\"usage\":{delta}}}\n\n\
+                 data: {{\"type\":\"message_stop\"}}\n\n"
+            );
+            let wire: &'static str = Box::leak(wire.into_boxed_str());
+            events(wire).unwrap().usage
+        };
+        let rich = r#"{"input_tokens":21,"cache_creation_input_tokens":3,"cache_read_input_tokens":4,"output_tokens":2,"service_tier":"priority","cache_creation":{"ephemeral_5m_input_tokens":1,"ephemeral_1h_input_tokens":2},"server_tool_use":{"web_search_requests":1},"inference_geo":"us","extra_field":"kept?"}"#;
+        assert_eq!(
+            usage(rich, r#"{"output_tokens":9,"cache_read_input_tokens":5}"#),
+            Usage {
+                input_tokens: 21,
+                output_tokens: 9,
+                cache_creation_input_tokens: 3,
+                cache_read_input_tokens: 5,
+                web_search_requests: 1,
+                cache_creation_1h_tokens: 2,
+                cache_creation_5m_tokens: 1,
+                counted_1h_tokens: 2,
+                counted_5m_tokens: 1,
+                service_tier: Some("priority".into()),
+                inference_geo: Some("us".into()),
+                ..Usage::default()
+            }
+        );
+        // An input, cache-read or cache-creation count of 0 or null keeps the earlier one; an
+        // output count of 0 replaces it, and null keeps it.
+        let start = r#"{"input_tokens":21,"cache_creation_input_tokens":3,"cache_read_input_tokens":4,"output_tokens":2}"#;
+        let kept = Usage {
+            input_tokens: 21,
+            output_tokens: 2,
+            cache_creation_input_tokens: 3,
+            cache_read_input_tokens: 4,
+            ..Usage::default()
+        };
+        assert_eq!(
+            usage(
+                start,
+                r#"{"input_tokens":0,"cache_creation_input_tokens":null,"cache_read_input_tokens":0,"output_tokens":null}"#
+            ),
+            kept
+        );
+        assert_eq!(
+            usage(start, r#"{"output_tokens":0}"#),
+            Usage {
+                output_tokens: 0,
+                ..kept.clone()
+            }
+        );
+        // The writes by duration are taken whenever they add up to more than 0; without a
+        // cache-creation count, their sum gives it.
+        assert_eq!(
+            usage(
+                start,
+                r#"{"cache_creation":{"ephemeral_1h_input_tokens":7,"ephemeral_5m_input_tokens":null}}"#
+            ),
+            Usage {
+                cache_creation_input_tokens: 7,
+                cache_creation_1h_tokens: 7,
+                counted_1h_tokens: 7,
+                ..kept.clone()
+            }
+        );
+        // With a cache-creation count, the writes are taken as given, and model usage counts the
+        // one-hour writes up to it and the five-minute writes up to the rest (evidence
+        // 99829239-4ecb-4eff-95c9-c75187536876, j14).
+        assert_eq!(
+            usage(
+                r#"{"input_tokens":21,"cache_creation_input_tokens":2,"cache_read_input_tokens":4,"output_tokens":2,"cache_creation":{"ephemeral_1h_input_tokens":4,"ephemeral_5m_input_tokens":1}}"#,
+                r#"{"output_tokens":9}"#
+            ),
+            Usage {
+                input_tokens: 21,
+                output_tokens: 9,
+                cache_creation_input_tokens: 2,
+                cache_read_input_tokens: 4,
+                cache_creation_1h_tokens: 4,
+                cache_creation_5m_tokens: 1,
+                counted_1h_tokens: 2,
+                ..Usage::default()
+            }
+        );
+        assert_eq!(
+            usage(
+                start,
+                r#"{"cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0}}"#
+            ),
+            kept
+        );
+        // The thinking, tool and service members, and a later value of each.
+        assert_eq!(
+            usage(
+                r#"{"output_tokens_details":{"thinking_tokens":4},"server_tool_use":{"web_search_requests":1,"web_fetch_requests":2},"speed":"fast"}"#,
+                r#"{"server_tool_use":{"web_fetch_requests":3},"speed":"standard","service_tier":null}"#
+            ),
+            Usage {
+                thinking_tokens: 4,
+                web_search_requests: 1,
+                web_fetch_requests: 3,
+                speed: Some("standard".into()),
+                ..Usage::default()
+            }
+        );
+    }
+
+    /// The request ID is the response's request-id, else its x-amzn-requestid; an empty value
+    /// names none (fixtures/print/stream-json-usage-and-request-id.json; chunk-19h2agpx.js).
+    #[test]
+    fn the_request_id_falls_back_to_x_amzn_requestid() {
+        let id = |headers: &[(&'static str, &'static str)]| {
+            let headers = headers.to_vec();
+            request_id(move |name| {
+                headers
+                    .iter()
+                    .find(|(header, _)| header.eq_ignore_ascii_case(name))
+                    .map(|(_, value)| *value)
+            })
+        };
+        assert_eq!(id(&[]), None);
+        assert_eq!(id(&[("request-id", "")]), None);
+        assert_eq!(id(&[("request-id", "req_1")]).as_deref(), Some("req_1"));
+        assert_eq!(
+            id(&[("X-Amzn-RequestId", "amzn_1")]).as_deref(),
+            Some("amzn_1")
+        );
+        assert_eq!(
+            id(&[("request-id", ""), ("x-amzn-requestid", "amzn_1")]).as_deref(),
+            Some("amzn_1")
+        );
+        assert_eq!(
+            id(&[("x-amzn-requestid", "amzn_1"), ("request-id", "req_1")]).as_deref(),
+            Some("req_1")
+        );
+        assert_eq!(id(&[("x-amzn-requestid", "")]), None);
+    }
+
+    /// fixtures/print/no-content-block-follow-up.json: the follow-up's prompt block gains a LF
+    /// and the follow-up's text follows it, as a system reminder, in the same message.
+    #[test]
+    fn a_follow_up_adds_a_lf_to_the_prompt_and_its_text_as_a_system_reminder() {
+        let messages = [
+            Message::User("One.".into()),
+            Message::Assistant("Two.".into()),
+            Message::User("Say hello.\n".into()),
+        ];
+        let body: Value =
+            serde_json::from_str(&request_body("m", &messages, Some("Nudge."))).unwrap();
+        let text = |text: &str| serde_json::json!({"type": "text", "text": text});
+        assert_eq!(
+            body["messages"][0]["content"],
+            serde_json::json!([text("One.")])
+        );
+        assert_eq!(
+            body["messages"][1]["content"],
+            serde_json::json!([text("Two.")])
+        );
+        assert_eq!(
+            body["messages"][2]["content"],
+            serde_json::json!([
+                text("Say hello.\n\n"),
+                text("<system-reminder>\nNudge.\n</system-reminder>")
+            ])
+        );
     }
 
     #[test]
@@ -473,7 +919,7 @@ mod tests {
             Message::Assistant("Two.".into()),
             Message::User("Three.".into()),
         ];
-        let body: Value = serde_json::from_str(&request_body("m", &messages)).unwrap();
+        let body: Value = serde_json::from_str(&request_body("m", &messages, None)).unwrap();
         assert_eq!(body["messages"][1]["role"], "assistant");
         assert_eq!(body["messages"][1]["content"][0]["text"], "Two.");
         assert_eq!(body["messages"][2]["role"], "user");
@@ -487,14 +933,21 @@ mod tests {
             "data: {\"type\":\"message_stop\"}\n\n",
         );
         let mut parts = Vec::new();
-        let mut stream = Stream::new(Instant::now());
+        let mut blocks = Vec::new();
+        let mut stream = Stream::new(Instant::now(), "m", None);
         read_events(Box::new(wire.as_bytes()), |event| {
-            stream.apply(event, &mut |delta| parts.push(delta))
+            stream.apply(event, &mut |delta| parts.push(delta), &mut |event| {
+                if let Event::Block(part) = event {
+                    blocks.push(part.block)
+                }
+            })
         })
         .unwrap();
+        assert_eq!(blocks, [Block::Text("Hello world.".into())]);
         assert_eq!(
             parts,
             [
+                Delta::BlockStart { thinking: false },
                 Delta::Text("Hello ".into()),
                 Delta::Text("world.".into()),
                 Delta::BlockEnd
@@ -502,13 +955,264 @@ mod tests {
         );
     }
 
+    /// A reset and an orderly close alike: the body ends, or cannot be read further, before
+    /// message_stop and before message_delta gave a stop reason.
     #[test]
-    fn a_stream_without_its_stop_event_is_a_failure() {
+    fn a_stream_that_ends_before_message_stop_is_a_dropped_connection() {
         let result = events(
-            "data: {\"type\":\"message_start\",\"message\":{\"usage\":{}}}\n\n\
+            "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":12,\"output_tokens\":1}}}\n\n\
              data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Mock\"}}\n\n",
         );
-        assert!(matches!(result, Err(TurnError::Failed(_))), "{result:?}");
+        let usage = Usage {
+            input_tokens: 12,
+            output_tokens: 1,
+            ..Usage::default()
+        };
+        assert_eq!(result.unwrap_err(), TurnError::Dropped(Box::new(usage)));
+        let broken = std::io::BufReader::new(Failing(
+            Some(b"data: {\"type\":\"message_start\",\"message\":{\"usage\":{}}}\n\n"),
+            io::ErrorKind::ConnectionReset,
+        ));
+        let mut stream = Stream::new(Instant::now(), "m", None);
+        read_events(Box::new(broken), |event| {
+            stream.apply(event, &mut |_| {}, &mut |_| {})
+        })
+        .unwrap();
+        assert_eq!(
+            stream.finish("m").unwrap_err(),
+            TurnError::Dropped(Box::default())
+        );
+        assert_eq!(events("").unwrap_err(), TurnError::Dropped(Box::default()));
+    }
+
+    /// Once message_delta has given a stop reason, with no block open and no content event after
+    /// it, the message is complete when the body ends there, by an orderly end or a cut, as on the
+    /// comparator (evidence 2d901d77-efe7-4fc8-a19a-2acb8b65c325, n-nostop-then-reply,
+    /// p-drop5-then-reply and p-reset5-then-reply). A ping after it changes nothing. A block still
+    /// open, a content event after it, or a message_delta without a stop reason leaves the stream
+    /// dropped: the comparator sends the request again there, which ADR 0009 does not (evidence
+    /// 368d52d8-24fd-4111-8492-bf7eb6905ff7, the s- cases).
+    #[test]
+    fn a_stream_that_ends_after_its_stop_reason_is_complete() {
+        let start = "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":12,\"output_tokens\":1}}}\n\n\
+            data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n\
+            data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello world.\"}}\n\n";
+        let block_stop = "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n";
+        let stop_reason = |reason: &str| {
+            format!(
+                "data: {{\"type\":\"message_delta\",\"delta\":{{\"stop_reason\":{reason},\"stop_sequence\":null}},\"usage\":{{\"output_tokens\":5}}}}\n\n"
+            )
+        };
+        let end_turn = stop_reason("\"end_turn\"");
+        let ping = "data: {\"type\":\"ping\"}\n\n";
+        let later_block = "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n\
+            data: {\"type\":\"content_block_stop\",\"index\":1}\n\n";
+        // The wire, ended by an orderly end of the body or by a reset after it.
+        let read = |wire: String, cut: bool| {
+            let wire: &'static [u8] = Box::leak(wire.into_bytes().into_boxed_slice());
+            let body: Box<dyn BufRead> = match cut {
+                true => Box::new(std::io::BufReader::new(Failing(
+                    Some(wire),
+                    io::ErrorKind::ConnectionReset,
+                ))),
+                false => Box::new(wire),
+            };
+            let mut stream = Stream::new(Instant::now(), "m", None);
+            read_events(body, |event| stream.apply(event, &mut |_| {}, &mut |_| {}))?;
+            stream.finish("m")
+        };
+        let usage = Usage {
+            input_tokens: 12,
+            output_tokens: 5,
+            ..Usage::default()
+        };
+        for cut in [false, true] {
+            for wire in [
+                format!("{start}{block_stop}{end_turn}"),
+                format!("{start}{block_stop}{end_turn}{ping}"),
+            ] {
+                let reply = read(wire.clone(), cut).unwrap_or_else(|error| {
+                    panic!("cut {cut}: {error:?} for {wire}");
+                });
+                assert_eq!(reply.text, "Hello world.");
+                assert_eq!(reply.stop_reason.as_deref(), Some("end_turn"));
+                assert_eq!(reply.usage, usage);
+            }
+            for wire in [
+                format!("{start}{end_turn}"),
+                format!("{start}{block_stop}{end_turn}{later_block}"),
+                format!("{start}{block_stop}{}", stop_reason("null")),
+            ] {
+                assert_eq!(
+                    read(wire.clone(), cut).map(|reply| reply.text),
+                    Err(TurnError::Dropped(Box::new(usage.clone()))),
+                    "cut {cut}: {wire}"
+                );
+            }
+        }
+    }
+
+    /// A body that yields its bytes, if any, then fails with an error of this kind.
+    struct Failing(Option<&'static [u8]>, io::ErrorKind);
+
+    impl Read for Failing {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            match self.0.take() {
+                Some(bytes) => {
+                    buffer[..bytes.len()].copy_from_slice(bytes);
+                    Ok(bytes.len())
+                }
+                None => Err(io::Error::new(self.1, "test")),
+            }
+        }
+    }
+
+    /// An abort, a broken pipe or a close in the middle of a chunk is a cut like a reset; any
+    /// other read error fails the Turn with its reason, and an invalid UTF-8 sequence in a line is
+    /// read as a replacement character.
+    #[test]
+    fn only_a_cut_connection_drops_the_turn() {
+        let start = b"data: {\"type\":\"message_start\",\"message\":{\"usage\":{}}}\n\n";
+        let read = |body: Failing| {
+            let mut stream = Stream::new(Instant::now(), "m", None);
+            read_events(Box::new(std::io::BufReader::new(body)), |event| {
+                stream.apply(event, &mut |_| {}, &mut |_| {})
+            })
+            .and_then(|()| stream.finish("m").map(|reply| reply.text))
+        };
+        for kind in [
+            io::ErrorKind::ConnectionReset,
+            io::ErrorKind::ConnectionAborted,
+            io::ErrorKind::BrokenPipe,
+            io::ErrorKind::UnexpectedEof,
+        ] {
+            assert_eq!(
+                read(Failing(Some(start), kind)),
+                Err(TurnError::Dropped(Box::default())),
+                "{kind:?}"
+            );
+        }
+        assert_eq!(
+            read(Failing(Some(start), io::ErrorKind::InvalidData)),
+            Err(TurnError::Failed(
+                "the reply stream broke off: test".to_owned()
+            ))
+        );
+        let mut stream = Stream::new(Instant::now(), "m", None);
+        let wire: &'static [u8] = b"data: {\"type\":\"message_start\",\"message\":{\"usage\":{}}}\n\n\
+            data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n\
+            data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"a\xffb\"}}\n\n\
+            data: {\"type\":\"message_stop\"}\n\n";
+        read_events(Box::new(wire), |event| {
+            stream.apply(event, &mut |_| {}, &mut |_| {})
+        })
+        .unwrap();
+        assert_eq!(stream.finish("m").unwrap().text, "a\u{FFFD}b");
+    }
+
+    /// Each block's start, each thinking and signature delta, with the estimate a thinking delta
+    /// carries as any JSON number, and each completed block are reported as their events arrive;
+    /// the block keeps its last signature delta. The shell gets the thinking block's start, text
+    /// and end.
+    #[test]
+    fn stream_events_are_reported_as_they_arrive() {
+        let wire = concat!(
+            "data: {\"type\":\"message_start\",\"message\":{\"usage\":{}}}\n\n",
+            "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"Hm.\"}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\",\"estimated_tokens\":7}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"bG9uZ2VyLXNpZw==\"}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"c2ln\"}}\n\n",
+            "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+            "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"t\",\"name\":\"n\",\"input\":{}}}\n\n",
+            "data: {\"type\":\"content_block_stop\",\"index\":1}\n\n",
+            "data: {\"type\":\"message_stop\"}\n\n",
+        );
+        let (mut events, mut parts) = (Vec::new(), Vec::new());
+        let mut stream = Stream::new(Instant::now(), "m", None);
+        read_events(Box::new(wire.as_bytes()), |data| {
+            stream.apply(data, &mut |part| parts.push(part), &mut |event| {
+                events.push(event)
+            })
+        })
+        .unwrap();
+        let thinking = |text: &str, estimated_tokens| Event::Thinking {
+            text: text.to_owned(),
+            estimated_tokens,
+        };
+        assert_eq!(
+            events[..5],
+            [
+                Event::BlockStart,
+                thinking("Hm.", None),
+                thinking("", Some(7.0)),
+                Event::Signature("bG9uZ2VyLXNpZw==".to_owned()),
+                Event::Signature("c2ln".to_owned()),
+            ]
+        );
+        assert_eq!(
+            parts,
+            [
+                Delta::BlockStart { thinking: true },
+                Delta::Thinking("Hm.".into()),
+                Delta::Thinking(String::new()),
+                Delta::BlockEnd
+            ]
+        );
+        assert!(matches!(
+            &events[5],
+            Event::Block(part) if matches!(
+                &part.block,
+                Block::Thinking { thinking, signature, .. } if thinking == "Hm." && signature == "c2ln"
+            )
+        ));
+        // A tool use block starts, but is not reported when it stops.
+        assert_eq!(events[6..], [Event::BlockStart]);
+    }
+
+    /// A thinking block, then a text block: each is reported as it stops, with the message's ID
+    /// and Model, the request's ID and the usage so far; only the text reaches the reply.
+    #[test]
+    fn completed_blocks_are_reported_with_their_message() {
+        let wire = concat!(
+            "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"model\":\"served\",\"usage\":{\"input_tokens\":12,\"output_tokens\":1}}}\n\n",
+            "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"Hm.\"}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"c2ln\"}}\n\n",
+            "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+            "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hi.\"}}\n\n",
+            "data: {\"type\":\"content_block_stop\",\"index\":1}\n\n",
+            "data: {\"type\":\"message_stop\"}\n\n",
+        );
+        let mut parts = Vec::new();
+        let mut stream = Stream::new(Instant::now(), "m", Some("req_1".into()));
+        read_events(Box::new(wire.as_bytes()), |event| {
+            stream.apply(event, &mut |_| {}, &mut |event| {
+                if let Event::Block(part) = event {
+                    parts.push(part)
+                }
+            })
+        })
+        .unwrap();
+        assert_eq!(stream.finish("m").unwrap().text, "Hi.");
+        assert_eq!(parts.len(), 2);
+        let Block::Thinking {
+            thinking,
+            signature,
+            ..
+        } = &parts[0].block
+        else {
+            panic!("{parts:?}");
+        };
+        assert_eq!((thinking.as_str(), signature.as_str()), ("Hm.", "c2ln"));
+        assert_eq!(parts[1].block, Block::Text("Hi.".into()));
+        for part in &parts {
+            assert_eq!(part.message_id, "msg_1");
+            assert_eq!(part.model, "served");
+            assert_eq!(part.request_id.as_deref(), Some("req_1"));
+            assert_eq!(part.usage.input_tokens, 12);
+        }
     }
 
     #[test]
@@ -570,7 +1274,7 @@ mod tests {
             custom_headers: custom_headers("X-C09-Ctl: a\rb"),
         };
         assert!(matches!(
-            refused.reply("m", "hi"),
+            refused.converse("m", &[Message::User("hi".into())], &mut |_| {}),
             Err(TurnError::Invalid(_))
         ));
     }

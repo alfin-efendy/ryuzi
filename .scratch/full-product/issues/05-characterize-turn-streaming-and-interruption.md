@@ -38,6 +38,11 @@ Observe a partial Turn, interrupt it, then submit another.
   - the blank cells of the scroll hint, seen in the 80x24 long-reply rows and not described. Measured in [wave 9](#wave-9), entry 2: they are the pill's padding, one blank cell on each side of the centered hint, and a wide character under the right one loses its right cell too;
   - a whitespace-only text block's record and display when the reply also has visible text. Measured in [wave 9](#wave-9), entry 3: no follow-up, no stream-json record and nothing drawn for the whitespace block, two `assistant` records in the session file, and in text output the last block's text;
   - the session file after a follow-up. Measured in [wave 9](#wave-9), entry 4, in print and interactively.
+- [ ] Queued by [P08](22-stream-an-anthropic-reply.md) in its wave 9 fix round on `p08/w9-p08-merge-main-and-verify`, which is not integrated. [P08-usage-and-request-id.json](../clearances/P08-usage-and-request-id.json) relies on these comparator observations (P08's own differential `99829239-4ecb-4eff-95c9-c75187536876`, cases j00 to j17, with the mock's queued scripts), and no fixture records them:
+  - the result of `-p --output-format json` for the five variants of [stream-json-usage-and-request-id](../../../fixtures/print/stream-json-usage-and-request-id.json): each variant's `result/success` record without `model_usage_since_last_result` and `written_at`;
+  - usage over a follow-up's two requests (a first reply with no content block) and over two prompts of stream-json input: the counts added up, and the later request's `service_tier`, `inference_geo` and `speed`, with 'standard', '' and 'standard' when it names none;
+  - model usage's cache writes by duration, counted request by request (the one-hour writes up to that request's cache-creation count, the five-minute writes up to the rest) and then added up, while the result's usage adds up the writes as reported; and writes by duration giving the cache-creation count when a request's is 0;
+  - not observed, only read in `chunk-apeq4vjx.js`: a 0 or null count in a later usage object keeping the earlier value, an output count of 0 replacing it, and writes by duration that add up to 0 leaving the earlier ones.
 
 ### Probe conditions
 

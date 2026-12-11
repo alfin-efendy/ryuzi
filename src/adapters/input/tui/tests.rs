@@ -15,8 +15,9 @@ use crate::adapters::output::credentials::tests::{Refusing, Scrambling};
 use crate::adapters::output::credentials::{self, Memory, Protected};
 use crate::adapters::output::profile::tests::Scratch;
 use crate::adapters::output::recording::Recording;
-use crate::application::chat::{Credential, CredentialStore, Provider, Request};
+use crate::application::chat::{Credential, CredentialStore, Delta, Provider, Request};
 use crate::domain::session::Message;
+use crate::domain::turn::TurnError;
 
 const WIDTH: usize = 120;
 const HEIGHT: usize = 40;
@@ -84,18 +85,19 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         composer: Composer::new(Catalog::new(Vec::new(), Vec::new(), false), None),
         conversation,
         transcript: Vec::new(),
+        scroll: 0,
         boot,
     }
 }
 
 impl Shell<'_> {
     fn key(&mut self, key: Key) -> Vec<Effect> {
-        self.input(
-            Input::Key(key),
-            Instant::now(),
-            view::text_width(WIDTH),
-            HEIGHT,
-        )
+        self.key_at(key, WIDTH, HEIGHT)
+    }
+
+    /// Takes `key` on a screen `width` columns wide and `height` rows high.
+    fn key_at(&mut self, key: Key, width: usize, height: usize) -> Vec<Effect> {
+        self.input(Input::Key(key), Instant::now(), width, height)
     }
 
     /// Types `text` and Enter, and returns the effects.
@@ -126,16 +128,21 @@ impl Shell<'_> {
 
     /// The screen's rows, without trailing spaces.
     fn screen(&self) -> Vec<String> {
-        let (_, frame) = self.frame(None, WIDTH, HEIGHT);
-        let backend = TestBackend::new(WIDTH as u16, HEIGHT as u16);
+        self.screen_at(WIDTH, HEIGHT)
+    }
+
+    /// The rows of a screen `width` columns wide and `height` rows high, without trailing spaces.
+    fn screen_at(&self, width: usize, height: usize) -> Vec<String> {
+        let (_, frame) = self.frame(None, width, height);
+        let backend = TestBackend::new(width as u16, height as u16);
         let mut terminal = Terminal::new(backend).unwrap();
         terminal
             .draw(|area| area.render_widget(&frame, area.area()))
             .unwrap();
         let buffer = terminal.backend().buffer();
-        (0..HEIGHT as u16)
+        (0..height as u16)
             .map(|y| {
-                (0..WIDTH as u16)
+                (0..width as u16)
                     .map(|x| buffer[(x, y)].symbol().to_owned())
                     .collect::<String>()
                     .trim_end_matches(' ')
@@ -568,12 +575,7 @@ fn a_paste_behind_the_consent_panel_or_the_detailed_transcript_leaves_the_draft(
     shell.enter("/login openai");
     shell.prompt("First prompt.");
     let paste = |shell: &mut Shell| {
-        shell.input(
-            Input::Paste("pasted".into()),
-            Instant::now(),
-            view::text_width(WIDTH),
-            HEIGHT,
-        )
+        shell.input(Input::Paste("pasted".into()), Instant::now(), WIDTH, HEIGHT)
     };
     shell.enter("/model openai::openai-default");
     assert!(paste(&mut shell).is_empty());
@@ -617,12 +619,7 @@ fn the_spinner_plays_its_frames_forward_then_back() {
     shell.enter("/login anthropic");
     shell.key(Key::Char('H'));
     let start = Instant::now();
-    shell.input(
-        Input::Key(Key::Enter),
-        start,
-        view::text_width(WIDTH),
-        HEIGHT,
-    );
+    shell.input(Input::Key(Key::Enter), start, WIDTH, HEIGHT);
     let frames: String = (0..13)
         .map(|n| {
             let at = start + Duration::from_millis(120 * n + 60);
@@ -648,12 +645,7 @@ fn the_spinner_shows_the_elapsed_seconds_after_16_seconds_without_reply_text() {
     shell.enter("/login anthropic");
     shell.key(Key::Char('H'));
     let start = Instant::now();
-    shell.input(
-        Input::Key(Key::Enter),
-        start,
-        view::text_width(WIDTH),
-        HEIGHT,
-    );
+    shell.input(Input::Key(Key::Enter), start, WIDTH, HEIGHT);
     let at = |ms| start + Duration::from_millis(ms);
     for (ms, suffix) in [
         (16_000, "Working…"),
@@ -701,12 +693,7 @@ fn a_turn_of_a_minute_or_more_shows_minutes_and_rounded_seconds() {
     shell.enter("/login anthropic");
     shell.key(Key::Char('H'));
     let start = Instant::now();
-    shell.input(
-        Input::Key(Key::Enter),
-        start,
-        view::text_width(WIDTH),
-        HEIGHT,
-    );
+    shell.input(Input::Key(Key::Enter), start, WIDTH, HEIGHT);
     let later = start + Duration::from_millis(61_143);
     let row = shell.conversation.spinner(later).unwrap();
     assert!(row.ends_with("Working… (1m 1s)"), "{row}");
@@ -1104,12 +1091,7 @@ fn bare_login_lists_the_providers_and_esc_interrupts_it() {
     assert_eq!(shell.rows(29, 39), menu(' ', '❯'), "Up wraps");
     shell.key(Key::Up);
     // A paste does not reach the hidden draft.
-    shell.input(
-        Input::Paste("text".into()),
-        Instant::now(),
-        view::text_width(WIDTH),
-        HEIGHT,
-    );
+    shell.input(Input::Paste("text".into()), Instant::now(), WIDTH, HEIGHT);
     assert!(shell.key(Key::Esc).is_empty());
     assert_eq!(
         shell.transcript.last(),
@@ -1158,7 +1140,7 @@ fn a_key_entered_at_login_is_masked_saved_and_used() {
     effects.extend(shell.input(
         Input::Paste(format!("  {}", &KEY[..30])),
         Instant::now(),
-        view::text_width(WIDTH),
+        WIDTH,
         HEIGHT,
     ));
     for c in KEY[30..].chars() {
@@ -1220,12 +1202,7 @@ fn a_key_that_cannot_be_saved_is_reported_and_nothing_changes() {
     let (conversation, _) = talk(chat_over(std::slice::from_ref(&openai), store));
     let mut shell = shell(&mut boot, conversation);
     let mut effects = shell.enter("/login openai");
-    effects.extend(shell.input(
-        Input::Paste(KEY.into()),
-        Instant::now(),
-        view::text_width(WIDTH),
-        HEIGHT,
-    ));
+    effects.extend(shell.input(Input::Paste(KEY.into()), Instant::now(), WIDTH, HEIGHT));
     effects.extend(shell.key(Key::Enter));
     assert_eq!(
         shell.transcript.last(),
@@ -1261,12 +1238,7 @@ fn a_save_failure_naming_a_long_path_is_shown_whole() {
     let (conversation, _) = talk(chat_over(std::slice::from_ref(&openai), store));
     let mut shell = shell(&mut boot, conversation);
     let mut effects = shell.enter("/login openai");
-    effects.extend(shell.input(
-        Input::Paste(KEY.into()),
-        Instant::now(),
-        view::text_width(WIDTH),
-        HEIGHT,
-    ));
+    effects.extend(shell.input(Input::Paste(KEY.into()), Instant::now(), WIDTH, HEIGHT));
     effects.extend(shell.key(Key::Enter));
     let text = format!(
         "Couldn't save your OpenAI key: {}: {why} · Not logged in",
@@ -1345,4 +1317,537 @@ fn logout_removes_one_saved_key_and_keeps_the_other() {
         Ok(Some(Credential::api_key(OPENAI_KEY)))
     );
     assert_eq!(anthropic.keys(), [ANTHROPIC_KEY]);
+}
+
+/// A shell logged in to a Provider that answers the n-th prompt with `replies[n - 1]`.
+fn answering<'a>(boot: &'a mut Boot, replies: &[&str]) -> Shell<'a> {
+    let anthropic = anthropic().replying(replies).shared();
+    let mut shell = shell(boot, talk(chat(&[anthropic])).0);
+    shell.enter("/login anthropic");
+    shell.transcript.clear();
+    shell
+}
+
+/// The reply of fixtures/terminal/reply-rendering-120x40.json's markdown variant (evidence
+/// ee1ce2ba-7464-47d5-aa8a-35a88bf3bb91, sse/markdown.sse).
+const MARKDOWN: &str = "# Release notes\n\nHere is **bold text**, *italic text* and `inline \
+                        code` in one line.\n\n## Lists\n\n- First bullet\n- Second bullet with \
+                        **bold**\n  - Nested bullet\n\n1. First step\n2. Second step\n3. Third \
+                        step\n\n```python\ndef greet(name):\n    return f\"Hello, {name}!\"\n```\n\n\
+                        | Name | Value |\n| --- | --- |\n| alpha | 1 |\n| beta | 22 |\n\nSee [the \
+                        docs](https://example.com/docs) for more.";
+
+/// The markdown reply's rows as the comparator draws them without colors.
+const MARKDOWN_ROWS: [&str; 26] = [
+    "● Release notes",
+    "",
+    "  Here is bold text, italic text and inline code in one line.",
+    "",
+    "  Lists",
+    "",
+    "  - First bullet",
+    "  - Second bullet with bold",
+    "    - Nested bullet",
+    "",
+    "  1. First step",
+    "  2. Second step",
+    "  3. Third step",
+    "",
+    "  def greet(name):",
+    "      return f\"Hello, {name}!\"",
+    "",
+    "  ┌───────┬───────┐",
+    "  │ Name  │ Value │",
+    "  ├───────┼───────┤",
+    "  │ alpha │ 1     │",
+    "  ├───────┼───────┤",
+    "  │ beta  │ 22    │",
+    "  └───────┴───────┘",
+    "",
+    "  See the docs for more.",
+];
+
+/// `row` with the scroll pill over it, its text from column `(width - 27) / 2 + 1`.
+fn with_pill(row: &str, width: usize) -> String {
+    let column = (width - 27) / 2 + 1;
+    format!("{row:<column$}Jump to bottom (ctrl+End) ↓")
+}
+
+/// The rows of the transcript a fullscreen frame of `width` x `height` shows above the notice
+/// row, as fixtures/terminal/reply-rendering-120x40.json lays them out: a blank row, the header,
+/// a blank row, then each entry after a blank row.
+fn content(shell: &Shell, width: usize, height: usize) -> Vec<String> {
+    let screen = shell.screen_at(width, height);
+    screen[..height - 5].to_vec()
+}
+
+/// fixtures/terminal/reply-rendering-120x40.json, markdown: the reply is drawn with its markdown
+/// rendered once its block stops; PageUp shows the rows above by half the transcript area, at
+/// most up to its top, with the pill on the area's last row; PageDown goes back down by as much
+/// and Ctrl+End to the bottom.
+#[test]
+fn a_markdown_reply_is_drawn_rendered_and_pages_up_at_120x40() {
+    let mut boot = Boot::default();
+    let mut shell = answering(&mut boot, &[MARKDOWN]);
+    let header = shell.screen()[1..=3].to_vec();
+    shell.prompt("Show the release notes.");
+    let bottom = shell.screen();
+    assert_eq!(bottom[..3], header[..]);
+    assert_eq!(bottom[3..=6], ["", "", "❯ Show the release notes.", ""]);
+    assert_eq!(bottom[7..=32], MARKDOWN_ROWS);
+    assert_eq!(bottom[33], "");
+    assert!(bottom[34].starts_with("✻ Worked for "), "{:?}", bottom[34]);
+    assert_eq!(bottom[35], "");
+
+    shell.key(Key::PageUp);
+    let top = shell.screen();
+    assert_eq!(top[0], "");
+    assert_eq!(top[1..=3], header[..]);
+    assert_eq!(top[4..=7], ["", "", "❯ Show the release notes.", ""]);
+    assert_eq!(top[8..=33], MARKDOWN_ROWS);
+    assert_eq!(top[34], with_pill("", WIDTH));
+    assert_eq!(top[35..], bottom[35..]);
+
+    shell.key(Key::PageDown);
+    assert_eq!(shell.screen(), bottom);
+    shell.key(Key::PageUp);
+    shell.key(Key::CtrlEnd);
+    assert_eq!(shell.screen(), bottom);
+}
+
+/// fixtures/terminal/reply-rendering-80x24.json, markdown: on 24 rows the transcript area has 19
+/// rows, so PageUp moves nine; above the view the last prompt's row stays on its first row; a
+/// second PageUp stops at the top, and PageDown then moves nine rows down from there.
+#[test]
+fn a_markdown_reply_pages_by_nine_rows_at_80x24() {
+    let (width, height) = (80, 24);
+    let mut boot = Boot::default();
+    let mut shell = answering(&mut boot, &[MARKDOWN]);
+    let header = shell.screen_at(width, height)[1..=3].to_vec();
+    shell.prompt("Show the release notes.");
+    let mut rows = vec![String::new()];
+    rows.extend(header.iter().cloned());
+    rows.extend(["", "", "❯ Show the release notes.", ""].map(String::from));
+    rows.extend(MARKDOWN_ROWS.map(String::from));
+    rows.push(String::new());
+    let bottom = content(&shell, width, height);
+    assert_eq!(bottom[..18], rows[17..]);
+    assert!(bottom[18].starts_with("✻ Worked for "), "{:?}", bottom[18]);
+
+    shell.key_at(Key::PageUp, width, height);
+    let view = content(&shell, width, height);
+    assert_eq!(view[0], "❯ Show the release notes.");
+    assert_eq!(view[1..18], rows[9..26]);
+    assert_eq!(view[18], with_pill(&rows[26], width));
+    assert_eq!(
+        view[18],
+        "  │ Name  │ Value │        Jump to bottom (ctrl+End) ↓"
+    );
+
+    shell.key_at(Key::PageUp, width, height);
+    let view = content(&shell, width, height);
+    assert_eq!(view[..18], rows[..18]);
+    assert_eq!(
+        view[18],
+        "  1. First step            Jump to bottom (ctrl+End) ↓"
+    );
+
+    shell.key_at(Key::PageDown, width, height);
+    let view = content(&shell, width, height);
+    assert_eq!(view[0], "❯ Show the release notes.");
+    assert_eq!(view[1..18], rows[10..27]);
+    assert_eq!(view[18], with_pill(&rows[27], width));
+
+    shell.key_at(Key::CtrlEnd, width, height);
+    assert_eq!(content(&shell, width, height), bottom);
+}
+
+/// The long reply of fixtures/terminal/reply-rendering-120x40.json (sse/long.sse): forty
+/// paragraphs, every fifth one long enough to wrap.
+fn long_reply() -> String {
+    let long = "This long paragraph keeps going so that it wraps at both terminal widths,";
+    let paragraphs: Vec<String> = (1..=40)
+        .map(|n| match n % 5 {
+            0 => format!("Paragraph {n:02}. {long} {long} {long} end."),
+            _ => format!("Paragraph {n:02}. Short paragraph."),
+        })
+        .collect();
+    paragraphs.join("\n\n")
+}
+
+/// fixtures/terminal/reply-rendering-120x40.json, long-reply: a reply taller than the screen
+/// shows its end; a long paragraph wraps at words two cells in; PageUp twice moves 17 rows each
+/// time with the prompt's row on the first row; PageDown and Ctrl+End come back.
+#[test]
+fn a_reply_taller_than_the_screen_wraps_and_pages_at_120x40() {
+    let mut boot = Boot::default();
+    let reply = long_reply();
+    let mut shell = answering(&mut boot, &[&reply]);
+    shell.prompt("Show the release notes.");
+    let bottom = shell.screen();
+    assert_eq!(bottom[0], "  Paragraph 27. Short paragraph.");
+    assert_eq!(
+        bottom[6..=8],
+        [
+            "  Paragraph 30. This long paragraph keeps going so that it wraps at both terminal \
+             widths, This long paragraph keeps",
+            "  going so that it wraps at both terminal widths, This long paragraph keeps going so \
+             that it wraps at both terminal",
+            "  widths, end.",
+        ]
+    );
+    assert_eq!(bottom[32..=33], ["  widths, end.", ""]);
+    assert!(bottom[34].starts_with("✻ Worked for "), "{:?}", bottom[34]);
+
+    shell.key(Key::PageUp);
+    let once = shell.screen();
+    assert_eq!(once[0], "❯ Show the release notes.");
+    assert_eq!(once[1], "  widths, end.");
+    assert_eq!(once[3], "  Paragraph 21. Short paragraph.");
+    assert_eq!(once[17..=33], bottom[..=16]);
+    assert_eq!(once[34], with_pill("", WIDTH));
+
+    shell.key(Key::PageUp);
+    let twice = shell.screen();
+    assert_eq!(twice[0], "❯ Show the release notes.");
+    assert_eq!(twice[2], "  Paragraph 14. Short paragraph.");
+    assert_eq!(twice[18..=33], once[1..=16]);
+    assert_eq!(
+        twice[34],
+        "  Paragraph 27. Short paragraph.               Jump to bottom (ctrl+End) ↓"
+    );
+
+    shell.key(Key::PageDown);
+    assert_eq!(shell.screen(), once);
+    shell.key(Key::CtrlEnd);
+    assert_eq!(shell.screen(), bottom);
+}
+
+/// fixtures/terminal/reply-rendering-80x24.json, long-reply: at 80 columns the long paragraphs
+/// wrap at words two cells in; PageUp moves nine rows and the hint, drawn over the last row's text,
+/// leaves a blank cell on each side of it (also evidence 84d6d299-1239-40a5-8921-59d29076ec92,
+/// long80).
+#[test]
+fn a_long_reply_pages_at_80x24_and_its_hint_clears_a_cell_on_each_side() {
+    let (width, height) = (80, 24);
+    let mut boot = Boot::default();
+    let reply = long_reply();
+    let mut shell = answering(&mut boot, &[&reply]);
+    shell.prompt("Show the release notes.");
+    let long = |n: u32| {
+        [
+            format!("  Paragraph {n}. This long paragraph keeps going so that it wraps at both"),
+            "  terminal widths, This long paragraph keeps going so that it wraps at both".into(),
+            "  terminal widths, This long paragraph keeps going so that it wraps at both".into(),
+            "  terminal widths, end.".into(),
+        ]
+    };
+    let short = |n: u32| format!("  Paragraph {n}. Short paragraph.");
+    let bottom = content(&shell, width, height);
+    assert_eq!(bottom[..4], long(35));
+    assert_eq!(bottom[5], short(36));
+    assert_eq!(bottom[11], short(39));
+    assert_eq!(bottom[13..17], long(40));
+    assert!(bottom[18].starts_with("✻ Worked for "), "{:?}", bottom[18]);
+
+    shell.key_at(Key::PageUp, width, height);
+    let once = content(&shell, width, height);
+    assert_eq!(once[0], "❯ Show the release notes.");
+    assert_eq!(once[1], short(31));
+    assert_eq!(once[9..13], long(35));
+    assert_eq!(once[16], short(37));
+    assert_eq!(
+        once[18],
+        "  Paragraph 38. Short para Jump to bottom (ctrl+End) ↓"
+    );
+
+    shell.key_at(Key::PageUp, width, height);
+    let twice = content(&shell, width, height);
+    assert_eq!(twice[0], "❯ Show the release notes.");
+    assert_eq!(twice[1], short(28));
+    assert_eq!(twice[5..9], long(30));
+    assert_eq!(twice[16], short(34));
+    assert_eq!(
+        twice[18],
+        "  Paragraph 35. This long  Jump to bottom (ctrl+End) ↓  it wraps at both"
+    );
+
+    shell.key_at(Key::PageDown, width, height);
+    assert_eq!(content(&shell, width, height), once);
+    shell.key_at(Key::CtrlEnd, width, height);
+    assert_eq!(content(&shell, width, height), bottom);
+}
+
+/// The replies of fixtures/terminal/three-prompts-120x40.json (sse/reply_one.sse and the
+/// others): eight short paragraphs each.
+fn paragraphs(name: &str) -> String {
+    let paragraphs: Vec<String> = (1..=8)
+        .map(|n| format!("Reply {name}, paragraph {n}."))
+        .collect();
+    paragraphs.join("\n\n")
+}
+
+/// fixtures/terminal/three-prompts-120x40.json: each Turn adds its prompt, its reply and its
+/// completion row; once they no longer fit, the view keeps the newest rows at the bottom. PageUp
+/// shows the last prompt above the view on its first row, until the view reaches the header.
+#[test]
+fn three_prompts_keep_the_newest_rows_in_view_and_page_up_through_them() {
+    let mut boot = Boot::default();
+    let replies = ["one", "two", "three"].map(paragraphs);
+    let mut shell = answering(&mut boot, &replies.each_ref().map(String::as_str));
+    shell.prompt("First prompt.");
+    let screen = shell.screen();
+    assert_eq!(
+        screen[4..=8],
+        ["", "", "❯ First prompt.", "", "● Reply one, paragraph 1."]
+    );
+    assert_eq!(screen[22], "  Reply one, paragraph 8.");
+    assert!(screen[24].starts_with("✻ Worked for "), "{:?}", screen[24]);
+
+    shell.prompt("Second prompt.");
+    let screen = shell.screen();
+    assert_eq!(screen[0], "  Reply one, paragraph 2.");
+    assert!(screen[14].starts_with("✻ Worked for "), "{:?}", screen[14]);
+    assert_eq!(
+        screen[15..=18],
+        ["", "❯ Second prompt.", "", "● Reply two, paragraph 1."]
+    );
+
+    shell.prompt("Third prompt.");
+    let bottom = shell.screen();
+    assert_eq!(bottom[0], "  Reply two, paragraph 2.");
+    assert_eq!(
+        bottom[16..=18],
+        ["❯ Third prompt.", "", "● Reply three, paragraph 1."]
+    );
+    assert_eq!(bottom[32], "  Reply three, paragraph 8.");
+    assert!(bottom[34].starts_with("✻ Worked for "), "{:?}", bottom[34]);
+
+    shell.key(Key::PageUp);
+    let once = shell.screen();
+    assert_eq!(once[0], "❯ First prompt.");
+    assert_eq!(once[1], "  Reply one, paragraph 4.");
+    assert_eq!(once[13], "❯ Second prompt.");
+    assert_eq!(once[33], "❯ Third prompt.");
+    assert_eq!(once[34], with_pill("", WIDTH));
+
+    shell.key(Key::PageUp);
+    let twice = shell.screen();
+    assert_eq!(twice[0], "");
+    assert_eq!(
+        twice[4..=8],
+        ["", "", "❯ First prompt.", "", "● Reply one, paragraph 1."]
+    );
+    assert_eq!(twice[26], "❯ Second prompt.");
+    assert_eq!(
+        twice[34],
+        "  Reply two, paragraph 4.                      Jump to bottom (ctrl+End) ↓"
+    );
+
+    shell.key(Key::CtrlEnd);
+    assert_eq!(shell.screen(), bottom);
+}
+
+/// fixtures/terminal/stream-and-esc-80x24.json, the first prompt: on 24 rows the spinner takes
+/// row 18 and the reply is drawn once its block stops.
+#[test]
+fn a_reply_streams_at_80x24() {
+    let (width, height) = (80, 24);
+    let (anthropic, release) = anthropic().gated(&["Hello ", "world."]);
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[anthropic.shared()])).0);
+    shell.enter("/login anthropic");
+    shell.transcript.clear();
+    shell.enter("Say hello.");
+    let screen = shell.screen_at(width, height);
+    assert_eq!(screen[6], "❯ Say hello.");
+    assert!(screen[18].ends_with(" Working…"), "{:?}", screen[18]);
+    release.send(()).unwrap();
+    shell.wait(|shell| shell.screen_at(width, height)[18].ends_with("(0s · ↓ 2 tokens)"));
+    release.send(()).unwrap();
+    shell.wait(|shell| shell.screen_at(width, height)[18].ends_with("(0s · ↓ 3 tokens)"));
+    assert!(!shell
+        .screen_at(width, height)
+        .iter()
+        .any(|row| row.contains("Hello")));
+    release.send(()).unwrap();
+    shell.wait(|shell| shell.screen_at(width, height)[8] == "● Hello world.");
+    release.send(()).unwrap();
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen_at(width, height);
+    assert!(screen[10].starts_with("✻ Worked for "), "{:?}", screen[10]);
+    assert_eq!(screen[18], "");
+}
+
+/// A shell logged in to a Provider that streams `deltas` and ends with `failure`, if any, each
+/// part released through the sender.
+fn scripted(
+    boot: &mut Boot,
+    deltas: Vec<Delta>,
+    failure: Option<TurnError>,
+) -> (Shell<'_>, Sender<()>) {
+    let (anthropic, release) = anthropic().scripted(deltas, failure);
+    let mut shell = shell(boot, talk(chat(&[anthropic.shared()])).0);
+    shell.enter("/login anthropic");
+    shell.transcript.clear();
+    (shell, release)
+}
+
+/// fixtures/terminal/thinking-and-tool-blocks-120x40.json, the thinking prompt: the spinner
+/// says it is thinking from the thinking block's start and counts the thinking text; the block's
+/// stop draws the running group, its first two cells blinking, with the thinking text under it;
+/// the text block's start says how long the thinking took for a moment; the text block's stop
+/// collapses the group to one row and draws the reply.
+#[test]
+fn a_thinking_block_shows_in_the_spinner_and_as_a_group_that_collapses() {
+    let deltas = vec![
+        Delta::BlockStart { thinking: true },
+        Delta::Thinking("The user wants a short greeting.".into()),
+        Delta::BlockEnd,
+        Delta::BlockStart { thinking: false },
+        Delta::Text("Hello world.".into()),
+        Delta::BlockEnd,
+    ];
+    let mut boot = Boot::default();
+    let (mut shell, release) = scripted(&mut boot, deltas, None);
+    shell.enter("Think, then say hello.");
+    let spinner = |shell: &Shell, after: Duration| {
+        shell.conversation.spinner(Instant::now() + after).unwrap()
+    };
+    let step = |shell: &mut Shell, text: &str| {
+        release.send(()).unwrap();
+        shell.wait(|shell| spinner(shell, Duration::ZERO).ends_with(text));
+    };
+    step(&mut shell, "Working… (0s · thinking)");
+    step(&mut shell, "Working… (0s · ↓ 8 tokens · thinking)");
+    assert!(!shell.screen().iter().any(|row| row.contains("greeting")));
+
+    release.send(()).unwrap();
+    shell.wait(|shell| shell.screen()[9] == "  ⎿  The user wants a short greeting.");
+    let row = &shell.screen()[8];
+    assert!(
+        row == "● Thinking for 0s…" || row == "  Thinking for 0s…",
+        "{row:?}"
+    );
+    assert!(spinner(&shell, Duration::ZERO).ends_with("(0s · ↓ 8 tokens · thinking)"));
+
+    step(&mut shell, "Working… (0s · ↓ 8 tokens · thought for 0s)");
+    // The note about the thinking time goes after about two seconds.
+    assert!(spinner(&shell, Duration::from_secs(3)).ends_with("(3s · ↓ 8 tokens)"));
+    step(&mut shell, " · ↓ 11 tokens · thought for 0s)");
+
+    release.send(()).unwrap();
+    shell.wait(|shell| shell.screen()[10] == "● Hello world.");
+    assert_eq!(shell.screen()[8..=9], ["  Thought for 0s", ""]);
+    release.send(()).unwrap();
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(screen[6], "❯ Think, then say hello.");
+    assert_eq!(screen[8..=10], ["  Thought for 0s", "", "● Hello world."]);
+    assert!(screen[12].starts_with("✻ Worked for "), "{:?}", screen[12]);
+}
+
+/// The thinking display's times, as the interactive differential measured them with events
+/// 0.6 s apart (evidence 84d6d299-1239-40a5-8921-59d29076ec92, think120) and the fixture's timing
+/// runs describe them (fixtures/terminal/thinking-and-tool-blocks-120x40.json, evidence
+/// 133a55e3-7f2b-4e4f-b50d-34051c932a2f): 'Thinking for' and 'Thought for' give the Turn's
+/// elapsed time when the thinking block stopped, and keep it; the spinner's 'thought for' gives the
+/// time from the thinking block's start to the next block's start, rounded, and stays about two
+/// seconds from that start, after the text block stops too.
+#[test]
+fn the_thinking_times_follow_the_turn_and_the_blocks() {
+    let deltas = vec![
+        Delta::BlockStart { thinking: true },
+        Delta::Thinking("The user wants a short greeting.".into()),
+        Delta::BlockEnd,
+        Delta::BlockStart { thinking: false },
+        Delta::Text("Hello world.".into()),
+        Delta::BlockEnd,
+    ];
+    let mut boot = Boot::default();
+    let (mut shell, release) = scripted(&mut boot, deltas, None);
+    let start = Instant::now();
+    shell.enter("Think, then say hello.");
+    let at = |ms: u64| start + Duration::from_millis(ms);
+    let deliver = |shell: &mut Shell, ms: u64| {
+        release.send(()).unwrap();
+        thread::sleep(Duration::from_millis(50));
+        shell.tick(at(ms));
+    };
+    deliver(&mut shell, 3_000);
+    deliver(&mut shell, 3_500);
+    deliver(&mut shell, 5_200);
+    let group = |shell: &Shell, ms: u64| shell.conversation.group(at(ms), WIDTH).unwrap();
+    assert!(group(&shell, 5_400)[0].ends_with("Thinking for 5s…"));
+    assert!(group(&shell, 9_900)[0].ends_with("Thinking for 5s…"));
+
+    deliver(&mut shell, 6_600);
+    let spinner = |shell: &Shell, ms: u64| shell.conversation.spinner(at(ms)).unwrap();
+    // The Turn started just after `start`, so its seventh second ends just after 7 s.
+    assert!(spinner(&shell, 7_100).ends_with("(7s · ↓ 8 tokens · thought for 4s)"));
+    deliver(&mut shell, 7_000);
+    deliver(&mut shell, 7_500);
+    assert_eq!(shell.screen()[8], "  Thought for 5s");
+    assert!(spinner(&shell, 8_500).ends_with("(8s · ↓ 11 tokens · thought for 4s)"));
+    assert!(spinner(&shell, 8_700).ends_with("(8s · ↓ 11 tokens)"));
+    release.send(()).unwrap();
+    shell.wait(|shell| !shell.conversation.busy());
+}
+
+/// fixtures/terminal/error-400-120x40.json: a request the Provider answers with 400 ends the
+/// Turn with the API error under the prompt, as a notice, and no completion row.
+#[test]
+fn a_request_answered_with_400_shows_the_api_error() {
+    let failure = TurnError::Answered {
+        status: 400,
+        message: "mock-provider: invalid request".into(),
+    };
+    let mut boot = Boot::default();
+    let (mut shell, release) = scripted(&mut boot, Vec::new(), Some(failure));
+    shell.enter("Say hello.");
+    release.send(()).unwrap();
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(
+        screen[6..=9],
+        [
+            "❯ Say hello.",
+            "",
+            "∷ API Error: 400 mock-provider: invalid request",
+            ""
+        ]
+    );
+    assert!(screen[10..=35].iter().all(String::is_empty), "{screen:#?}");
+}
+
+/// fixtures/terminal/no-content-block-120x40.json: a text block of whitespace only, as a reply
+/// with no visible output may have before its follow-up, draws nothing; the follow-up's reply is
+/// drawn as the Turn's reply.
+#[test]
+fn a_blank_text_block_draws_nothing() {
+    let deltas = vec![
+        Delta::Text(" \n\t".into()),
+        Delta::BlockEnd,
+        Delta::Text("Follow-up reply.".into()),
+        Delta::BlockEnd,
+    ];
+    let mut boot = Boot::default();
+    let (mut shell, release) = scripted(&mut boot, deltas, None);
+    shell.enter("Say hello.");
+    for _ in 0..2 {
+        release.send(()).unwrap();
+    }
+    thread::sleep(Duration::from_millis(50));
+    shell.tick(Instant::now());
+    assert_eq!(shell.screen()[8], "");
+    for _ in 0..3 {
+        release.send(()).unwrap();
+    }
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(
+        screen[6..=9],
+        ["❯ Say hello.", "", "● Follow-up reply.", ""]
+    );
+    assert!(screen[10].starts_with("✻ Worked for "), "{:?}", screen[10]);
 }

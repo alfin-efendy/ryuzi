@@ -1,0 +1,71 @@
+{
+  "ticket": "P08",
+  "entry": "E3 at 120x40 in the fullscreen shell: a reply's rendering with markdown and a reply taller than the screen (reply-rendering-120x40.json), three prompts in one session (three-prompts-120x40.json), the thinking display (thinking-and-tool-blocks-120x40.json, the thinking prompt) and the failure display for an error status (error-400-120x40.json); error-401-120x40.json moves to P10 by ADR 0040.",
+  "seam": "S2 (tools/conpty-capture with the loopback mock) and the shell's TestBackend tests",
+  "conditions": "Contracts: fixtures/terminal/reply-rendering-120x40.json (evidence ee1ce2ba-7464-47d5-aa8a-35a88bf3bb91, variants markdown and long-reply; markdown-with-color is not claimed), three-prompts-120x40.json (evidence 500be5eb-e00f-4cd5-844c-585f87221b2a), thinking-and-tool-blocks-120x40.json (evidence c5683a80-3145-4382-8ff3-ce216e4043a4 and timing runs 133a55e3-7f2b-4e4f-b50d-34051c932a2f; the tool prompt is M4's) and error-400-120x40.json (evidence 443e9776-b1f4-4cb6-abbf-9b5de90c9273). Markdown without color: headings as their text, inline bold, italic and code without markers, links as their text, '-' bullets (also for * and +) nested two columns per level, numbered items as written, a fenced block's lines verbatim without its fence, a table boxed with ┌─┬─┐, │, ├─┼─┤ and └─┴─┘ with a rule between rows and each column as wide as its widest cell plus two, one blank row between blocks, soft line breaks kept, wrapped at words at the width less two, '● ' before the first row and two spaces before the others. The transcript area has 35 rows; PageUp and PageDown move by 17, with the sticky prompt and the hint as P08-e1-80x24.json states (the hint from column 46). Three prompts: each Turn adds its prompt, its reply and its completion row, the view keeps the newest rows, and PageUp pages back through the earlier Turns with the last prompt above the view on the first row. Thinking: from the thinking block's start the spinner reads '(Ns · thinking)', and with thinking text '(Ns · ↓ T tokens · thinking)', T counting thinking and reply characters as (n + 2) / 4; the block's stop draws the group '● Thinking for Ns…' (its first two cells blinking) with '  ⎿  ' and the thinking text under it, N being the Turn's elapsed seconds at the stop, kept; the text block's start adds ' · thought for Ns' to the spinner, N the rounded time from the thinking block's start, for about 2 s; the text block's stop collapses the group to '  Thought for Ns', a blank row and the reply. Error status: the Turn ends with the notice '∷ API Error: 400 <message>' under the prompt, the message being the error body's, no completion row. Interactive differential, evidence 84d6d299-1239-40a5-8921-59d29076ec92: the comparator (sha256 22c67de30d21ccd540329b9c81d045f023338be79ebfbce700be8656bae44a9a, checked before the first and after the last run) and Ryuzi (6866442 for the first runs, 5747885 for the re-runs after the fixes below) under tools/conpty-capture on the inbox pseudo console, holding the serial lock, each run in fresh directories under the probe root (home the workspace's parent, the profile, app data and TEMP/TMP inside it), a scrubbed environment with NO_COLOR=1, WT_SESSION set, a dummy key, ANTHROPIC_BASE_URL at the run's own loopback mock with the fixture's provider plan and SSE scripts, HTTPS_PROXY and HTTP_PROXY at a refusing logger on 127.0.0.1:19190 that refused every connection (each interactive comparator launch made one CONNECT to downloads.claude.ai:443 0.6 s after it started, 18 in all, despite DISABLE_AUTOUPDATER=1 and CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1; Ryuzi made none), NO_PROXY=127.0.0.1,localhost, and the git egress guard (GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND at a stub that logged nothing; git not on PATH). The comparator's profile was seeded as the fixtures' first launch leaves it (onboarding done, the key approved, the workspace trusted, the release notes and the auto-mode notice seen); Ryuzi's with onboarding, the approved key's fingerprint and the trusted workspace, and ANTHROPIC_MODEL naming the Model. The prompt was typed 12.5 s after the composer's first frame, as in the fixtures. Each step's screen was compared row by row after the fixtures' normalizations (trailing spaces, U+00A0 as a space, the product name, the header rows, the spinner's glyph and verb, the completion row's past verb, elapsed seconds and the clock). Known differences outside these entries were set apart and not counted: the comparator's effort notice '◐ medium · /effort' (Ryuzi has no effort levels), its footer '⏵⏵ auto mode on' (ADR 0018), its 'Resume this session with:' rows after exit (sessions are M3's), and its session-title request to claude-haiku-5-5 before each main request (Ryuzi sends none). Runs md120, long120, three120, think120 and err400, run 2 of each with Ryuzi at 5747885: every row of the transcript area, the composer and the footer matched at every step after the normalizations. Run 1 (Ryuzi at 6866442) is kept in the evidence: md120 and long120 differed by the comparator's auto-mode notice, which the seeded profile then marked as seen, and think120 showed the comparator keeping 'thought for' after the text block's stop and timing 'Thinking for' by the Turn (now the_thinking_times_follow_the_turn_and_the_blocks); three120 and err400 matched. think120 ran with one tick every 0.6 s, closer than the fixture's 2 s; in run 2 the rows also matched before the seconds were normalized: the spinner from 6 s to 11 s, 'Thinking for 8s…', 'thought for 2s' and 'Thought for 8s' on both targets. err400: the comparator sent 8 main requests for the one prompt in both runs, dropping beta features in turn after each 400, Ryuzi 1, since it sends no beta features to drop; the screens match. Timing observed, not compared as bounds (evidence 84d6d299-1239-40a5-8921-59d29076ec92): the comparator's 'Thinking for' 6 s in run 1 and 8 s in run 2 and its 'thought for' 2 s in both, which depend on tick spacing as the fixture says. Moved to P10 by ADR 0040 (D38), not blocked: error-401-120x40.json (evidence b2536fc3-7e97-44eb-a910-b74caab29f98), whose ten retries with their countdown rows before 'Invalid API key · Fix external API key' need ADR 0009's retry engine. P10 builds that engine and clears this display with it, and it stays required for M2 there; P08 builds no retry. Until P10 delivers the engine, Ryuzi shows a 401 as '∷ API Error: 401 <message>' at once and ends the Turn, as for any failure before response content. Not claimed: color, the classic renderer, Windows Terminal itself, a mouse wheel, other markdown (block quotes, images, HTML, task lists), the token count's stepped animation (timed rules of the fixture), the tool prompt, and expanding a collapsed group.",
+  "evidence": {
+    "F05": [
+      "fixtures/terminal/reply-rendering-120x40.json",
+      "evidence ee1ce2ba-7464-47d5-aa8a-35a88bf3bb91",
+      "fixtures/terminal/three-prompts-120x40.json",
+      "evidence 500be5eb-e00f-4cd5-844c-585f87221b2a",
+      "fixtures/terminal/thinking-and-tool-blocks-120x40.json",
+      "evidence c5683a80-3145-4382-8ff3-ce216e4043a4",
+      "evidence 133a55e3-7f2b-4e4f-b50d-34051c932a2f",
+      "fixtures/terminal/error-400-120x40.json",
+      "evidence 443e9776-b1f4-4cb6-abbf-9b5de90c9273",
+      "fixtures/terminal/error-401-120x40.json",
+      "evidence b2536fc3-7e97-44eb-a910-b74caab29f98",
+      "docs/adr/0009-retry-only-before-response-content.md",
+      "docs/adr/0040-build-the-retry-engine-in-p10.md",
+      "evidence 84d6d299-1239-40a5-8921-59d29076ec92"
+    ]
+  },
+  "gates": [
+    "D0",
+    "M1"
+  ],
+  "predecessors": [
+    "P06 (verified on p06/w7-p06-offline-routing-and-consent at bda50d0, code e413f0f, evidence cf36ea9b-91af-4e49-8525-f345a1740034; carried by main at 36a5cc9)"
+  ],
+  "builtOn": "p08/w7-p08-stream-anthropic-reply at f6e5b13, with c05/w8-c05-p08-record-queue merged (1674c68), which carries main at 36a5cc9 and C05's wave 8 fixtures",
+  "testName": [
+    "a_markdown_reply_is_drawn_rendered_and_pages_up_at_120x40",
+    "a_reply_taller_than_the_screen_wraps_and_pages_at_120x40",
+    "three_prompts_keep_the_newest_rows_in_view_and_page_up_through_them",
+    "a_thinking_block_shows_in_the_spinner_and_as_a_group_that_collapses",
+    "the_thinking_times_follow_the_turn_and_the_blocks",
+    "a_request_answered_with_400_shows_the_api_error",
+    "markdown_is_drawn_without_its_markers",
+    "markers_inside_words_and_unclosed_ones_stay",
+    "paragraph_lines_keep_their_rows_and_wrap_at_words",
+    "stream_events_are_reported_as_they_arrive"
+  ],
+  "read": [
+    "fixtures/terminal/reply-rendering-120x40.json",
+    "fixtures/terminal/three-prompts-120x40.json",
+    "fixtures/terminal/thinking-and-tool-blocks-120x40.json",
+    "fixtures/terminal/error-400-120x40.json",
+    "fixtures/terminal/error-401-120x40.json"
+  ],
+  "tests": [
+    "src/adapters/input/tui/tests.rs",
+    "src/adapters/input/tui/markdown.rs",
+    "src/adapters/output/anthropic.rs",
+    "src/adapters/output/recording.rs"
+  ],
+  "source": [
+    "src/adapters/input/tui.rs",
+    "src/adapters/input/tui/view.rs",
+    "src/adapters/input/tui/markdown.rs",
+    "src/adapters/input/tui/conversation.rs",
+    "src/adapters/input/tui/keys.rs",
+    "src/adapters/input/tui/composer.rs",
+    "src/adapters/input/failure.rs",
+    "src/adapters/output/anthropic.rs",
+    "src/application/chat.rs",
+    "src/domain/turn.rs"
+  ],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-08)"
+}

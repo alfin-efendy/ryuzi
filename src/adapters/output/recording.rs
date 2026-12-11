@@ -13,6 +13,12 @@ pub struct Recording {
     catalog: Catalog,
     /// The reply's text parts; `None` for '<name> reply <n>.' to the n-th request.
     pieces: Option<Vec<String>>,
+    /// The text of each reply in turn, in one part, in place of the pieces.
+    replies: Option<Vec<String>>,
+    /// The parts of the reply in place of the pieces and the block's end, and the failure the
+    /// message ends with, if any.
+    script: Option<Vec<Delta>>,
+    failure: Mutex<Option<TurnError>>,
     /// Each part, the block's end and the message's end wait for one release.
     gate: Mutex<Option<Receiver<()>>>,
     requests: Mutex<Vec<Request>>,
@@ -38,6 +44,9 @@ impl Recording {
                 default: default.map(str::to_owned),
             },
             pieces: None,
+            replies: None,
+            script: None,
+            failure: Mutex::new(None),
             gate: Mutex::new(None),
             requests: Mutex::new(Vec::new()),
             logins: Mutex::new(Vec::new()),
@@ -50,6 +59,26 @@ impl Recording {
     pub fn gated(mut self, pieces: &[&str]) -> (Recording, Sender<()>) {
         let (release, gate) = mpsc::channel();
         self.pieces = Some(pieces.iter().map(|piece| piece.to_string()).collect());
+        self.gate = Mutex::new(Some(gate));
+        (self, release)
+    }
+
+    /// The Provider answers the n-th request with `replies[n - 1]`, in one part.
+    pub fn replying(mut self, replies: &[&str]) -> Recording {
+        self.replies = Some(replies.iter().map(|reply| reply.to_string()).collect());
+        self
+    }
+
+    /// The Provider streams `deltas`, each sent only when released through the returned sender,
+    /// then ends the message, released the same way, failing with `failure` when there is one.
+    pub fn scripted(
+        mut self,
+        deltas: Vec<Delta>,
+        failure: Option<TurnError>,
+    ) -> (Recording, Sender<()>) {
+        let (release, gate) = mpsc::channel();
+        self.script = Some(deltas);
+        self.failure = Mutex::new(failure);
         self.gate = Mutex::new(Some(gate));
         (self, release)
     }
@@ -110,9 +139,20 @@ impl Provider for Recording {
             requests.push(request.clone());
             requests.len()
         };
+        if let Some(script) = &self.script {
+            for part in script {
+                self.wait();
+                delta(part.clone());
+            }
+            self.wait();
+            return self.failure.lock().unwrap().take().map_or(Ok(()), Err);
+        }
+        let reply =
+            |replies: &Vec<String>| replies.get(count - 1).cloned().map(|reply| vec![reply]);
         let pieces = self
             .pieces
             .clone()
+            .or_else(|| self.replies.as_ref().and_then(reply))
             .unwrap_or_else(|| vec![format!("{} reply {count}.", self.name)]);
         for piece in pieces {
             self.wait();
