@@ -162,6 +162,18 @@ pub enum LogoutError {
     NotRemoved { name: String, reason: String },
 }
 
+/// What a logout that names no Provider did (ADR 0035).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BareLogout {
+    /// It logged out of the active Provider, which has this name.
+    LoggedOut(String),
+    /// Several Providers are connected and none is active, so it logged out of none; holds each
+    /// connected Provider's ID and name, in the chat's order.
+    Unnamed(Vec<(String, String)>),
+    /// No Provider is connected, so there was none to log out of.
+    NoneConnected,
+}
+
 /// A login: the Provider's name and what it did to the selection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoggedIn {
@@ -386,6 +398,34 @@ impl Chat {
         self.access.retain(|(id, _)| id != provider);
         self.session.lose(provider);
         Ok(())
+    }
+
+    /// A logout that names no Provider (ADR 0035): of the active Provider, the Active Model's, as
+    /// naming it would. A chat with one Provider treats it as active even with no Model. With
+    /// several Providers and none active, several connected ones are listed and nothing is logged
+    /// out (ADR 0035's owner edit); one connected Provider counts as active, and with none
+    /// connected nothing is logged out (both proposed for Decide).
+    pub fn logout_active(&mut self) -> Result<BareLogout, LogoutError> {
+        let provider = match (self.session.active(), &self.providers[..]) {
+            (Some(model), _) => model.provider.clone(),
+            (None, [only]) => only.id().to_owned(),
+            (None, _) => {
+                let mut connected: Vec<(String, String)> = self
+                    .providers
+                    .iter()
+                    .filter(|provider| self.has_access(provider.id()))
+                    .map(|provider| (provider.id().to_owned(), provider.name().to_owned()))
+                    .collect();
+                match connected.len() {
+                    0 => return Ok(BareLogout::NoneConnected),
+                    1 => connected.remove(0).0,
+                    _ => return Ok(BareLogout::Unnamed(connected)),
+                }
+            }
+        };
+        self.logout(&provider)?;
+        let name = self.name(&provider).unwrap_or_default().to_owned();
+        Ok(BareLogout::LoggedOut(name))
     }
 
     /// `model` is no longer offered.

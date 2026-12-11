@@ -14,7 +14,7 @@ use std::process::ExitCode;
 
 use serde_json::{json, Map, Value};
 
-use super::print;
+use super::{print, selection};
 use crate::adapters::output::temporary;
 use crate::application::chat::{Access, Source};
 
@@ -57,8 +57,8 @@ pub enum Invocation {
     AuthStatus {
         text: bool,
     },
-    /// `auth logout`: of the Provider `provider` names, or of every Provider, answered as text
-    /// or, with `json`, as JSON.
+    /// `auth logout`: of the Provider `provider` names, or of the active one (ADR 0035), answered
+    /// as text or, with `json`, as JSON.
     AuthLogout {
         provider: Option<String>,
         json: bool,
@@ -447,17 +447,30 @@ pub fn auth_status(access: &[Access], config: Option<&Path>, text: bool) -> (Str
     (text, status)
 }
 
-/// `auth logout`'s answer for the Providers named `names`, in the comparator's words
-/// (fixtures/access/auth-logout-no-credential.json): a line each, or with `json` one object.
-pub fn logged_out(names: &[String], json: bool) -> String {
-    let lines: Vec<String> = names
-        .iter()
-        .map(|name| format!("Successfully logged out from your {name} account."))
-        .collect();
+/// `auth logout`'s answer on stdout: `line` and LF, or with `json` the comparator's object with
+/// `line` as its message, compact, and LF (fixtures/access/auth-logout-no-credential.json).
+pub fn logged_out(line: &str, json: bool) -> String {
     match json {
-        true => format!("{}\n", json!({ "message": lines.join(" ") })),
-        false => lines.iter().map(|line| format!("{line}\n")).collect(),
+        true => format!("{}\n", json!({ "message": line })),
+        false => format!("{line}\n"),
     }
+}
+
+/// `auth logout`'s refusal when it names no Provider while several are connected and none is
+/// active (ADR 0035's owner edit), for stderr without its last LF: the lines the shell shows, with
+/// each Provider's line two spaces in.
+pub fn unnamed_logout(providers: &[(String, String)]) -> String {
+    // The lines between the first and the last name the Providers.
+    let named = 1..=providers.len();
+    selection::no_active_provider(providers)
+        .iter()
+        .enumerate()
+        .map(|(index, line)| match named.contains(&index) {
+            true => format!("  {line}"),
+            false => line.clone(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Writes `text` to stdout as [`answer`] does, and ends with `status`.
@@ -569,4 +582,37 @@ fn is_unknown_option(arg: &str) -> bool {
 /// Whether `spelling` names an option, listed in help or hidden from it.
 fn is_option(spelling: &str) -> bool {
     help::lists_option(spelling) || hidden::signature(spelling).is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `auth logout`'s answers: the measured line and its JSON form, the proposed line when no
+    /// Provider is connected, and the refusal that lists several connected Providers with none
+    /// active (ADR 0035 and its owner edit), each Provider's line two spaces in.
+    #[test]
+    fn auth_logout_answers_a_bare_logout_that_disconnected_nothing() {
+        let line = selection::logged_out("Anthropic");
+        assert_eq!(
+            logged_out(&line, false),
+            "Successfully logged out from your Anthropic account.\n"
+        );
+        assert_eq!(
+            logged_out(&line, true),
+            "{\"message\":\"Successfully logged out from your Anthropic account.\"}\n"
+        );
+        assert_eq!(
+            logged_out(selection::NOTHING_CONNECTED, true),
+            "{\"message\":\"No provider is connected, so there is nothing to log out of.\"}\n"
+        );
+        let providers = [("anthropic", "Anthropic"), ("openai", "OpenAI")]
+            .map(|(id, name)| (id.to_owned(), name.to_owned()));
+        assert_eq!(
+            unnamed_logout(&providers),
+            "Several providers are connected and none is active, so none was logged out:\n  \
+             Anthropic (anthropic)\n  OpenAI (openai)\nUse ryuzi auth logout <provider-id> or \
+             /logout <provider-id> to log out of one."
+        );
+    }
 }

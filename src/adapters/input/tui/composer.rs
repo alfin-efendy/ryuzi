@@ -71,7 +71,7 @@ pub enum Effect {
         provider: String,
         line: String,
     },
-    /// `/logout <provider>`, typed as `line`.
+    /// `/logout <provider>`, or bare `/logout` with `provider` empty, typed as `line`.
     Logout {
         provider: String,
         line: String,
@@ -777,14 +777,14 @@ impl Composer {
             ("exit", _) => Effect::Exit,
             ("tui", "classic") => Effect::Switch(Renderer::Classic, line.clone()),
             ("tui", "fullscreen") => Effect::Switch(Renderer::Fullscreen, line.clone()),
-            // Bare /login lists the Providers (P07); bare /logout and /model are their own
-            // entries (P12). With an argument they connect or disconnect a Provider or select a
-            // Model.
+            // Bare /login lists the Providers and bare /logout disconnects the active one (P07);
+            // bare /model is its own entry. With an argument they connect or disconnect a
+            // Provider or select a Model.
             ("login", provider) => Effect::Login {
                 provider: provider.to_owned(),
                 line: line.clone(),
             },
-            ("logout", provider) if !provider.is_empty() => Effect::Logout {
+            ("logout", provider) => Effect::Logout {
                 provider: provider.to_owned(),
                 line: line.clone(),
             },

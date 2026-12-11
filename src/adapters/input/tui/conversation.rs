@@ -15,7 +15,7 @@ use super::wrap;
 use crate::adapters::input::{failure, selection};
 use crate::adapters::output::process;
 use crate::application::chat::{
-    Chat, Credential, Delta, LoggedIn, LoginError, LogoutError, Outgoing,
+    BareLogout, Chat, Credential, Delta, LoggedIn, LoginError, LogoutError, Outgoing,
 };
 use crate::domain::model::ModelRef;
 use crate::domain::session::{Choice, Consent, Denied, Login};
@@ -378,23 +378,29 @@ impl Conversation {
     }
 
     /// `/logout <provider>`, typed as `line`: the Provider's saved credential and access go, and
-    /// so does an Active Model there; the history and the other Providers stay.
+    /// so does an Active Model there; the history and the other Providers stay. Bare `/logout`,
+    /// with `provider` empty, does so for the active Provider (ADR 0035), or names the connected
+    /// Providers when none is active.
     pub fn logout(&mut self, provider: &str, line: String, transcript: &mut Vec<Entry>) {
-        let name = self.chat.name(provider).unwrap_or_default().to_owned();
-        let result = match self.chat.logout(provider) {
-            Ok(()) => {
+        let outcome = match provider {
+            "" => self.chat.logout_active(),
+            _ => self.chat.logout(provider).map(|()| {
+                BareLogout::LoggedOut(self.chat.name(provider).unwrap_or_default().to_owned())
+            }),
+        };
+        let result = match outcome {
+            Ok(BareLogout::LoggedOut(name)) => {
                 self.settle();
-                format!("Logged out of {name}")
+                vec![selection::logged_out(&name)]
             }
-            Err(LogoutError::UnknownProvider(id)) => format!("Unknown provider: {id}"),
+            Ok(BareLogout::Unnamed(providers)) => selection::no_active_provider(&providers),
+            Ok(BareLogout::NoneConnected) => vec![selection::NOTHING_CONNECTED.to_owned()],
+            Err(LogoutError::UnknownProvider(id)) => vec![format!("Unknown provider: {id}")],
             Err(LogoutError::NotRemoved { name, reason }) => {
-                format!("Couldn't log out of {name}: {reason}")
+                vec![format!("Couldn't log out of {name}: {reason}")]
             }
         };
-        transcript.push(Entry::Submitted {
-            line,
-            result: vec![result],
-        });
+        transcript.push(Entry::Submitted { line, result });
     }
 
     /// `/model <selector>`, typed as `line`: sets the Model, or opens the consent panel when the

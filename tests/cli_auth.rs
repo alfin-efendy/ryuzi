@@ -112,3 +112,36 @@ fn auth_logout_with_no_credential_still_succeeds() {
     assert_eq!(text(&output.stderr), "Unknown provider: nowhere\n");
     assert_eq!(output.status.code(), Some(1));
 }
+
+/// ADR 0035: bare `auth logout` disconnects the active Provider, the one of the Model a launch
+/// would select. This build has one Provider, which counts as active even with no Model, so the
+/// measured line holds whether the configured Model resolves, names another Provider or is unset.
+#[test]
+fn a_bare_auth_logout_keeps_the_measured_bytes_whatever_model_is_configured() {
+    let cases: [&[(&str, &str)]; 4] = [
+        &[("ANTHROPIC_MODEL", "claude-sonnet-4-6")],
+        &[("ANTHROPIC_MODEL", "anthropic::claude-sonnet-4-6")],
+        &[("ANTHROPIC_MODEL", "openai::gpt-5")],
+        &[
+            ("ANTHROPIC_MODEL", "claude-sonnet-4-6"),
+            ("ANTHROPIC_API_KEY", KEY),
+        ],
+    ];
+    for extra in cases {
+        for (args, expected) in [
+            (
+                &["auth", "logout"][..],
+                "Successfully logged out from your Anthropic account.\n",
+            ),
+            (
+                &["auth", "logout", "--json"][..],
+                "{\"message\":\"Successfully logged out from your Anthropic account.\"}\n",
+            ),
+        ] {
+            let (output, _) = run(args, extra);
+            assert_eq!(text(&output.stdout), expected, "{extra:?}");
+            assert_eq!(text(&output.stderr), "", "{extra:?}");
+            assert_eq!(output.status.code(), Some(0), "{extra:?}");
+        }
+    }
+}

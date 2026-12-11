@@ -13,7 +13,7 @@ use adapters::output::anthropic::Anthropic;
 use adapters::output::credentials::{Memory, Protected};
 use adapters::output::profile::{self, GlobalState};
 use adapters::output::{git_ignore, repository, settings, temporary};
-use application::chat::{Chat, LogoutError, Provider};
+use application::chat::{BareLogout, Chat, LogoutError, Provider};
 use application::model::ModelSources;
 use application::workspace::{Opening, Profile};
 use domain::workspace::{ProjectValues, TrustRoot};
@@ -101,23 +101,38 @@ fn main() -> ExitCode {
         }
         Ok(Invocation::AuthLogout { provider, json }) => {
             let mut chat = access_chat();
-            let providers = match provider {
-                Some(provider) => vec![provider],
-                None => chat.providers().into_iter().map(|(id, _)| id).collect(),
+            let outcome = match provider {
+                Some(provider) => chat.logout(&provider).map(|()| {
+                    BareLogout::LoggedOut(chat.name(&provider).unwrap_or_default().to_owned())
+                }),
+                // ADR 0035: the active Provider is the one of the Model a launch here would
+                // select (ADR 0036), so the chat logs in and selects as a launch does; the
+                // adapters connect without a request (ADR 0021).
+                None => {
+                    chat.login_all();
+                    if let Some(selected) = configured_model() {
+                        let _ = chat.choose_headless(&selected);
+                    }
+                    chat.logout_active()
+                }
             };
-            let mut names = Vec::new();
-            for provider in providers {
-                match chat.logout(&provider) {
-                    Ok(()) => names.push(chat.name(&provider).unwrap_or_default().to_owned()),
-                    Err(LogoutError::UnknownProvider(id)) => {
-                        return cli::refuse(&format!("Unknown provider: {id}"), 1)
-                    }
-                    Err(LogoutError::NotRemoved { reason, .. }) => {
-                        return cli::refuse(&format!("Couldn't log out: {reason}"), 1)
-                    }
+            match outcome {
+                Ok(BareLogout::LoggedOut(name)) => {
+                    cli::answer(&cli::logged_out(&selection::logged_out(&name), json))
+                }
+                Ok(BareLogout::NoneConnected) => {
+                    cli::answer(&cli::logged_out(selection::NOTHING_CONNECTED, json))
+                }
+                Ok(BareLogout::Unnamed(providers)) => {
+                    cli::refuse(&cli::unnamed_logout(&providers), 1)
+                }
+                Err(LogoutError::UnknownProvider(id)) => {
+                    cli::refuse(&format!("Unknown provider: {id}"), 1)
+                }
+                Err(LogoutError::NotRemoved { reason, .. }) => {
+                    cli::refuse(&format!("Couldn't log out: {reason}"), 1)
                 }
             }
-            cli::answer(&cli::logged_out(&names, json))
         }
         Ok(Invocation::Refused {
             message,
@@ -172,6 +187,20 @@ fn access_chat() -> Chat {
         chat.use_environment(key.provider, key.variable, key.credential);
     }
     chat
+}
+
+/// The Model an interactive launch in the current directory would select: `ANTHROPIC_MODEL` from
+/// the process environment, then the `model` setting of the local, project and user settings
+/// files (ADR 0020), as the shell reads them.
+fn configured_model() -> Option<String> {
+    let sources = ModelSources {
+        option: None,
+        environment: env::var("ANTHROPIC_MODEL").ok(),
+        settings: env::current_dir()
+            .map(|workspace| settings::model_settings(&workspace))
+            .unwrap_or_default(),
+    };
+    sources.pick().map(|(selected, _)| selected)
 }
 
 /// Print mode's chat with the Anthropic adapter as the environment configures it (ADR 0008), with
