@@ -1,0 +1,1437 @@
+{
+ "case": "scrolled-transcript-top-row-80x24",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "d2d39ff4-65c4-42a2-877a-6f87ef33b91a",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "fresh profile, home, app data, temporary and workspace directories for each run, all in one run directory under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH (System32, Windows, Wbem, WindowsPowerShell) without git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a refusing loopback logger on the node's assigned proxy port (measured: 127.0.0.1:19120), which answers every connection with 403; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok')",
+  "git egress guard in every launch, although git is not on PATH: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a stub that logs its arguments in the run directory and exits 255; the stub logged nothing in any run",
+  "seeded onboarding: before launch 1 the probe wrote the profile's .claude.json (hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters in customApiKeyResponses.approved, and hasTrustDialogAccepted true for every workspace folder, keyed by the path with forward slashes) and settings.json ({\"theme\": \"auto\"}). No onboarding screen or trust dialog was shown",
+  "launch 1 of every run is the seeded profile's first start: the composer, 8 s idle, then Ctrl+C twice. In it the comparator tried the official plugin marketplace through the proxy (CONNECT downloads.claude.ai:443); git is not on PATH, so the fail reason recorded is git_unavailable, which the logger refused, and recorded the attempt in .claude.json with a retry time. The measured launches are relaunches into that profile within that time (fixtures/discovery/warmup-marketplace-record-120x40.json gives the precondition)",
+  "API key profile without a claude.ai account; default model and effort; ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset",
+  "keys are win32-input-mode records; typed text is sent in one write unless a step's input says otherwise",
+  "a probe watcher polled the profile's top level, sessions/ and backups/ and the temporary directory's claude/ tree about once a millisecond in every launch (as in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc); a load monitor sampled CPU use, and other probe nodes ran on the machine at the same time",
+  "the mock answers every request with a streamed 'ok'",
+  "the terminal is 80x24 from launch 1 on; the default (fullscreen) renderer",
+  "the workspace is not a git repository and holds README.md, notes.txt, alpha.txt, alpine/one.txt and docs/guide.md, the files of fixtures/discovery/mention-keys-120x40.json",
+  "the probe contributed no commands, skills, agents, plugins or MCP servers, so 'contributions' is empty",
+  "each line is typed in one write, read, submitted with Enter and read again; launch 3's arguments are words 'w<k>x<nn>' cut to 380, 260, 150 or 40 characters in turn"
+ ],
+ "size": {"columns": 80, "rows": 24},
+ "argv": [],
+ "stdinUtf8": null,
+ "contributions": {},
+ "summary": "the fullscreen transcript's top row once it has scrolled, at the offsets that one-row notices and notices of several rows give as they are added, and after PageUp and PageDown: whether an entry cut at the top is drawn",
+ "observed": {
+  "layout": "the transcript uses rows 0-18; row 19 holds the effort notice or nothing, the composer's top rule is row 20. Each notice is followed by a blank row; an unknown command with arguments adds '∷ Unknown command: /zzNN' and '∷ Args from unknown skill: …', the second wrapped at spaces with continuation rows indented two cells. Once the transcript is longer than 19 rows it scrolls so that its last row is on row 18",
+  "rowZero": "when the scroll offset puts the last row of an entry on row 0 and its other rows, or the blank row before a one-row notice, above the screen, row 0 is left blank: the entry is not drawn. This held for one-row notices ('∷ Unknown command: …', and a one-row '∷ Args from unknown skill: …') and for the last row of a 7-row Args notice at 80x24. An entry with two or more rows on the screen is drawn from its first visible row: rows 3-4 of a 4-row Args notice, both rows of a 2-row one, rows 3-7 of a 7-row one, and the header's last two rows. Every other row equals the whole transcript",
+  "paging": "PageUp moves the transcript 9 rows up and PageDown 9 rows down (half of the 19-row transcript, rounded down), and the same rule holds at each offset. While the transcript is not at its bottom, 'Jump to bottom (ctrl+End) ↓' is drawn on row 18 from column 27, over cells 26-54 with a blank cell on each side; the rest of the row keeps the transcript's text (p2 and p4). The third PageDown returns to the bottom and removes it"
+ },
+ "staticReading": "chunk-jejvrp4j.js, the renderer: the fullscreen transcript is a scroll box whose scroll top is kept at its bottom while it is sticky (Bm), and PageUp and PageDown move it by half the viewport (chunk-95501bc6.js binds scroll:pageUp, scroll:pageDown and scroll:bottom, ctrl+End, and draws 'Jump to bottom' while it is not at the bottom). Which child rows are drawn when an entry is cut at the viewport's top was not traced; the rule below is observed only.",
+ "launches": [
+  {
+   "name": "launch 2: unknown commands without arguments",
+   "startRows": {
+    "rowRange": [0, 23],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "20": "{ruleFullWidth}",
+    "21": "❯",
+    "22": "{ruleFullWidth}",
+    "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 21, "column": 2},
+   "steps": [
+    {
+     "label": "u01",
+     "input": {"text": "/nosuchthing1", "readAfterMs": 300},
+     "draft": "/nosuchthing1",
+     "selected": null,
+     "rowsChanged": {"19": "  No commands match \"/nosuchthing1\"", "21": "❯ /nosuchthing1"},
+     "drawnCursor": {"row": 21, "column": 15}
+    },
+    {
+     "label": "u01s",
+     "input": {"keys": ["Enter"], "readAfterMs": 600},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"6": "∷ Unknown command: /nosuchthing1", "19": "", "21": "❯"},
+     "drawnCursor": {"row": 21, "column": 2}
+    },
+    {
+     "label": "u02",
+     "input": {"text": "/nosuchthing2", "readAfterMs": 300},
+     "draft": "/nosuchthing2",
+     "selected": null,
+     "rowsChanged": {"19": "  No commands match \"/nosuchthing2\"", "21": "❯ /nosuchthing2"},
+     "drawnCursor": {"row": 21, "column": 15}
+    },
+    {
+     "label": "u02s",
+     "input": {"keys": ["Enter"], "readAfterMs": 600},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"8": "∷ Unknown command: /nosuchthing2", "19": "", "21": "❯"},
+     "drawnCursor": {"row": 21, "column": 2}
+    },
+    {
+     "label": "u03",
+     "input": {"text": "/nosuchthing3", "readAfterMs": 300},
+     "draft": "/nosuchthing3",
+     "selected": null,
+     "rowsChanged": {"19": "  No commands match \"/nosuchthing3\"", "21": "❯ /nosuchthing3"},
+     "drawnCursor": {"row": 21, "column": 15}
+    },
+    {
+     "label": "u03s",
+     "input": {"keys": ["Enter"], "readAfterMs": 600},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"10": "∷ Unknown command: /nosuchthing3", "19": "", "21": "❯"},
+     "drawnCursor": {"row": 21, "column": 2}
+    },
+    {
+     "label": "u04",
+     "input": {"text": "/nosuchthing4", "readAfterMs": 300},
+     "draft": "/nosuchthing4",
+     "selected": null,
+     "rowsChanged": {"19": "  No commands match \"/nosuchthing4\"", "21": "❯ /nosuchthing4"},
+     "drawnCursor": {"row": 21, "column": 15}
+    },
+    {
+     "label": "u04s",
+     "input": {"keys": ["Enter"], "readAfterMs": 600},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"12": "∷ Unknown command: /nosuchthing4", "19": "", "21": "❯"},
+     "drawnCursor": {"row": 21, "column": 2}
+    },
+    {
+     "label": "u05",
+     "input": {"text": "/nosuchthing5", "readAfterMs": 300},
+     "draft": "/nosuchthing5",
+     "selected": null,
+     "rowsChanged": {"19": "  No commands match \"/nosuchthing5\"", "21": "❯ /nosuchthing5"},
+     "drawnCursor": {"row": 21, "column": 15}
+    },
+    {
+     "label": "u05s",
+     "input": {"keys": ["Enter"], "readAfterMs": 600},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"14": "∷ Unknown command: /nosuchthing5", "19": "", "21": "❯"},
+     "drawnCursor": {"row": 21, "column": 2}
+    },
+    {
+     "label": "u06",
+     "input": {"text": "/nosuchthing6", "readAfterMs": 300},
+     "draft": "/nosuchthing6",
+     "selected": null,
+     "rowsChanged": {"19": "  No commands match \"/nosuchthing6\"", "21": "❯ /nosuchthing6"},
+     "drawnCursor": {"row": 21, "column": 15}
+    },
+    {
+     "label": "u06s",
+     "input": {"keys": ["Enter"], "readAfterMs": 600},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"16": "∷ Unknown command: /nosuchthing6", "19": "", "21": "❯"},
+     "drawnCursor": {"row": 21, "column": 2}
+    },
+    {
+     "label": "u07",
+     "input": {"text": "/nosuchthing7", "readAfterMs": 300},
+     "draft": "/nosuchthing7",
+     "selected": null,
+     "rowsChanged": {"19": "  No commands match \"/nosuchthing7\"", "21": "❯ /nosuchthing7"},
+     "drawnCursor": {"row": 21, "column": 15}
+    },
+    {
+     "label": "u07s",
+     "input": {"keys": ["Enter"], "readAfterMs": 600},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"18": "∷ Unknown command: /nosuchthing7", "19": "", "21": "❯"},
+     "drawnCursor": {"row": 21, "column": 2}
+    },
+    {
+     "label": "u08",
+     "input": {"text": "/nosuchthing8", "readAfterMs": 300},
+     "draft": "/nosuchthing8",
+     "selected": null,
+     "rowsChanged": {"18": "", "19": "  No commands match \"/nosuchthing8\"", "21": "❯ /nosuchthing8"},
+     "drawnCursor": {"row": 21, "column": 15}
+    },
+    {
+     "label": "u08s",
+     "input": {"keys": ["Enter"], "readAfterMs": 600},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "0": "{logo} {activeModelLabel} · {billingLabel}",
+      "1": "{logo} {workspace}",
+      "2": "",
+      "3": "",
+      "4": "∷ Unknown command: /nosuchthing1",
+      "6": "∷ Unknown command: /nosuchthing2",
+      "8": "∷ Unknown command: /nosuchthing3",
+      "10": "∷ Unknown command: /nosuchthing4",
+      "12": "∷ Unknown command: /nosuchthing5",
+      "14": "∷ Unknown command: /nosuchthing6",
+      "16": "∷ Unknown command: /nosuchthing7",
+      "18": "∷ Unknown command: /nosuchthing8",
+      "19": "",
+      "21": "❯"
+     },
+     "drawnCursor": {"row": 21, "column": 2}
+    },
+    {
+     "label": "u09",
+     "input": {"text": "/nosuchthing9", "readAfterMs": 300},
+     "draft": "/nosuchthing9",
+     "selected": null,
+     "rowsChanged": {"18": "", "19": "  No commands match \"/nosuchthing9\"", "21": "❯ /nosuchthing9"},
+     "drawnCursor": {"row": 21, "column": 15}
+    },
+    {
+     "label": "u09s",
+     "input": {"keys": ["Enter"], "readAfterMs": 600},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "0": "",
+      "1": "",
+      "2": "∷ Unknown command: /nosuchthing1",
+      "4": "∷ Unknown command: /nosuchthing2",
+      "6": "∷ Unknown command: /nosuchthing3",
+      "8": "∷ Unknown command: /nosuchthing4",
+      "10": "∷ Unknown command: /nosuchthing5",
+      "12": "∷ Unknown command: /nosuchthing6",
+      "14": "∷ Unknown command: /nosuchthing7",
+      "16": "∷ Unknown command: /nosuchthing8",
+      "18": "∷ Unknown command: /nosuchthing9",
+      "19": "",
+      "21": "❯"
+     },
+     "drawnCursor": {"row": 21, "column": 2}
+    },
+    {
+     "label": "u10",
+     "input": {"text": "/nosuchthing10", "readAfterMs": 300},
+     "draft": "/nosuchthing10",
+     "selected": null,
+     "rowsChanged": {"18": "", "19": "  No commands match \"/nosuchthing10\"", "21": "❯ /nosuchthing10"},
+     "drawnCursor": {"row": 21, "column": 16}
+    },
+    {
+     "label": "u10s",
+     "input": {"keys": ["Enter"], "readAfterMs": 600},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "2": "∷ Unknown command: /nosuchthing2",
+      "4": "∷ Unknown command: /nosuchthing3",
+      "6": "∷ Unknown command: /nosuchthing4",
+      "8": "∷ Unknown command: /nosuchthing5",
+      "10": "∷ Unknown command: /nosuchthing6",
+      "12": "∷ Unknown command: /nosuchthing7",
+      "14": "∷ Unknown command: /nosuchthing8",
+      "16": "∷ Unknown command: /nosuchthing9",
+      "18": "∷ Unknown command: /nosuchthing10",
+      "19": "",
+      "21": "❯"
+     },
+     "drawnCursor": {"row": 21, "column": 2}
+    },
+    {
+     "label": "u11",
+     "input": {"text": "/nosuchthing11", "readAfterMs": 300},
+     "draft": "/nosuchthing11",
+     "selected": null,
+     "rowsChanged": {"18": "", "19": "  No commands match \"/nosuchthing11\"", "21": "❯ /nosuchthing11"},
+     "drawnCursor": {"row": 21, "column": 16}
+    },
+    {
+     "label": "u11s",
+     "input": {"keys": ["Enter"], "readAfterMs": 600},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "2": "∷ Unknown command: /nosuchthing3",
+      "4": "∷ Unknown command: /nosuchthing4",
+      "6": "∷ Unknown command: /nosuchthing5",
+      "8": "∷ Unknown command: /nosuchthing6",
+      "10": "∷ Unknown command: /nosuchthing7",
+      "12": "∷ Unknown command: /nosuchthing8",
+      "14": "∷ Unknown command: /nosuchthing9",
+      "16": "∷ Unknown command: /nosuchthing10",
+      "18": "∷ Unknown command: /nosuchthing11",
+      "19": "",
+      "21": "❯"
+     },
+     "drawnCursor": {"row": 21, "column": 2}
+    },
+    {
+     "label": "u12",
+     "input": {"text": "/nosuchthing12", "readAfterMs": 300},
+     "draft": "/nosuchthing12",
+     "selected": null,
+     "rowsChanged": {"18": "", "19": "  No commands match \"/nosuchthing12\"", "21": "❯ /nosuchthing12"},
+     "drawnCursor": {"row": 21, "column": 16}
+    },
+    {
+     "label": "u12s",
+     "input": {"keys": ["Enter"], "readAfterMs": 600},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "2": "∷ Unknown command: /nosuchthing4",
+      "4": "∷ Unknown command: /nosuchthing5",
+      "6": "∷ Unknown command: /nosuchthing6",
+      "8": "∷ Unknown command: /nosuchthing7",
+      "10": "∷ Unknown command: /nosuchthing8",
+      "12": "∷ Unknown command: /nosuchthing9",
+      "14": "∷ Unknown command: /nosuchthing10",
+      "16": "∷ Unknown command: /nosuchthing11",
+      "18": "∷ Unknown command: /nosuchthing12",
+      "19": "",
+      "21": "❯"
+     },
+     "drawnCursor": {"row": 21, "column": 2}
+    },
+    {
+     "label": "u13",
+     "input": {"text": "/nosuchthing13", "readAfterMs": 300},
+     "draft": "/nosuchthing13",
+     "selected": null,
+     "rowsChanged": {"18": "", "19": "  No commands match \"/nosuchthing13\"", "21": "❯ /nosuchthing13"},
+     "drawnCursor": {"row": 21, "column": 16}
+    },
+    {
+     "label": "u13s",
+     "input": {"keys": ["Enter"], "readAfterMs": 600},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "2": "∷ Unknown command: /nosuchthing5",
+      "4": "∷ Unknown command: /nosuchthing6",
+      "6": "∷ Unknown command: /nosuchthing7",
+      "8": "∷ Unknown command: /nosuchthing8",
+      "10": "∷ Unknown command: /nosuchthing9",
+      "12": "∷ Unknown command: /nosuchthing10",
+      "14": "∷ Unknown command: /nosuchthing11",
+      "16": "∷ Unknown command: /nosuchthing12",
+      "18": "∷ Unknown command: /nosuchthing13",
+      "19": "",
+      "21": "❯"
+     },
+     "drawnCursor": {"row": 21, "column": 2}
+    },
+    {
+     "label": "u14",
+     "input": {"text": "/nosuchthing14", "readAfterMs": 300},
+     "draft": "/nosuchthing14",
+     "selected": null,
+     "rowsChanged": {"18": "", "19": "  No commands match \"/nosuchthing14\"", "21": "❯ /nosuchthing14"},
+     "drawnCursor": {"row": 21, "column": 16}
+    },
+    {
+     "label": "u14s",
+     "input": {"keys": ["Enter"], "readAfterMs": 600},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "2": "∷ Unknown command: /nosuchthing6",
+      "4": "∷ Unknown command: /nosuchthing7",
+      "6": "∷ Unknown command: /nosuchthing8",
+      "8": "∷ Unknown command: /nosuchthing9",
+      "10": "∷ Unknown command: /nosuchthing10",
+      "12": "∷ Unknown command: /nosuchthing11",
+      "14": "∷ Unknown command: /nosuchthing12",
+      "16": "∷ Unknown command: /nosuchthing13",
+      "18": "∷ Unknown command: /nosuchthing14",
+      "19": "",
+      "21": "❯"
+     },
+     "drawnCursor": {"row": 21, "column": 2}
+    }
+   ],
+   "files": {
+    "profile": [
+     "added history.jsonl",
+     "added projects",
+     "added projects/{projectKey}",
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": [
+    "/nosuchthing1",
+    "/nosuchthing2",
+    "/nosuchthing3",
+    "/nosuchthing4",
+    "/nosuchthing5",
+    "/nosuchthing6",
+    "/nosuchthing7",
+    "/nosuchthing8",
+    "/nosuchthing9",
+    "/nosuchthing10",
+    "/nosuchthing11",
+    "/nosuchthing12",
+    "/nosuchthing13",
+    "/nosuchthing14"
+   ],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  },
+  {
+   "name": "launch 3: unknown commands with long arguments, then PageUp and PageDown three times each",
+   "startRows": {
+    "rowRange": [0, 23],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "20": "{ruleFullWidth}",
+    "21": "❯",
+    "22": "{ruleFullWidth}",
+    "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 21, "column": 2},
+   "steps": [
+    {
+     "label": "v01",
+     "input": {
+      "text": "/zz01 w1x01 w1x02 w1x03 w1x04 w1x05 w1x06 w1x07 w1x08 w1x09 w1x10 w1x11 w1x12 w1x13 w1x14 w1x15 w1x16 w1x17 w1x18 w1x19 w1x20 w1x21 w1x22 w1x23 w1x24 w1x25 w1x26 w1x27 w1x28 w1x29 w1x30 w1x31 w1x32 w1x33 w1x34 w1x35 w1x36 w1x37 w1x38 w1x39 w1x40 w1x41 w1x42 w1x43 w1x44 w1x45 w1x46 w1x47 w1x48 w1x49 w1x50 w1x51 w1x52 w1x53 w1x54 w1x55 w1x56 w1x57 w1x58 w1x59 w1x60 w1x61 w1x62 w1x63 w1",
+      "readAfterMs": 300
+     },
+     "draft": "/zz01 w1x01 w1x02 w1x03 w1x04 w1x05 w1x06 w1x07 w1x08 w1x09 w1x10 w1x11",
+     "selected": null,
+     "rowsChanged": {
+      "15": "{ruleFullWidth}",
+      "16": "❯ /zz01 w1x01 w1x02 w1x03 w1x04 w1x05 w1x06 w1x07 w1x08 w1x09 w1x10 w1x11",
+      "17": "  w1x12 w1x13 w1x14 w1x15 w1x16 w1x17 w1x18 w1x19 w1x20 w1x21 w1x22 w1x23",
+      "18": "  w1x24 w1x25 w1x26 w1x27 w1x28 w1x29 w1x30 w1x31 w1x32 w1x33 w1x34 w1x35",
+      "19": "  w1x36 w1x37 w1x38 w1x39 w1x40 w1x41 w1x42 w1x43 w1x44 w1x45 w1x46 w1x47",
+      "20": "  w1x48 w1x49 w1x50 w1x51 w1x52 w1x53 w1x54 w1x55 w1x56 w1x57 w1x58 w1x59",
+      "21": "  w1x60 w1x61 w1x62 w1x63 w1"
+     },
+     "drawnCursor": {"row": 21, "column": 28}
+    },
+    {
+     "label": "v01s",
+     "input": {"keys": ["Enter"], "readAfterMs": 600},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "6": "∷ Unknown command: /zz01",
+      "8": "∷ Args from unknown skill: w1x01 w1x02 w1x03 w1x04 w1x05 w1x06 w1x07",
+      "9": "  w1x08 w1x09 w1x10 w1x11 w1x12 w1x13 w1x14 w1x15 w1x16 w1x17 w1x18",
+      "10": "  w1x19 w1x20 w1x21 w1x22 w1x23 w1x24 w1x25 w1x26 w1x27 w1x28 w1x29",
+      "11": "  w1x30 w1x31 w1x32 w1x33 w1x34 w1x35 w1x36 w1x37 w1x38 w1x39 w1x40",
+      "12": "  w1x41 w1x42 w1x43 w1x44 w1x45 w1x46 w1x47 w1x48 w1x49 w1x50 w1x51",
+      "13": "  w1x52 w1x53 w1x54 w1x55 w1x56 w1x57 w1x58 w1x59 w1x60 w1x61 w1x62",
+      "14": "  w1x63 w1",
+      "15": "",
+      "16": "",
+      "17": "",
+      "18": "",
+      "19": "",
+      "20": "{ruleFullWidth}",
+      "21": "❯"
+     },
+     "drawnCursor": {"row": 21, "column": 2}
+    },
+    {
+     "label": "v02",
+     "input": {
+      "text": "/zz02 w2x01 w2x02 w2x03 w2x04 w2x05 w2x06 w2x07 w2x08 w2x09 w2x10 w2x11 w2x12 w2x13 w2x14 w2x15 w2x16 w2x17 w2x18 w2x19 w2x20 w2x21 w2x22 w2x23 w2x24 w2x25 w2x26 w2x27 w2x28 w2x29 w2x30 w2x31 w2x32 w2x33 w2x34 w2x35 w2x36 w2x37 w2x38 w2x39 w2x40 w2x41 w2x42 w2x43 w2",
+      "readAfterMs": 300
+     },
+     "draft": "/zz02 w2x01 w2x02 w2x03 w2x04 w2x05 w2x06 w2x07 w2x08 w2x09 w2x10 w2x11",
+     "selected": null,
+     "rowsChanged": {
+      "17": "{ruleFullWidth}",
+      "18": "❯ /zz02 w2x01 w2x02 w2x03 w2x04 w2x05 w2x06 w2x07 w2x08 w2x09 w2x10 w2x11",
+      "19": "  w2x12 w2x13 w2x14 w2x15 w2x16 w2x17 w2x18 w2x19 w2x20 w2x21 w2x22 w2x23",
+      "20": "  w2x24 w2x25 w2x26 w2x27 w2x28 w2x29 w2x30 w2x31 w2x32 w2x33 w2x34 w2x35",
+      "21": "  w2x36 w2x37 w2x38 w2x39 w2x40 w2x41 w2x42 w2x43 w2"
+     },
+     "drawnCursor": {"row": 21, "column": 52}
+    },
+    {
+     "label": "v02s",
+     "input": {"keys": ["Enter"], "readAfterMs": 600},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "1": "",
+      "2": "∷ Unknown command: /zz01",
+      "3": "",
+      "4": "∷ Args from unknown skill: w1x01 w1x02 w1x03 w1x04 w1x05 w1x06 w1x07",
+      "5": "  w1x08 w1x09 w1x10 w1x11 w1x12 w1x13 w1x14 w1x15 w1x16 w1x17 w1x18",
+      "6": "  w1x19 w1x20 w1x21 w1x22 w1x23 w1x24 w1x25 w1x26 w1x27 w1x28 w1x29",
+      "7": "  w1x30 w1x31 w1x32 w1x33 w1x34 w1x35 w1x36 w1x37 w1x38 w1x39 w1x40",
+      "8": "  w1x41 w1x42 w1x43 w1x44 w1x45 w1x46 w1x47 w1x48 w1x49 w1x50 w1x51",
+      "9": "  w1x52 w1x53 w1x54 w1x55 w1x56 w1x57 w1x58 w1x59 w1x60 w1x61 w1x62",
+      "10": "  w1x63 w1",
+      "11": "",
+      "12": "∷ Unknown command: /zz02",
+      "13": "",
+      "14": "∷ Args from unknown skill: w2x01 w2x02 w2x03 w2x04 w2x05 w2x06 w2x07",
+      "15": "  w2x08 w2x09 w2x10 w2x11 w2x12 w2x13 w2x14 w2x15 w2x16 w2x17 w2x18",
+      "16": "  w2x19 w2x20 w2x21 w2x22 w2x23 w2x24 w2x25 w2x26 w2x27 w2x28 w2x29",
+      "17": "  w2x30 w2x31 w2x32 w2x33 w2x34 w2x35 w2x36 w2x37 w2x38 w2x39 w2x40",
+      "18": "  w2x41 w2x42 w2x43 w2",
+      "19": "",
+      "20": "{ruleFullWidth}",
+      "21": "❯"
+     },
+     "drawnCursor": {"row": 21, "column": 2}
+    },
+    {
+     "label": "v03",
+     "input": {
+      "text": "/zz03 w3x01 w3x02 w3x03 w3x04 w3x05 w3x06 w3x07 w3x08 w3x09 w3x10 w3x11 w3x12 w3x13 w3x14 w3x15 w3x16 w3x17 w3x18 w3x19 w3x20 w3x21 w3x22 w3x23 w3x24 w3x25",
+      "readAfterMs": 300
+     },
+     "draft": "/zz03 w3x01 w3x02 w3x03 w3x04 w3x05 w3x06 w3x07 w3x08 w3x09 w3x10 w3x11",
+     "selected": null,
+     "rowsChanged": {
+      "2": "∷ Args from unknown skill: w1x01 w1x02 w1x03 w1x04 w1x05 w1x06 w1x07",
+      "3": "  w1x08 w1x09 w1x10 w1x11 w1x12 w1x13 w1x14 w1x15 w1x16 w1x17 w1x18",
+      "4": "  w1x19 w1x20 w1x21 w1x22 w1x23 w1x24 w1x25 w1x26 w1x27 w1x28 w1x29",
+      "5": "  w1x30 w1x31 w1x32 w1x33 w1x34 w1x35 w1x36 w1x37 w1x38 w1x39 w1x40",
+      "6": "  w1x41 w1x42 w1x43 w1x44 w1x45 w1x46 w1x47 w1x48 w1x49 w1x50 w1x51",
+      "7": "  w1x52 w1x53 w1x54 w1x55 w1x56 w1x57 w1x58 w1x59 w1x60 w1x61 w1x62",
+      "8": "  w1x63 w1",
+      "9": "",
+      "10": "∷ Unknown command: /zz02",
+      "12": "∷ Args from unknown skill: w2x01 w2x02 w2x03 w2x04 w2x05 w2x06 w2x07",
+      "13": "  w2x08 w2x09 w2x10 w2x11 w2x12 w2x13 w2x14 w2x15 w2x16 w2x17 w2x18",
+      "14": "  w2x19 w2x20 w2x21 w2x22 w2x23 w2x24 w2x25 w2x26 w2x27 w2x28 w2x29",
+      "15": "  w2x30 w2x31 w2x32 w2x33 w2x34 w2x35 w2x36 w2x37 w2x38 w2x39 w2x40",
+      "16": "  w2x41 w2x42 w2x43 w2",
+      "17": "",
+      "18": "{ruleFullWidth}",
+      "19": "❯ /zz03 w3x01 w3x02 w3x03 w3x04 w3x05 w3x06 w3x07 w3x08 w3x09 w3x10 w3x11",
+      "20": "  w3x12 w3x13 w3x14 w3x15 w3x16 w3x17 w3x18 w3x19 w3x20 w3x21 w3x22 w3x23",
+      "21": "  w3x24 w3x25"
+     },
+     "drawnCursor": {"row": 21, "column": 13}
+    },
+    {
+     "label": "v03s",
+     "input": {"keys": ["Enter"], "readAfterMs": 600},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "0": "  w1x19 w1x20 w1x21 w1x22 w1x23 w1x24 w1x25 w1x26 w1x27 w1x28 w1x29",
+      "1": "  w1x30 w1x31 w1x32 w1x33 w1x34 w1x35 w1x36 w1x37 w1x38 w1x39 w1x40",
+      "2": "  w1x41 w1x42 w1x43 w1x44 w1x45 w1x46 w1x47 w1x48 w1x49 w1x50 w1x51",
+      "3": "  w1x52 w1x53 w1x54 w1x55 w1x56 w1x57 w1x58 w1x59 w1x60 w1x61 w1x62",
+      "4": "  w1x63 w1",
+      "5": "",
+      "6": "∷ Unknown command: /zz02",
+      "7": "",
+      "8": "∷ Args from unknown skill: w2x01 w2x02 w2x03 w2x04 w2x05 w2x06 w2x07",
+      "9": "  w2x08 w2x09 w2x10 w2x11 w2x12 w2x13 w2x14 w2x15 w2x16 w2x17 w2x18",
+      "10": "  w2x19 w2x20 w2x21 w2x22 w2x23 w2x24 w2x25 w2x26 w2x27 w2x28 w2x29",
+      "11": "  w2x30 w2x31 w2x32 w2x33 w2x34 w2x35 w2x36 w2x37 w2x38 w2x39 w2x40",
+      "12": "  w2x41 w2x42 w2x43 w2",
+      "13": "",
+      "14": "∷ Unknown command: /zz03",
+      "15": "",
+      "16": "∷ Args from unknown skill: w3x01 w3x02 w3x03 w3x04 w3x05 w3x06 w3x07",
+      "17": "  w3x08 w3x09 w3x10 w3x11 w3x12 w3x13 w3x14 w3x15 w3x16 w3x17 w3x18",
+      "18": "  w3x19 w3x20 w3x21 w3x22 w3x23 w3x24 w3x25",
+      "19": "",
+      "20": "{ruleFullWidth}",
+      "21": "❯"
+     },
+     "drawnCursor": {"row": 21, "column": 2}
+    },
+    {
+     "label": "v04",
+     "input": {"text": "/zz04 w4x01 w4x02 w4x03 w4x04 w4x05 w4x06 w4x0", "readAfterMs": 300},
+     "draft": "/zz04 w4x01 w4x02 w4x03 w4x04 w4x05 w4x06 w4x0",
+     "selected": null,
+     "rowsChanged": {"21": "❯ /zz04 w4x01 w4x02 w4x03 w4x04 w4x05 w4x06 w4x0"},
+     "drawnCursor": {"row": 21, "column": 48}
+    },
+    {
+     "label": "v04s",
+     "input": {"keys": ["Enter"], "readAfterMs": 600},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "0": "",
+      "1": "",
+      "2": "∷ Unknown command: /zz02",
+      "3": "",
+      "4": "∷ Args from unknown skill: w2x01 w2x02 w2x03 w2x04 w2x05 w2x06 w2x07",
+      "5": "  w2x08 w2x09 w2x10 w2x11 w2x12 w2x13 w2x14 w2x15 w2x16 w2x17 w2x18",
+      "6": "  w2x19 w2x20 w2x21 w2x22 w2x23 w2x24 w2x25 w2x26 w2x27 w2x28 w2x29",
+      "7": "  w2x30 w2x31 w2x32 w2x33 w2x34 w2x35 w2x36 w2x37 w2x38 w2x39 w2x40",
+      "8": "  w2x41 w2x42 w2x43 w2",
+      "9": "",
+      "10": "∷ Unknown command: /zz03",
+      "11": "",
+      "12": "∷ Args from unknown skill: w3x01 w3x02 w3x03 w3x04 w3x05 w3x06 w3x07",
+      "13": "  w3x08 w3x09 w3x10 w3x11 w3x12 w3x13 w3x14 w3x15 w3x16 w3x17 w3x18",
+      "14": "  w3x19 w3x20 w3x21 w3x22 w3x23 w3x24 w3x25",
+      "16": "∷ Unknown command: /zz04",
+      "17": "",
+      "18": "∷ Args from unknown skill: w4x01 w4x02 w4x03 w4x04 w4x05 w4x06 w4x0",
+      "21": "❯"
+     },
+     "drawnCursor": {"row": 21, "column": 2}
+    },
+    {
+     "label": "v05",
+     "input": {
+      "text": "/zz05 w5x01 w5x02 w5x03 w5x04 w5x05 w5x06 w5x07 w5x08 w5x09 w5x10 w5x11 w5x12 w5x13 w5x14 w5x15 w5x16 w5x17 w5x18 w5x19 w5x20 w5x21 w5x22 w5x23 w5x24 w5x25 w5x26 w5x27 w5x28 w5x29 w5x30 w5x31 w5x32 w5x33 w5x34 w5x35 w5x36 w5x37 w5x38 w5x39 w5x40 w5x41 w5x42 w5x43 w5x44 w5x45 w5x46 w5x47 w5x48 w5x49 w5x50 w5x51 w5x52 w5x53 w5x54 w5x55 w5x56 w5x57 w5x58 w5x59 w5x60 w5x61 w5x62 w5x63 w5",
+      "readAfterMs": 300
+     },
+     "draft": "/zz05 w5x01 w5x02 w5x03 w5x04 w5x05 w5x06 w5x07 w5x08 w5x09 w5x10 w5x11",
+     "selected": null,
+     "rowsChanged": {
+      "0": "  w2x08 w2x09 w2x10 w2x11 w2x12 w2x13 w2x14 w2x15 w2x16 w2x17 w2x18",
+      "1": "  w2x19 w2x20 w2x21 w2x22 w2x23 w2x24 w2x25 w2x26 w2x27 w2x28 w2x29",
+      "2": "  w2x30 w2x31 w2x32 w2x33 w2x34 w2x35 w2x36 w2x37 w2x38 w2x39 w2x40",
+      "3": "  w2x41 w2x42 w2x43 w2",
+      "4": "",
+      "5": "∷ Unknown command: /zz03",
+      "6": "",
+      "7": "∷ Args from unknown skill: w3x01 w3x02 w3x03 w3x04 w3x05 w3x06 w3x07",
+      "8": "  w3x08 w3x09 w3x10 w3x11 w3x12 w3x13 w3x14 w3x15 w3x16 w3x17 w3x18",
+      "9": "  w3x19 w3x20 w3x21 w3x22 w3x23 w3x24 w3x25",
+      "10": "",
+      "11": "∷ Unknown command: /zz04",
+      "12": "",
+      "13": "∷ Args from unknown skill: w4x01 w4x02 w4x03 w4x04 w4x05 w4x06 w4x0",
+      "14": "",
+      "15": "{ruleFullWidth}",
+      "16": "❯ /zz05 w5x01 w5x02 w5x03 w5x04 w5x05 w5x06 w5x07 w5x08 w5x09 w5x10 w5x11",
+      "17": "  w5x12 w5x13 w5x14 w5x15 w5x16 w5x17 w5x18 w5x19 w5x20 w5x21 w5x22 w5x23",
+      "18": "  w5x24 w5x25 w5x26 w5x27 w5x28 w5x29 w5x30 w5x31 w5x32 w5x33 w5x34 w5x35",
+      "19": "  w5x36 w5x37 w5x38 w5x39 w5x40 w5x41 w5x42 w5x43 w5x44 w5x45 w5x46 w5x47",
+      "20": "  w5x48 w5x49 w5x50 w5x51 w5x52 w5x53 w5x54 w5x55 w5x56 w5x57 w5x58 w5x59",
+      "21": "  w5x60 w5x61 w5x62 w5x63 w5"
+     },
+     "drawnCursor": {"row": 21, "column": 28}
+    },
+    {
+     "label": "v05s",
+     "input": {"keys": ["Enter"], "readAfterMs": 600},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "0": "",
+      "1": "",
+      "2": "∷ Args from unknown skill: w3x01 w3x02 w3x03 w3x04 w3x05 w3x06 w3x07",
+      "3": "  w3x08 w3x09 w3x10 w3x11 w3x12 w3x13 w3x14 w3x15 w3x16 w3x17 w3x18",
+      "4": "  w3x19 w3x20 w3x21 w3x22 w3x23 w3x24 w3x25",
+      "5": "",
+      "6": "∷ Unknown command: /zz04",
+      "7": "",
+      "8": "∷ Args from unknown skill: w4x01 w4x02 w4x03 w4x04 w4x05 w4x06 w4x0",
+      "9": "",
+      "10": "∷ Unknown command: /zz05",
+      "11": "",
+      "12": "∷ Args from unknown skill: w5x01 w5x02 w5x03 w5x04 w5x05 w5x06 w5x07",
+      "13": "  w5x08 w5x09 w5x10 w5x11 w5x12 w5x13 w5x14 w5x15 w5x16 w5x17 w5x18",
+      "14": "  w5x19 w5x20 w5x21 w5x22 w5x23 w5x24 w5x25 w5x26 w5x27 w5x28 w5x29",
+      "15": "  w5x30 w5x31 w5x32 w5x33 w5x34 w5x35 w5x36 w5x37 w5x38 w5x39 w5x40",
+      "16": "  w5x41 w5x42 w5x43 w5x44 w5x45 w5x46 w5x47 w5x48 w5x49 w5x50 w5x51",
+      "17": "  w5x52 w5x53 w5x54 w5x55 w5x56 w5x57 w5x58 w5x59 w5x60 w5x61 w5x62",
+      "18": "  w5x63 w5",
+      "19": "",
+      "20": "{ruleFullWidth}",
+      "21": "❯"
+     },
+     "drawnCursor": {"row": 21, "column": 2}
+    },
+    {
+     "label": "v06",
+     "input": {
+      "text": "/zz06 w6x01 w6x02 w6x03 w6x04 w6x05 w6x06 w6x07 w6x08 w6x09 w6x10 w6x11 w6x12 w6x13 w6x14 w6x15 w6x16 w6x17 w6x18 w6x19 w6x20 w6x21 w6x22 w6x23 w6x24 w6x25 w6x26 w6x27 w6x28 w6x29 w6x30 w6x31 w6x32 w6x33 w6x34 w6x35 w6x36 w6x37 w6x38 w6x39 w6x40 w6x41 w6x42 w6x43 w6",
+      "readAfterMs": 300
+     },
+     "draft": "/zz06 w6x01 w6x02 w6x03 w6x04 w6x05 w6x06 w6x07 w6x08 w6x09 w6x10 w6x11",
+     "selected": null,
+     "rowsChanged": {
+      "0": "  w3x08 w3x09 w3x10 w3x11 w3x12 w3x13 w3x14 w3x15 w3x16 w3x17 w3x18",
+      "1": "  w3x19 w3x20 w3x21 w3x22 w3x23 w3x24 w3x25",
+      "2": "",
+      "3": "∷ Unknown command: /zz04",
+      "4": "",
+      "5": "∷ Args from unknown skill: w4x01 w4x02 w4x03 w4x04 w4x05 w4x06 w4x0",
+      "6": "",
+      "7": "∷ Unknown command: /zz05",
+      "8": "",
+      "9": "∷ Args from unknown skill: w5x01 w5x02 w5x03 w5x04 w5x05 w5x06 w5x07",
+      "10": "  w5x08 w5x09 w5x10 w5x11 w5x12 w5x13 w5x14 w5x15 w5x16 w5x17 w5x18",
+      "11": "  w5x19 w5x20 w5x21 w5x22 w5x23 w5x24 w5x25 w5x26 w5x27 w5x28 w5x29",
+      "12": "  w5x30 w5x31 w5x32 w5x33 w5x34 w5x35 w5x36 w5x37 w5x38 w5x39 w5x40",
+      "13": "  w5x41 w5x42 w5x43 w5x44 w5x45 w5x46 w5x47 w5x48 w5x49 w5x50 w5x51",
+      "14": "  w5x52 w5x53 w5x54 w5x55 w5x56 w5x57 w5x58 w5x59 w5x60 w5x61 w5x62",
+      "15": "  w5x63 w5",
+      "16": "",
+      "17": "{ruleFullWidth}",
+      "18": "❯ /zz06 w6x01 w6x02 w6x03 w6x04 w6x05 w6x06 w6x07 w6x08 w6x09 w6x10 w6x11",
+      "19": "  w6x12 w6x13 w6x14 w6x15 w6x16 w6x17 w6x18 w6x19 w6x20 w6x21 w6x22 w6x23",
+      "20": "  w6x24 w6x25 w6x26 w6x27 w6x28 w6x29 w6x30 w6x31 w6x32 w6x33 w6x34 w6x35",
+      "21": "  w6x36 w6x37 w6x38 w6x39 w6x40 w6x41 w6x42 w6x43 w6"
+     },
+     "drawnCursor": {"row": 21, "column": 52}
+    },
+    {
+     "label": "v06s",
+     "input": {"keys": ["Enter"], "readAfterMs": 600},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "0": "",
+      "1": "",
+      "2": "∷ Unknown command: /zz05",
+      "3": "",
+      "4": "∷ Args from unknown skill: w5x01 w5x02 w5x03 w5x04 w5x05 w5x06 w5x07",
+      "5": "  w5x08 w5x09 w5x10 w5x11 w5x12 w5x13 w5x14 w5x15 w5x16 w5x17 w5x18",
+      "6": "  w5x19 w5x20 w5x21 w5x22 w5x23 w5x24 w5x25 w5x26 w5x27 w5x28 w5x29",
+      "7": "  w5x30 w5x31 w5x32 w5x33 w5x34 w5x35 w5x36 w5x37 w5x38 w5x39 w5x40",
+      "8": "  w5x41 w5x42 w5x43 w5x44 w5x45 w5x46 w5x47 w5x48 w5x49 w5x50 w5x51",
+      "9": "  w5x52 w5x53 w5x54 w5x55 w5x56 w5x57 w5x58 w5x59 w5x60 w5x61 w5x62",
+      "10": "  w5x63 w5",
+      "11": "",
+      "12": "∷ Unknown command: /zz06",
+      "13": "",
+      "14": "∷ Args from unknown skill: w6x01 w6x02 w6x03 w6x04 w6x05 w6x06 w6x07",
+      "15": "  w6x08 w6x09 w6x10 w6x11 w6x12 w6x13 w6x14 w6x15 w6x16 w6x17 w6x18",
+      "16": "  w6x19 w6x20 w6x21 w6x22 w6x23 w6x24 w6x25 w6x26 w6x27 w6x28 w6x29",
+      "17": "  w6x30 w6x31 w6x32 w6x33 w6x34 w6x35 w6x36 w6x37 w6x38 w6x39 w6x40",
+      "18": "  w6x41 w6x42 w6x43 w6",
+      "19": "",
+      "20": "{ruleFullWidth}",
+      "21": "❯"
+     },
+     "drawnCursor": {"row": 21, "column": 2}
+    },
+    {
+     "label": "v07",
+     "input": {
+      "text": "/zz07 w7x01 w7x02 w7x03 w7x04 w7x05 w7x06 w7x07 w7x08 w7x09 w7x10 w7x11 w7x12 w7x13 w7x14 w7x15 w7x16 w7x17 w7x18 w7x19 w7x20 w7x21 w7x22 w7x23 w7x24 w7x25",
+      "readAfterMs": 300
+     },
+     "draft": "/zz07 w7x01 w7x02 w7x03 w7x04 w7x05 w7x06 w7x07 w7x08 w7x09 w7x10 w7x11",
+     "selected": null,
+     "rowsChanged": {
+      "2": "∷ Args from unknown skill: w5x01 w5x02 w5x03 w5x04 w5x05 w5x06 w5x07",
+      "3": "  w5x08 w5x09 w5x10 w5x11 w5x12 w5x13 w5x14 w5x15 w5x16 w5x17 w5x18",
+      "4": "  w5x19 w5x20 w5x21 w5x22 w5x23 w5x24 w5x25 w5x26 w5x27 w5x28 w5x29",
+      "5": "  w5x30 w5x31 w5x32 w5x33 w5x34 w5x35 w5x36 w5x37 w5x38 w5x39 w5x40",
+      "6": "  w5x41 w5x42 w5x43 w5x44 w5x45 w5x46 w5x47 w5x48 w5x49 w5x50 w5x51",
+      "7": "  w5x52 w5x53 w5x54 w5x55 w5x56 w5x57 w5x58 w5x59 w5x60 w5x61 w5x62",
+      "8": "  w5x63 w5",
+      "9": "",
+      "10": "∷ Unknown command: /zz06",
+      "12": "∷ Args from unknown skill: w6x01 w6x02 w6x03 w6x04 w6x05 w6x06 w6x07",
+      "13": "  w6x08 w6x09 w6x10 w6x11 w6x12 w6x13 w6x14 w6x15 w6x16 w6x17 w6x18",
+      "14": "  w6x19 w6x20 w6x21 w6x22 w6x23 w6x24 w6x25 w6x26 w6x27 w6x28 w6x29",
+      "15": "  w6x30 w6x31 w6x32 w6x33 w6x34 w6x35 w6x36 w6x37 w6x38 w6x39 w6x40",
+      "16": "  w6x41 w6x42 w6x43 w6",
+      "17": "",
+      "18": "{ruleFullWidth}",
+      "19": "❯ /zz07 w7x01 w7x02 w7x03 w7x04 w7x05 w7x06 w7x07 w7x08 w7x09 w7x10 w7x11",
+      "20": "  w7x12 w7x13 w7x14 w7x15 w7x16 w7x17 w7x18 w7x19 w7x20 w7x21 w7x22 w7x23",
+      "21": "  w7x24 w7x25"
+     },
+     "drawnCursor": {"row": 21, "column": 13}
+    },
+    {
+     "label": "v07s",
+     "input": {"keys": ["Enter"], "readAfterMs": 600},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "0": "  w5x19 w5x20 w5x21 w5x22 w5x23 w5x24 w5x25 w5x26 w5x27 w5x28 w5x29",
+      "1": "  w5x30 w5x31 w5x32 w5x33 w5x34 w5x35 w5x36 w5x37 w5x38 w5x39 w5x40",
+      "2": "  w5x41 w5x42 w5x43 w5x44 w5x45 w5x46 w5x47 w5x48 w5x49 w5x50 w5x51",
+      "3": "  w5x52 w5x53 w5x54 w5x55 w5x56 w5x57 w5x58 w5x59 w5x60 w5x61 w5x62",
+      "4": "  w5x63 w5",
+      "5": "",
+      "6": "∷ Unknown command: /zz06",
+      "7": "",
+      "8": "∷ Args from unknown skill: w6x01 w6x02 w6x03 w6x04 w6x05 w6x06 w6x07",
+      "9": "  w6x08 w6x09 w6x10 w6x11 w6x12 w6x13 w6x14 w6x15 w6x16 w6x17 w6x18",
+      "10": "  w6x19 w6x20 w6x21 w6x22 w6x23 w6x24 w6x25 w6x26 w6x27 w6x28 w6x29",
+      "11": "  w6x30 w6x31 w6x32 w6x33 w6x34 w6x35 w6x36 w6x37 w6x38 w6x39 w6x40",
+      "12": "  w6x41 w6x42 w6x43 w6",
+      "13": "",
+      "14": "∷ Unknown command: /zz07",
+      "15": "",
+      "16": "∷ Args from unknown skill: w7x01 w7x02 w7x03 w7x04 w7x05 w7x06 w7x07",
+      "17": "  w7x08 w7x09 w7x10 w7x11 w7x12 w7x13 w7x14 w7x15 w7x16 w7x17 w7x18",
+      "18": "  w7x19 w7x20 w7x21 w7x22 w7x23 w7x24 w7x25",
+      "19": "",
+      "20": "{ruleFullWidth}",
+      "21": "❯"
+     },
+     "drawnCursor": {"row": 21, "column": 2}
+    },
+    {
+     "label": "v08",
+     "input": {"text": "/zz08 w8x01 w8x02 w8x03 w8x04 w8x05 w8x06 w8x0", "readAfterMs": 300},
+     "draft": "/zz08 w8x01 w8x02 w8x03 w8x04 w8x05 w8x06 w8x0",
+     "selected": null,
+     "rowsChanged": {"21": "❯ /zz08 w8x01 w8x02 w8x03 w8x04 w8x05 w8x06 w8x0"},
+     "drawnCursor": {"row": 21, "column": 48}
+    },
+    {
+     "label": "v08s",
+     "input": {"keys": ["Enter"], "readAfterMs": 600},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "0": "",
+      "1": "",
+      "2": "∷ Unknown command: /zz06",
+      "3": "",
+      "4": "∷ Args from unknown skill: w6x01 w6x02 w6x03 w6x04 w6x05 w6x06 w6x07",
+      "5": "  w6x08 w6x09 w6x10 w6x11 w6x12 w6x13 w6x14 w6x15 w6x16 w6x17 w6x18",
+      "6": "  w6x19 w6x20 w6x21 w6x22 w6x23 w6x24 w6x25 w6x26 w6x27 w6x28 w6x29",
+      "7": "  w6x30 w6x31 w6x32 w6x33 w6x34 w6x35 w6x36 w6x37 w6x38 w6x39 w6x40",
+      "8": "  w6x41 w6x42 w6x43 w6",
+      "9": "",
+      "10": "∷ Unknown command: /zz07",
+      "11": "",
+      "12": "∷ Args from unknown skill: w7x01 w7x02 w7x03 w7x04 w7x05 w7x06 w7x07",
+      "13": "  w7x08 w7x09 w7x10 w7x11 w7x12 w7x13 w7x14 w7x15 w7x16 w7x17 w7x18",
+      "14": "  w7x19 w7x20 w7x21 w7x22 w7x23 w7x24 w7x25",
+      "16": "∷ Unknown command: /zz08",
+      "17": "",
+      "18": "∷ Args from unknown skill: w8x01 w8x02 w8x03 w8x04 w8x05 w8x06 w8x0",
+      "21": "❯"
+     },
+     "drawnCursor": {"row": 21, "column": 2}
+    },
+    {
+     "label": "v09",
+     "input": {
+      "text": "/zz09 w9x01 w9x02 w9x03 w9x04 w9x05 w9x06 w9x07 w9x08 w9x09 w9x10 w9x11 w9x12 w9x13 w9x14 w9x15 w9x16 w9x17 w9x18 w9x19 w9x20 w9x21 w9x22 w9x23 w9x24 w9x25 w9x26 w9x27 w9x28 w9x29 w9x30 w9x31 w9x32 w9x33 w9x34 w9x35 w9x36 w9x37 w9x38 w9x39 w9x40 w9x41 w9x42 w9x43 w9x44 w9x45 w9x46 w9x47 w9x48 w9x49 w9x50 w9x51 w9x52 w9x53 w9x54 w9x55 w9x56 w9x57 w9x58 w9x59 w9x60 w9x61 w9x62 w9x63 w9",
+      "readAfterMs": 300
+     },
+     "draft": "/zz09 w9x01 w9x02 w9x03 w9x04 w9x05 w9x06 w9x07 w9x08 w9x09 w9x10 w9x11",
+     "selected": null,
+     "rowsChanged": {
+      "0": "  w6x08 w6x09 w6x10 w6x11 w6x12 w6x13 w6x14 w6x15 w6x16 w6x17 w6x18",
+      "1": "  w6x19 w6x20 w6x21 w6x22 w6x23 w6x24 w6x25 w6x26 w6x27 w6x28 w6x29",
+      "2": "  w6x30 w6x31 w6x32 w6x33 w6x34 w6x35 w6x36 w6x37 w6x38 w6x39 w6x40",
+      "3": "  w6x41 w6x42 w6x43 w6",
+      "4": "",
+      "5": "∷ Unknown command: /zz07",
+      "6": "",
+      "7": "∷ Args from unknown skill: w7x01 w7x02 w7x03 w7x04 w7x05 w7x06 w7x07",
+      "8": "  w7x08 w7x09 w7x10 w7x11 w7x12 w7x13 w7x14 w7x15 w7x16 w7x17 w7x18",
+      "9": "  w7x19 w7x20 w7x21 w7x22 w7x23 w7x24 w7x25",
+      "10": "",
+      "11": "∷ Unknown command: /zz08",
+      "12": "",
+      "13": "∷ Args from unknown skill: w8x01 w8x02 w8x03 w8x04 w8x05 w8x06 w8x0",
+      "14": "",
+      "15": "{ruleFullWidth}",
+      "16": "❯ /zz09 w9x01 w9x02 w9x03 w9x04 w9x05 w9x06 w9x07 w9x08 w9x09 w9x10 w9x11",
+      "17": "  w9x12 w9x13 w9x14 w9x15 w9x16 w9x17 w9x18 w9x19 w9x20 w9x21 w9x22 w9x23",
+      "18": "  w9x24 w9x25 w9x26 w9x27 w9x28 w9x29 w9x30 w9x31 w9x32 w9x33 w9x34 w9x35",
+      "19": "  w9x36 w9x37 w9x38 w9x39 w9x40 w9x41 w9x42 w9x43 w9x44 w9x45 w9x46 w9x47",
+      "20": "  w9x48 w9x49 w9x50 w9x51 w9x52 w9x53 w9x54 w9x55 w9x56 w9x57 w9x58 w9x59",
+      "21": "  w9x60 w9x61 w9x62 w9x63 w9"
+     },
+     "drawnCursor": {"row": 21, "column": 28}
+    },
+    {
+     "label": "v09s",
+     "input": {"keys": ["Enter"], "readAfterMs": 600},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "0": "",
+      "1": "",
+      "2": "∷ Args from unknown skill: w7x01 w7x02 w7x03 w7x04 w7x05 w7x06 w7x07",
+      "3": "  w7x08 w7x09 w7x10 w7x11 w7x12 w7x13 w7x14 w7x15 w7x16 w7x17 w7x18",
+      "4": "  w7x19 w7x20 w7x21 w7x22 w7x23 w7x24 w7x25",
+      "5": "",
+      "6": "∷ Unknown command: /zz08",
+      "7": "",
+      "8": "∷ Args from unknown skill: w8x01 w8x02 w8x03 w8x04 w8x05 w8x06 w8x0",
+      "9": "",
+      "10": "∷ Unknown command: /zz09",
+      "11": "",
+      "12": "∷ Args from unknown skill: w9x01 w9x02 w9x03 w9x04 w9x05 w9x06 w9x07",
+      "13": "  w9x08 w9x09 w9x10 w9x11 w9x12 w9x13 w9x14 w9x15 w9x16 w9x17 w9x18",
+      "14": "  w9x19 w9x20 w9x21 w9x22 w9x23 w9x24 w9x25 w9x26 w9x27 w9x28 w9x29",
+      "15": "  w9x30 w9x31 w9x32 w9x33 w9x34 w9x35 w9x36 w9x37 w9x38 w9x39 w9x40",
+      "16": "  w9x41 w9x42 w9x43 w9x44 w9x45 w9x46 w9x47 w9x48 w9x49 w9x50 w9x51",
+      "17": "  w9x52 w9x53 w9x54 w9x55 w9x56 w9x57 w9x58 w9x59 w9x60 w9x61 w9x62",
+      "18": "  w9x63 w9",
+      "19": "",
+      "20": "{ruleFullWidth}",
+      "21": "❯"
+     },
+     "drawnCursor": {"row": 21, "column": 2}
+    },
+    {
+     "label": "v10",
+     "input": {
+      "text": "/zz10 w10x01 w10x02 w10x03 w10x04 w10x05 w10x06 w10x07 w10x08 w10x09 w10x10 w10x11 w10x12 w10x13 w10x14 w10x15 w10x16 w10x17 w10x18 w10x19 w10x20 w10x21 w10x22 w10x23 w10x24 w10x25 w10x26 w10x27 w10x28 w10x29 w10x30 w10x31 w10x32 w10x33 w10x34 w10x35 w10x36 w10x37 w",
+      "readAfterMs": 300
+     },
+     "draft": "/zz10 w10x01 w10x02 w10x03 w10x04 w10x05 w10x06 w10x07 w10x08 w10x09 w10x10",
+     "selected": null,
+     "rowsChanged": {
+      "0": "  w7x08 w7x09 w7x10 w7x11 w7x12 w7x13 w7x14 w7x15 w7x16 w7x17 w7x18",
+      "1": "  w7x19 w7x20 w7x21 w7x22 w7x23 w7x24 w7x25",
+      "2": "",
+      "3": "∷ Unknown command: /zz08",
+      "4": "",
+      "5": "∷ Args from unknown skill: w8x01 w8x02 w8x03 w8x04 w8x05 w8x06 w8x0",
+      "6": "",
+      "7": "∷ Unknown command: /zz09",
+      "8": "",
+      "9": "∷ Args from unknown skill: w9x01 w9x02 w9x03 w9x04 w9x05 w9x06 w9x07",
+      "10": "  w9x08 w9x09 w9x10 w9x11 w9x12 w9x13 w9x14 w9x15 w9x16 w9x17 w9x18",
+      "11": "  w9x19 w9x20 w9x21 w9x22 w9x23 w9x24 w9x25 w9x26 w9x27 w9x28 w9x29",
+      "12": "  w9x30 w9x31 w9x32 w9x33 w9x34 w9x35 w9x36 w9x37 w9x38 w9x39 w9x40",
+      "13": "  w9x41 w9x42 w9x43 w9x44 w9x45 w9x46 w9x47 w9x48 w9x49 w9x50 w9x51",
+      "14": "  w9x52 w9x53 w9x54 w9x55 w9x56 w9x57 w9x58 w9x59 w9x60 w9x61 w9x62",
+      "15": "  w9x63 w9",
+      "16": "",
+      "17": "{ruleFullWidth}",
+      "18": "❯ /zz10 w10x01 w10x02 w10x03 w10x04 w10x05 w10x06 w10x07 w10x08 w10x09 w10x10",
+      "19": "  w10x11 w10x12 w10x13 w10x14 w10x15 w10x16 w10x17 w10x18 w10x19 w10x20 w10x21",
+      "20": "  w10x22 w10x23 w10x24 w10x25 w10x26 w10x27 w10x28 w10x29 w10x30 w10x31",
+      "21": "  w10x32 w10x33 w10x34 w10x35 w10x36 w10x37 w"
+     },
+     "drawnCursor": {"row": 21, "column": 45}
+    },
+    {
+     "label": "v10s",
+     "input": {"keys": ["Enter"], "readAfterMs": 600},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "0": "",
+      "1": "",
+      "2": "∷ Unknown command: /zz09",
+      "3": "",
+      "4": "∷ Args from unknown skill: w9x01 w9x02 w9x03 w9x04 w9x05 w9x06 w9x07",
+      "5": "  w9x08 w9x09 w9x10 w9x11 w9x12 w9x13 w9x14 w9x15 w9x16 w9x17 w9x18",
+      "6": "  w9x19 w9x20 w9x21 w9x22 w9x23 w9x24 w9x25 w9x26 w9x27 w9x28 w9x29",
+      "7": "  w9x30 w9x31 w9x32 w9x33 w9x34 w9x35 w9x36 w9x37 w9x38 w9x39 w9x40",
+      "8": "  w9x41 w9x42 w9x43 w9x44 w9x45 w9x46 w9x47 w9x48 w9x49 w9x50 w9x51",
+      "9": "  w9x52 w9x53 w9x54 w9x55 w9x56 w9x57 w9x58 w9x59 w9x60 w9x61 w9x62",
+      "10": "  w9x63 w9",
+      "11": "",
+      "12": "∷ Unknown command: /zz10",
+      "13": "",
+      "14": "∷ Args from unknown skill: w10x01 w10x02 w10x03 w10x04 w10x05 w10x06",
+      "15": "  w10x07 w10x08 w10x09 w10x10 w10x11 w10x12 w10x13 w10x14 w10x15 w10x16",
+      "16": "  w10x17 w10x18 w10x19 w10x20 w10x21 w10x22 w10x23 w10x24 w10x25 w10x26",
+      "17": "  w10x27 w10x28 w10x29 w10x30 w10x31 w10x32 w10x33 w10x34 w10x35 w10x36",
+      "18": "  w10x37 w",
+      "19": "",
+      "20": "{ruleFullWidth}",
+      "21": "❯"
+     },
+     "drawnCursor": {"row": 21, "column": 2}
+    },
+    {
+     "label": "v11",
+     "input": {
+      "text": "/zz11 w11x01 w11x02 w11x03 w11x04 w11x05 w11x06 w11x07 w11x08 w11x09 w11x10 w11x11 w11x12 w11x13 w11x14 w11x15 w11x16 w11x17 w11x18 w11x19 w11x20 w11x21 w11",
+      "readAfterMs": 300
+     },
+     "draft": "/zz11 w11x01 w11x02 w11x03 w11x04 w11x05 w11x06 w11x07 w11x08 w11x09 w11x10",
+     "selected": null,
+     "rowsChanged": {
+      "2": "∷ Args from unknown skill: w9x01 w9x02 w9x03 w9x04 w9x05 w9x06 w9x07",
+      "3": "  w9x08 w9x09 w9x10 w9x11 w9x12 w9x13 w9x14 w9x15 w9x16 w9x17 w9x18",
+      "4": "  w9x19 w9x20 w9x21 w9x22 w9x23 w9x24 w9x25 w9x26 w9x27 w9x28 w9x29",
+      "5": "  w9x30 w9x31 w9x32 w9x33 w9x34 w9x35 w9x36 w9x37 w9x38 w9x39 w9x40",
+      "6": "  w9x41 w9x42 w9x43 w9x44 w9x45 w9x46 w9x47 w9x48 w9x49 w9x50 w9x51",
+      "7": "  w9x52 w9x53 w9x54 w9x55 w9x56 w9x57 w9x58 w9x59 w9x60 w9x61 w9x62",
+      "8": "  w9x63 w9",
+      "9": "",
+      "10": "∷ Unknown command: /zz10",
+      "12": "∷ Args from unknown skill: w10x01 w10x02 w10x03 w10x04 w10x05 w10x06",
+      "13": "  w10x07 w10x08 w10x09 w10x10 w10x11 w10x12 w10x13 w10x14 w10x15 w10x16",
+      "14": "  w10x17 w10x18 w10x19 w10x20 w10x21 w10x22 w10x23 w10x24 w10x25 w10x26",
+      "15": "  w10x27 w10x28 w10x29 w10x30 w10x31 w10x32 w10x33 w10x34 w10x35 w10x36",
+      "16": "  w10x37 w",
+      "17": "",
+      "18": "{ruleFullWidth}",
+      "19": "❯ /zz11 w11x01 w11x02 w11x03 w11x04 w11x05 w11x06 w11x07 w11x08 w11x09 w11x10",
+      "20": "  w11x11 w11x12 w11x13 w11x14 w11x15 w11x16 w11x17 w11x18 w11x19 w11x20 w11x21",
+      "21": "  w11"
+     },
+     "drawnCursor": {"row": 21, "column": 5}
+    },
+    {
+     "label": "v11s",
+     "input": {"keys": ["Enter"], "readAfterMs": 600},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "0": "  w9x19 w9x20 w9x21 w9x22 w9x23 w9x24 w9x25 w9x26 w9x27 w9x28 w9x29",
+      "1": "  w9x30 w9x31 w9x32 w9x33 w9x34 w9x35 w9x36 w9x37 w9x38 w9x39 w9x40",
+      "2": "  w9x41 w9x42 w9x43 w9x44 w9x45 w9x46 w9x47 w9x48 w9x49 w9x50 w9x51",
+      "3": "  w9x52 w9x53 w9x54 w9x55 w9x56 w9x57 w9x58 w9x59 w9x60 w9x61 w9x62",
+      "4": "  w9x63 w9",
+      "5": "",
+      "6": "∷ Unknown command: /zz10",
+      "7": "",
+      "8": "∷ Args from unknown skill: w10x01 w10x02 w10x03 w10x04 w10x05 w10x06",
+      "9": "  w10x07 w10x08 w10x09 w10x10 w10x11 w10x12 w10x13 w10x14 w10x15 w10x16",
+      "10": "  w10x17 w10x18 w10x19 w10x20 w10x21 w10x22 w10x23 w10x24 w10x25 w10x26",
+      "11": "  w10x27 w10x28 w10x29 w10x30 w10x31 w10x32 w10x33 w10x34 w10x35 w10x36",
+      "12": "  w10x37 w",
+      "13": "",
+      "14": "∷ Unknown command: /zz11",
+      "15": "",
+      "16": "∷ Args from unknown skill: w11x01 w11x02 w11x03 w11x04 w11x05 w11x06",
+      "17": "  w11x07 w11x08 w11x09 w11x10 w11x11 w11x12 w11x13 w11x14 w11x15 w11x16",
+      "18": "  w11x17 w11x18 w11x19 w11x20 w11x21 w11",
+      "19": "",
+      "20": "{ruleFullWidth}",
+      "21": "❯"
+     },
+     "drawnCursor": {"row": 21, "column": 2}
+    },
+    {
+     "label": "v12",
+     "input": {"text": "/zz12 w12x01 w12x02 w12x03 w12x04 w12x05 w12x0", "readAfterMs": 300},
+     "draft": "/zz12 w12x01 w12x02 w12x03 w12x04 w12x05 w12x0",
+     "selected": null,
+     "rowsChanged": {"21": "❯ /zz12 w12x01 w12x02 w12x03 w12x04 w12x05 w12x0"},
+     "drawnCursor": {"row": 21, "column": 48}
+    },
+    {
+     "label": "v12s",
+     "input": {"keys": ["Enter"], "readAfterMs": 600},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "0": "",
+      "1": "",
+      "2": "∷ Unknown command: /zz10",
+      "3": "",
+      "4": "∷ Args from unknown skill: w10x01 w10x02 w10x03 w10x04 w10x05 w10x06",
+      "5": "  w10x07 w10x08 w10x09 w10x10 w10x11 w10x12 w10x13 w10x14 w10x15 w10x16",
+      "6": "  w10x17 w10x18 w10x19 w10x20 w10x21 w10x22 w10x23 w10x24 w10x25 w10x26",
+      "7": "  w10x27 w10x28 w10x29 w10x30 w10x31 w10x32 w10x33 w10x34 w10x35 w10x36",
+      "8": "  w10x37 w",
+      "9": "",
+      "10": "∷ Unknown command: /zz11",
+      "11": "",
+      "12": "∷ Args from unknown skill: w11x01 w11x02 w11x03 w11x04 w11x05 w11x06",
+      "13": "  w11x07 w11x08 w11x09 w11x10 w11x11 w11x12 w11x13 w11x14 w11x15 w11x16",
+      "14": "  w11x17 w11x18 w11x19 w11x20 w11x21 w11",
+      "16": "∷ Unknown command: /zz12",
+      "17": "",
+      "18": "∷ Args from unknown skill: w12x01 w12x02 w12x03 w12x04 w12x05 w12x0",
+      "21": "❯"
+     },
+     "drawnCursor": {"row": 21, "column": 2}
+    },
+    {
+     "label": "p1",
+     "input": {"keys": ["PageUp"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "1": "∷ Unknown command: /zz09",
+      "2": "",
+      "3": "∷ Args from unknown skill: w9x01 w9x02 w9x03 w9x04 w9x05 w9x06 w9x07",
+      "4": "  w9x08 w9x09 w9x10 w9x11 w9x12 w9x13 w9x14 w9x15 w9x16 w9x17 w9x18",
+      "5": "  w9x19 w9x20 w9x21 w9x22 w9x23 w9x24 w9x25 w9x26 w9x27 w9x28 w9x29",
+      "6": "  w9x30 w9x31 w9x32 w9x33 w9x34 w9x35 w9x36 w9x37 w9x38 w9x39 w9x40",
+      "7": "  w9x41 w9x42 w9x43 w9x44 w9x45 w9x46 w9x47 w9x48 w9x49 w9x50 w9x51",
+      "8": "  w9x52 w9x53 w9x54 w9x55 w9x56 w9x57 w9x58 w9x59 w9x60 w9x61 w9x62",
+      "9": "  w9x63 w9",
+      "10": "",
+      "11": "∷ Unknown command: /zz10",
+      "12": "",
+      "13": "∷ Args from unknown skill: w10x01 w10x02 w10x03 w10x04 w10x05 w10x06",
+      "14": "  w10x07 w10x08 w10x09 w10x10 w10x11 w10x12 w10x13 w10x14 w10x15 w10x16",
+      "15": "  w10x17 w10x18 w10x19 w10x20 w10x21 w10x22 w10x23 w10x24 w10x25 w10x26",
+      "16": "  w10x27 w10x28 w10x29 w10x30 w10x31 w10x32 w10x33 w10x34 w10x35 w10x36",
+      "17": "  w10x37 w",
+      "18": "                           Jump to bottom (ctrl+End) ↓"
+     },
+     "drawnCursor": {"row": 21, "column": 2}
+    },
+    {
+     "label": "p2",
+     "input": {"keys": ["PageUp"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "1": "",
+      "2": "∷ Args from unknown skill: w7x01 w7x02 w7x03 w7x04 w7x05 w7x06 w7x07",
+      "3": "  w7x08 w7x09 w7x10 w7x11 w7x12 w7x13 w7x14 w7x15 w7x16 w7x17 w7x18",
+      "4": "  w7x19 w7x20 w7x21 w7x22 w7x23 w7x24 w7x25",
+      "5": "",
+      "6": "∷ Unknown command: /zz08",
+      "7": "",
+      "8": "∷ Args from unknown skill: w8x01 w8x02 w8x03 w8x04 w8x05 w8x06 w8x0",
+      "9": "",
+      "10": "∷ Unknown command: /zz09",
+      "11": "",
+      "12": "∷ Args from unknown skill: w9x01 w9x02 w9x03 w9x04 w9x05 w9x06 w9x07",
+      "13": "  w9x08 w9x09 w9x10 w9x11 w9x12 w9x13 w9x14 w9x15 w9x16 w9x17 w9x18",
+      "14": "  w9x19 w9x20 w9x21 w9x22 w9x23 w9x24 w9x25 w9x26 w9x27 w9x28 w9x29",
+      "15": "  w9x30 w9x31 w9x32 w9x33 w9x34 w9x35 w9x36 w9x37 w9x38 w9x39 w9x40",
+      "16": "  w9x41 w9x42 w9x43 w9x44 w9x45 w9x46 w9x47 w9x48 w9x49 w9x50 w9x51",
+      "17": "  w9x52 w9x53 w9x54 w9x55 w9x56 w9x57 w9x58 w9x59 w9x60 w9x61 w9x62",
+      "18": "  w9x63 w9                 Jump to bottom (ctrl+End) ↓"
+     },
+     "drawnCursor": {"row": 21, "column": 2}
+    },
+    {
+     "label": "p3",
+     "input": {"keys": ["PageUp"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "1": "∷ Unknown command: /zz06",
+      "2": "",
+      "3": "∷ Args from unknown skill: w6x01 w6x02 w6x03 w6x04 w6x05 w6x06 w6x07",
+      "4": "  w6x08 w6x09 w6x10 w6x11 w6x12 w6x13 w6x14 w6x15 w6x16 w6x17 w6x18",
+      "5": "  w6x19 w6x20 w6x21 w6x22 w6x23 w6x24 w6x25 w6x26 w6x27 w6x28 w6x29",
+      "6": "  w6x30 w6x31 w6x32 w6x33 w6x34 w6x35 w6x36 w6x37 w6x38 w6x39 w6x40",
+      "7": "  w6x41 w6x42 w6x43 w6",
+      "8": "",
+      "9": "∷ Unknown command: /zz07",
+      "10": "",
+      "11": "∷ Args from unknown skill: w7x01 w7x02 w7x03 w7x04 w7x05 w7x06 w7x07",
+      "12": "  w7x08 w7x09 w7x10 w7x11 w7x12 w7x13 w7x14 w7x15 w7x16 w7x17 w7x18",
+      "13": "  w7x19 w7x20 w7x21 w7x22 w7x23 w7x24 w7x25",
+      "14": "",
+      "15": "∷ Unknown command: /zz08",
+      "16": "",
+      "17": "∷ Args from unknown skill: w8x01 w8x02 w8x03 w8x04 w8x05 w8x06 w8x0",
+      "18": "                           Jump to bottom (ctrl+End) ↓"
+     },
+     "drawnCursor": {"row": 21, "column": 2}
+    },
+    {
+     "label": "p4",
+     "input": {"keys": ["PageDown"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "1": "",
+      "2": "∷ Args from unknown skill: w7x01 w7x02 w7x03 w7x04 w7x05 w7x06 w7x07",
+      "3": "  w7x08 w7x09 w7x10 w7x11 w7x12 w7x13 w7x14 w7x15 w7x16 w7x17 w7x18",
+      "4": "  w7x19 w7x20 w7x21 w7x22 w7x23 w7x24 w7x25",
+      "5": "",
+      "6": "∷ Unknown command: /zz08",
+      "7": "",
+      "8": "∷ Args from unknown skill: w8x01 w8x02 w8x03 w8x04 w8x05 w8x06 w8x0",
+      "9": "",
+      "10": "∷ Unknown command: /zz09",
+      "11": "",
+      "12": "∷ Args from unknown skill: w9x01 w9x02 w9x03 w9x04 w9x05 w9x06 w9x07",
+      "13": "  w9x08 w9x09 w9x10 w9x11 w9x12 w9x13 w9x14 w9x15 w9x16 w9x17 w9x18",
+      "14": "  w9x19 w9x20 w9x21 w9x22 w9x23 w9x24 w9x25 w9x26 w9x27 w9x28 w9x29",
+      "15": "  w9x30 w9x31 w9x32 w9x33 w9x34 w9x35 w9x36 w9x37 w9x38 w9x39 w9x40",
+      "16": "  w9x41 w9x42 w9x43 w9x44 w9x45 w9x46 w9x47 w9x48 w9x49 w9x50 w9x51",
+      "17": "  w9x52 w9x53 w9x54 w9x55 w9x56 w9x57 w9x58 w9x59 w9x60 w9x61 w9x62",
+      "18": "  w9x63 w9                 Jump to bottom (ctrl+End) ↓"
+     },
+     "drawnCursor": {"row": 21, "column": 2}
+    },
+    {
+     "label": "p5",
+     "input": {"keys": ["PageDown"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "1": "∷ Unknown command: /zz09",
+      "2": "",
+      "3": "∷ Args from unknown skill: w9x01 w9x02 w9x03 w9x04 w9x05 w9x06 w9x07",
+      "4": "  w9x08 w9x09 w9x10 w9x11 w9x12 w9x13 w9x14 w9x15 w9x16 w9x17 w9x18",
+      "5": "  w9x19 w9x20 w9x21 w9x22 w9x23 w9x24 w9x25 w9x26 w9x27 w9x28 w9x29",
+      "6": "  w9x30 w9x31 w9x32 w9x33 w9x34 w9x35 w9x36 w9x37 w9x38 w9x39 w9x40",
+      "7": "  w9x41 w9x42 w9x43 w9x44 w9x45 w9x46 w9x47 w9x48 w9x49 w9x50 w9x51",
+      "8": "  w9x52 w9x53 w9x54 w9x55 w9x56 w9x57 w9x58 w9x59 w9x60 w9x61 w9x62",
+      "9": "  w9x63 w9",
+      "10": "",
+      "11": "∷ Unknown command: /zz10",
+      "12": "",
+      "13": "∷ Args from unknown skill: w10x01 w10x02 w10x03 w10x04 w10x05 w10x06",
+      "14": "  w10x07 w10x08 w10x09 w10x10 w10x11 w10x12 w10x13 w10x14 w10x15 w10x16",
+      "15": "  w10x17 w10x18 w10x19 w10x20 w10x21 w10x22 w10x23 w10x24 w10x25 w10x26",
+      "16": "  w10x27 w10x28 w10x29 w10x30 w10x31 w10x32 w10x33 w10x34 w10x35 w10x36",
+      "17": "  w10x37 w",
+      "18": "                           Jump to bottom (ctrl+End) ↓"
+     },
+     "drawnCursor": {"row": 21, "column": 2}
+    },
+    {
+     "label": "p6",
+     "input": {"keys": ["PageDown"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "1": "",
+      "2": "∷ Unknown command: /zz10",
+      "3": "",
+      "4": "∷ Args from unknown skill: w10x01 w10x02 w10x03 w10x04 w10x05 w10x06",
+      "5": "  w10x07 w10x08 w10x09 w10x10 w10x11 w10x12 w10x13 w10x14 w10x15 w10x16",
+      "6": "  w10x17 w10x18 w10x19 w10x20 w10x21 w10x22 w10x23 w10x24 w10x25 w10x26",
+      "7": "  w10x27 w10x28 w10x29 w10x30 w10x31 w10x32 w10x33 w10x34 w10x35 w10x36",
+      "8": "  w10x37 w",
+      "9": "",
+      "10": "∷ Unknown command: /zz11",
+      "11": "",
+      "12": "∷ Args from unknown skill: w11x01 w11x02 w11x03 w11x04 w11x05 w11x06",
+      "13": "  w11x07 w11x08 w11x09 w11x10 w11x11 w11x12 w11x13 w11x14 w11x15 w11x16",
+      "14": "  w11x17 w11x18 w11x19 w11x20 w11x21 w11",
+      "15": "",
+      "16": "∷ Unknown command: /zz12",
+      "17": "",
+      "18": "∷ Args from unknown skill: w12x01 w12x02 w12x03 w12x04 w12x05 w12x0"
+     },
+     "drawnCursor": {"row": 21, "column": 2}
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": [
+    "/nosuchthing1",
+    "/nosuchthing2",
+    "/nosuchthing3",
+    "/nosuchthing4",
+    "/nosuchthing5",
+    "/nosuchthing6",
+    "/nosuchthing7",
+    "/nosuchthing8",
+    "/nosuchthing9",
+    "/nosuchthing10",
+    "/nosuchthing11",
+    "/nosuchthing12",
+    "/nosuchthing13",
+    "/nosuchthing14",
+    "/zz01 w1x01 w1x02 w1x03 w1x04 w1x05 w1x06 w1x07 w1x08 w1x09 w1x10 w1x11 w1x12 w1x13 w1x14 w1x15 w1x16 w1x17 w1x18 w1x19 w1x20 w1x21 w1x22 w1x23 w1x24 w1x25 w1x26 w1x27 w1x28 w1x29 w1x30 w1x31 w1x32 w1x33 w1x34 w1x35 w1x36 w1x37 w1x38 w1x39 w1x40 w1x41 w1x42 w1x43 w1x44 w1x45 w1x46 w1x47 w1x48 w1x49 w1x50 w1x51 w1x52 w1x53 w1x54 w1x55 w1x56 w1x57 w1x58 w1x59 w1x60 w1x61 w1x62 w1x63 w1",
+    "/zz02 w2x01 w2x02 w2x03 w2x04 w2x05 w2x06 w2x07 w2x08 w2x09 w2x10 w2x11 w2x12 w2x13 w2x14 w2x15 w2x16 w2x17 w2x18 w2x19 w2x20 w2x21 w2x22 w2x23 w2x24 w2x25 w2x26 w2x27 w2x28 w2x29 w2x30 w2x31 w2x32 w2x33 w2x34 w2x35 w2x36 w2x37 w2x38 w2x39 w2x40 w2x41 w2x42 w2x43 w2",
+    "/zz03 w3x01 w3x02 w3x03 w3x04 w3x05 w3x06 w3x07 w3x08 w3x09 w3x10 w3x11 w3x12 w3x13 w3x14 w3x15 w3x16 w3x17 w3x18 w3x19 w3x20 w3x21 w3x22 w3x23 w3x24 w3x25",
+    "/zz04 w4x01 w4x02 w4x03 w4x04 w4x05 w4x06 w4x0",
+    "/zz05 w5x01 w5x02 w5x03 w5x04 w5x05 w5x06 w5x07 w5x08 w5x09 w5x10 w5x11 w5x12 w5x13 w5x14 w5x15 w5x16 w5x17 w5x18 w5x19 w5x20 w5x21 w5x22 w5x23 w5x24 w5x25 w5x26 w5x27 w5x28 w5x29 w5x30 w5x31 w5x32 w5x33 w5x34 w5x35 w5x36 w5x37 w5x38 w5x39 w5x40 w5x41 w5x42 w5x43 w5x44 w5x45 w5x46 w5x47 w5x48 w5x49 w5x50 w5x51 w5x52 w5x53 w5x54 w5x55 w5x56 w5x57 w5x58 w5x59 w5x60 w5x61 w5x62 w5x63 w5",
+    "/zz06 w6x01 w6x02 w6x03 w6x04 w6x05 w6x06 w6x07 w6x08 w6x09 w6x10 w6x11 w6x12 w6x13 w6x14 w6x15 w6x16 w6x17 w6x18 w6x19 w6x20 w6x21 w6x22 w6x23 w6x24 w6x25 w6x26 w6x27 w6x28 w6x29 w6x30 w6x31 w6x32 w6x33 w6x34 w6x35 w6x36 w6x37 w6x38 w6x39 w6x40 w6x41 w6x42 w6x43 w6",
+    "/zz07 w7x01 w7x02 w7x03 w7x04 w7x05 w7x06 w7x07 w7x08 w7x09 w7x10 w7x11 w7x12 w7x13 w7x14 w7x15 w7x16 w7x17 w7x18 w7x19 w7x20 w7x21 w7x22 w7x23 w7x24 w7x25",
+    "/zz08 w8x01 w8x02 w8x03 w8x04 w8x05 w8x06 w8x0",
+    "/zz09 w9x01 w9x02 w9x03 w9x04 w9x05 w9x06 w9x07 w9x08 w9x09 w9x10 w9x11 w9x12 w9x13 w9x14 w9x15 w9x16 w9x17 w9x18 w9x19 w9x20 w9x21 w9x22 w9x23 w9x24 w9x25 w9x26 w9x27 w9x28 w9x29 w9x30 w9x31 w9x32 w9x33 w9x34 w9x35 w9x36 w9x37 w9x38 w9x39 w9x40 w9x41 w9x42 w9x43 w9x44 w9x45 w9x46 w9x47 w9x48 w9x49 w9x50 w9x51 w9x52 w9x53 w9x54 w9x55 w9x56 w9x57 w9x58 w9x59 w9x60 w9x61 w9x62 w9x63 w9",
+    "/zz10 w10x01 w10x02 w10x03 w10x04 w10x05 w10x06 w10x07 w10x08 w10x09 w10x10 w10x11 w10x12 w10x13 w10x14 w10x15 w10x16 w10x17 w10x18 w10x19 w10x20 w10x21 w10x22 w10x23 w10x24 w10x25 w10x26 w10x27 w10x28 w10x29 w10x30 w10x31 w10x32 w10x33 w10x34 w10x35 w10x36 w10x37 w",
+    "/zz11 w11x01 w11x02 w11x03 w11x04 w11x05 w11x06 w11x07 w11x08 w11x09 w11x10 w11x11 w11x12 w11x13 w11x14 w11x15 w11x16 w11x17 w11x18 w11x19 w11x20 w11x21 w11",
+    "/zz12 w12x01 w12x02 w12x03 w12x04 w12x05 w12x0"
+   ],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  }
+ ],
+ "topRow": {
+  "launch-2": [
+   {"reading": "u01s", "offset": 0, "rowZeroOfTranscript": "blank", "lastRowOnly": false},
+   {"reading": "u02s", "offset": 0, "rowZeroOfTranscript": "blank", "lastRowOnly": false},
+   {"reading": "u03s", "offset": 0, "rowZeroOfTranscript": "blank", "lastRowOnly": false},
+   {"reading": "u04s", "offset": 0, "rowZeroOfTranscript": "blank", "lastRowOnly": false},
+   {"reading": "u05s", "offset": 0, "rowZeroOfTranscript": "blank", "lastRowOnly": false},
+   {"reading": "u06s", "offset": 0, "rowZeroOfTranscript": "blank", "lastRowOnly": false},
+   {"reading": "u07s", "offset": 0, "rowZeroOfTranscript": "blank", "lastRowOnly": false},
+   {"reading": "u08s", "offset": 2, "rowZeroOfTranscript": "row 2 of a 3-row entry", "lastRowOnly": false},
+   {"reading": "u09s", "offset": 4, "rowZeroOfTranscript": "blank", "lastRowOnly": false},
+   {
+    "reading": "u10s",
+    "offset": 6,
+    "rowZeroOfTranscript": "one-row entry",
+    "lastRowOnly": true,
+    "differingRows": [{"row": 0, "expected": "∷ Unknown command: /nosuchthing1", "shown": ""}]
+   },
+   {
+    "reading": "u11s",
+    "offset": 8,
+    "rowZeroOfTranscript": "one-row entry",
+    "lastRowOnly": true,
+    "differingRows": [{"row": 0, "expected": "∷ Unknown command: /nosuchthing2", "shown": ""}]
+   },
+   {
+    "reading": "u12s",
+    "offset": 10,
+    "rowZeroOfTranscript": "one-row entry",
+    "lastRowOnly": true,
+    "differingRows": [{"row": 0, "expected": "∷ Unknown command: /nosuchthing3", "shown": ""}]
+   },
+   {
+    "reading": "u13s",
+    "offset": 12,
+    "rowZeroOfTranscript": "one-row entry",
+    "lastRowOnly": true,
+    "differingRows": [{"row": 0, "expected": "∷ Unknown command: /nosuchthing4", "shown": ""}]
+   },
+   {
+    "reading": "u14s",
+    "offset": 14,
+    "rowZeroOfTranscript": "one-row entry",
+    "lastRowOnly": true,
+    "differingRows": [{"row": 0, "expected": "∷ Unknown command: /nosuchthing5", "shown": ""}]
+   }
+  ],
+  "launch-3": [
+   {"reading": "v01s", "offset": 0, "rowZeroOfTranscript": "blank", "lastRowOnly": false},
+   {"reading": "v02s", "offset": 4, "rowZeroOfTranscript": "blank", "lastRowOnly": false},
+   {"reading": "v03s", "offset": 10, "rowZeroOfTranscript": "row 3 of a 7-row entry", "lastRowOnly": false},
+   {
+    "reading": "v04s",
+    "offset": 14,
+    "rowZeroOfTranscript": "row 7 of a 7-row entry",
+    "lastRowOnly": true,
+    "differingRows": [{"row": 0, "expected": "  w1x63 w1", "shown": ""}]
+   },
+   {
+    "reading": "v05s",
+    "offset": 24,
+    "rowZeroOfTranscript": "one-row entry",
+    "lastRowOnly": true,
+    "differingRows": [{"row": 0, "expected": "∷ Unknown command: /zz03", "shown": ""}]
+   },
+   {
+    "reading": "v06s",
+    "offset": 32,
+    "rowZeroOfTranscript": "one-row entry",
+    "lastRowOnly": true,
+    "differingRows": [
+     {
+      "row": 0,
+      "expected": "∷ Args from unknown skill: w4x01 w4x02 w4x03 w4x04 w4x05 w4x06 w4x0",
+      "shown": ""
+     }
+    ]
+   },
+   {"reading": "v07s", "offset": 38, "rowZeroOfTranscript": "row 3 of a 7-row entry", "lastRowOnly": false},
+   {
+    "reading": "v08s",
+    "offset": 42,
+    "rowZeroOfTranscript": "row 7 of a 7-row entry",
+    "lastRowOnly": true,
+    "differingRows": [{"row": 0, "expected": "  w5x63 w5", "shown": ""}]
+   },
+   {
+    "reading": "v09s",
+    "offset": 52,
+    "rowZeroOfTranscript": "one-row entry",
+    "lastRowOnly": true,
+    "differingRows": [{"row": 0, "expected": "∷ Unknown command: /zz07", "shown": ""}]
+   },
+   {
+    "reading": "v10s",
+    "offset": 60,
+    "rowZeroOfTranscript": "one-row entry",
+    "lastRowOnly": true,
+    "differingRows": [
+     {
+      "row": 0,
+      "expected": "∷ Args from unknown skill: w8x01 w8x02 w8x03 w8x04 w8x05 w8x06 w8x0",
+      "shown": ""
+     }
+    ]
+   },
+   {"reading": "v11s", "offset": 66, "rowZeroOfTranscript": "row 3 of a 7-row entry", "lastRowOnly": false},
+   {
+    "reading": "v12s",
+    "offset": 70,
+    "rowZeroOfTranscript": "row 7 of a 7-row entry",
+    "lastRowOnly": true,
+    "differingRows": [{"row": 0, "expected": "  w9x63 w9", "shown": ""}]
+   },
+   {"reading": "p1", "offset": 61, "rowZeroOfTranscript": "blank", "lastRowOnly": false},
+   {
+    "reading": "p2",
+    "offset": 52,
+    "rowZeroOfTranscript": "one-row entry",
+    "lastRowOnly": true,
+    "differingRows": [{"row": 0, "expected": "∷ Unknown command: /zz07", "shown": ""}]
+   },
+   {"reading": "p3", "offset": 43, "rowZeroOfTranscript": "blank", "lastRowOnly": false},
+   {
+    "reading": "p4",
+    "offset": 52,
+    "rowZeroOfTranscript": "one-row entry",
+    "lastRowOnly": true,
+    "differingRows": [{"row": 0, "expected": "∷ Unknown command: /zz07", "shown": ""}]
+   },
+   {"reading": "p5", "offset": 61, "rowZeroOfTranscript": "blank", "lastRowOnly": false},
+   {
+    "reading": "p6",
+    "offset": 70,
+    "rowZeroOfTranscript": "row 7 of a 7-row entry",
+    "lastRowOnly": true,
+    "differingRows": [{"row": 0, "expected": "  w9x63 w9", "shown": ""}]
+   }
+  ]
+ },
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-120x40.json: in built-in descriptions {productName} stands for the product name, {assistantName} for the assistant's name, {activeModelLabel} for the active model's label and {instructionsFile} for the instructions file's name (ADR 0001); in this fixture every occurrence of the assistant's name in a description is {assistantName}, as in fixtures/discovery/menu-and-mention-list-40x20.json, and 'Anthropic' is recorded as shown. {productName[0:k]}… is the product name cut after k characters with '…'. {bundledSkillDescription '/name' line k} stands for the k-th row of a bundled skill's description and ' cut' marks a row that ends with '…'; that text is not copied. {ruleFullWidth} is a rule of '─' across the whole width. {workspace} is the launch folder and {runDir} the run directory, both with backslashes; {workspace[0:n]}… is the launch folder cut after n characters with '…', as in fixtures/terminal/classic-header-path.json. {logo}, {version}, {activeModelLabel} and {billingLabel} in header rows follow fixtures/terminal/relaunch-trusted-workspace.json.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), as in fixtures/terminal/composer-editing-120x40.json; prompt echoes in the transcript use an ordinary space. drawnCursor is the single inverse cell the comparator draws as its cursor.",
+  "Step inputs: text is typed in one write at the cursor; with charGapMs it is sent as one write per character, charGapMs ms apart. writes lists separate writes of typed text: the first, then each afterMs ms after the previous one was written, without waiting for output in between. paste is pasted text, sent in one write between ESC [200~ and ESC [201~ (the comparator had turned bracketed paste on). keys are sent in order, gapMs apart when given; repeat n sends the key n times, one press at a time once the screen has settled (200 ms of quiet). A reading is taken readAfterMs (500 when not given) after the output that followed the input settled: 400 ms of quiet, or 1500 ms for an Enter that submits. An input {} is a reading with no other input, readAfterMs after the previous reading.",
+  "afterDraft \"\" means the driver first deleted the previous draft with Backspace presses (at least two more than its length) and checked that the composer was empty in both runs before typing; clearDraft marks a reading after such a deletion with no other input.",
+  "startRows gives the whole screen at the composer before the launch's first step, with startDrawnCursor. Each step's rowsChanged lists the rows of the whole screen that differ from the previous reading (from startRows for the first step), after the substitutions; '' marks a row that became blank, and unlisted rows are unchanged. rowsChangedAfterEachPress does the same after each press of a repeat.",
+  "The effort notice, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json; the effort notice row is listed only when a list row or notice holds it, and footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch added, modified or removed, read from the step snapshots and the watcher; timedTemp lists the file-watch probe claude/fswatch-probe-{hex12}/ and its file probe. Both are timed effects, observed but not compared (ADR 0015); sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {hex12} and gives the order of the writes.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
+  "proxyEvents lists the connections the refusing logger received during the launch; empty means none. They depend on launch 1 having recorded the marketplace attempt (conditions).",
+  "historyAfterLaunch gives the display field of every line of the profile's history.jsonl after the launch, oldest first, read from the copies conpty-capture keeps; null means the file did not exist.",
+  "A step's draft and selected are read from its rows: draft is the text after the composer's prompt on its first row (null when no composer is drawn), including an argument hint drawn after the typed text (the drawn cursor marks where the typed text ends), selected the label of the list entry drawn with '  ❯ ' (null when none).",
+  "In this fixture the identity placeholders are used in every row, not only in menu rows: the product name is {productName}, the assistant's name {assistantName} and the active model's label {activeModelLabel}.",
+  "topRow gives, for each reading after a submit (u…s, v…s) or a PageUp or PageDown (p1-p6), the scroll offset (the number of transcript rows above the screen's row 0, the header's first row counted as transcript row 0) and what the whole transcript holds at the screen's row 0: 'blank', 'one-row entry', or 'row k of an n-row entry', an entry being a run of non-blank rows (a notice, or an Args notice with its wrapped rows; the header's three rows count as one). lastRowOnly marks an entry whose only row on the screen is its last. differingRows lists the transcript rows the screen shows differently from the whole transcript, with the text expected there. The whole transcript was rebuilt from the readings after each submit, and the offset found by matching the screen's rows with it (driver/toprow.py in the evidence); the row that holds 'Jump to bottom (ctrl+End) ↓' is left out of the comparison. Both runs gave the same topRow."
+ ],
+ "coverage": "Two runs, each in its own fresh run directory (scroll80-1 and scroll80-2 of this evidence), agreed on every listed row, drawn cursor, history line, exit status, file change, mock request and proxy event of every listed launch after the normalizations."
+}

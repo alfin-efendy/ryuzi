@@ -1,0 +1,1528 @@
+{
+ "case": "mention-word-rule-120x40",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "6d71d61c-1d54-41ba-98bc-672ea33ff5ac",
+ "earlierEvidence": {
+  "ac096a73-6694-4201-9f0d-61322a767875": "the first measurement (word-1, word-2). Its driver sent afterMs 0 as a pause step, which put those writes 7-10 ms apart. The re-measurement (evidenceId) agrees with it on every value stated here. Its launch 4 also gave fixed readings for the '@' groups (nothing listed), which this version leaves out (timingDependent)"
+ },
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "fresh profile, home, app data, temporary and workspace directories for each run, all in one run directory under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH (System32, Windows, Wbem, WindowsPowerShell) without git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a refusing loopback logger on the node's assigned proxy port (measured: 127.0.0.1:19121), which answers every connection with 403; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok')",
+  "git egress guard in every launch, although git is not on PATH: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a stub that logs its arguments in the run directory and exits 255; the stub logged nothing in any run",
+  "seeded onboarding: before launch 1 the probe wrote the profile's .claude.json (hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters in customApiKeyResponses.approved, and hasTrustDialogAccepted true for every workspace folder, keyed by the path with forward slashes) and settings.json ({\"theme\": \"auto\"}). No onboarding screen or trust dialog was shown",
+  "launch 1 of every run is the seeded profile's first start: the composer, 8 s idle, then Ctrl+C twice. In it the comparator tried the official plugin marketplace through the proxy (CONNECT downloads.claude.ai:443); git is not on PATH, so the fail reason recorded is git_unavailable, which the logger refused, and recorded the attempt in .claude.json with a retry time. The measured launches are relaunches into that profile within that time (fixtures/discovery/warmup-marketplace-record-120x40.json gives the precondition)",
+  "API key profile without a claude.ai account; default model and effort; ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset",
+  "keys are win32-input-mode records; typed text is sent in one write unless a step's input says otherwise",
+  "a probe watcher polled the profile's top level, sessions/ and backups/ and the temporary directory's claude/ tree about once a millisecond in every launch (as in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc); a load monitor sampled CPU use, and other probe nodes ran on the machine at the same time",
+  "the mock answers every request with a streamed 'ok'",
+  "the terminal is 120x40 from launch 1 on; the default (fullscreen) renderer",
+  "the workspace holds README.md ('# Probe workspace', a blank line, 'Mention probe readme line.'), notes.txt, secret.log, .gitignore listing secret.log, src/lib.rs, src/app/main.rs, src/app/util.rs and docs/guide.md, the files of fixtures/discovery/mention-submit-120x40.json; not a git repository",
+  "the probe contributed no commands, skills, agents, plugins or MCP servers, so 'contributions' is empty",
+  "launch 4 held the probe root's machine-wide serial lock while it ran, as did launch 5, a sweep of short gaps after '@src' that is not a fixture launch (timingDependent); other nodes' timed runs therefore did not overlap them"
+ ],
+ "size": {"columns": 120, "rows": 40},
+ "argv": [],
+ "stdinUtf8": null,
+ "contributions": {},
+ "summary": "the open @ list's word rule: a second part typed in one write while the list is open (an '@' after a path, a bare '@', a bare word after a space or after punctuation), the same parts pasted, the same parts split into two writes or one write per character, and texts typed or pasted into an empty draft",
+ "observed": {
+  "atAfterAPath": "with the list open for '@src\\app\\' or '@src', '@READ' typed in one write lists README.md (the search goes on for the word after the last '@', though that '@' follows a path), and Tab makes the draft '@src\\app\\@README.md' or '@src@README.md' with no space, the README.md row staying. A bare '@' typed in one write closes the list ('@src\\app\\@', '@src@') once the search for its empty query has run (timingDependent). '@src\\app\\@' typed in one write into an empty draft opens nothing, and 'READ' typed after it lists nothing",
+  "bareWordAfterASpace": "with the list open, ' READ' typed in one write lists README.md after '@src\\app\\', '@src' and 'look at @src'; Tab writes 'README.md' in place of 'READ' with no '@' and no space. A space alone typed in one write closes the list. With no list open ('hello' then ' READ') nothing is listed",
+  "afterPunctuation": "with the list open for '@src', ',READ', ';READ', '!READ', '=READ', '+READ' and '、READ' (U+3001) each list README.md, as does ',READ' after '@src\\app\\'; ',@READ' lists it and Tab gives '@src,@README.md'. '(READ' lists nothing and closes the list ('(' is a path character, so the token becomes '@src(READ', static reading). ',' alone closes the list",
+  "folderListing": "'@./' opens the listing of the workspace's own entries (suggestion type 'directory'): 'docs/' selected, then 'src/', 'notes.txt', 'README.md' and 'secret.log' in the window, folders with '/'; ' READ' typed after it in one write closes it",
+  "oneWriteIntoAnEmptyDraft": "'@src\\app\\@READ', 'x@src', '@src READ' and '@src,READ' typed in one write into an empty draft list nothing: no list was open, and the text before the cursor does not end in an '@' at the start or after whitespace with only path characters after it",
+  "pasted": "the second parts pasted (bracketed) while the list is open give the same rows, drafts and drawn cursors as typed in one write: '@READ' after '@src\\app\\' or '@src' lists README.md, a bare '@' or a space closes the list, ' READ', ',READ' and ',@READ' list README.md. Pasted into an empty draft, '@src' opens the list, while '@src\\app\\@READ', '@src READ' and 'x@src' list nothing",
+  "splitWrites": "a second part whose first write leaves no token closes the list with that write, and the rest lists nothing: ' ' then 'READ' as two writes, the second right after the first or after a pause of 20, 100 or 400 ms (measuredGapMs), lists nothing after both writes, as when the space alone is typed (launch 2, step w10b). ' READ' and ',READ' sent one write per character after '@src' (measuredCharGapsMs) list nothing either. A second part that starts with '@' does not close the list with that write, and whether README.md is listed depends on when the rest comes; those groups are not compared (timingDependent). The console's own read boundaries were not controlled: a write delivered in more than one read is approximated here by separate writes"
+ },
+ "staticReading": "chunk-7efwbsvy.js, the composer's suggestion effect, which runs once for each change of the draft (a write the console delivers in one read is one change): with no list open, a file search starts only when the text before the cursor ends in '@' at its start or after whitespace (RTo: (^|[\\s。、？！])@ followed by path characters or a quoted path), and './', '../', '/', '~/', '~', '.' or '..' after that '@' starts a folder listing instead (suggestion type 'directory'). While a file list is open (type 'file'), the token at the cursor (bM with '@' allowed: a quoted @\"…\"; else the last '@' if it is at the start or after whitespace, with the path characters after it; else kTo, (@[pc]*|[pc]+)$, the last '@' and the path characters after it, or a bare run of path characters) goes on as the query without its '@' (cit); when there is no token the search is cancelled and the list closes. An open folder listing (type 'directory') closes on any change that does not start a new search. Path characters pc are letters, digits, marks, '_', '-', '.', '/', '\\', '(', ')', '[', ']', '~' and ':'. Tab on a single suggestion writes it as the common prefix (no space; the search runs again, so the row stays), replacing the token: '@READ' becomes '@README.md' and a bare 'READ' becomes 'README.md' with no '@' added. When a change leaves the token '@' with an empty query, the list is closed only by the debounced search for that query (timingDependent.staticReading).",
+ "launches": [
+  {
+   "name": "launch 2: second parts typed in one write",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "w01a",
+     "input": {"text": "@src\\app\\", "readAfterMs": 1200},
+     "draft": "@src\\app\\",
+     "selected": null,
+     "rowsChanged": {"33": "    + src\\app\\", "34": "    + {tiedFile 1}", "35": "    + {tiedFile 2}", "37": "❯ @src\\app\\"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "w01b",
+     "input": {"text": "@READ", "readAfterMs": 1200},
+     "draft": "@src\\app\\@READ",
+     "selected": null,
+     "rowsChanged": {"33": "", "34": "", "35": "    + README.md", "37": "❯ @src\\app\\@READ"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "w01t",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "@src\\app\\@README.md",
+     "selected": null,
+     "rowsChanged": {"37": "❯ @src\\app\\@README.md"},
+     "drawnCursor": {"row": 37, "column": 21}
+    },
+    {
+     "label": "w02a",
+     "input": {"text": "@src", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    + src\\",
+      "32": "    + src\\app\\",
+      "33": "    + src\\lib.rs",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
+      "37": "❯ @src"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "w02b",
+     "input": {"text": "@READ", "readAfterMs": 1200},
+     "draft": "@src@READ",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "    + README.md", "37": "❯ @src@READ"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "w02t",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "@src@README.md",
+     "selected": null,
+     "rowsChanged": {"37": "❯ @src@README.md"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "w03a",
+     "input": {"text": "@src\\app\\", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src\\app\\",
+     "selected": null,
+     "rowsChanged": {"33": "    + src\\app\\", "34": "    + {tiedFile 1}", "35": "    + {tiedFile 2}", "37": "❯ @src\\app\\"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "w03b",
+     "input": {"text": "@", "readAfterMs": 1200},
+     "draft": "@src\\app\\@",
+     "selected": null,
+     "rowsChanged": {"33": "", "34": "", "35": "", "37": "❯ @src\\app\\@"},
+     "drawnCursor": {"row": 37, "column": 12}
+    },
+    {
+     "label": "w04a",
+     "input": {"text": "@src", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    + src\\",
+      "32": "    + src\\app\\",
+      "33": "    + src\\lib.rs",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
+      "37": "❯ @src"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "w04b",
+     "input": {"text": "@", "readAfterMs": 1200},
+     "draft": "@src@",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "", "37": "❯ @src@"},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "w05a",
+     "input": {"text": "@src\\app\\@", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src\\app\\@",
+     "selected": null,
+     "rowsChanged": {"37": "❯ @src\\app\\@"},
+     "drawnCursor": {"row": 37, "column": 12}
+    },
+    {
+     "label": "w05b",
+     "input": {"text": "READ", "readAfterMs": 1200},
+     "draft": "@src\\app\\@READ",
+     "selected": null,
+     "rowsChanged": {"37": "❯ @src\\app\\@READ"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "w06a",
+     "input": {"text": "@src\\app\\", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src\\app\\",
+     "selected": null,
+     "rowsChanged": {"33": "    + src\\app\\", "34": "    + {tiedFile 1}", "35": "    + {tiedFile 2}", "37": "❯ @src\\app\\"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "w06b",
+     "input": {"text": " READ", "readAfterMs": 1200},
+     "draft": "@src\\app\\ READ",
+     "selected": null,
+     "rowsChanged": {"33": "", "34": "", "35": "    + README.md", "37": "❯ @src\\app\\ READ"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "w06t",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "@src\\app\\ README.md",
+     "selected": null,
+     "rowsChanged": {"37": "❯ @src\\app\\ README.md"},
+     "drawnCursor": {"row": 37, "column": 21}
+    },
+    {
+     "label": "w07a",
+     "input": {"text": "@src", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    + src\\",
+      "32": "    + src\\app\\",
+      "33": "    + src\\lib.rs",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
+      "37": "❯ @src"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "w07b",
+     "input": {"text": " READ", "readAfterMs": 1200},
+     "draft": "@src READ",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "    + README.md", "37": "❯ @src READ"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "w07t",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "@src README.md",
+     "selected": null,
+     "rowsChanged": {"37": "❯ @src README.md"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "w08a",
+     "input": {"text": "look at @src", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "look at @src",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    + src\\",
+      "32": "    + src\\app\\",
+      "33": "    + src\\lib.rs",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
+      "37": "❯ look at @src"
+     },
+     "drawnCursor": {"row": 37, "column": 14}
+    },
+    {
+     "label": "w08b",
+     "input": {"text": " READ", "readAfterMs": 1200},
+     "draft": "look at @src READ",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "    + README.md", "37": "❯ look at @src READ"},
+     "drawnCursor": {"row": 37, "column": 19}
+    },
+    {
+     "label": "w08t",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "look at @src README.md",
+     "selected": null,
+     "rowsChanged": {"37": "❯ look at @src README.md"},
+     "drawnCursor": {"row": 37, "column": 24}
+    },
+    {
+     "label": "w09a",
+     "input": {"text": "hello", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "hello",
+     "selected": null,
+     "rowsChanged": {"35": "", "37": "❯ hello"},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "w09b",
+     "input": {"text": " READ", "readAfterMs": 1200},
+     "draft": "hello READ",
+     "selected": null,
+     "rowsChanged": {"37": "❯ hello READ"},
+     "drawnCursor": {"row": 37, "column": 12}
+    },
+    {
+     "label": "w10a",
+     "input": {"text": "@src\\app\\", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src\\app\\",
+     "selected": null,
+     "rowsChanged": {"33": "    + src\\app\\", "34": "    + {tiedFile 1}", "35": "    + {tiedFile 2}", "37": "❯ @src\\app\\"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "w10b",
+     "input": {"text": " ", "readAfterMs": 1200},
+     "draft": "@src\\app\\",
+     "selected": null,
+     "rowsChanged": {"33": "", "34": "", "35": ""},
+     "drawnCursor": {"row": 37, "column": 12}
+    },
+    {
+     "label": "w11a",
+     "input": {"text": "@src", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    + src\\",
+      "32": "    + src\\app\\",
+      "33": "    + src\\lib.rs",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
+      "37": "❯ @src"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "w11b",
+     "input": {"text": ",READ", "readAfterMs": 1200},
+     "draft": "@src,READ",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "    + README.md", "37": "❯ @src,READ"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "w11t",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "@src,README.md",
+     "selected": null,
+     "rowsChanged": {"37": "❯ @src,README.md"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "w12a",
+     "input": {"text": "@src", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    + src\\",
+      "32": "    + src\\app\\",
+      "33": "    + src\\lib.rs",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
+      "37": "❯ @src"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "w12b",
+     "input": {"text": ";READ", "readAfterMs": 1200},
+     "draft": "@src;READ",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "    + README.md", "37": "❯ @src;READ"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "w13a",
+     "input": {"text": "@src", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    + src\\",
+      "32": "    + src\\app\\",
+      "33": "    + src\\lib.rs",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
+      "37": "❯ @src"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "w13b",
+     "input": {"text": "!READ", "readAfterMs": 1200},
+     "draft": "@src!READ",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "    + README.md", "37": "❯ @src!READ"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "w14a",
+     "input": {"text": "@src", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    + src\\",
+      "32": "    + src\\app\\",
+      "33": "    + src\\lib.rs",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
+      "37": "❯ @src"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "w14b",
+     "input": {"text": "=READ", "readAfterMs": 1200},
+     "draft": "@src=READ",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "    + README.md", "37": "❯ @src=READ"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "w15a",
+     "input": {"text": "@src", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    + src\\",
+      "32": "    + src\\app\\",
+      "33": "    + src\\lib.rs",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
+      "37": "❯ @src"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "w15b",
+     "input": {"text": "(READ", "readAfterMs": 1200},
+     "draft": "@src(READ",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "", "37": "❯ @src(READ"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "w16a",
+     "input": {"text": "@src", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    + src\\",
+      "32": "    + src\\app\\",
+      "33": "    + src\\lib.rs",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
+      "37": "❯ @src"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "w16b",
+     "input": {"text": "+READ", "readAfterMs": 1200},
+     "draft": "@src+READ",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "    + README.md", "37": "❯ @src+READ"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "w17a",
+     "input": {"text": "@src", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    + src\\",
+      "32": "    + src\\app\\",
+      "33": "    + src\\lib.rs",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
+      "37": "❯ @src"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "w17b",
+     "input": {"text": ",@READ", "readAfterMs": 1200},
+     "draft": "@src,@READ",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "    + README.md", "37": "❯ @src,@READ"},
+     "drawnCursor": {"row": 37, "column": 12}
+    },
+    {
+     "label": "w17t",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "@src,@README.md",
+     "selected": null,
+     "rowsChanged": {"37": "❯ @src,@README.md"},
+     "drawnCursor": {"row": 37, "column": 17}
+    },
+    {
+     "label": "w18a",
+     "input": {"text": "@src\\app\\", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src\\app\\",
+     "selected": null,
+     "rowsChanged": {"33": "    + src\\app\\", "34": "    + {tiedFile 1}", "35": "    + {tiedFile 2}", "37": "❯ @src\\app\\"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "w18b",
+     "input": {"text": ",READ", "readAfterMs": 1200},
+     "draft": "@src\\app\\,READ",
+     "selected": null,
+     "rowsChanged": {"33": "", "34": "", "35": "    + README.md", "37": "❯ @src\\app\\,READ"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "w19a",
+     "input": {"text": "@src", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    + src\\",
+      "32": "    + src\\app\\",
+      "33": "    + src\\lib.rs",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
+      "37": "❯ @src"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "w19b",
+     "input": {"text": ",", "readAfterMs": 1200},
+     "draft": "@src,",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "", "37": "❯ @src,"},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "w20a",
+     "input": {"text": "@src", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    + src\\",
+      "32": "    + src\\app\\",
+      "33": "    + src\\lib.rs",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
+      "37": "❯ @src"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "w20b",
+     "input": {"text": "、READ", "readAfterMs": 1200},
+     "draft": "@src、READ",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "    + README.md", "37": "❯ @src、READ"},
+     "drawnCursor": {"row": 37, "column": 12}
+    },
+    {
+     "label": "w21a",
+     "input": {"text": "@./", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@./",
+     "selected": "docs/",
+     "rowsChanged": {
+      "31": "  ❯ docs/",
+      "32": "    src/",
+      "33": "    notes.txt",
+      "34": "    README.md",
+      "35": "    secret.log",
+      "37": "❯ @./"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "w21b",
+     "input": {"text": " READ", "readAfterMs": 1200},
+     "draft": "@./ READ",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "", "37": "❯ @./ READ"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "o1",
+     "input": {"text": "@src\\app\\@READ", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src\\app\\@READ",
+     "selected": null,
+     "rowsChanged": {"37": "❯ @src\\app\\@READ"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "o2",
+     "input": {"text": "x@src", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "x@src",
+     "selected": null,
+     "rowsChanged": {"37": "❯ x@src"},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "o3",
+     "input": {"text": "@src READ", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src READ",
+     "selected": null,
+     "rowsChanged": {"37": "❯ @src READ"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "o4",
+     "input": {"text": "@src,READ", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src,READ",
+     "selected": null,
+     "rowsChanged": {"37": "❯ @src,READ"},
+     "drawnCursor": {"row": 37, "column": 11}
+    }
+   ],
+   "files": {},
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": null,
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  },
+  {
+   "name": "launch 3: second parts pasted",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "w01a",
+     "input": {"text": "@src\\app\\", "readAfterMs": 1200},
+     "draft": "@src\\app\\",
+     "selected": null,
+     "rowsChanged": {"33": "    + src\\app\\", "34": "    + {tiedFile 1}", "35": "    + {tiedFile 2}", "37": "❯ @src\\app\\"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "w01p",
+     "input": {"paste": "@READ", "readAfterMs": 1200},
+     "draft": "@src\\app\\@READ",
+     "selected": null,
+     "rowsChanged": {"33": "", "34": "", "35": "    + README.md", "37": "❯ @src\\app\\@READ"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "w01t",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "@src\\app\\@README.md",
+     "selected": null,
+     "rowsChanged": {"37": "❯ @src\\app\\@README.md"},
+     "drawnCursor": {"row": 37, "column": 21}
+    },
+    {
+     "label": "w02a",
+     "input": {"text": "@src", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    + src\\",
+      "32": "    + src\\app\\",
+      "33": "    + src\\lib.rs",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
+      "37": "❯ @src"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "w02p",
+     "input": {"paste": "@READ", "readAfterMs": 1200},
+     "draft": "@src@READ",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "    + README.md", "37": "❯ @src@READ"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "w02t",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "@src@README.md",
+     "selected": null,
+     "rowsChanged": {"37": "❯ @src@README.md"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "w03a",
+     "input": {"text": "@src\\app\\", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src\\app\\",
+     "selected": null,
+     "rowsChanged": {"33": "    + src\\app\\", "34": "    + {tiedFile 1}", "35": "    + {tiedFile 2}", "37": "❯ @src\\app\\"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "w03p",
+     "input": {"paste": "@", "readAfterMs": 1200},
+     "draft": "@src\\app\\@",
+     "selected": null,
+     "rowsChanged": {"33": "", "34": "", "35": "", "37": "❯ @src\\app\\@"},
+     "drawnCursor": {"row": 37, "column": 12}
+    },
+    {
+     "label": "w04a",
+     "input": {"text": "@src", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    + src\\",
+      "32": "    + src\\app\\",
+      "33": "    + src\\lib.rs",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
+      "37": "❯ @src"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "w04p",
+     "input": {"paste": "@", "readAfterMs": 1200},
+     "draft": "@src@",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "", "37": "❯ @src@"},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "w06a",
+     "input": {"text": "@src\\app\\", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src\\app\\",
+     "selected": null,
+     "rowsChanged": {"33": "    + src\\app\\", "34": "    + {tiedFile 1}", "35": "    + {tiedFile 2}", "37": "❯ @src\\app\\"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "w06p",
+     "input": {"paste": " READ", "readAfterMs": 1200},
+     "draft": "@src\\app\\ READ",
+     "selected": null,
+     "rowsChanged": {"33": "", "34": "", "35": "    + README.md", "37": "❯ @src\\app\\ READ"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "w06t",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "@src\\app\\ README.md",
+     "selected": null,
+     "rowsChanged": {"37": "❯ @src\\app\\ README.md"},
+     "drawnCursor": {"row": 37, "column": 21}
+    },
+    {
+     "label": "w07a",
+     "input": {"text": "@src", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    + src\\",
+      "32": "    + src\\app\\",
+      "33": "    + src\\lib.rs",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
+      "37": "❯ @src"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "w07p",
+     "input": {"paste": " READ", "readAfterMs": 1200},
+     "draft": "@src READ",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "    + README.md", "37": "❯ @src READ"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "w07t",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "@src README.md",
+     "selected": null,
+     "rowsChanged": {"37": "❯ @src README.md"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "w08a",
+     "input": {"text": "look at @src", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "look at @src",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    + src\\",
+      "32": "    + src\\app\\",
+      "33": "    + src\\lib.rs",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
+      "37": "❯ look at @src"
+     },
+     "drawnCursor": {"row": 37, "column": 14}
+    },
+    {
+     "label": "w08p",
+     "input": {"paste": " READ", "readAfterMs": 1200},
+     "draft": "look at @src READ",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "    + README.md", "37": "❯ look at @src READ"},
+     "drawnCursor": {"row": 37, "column": 19}
+    },
+    {
+     "label": "w08t",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "look at @src README.md",
+     "selected": null,
+     "rowsChanged": {"37": "❯ look at @src README.md"},
+     "drawnCursor": {"row": 37, "column": 24}
+    },
+    {
+     "label": "w10a",
+     "input": {"text": "@src\\app\\", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src\\app\\",
+     "selected": null,
+     "rowsChanged": {"33": "    + src\\app\\", "34": "    + {tiedFile 1}", "35": "    + {tiedFile 2}", "37": "❯ @src\\app\\"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "w10p",
+     "input": {"paste": " ", "readAfterMs": 1200},
+     "draft": "@src\\app\\",
+     "selected": null,
+     "rowsChanged": {"33": "", "34": "", "35": ""},
+     "drawnCursor": {"row": 37, "column": 12}
+    },
+    {
+     "label": "w11a",
+     "input": {"text": "@src", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    + src\\",
+      "32": "    + src\\app\\",
+      "33": "    + src\\lib.rs",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
+      "37": "❯ @src"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "w11p",
+     "input": {"paste": ",READ", "readAfterMs": 1200},
+     "draft": "@src,READ",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "    + README.md", "37": "❯ @src,READ"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "w11t",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "@src,README.md",
+     "selected": null,
+     "rowsChanged": {"37": "❯ @src,README.md"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "w17a",
+     "input": {"text": "@src", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    + src\\",
+      "32": "    + src\\app\\",
+      "33": "    + src\\lib.rs",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
+      "37": "❯ @src"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "w17p",
+     "input": {"paste": ",@READ", "readAfterMs": 1200},
+     "draft": "@src,@READ",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "    + README.md", "37": "❯ @src,@READ"},
+     "drawnCursor": {"row": 37, "column": 12}
+    },
+    {
+     "label": "w17t",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "@src,@README.md",
+     "selected": null,
+     "rowsChanged": {"37": "❯ @src,@README.md"},
+     "drawnCursor": {"row": 37, "column": 17}
+    },
+    {
+     "label": "w18a",
+     "input": {"text": "@src\\app\\", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src\\app\\",
+     "selected": null,
+     "rowsChanged": {"33": "    + src\\app\\", "34": "    + {tiedFile 1}", "35": "    + {tiedFile 2}", "37": "❯ @src\\app\\"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "w18p",
+     "input": {"paste": ",READ", "readAfterMs": 1200},
+     "draft": "@src\\app\\,READ",
+     "selected": null,
+     "rowsChanged": {"33": "", "34": "", "35": "    + README.md", "37": "❯ @src\\app\\,READ"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "p1",
+     "input": {"paste": "@src\\app\\@READ", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src\\app\\@READ",
+     "selected": null,
+     "rowsChanged": {"35": "", "37": "❯ @src\\app\\@READ"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "p2",
+     "input": {"paste": "@src", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    + src\\",
+      "32": "    + src\\app\\",
+      "33": "    + src\\lib.rs",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
+      "37": "❯ @src"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "p3",
+     "input": {"paste": "@src READ", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src READ",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "", "37": "❯ @src READ"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "p4",
+     "input": {"paste": "x@src", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "x@src",
+     "selected": null,
+     "rowsChanged": {"37": "❯ x@src"},
+     "drawnCursor": {"row": 37, "column": 7}
+    }
+   ],
+   "files": {},
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": null,
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  },
+  {
+   "name": "launch 4: second parts split into several writes",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "s01a",
+     "input": {"text": "@src", "readAfterMs": 1200},
+     "draft": "@src",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    + src\\",
+      "32": "    + src\\app\\",
+      "33": "    + src\\lib.rs",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
+      "37": "❯ @src"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "s01",
+     "input": {"writes": [{"text": " "}, {"afterMs": 0, "text": "READ"}], "readAfterMs": 1200, "measuredGapMs": [4, 4]},
+     "draft": "@src READ",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "", "37": "❯ @src READ"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "s02a",
+     "input": {"text": "@src", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    + src\\",
+      "32": "    + src\\app\\",
+      "33": "    + src\\lib.rs",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
+      "37": "❯ @src"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "s02",
+     "input": {
+      "writes": [{"text": " "}, {"afterMs": 20, "text": "READ"}],
+      "readAfterMs": 1200,
+      "measuredGapMs": [30, 32]
+     },
+     "draft": "@src READ",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "", "37": "❯ @src READ"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "s03a",
+     "input": {"text": "@src", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    + src\\",
+      "32": "    + src\\app\\",
+      "33": "    + src\\lib.rs",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
+      "37": "❯ @src"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "s03",
+     "input": {
+      "writes": [{"text": " "}, {"afterMs": 100, "text": "READ"}],
+      "readAfterMs": 1200,
+      "measuredGapMs": [110, 110]
+     },
+     "draft": "@src READ",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "", "37": "❯ @src READ"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "s04a",
+     "input": {"text": "@src", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    + src\\",
+      "32": "    + src\\app\\",
+      "33": "    + src\\lib.rs",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
+      "37": "❯ @src"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "s04",
+     "input": {
+      "writes": [{"text": " "}, {"afterMs": 400, "text": "READ"}],
+      "readAfterMs": 1200,
+      "measuredGapMs": [409, 423]
+     },
+     "draft": "@src READ",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "", "37": "❯ @src READ"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "c1a",
+     "input": {"text": "@src", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    + src\\",
+      "32": "    + src\\app\\",
+      "33": "    + src\\lib.rs",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
+      "37": "❯ @src"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "c1",
+     "input": {"text": " READ", "charGapMs": 30, "readAfterMs": 1200, "measuredCharGapsMs": [31, 45]},
+     "draft": "@src READ",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "", "37": "❯ @src READ"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "c3a",
+     "input": {"text": "@src", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    + src\\",
+      "32": "    + src\\app\\",
+      "33": "    + src\\lib.rs",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
+      "37": "❯ @src"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "c3",
+     "input": {"text": ",READ", "charGapMs": 30, "readAfterMs": 1200, "measuredCharGapsMs": [31, 43]},
+     "draft": "@src,READ",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "", "37": "❯ @src,READ"},
+     "drawnCursor": {"row": 37, "column": 11}
+    }
+   ],
+   "files": {},
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": null,
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  }
+ ],
+ "timingDependent": {
+  "groups": "launch 4 also sent second parts that start with '@' while the list was open: '@' then 'READ' as two writes after '@src', the second right after the first (s05) or after a pause of 20, 100 or 400 ms (s06-s08), and '@READ' one write per character with 30 ms pauses after '@src\\app\\' (c2). Whether README.md is listed depends on when the 'READ' change comes, so these groups are left out of steps and are not compared. Each typed '@src' (or '@src\\app\\') in one write, read 1200 ms later, sent the second part, read 1200 ms later and cleared the draft with End and Backspace presses. In fixw-1 and fixw-2, the runs this fixture is written from, in fix-word-1 and fix-word-2 of the same evidence and in word-1 and word-2 of ac096a73-6694-4201-9f0d-61322a767875, the screen and drawn cursor after each group's clear equalled those after the clear before the group (driver/check_groups_fix.py), so the steps around them hold without them. Launch 5 of fixw-1 and fixw-2, not a fixture launch, repeated short gaps after '@src' (driver/drive.py, gap_sweep); observed.sweep gives its readings",
+  "rule": "while the file list is open, '@' typed after '@src' leaves the token '@', whose query is empty; the list stays drawn until the search for that empty query has run and found nothing, and then closes. A change that comes before that, such as 'READ', moves the search to its own query, and README.md is listed under the draft '@src@READ', as for '@READ' typed in one write (launch 2, step w02b). A change that comes after it finds no list open and lists nothing; the draft is the same. Here the empty search starts 5 ms after the '@' change (staticReading). Every reading with the second write at most 6 ms after the first listed README.md; later ones did so only sometimes, when that search was still running (observed)",
+  "staticReading": "chunk-7efwbsvy.js, the composer's suggestion effect for an open file list: when the change leaves a token at the cursor, the search for its query (Ss) is scheduled through a trailing debounce (QXe, chunk-jejvrp4j.js), which drops any search still pending; the delay is read at each change: 5 ms (rMr + 1, rMr = 4 in chunk-zsywjnh1.js), or 50 ms (mit) while a search is running or when the previous change came less than 50 ms before. When the change leaves no token (a space or ',' after '@src'), the pending search is cancelled and the list closed in the same change. A search whose query is no longer the latest drops its result; a search that finds nothing closes the list (pZ). With no list open, a search starts only at an '@' at the start of the text before the cursor or after whitespace (RTo)",
+  "observed": {
+   "byFirstGap": [
+    {"firstGapMs": [2, 5], "readings": 29, "readmeListed": 29},
+    {"firstGapMs": [6, 9], "readings": 17, "readmeListed": 7},
+    {"firstGapMs": [11, 13], "readings": 24, "readmeListed": 0},
+    {"firstGapMs": [30, 45], "readings": 20, "readmeListed": 0},
+    {"firstGapMs": [108, 123], "readings": 10, "readmeListed": 1},
+    {"firstGapMs": [410, 423], "readings": 10, "readmeListed": 0}
+   ],
+   "summary": [
+    "s05: '@' then 'READ' as two writes after '@src' with no pause set (afterMs 0): ac096a73-…, 66774124-… and fix-word-* sent it as a pause step of 0 ms, 68960a71-… and fixw-* with no step between the writes; first gap 3-9 ms; README.md listed in 6 of 10 readings (word-1 of 68960a71-4fa2-46d5-8b0b-33c55293e22b at 3 ms, word-2 of 68960a71-4fa2-46d5-8b0b-33c55293e22b at 3 ms, word-3 of 68960a71-4fa2-46d5-8b0b-33c55293e22b at 4 ms, fix-word-2 of 6d71d61c-1d54-41ba-98bc-672ea33ff5ac at 7 ms, fixw-1 of 6d71d61c-1d54-41ba-98bc-672ea33ff5ac at 4 ms, fixw-2 of 6d71d61c-1d54-41ba-98bc-672ea33ff5ac at 5 ms)",
+    "s06: '@' then 'READ' as two writes after '@src', a pause of 20 ms set; first gap 30-45 ms; README.md listed in 0 of 10 readings",
+    "s07: '@' then 'READ' as two writes after '@src', a pause of 100 ms set; first gap 108-123 ms; README.md listed in 1 of 10 readings (word-1 of 68960a71-4fa2-46d5-8b0b-33c55293e22b at 110 ms)",
+    "s08: '@' then 'READ' as two writes after '@src', a pause of 400 ms set; first gap 410-423 ms; README.md listed in 0 of 10 readings",
+    "c2: '@READ' after '@src\\app\\', one write per character, a pause of 30 ms set after each; first gap 42-45 ms; README.md listed in 0 of 10 readings",
+    "sweep b2b-at: '@' then 'READ' as two writes, the second right after the first; first gap 3-4 ms; README.md listed in 12 of 12 readings",
+    "sweep s0-at: '@' then 'READ' as two writes, a pause step of 0 ms between them (the first driver's afterMs 0); first gap 6-7 ms; README.md listed in 6 of 12 readings",
+    "sweep cg2-at: '@READ' one write per character, a pause of 2 ms set after each; first gap 2-5 ms; README.md listed in 12 of 12 readings",
+    "sweep cg5-at: '@READ' one write per character, a pause of 5 ms set after each; first gap 11-13 ms; README.md listed in 0 of 12 readings",
+    "sweep cg8-at: '@READ' one write per character, a pause of 8 ms set after each; first gap 11-13 ms; README.md listed in 0 of 12 readings",
+    "sweep b2b-sp: ' ' then 'READ' as two writes, the second right after the first (the control); first gap 3-5 ms; README.md listed in 0 of 12 readings",
+    "every reading of a second part starting with '@' listed README.md up to a first gap of 6 ms (31 readings); the smallest first gap with a reading that listed nothing was 7 ms"
+   ],
+   "fixtureGroups": {
+    "s05": {
+     "secondPart": "'@' then 'READ' as two writes after '@src' with no pause set (afterMs 0): ac096a73-…, 66774124-… and fix-word-* sent it as a pause step of 0 ms, 68960a71-… and fixw-* with no step between the writes",
+     "readings": [
+      {
+       "evidenceId": "ac096a73-6694-4201-9f0d-61322a767875",
+       "run": "word-1",
+       "gapMs": 9,
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "ac096a73-6694-4201-9f0d-61322a767875",
+       "run": "word-2",
+       "gapMs": 7,
+       "readmeListed": false
+      },
+      {"evidenceId": "66774124-e7ac-41be-bcae-07e1c69cf671", "run": "wo", "gapMs": 7, "readmeListed": false},
+      {
+       "evidenceId": "68960a71-4fa2-46d5-8b0b-33c55293e22b",
+       "run": "word-1",
+       "gapMs": 3,
+       "readmeListed": true
+      },
+      {
+       "evidenceId": "68960a71-4fa2-46d5-8b0b-33c55293e22b",
+       "run": "word-2",
+       "gapMs": 3,
+       "readmeListed": true
+      },
+      {
+       "evidenceId": "68960a71-4fa2-46d5-8b0b-33c55293e22b",
+       "run": "word-3",
+       "gapMs": 4,
+       "readmeListed": true
+      },
+      {
+       "evidenceId": "6d71d61c-1d54-41ba-98bc-672ea33ff5ac",
+       "run": "fix-word-1",
+       "gapMs": 7,
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "6d71d61c-1d54-41ba-98bc-672ea33ff5ac",
+       "run": "fix-word-2",
+       "gapMs": 7,
+       "readmeListed": true
+      },
+      {
+       "evidenceId": "6d71d61c-1d54-41ba-98bc-672ea33ff5ac",
+       "run": "fixw-1",
+       "gapMs": 4,
+       "readmeListed": true
+      },
+      {
+       "evidenceId": "6d71d61c-1d54-41ba-98bc-672ea33ff5ac",
+       "run": "fixw-2",
+       "gapMs": 5,
+       "readmeListed": true
+      }
+     ]
+    },
+    "s06": {
+     "secondPart": "'@' then 'READ' as two writes after '@src', a pause of 20 ms set",
+     "readings": [
+      {
+       "evidenceId": "ac096a73-6694-4201-9f0d-61322a767875",
+       "run": "word-1",
+       "gapMs": 30,
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "ac096a73-6694-4201-9f0d-61322a767875",
+       "run": "word-2",
+       "gapMs": 45,
+       "readmeListed": false
+      },
+      {"evidenceId": "66774124-e7ac-41be-bcae-07e1c69cf671", "run": "wo", "gapMs": 32, "readmeListed": false},
+      {
+       "evidenceId": "68960a71-4fa2-46d5-8b0b-33c55293e22b",
+       "run": "word-1",
+       "gapMs": 33,
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "68960a71-4fa2-46d5-8b0b-33c55293e22b",
+       "run": "word-2",
+       "gapMs": 31,
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "68960a71-4fa2-46d5-8b0b-33c55293e22b",
+       "run": "word-3",
+       "gapMs": 32,
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "6d71d61c-1d54-41ba-98bc-672ea33ff5ac",
+       "run": "fix-word-1",
+       "gapMs": 31,
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "6d71d61c-1d54-41ba-98bc-672ea33ff5ac",
+       "run": "fix-word-2",
+       "gapMs": 33,
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "6d71d61c-1d54-41ba-98bc-672ea33ff5ac",
+       "run": "fixw-1",
+       "gapMs": 31,
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "6d71d61c-1d54-41ba-98bc-672ea33ff5ac",
+       "run": "fixw-2",
+       "gapMs": 31,
+       "readmeListed": false
+      }
+     ]
+    },
+    "s07": {
+     "secondPart": "'@' then 'READ' as two writes after '@src', a pause of 100 ms set",
+     "readings": [
+      {
+       "evidenceId": "ac096a73-6694-4201-9f0d-61322a767875",
+       "run": "word-1",
+       "gapMs": 121,
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "ac096a73-6694-4201-9f0d-61322a767875",
+       "run": "word-2",
+       "gapMs": 121,
+       "readmeListed": false
+      },
+      {"evidenceId": "66774124-e7ac-41be-bcae-07e1c69cf671", "run": "wo", "gapMs": 108, "readmeListed": false},
+      {
+       "evidenceId": "68960a71-4fa2-46d5-8b0b-33c55293e22b",
+       "run": "word-1",
+       "gapMs": 110,
+       "readmeListed": true
+      },
+      {
+       "evidenceId": "68960a71-4fa2-46d5-8b0b-33c55293e22b",
+       "run": "word-2",
+       "gapMs": 112,
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "68960a71-4fa2-46d5-8b0b-33c55293e22b",
+       "run": "word-3",
+       "gapMs": 111,
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "6d71d61c-1d54-41ba-98bc-672ea33ff5ac",
+       "run": "fix-word-1",
+       "gapMs": 109,
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "6d71d61c-1d54-41ba-98bc-672ea33ff5ac",
+       "run": "fix-word-2",
+       "gapMs": 110,
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "6d71d61c-1d54-41ba-98bc-672ea33ff5ac",
+       "run": "fixw-1",
+       "gapMs": 109,
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "6d71d61c-1d54-41ba-98bc-672ea33ff5ac",
+       "run": "fixw-2",
+       "gapMs": 123,
+       "readmeListed": false
+      }
+     ]
+    },
+    "s08": {
+     "secondPart": "'@' then 'READ' as two writes after '@src', a pause of 400 ms set",
+     "readings": [
+      {
+       "evidenceId": "ac096a73-6694-4201-9f0d-61322a767875",
+       "run": "word-1",
+       "gapMs": 412,
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "ac096a73-6694-4201-9f0d-61322a767875",
+       "run": "word-2",
+       "gapMs": 411,
+       "readmeListed": false
+      },
+      {"evidenceId": "66774124-e7ac-41be-bcae-07e1c69cf671", "run": "wo", "gapMs": 413, "readmeListed": false},
+      {
+       "evidenceId": "68960a71-4fa2-46d5-8b0b-33c55293e22b",
+       "run": "word-1",
+       "gapMs": 410,
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "68960a71-4fa2-46d5-8b0b-33c55293e22b",
+       "run": "word-2",
+       "gapMs": 411,
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "68960a71-4fa2-46d5-8b0b-33c55293e22b",
+       "run": "word-3",
+       "gapMs": 412,
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "6d71d61c-1d54-41ba-98bc-672ea33ff5ac",
+       "run": "fix-word-1",
+       "gapMs": 421,
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "6d71d61c-1d54-41ba-98bc-672ea33ff5ac",
+       "run": "fix-word-2",
+       "gapMs": 419,
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "6d71d61c-1d54-41ba-98bc-672ea33ff5ac",
+       "run": "fixw-1",
+       "gapMs": 422,
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "6d71d61c-1d54-41ba-98bc-672ea33ff5ac",
+       "run": "fixw-2",
+       "gapMs": 423,
+       "readmeListed": false
+      }
+     ]
+    },
+    "c2": {
+     "secondPart": "'@READ' after '@src\\app\\', one write per character, a pause of 30 ms set after each",
+     "readings": [
+      {
+       "evidenceId": "ac096a73-6694-4201-9f0d-61322a767875",
+       "run": "word-1",
+       "gapMs": [42, 31, 31, 32],
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "ac096a73-6694-4201-9f0d-61322a767875",
+       "run": "word-2",
+       "gapMs": [44, 31, 31, 45],
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "66774124-e7ac-41be-bcae-07e1c69cf671",
+       "run": "wo",
+       "gapMs": [45, 31, 32, 31],
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "68960a71-4fa2-46d5-8b0b-33c55293e22b",
+       "run": "word-1",
+       "gapMs": [44, 31, 32, 32],
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "68960a71-4fa2-46d5-8b0b-33c55293e22b",
+       "run": "word-2",
+       "gapMs": [44, 32, 32, 31],
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "68960a71-4fa2-46d5-8b0b-33c55293e22b",
+       "run": "word-3",
+       "gapMs": [44, 32, 32, 32],
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "6d71d61c-1d54-41ba-98bc-672ea33ff5ac",
+       "run": "fix-word-1",
+       "gapMs": [45, 31, 32, 30],
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "6d71d61c-1d54-41ba-98bc-672ea33ff5ac",
+       "run": "fix-word-2",
+       "gapMs": [42, 32, 32, 31],
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "6d71d61c-1d54-41ba-98bc-672ea33ff5ac",
+       "run": "fixw-1",
+       "gapMs": [43, 32, 31, 31],
+       "readmeListed": false
+      },
+      {
+       "evidenceId": "6d71d61c-1d54-41ba-98bc-672ea33ff5ac",
+       "run": "fixw-2",
+       "gapMs": [43, 31, 31, 32],
+       "readmeListed": false
+      }
+     ]
+    }
+   },
+   "sweep": {
+    "b2b-at": {
+     "secondPart": "'@' then 'READ' as two writes, the second right after the first",
+     "readings": 12,
+     "readmeListed": 12,
+     "byFirstGapMs": {"3": [4, 4], "4": [8, 8]},
+     "runs": ["6d71d61c-1d54-41ba-98bc-672ea33ff5ac fixw-1", "6d71d61c-1d54-41ba-98bc-672ea33ff5ac fixw-2"]
+    },
+    "s0-at": {
+     "secondPart": "'@' then 'READ' as two writes, a pause step of 0 ms between them (the first driver's afterMs 0)",
+     "readings": 12,
+     "readmeListed": 6,
+     "byFirstGapMs": {"6": [2, 2], "7": [4, 10]},
+     "runs": ["6d71d61c-1d54-41ba-98bc-672ea33ff5ac fixw-1", "6d71d61c-1d54-41ba-98bc-672ea33ff5ac fixw-2"]
+    },
+    "cg2-at": {
+     "secondPart": "'@READ' one write per character, a pause of 2 ms set after each",
+     "readings": 12,
+     "readmeListed": 12,
+     "byFirstGapMs": {"2": [4, 4], "3": [4, 4], "4": [3, 3], "5": [1, 1]},
+     "runs": ["6d71d61c-1d54-41ba-98bc-672ea33ff5ac fixw-1", "6d71d61c-1d54-41ba-98bc-672ea33ff5ac fixw-2"]
+    },
+    "cg5-at": {
+     "secondPart": "'@READ' one write per character, a pause of 5 ms set after each",
+     "readings": 12,
+     "readmeListed": 0,
+     "byFirstGapMs": {"11": [0, 3], "12": [0, 8], "13": [0, 1]},
+     "runs": ["6d71d61c-1d54-41ba-98bc-672ea33ff5ac fixw-1", "6d71d61c-1d54-41ba-98bc-672ea33ff5ac fixw-2"]
+    },
+    "cg8-at": {
+     "secondPart": "'@READ' one write per character, a pause of 8 ms set after each",
+     "readings": 12,
+     "readmeListed": 0,
+     "byFirstGapMs": {"11": [0, 5], "12": [0, 6], "13": [0, 1]},
+     "runs": ["6d71d61c-1d54-41ba-98bc-672ea33ff5ac fixw-1", "6d71d61c-1d54-41ba-98bc-672ea33ff5ac fixw-2"]
+    },
+    "b2b-sp": {
+     "secondPart": "' ' then 'READ' as two writes, the second right after the first (the control)",
+     "readings": 12,
+     "readmeListed": 0,
+     "byFirstGapMs": {"3": [0, 6], "4": [0, 5], "5": [0, 1]},
+     "runs": ["6d71d61c-1d54-41ba-98bc-672ea33ff5ac fixw-1", "6d71d61c-1d54-41ba-98bc-672ea33ff5ac fixw-2"]
+    }
+   },
+   "notes": "readings gives, for each run that sent the group, the evidence ID, the run, the measured gap between the two writes in ms (for one write per character, the gaps between consecutive writes) and whether README.md was listed at the reading 1200 ms later. byFirstGapMs gives, for each measured gap after the first write, [readings that listed README.md, readings]. All gaps come from conpty-capture's input log. The controls (s01-s04, c1, c3) are compared steps of launch 4"
+  }
+ },
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-120x40.json: in built-in descriptions {productName} stands for the product name, {assistantName} for the assistant's name, {activeModelLabel} for the active model's label and {instructionsFile} for the instructions file's name (ADR 0001); in this fixture every occurrence of the assistant's name in a description is {assistantName}, as in fixtures/discovery/menu-and-mention-list-40x20.json, and 'Anthropic' is recorded as shown. {productName[0:k]}… is the product name cut after k characters with '…'. {bundledSkillDescription '/name' line k} stands for the k-th row of a bundled skill's description and ' cut' marks a row that ends with '…'; that text is not copied. {ruleFullWidth} is a rule of '─' across the whole width. {workspace} is the launch folder and {runDir} the run directory, both with backslashes; {workspace[0:n]}… is the launch folder cut after n characters with '…', as in fixtures/terminal/classic-header-path.json. {logo}, {version}, {activeModelLabel} and {billingLabel} in header rows follow fixtures/terminal/relaunch-trusted-workspace.json.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), as in fixtures/terminal/composer-editing-120x40.json; prompt echoes in the transcript use an ordinary space. drawnCursor is the single inverse cell the comparator draws as its cursor.",
+  "Step inputs: text is typed in one write at the cursor; with charGapMs it is sent as one write per character, the driver pausing charGapMs ms after each write. writes lists separate writes of typed text: with afterMs 0 the second write is sent right after the first, and a larger afterMs is a pause the driver makes between them; neither waits for output in between. The harness's own work between steps (a snapshot of the screen and of the observed folders) makes the writes further apart than afterMs or charGapMs, so measuredGapMs gives the least and greatest time between the two writes in both runs, and measuredCharGapsMs the least and greatest time between consecutive one-character writes, both from conpty-capture's input log, whose clock is read just before each write. paste is pasted text, sent in one write between ESC [200~ and ESC [201~ (the comparator had turned bracketed paste on). keys are sent in order, gapMs apart when given; repeat n sends the key n times, one press at a time once the screen has settled (200 ms of quiet). A reading is taken readAfterMs (500 when not given) after the output that followed the input settled: 400 ms of quiet, or 1500 ms for an Enter that submits. An input {} is a reading with no other input, readAfterMs after the previous reading.",
+  "afterDraft \"\" means the driver first deleted the previous draft with Backspace presses (at least two more than its length) and checked that the composer was empty in both runs before typing; clearDraft marks a reading after such a deletion with no other input.",
+  "startRows gives the whole screen at the composer before the launch's first step, with startDrawnCursor. Each step's rowsChanged lists the rows of the whole screen that differ from the previous reading (from startRows for the first step), after the substitutions; '' marks a row that became blank, and unlisted rows are unchanged. rowsChangedAfterEachPress does the same after each press of a repeat.",
+  "The effort notice, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json; the effort notice row is listed only when a list row or notice holds it, and footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch added, modified or removed, read from the step snapshots and the watcher; timedTemp lists the file-watch probe claude/fswatch-probe-{hex12}/ and its file probe. Both are timed effects, observed but not compared (ADR 0015); sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {hex12} and gives the order of the writes.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
+  "proxyEvents lists the connections the refusing logger received during the launch; empty means none. They depend on launch 1 having recorded the marketplace attempt (conditions).",
+  "historyAfterLaunch gives the display field of every line of the profile's history.jsonl after the launch, oldest first, read from the copies conpty-capture keeps; null means the file did not exist.",
+  "A step's draft and selected are read from its rows: draft is the text after the composer's prompt on its first row (null when no composer is drawn), including an argument hint drawn after the typed text (the drawn cursor marks where the typed text ends), selected the label of the list entry drawn with '  ❯ ' (null when none).",
+  "{tiedFile 1} and {tiedFile 2} stand for src\\app\\util.rs and src\\app\\main.rs, which the query matches equally well, in the order the list draws them on that screen; either order is accepted, as in fixtures/discovery/mention-list-80x24.json, whose normalizations give the reason (an unsorted file listing outside git) and the orders observed. In the six measured launches of this fixture's two runs util.rs came first in six and main.rs in none, and each launch kept its order on every screen that drew the pair (36 to 54 screens a launch)."
+ ],
+ "coverage": "Two runs, each in its own fresh run directory (fixw-1 and fixw-2 of this evidence), agreed on every listed row, drawn cursor, history line, exit status, file change, mock request and proxy event of every listed launch after the normalizations. measuredGapMs and measuredCharGapsMs give the least and greatest values of the two runs. The same writer, run on fix-word-1 and fix-word-2 of this evidence (driver/drive.py case word, whose afterMs 0 is a pause step: those writes were 7-8 ms apart) and on word-1 and word-2 of ac096a73-6694-4201-9f0d-61322a767875, gives the same launches 2 and 3 and the same steps of launch 4, apart from measuredGapMs and measuredCharGapsMs."
+}

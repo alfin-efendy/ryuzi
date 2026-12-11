@@ -1,0 +1,1740 @@
+{
+ "case": "slash-args-row-120x40",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "21896b3a-2dcf-431a-bb65-71238cf83f11",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "fresh profile, home, app data, temporary and workspace directories for each run, all in one run directory under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH (System32, Windows, Wbem, WindowsPowerShell) without git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a refusing loopback logger on the node's assigned proxy port (measured: 127.0.0.1:19120), which answers every connection with 403; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok')",
+  "git egress guard in every launch, although git is not on PATH: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a stub that logs its arguments in the run directory and exits 255; the stub logged nothing in any run",
+  "seeded onboarding: before launch 1 the probe wrote the profile's .claude.json (hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters in customApiKeyResponses.approved, and hasTrustDialogAccepted true for every workspace folder, keyed by the path with forward slashes) and settings.json ({\"theme\": \"auto\"}). No onboarding screen or trust dialog was shown",
+  "launch 1 of every run is the seeded profile's first start: the composer, 8 s idle, then Ctrl+C twice. In it the comparator tried the official plugin marketplace through the proxy (CONNECT downloads.claude.ai:443); git is not on PATH, so the fail reason recorded is git_unavailable, which the logger refused, and recorded the attempt in .claude.json with a retry time. The measured launches are relaunches into that profile within that time (fixtures/discovery/warmup-marketplace-record-120x40.json gives the precondition)",
+  "API key profile without a claude.ai account; default model and effort; ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset",
+  "keys are win32-input-mode records; typed text is sent in one write unless a step's input says otherwise",
+  "a probe watcher polled the profile's top level, sessions/ and backups/ and the temporary directory's claude/ tree about once a millisecond in every launch (as in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc); a load monitor sampled CPU use, and other probe nodes ran on the machine at the same time",
+  "the mock answers every request with a streamed 'ok'",
+  "the terminal is 120x40 from launch 1 on; the default (fullscreen) renderer",
+  "the workspace is not a git repository and holds README.md, notes.txt, alpha.txt, alpine/one.txt and docs/guide.md, the files of fixtures/discovery/mention-keys-120x40.json",
+  "the probe contributed no commands, skills, agents, plugins or MCP servers, so 'contributions' is empty",
+  "every measured line is typed in one write, read, submitted with Enter, read, then Esc is pressed and read",
+  "the secret-like arguments are invented for the probe ('PROBE0FAKE' in each); none is a key or token of any account"
+ ],
+ "size": {"columns": 120, "rows": 40},
+ "argv": [],
+ "stdinUtf8": null,
+ "contributions": {},
+ "summary": "the '∷ Args from /<typed>: <args>' row under each refusal of a never-listed command (every name of the comparator's off-for-setup table but /logout, which runs), with secret-like, spaced, long and other-capital arguments, and the hidden exact-name built-ins typed with an argument",
+ "observed": {
+  "refusals": "each of the 27 names, typed with the argument 'x' and Enter, is refused with two notices, each followed by a blank row: the reason, then '∷ Args from /<name>: x'. The reason is '∷ /<name> needs a {assistantName} subscription. This session uses ANTHROPIC_API_KEY instead.' for 19 names; '∷ /<name> isn't available while CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC is set.' for /advisor, /artifact-diagramming, /design, /design-login, /design-sync, /import and /skill-doctor; and '∷ /install-github-app isn't available while ANTHROPIC_BASE_URL is set.'. Esc after the notices changes nothing",
+  "secretLikeArguments": "the Args row shows the arguments with secret-like text replaced: '/upgrade sk-ant-…' gives 'Args from /upgrade: <token>', 'Bearer …' gives 'Bearer <token>', 'ghp_…' and 'AKIA…' give '<token>', 'key=sk-ant-… rest' gives 'key=<token> rest', and 'sk-short' is shown as typed. '/design sk-ant-…' gives the nonessential-traffic reason and 'Args from /design: <token>'",
+  "unknownAndCapitals": "'/nosuch sk-ant-…' gives '∷ Unknown command: /nosuch' and '∷ Args from unknown skill: <token>'. '/Upgrade x' gives '∷ Unknown command: /Upgrade' with no suggestion and '∷ Args from unknown skill: x': the name is looked up in its own case, and the hidden /upgrade is not suggested",
+  "spacesAndLength": "'/upgrade   a  b  ' gives 'Args from /upgrade: a  b': the ends are trimmed and the inner double space is kept. Thirty words wrap in the notice column, at spaces, continuation rows indented two cells",
+  "hiddenWithArguments": "a hidden exact-name built-in typed with an argument runs, and no Args row is drawn: '/agents now' prints that its wizard was removed; '/workflow-launch-exec now' prints 'workflow-launch-exec: no pending launch handoff for this invocation (…); nothing executed.'; '/__remote-workflow now' prints 'remote-workflow: error[not-remote-session]: …'; '/sandbox now' prints 'Sandboxing only works on macOS, Linux, and WSL2.'; '/pro-trial-expired now' replaces the composer with its two-option dialog, which Esc closes, leaving '❯ /pro-trial-expired now' in the transcript",
+  "history": "every submitted line is written to history.jsonl as typed, with its arguments; the secret-like lines of launches 6 and 7 ('/upgrade sk-ant-…', 'Bearer …', 'ghp_…', 'AKIA…', 'key=sk-ant-… rest', '/design sk-ant-…', '/nosuch sk-ant-…') are left out (historyAfterLaunch)"
+ },
+ "staticReading": "chunk-7ret7g8y.js, slash dispatch: when the typed name resolves to no command, the interactive path asks, in order, for a policy refusal (Yo), a plugin that is off (Mlo) and a command that is off for this setup (z6l in chunk-4fq0bqww.js, whose table m lists the names and what each needs: an Anthropic API, a subscription, nonessential traffic or feature flags). With a refusal it returns the reason as a warning and, when the arguments are not empty, a second warning 'Args from /<typed>: <args>', where <args> is ite(afe(args)): afe (chunk-sgwgm3b0.js) replaces secret-like text (sk-ant-… and other sk- keys, Bearer and Basic values, AWS key ids, GitHub, GitLab and Slack tokens, JWTs, Google keys, sk_live_… keys) by '<token>', 'Bearer <token>' or '<jwt>'. If the command is marked sensitive (iAe: isSensitive true, or a function of the arguments, in chunk-z9jryxrj.js) the arguments become '***' and the interactive path leaves the Args row out. No command of this build sets isSensitive: the property is only read (by iAe, by vln and by the local-command record), so no command can be marked sensitive here. A name that resolves to a command, hidden or not, runs it, and no Args row is added. An unknown name gets 'Unknown command: /<name>' and 'Args from unknown skill: <afe(args)>'; the 'Did you mean' suggestion is taken from commands that are not hidden.",
+ "notMeasured": "a command marked sensitive: no command of this build sets isSensitive (static reading above), so the '***' path has nothing to run on. Enter on '/heapdump now' (its dump-folder search can reach folders outside the probe root, as in wave 8). /logout with arguments: it runs and exits, and is in fixtures/discovery/history-line-as-typed-120x40.json",
+ "launches": [
+  {
+   "name": "launch 2: /advisor x, /artifact-capabilities x, /artifact-diagramming x, /artifacts x, /autofix-pr x, /chrome x, /claude-in-chrome x",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "r01a",
+     "input": {"text": "/advisor x", "readAfterMs": 800},
+     "draft": "/advisor x",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /advisor x"},
+     "drawnCursor": {"row": 37, "column": 12}
+    },
+    {
+     "label": "r01b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "6": "∷ /advisor isn't available while CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC is set.",
+      "8": "∷ Args from /advisor: x",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r01c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r02a",
+     "input": {"text": "/artifact-capabilities x", "readAfterMs": 800},
+     "draft": "/artifact-capabilities x",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /artifact-capabilities x"},
+     "drawnCursor": {"row": 37, "column": 26}
+    },
+    {
+     "label": "r02b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "10": "∷ /artifact-capabilities needs a {assistantName} subscription. This session uses ANTHROPIC_API_KEY instead.",
+      "12": "∷ Args from /artifact-capabilities: x",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r02c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r03a",
+     "input": {"text": "/artifact-diagramming x", "readAfterMs": 800},
+     "draft": "/artifact-diagramming x",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /artifact-diagramming x"},
+     "drawnCursor": {"row": 37, "column": 25}
+    },
+    {
+     "label": "r03b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "14": "∷ /artifact-diagramming isn't available while CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC is set.",
+      "16": "∷ Args from /artifact-diagramming: x",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r03c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r04a",
+     "input": {"text": "/artifacts x", "readAfterMs": 800},
+     "draft": "/artifacts x",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /artifacts x"},
+     "drawnCursor": {"row": 37, "column": 14}
+    },
+    {
+     "label": "r04b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "18": "∷ /artifacts needs a {assistantName} subscription. This session uses ANTHROPIC_API_KEY instead.",
+      "20": "∷ Args from /artifacts: x",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r04c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r05a",
+     "input": {"text": "/autofix-pr x", "readAfterMs": 800},
+     "draft": "/autofix-pr x",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /autofix-pr x"},
+     "drawnCursor": {"row": 37, "column": 15}
+    },
+    {
+     "label": "r05b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "22": "∷ /autofix-pr needs a {assistantName} subscription. This session uses ANTHROPIC_API_KEY instead.",
+      "24": "∷ Args from /autofix-pr: x",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r05c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r06a",
+     "input": {"text": "/chrome x", "readAfterMs": 800},
+     "draft": "/chrome x",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /chrome x"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "r06b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "26": "∷ /chrome needs a {assistantName} subscription. This session uses ANTHROPIC_API_KEY instead.",
+      "28": "∷ Args from /chrome: x",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r06c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r07a",
+     "input": {"text": "/claude-in-chrome x", "readAfterMs": 800},
+     "draft": "/claude-in-chrome x",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /claude-in-chrome x"},
+     "drawnCursor": {"row": 37, "column": 21}
+    },
+    {
+     "label": "r07b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "30": "∷ /claude-in-chrome needs a {assistantName} subscription. This session uses ANTHROPIC_API_KEY instead.",
+      "32": "∷ Args from /claude-in-chrome: x",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r07c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    }
+   ],
+   "files": {
+    "profile": [
+     "added history.jsonl",
+     "added projects",
+     "added projects/{projectKey}",
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": [
+    "/advisor x",
+    "/artifact-capabilities x",
+    "/artifact-diagramming x",
+    "/artifacts x",
+    "/autofix-pr x",
+    "/chrome x",
+    "/claude-in-chrome x"
+   ],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  },
+  {
+   "name": "launch 3: /design x, /design-login x, /design-sync x, /desktop x, /import x, /install-github-app x, /install-slack-app x",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "r01a",
+     "input": {"text": "/design x", "readAfterMs": 800},
+     "draft": "/design x",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /design x"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "r01b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "6": "∷ /design isn't available while CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC is set.",
+      "8": "∷ Args from /design: x",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r01c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r02a",
+     "input": {"text": "/design-login x", "readAfterMs": 800},
+     "draft": "/design-login x",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /design-login x"},
+     "drawnCursor": {"row": 37, "column": 17}
+    },
+    {
+     "label": "r02b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "10": "∷ /design-login isn't available while CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC is set.",
+      "12": "∷ Args from /design-login: x",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r02c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r03a",
+     "input": {"text": "/design-sync x", "readAfterMs": 800},
+     "draft": "/design-sync x",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /design-sync x"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "r03b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "14": "∷ /design-sync isn't available while CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC is set.",
+      "16": "∷ Args from /design-sync: x",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r03c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r04a",
+     "input": {"text": "/desktop x", "readAfterMs": 800},
+     "draft": "/desktop x",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /desktop x"},
+     "drawnCursor": {"row": 37, "column": 12}
+    },
+    {
+     "label": "r04b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "18": "∷ /desktop needs a {assistantName} subscription. This session uses ANTHROPIC_API_KEY instead.",
+      "20": "∷ Args from /desktop: x",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r04c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r05a",
+     "input": {"text": "/import x", "readAfterMs": 800},
+     "draft": "/import x",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /import x"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "r05b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "22": "∷ /import isn't available while CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC is set.",
+      "24": "∷ Args from /import: x",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r05c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r06a",
+     "input": {"text": "/install-github-app x", "readAfterMs": 800},
+     "draft": "/install-github-app x",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /install-github-app x"},
+     "drawnCursor": {"row": 37, "column": 23}
+    },
+    {
+     "label": "r06b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "26": "∷ /install-github-app isn't available while ANTHROPIC_BASE_URL is set.",
+      "28": "∷ Args from /install-github-app: x",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r06c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r07a",
+     "input": {"text": "/install-slack-app x", "readAfterMs": 800},
+     "draft": "/install-slack-app x",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /install-slack-app x"},
+     "drawnCursor": {"row": 37, "column": 22}
+    },
+    {
+     "label": "r07b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "30": "∷ /install-slack-app needs a {assistantName} subscription. This session uses ANTHROPIC_API_KEY instead.",
+      "32": "∷ Args from /install-slack-app: x",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r07c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": [
+    "/advisor x",
+    "/artifact-capabilities x",
+    "/artifact-diagramming x",
+    "/artifacts x",
+    "/autofix-pr x",
+    "/chrome x",
+    "/claude-in-chrome x",
+    "/design x",
+    "/design-login x",
+    "/design-sync x",
+    "/desktop x",
+    "/import x",
+    "/install-github-app x",
+    "/install-slack-app x"
+   ],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  },
+  {
+   "name": "launch 4: /privacy-settings x, /rate-limit-options x, /remote-control x, /remote-env x, /schedule x, /skill-doctor x, /slides x",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "r01a",
+     "input": {"text": "/privacy-settings x", "readAfterMs": 800},
+     "draft": "/privacy-settings x",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /privacy-settings x"},
+     "drawnCursor": {"row": 37, "column": 21}
+    },
+    {
+     "label": "r01b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "6": "∷ /privacy-settings needs a {assistantName} subscription. This session uses ANTHROPIC_API_KEY instead.",
+      "8": "∷ Args from /privacy-settings: x",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r01c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r02a",
+     "input": {"text": "/rate-limit-options x", "readAfterMs": 800},
+     "draft": "/rate-limit-options x",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /rate-limit-options x"},
+     "drawnCursor": {"row": 37, "column": 23}
+    },
+    {
+     "label": "r02b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "10": "∷ /rate-limit-options needs a {assistantName} subscription. This session uses ANTHROPIC_API_KEY instead.",
+      "12": "∷ Args from /rate-limit-options: x",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r02c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r03a",
+     "input": {"text": "/remote-control x", "readAfterMs": 800},
+     "draft": "/remote-control x",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /remote-control x"},
+     "drawnCursor": {"row": 37, "column": 19}
+    },
+    {
+     "label": "r03b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "14": "∷ /remote-control needs a {assistantName} subscription. This session uses ANTHROPIC_API_KEY instead.",
+      "16": "∷ Args from /remote-control: x",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r03c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r04a",
+     "input": {"text": "/remote-env x", "readAfterMs": 800},
+     "draft": "/remote-env x",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /remote-env x"},
+     "drawnCursor": {"row": 37, "column": 15}
+    },
+    {
+     "label": "r04b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "18": "∷ /remote-env needs a {assistantName} subscription. This session uses ANTHROPIC_API_KEY instead.",
+      "20": "∷ Args from /remote-env: x",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r04c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r05a",
+     "input": {"text": "/schedule x", "readAfterMs": 800},
+     "draft": "/schedule x",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /schedule x"},
+     "drawnCursor": {"row": 37, "column": 13}
+    },
+    {
+     "label": "r05b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "22": "∷ /schedule needs a {assistantName} subscription. This session uses ANTHROPIC_API_KEY instead.",
+      "24": "∷ Args from /schedule: x",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r05c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r06a",
+     "input": {"text": "/skill-doctor x", "readAfterMs": 800},
+     "draft": "/skill-doctor x",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /skill-doctor x"},
+     "drawnCursor": {"row": 37, "column": 17}
+    },
+    {
+     "label": "r06b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "26": "∷ /skill-doctor isn't available while CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC is set.",
+      "28": "∷ Args from /skill-doctor: x",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r06c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r07a",
+     "input": {"text": "/slides x", "readAfterMs": 800},
+     "draft": "/slides x",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /slides x"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "r07b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "30": "∷ /slides needs a {assistantName} subscription. This session uses ANTHROPIC_API_KEY instead.",
+      "32": "∷ Args from /slides: x",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r07c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": [
+    "/advisor x",
+    "/artifact-capabilities x",
+    "/artifact-diagramming x",
+    "/artifacts x",
+    "/autofix-pr x",
+    "/chrome x",
+    "/claude-in-chrome x",
+    "/design x",
+    "/design-login x",
+    "/design-sync x",
+    "/desktop x",
+    "/import x",
+    "/install-github-app x",
+    "/install-slack-app x",
+    "/privacy-settings x",
+    "/rate-limit-options x",
+    "/remote-control x",
+    "/remote-env x",
+    "/schedule x",
+    "/skill-doctor x",
+    "/slides x"
+   ],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  },
+  {
+   "name": "launch 5: /teleport x, /ultrareview x, /upgrade x, /usage-credits x, /voice x, /web-setup x",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "r01a",
+     "input": {"text": "/teleport x", "readAfterMs": 800},
+     "draft": "/teleport x",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /teleport x"},
+     "drawnCursor": {"row": 37, "column": 13}
+    },
+    {
+     "label": "r01b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "6": "∷ /teleport needs a {assistantName} subscription. This session uses ANTHROPIC_API_KEY instead.",
+      "8": "∷ Args from /teleport: x",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r01c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r02a",
+     "input": {"text": "/ultrareview x", "readAfterMs": 800},
+     "draft": "/ultrareview x",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /ultrareview x"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "r02b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "10": "∷ /ultrareview needs a {assistantName} subscription. This session uses ANTHROPIC_API_KEY instead.",
+      "12": "∷ Args from /ultrareview: x",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r02c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r03a",
+     "input": {"text": "/upgrade x", "readAfterMs": 800},
+     "draft": "/upgrade x",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /upgrade x"},
+     "drawnCursor": {"row": 37, "column": 12}
+    },
+    {
+     "label": "r03b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "14": "∷ /upgrade needs a {assistantName} subscription. This session uses ANTHROPIC_API_KEY instead.",
+      "16": "∷ Args from /upgrade: x",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r03c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r04a",
+     "input": {"text": "/usage-credits x", "readAfterMs": 800},
+     "draft": "/usage-credits x",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /usage-credits x"},
+     "drawnCursor": {"row": 37, "column": 18}
+    },
+    {
+     "label": "r04b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "18": "∷ /usage-credits needs a {assistantName} subscription. This session uses ANTHROPIC_API_KEY instead.",
+      "20": "∷ Args from /usage-credits: x",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r04c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r05a",
+     "input": {"text": "/voice x", "readAfterMs": 800},
+     "draft": "/voice x",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /voice x"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "r05b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "22": "∷ /voice needs a {assistantName} subscription. This session uses ANTHROPIC_API_KEY instead.",
+      "24": "∷ Args from /voice: x",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r05c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r06a",
+     "input": {"text": "/web-setup x", "readAfterMs": 800},
+     "draft": "/web-setup x",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /web-setup x"},
+     "drawnCursor": {"row": 37, "column": 14}
+    },
+    {
+     "label": "r06b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "26": "∷ /web-setup needs a {assistantName} subscription. This session uses ANTHROPIC_API_KEY instead.",
+      "28": "∷ Args from /web-setup: x",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "r06c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": [
+    "/advisor x",
+    "/artifact-capabilities x",
+    "/artifact-diagramming x",
+    "/artifacts x",
+    "/autofix-pr x",
+    "/chrome x",
+    "/claude-in-chrome x",
+    "/design x",
+    "/design-login x",
+    "/design-sync x",
+    "/desktop x",
+    "/import x",
+    "/install-github-app x",
+    "/install-slack-app x",
+    "/privacy-settings x",
+    "/rate-limit-options x",
+    "/remote-control x",
+    "/remote-env x",
+    "/schedule x",
+    "/skill-doctor x",
+    "/slides x",
+    "/teleport x",
+    "/ultrareview x",
+    "/upgrade x",
+    "/usage-credits x",
+    "/voice x",
+    "/web-setup x"
+   ],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  },
+  {
+   "name": "launch 6: secret-like arguments to /upgrade",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "s01a",
+     "input": {"text": "/upgrade {fakeAnthropicKey}", "readAfterMs": 800},
+     "draft": "/upgrade {fakeAnthropicKey}",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /upgrade {fakeAnthropicKey}"},
+     "drawnCursor": {"row": 37, "column": 38}
+    },
+    {
+     "label": "s01b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "6": "∷ /upgrade needs a {assistantName} subscription. This session uses ANTHROPIC_API_KEY instead.",
+      "8": "∷ Args from /upgrade: <token>",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "s01c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "s02a",
+     "input": {"text": "/upgrade Bearer {fakeBearerValue}", "readAfterMs": 800},
+     "draft": "/upgrade Bearer {fakeBearerValue}",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /upgrade Bearer {fakeBearerValue}"},
+     "drawnCursor": {"row": 37, "column": 36}
+    },
+    {
+     "label": "s02b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "10": "∷ /upgrade needs a {assistantName} subscription. This session uses ANTHROPIC_API_KEY instead.",
+      "12": "∷ Args from /upgrade: Bearer <token>",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "s02c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "s03a",
+     "input": {"text": "/upgrade {fakeGithubToken}", "readAfterMs": 800},
+     "draft": "/upgrade {fakeGithubToken}",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /upgrade {fakeGithubToken}"},
+     "drawnCursor": {"row": 37, "column": 41}
+    },
+    {
+     "label": "s03b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "14": "∷ /upgrade needs a {assistantName} subscription. This session uses ANTHROPIC_API_KEY instead.",
+      "16": "∷ Args from /upgrade: <token>",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "s03c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "s04a",
+     "input": {"text": "/upgrade {fakeAwsKeyId}", "readAfterMs": 800},
+     "draft": "/upgrade {fakeAwsKeyId}",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /upgrade {fakeAwsKeyId}"},
+     "drawnCursor": {"row": 37, "column": 31}
+    },
+    {
+     "label": "s04b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "18": "∷ /upgrade needs a {assistantName} subscription. This session uses ANTHROPIC_API_KEY instead.",
+      "20": "∷ Args from /upgrade: <token>",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "s04c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "s05a",
+     "input": {"text": "/upgrade key={fakeAnthropicKey} rest", "readAfterMs": 800},
+     "draft": "/upgrade key={fakeAnthropicKey} rest",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /upgrade key={fakeAnthropicKey} rest"},
+     "drawnCursor": {"row": 37, "column": 47}
+    },
+    {
+     "label": "s05b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "22": "∷ /upgrade needs a {assistantName} subscription. This session uses ANTHROPIC_API_KEY instead.",
+      "24": "∷ Args from /upgrade: key=<token> rest",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "s05c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "s06a",
+     "input": {"text": "/upgrade sk-short", "readAfterMs": 800},
+     "draft": "/upgrade sk-short",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /upgrade sk-short"},
+     "drawnCursor": {"row": 37, "column": 19}
+    },
+    {
+     "label": "s06b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "26": "∷ /upgrade needs a {assistantName} subscription. This session uses ANTHROPIC_API_KEY instead.",
+      "28": "∷ Args from /upgrade: sk-short",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "s06c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": [
+    "/advisor x",
+    "/artifact-capabilities x",
+    "/artifact-diagramming x",
+    "/artifacts x",
+    "/autofix-pr x",
+    "/chrome x",
+    "/claude-in-chrome x",
+    "/design x",
+    "/design-login x",
+    "/design-sync x",
+    "/desktop x",
+    "/import x",
+    "/install-github-app x",
+    "/install-slack-app x",
+    "/privacy-settings x",
+    "/rate-limit-options x",
+    "/remote-control x",
+    "/remote-env x",
+    "/schedule x",
+    "/skill-doctor x",
+    "/slides x",
+    "/teleport x",
+    "/ultrareview x",
+    "/upgrade x",
+    "/usage-credits x",
+    "/voice x",
+    "/web-setup x",
+    "/upgrade sk-short"
+   ],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  },
+  {
+   "name": "launch 7: /design and an unknown name with a secret-like argument, /Upgrade, spaced and long arguments",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "s01a",
+     "input": {"text": "/design {fakeAnthropicKey}", "readAfterMs": 800},
+     "draft": "/design {fakeAnthropicKey}",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /design {fakeAnthropicKey}"},
+     "drawnCursor": {"row": 37, "column": 37}
+    },
+    {
+     "label": "s01b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "6": "∷ /design isn't available while CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC is set.",
+      "8": "∷ Args from /design: <token>",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "s01c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "s02a",
+     "input": {"text": "/nosuch {fakeAnthropicKey}", "readAfterMs": 800},
+     "draft": "/nosuch {fakeAnthropicKey}",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /nosuch {fakeAnthropicKey}"},
+     "drawnCursor": {"row": 37, "column": 37}
+    },
+    {
+     "label": "s02b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"10": "∷ Unknown command: /nosuch", "12": "∷ Args from unknown skill: <token>", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "s02c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "s03a",
+     "input": {"text": "/Upgrade x", "readAfterMs": 800},
+     "draft": "/Upgrade x",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /Upgrade x"},
+     "drawnCursor": {"row": 37, "column": 12}
+    },
+    {
+     "label": "s03b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"14": "∷ Unknown command: /Upgrade", "16": "∷ Args from unknown skill: x", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "s03c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "s04a",
+     "input": {"text": "/upgrade   a  b  ", "readAfterMs": 800},
+     "draft": "/upgrade   a  b",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /upgrade   a  b"},
+     "drawnCursor": {"row": 37, "column": 19}
+    },
+    {
+     "label": "s04b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "18": "∷ /upgrade needs a {assistantName} subscription. This session uses ANTHROPIC_API_KEY instead.",
+      "20": "∷ Args from /upgrade: a  b",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "s04c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "s05a",
+     "input": {
+      "text": "/upgrade word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30",
+      "readAfterMs": 800
+     },
+     "draft": "/upgrade word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15",
+     "selected": null,
+     "rowsChanged": {
+      "35": "{ruleFullWidth}",
+      "36": "❯ /upgrade word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15",
+      "37": "  word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30"
+     },
+     "drawnCursor": {"row": 37, "column": 106}
+    },
+    {
+     "label": "s05b",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "22": "∷ /upgrade needs a {assistantName} subscription. This session uses ANTHROPIC_API_KEY instead.",
+      "24": "∷ Args from /upgrade: word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13",
+      "25": "  word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28",
+      "26": "  word29 word30",
+      "35": "",
+      "36": "{ruleFullWidth}",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "s05c",
+     "input": {"keys": ["Esc"], "readAfterMs": 800},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": [
+    "/advisor x",
+    "/artifact-capabilities x",
+    "/artifact-diagramming x",
+    "/artifacts x",
+    "/autofix-pr x",
+    "/chrome x",
+    "/claude-in-chrome x",
+    "/design x",
+    "/design-login x",
+    "/design-sync x",
+    "/desktop x",
+    "/import x",
+    "/install-github-app x",
+    "/install-slack-app x",
+    "/privacy-settings x",
+    "/rate-limit-options x",
+    "/remote-control x",
+    "/remote-env x",
+    "/schedule x",
+    "/skill-doctor x",
+    "/slides x",
+    "/teleport x",
+    "/ultrareview x",
+    "/upgrade x",
+    "/usage-credits x",
+    "/voice x",
+    "/web-setup x",
+    "/upgrade sk-short",
+    "/Upgrade x",
+    "/upgrade   a  b",
+    "/upgrade word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30"
+   ],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  },
+  {
+   "name": "launch 8: hidden exact-name built-ins typed with an argument",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "h1a",
+     "input": {"text": "/agents now", "readAfterMs": 1000},
+     "draft": "/agents now",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /agents now"},
+     "drawnCursor": {"row": 37, "column": 13}
+    },
+    {
+     "label": "h1b",
+     "input": {"keys": ["Enter"], "readAfterMs": 3000},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "6": "❯ /agents now",
+      "7": "  ⎿  The /agents wizard has been removed.",
+      "9": "     Ask {assistantName} to create or update subagents for you (e.g. \"create a code-reviewer subagent that ...\"),",
+      "10": "     or edit the files directly:",
+      "11": "       • .claude/agents/       (this project)",
+      "12": "       • ~/.claude/agents/     (all projects)",
+      "14": "     Docs: https://code.claude.com/docs/en/sub-agents",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "h1c",
+     "input": {"keys": ["Esc"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "h2a",
+     "input": {"text": "/workflow-launch-exec now", "readAfterMs": 1000},
+     "draft": "/workflow-launch-exec now",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /workflow-launch-exec now"},
+     "drawnCursor": {"row": 37, "column": 27}
+    },
+    {
+     "label": "h2b",
+     "input": {"keys": ["Enter"], "readAfterMs": 3000},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "16": "❯ /workflow-launch-exec now",
+      "17": "  ⎿  workflow-launch-exec: no pending launch handoff for this invocation (expected when a restored session replays the",
+      "18": "     dispatch turn); nothing executed.",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "h2c",
+     "input": {"keys": ["Esc"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "h3a",
+     "input": {"text": "/__remote-workflow now", "readAfterMs": 1000},
+     "draft": "/__remote-workflow now",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /__remote-workflow now"},
+     "drawnCursor": {"row": 37, "column": 24}
+    },
+    {
+     "label": "h3b",
+     "input": {"keys": ["Enter"], "readAfterMs": 3000},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "20": "❯ /__remote-workflow now",
+      "21": "  ⎿  remote-workflow: error[not-remote-session]: this command only runs inside a remote (CCR) session",
+      "22": "     (CLAUDE_CODE_REMOTE is not set). Use the Workflow tool locally.",
+      "37": "❯"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "h3c",
+     "input": {"keys": ["Esc"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "h4a",
+     "input": {"text": "/sandbox now", "readAfterMs": 1000},
+     "draft": "/sandbox now",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /sandbox now"},
+     "drawnCursor": {"row": 37, "column": 14}
+    },
+    {
+     "label": "h4b",
+     "input": {"keys": ["Enter"], "readAfterMs": 3000},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {"24": "❯ /sandbox now", "25": "  ⎿  Sandboxing only works on macOS, Linux, and WSL2.", "37": "❯"},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "h4c",
+     "input": {"keys": ["Esc"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+     "label": "h5a",
+     "input": {"text": "/pro-trial-expired now", "readAfterMs": 1000},
+     "draft": "/pro-trial-expired now",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /pro-trial-expired now"},
+     "drawnCursor": {"row": 37, "column": 24}
+    },
+    {
+     "label": "h5b",
+     "input": {"keys": ["Enter"], "readAfterMs": 3000},
+     "draft": null,
+     "selected": "1. Upgrade to Max or Ultra",
+     "rowsChanged": {
+      "32": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+      "33": "    Your {productName} trial has ended.",
+      "34": "  What do you want to do?",
+      "36": "  ❯ 1. Upgrade to Max or Ultra",
+      "37": "    2. Add funds to continue with usage credits",
+      "38": "",
+      "39": "  Enter to confirm · Esc to cancel"
+     },
+     "drawnCursor": {"inverse": []}
+    },
+    {
+     "label": "h5c",
+     "input": {"keys": ["Esc"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "27": "❯ /pro-trial-expired now",
+      "32": "",
+      "33": "",
+      "34": "",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 37, "column": 2}
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": [
+    "/advisor x",
+    "/artifact-capabilities x",
+    "/artifact-diagramming x",
+    "/artifacts x",
+    "/autofix-pr x",
+    "/chrome x",
+    "/claude-in-chrome x",
+    "/design x",
+    "/design-login x",
+    "/design-sync x",
+    "/desktop x",
+    "/import x",
+    "/install-github-app x",
+    "/install-slack-app x",
+    "/privacy-settings x",
+    "/rate-limit-options x",
+    "/remote-control x",
+    "/remote-env x",
+    "/schedule x",
+    "/skill-doctor x",
+    "/slides x",
+    "/teleport x",
+    "/ultrareview x",
+    "/upgrade x",
+    "/usage-credits x",
+    "/voice x",
+    "/web-setup x",
+    "/upgrade sk-short",
+    "/Upgrade x",
+    "/upgrade   a  b",
+    "/upgrade word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30",
+    "/agents now",
+    "/workflow-launch-exec now",
+    "/__remote-workflow now",
+    "/sandbox now",
+    "/pro-trial-expired now"
+   ],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  }
+ ],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-120x40.json: in built-in descriptions {productName} stands for the product name, {assistantName} for the assistant's name, {activeModelLabel} for the active model's label and {instructionsFile} for the instructions file's name (ADR 0001); in this fixture every occurrence of the assistant's name in a description is {assistantName}, as in fixtures/discovery/menu-and-mention-list-40x20.json, and 'Anthropic' is recorded as shown. {productName[0:k]}… is the product name cut after k characters with '…'. {bundledSkillDescription '/name' line k} stands for the k-th row of a bundled skill's description and ' cut' marks a row that ends with '…'; that text is not copied. {ruleFullWidth} is a rule of '─' across the whole width. {workspace} is the launch folder and {runDir} the run directory, both with backslashes; {workspace[0:n]}… is the launch folder cut after n characters with '…', as in fixtures/terminal/classic-header-path.json. {logo}, {version}, {activeModelLabel} and {billingLabel} in header rows follow fixtures/terminal/relaunch-trusted-workspace.json.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), as in fixtures/terminal/composer-editing-120x40.json; prompt echoes in the transcript use an ordinary space. drawnCursor is the single inverse cell the comparator draws as its cursor.",
+  "Step inputs: text is typed in one write at the cursor; with charGapMs it is sent as one write per character, charGapMs ms apart. writes lists separate writes of typed text: the first, then each afterMs ms after the previous one was written, without waiting for output in between. paste is pasted text, sent in one write between ESC [200~ and ESC [201~ (the comparator had turned bracketed paste on). keys are sent in order, gapMs apart when given; repeat n sends the key n times, one press at a time once the screen has settled (200 ms of quiet). A reading is taken readAfterMs (500 when not given) after the output that followed the input settled: 400 ms of quiet, or 1500 ms for an Enter that submits. An input {} is a reading with no other input, readAfterMs after the previous reading.",
+  "afterDraft \"\" means the driver first deleted the previous draft with Backspace presses (at least two more than its length) and checked that the composer was empty in both runs before typing; clearDraft marks a reading after such a deletion with no other input.",
+  "startRows gives the whole screen at the composer before the launch's first step, with startDrawnCursor. Each step's rowsChanged lists the rows of the whole screen that differ from the previous reading (from startRows for the first step), after the substitutions; '' marks a row that became blank, and unlisted rows are unchanged. rowsChangedAfterEachPress does the same after each press of a repeat.",
+  "The effort notice, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json; the effort notice row is listed only when a list row or notice holds it, and footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch added, modified or removed, read from the step snapshots and the watcher; timedTemp lists the file-watch probe claude/fswatch-probe-{hex12}/ and its file probe. Both are timed effects, observed but not compared (ADR 0015); sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {hex12} and gives the order of the writes.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
+  "proxyEvents lists the connections the refusing logger received during the launch; empty means none. They depend on launch 1 having recorded the marketplace attempt (conditions).",
+  "historyAfterLaunch gives the display field of every line of the profile's history.jsonl after the launch, oldest first, read from the copies conpty-capture keeps; null means the file did not exist.",
+  "A step's draft and selected are read from its rows: draft is the text after the composer's prompt on its first row (null when no composer is drawn), including an argument hint drawn after the typed text (the drawn cursor marks where the typed text ends), selected the label of the list entry drawn with '  ❯ ' (null when none).",
+  "In this fixture the identity placeholders are used in every row, not only in menu rows: notices, transcript rows and dialogs give the product name as {productName}, the assistant's name as {assistantName} and the active model's label as {activeModelLabel}. Upper-case environment variable names such as CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC and lower-case command names are recorded as shown.",
+  "{fakeAnthropicKey}, {fakeGithubToken}, {fakeAwsKeyId} and {fakeBearerValue} stand for strings invented for the probe, written here in two parts so that secret scanners do not flag the fixture: 'sk-ant-' + 'PROBE0FAKE0TOKEN0000', 'ghp_' + 'PROBE0FAKE0TOKEN0000000000', 'AKIA' + 'PROBEFAKE0000000' and 'PROBE0FAKE0TOKEN00'. They appear in inputs, drafts, rows and history lines; the comparator's own replacements ('<token>', 'Bearer <token>') are recorded as shown."
+ ],
+ "coverage": "Two runs, each in its own fresh run directory (args-1 and args-2 of this evidence), agreed on every listed row, drawn cursor, history line, exit status, file change, mock request and proxy event of every listed launch after the normalizations."
+}
