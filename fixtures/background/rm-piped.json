@@ -1,0 +1,80 @@
+{
+  "case": "rm-piped",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "84768e7b-f228-4a37-bd27-e5a576bb8a64",
+  "platform": "Windows",
+  "host": "piped: stdin a pipe closed at once, stdout and stderr pipes, the process in a hidden console of its own",
+  "conditions": [
+    "the conditions of bg-launch-piped.json",
+    "running: a third session ('Third task.') whose claude-opus-5-5 stream is held, 1.5 s after the request arrived",
+    "exited: the two stopped sessions of stop-and-kill.json, and a fourth session ('Fourth task.') whose session process was terminated from outside 4 s earlier (job state 'crashed')"
+  ],
+  "argv": ["rm", "{short}"],
+  "stdinUtf8": "",
+  "summary": "`rm` does not refuse a running session: it ends the process tree, deletes the job and prints 'removed {short}'. On a stopped or crashed session it deletes the job the same way. The conversation file is kept; the session leaves every agents list.",
+  "expected": {
+    "running": {
+      "exitCode": 0,
+      "stdoutUtf8": "removed {short}\n",
+      "stderrUtf8": "",
+      "processes": "the session process, headless conhost and pty host end after the command has exited: by their exit times (GetProcessTimes on handles opened before the command) the session process ended 23.9 and 24.3 ms, the conhost 26.4 and 27.1 ms and the pty host 57.0 and 58.8 ms after the command process (observed, not compared); the mock logged the held stream as closed by the client with 0 events written",
+      "processesRemeasuredIn": "eb299348-f9d1-4bbb-a806-89131061385e",
+      "profile": [
+        "jobs/{short}/ and daemon/gateway-routed/{short} are deleted; sessions/{pid}.json and its .key are removed",
+        "projects/{projectKey}/{S}.jsonl is kept",
+        "daemon.log: 'bg settled {short} (killed)'"
+      ],
+      "agentsJsonAll": "the session is not listed"
+    },
+    "stopped": {
+      "exitCode": 0,
+      "stdoutUtf8": "removed {short}\n",
+      "stderrUtf8": "",
+      "profile": "jobs/{short}/ and daemon/gateway-routed/{short} are deleted; the transcript is kept"
+    },
+    "crashed": {
+      "exitCode": 0,
+      "stdoutUtf8": "removed {short}\n",
+      "stderrUtf8": "",
+      "profile": "jobs/{short}/ is deleted; the transcript is kept. `rm` leaves the dead process's sessions/{pid}.json (status 'idle') and sessions/{pid}.{hash}.key in place: in this scenario `agents --json` had already removed sessions/{pid}.json before the `rm` (agents-list-piped.json), and the .key was still there when the run ended",
+      "profileRemeasuredIn": "eb299348-f9d1-4bbb-a806-89131061385e"
+    },
+    "afterRemoval": {
+      "agentsJsonAll": "[]\n once every session is removed",
+      "rmAgain": { "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "No session matching '{short}'\n" },
+      "logs": { "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "No session matching '{short}'. Run 'claude agents' to list running sessions.\n" },
+      "service": "as after stop, the service exits 5 s after the last running or crashed session settled. Here that is the crashed session, settled by its `rm`: daemon.log has 'bg settled {short} (killed)' during that `rm` and 'idle 5s with no clients — exiting' 5.002 s later (both runs). The `rm` of the two stopped sessions, `agents --json --all` and `logs` that followed do not delay it. The process was gone 5.012 and 5.045 s after the crashed session's `rm` returned and 4.470 and 4.531 s after the last `rm` (of a stopped session) returned (tracker, 15 ms polling; observed, not compared)",
+      "serviceRemeasuredIn": "bea29665-78fd-4a57-b699-55dc46a91286"
+    }
+  },
+  "negativePaths": [
+    { "argv": ["rm", "abc12345"], "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "No session matching 'abc12345'\n" },
+    { "argv": ["rm"], "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "Usage: claude rm <id> [--discard-unpushed <commit>@<worktree-id>] [--force-remove-worktree <worktree-id>]\n" },
+    { "argv": ["rm", "abc12345"], "environment": "CLAUDE_CODE_DISABLE_AGENT_VIEW=1", "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "'rm' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n" }
+  ],
+  "static": "The rm handler and its worktree messages ('removed', 'kept {short} — its worktree is still at', --discard-unpushed and --force-remove-worktree) are in chunk-06334fgv.js.",
+  "normalizations": [
+    "{short}, {S}, {pid}, {hash} and {projectKey} are substituted. Times are not compared."
+  ],
+  "remeasure": [
+    {
+      "evidenceId": "bea29665-78fd-4a57-b699-55dc46a91286",
+      "cases": ["the lifecycle scenario's removals (`rm` of the running third session, then of the crashed fourth and the two stopped ones), then the service's exit, taken from the process tracker"],
+      "conditions": ["the conditions of this fixture, in fresh probe roots, two runs, after an independent verification of commit 3dc956215c45cf94858f0e96236f39533e089f8c measured the exit 4.97 s after the `rm` that removed the last session and rejected 'within 2.0 and 4.0 s (2 s polling)'"],
+      "observed": "the idle line follows the crashed session's settle line by 5.002 s in both runs; the process was gone 5.012 and 5.045 s after that `rm` returned. Every command's exit status, stdout and stderr was the same in both runs and in the original run-1; the job directories, routing entries and transcripts changed as listed, and the mock logged the held stream as closed with 0 events written",
+      "correction": "the earlier version gave 2.0 to 4.0 s, measured from a later wait-loop start with 2 s polling. The service exits 5 s after the last running or crashed session settles, as after stop"
+    },
+    {
+      "evidenceId": "eb299348-f9d1-4bbb-a806-89131061385e",
+      "cases": [
+        "a stoptiming scenario: `rm` of a session 1.5 s after its held claude-opus-5-5 request arrived, with handles to the pty host, conhost and session process opened before the command and their exit times read after it",
+        "a crashfiles scenario: a session process terminated from outside, then after 4 s `rm` at once (A), or `agents --json` first and then `rm` (B), with the profile read after each command"
+      ],
+      "conditions": ["the conditions of this fixture, in fresh probe roots, two runs of each"],
+      "observed": "running: every worker process ended after the command process (session process 23.9 and 24.3 ms, conhost 26.4 and 27.1 ms, pty host 57.0 and 58.8 ms). Crashed: in A, sessions/{pid}.json (status 'idle') and its .key were still there after `rm` removed the job; in B, `agents --json` removed sessions/{pid}.json, leaving the job ('crashed') and the .key, and `rm` then removed the job, leaving the .key. Both runs agree on every command's exit status, stdout and stderr (14 commands, 0 differences after the id substitutions) and on the jobs, session files and .key files at each of the crashfiles scenario's profile reads",
+      "correction": "the earlier version gave last-seen times before the command's exit from 15 ms polling, and said `rm` deletes a crashed session's sessions/{pid}.json; the tree ends after the command exits, and that file is removed by `agents --json`, which ran before the `rm` in the lifecycle scenario"
+    }
+  ],
+  "coverage": "Two lifecycle runs agreed. rm of a session with a worktree, including the refusal for uncommitted changes, is in bg-worktree-permission.json. Not covered: whether `--resume` still lists a removed session's conversation, and the --discard-unpushed and --force-remove-worktree options."
+}
