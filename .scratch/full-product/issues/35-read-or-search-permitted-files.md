@@ -47,3 +47,44 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - Unverified, with reasons in the clearances: Read's `pages` and `allow_large`, its size and line limits, PDFs, notebooks, other pictures and suggestions; content mode's file order beyond the measured case, binary and UTF-16 files, `multiline` and Grep's alias inputs; Glob's pattern rewrite and equal modification times; a git-tracked local settings file in an untrusted workspace; the indirect-path rule against the comparator (checked with effects in memory only); Edit, Write and Bash in an added directory; system/init's `additional_directories`; stream-json records of Read, Grep and Glob; Glob and Grep transcript rows and prompts; the amend hint and the composer footer (P20's); Esc, Ctrl+C, two folders, a missing folder and a folder inside the workspace on the add-directory dialog; `additionalDirectories` interactively; the session-title requests (as on P20's base); and the unsettled frames.
   - Delivery: both boxes stay open. For Read, Grep and Glob, the results in an allowed root were compared with denied targets (outside the workspace, Read deny rules) and missing ones (r6, gx14, lx5). Nothing a tool returns adds a working directory. An indirect path's rule is checked only in memory. The cleared entries and their negative paths were compared at S1 to S4.
   - Integrated stays pending; integration, the Integrated line and the gate Status cells are the Integrate phase's.
+- 2026-12-12, wave 9 (workflow under owner delegation), on p21/w9-p21-read-grep-glob: the fix round after the parity check.
+  - The parity check, evidence `aba0b5a6-2fb3-4334-aa0b-e947ca7ce4c7`, checked b2fae9a and compared cache_control. It found:
+    - Read, Grep and Glob's tool_result without the comparator's message cache marker. The C07 fixtures list it among the members.
+    - A Read, Grep or Glob input streamed out of the schema's order sent back in the next request in the schema's order, where the comparator keeps the model's (g2, g5, gx2, gx11, gx15, gx18, gx19, lx8, rx7).
+    - read-user-ask-yes's unsettled frame at step p1-enter, which P21-read-prompt.json did not name.
+    - The comparator's extra sentence for a path through a junction (jx1, jx4, jx5).
+    - The resolved '..' path in permission_denials (jx6).
+    - A parallel test flake.
+  - Fix, 3042bce, following a static reading of chunk-apeq4vjx.js:
+    - Every request marks the last block of its last message with cache_control {type: ephemeral}, as that block's last member. The exception is a request of the first prompt alone: the comparator's environment message, which Ryuzi does not send, takes the marker there.
+    - The conversation keeps a Read, Grep or Glob call as streamed (`kept`). The comparator rebuilds only a Bash, Edit or Write input from its schema.
+    - Decisions and permission_denials still take the call conformed to the schema.
+  - Tests:
+    - tool_loop's Read, Grep and Glob tests now assert each tool_result's full member list, cache_control included, and the echoed input as the case's text.
+    - New unit tests: the_last_block_of_the_request_carries_the_cache_marker, the_history_keeps_only_a_rebuilt_input_conformed and a_turn_records_the_call_conformed_and_echoes_it_as_kept.
+    - With the source of b2fae9a restored, the new checks fail.
+  - Differential, evidence `0ae5ddc5-6ebd-43ad-a740-e457e81163c2`, checked 3042bce. Conditions: one run per side; the comparator's sha256 checked before and after each batch and after the last; refusing logger on 127.0.0.1:19411; git egress guard with no stub line; 41 Credential Manager targets before and after each batch, none added or removed. cache_control was compared as well.
+    - Batch b1 (the 110 P21 print cases): 105 match, every case of the seven print fixtures among them, and so do the echo cases g2, g5, gx2, gx11, gx15, gx18, gx19, lx8 and rx7.
+      - jx1, jx4, jx5 and jx6 differ as P21-workspace-boundary.json now narrows (indirectPath, dotDotDenial).
+      - gx12 differs once in the order of two files the harness wrote in the same instant. The comparator's times were equal and Ryuzi's 2.5 ms apart. gx12b and gx12c, with set times, match.
+    - Batch b4: gx21, lx10 and rx8, refused calls streamed out of the schema's order with JSON output, match. permission_denials list the input in the schema's order and the echo keeps the model's, on both sides.
+    - Batch b2, P20's 135 print cases, compares as at b2fae9a: 125 match, 4 narrowed, and 6 differ (o01, o02, o05, o06, o07 and q07, P20's queued C08 items).
+    - Batch b3: the interrupt cases i01 and i02, under the serial lock, also compare as at b2fae9a.
+    - The marker sits on the same block as the comparator's in all 554 main requests of the print runs (b1 to b4).
+    - Batch i3 (interactive, 120x40, under the lock): read-outside-yes, read-outside-no, read-user-ask-yes, e13-deny, digits, blocks and ask-yes-twice.
+      - Five match on every row. In this run, read-user-ask-yes's comparator did not draw the unsettled frame. blocks and ask-yes-twice differ as at b2fae9a, in P20's narrowed rows and requests.
+      - The marker matches in 20 of 21 requests. The other is digits' last request: after choice 2 names the workspace itself, the comparator sends an environment update naming the workspace, and the marker goes on it. P20's code sends no such update, at b2fae9a too; this is outside P21's entries and is reported for P20.
+  - Checks, at 3042bce:
+    - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` are clean.
+    - `cargo test --locked --no-fail-fast` gives 485 passed, 8 failed and 82 ignored, with `RYUZI_TEST_ROOT`, `TEMP` and `TMP` under the probe folder. The 8 failures are the parallel Git Bash flake noted by the parity check: tool_loop's Bash cases get 'bash.exe: warning: could not find /tmp, please create!' as their tool_result. Git Bash resolves /tmp once for the MSYS processes running together, so one test's bash can inherit another test's deleted temp folder. The flake is not in P21's code. tool_loop alone with one thread passes 24 of 24, and an earlier parallel run of the same tree passed all 493.
+    - Under the serial lock every ignored lane passes: terminal_shell 13, terminal_access 7, terminal_model 5, terminal_default_renderer 13, terminal_discovery 15, terminal_exit 6, terminal_help 11 and terminal_composer 8, as well as the live Ollama lanes terminal_live 1, stream_json 2 and print 1.
+  - Records:
+    - P21.json, P21-grep.json and P21-glob.json state the marker and the echo order. P21.json narrows the marker's unmeasured edge and the stream-json assistant record's key order.
+    - P21-read-prompt.json names read-user-ask-yes's unsettled frame.
+    - P21-workspace-boundary.json cites the junction observations and narrows the sentence and jx6's resolved path.
+  - Measurement items raised in this record commit:
+    - Two for C07: the key order of Read, Grep and Glob inputs as a fixture, and the marker with a whitespace-only last message.
+    - Two for C08: the junction sentence, and a '..' path in permission_denials.
+    - C08's item on the 'Waiting for permission…' frame now names read-user-ask-yes too.
+  - Unverified, beyond the list above: the junction sentence, the resolved '..' path, the marker on a whitespace-only last message and the stream-json assistant record's input order.
+  - Delivery: both boxes stay open. Integration, the Integrated line and the gate Status cells remain the Integrate phase's.
