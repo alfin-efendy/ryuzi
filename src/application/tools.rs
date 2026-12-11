@@ -74,12 +74,12 @@ pub const TOOLS: [ToolSpec; 6] = [
     },
 ];
 
-/// `call` as the comparator's input parsing leaves it, before its records, its decision and its
-/// next request see it: the members its tool's schema names in the schema's order, a default the
-/// schema gives for a missing member added in its place, then any other member as streamed
-/// (P20 differential, evidence in the clearance: a streamed `{description, command}` is reported
-/// as `{command, description}`, and an Edit gains `replace_all: false`). A tool Ryuzi does not
-/// run is left as streamed.
+/// `call` as the comparator's input parsing leaves it, before its decision and its denial records
+/// see it: the members its tool's schema names in the schema's order, a default the schema gives
+/// for a missing member added in its place, then any other member as streamed (P20 differential,
+/// evidence in the clearance: a streamed `{description, command}` is reported as
+/// `{command, description}`, and an Edit gains `replace_all: false`). A tool Ryuzi does not run is
+/// left as streamed. What the next request sends back is [`kept`].
 pub fn conform(call: &ToolUse, tools: &[ToolSpec]) -> ToolUse {
     let Some(tool) = tools.iter().find(|tool| tool.name == call.name) else {
         return call.clone();
@@ -110,6 +110,22 @@ pub fn conform(call: &ToolUse, tools: &[ToolSpec]) -> ToolUse {
     ToolUse {
         input,
         ..call.clone()
+    }
+}
+
+/// The tools whose input the comparator rebuilds from its schema before its conversation keeps
+/// the call. It keeps any other tool's input as streamed (P21 differential, evidence
+/// aba0b5a6-2fb3-4334-aa0b-e947ca7ce4c7: a Read, Grep or Glob input streamed out of the schema's
+/// order is sent back in the model's order, a Bash input in the schema's).
+const REBUILT: [&str; 3] = ["Bash", "Edit", "Write"];
+
+/// `call` as the conversation keeps it, in the reply's records and in the next request: conformed
+/// for a tool whose input the comparator rebuilds, as streamed for any other. The decision and the
+/// denial records take it conformed ([`run_turn`]).
+pub fn kept(call: &ToolUse, tools: &[ToolSpec]) -> ToolUse {
+    match REBUILT.contains(&call.name.as_str()) {
+        true => conform(call, tools),
+        false => call.clone(),
     }
 }
 
@@ -1033,11 +1049,13 @@ pub struct Turn {
 }
 
 /// Runs a Turn from `messages`, the history and the prompt: sends them, and while a reply stops
-/// for tool use, decides each of its calls before any effect, runs or refuses it, reports it to
-/// `observe`, and sends the results with the next request, followed by a system message naming
-/// any working directory an answer added. A call that needs approval is put to `ask`. A call the
-/// user refuses, or one interrupted by `cancel`, gets the rejection, each later call of the same
-/// reply gets the cancellation without running, and the Turn stops there without another request.
+/// for tool use, decides each of its calls, conformed to its tool's schema, before any effect,
+/// runs or refuses it, reports it to `observe`, and sends the results with the next request,
+/// followed by a system message naming any working directory an answer added. The history keeps
+/// each call as the reply gives it ([`kept`]). A call that needs approval is put to `ask`. A call
+/// the user refuses, or one interrupted by `cancel`, gets the rejection, each later call of the
+/// same reply gets the cancellation without running, and the Turn stops there without another
+/// request.
 /// Every tool use the Turn adds to the history has its result: a reply that holds tool uses but
 /// stopped for another reason ends the Turn with [`MISSING`] for each.
 pub fn run_turn<E: Effects>(
@@ -1058,7 +1076,7 @@ pub fn run_turn<E: Effects>(
             .content
             .iter()
             .filter_map(|block| match block {
-                Content::ToolUse(call) => Some(call.clone()),
+                Content::ToolUse(call) => Some(conform(call, &TOOLS)),
                 _ => None,
             })
             .collect();
@@ -1383,6 +1401,89 @@ mod tests {
         );
         let glob = call("t3", "Glob", r#"{"pattern": "*", "path": "."}"#);
         assert_eq!(conform(&glob, &TOOLS), glob);
+    }
+
+    /// The history keeps a Bash, Edit or Write input conformed, and a Read, Grep or Glob input as
+    /// streamed (P21 differential, evidence aba0b5a6-2fb3-4334-aa0b-e947ca7ce4c7: zx1, rx7, g2,
+    /// g5 and lx8).
+    #[test]
+    fn the_history_keeps_only_a_rebuilt_input_conformed() {
+        let input = |call: &ToolUse| serde_json::Value::Object(call.input.clone()).to_string();
+        let bash = call("t1", "Bash", r#"{"description": "d", "command": "c"}"#);
+        assert_eq!(
+            input(&kept(&bash, &TOOLS)),
+            r#"{"command":"c","description":"d"}"#
+        );
+        let edit = call(
+            "t2",
+            "Edit",
+            r#"{"new_string": "b", "file_path": "f", "old_string": "a"}"#,
+        );
+        assert_eq!(kept(&edit, &TOOLS), conform(&edit, &TOOLS));
+        let write = call("t3", "Write", r#"{"content": "x", "file_path": "f"}"#);
+        assert_eq!(
+            input(&kept(&write, &TOOLS)),
+            r#"{"file_path":"f","content":"x"}"#
+        );
+        for streamed in [
+            call(
+                "t4",
+                "Read",
+                r#"{"limit": 2, "offset": 3, "file_path": "f"}"#,
+            ),
+            call(
+                "t5",
+                "Grep",
+                r#"{"pattern": "p", "output_mode": "content", "-n": true, "-C": 1}"#,
+            ),
+            call(
+                "t6",
+                "Grep",
+                r#"{"pattern": "p", "type": "rust", "output_mode": "content"}"#,
+            ),
+            call("t7", "Glob", r#"{"path": "g", "pattern": "*.txt"}"#),
+        ] {
+            assert_eq!(kept(&streamed, &TOOLS), streamed);
+            assert_ne!(input(&conform(&streamed, &TOOLS)), input(&streamed));
+        }
+    }
+
+    /// A Turn decides and records a call conformed, while the next request sends the reply's call
+    /// back as the history keeps it: a Grep denied outside the workspace is listed in schema
+    /// order and echoed in the model's.
+    #[test]
+    fn a_turn_records_the_call_conformed_and_echoes_it_as_kept() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let grep = call(
+            "t1",
+            "Grep",
+            r#"{"path": "D:\\p\\elsewhere", "output_mode": "count", "pattern": "x"}"#,
+        );
+        let mut replies = vec![
+            reply(vec![Content::Text("Done.".into())], "end_turn"),
+            reply(vec![Content::ToolUse(grep.clone())], "tool_use"),
+        ];
+        let mut sent = Vec::new();
+        let turn = run_turn(
+            &mut actions,
+            &[Message::User("Count.".into())],
+            &mut |messages| {
+                sent.push(messages.to_vec());
+                Ok(replies.pop().unwrap())
+            },
+            &mut |_, _| Answer::Unanswerable,
+            &mut |_| {},
+            &Cancel::default(),
+        )
+        .unwrap();
+        let names = |call: &ToolUse| call.input.keys().cloned().collect::<Vec<_>>();
+        assert_eq!(turn.denials.len(), 1);
+        assert_eq!(names(&turn.denials[0]), ["pattern", "path", "output_mode"]);
+        assert_eq!(
+            sent[1][1],
+            Message::AssistantBlocks(vec![Content::ToolUse(grep)])
+        );
     }
 
     /// A call that needs approval runs once the user says yes; a no rejects it and stops the Turn

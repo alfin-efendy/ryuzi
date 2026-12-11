@@ -184,8 +184,9 @@ impl ToolRun {
         Json::parse(line)
     }
 
-    /// The tool_result blocks of the last user message of request `index` (counted from 0).
-    fn tool_results(&self, index: usize) -> Vec<Json> {
+    /// The tool_result blocks of the last user message of request `index` (counted from 0), as
+    /// sent: the request's last block carries its cache marker.
+    fn sent_tool_results(&self, index: usize) -> Vec<Json> {
         let body = &self.bodies()[index];
         let message = body["messages"].array().last().unwrap().clone();
         assert_eq!(message["role"].str(), "user");
@@ -195,6 +196,29 @@ impl ToolRun {
             .filter(|block| block["type"].str() == "tool_result")
             .cloned()
             .collect()
+    }
+
+    /// The same blocks without their cache_control member, as the fixtures that compare a
+    /// tool_result without it take them.
+    fn tool_results(&self, index: usize) -> Vec<Json> {
+        self.sent_tool_results(index)
+            .iter()
+            .map(|block| without(block, "cache_control"))
+            .collect()
+    }
+
+    /// The input of the first tool_use block request `index` sends back.
+    fn echoed_input(&self, index: usize) -> Json {
+        let body = &self.bodies()[index];
+        let block = body["messages"]
+            .array()
+            .iter()
+            .filter(|message| message["role"].str() == "assistant")
+            .flat_map(|message| message["content"].array())
+            .find(|block| block["type"].str() == "tool_use")
+            .expect("a tool_use block")
+            .clone();
+        block["input"].clone()
     }
 
     /// The workspace's entries after the run.
@@ -286,6 +310,20 @@ fn expected_result(result: &Json, workspace: &Path) -> Json {
                 Json::String(text) => (name.clone(), Json::String(ryuzi_text(text, workspace))),
                 other => (name.clone(), other.clone()),
             })
+            .collect(),
+    )
+}
+
+/// `object` without its member `name`.
+fn without(object: &Json, name: &str) -> Json {
+    let Json::Object(members) = object else {
+        panic!("not an object: {object:?}")
+    };
+    Json::Object(
+        members
+            .iter()
+            .filter(|(member, _)| member != name)
+            .cloned()
             .collect(),
     )
 }
@@ -1976,13 +2014,27 @@ fn rooted_text(text: &str, run: &ToolRun) -> String {
         .replace("{home}", &root)
 }
 
-/// The member names of a tool_result as the fixtures list them, without cache_control (Ryuzi
-/// sends none; the fixtures compare without it).
-fn members_of(list: &Json) -> Vec<String> {
+/// C07's tool_result as request 2 sends it: the fixture's members in wire order, the last one
+/// cache_control ephemeral (the request's last block), and the content.
+fn assert_c07_result(result: &Json, members: &[&str], content: &Json, name: &str) {
+    assert_eq!(names(result), members, "{name}");
+    assert_eq!(
+        result["cache_control"].to_text(),
+        r#"{"type":"ephemeral"}"#,
+        "{name}"
+    );
+    assert_eq!(result["content"], *content, "{name}");
+}
+
+/// The members C07's grep and glob fixtures list in their requestLayout text: those of
+/// read-tool-results-print.json.
+fn c07_members(failed: bool) -> Vec<String> {
+    let layout = &common::fixture("context/read-tool-results-print.json")["requestLayout"];
+    let list = match failed {
+        true => &layout["errorMembers"],
+        false => &layout["successMembers"],
+    };
     list.strings()
-        .into_iter()
-        .filter(|name| name != "cache_control")
-        .collect()
 }
 
 /// The entries `contents` puts in the workspace: each file under `ws/` and the folders above it.
@@ -2007,13 +2059,15 @@ fn workspace_entries(contents: &[(String, Vec<u8>)]) -> Vec<String> {
 /// returns numbered lines from `offset` for `limit` lines, long lines whole with the empty line
 /// after the file's final LF, the empty-file reminder, and a PNG as one image block of its bytes
 /// unchanged. A directory and a missing file give error results with the measured texts, and the
-/// Turn goes on to its second request. The workspace is unchanged and the run exits 0.
+/// Turn goes on to its second request, which sends the tool_use back with the case's input in its
+/// order and the tool_result, the request's last block, with cache_control ephemeral. The
+/// workspace is unchanged and the run exits 0.
 #[test]
 fn print_read_returns_the_measured_results() {
     let fixture = common::fixture("context/read-tool-results-print.json");
     let layout = &fixture["requestLayout"];
-    let success = members_of(&layout["successMembers"]);
-    let error = members_of(&layout["errorMembers"]);
+    let success = layout["successMembers"].strings();
+    let error = layout["errorMembers"].strings();
     let expected = &fixture["expected"]["everyCase"];
     let argv = fixture["argv"].strings();
     let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
@@ -2054,10 +2108,16 @@ fn print_read_returns_the_measured_results() {
         assert_eq!(run.code(), Some(0), "{name}");
         assert_eq!(run.requests.len(), 2, "{name}");
         assert_eq!(run.offered(), [OFFERED, OFFERED], "{name}");
-        let result = run.tool_results(1).remove(0);
+        let echoed = run.echoed_input(1);
+        assert_eq!(
+            echoed.to_text(),
+            input_text(input, &[("{ws}", run.dirs.workspace.as_path())]),
+            "{name}: the tool_use goes back with the case's input"
+        );
+        let result = run.sent_tool_results(1).remove(0);
         let failed = case["toolResult"].get("is_error").is_some();
         let wanted = if failed { &error } else { &success };
-        assert_eq!(names(&result), *wanted, "{name}");
+        let wanted: Vec<&str> = wanted.iter().map(String::as_str).collect();
         let content = match name {
             "file with long lines" => Json::String(format!(
                 "1\tshort first line\n2\t{ls}\n3\ttail {ms} end\n4\tshort last line\n5\t"
@@ -2068,7 +2128,7 @@ fn print_read_returns_the_measured_results() {
             )),
             _ => Json::String(rooted_text(case["toolResult"]["content"].str(), &run)),
         };
-        assert_eq!(result["content"], content, "{name}");
+        assert_c07_result(&result, &wanted, &content, name);
         assert_eq!(result["tool_use_id"].str(), "toolu_c07read1", "{name}");
         if failed {
             assert_eq!(result["is_error"], Json::Bool(true), "{name}");
@@ -2122,7 +2182,9 @@ fn layout_contents(layout: &Json) -> Vec<(String, Vec<u8>)> {
 /// the measured shapes: a count line and paths relative to the working directory, most recently
 /// modified first; ripgrep's match, context and separator lines in path order; per-file counts,
 /// a blank line and the summary; glob and type filters; 'No files found' as an ordinary result;
-/// and an invalid pattern as an error quoting ripgrep's parse error. Each run exits 0.
+/// and an invalid pattern as an error quoting ripgrep's parse error. The second request sends the
+/// tool_use back with the case's input in its order, and the tool_result with cache_control
+/// ephemeral. Each run exits 0.
 #[test]
 fn print_grep_returns_the_measured_results() {
     let fixture = common::fixture("context/grep-tool-results-print.json");
@@ -2148,18 +2210,13 @@ fn print_grep_returns_the_measured_results() {
         assert_eq!(run.code(), Some(0), "{name}");
         assert_eq!(run.requests.len(), 2, "{name}");
         assert_eq!(run.offered(), [OFFERED, OFFERED], "{name}");
-        let result = run.tool_results(1).remove(0);
+        assert_eq!(run.echoed_input(1).to_text(), input, "{name}");
+        let result = run.sent_tool_results(1).remove(0);
         let failed = case["toolResult"].get("is_error").is_some();
-        let members: &[&str] = match failed {
-            true => &["type", "content", "is_error", "tool_use_id"],
-            false => &["tool_use_id", "type", "content"],
-        };
-        assert_eq!(names(&result), members, "{name}");
-        assert_eq!(
-            result["content"].str(),
-            case["toolResult"]["content"].str(),
-            "{name}"
-        );
+        let members = c07_members(failed);
+        let members: Vec<&str> = members.iter().map(String::as_str).collect();
+        let content = Json::String(case["toolResult"]["content"].str().to_owned());
+        assert_c07_result(&result, &members, &content, name);
         assert_eq!(run.workspace(), workspace_entries(&contents), "{name}");
     }
 }
@@ -2184,7 +2241,8 @@ fn glob_times() -> Vec<(String, u64)> {
 /// as paths relative to the working directory; no match and a '../' pattern give 'No files found'
 /// without an error or a permission check; a path outside the workspace is refused with the read
 /// permission text as an error; past 100 matches the list stops with a notice that counts the
-/// rest. Each run exits 0.
+/// rest. The second request sends the tool_use back with the case's input in its order, and the
+/// tool_result with cache_control ephemeral. Each run exits 0.
 #[test]
 fn print_glob_returns_the_measured_results() {
     let fixture = common::fixture("context/glob-tool-results-print.json");
@@ -2223,13 +2281,16 @@ fn print_glob_returns_the_measured_results() {
         assert_eq!(run.stderr(), "", "{name}");
         assert_eq!(run.code(), Some(0), "{name}");
         assert_eq!(run.requests.len(), 2, "{name}");
-        let result = run.tool_results(1).remove(0);
+        let root = run.dirs.workspace.parent().unwrap();
+        assert_eq!(
+            run.echoed_input(1).to_text(),
+            input_text(input, &[("{home}", root)]),
+            "{name}"
+        );
+        let result = run.sent_tool_results(1).remove(0);
         let failed = case["toolResult"].get("is_error").is_some();
-        let members: &[&str] = match failed {
-            true => &["type", "content", "is_error", "tool_use_id"],
-            false => &["tool_use_id", "type", "content"],
-        };
-        assert_eq!(names(&result), members, "{name}");
+        let members = c07_members(failed);
+        let members: Vec<&str> = members.iter().map(String::as_str).collect();
         let content = match name {
             "result count past the cap" => {
                 let mut lines: Vec<String> =
@@ -2243,7 +2304,7 @@ fn print_glob_returns_the_measured_results() {
             }
             _ => rooted_text(case["toolResult"]["content"].str(), &run),
         };
-        assert_eq!(result["content"].str(), content, "{name}");
+        assert_c07_result(&result, &members, &Json::String(content), name);
     }
 }
 

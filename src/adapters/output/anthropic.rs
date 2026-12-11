@@ -10,7 +10,7 @@ use serde_json::{json, Map, Value};
 
 use super::http::{self, Endpoint};
 use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
-use crate::application::tools::{conform, ToolSpec};
+use crate::application::tools::{kept, ToolSpec};
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
 use crate::domain::session::Message;
 use crate::domain::turn::{reminder, Reply, Timeline, TurnError, Usage};
@@ -330,7 +330,13 @@ fn line_break(value: &str) -> Option<String> {
 /// and messages of the same role in a row join into one, as a user's prompt after an interrupted
 /// tool call joins the rejection (fixtures/terminal/esc-during-tool-call-120x40.json). A
 /// follow-up's prompt gains a LF and its text follows as a system reminder in the same message
-/// (fixtures/print/no-content-block-follow-up.json).
+/// (fixtures/print/no-content-block-follow-up.json). The last block of the last message carries
+/// the comparator's one message cache marker, `cache_control` ephemeral, as its last member: a
+/// tool_result or a prompt that ends the request carries it (fixtures/context/
+/// read-tool-results-print.json, fixtures/print/stream-json-input-batching.json), and a block it
+/// ended in an earlier request no longer does (ancestor-local-user-print.json). The comparator's
+/// environment message, which Ryuzi does not send, follows the first prompt and takes the marker
+/// while nothing else does, so a request of the first prompt alone carries none on its blocks.
 fn request_body(request: &Outbound<'_>, follow_up: Option<&str>) -> String {
     let messages = request.messages;
     let last = messages.len().saturating_sub(1);
@@ -359,6 +365,14 @@ fn request_body(request: &Outbound<'_>, follow_up: Option<&str>) -> String {
             Some((previous, joined)) if *previous == role => joined.extend(blocks),
             _ => wire.push((role, blocks)),
         }
+    }
+    let marked = wire.len() > 1;
+    if let Some(Value::Object(block)) = wire
+        .last_mut()
+        .filter(|_| marked)
+        .and_then(|(_, blocks)| blocks.last_mut())
+    {
+        block.insert("cache_control".to_owned(), json!({"type": "ephemeral"}));
     }
     let messages: Vec<Value> = wire
         .into_iter()
@@ -403,9 +417,10 @@ fn block(content: &Content) -> Value {
     }
 }
 
-/// A tool use's input as the comparator sends it back in the history: as conformed, except that
-/// an Edit's `replace_all` comes first (P20 differential: `{replace_all, file_path, old_string,
-/// new_string}` where the denial lists `{file_path, old_string, new_string, replace_all}`).
+/// A tool use's input as the comparator sends it back in the history: as the history keeps it
+/// (`kept`), except that an Edit's `replace_all` comes first (P20 differential: `{replace_all,
+/// file_path, old_string, new_string}` where the denial lists `{file_path, old_string,
+/// new_string, replace_all}`).
 fn echoed(call: &ToolUse) -> Map<String, Value> {
     match (call.name.as_str(), call.input.get("replace_all")) {
         ("Edit", Some(all)) => {
@@ -544,7 +559,7 @@ struct Stream {
     block: Option<Streaming>,
     /// The completed blocks, in order.
     content: Vec<Content>,
-    /// The tools the request offered, whose schemas a tool use's input is conformed to.
+    /// The tools the request offered, whose schemas a tool use's input is kept to (`kept`).
     tools: Vec<ToolSpec>,
     /// Whether a content block of any type has started and not stopped.
     in_block: bool,
@@ -734,7 +749,7 @@ impl Stream {
                                 text => serde_json::from_str::<Map<String, Value>>(text)
                                     .unwrap_or_default(),
                             };
-                            let call = conform(&ToolUse { id, name, input }, &self.tools);
+                            let call = kept(&ToolUse { id, name, input }, &self.tools);
                             delta(Delta::ToolUse(call.clone()));
                             self.content.push(Content::ToolUse(call.clone()));
                             Block::ToolUse(call)
@@ -948,7 +963,7 @@ mod tests {
         );
         assert_eq!(
             body["messages"][2]["content"].to_string(),
-            r#"[{"type":"tool_result","content":"No.","is_error":true,"tool_use_id":"t1"},{"type":"text","text":"[Request interrupted by user for tool use]\n"},{"type":"text","text":"Again."}]"#
+            r#"[{"type":"tool_result","content":"No.","is_error":true,"tool_use_id":"t1"},{"type":"text","text":"[Request interrupted by user for tool use]\n"},{"type":"text","text":"Again.","cache_control":{"type":"ephemeral"}}]"#
         );
         let ran = |is_error| ToolResult::ran("t2", "ok", is_error);
         assert_eq!(
@@ -959,6 +974,61 @@ mod tests {
             tool_result_json(&ran(None)),
             r#"{"tool_use_id":"t2","type":"tool_result","content":"ok"}"#
         );
+    }
+
+    /// The request's one message cache marker is the last member of its last block: the
+    /// tool_result that ends a tool loop's request (members tool_use_id, type, content,
+    /// cache_control, or type, content, is_error, tool_use_id, cache_control), a system message
+    /// that ends one, or a later prompt's follow-up reminder; no other block carries it, and a
+    /// request of the first prompt alone, whose marker the comparator puts on the environment
+    /// message after it, carries none (fixtures/context/read-tool-results-print.json,
+    /// ancestor-local-user-print.json, fixtures/print/no-content-block-follow-up.json and
+    /// stream-json-input-batching.json).
+    #[test]
+    fn the_last_block_of_the_request_carries_the_cache_marker() {
+        let marked = |messages: &[Message], follow_up: Option<&str>| {
+            let body: Value =
+                serde_json::from_str(&request_body(&outbound("m", messages), follow_up)).unwrap();
+            let mut marks = Vec::new();
+            for (at, message) in body["messages"].as_array().unwrap().iter().enumerate() {
+                for (place, block) in message["content"].as_array().unwrap().iter().enumerate() {
+                    if let Some(mark) = block.get("cache_control") {
+                        assert_eq!(mark.to_string(), r#"{"type":"ephemeral"}"#);
+                        let names: Vec<&String> = block.as_object().unwrap().keys().collect();
+                        assert_eq!(names.last().unwrap().as_str(), "cache_control");
+                        marks.push((at, place, names.len()));
+                    }
+                }
+            }
+            marks
+        };
+        let call = ToolUse {
+            id: "t1".into(),
+            name: "Read".into(),
+            input: serde_json::from_str(r#"{"file_path":"a.txt"}"#).unwrap(),
+        };
+        let mut messages = vec![
+            Message::User("Go.".into()),
+            Message::AssistantBlocks(vec![Content::ToolUse(call)]),
+            Message::UserBlocks(vec![Content::ToolResult(ToolResult::ran(
+                "t1", "1\ta", None,
+            ))]),
+        ];
+        assert!(marked(&messages[..1], None).is_empty());
+        assert!(marked(&messages[..1], Some("Answer.")).is_empty());
+        assert_eq!(marked(&messages, None), [(2, 0, 4)]);
+        messages[2] =
+            Message::UserBlocks(vec![Content::ToolResult(ToolResult::not_run("t1", "No"))]);
+        assert_eq!(marked(&messages, None), [(2, 0, 5)]);
+        messages.push(Message::System("Added a folder.".into()));
+        assert_eq!(marked(&messages, None), [(3, 0, 3)]);
+        let prompts = [
+            Message::User("One.".into()),
+            Message::Assistant("Two.".into()),
+            Message::User("Three.".into()),
+        ];
+        assert_eq!(marked(&prompts, None), [(2, 0, 3)]);
+        assert_eq!(marked(&prompts, Some("Answer.")), [(2, 1, 3)]);
     }
 
     fn events(wire: &'static str) -> Result<Reply, TurnError> {
@@ -1180,7 +1250,11 @@ mod tests {
             body["messages"][2]["content"],
             serde_json::json!([
                 text("Say hello.\n\n"),
-                text("<system-reminder>\nNudge.\n</system-reminder>")
+                {
+                    "type": "text",
+                    "text": "<system-reminder>\nNudge.\n</system-reminder>",
+                    "cache_control": {"type": "ephemeral"}
+                }
             ])
         );
     }
