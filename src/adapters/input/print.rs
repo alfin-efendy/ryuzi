@@ -13,11 +13,12 @@ use std::time::Instant;
 use serde_json::Value;
 
 use super::cli::{self, OutputFormat, PrintOptions};
-use super::failure::{self, CONNECTION_DROPPED};
+use super::failure::{self, connection_dropped};
 use super::selection;
 use crate::adapters::output::settings::PROJECT_FILE;
 use crate::adapters::output::temporary;
 use crate::application::chat::{Chat, Outgoing};
+use crate::domain::model::ModelRef;
 use crate::domain::session::Denied;
 pub(super) use crate::domain::turn::is_blank;
 use crate::domain::turn::{Event, Reply, TurnError, Usage};
@@ -39,15 +40,17 @@ pub enum Unconfigured {
     /// The configured selection names no Model, or would need consent, for this reason (ADR
     /// 0036, ADR 0010).
     Refused(String),
-    /// The Provider has a key but a base URL this build cannot reach yet.
+    /// The Provider has a key but a base URL this build cannot reach yet, or the output format is
+    /// one its Provider does not answer in yet.
     Unsupported,
 }
 
 /// What print mode answers with: the chat whose Session holds the configured Model, that Model's
-/// ID as requests name it, and the housekeeping to do once, before the run's first request.
+/// ID as requests name it with the registry ID of the Provider they go to, and the housekeeping
+/// to do once, before the run's first request.
 pub struct Configured<P> {
     pub chat: Chat,
-    pub model: String,
+    pub model: ModelRef,
     pub prepare: Option<P>,
 }
 
@@ -119,7 +122,7 @@ pub fn run<P: FnOnce()>(
     }
     match run.send(outgoing, &mut |_| {}) {
         Ok(reply) => cli::answer(&match options.output {
-            OutputFormat::Json => json_line(&result(&reply, started)),
+            OutputFormat::Json => json_line(&result(&reply, &run.model.provider, started)),
             OutputFormat::Text | OutputFormat::StreamJson => format!("{}\n", reply.text),
         }),
         // As the comparator does, the message is the turn's text result, and the run fails.
@@ -127,8 +130,8 @@ pub fn run<P: FnOnce()>(
             let _ = cli::answer(&format!("{message}\n"));
             ExitCode::FAILURE
         }
-        Err(TurnError::Dropped(_)) if options.output == OutputFormat::Text => {
-            let _ = cli::answer(&format!("{CONNECTION_DROPPED}\n"));
+        Err(TurnError::Dropped { gateway, .. }) if options.output == OutputFormat::Text => {
+            let _ = cli::answer(&format!("{}\n", connection_dropped(gateway)));
             ExitCode::FAILURE
         }
         Err(error) => fail(&error),
@@ -292,24 +295,28 @@ fn join_input(argument: &str, stdin: &str) -> String {
         .join("\n")
 }
 
-/// The compact JSON result of a successful reply, its keys in the characterized order.
-fn result(reply: &Reply, started: Instant) -> String {
+/// The compact JSON result of a successful reply from the Provider `provider`, its keys in the
+/// characterized order.
+fn result(reply: &Reply, provider: &str, started: Instant) -> String {
     let turn = Turn {
         session: &uuid_v4(),
         model: &reply.model,
+        provider,
         usage: &reply.usage,
         total: &reply.usage,
         index: 0,
         started,
     };
-    object(&turn.result(Some(reply)))
+    object(&turn.result(Ok(reply)))
 }
 
-/// A Turn as its result reports it: the run's session ID, the Model ID as sent, the Turn's usage
-/// and the run's so far, the results before it, and when it started.
+/// A Turn as its result reports it: the run's session ID, the Model ID as sent and its
+/// Provider's registry ID, the Turn's usage and the run's so far, the results before it, and
+/// when it started.
 struct Turn<'a> {
     session: &'a str,
     model: &'a str,
+    provider: &'a str,
     usage: &'a Usage,
     total: &'a Usage,
     index: usize,
@@ -317,11 +324,11 @@ struct Turn<'a> {
 }
 
 impl Turn<'_> {
-    /// The result's members, in the characterized order: of `reply`, or with `None` of a Turn
-    /// whose connection dropped after the response started
+    /// The result's members, in the characterized order: of `reply`, or with the message of a
+    /// Turn whose connection dropped after the response started
     /// (fixtures/print/connection-reset-after-response-start.json), which has no first-content
     /// timings.
-    fn result(&self, reply: Option<&Reply>) -> Vec<(&'static str, String)> {
+    fn result(&self, reply: Result<&Reply, &str>) -> Vec<(&'static str, String)> {
         let finished = Instant::now();
         let zero = || "0".to_owned();
         let null = || "null".to_owned();
@@ -329,8 +336,8 @@ impl Turn<'_> {
             ms(reply.timeline.sent, reply.timeline.finished)
         });
         let stop_reason = match reply {
-            Some(reply) => reply.stop_reason.as_deref().map_or(null(), string),
-            None => string("stop_sequence"),
+            Ok(reply) => reply.stop_reason.as_deref().map_or(null(), string),
+            Err(_) => string("stop_sequence"),
         };
         let mut members = vec![
             ("duration_api_ms", api_ms),
@@ -338,7 +345,10 @@ impl Turn<'_> {
             ("session_id", string(self.session)),
             ("total_cost_usd", zero()),
             ("usage", usage_object(self.usage)),
-            ("modelUsage", model_usage(self.model, self.total)),
+            (
+                "modelUsage",
+                model_usage(self.model, self.provider, self.total),
+            ),
             ("permission_denials", "[]".to_owned()),
             (
                 "terminal_reason",
@@ -348,7 +358,7 @@ impl Turn<'_> {
             ("fast_mode_disabled_reason", string("sdk_opt_in_required")),
             ("subagent_stats", subagent_stats()),
             ("safety_stops", zero()),
-            ("is_error", reply.is_none().to_string()),
+            ("is_error", reply.is_err().to_string()),
             (
                 "num_turns",
                 reply.map_or(1, |reply| reply.requests).to_string(),
@@ -356,17 +366,20 @@ impl Turn<'_> {
             ("subtype", string("success")),
             ("api_error_status", null()),
         ];
-        let Some(reply) = reply else {
-            members.extend([
-                ("api_error", string("connection_failed")),
-                ("result", string(CONNECTION_DROPPED)),
-                ("type", string("result")),
-                ("duration_ms", ms(self.started, finished)),
-                ("uuid", string(&uuid_v4())),
-                ("queued_turn_count", zero()),
-                ("result_index", self.index.to_string()),
-            ]);
-            return members;
+        let reply = match reply {
+            Ok(reply) => reply,
+            Err(message) => {
+                members.extend([
+                    ("api_error", string("connection_failed")),
+                    ("result", string(message)),
+                    ("type", string("result")),
+                    ("duration_ms", ms(self.started, finished)),
+                    ("uuid", string(&uuid_v4())),
+                    ("queued_turn_count", zero()),
+                    ("result_index", self.index.to_string()),
+                ]);
+                return members;
+            }
         };
         // A reply without text has no first-content timings
         // (fixtures/print/no-content-block-follow-up.json, repeated-json).
@@ -443,12 +456,12 @@ fn usage_object(usage: &Usage) -> String {
     ])
 }
 
-/// A result's model usage of `usage` for `model`. ADR 0020: no cost, and no context window or
-/// output limit without a model listing, which this Provider does not read; the Provider's
-/// registry ID; the Model ID as sent; and the comparator's own cost basis for a model with no
-/// known price. The cache writes by duration are the counted ones, each request's capped by its
-/// own cache-creation count as the comparator counts them (chunk-48dbct1s.js, IKn).
-fn model_usage(model: &str, usage: &Usage) -> String {
+/// A result's model usage of `usage` for `model` of the Provider `provider`. ADR 0020: no cost,
+/// and no context window or output limit without a model listing, which no Provider reads yet;
+/// the Provider's registry ID; the Model ID as sent; and the comparator's own cost basis for a
+/// model with no known price. The cache writes by duration are the counted ones, each request's
+/// capped by its own cache-creation count as the comparator counts them (chunk-48dbct1s.js, IKn).
+fn model_usage(model: &str, provider: &str, usage: &Usage) -> String {
     let zero = || "0".to_owned();
     object(&[(
         model,
@@ -477,7 +490,7 @@ fn model_usage(model: &str, usage: &Usage) -> String {
                 usage.counted_1h_tokens.to_string(),
             ),
             ("canonicalModel", string(model)),
-            ("provider", string("anthropic")),
+            ("provider", string(provider)),
             ("costBasis", string("unknown")),
         ]),
     )])
@@ -672,7 +685,7 @@ mod tests {
             r#"{"input_tokens":21,"cache_creation_input_tokens":3,"cache_read_input_tokens":5,"output_tokens":9,"output_tokens_details":{"thinking_tokens":4},"server_tool_use":{"web_search_requests":1,"web_fetch_requests":2},"service_tier":"priority","cache_creation":{"ephemeral_1h_input_tokens":2,"ephemeral_5m_input_tokens":1},"inference_geo":"us","iterations":[],"speed":"fast","fallback_credit":null}"#
         );
         assert_eq!(
-            model_usage("m", &rich),
+            model_usage("m", "anthropic", &rich),
             r#"{"m":{"inputTokens":21,"outputTokens":9,"cacheReadInputTokens":5,"cacheCreationInputTokens":3,"webSearchRequests":1,"costUSD":0,"contextWindow":0,"maxOutputTokens":0,"thinkingTokens":4,"cacheCreationEphemeral5mInputTokens":1,"cacheCreationEphemeral1hInputTokens":2,"canonicalModel":"m","provider":"anthropic","costBasis":"unknown"}}"#
         );
         // Two requests, the second with more one-hour writes than its cache-creation count: the
@@ -694,7 +707,7 @@ mod tests {
             ),
             (Some(6), Some(2))
         );
-        let model: Value = serde_json::from_str(&model_usage("m", &turn)).unwrap();
+        let model: Value = serde_json::from_str(&model_usage("m", "openai", &turn)).unwrap();
         assert_eq!(
             (
                 model["m"]["cacheCreationInputTokens"].as_u64(),
@@ -703,6 +716,8 @@ mod tests {
             ),
             (Some(5), Some(1), Some(4))
         );
+        // The Provider is named by its registry ID (ADR 0020).
+        assert_eq!(model["m"]["provider"], "openai");
     }
 
     #[test]

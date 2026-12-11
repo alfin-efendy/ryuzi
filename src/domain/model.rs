@@ -385,4 +385,42 @@ mod tests {
             not_connected("other", &["openai"])
         );
     }
+
+    /// A Provider that offers only what its catalog lists offers no bare ID before that catalog
+    /// is read, so a bare launch ID goes to the Provider that takes any ID, unambiguously, and the
+    /// other is named by the qualified form (ADR 0036; the OpenAI Provider, P09).
+    #[test]
+    fn an_unlisted_provider_offers_no_bare_id_before_its_catalog_is_read() {
+        let none: [String; 0] = [];
+        let openai = |connected| Offer {
+            provider: "openai",
+            models: Some(&none),
+            connected,
+        };
+        let unread = [
+            Offer {
+                connected: false,
+                ..ANTHROPIC
+            },
+            openai(false),
+        ];
+        assert_eq!(
+            resolve("claude-haiku-4-5", &unread),
+            not_connected("claude-haiku-4-5", &["anthropic"])
+        );
+        assert_eq!(
+            resolve("openai::gpt-mock", &unread),
+            not_connected("gpt-mock", &["openai"])
+        );
+        for connected in [false, true] {
+            assert_eq!(
+                resolve("gpt-mock", &[openai(connected)]),
+                Err(Unresolved::Unknown("gpt-mock".into()))
+            );
+        }
+        assert_eq!(
+            resolve("openai::gpt-mock", &[openai(true)]),
+            on("openai", "gpt-mock")
+        );
+    }
 }

@@ -7,15 +7,17 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::{env, process::ExitCode};
 
-use adapters::input::cli::{self, Invocation};
+use adapters::input::cli::{self, Invocation, OutputFormat};
 use adapters::input::{print, selection, tui};
 use adapters::output::anthropic::Anthropic;
 use adapters::output::credentials::{Memory, Protected};
+use adapters::output::openai::OpenAi;
 use adapters::output::profile::{self, GlobalState};
 use adapters::output::{git_ignore, repository, settings, temporary};
-use application::chat::{BareLogout, Chat, LogoutError, Provider};
+use application::chat::{BareLogout, Chat, Credential, LogoutError, Provider};
 use application::model::ModelSources;
 use application::workspace::{Opening, Profile};
+use domain::model::ModelRef;
 use domain::workspace::{ProjectValues, TrustRoot};
 
 fn main() -> ExitCode {
@@ -28,12 +30,18 @@ fn main() -> ExitCode {
             model,
         }) => match open_workspace() {
             Some(opening) => {
-                // The shell has the environment's Provider even without a key, as the
-                // comparator shows a configured model before any login. Saved credentials are
-                // read at launch; the environment's key only once the user approves it.
+                // The shell has the build's Providers even without a key, as the comparator
+                // shows a configured model before any login. Saved credentials are read at
+                // launch; the environment's Anthropic key only once the user approves it.
                 let anthropic = Arc::new(Anthropic::new(|name| env::var(name).ok()));
-                let key = environment_key(&anthropic);
-                let chat = Chat::new(vec![anthropic], Box::new(Protected::open()));
+                let openai = Arc::new(OpenAi::new(|name| env::var(name).ok()));
+                let key = environment_key(
+                    Anthropic::PROVIDER,
+                    "ANTHROPIC_API_KEY",
+                    anthropic.credential(),
+                );
+                let providers: Vec<Arc<dyn Provider>> = vec![anthropic, openai];
+                let chat = Chat::new(providers, Box::new(Protected::open()));
                 let models = tui::Models {
                     option: model,
                     environment: env::var("ANTHROPIC_MODEL").ok(),
@@ -55,9 +63,11 @@ fn main() -> ExitCode {
                     .map(|(_, value)| value.clone())
                     .or_else(|| env::var(name).ok())
             };
-            // ADR 0020: no built-in default. Print mode has the environment's Anthropic adapter
-            // (ADR 0008) and selects with the shell's resolver (ADR 0036), without consent
-            // (ADR 0010).
+            // ADR 0020: no built-in default. Print mode has the Anthropic adapter (ADR 0008) and
+            // the OpenAI adapter, each configured from the environment, and selects with the
+            // shell's resolver (ADR 0036), without consent (ADR 0010). A Model of the OpenAI
+            // Provider answers in text or JSON; the stream-json formats with it are not
+            // supported yet.
             let sources = ModelSources {
                 option: options.model.take(),
                 environment: var("ANTHROPIC_MODEL"),
@@ -66,28 +76,49 @@ fn main() -> ExitCode {
                     .unwrap_or_default(),
             };
             let anthropic = Arc::new(Anthropic::new(var));
-            // With a key, a base URL this build cannot reach yet is not supported in print mode.
-            let unreachable = anthropic.credential().is_some() && !anthropic.reachable();
-            let mut chat = headless_chat(anthropic);
+            let openai = Arc::new(OpenAi::new(var));
+            // With a key, a base URL this build cannot reach yet is not supported in print mode,
+            // nor are the stream-json formats with a Model of the OpenAI Provider.
+            let stream_json = options.records || options.output == OutputFormat::StreamJson;
+            let unsupported = {
+                let anthropic = anthropic.credential().is_some() && !anthropic.reachable();
+                let openai = openai.credential().is_some() && !openai.reachable();
+                move |provider: &str| match provider {
+                    Anthropic::PROVIDER => anthropic,
+                    OpenAi::PROVIDER => openai || stream_json,
+                    _ => false,
+                }
+            };
+            let mut chat = headless_chat(anthropic, openai);
             let configured = match sources.pick() {
                 None => Err(print::Unconfigured::NoModel),
                 Some((selected, _)) => match chat.choose_headless(&selected) {
                     Err(refused) => Err(print::Unconfigured::Refused(selection::refused(&refused))),
-                    Ok(_) if unreachable => Err(print::Unconfigured::Unsupported),
-                    Ok(model) => {
-                        let ignore_local_settings = print_ignores_local_settings();
-                        // Housekeeping, as on the comparator, once before the run's first
-                        // request: a failure does not stop the turn.
-                        let prepare = move || {
-                            if ignore_local_settings {
-                                let _ = git_ignore::ignore_local_settings();
+                    Ok(id) => {
+                        // The Provider its requests go to; none while only Providers without
+                        // access list the Model, and the dispatch check then refuses each prompt.
+                        let provider = chat
+                            .active()
+                            .map(|model| model.provider.clone())
+                            .unwrap_or_default();
+                        match unsupported(&provider) {
+                            true => Err(print::Unconfigured::Unsupported),
+                            false => {
+                                let ignore_local_settings = print_ignores_local_settings();
+                                // Housekeeping, as on the comparator, once before the run's
+                                // first request: a failure does not stop the turn.
+                                let prepare = move || {
+                                    if ignore_local_settings {
+                                        let _ = git_ignore::ignore_local_settings();
+                                    }
+                                };
+                                Ok(print::Configured {
+                                    chat,
+                                    model: ModelRef { provider, id },
+                                    prepare: Some(prepare),
+                                })
                             }
-                        };
-                        Ok(print::Configured {
-                            chat,
-                            model,
-                            prepare: Some(prepare),
-                        })
+                        }
                     }
                 },
             };
@@ -119,9 +150,6 @@ fn main() -> ExitCode {
             match outcome {
                 Ok(BareLogout::LoggedOut(name)) => {
                     cli::answer(&cli::logged_out(&selection::logged_out(&name), json))
-                }
-                Ok(BareLogout::NoneConnected) => {
-                    cli::answer(&cli::logged_out(selection::NOTHING_CONNECTED, json))
                 }
                 Ok(BareLogout::Unnamed(providers)) => {
                     cli::refuse(&cli::unnamed_logout(&providers), 1)
@@ -166,24 +194,39 @@ fn main() -> ExitCode {
     }
 }
 
-/// The environment's key for the Anthropic adapter, when it is set and not blank.
-fn environment_key(anthropic: &Anthropic) -> Option<tui::EnvironmentKey> {
-    let credential = anthropic.credential()?;
+/// The key `credential` the environment variable `variable` gives `provider`, when it is set and
+/// not blank.
+fn environment_key(
+    provider: &'static str,
+    variable: &'static str,
+    credential: Option<Credential>,
+) -> Option<tui::EnvironmentKey> {
+    let credential = credential?;
     (!credential.secret().trim().is_empty()).then_some(tui::EnvironmentKey {
-        provider: Anthropic::PROVIDER,
-        variable: "ANTHROPIC_API_KEY",
+        provider,
+        variable,
         credential,
     })
 }
 
-/// The chat `auth status` and `auth logout` read: the build's Providers over the saved
-/// credentials, with the environment's key used without asking, as the comparator's
-/// `auth status` reports it (fixtures/access/auth-status-env-key.json). Nothing is sent.
+/// The chat `auth status` and `auth logout` read: the build's Providers, Anthropic then OpenAI,
+/// over the saved credentials, each with its environment key used without asking, as the
+/// comparator's `auth status` reports its key (fixtures/access/auth-status-env-key.json) and as
+/// print mode uses the OpenAI key. Nothing is sent.
 fn access_chat() -> Chat {
     let anthropic = Arc::new(Anthropic::new(|name| env::var(name).ok()));
-    let key = environment_key(&anthropic);
-    let mut chat = Chat::new(vec![anthropic], Box::new(Protected::open()));
-    if let Some(key) = key {
+    let openai = Arc::new(OpenAi::new(|name| env::var(name).ok()));
+    let keys = [
+        environment_key(
+            Anthropic::PROVIDER,
+            "ANTHROPIC_API_KEY",
+            anthropic.credential(),
+        ),
+        environment_key(OpenAi::PROVIDER, "OPENAI_API_KEY", openai.credential()),
+    ];
+    let providers: Vec<Arc<dyn Provider>> = vec![anthropic, openai];
+    let mut chat = Chat::new(providers, Box::new(Protected::open()));
+    for key in keys.into_iter().flatten() {
         chat.use_environment(key.provider, key.variable, key.credential);
     }
     chat
@@ -203,17 +246,21 @@ fn configured_model() -> Option<String> {
     sources.pick().map(|(selected, _)| selected)
 }
 
-/// Print mode's chat with the Anthropic adapter as the environment configures it (ADR 0008), with
-/// the environment's key, if any, kept in memory only (ADR 0010) and access added without a
-/// request (ADR 0021) when there is a key. A saved key is not read in print mode yet.
-fn headless_chat(anthropic: Arc<Anthropic>) -> Chat {
+/// Print mode's chat with the Anthropic adapter (ADR 0008) and the OpenAI adapter as the
+/// environment configures them, each with the environment's key, if any, kept in memory only
+/// (ADR 0010) and access added without a request (ADR 0021) when there is a key. A saved key is
+/// not read in print mode yet.
+fn headless_chat(anthropic: Arc<Anthropic>, openai: Arc<OpenAi>) -> Chat {
     let mut store = Memory::default();
     if let Some(credential) = anthropic.credential() {
         store = store.with(Anthropic::PROVIDER, credential);
     }
-    let providers: Vec<Arc<dyn Provider>> = vec![anthropic];
+    if let Some(credential) = openai.credential() {
+        store = store.with(OpenAi::PROVIDER, credential);
+    }
+    let providers: Vec<Arc<dyn Provider>> = vec![anthropic, openai];
     let mut chat = Chat::new(providers, Box::new(store));
-    let _ = chat.login(Anthropic::PROVIDER);
+    let _ = chat.login_all();
     chat
 }
 

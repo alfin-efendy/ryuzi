@@ -394,7 +394,6 @@ impl Conversation {
                 vec![selection::logged_out(&name)]
             }
             Ok(BareLogout::Unnamed(providers)) => selection::no_active_provider(&providers),
-            Ok(BareLogout::NoneConnected) => vec![selection::NOTHING_CONNECTED.to_owned()],
             Err(LogoutError::UnknownProvider(id)) => vec![format!("Unknown provider: {id}")],
             Err(LogoutError::NotRemoved { name, reason }) => {
                 vec![format!("Couldn't log out of {name}: {reason}")]

@@ -588,9 +588,9 @@ fn is_option(spelling: &str) -> bool {
 mod tests {
     use super::*;
 
-    /// `auth logout`'s answers: the measured line and its JSON form, the proposed line when no
-    /// Provider is connected, and the refusal that lists several connected Providers with none
-    /// active (ADR 0035 and its owner edit), each Provider's line two spaces in.
+    /// `auth logout`'s answers: the measured line and its JSON form, and the refusal that lists
+    /// several connected Providers with none active (ADR 0035 and its owner edit), each
+    /// Provider's line two spaces in.
     #[test]
     fn auth_logout_answers_a_bare_logout_that_disconnected_nothing() {
         let line = selection::logged_out("Anthropic");
@@ -601,10 +601,6 @@ mod tests {
         assert_eq!(
             logged_out(&line, true),
             "{\"message\":\"Successfully logged out from your Anthropic account.\"}\n"
-        );
-        assert_eq!(
-            logged_out(selection::NOTHING_CONNECTED, true),
-            "{\"message\":\"No provider is connected, so there is nothing to log out of.\"}\n"
         );
         let providers = [("anthropic", "Anthropic"), ("openai", "OpenAI")]
             .map(|(id, name)| (id.to_owned(), name.to_owned()));

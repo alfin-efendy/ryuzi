@@ -107,10 +107,6 @@ pub fn no_active_provider(providers: &[(String, String)]) -> Vec<String> {
     lines
 }
 
-/// A logout that named no Provider while none is connected, in a build with several Providers:
-/// nothing to disconnect (proposed for Decide; ADR 0035 leaves the case open).
-pub const NOTHING_CONNECTED: &str = "No provider is connected, so there is nothing to log out of.";
-
 #[cfg(test)]
 mod tests {
     use super::*;

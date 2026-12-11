@@ -241,14 +241,15 @@ fn print_input_and_value_errors_as_measured() {
 /// ADR 0036 and P06-print-submit.json: a configured Model that names no Model is reported with
 /// the resolver's reason on stderr, exit 1, before any request and before print mode's set-up,
 /// as ADR 0020's line is. Without a key in JSON or stream-json output, which the fixture did not
-/// measure, the dispatch check's refusal goes to stderr after the set-up, with no record.
+/// measure, the dispatch check's refusal goes to stderr after the set-up, with no record. The
+/// unknown Provider is one this build does not have (it has Anthropic and OpenAI).
 #[test]
 fn print_reports_a_selection_that_names_no_model_before_any_request() {
     let line = "Reply with one line.\n";
-    let no_provider = "Error: Not logged in to provider: openai\n";
+    let no_provider = "Error: Not logged in to provider: nowhere\n";
     let empty = "Error: A model is named as <provider>::<model> or <model>\n";
     let cases: [(&[&str], &str); 3] = [
-        (&["-p", "--model", "openai::gpt-5"], no_provider),
+        (&["-p", "--model", "nowhere::gpt-5"], no_provider),
         (&["-p", "--model", "::claude-sonnet-4-6"], empty),
         (&["-p", "--model", "anthropic::"], empty),
     ];
@@ -263,7 +264,7 @@ fn print_reports_a_selection_that_names_no_model_before_any_request() {
     }
     let settings = [(
         "project".to_owned(),
-        "{\"model\": \"openai::gpt-5\"}\n".to_owned(),
+        "{\"model\": \"nowhere::gpt-5\"}\n".to_owned(),
     )];
     for trusted in [true, false] {
         let run = Run::launch(

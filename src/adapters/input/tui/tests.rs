@@ -1525,8 +1525,8 @@ fn a_bare_logout_disconnects_the_active_provider_and_keeps_the_history() {
 
 /// ADR 0035's owner edit: with several Providers connected and none active, bare /logout
 /// disconnects nothing and lists them, each with its ID, with the forms that name one. The
-/// proposed rules follow: one connected Provider counts as active, and with none connected there
-/// is nothing to log out of.
+/// proposed rules follow: one connected Provider counts as active, and with none connected the
+/// first Provider does, as the single Provider of a one-Provider build does.
 #[test]
 fn a_bare_logout_with_no_active_provider_lists_the_connected_ones() {
     let quiet = |id: &'static str, name| Recording::new(id, name, &["shared"], None).shared();
@@ -1585,7 +1585,7 @@ fn a_bare_logout_with_no_active_provider_lists_the_connected_ones() {
         shell.transcript.last(),
         Some(&result(
             "/logout",
-            "No provider is connected, so there is nothing to log out of."
+            "Successfully logged out from your Anthropic account."
         ))
     );
     assert_eq!(shell.conversation.access_sources(), [false, false]);

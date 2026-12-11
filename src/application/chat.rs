@@ -18,6 +18,11 @@ pub trait Provider: Send + Sync {
     fn name(&self) -> &str;
     /// Logs in with `credential` and reads the Provider's catalog.
     fn connect(&self, credential: &Credential) -> Result<Catalog, String>;
+    /// The Model IDs the Provider lists before a login reads its catalog, `None` when it does not
+    /// list them: by default any Model ID, as a Provider that takes any ID it is given does.
+    fn unread(&self) -> Option<&[String]> {
+        None
+    }
     /// Sends `request`, reports each part of the streamed reply to `delta` and the stream's events
     /// to `event` as they arrive, and returns the complete reply.
     fn stream(
@@ -170,8 +175,6 @@ pub enum BareLogout {
     /// Several Providers are connected and none is active, so it logged out of none; holds each
     /// connected Provider's ID and name, in the chat's order.
     Unnamed(Vec<(String, String)>),
-    /// No Provider is connected, so there was none to log out of.
-    NoneConnected,
 }
 
 /// A login: the Provider's name and what it did to the selection.
@@ -401,23 +404,32 @@ impl Chat {
     }
 
     /// A logout that names no Provider (ADR 0035): of the active Provider, the Active Model's, as
-    /// naming it would. A chat with one Provider treats it as active even with no Model. With
-    /// several Providers and none active, several connected ones are listed and nothing is logged
-    /// out (ADR 0035's owner edit); one connected Provider counts as active, and with none
-    /// connected nothing is logged out (both proposed for Decide).
+    /// naming it would, or with no Active Model the Provider of the launch's configured Model
+    /// when it alone lists that Model, with or without access. With neither, several connected
+    /// Providers are listed and nothing is logged out (ADR 0035's owner edit); one connected
+    /// Provider counts as active, and with none connected the first Provider does, as the single
+    /// Provider of a one-Provider build does, so that the measured logout keeps its line (both
+    /// proposed for Decide).
     pub fn logout_active(&mut self) -> Result<BareLogout, LogoutError> {
-        let provider = match (self.session.active(), &self.providers[..]) {
-            (Some(model), _) => model.provider.clone(),
-            (None, [only]) => only.id().to_owned(),
-            (None, _) => {
+        let provider = match self.session.recipient() {
+            Ok(provider) => provider,
+            Err(Denied::NotLoggedIn(model)) if model.providers.len() == 1 => {
+                model.providers[0].clone()
+            }
+            Err(_) => {
+                let named = |provider: &Arc<dyn Provider>| {
+                    (provider.id().to_owned(), provider.name().to_owned())
+                };
                 let mut connected: Vec<(String, String)> = self
                     .providers
                     .iter()
                     .filter(|provider| self.has_access(provider.id()))
-                    .map(|provider| (provider.id().to_owned(), provider.name().to_owned()))
+                    .map(named)
                     .collect();
+                if connected.is_empty() {
+                    connected.extend(self.providers.first().map(named));
+                }
                 match connected.len() {
-                    0 => return Ok(BareLogout::NoneConnected),
                     1 => connected.remove(0).0,
                     _ => return Ok(BareLogout::Unnamed(connected)),
                 }
@@ -451,7 +463,8 @@ impl Chat {
     }
 
     /// Every Provider of the chat as a selection is resolved against it, in the chat's order: with
-    /// access, the IDs its catalog lists; without, none read yet, so it lists every ID.
+    /// access, the IDs its catalog lists; without, none read yet, so what it lists before its
+    /// catalog is read: every ID, or for a Provider that lists only its catalog's, none.
     fn offers(&self) -> Vec<Offer<'_>> {
         self.providers
             .iter()
@@ -459,7 +472,10 @@ impl Chat {
                 let catalog = self.access.iter().find(|(id, _)| id == provider.id());
                 Offer {
                     provider: provider.id(),
-                    models: catalog.and_then(|(_, catalog)| catalog.models.as_deref()),
+                    models: match catalog {
+                        Some((_, catalog)) => catalog.models.as_deref(),
+                        None => provider.unread(),
+                    },
                     connected: catalog.is_some(),
                 }
             })
