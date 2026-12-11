@@ -75,7 +75,7 @@
       "stream": true,
       "promptPlacement": "The case's promptBlockUtf8 is the last text block of the first (user) message, byte for byte; one context reminder block precedes it. The joined input is one block, not two."
     },
-    "entriesAfterExit": "fixtures/print/stdin-text.json expected.entriesAfterExit (profile and temporary directory)",
+    "entriesAfterExit": "fixtures/print/stdin-text.json expected.entriesAfterExit (profile and temporary directory), the file-watch probe under the timed rule of fixtures/print/file-watch-probe-timing.json",
     "stillEmptyAfterExit": ["workspace", "home (excluding the probe directories inside it)", "local app data", "roaming app data"],
     "processes": { "created": 1, "runningAfterExit": 0 }
   },

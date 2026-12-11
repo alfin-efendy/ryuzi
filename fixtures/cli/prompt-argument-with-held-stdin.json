@@ -49,7 +49,7 @@
         "providerRequests": 1,
         "lastUserTextBlock": "Reply with one line.",
         "request": "the shape of fixtures/print/prompt-argument-and-text-formats.json for -p \"<prompt>\" (claude-opus-5-5, effort medium, 14 tools): the argument alone as the last user text block, with no LF added",
-        "entriesAfterExit": "fixtures/print/stdin-text.json expected.entriesAfterExit"
+        "entriesAfterExit": "fixtures/print/stdin-text.json expected.entriesAfterExit, the file-watch probe under the timed rule of fixtures/print/file-watch-probe-timing.json. The probe starts only after the input is read, so the 3 s wait does not remove it: every -p run of this evidence still held it at exit"
       },
       "observedMs": { "warning": "3227-3265", "request": "3454-3482", "exit": "3528-3549" }
     },
