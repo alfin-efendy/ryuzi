@@ -1,0 +1,1384 @@
+{
+  "case": "scroll-hint-cells-80x24",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "b219baf6-1208-4fd8-b434-833d9f7d9449",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "size": {
+    "columns": 80,
+    "rows": 24
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root of its own, on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor (checked before each run); the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on",
+    "the environment is built from scratch: SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS, a minimal PATH (system32, Windows, Wbem, WindowsPowerShell; no git), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w9AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19100, WT_SESSION and NODE_EXTRA_CA_CERTS at a copy of the probe CA in the run's directories and NO_COLOR=1; ProgramFiles is not set",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND at a probe stub that logs its arguments and exits 255 are set in every run; the stub logged nothing",
+    "127.0.0.1:19100 is owned by the probe for the whole session: during the first launches it answers the two reachability checks under a probe CA (NODE_EXTRA_CA_CERTS) and refuses every other CONNECT; during every measured relaunch it refuses every connection, and it logged none",
+    "conpty-capture (main's sources, last changed in 295f295) at 80x24 with 2000 lines of scrollback; a first launch completes onboarding (theme, custom key, security notes, trust) and exits by two Ctrl+C; the relaunch in the same directories is measured. 'Show the tall reply.' is typed 12.5 s after the composer's first frame and Enter follows; 1.5 s after the completion row, PageUp is pressed eight times, PageDown three times and Ctrl+End once, about 0.5 s apart, then two Ctrl+C.",
+    "times are ms from the composer's first frame of the relaunch on the capture clock; mock times are aligned by a sync tick",
+    "the loopback mock is tools/mock-provider as on main (last changed in 00c547b), built outside the repository; one event every 30 ms (--tick-ms 30); the main request gets the script tall (a reply of 21 paragraphs sent in 160-character deltas, among them a line of 1600 digits and a line of 240 wide characters after an 'x'); the session-title request gets the default stream"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": "the variant's providerArgs, with {script:NAME} for the path of the script NAME below"
+  },
+  "scripts": {
+    "tall": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_c05w9_tall\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"{{model}}\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":12,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":1}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Tall reply start.\\n\\n012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"1234567890123456789\\n\\n漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字か\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"な漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな\\n\\nx漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな\\n\\nParagraph 1. Short paragraph.\\n\\nParagraph 2. Short paragraph.\\n\\nParagraph 3. This long paragraph keeps going so that it wraps at both te\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"rminal widths, This long paragraph keeps going so that it wraps at both terminal widths, This long paragraph keeps going so that it wraps at both terminal width\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"s, end.\\n\\nParagraph 4. Short paragraph.\\n\\nParagraph 5. Short paragraph.\\n\\nParagraph 6. This long paragraph keeps going so that it wraps at both terminal widths, Th\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"is long paragraph keeps going so that it wraps at both terminal widths, This long paragraph keeps going so that it wraps at both terminal widths, end.\\n\\nParagrap\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"h 7. Short paragraph.\\n\\nParagraph 8. Short paragraph.\\n\\nParagraph 9. This long paragraph keeps going so that it wraps at both terminal widths, This long paragraph\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" keeps going so that it wraps at both terminal widths, This long paragraph keeps going so that it wraps at both terminal widths, end.\\n\\nParagraph 10. Short parag\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"raph.\\n\\nParagraph 11. Short paragraph.\\n\\nParagraph 12. This long paragraph keeps going so that it wraps at both terminal widths, This long paragraph keeps going s\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"o that it wraps at both terminal widths, This long paragraph keeps going so that it wraps at both terminal widths, end.\\n\\nParagraph 13. Short paragraph.\\n\\nParagra\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"ph 14. Short paragraph.\\n\\nParagraph 15. This long paragraph keeps going so that it wraps at both terminal widths, This long paragraph keeps going so that it wrap\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"s at both terminal widths, This long paragraph keeps going so that it wraps at both terminal widths, end.\\n\\nParagraph 16. Short paragraph.\\n\\nParagraph 17. Short p\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"aragraph.\\n\\nParagraph 18. This long paragraph keeps going so that it wraps at both terminal widths, This long paragraph keeps going so that it wraps at both term\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"inal widths, This long paragraph keeps going so that it wraps at both terminal widths, end.\\n\\nParagraph 19. Short paragraph.\\n\\nParagraph 20. Short paragraph.\\n\\nTal\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"l reply end.\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":400}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n"
+  },
+  "variants": [
+    {
+      "variant": "tall-reply-page-up-page-down-ctrl-end",
+      "runs": [
+        "tty-hint-80-1",
+        "tty-hint-80-2"
+      ],
+      "providerArgs": [
+        "--reply",
+        "Hello world.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--tick-ms",
+        "30",
+        "--queue-events",
+        "{script:tall}"
+      ],
+      "steps": [
+        {
+          "labels": [
+            "sync"
+          ],
+          "rows": {},
+          "title": "",
+          "buffer": "main",
+          "observedMs": {
+            "tty-hint-80-1": [
+              -799,
+              -799
+            ],
+            "tty-hint-80-2": [
+              -804,
+              -804
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ready"
+          ],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\workspace",
+            "19": "                                                            ◐ medium · /effort",
+            "20": "────────────────────────────────────────────────────────────────────────────────",
+            "21": "❯",
+            "22": "────────────────────────────────────────────────────────────────────────────────",
+            "23": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 21,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-hint-80-1": [
+              651,
+              651
+            ],
+            "tty-hint-80-2": [
+              673,
+              673
+            ]
+          }
+        },
+        {
+          "labels": [
+            "idle-wait",
+            "idle"
+          ],
+          "rows": {
+            "19": "",
+            "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 21,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-hint-80-1": [
+              13199,
+              13613
+            ],
+            "tty-hint-80-2": [
+              13204,
+              13618
+            ]
+          }
+        },
+        {
+          "labels": [
+            "submit-typed",
+            "submit-enter"
+          ],
+          "rows": {
+            "21": "❯ Show the tall reply."
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 21,
+            "column": 22
+          },
+          "observedMs": {
+            "tty-hint-80-1": [
+              14050,
+              14127
+            ],
+            "tty-hint-80-2": [
+              14055,
+              14132
+            ]
+          }
+        },
+        {
+          "labels": [
+            "done-wait"
+          ],
+          "rows": {
+            "0": "  terminal widths, This long paragraph keeps going so that it wraps at both",
+            "1": "  terminal widths, end.",
+            "2": "",
+            "3": "  Paragraph 16. Short paragraph.",
+            "5": "  Paragraph 17. Short paragraph.",
+            "7": "  Paragraph 18. This long paragraph keeps going so that it wraps at both",
+            "8": "  terminal widths, This long paragraph keeps going so that it wraps at both",
+            "9": "  terminal widths, This long paragraph keeps going so that it wraps at both",
+            "10": "  terminal widths, end.",
+            "12": "  Paragraph 19. Short paragraph.",
+            "14": "  Paragraph 20. Short paragraph.",
+            "16": "  Tall reply end.",
+            "18": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "21": "❯"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 21,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-hint-80-1": [
+              15285,
+              15285
+            ],
+            "tty-hint-80-2": [
+              15305,
+              15305
+            ]
+          }
+        },
+        {
+          "labels": [
+            "done-settle",
+            "done"
+          ],
+          "rows": {},
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 21,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-hint-80-1": [
+              16813,
+              16820
+            ],
+            "tty-hint-80-2": [
+              16848,
+              16856
+            ]
+          }
+        },
+        {
+          "labels": [
+            "pgup-0"
+          ],
+          "rows": {
+            "0": "❯ Show the tall reply.",
+            "3": "  Paragraph 13. Short paragraph.",
+            "5": "  Paragraph 14. Short paragraph.",
+            "7": "  Paragraph 15. This long paragraph keeps going so that it wraps at both",
+            "12": "  Paragraph 16. Short paragraph.",
+            "14": "  Paragraph 17. Short paragraph.",
+            "16": "  Paragraph 18. This long paragraph keeps going so that it wraps at both",
+            "17": "  terminal widths, This long paragraph keeps going so that it wraps at both",
+            "18": "  terminal widths, This lo Jump to bottom (ctrl+End) ↓ hat it wraps at both"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 21,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-hint-80-1": [
+              17300,
+              17300
+            ],
+            "tty-hint-80-2": [
+              17334,
+              17334
+            ]
+          }
+        },
+        {
+          "labels": [
+            "pgup-1"
+          ],
+          "rows": {
+            "1": "  widths, end.",
+            "3": "  Paragraph 10. Short paragraph.",
+            "5": "  Paragraph 11. Short paragraph.",
+            "7": "  Paragraph 12. This long paragraph keeps going so that it wraps at both",
+            "12": "  Paragraph 13. Short paragraph.",
+            "14": "  Paragraph 14. Short paragraph.",
+            "16": "  Paragraph 15. This long paragraph keeps going so that it wraps at both"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 21,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-hint-80-1": [
+              17783,
+              17783
+            ],
+            "tty-hint-80-2": [
+              17818,
+              17818
+            ]
+          }
+        },
+        {
+          "labels": [
+            "pgup-2"
+          ],
+          "rows": {
+            "3": "  Paragraph 7. Short paragraph.",
+            "5": "  Paragraph 8. Short paragraph.",
+            "7": "  Paragraph 9. This long paragraph keeps going so that it wraps at both terminal",
+            "8": "  widths, This long paragraph keeps going so that it wraps at both terminal",
+            "9": "  widths, This long paragraph keeps going so that it wraps at both terminal",
+            "10": "  widths, end.",
+            "12": "  Paragraph 10. Short paragraph.",
+            "14": "  Paragraph 11. Short paragraph.",
+            "16": "  Paragraph 12. This long paragraph keeps going so that it wraps at both"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 21,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-hint-80-1": [
+              18268,
+              18268
+            ],
+            "tty-hint-80-2": [
+              18302,
+              18302
+            ]
+          }
+        },
+        {
+          "labels": [
+            "pgup-3"
+          ],
+          "rows": {
+            "3": "  Paragraph 4. Short paragraph.",
+            "5": "  Paragraph 5. Short paragraph.",
+            "7": "  Paragraph 6. This long paragraph keeps going so that it wraps at both terminal",
+            "12": "  Paragraph 7. Short paragraph.",
+            "14": "  Paragraph 8. Short paragraph.",
+            "16": "  Paragraph 9. This long paragraph keeps going so that it wraps at both terminal",
+            "17": "  widths, This long paragraph keeps going so that it wraps at both terminal",
+            "18": "  widths, This long paragr Jump to bottom (ctrl+End) ↓ aps at both terminal"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 21,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-hint-80-1": [
+              18752,
+              18752
+            ],
+            "tty-hint-80-2": [
+              18787,
+              18787
+            ]
+          }
+        },
+        {
+          "labels": [
+            "pgup-4"
+          ],
+          "rows": {
+            "1": "  字かな漢字かな",
+            "3": "  Paragraph 1. Short paragraph.",
+            "5": "  Paragraph 2. Short paragraph.",
+            "7": "  Paragraph 3. This long paragraph keeps going so that it wraps at both terminal",
+            "12": "  Paragraph 4. Short paragraph.",
+            "14": "  Paragraph 5. Short paragraph.",
+            "16": "  Paragraph 6. This long paragraph keeps going so that it wraps at both terminal"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 21,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-hint-80-1": [
+              19238,
+              19238
+            ],
+            "tty-hint-80-2": [
+              19272,
+              19272
+            ]
+          }
+        },
+        {
+          "labels": [
+            "pgup-5"
+          ],
+          "rows": {
+            "1": "  な漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字",
+            "2": "  かな漢字かな",
+            "3": "",
+            "4": "  x漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字",
+            "5": "  かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢",
+            "6": "  字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな",
+            "7": "  漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字か",
+            "8": "  な漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字",
+            "9": "  かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢",
+            "10": "  字かな漢字かな",
+            "12": "  Paragraph 1. Short paragraph.",
+            "14": "  Paragraph 2. Short paragraph.",
+            "16": "  Paragraph 3. This long paragraph keeps going so that it wraps at both terminal"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 21,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-hint-80-1": [
+              19720,
+              19720
+            ],
+            "tty-hint-80-2": [
+              19755,
+              19755
+            ]
+          }
+        },
+        {
+          "labels": [
+            "pgup-6"
+          ],
+          "rows": {
+            "1": "  456789012345678901234567890123456789012345678901234567890123456789012345678901",
+            "2": "  234567890123456789012345678901234567890123456789012345678901234567890123456789",
+            "3": "  0123456789012345678901234567890123456789",
+            "4": "",
+            "5": "  漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字か",
+            "6": "  な漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字",
+            "7": "  かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢",
+            "8": "  字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな",
+            "9": "  漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字か",
+            "10": "  な漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字",
+            "11": "  かな漢字かな",
+            "12": "",
+            "13": "  x漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字",
+            "14": "  かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢",
+            "15": "  字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな",
+            "16": "  漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字か",
+            "17": "  な漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字",
+            "18": "  かな漢字かな漢字かな漢字 Jump to bottom (ctrl+End) ↓  字かな漢字かな漢字かな漢"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 21,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-hint-80-1": [
+              20203,
+              20203
+            ],
+            "tty-hint-80-2": [
+              20237,
+              20237
+            ]
+          }
+        },
+        {
+          "labels": [
+            "pgup-7"
+          ],
+          "rows": {
+            "1": "  234567890123456789012345678901234567890123456789012345678901234567890123456789",
+            "2": "  012345678901234567890123456789012345678901234567890123456789012345678901234567",
+            "3": "  890123456789012345678901234567890123456789012345678901234567890123456789012345",
+            "4": "  678901234567890123456789012345678901234567890123456789012345678901234567890123",
+            "5": "  456789012345678901234567890123456789012345678901234567890123456789012345678901",
+            "6": "  234567890123456789012345678901234567890123456789012345678901234567890123456789",
+            "7": "  012345678901234567890123456789012345678901234567890123456789012345678901234567",
+            "8": "  890123456789012345678901234567890123456789012345678901234567890123456789012345",
+            "9": "  678901234567890123456789012345678901234567890123456789012345678901234567890123",
+            "10": "  456789012345678901234567890123456789012345678901234567890123456789012345678901",
+            "11": "  234567890123456789012345678901234567890123456789012345678901234567890123456789",
+            "12": "  0123456789012345678901234567890123456789",
+            "13": "",
+            "14": "  漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字か",
+            "15": "  な漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字",
+            "16": "  かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢",
+            "17": "  字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな",
+            "18": "  漢字かな漢字かな漢字かな Jump to bottom (ctrl+End) ↓  な漢字かな漢字かな漢字か"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 21,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-hint-80-1": [
+              20701,
+              20701
+            ],
+            "tty-hint-80-2": [
+              20736,
+              20736
+            ]
+          }
+        },
+        {
+          "labels": [
+            "pgdn-0"
+          ],
+          "rows": {
+            "1": "  456789012345678901234567890123456789012345678901234567890123456789012345678901",
+            "2": "  234567890123456789012345678901234567890123456789012345678901234567890123456789",
+            "3": "  0123456789012345678901234567890123456789",
+            "4": "",
+            "5": "  漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字か",
+            "6": "  な漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字",
+            "7": "  かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢",
+            "8": "  字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな",
+            "9": "  漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字か",
+            "10": "  な漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字",
+            "11": "  かな漢字かな",
+            "12": "",
+            "13": "  x漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字",
+            "14": "  かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢",
+            "15": "  字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな",
+            "16": "  漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字か",
+            "17": "  な漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字",
+            "18": "  かな漢字かな漢字かな漢字 Jump to bottom (ctrl+End) ↓  字かな漢字かな漢字かな漢"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 21,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-hint-80-1": [
+              21190,
+              21190
+            ],
+            "tty-hint-80-2": [
+              21225,
+              21225
+            ]
+          }
+        },
+        {
+          "labels": [
+            "pgdn-1"
+          ],
+          "rows": {
+            "1": "  な漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字",
+            "2": "  かな漢字かな",
+            "3": "",
+            "4": "  x漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字",
+            "5": "  かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢",
+            "6": "  字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな",
+            "7": "  漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字か",
+            "8": "  な漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字",
+            "9": "  かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢",
+            "10": "  字かな漢字かな",
+            "11": "",
+            "12": "  Paragraph 1. Short paragraph.",
+            "13": "",
+            "14": "  Paragraph 2. Short paragraph.",
+            "15": "",
+            "16": "  Paragraph 3. This long paragraph keeps going so that it wraps at both terminal",
+            "17": "  widths, This long paragraph keeps going so that it wraps at both terminal",
+            "18": "  widths, This long paragr Jump to bottom (ctrl+End) ↓ aps at both terminal"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 21,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-hint-80-1": [
+              21674,
+              21674
+            ],
+            "tty-hint-80-2": [
+              21710,
+              21710
+            ]
+          }
+        },
+        {
+          "labels": [
+            "pgdn-2"
+          ],
+          "rows": {
+            "1": "  字かな漢字かな",
+            "2": "",
+            "3": "  Paragraph 1. Short paragraph.",
+            "4": "",
+            "5": "  Paragraph 2. Short paragraph.",
+            "6": "",
+            "7": "  Paragraph 3. This long paragraph keeps going so that it wraps at both terminal",
+            "8": "  widths, This long paragraph keeps going so that it wraps at both terminal",
+            "9": "  widths, This long paragraph keeps going so that it wraps at both terminal",
+            "10": "  widths, end.",
+            "12": "  Paragraph 4. Short paragraph.",
+            "14": "  Paragraph 5. Short paragraph.",
+            "16": "  Paragraph 6. This long paragraph keeps going so that it wraps at both terminal"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 21,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-hint-80-1": [
+              22161,
+              22161
+            ],
+            "tty-hint-80-2": [
+              22196,
+              22196
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ctrl-end"
+          ],
+          "rows": {
+            "0": "  terminal widths, This long paragraph keeps going so that it wraps at both",
+            "1": "  terminal widths, end.",
+            "3": "  Paragraph 16. Short paragraph.",
+            "5": "  Paragraph 17. Short paragraph.",
+            "7": "  Paragraph 18. This long paragraph keeps going so that it wraps at both",
+            "8": "  terminal widths, This long paragraph keeps going so that it wraps at both",
+            "9": "  terminal widths, This long paragraph keeps going so that it wraps at both",
+            "10": "  terminal widths, end.",
+            "12": "  Paragraph 19. Short paragraph.",
+            "14": "  Paragraph 20. Short paragraph.",
+            "16": "  Tall reply end.",
+            "17": "",
+            "18": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 21,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-hint-80-1": [
+              22647,
+              22647
+            ],
+            "tty-hint-80-2": [
+              22683,
+              22683
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ctrl-c-1"
+          ],
+          "rows": {
+            "23": "  Press Ctrl-C again to exit"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 21,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-hint-80-1": [
+              23134,
+              23134
+            ],
+            "tty-hint-80-2": [
+              23169,
+              23169
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ctrl-c-2",
+            "after-console-close"
+          ],
+          "rows": {
+            "0": "",
+            "1": "Resume this session with:",
+            "2": "claude --resume {sessionId}",
+            "3": "",
+            "5": "",
+            "7": "",
+            "8": "",
+            "9": "",
+            "10": "",
+            "12": "",
+            "14": "",
+            "16": "",
+            "18": "",
+            "20": "",
+            "21": "",
+            "22": "",
+            "23": ""
+          },
+          "title": "",
+          "buffer": "main",
+          "observedMs": {
+            "tty-hint-80-1": [
+              23623,
+              24551
+            ],
+            "tty-hint-80-2": [
+              23658,
+              24585
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "model": "claude-haiku-5-5",
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Show the tall reply."
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 31,
+              "completed": true
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "file-history-snapshot",
+            "user",
+            "attachment:environment",
+            "attachment:model",
+            "attachment:deferred_tools_delta",
+            "attachment:agent_listing_delta",
+            "attachment:skill_listing",
+            "attachment:auto_mode",
+            "attachment:session_context",
+            "attachment:date",
+            "attachment:remote_session_change",
+            "attachment:prompt_snapshot",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "assistant",
+            "attachment:prompt_snapshot",
+            "system:turn_duration"
+          ],
+          "metadataTypes": [
+            "api-request-route",
+            "atis-latch",
+            "cost-state",
+            "last-prompt",
+            "mode",
+            "permission-mode"
+          ],
+          "conversation": [
+            {
+              "parentUuid": null,
+              "promptId": "{uuid1}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Show the tall reply."
+              },
+              "uuid": "{uuid2}",
+              "origin": {
+                "kind": "human"
+              },
+              "turnPromptId": "{uuid1}"
+            },
+            {
+              "parentUuid": "{uuid3}",
+              "message": {
+                "id": "msg_c05w9_tall",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Tall reply start.\n\n0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789\n\n漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな\n\nx漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな漢字かな\n\nParagraph 1. Short paragraph.\n\nParagraph 2. Short paragraph.\n\nParagraph 3. This long paragraph keeps going so that it wraps at both terminal widths, This long paragraph keeps going so that it wraps at both terminal widths, This long paragraph keeps going so that it wraps at both terminal widths, end.\n\nParagraph 4. Short paragraph.\n\nParagraph 5. Short paragraph.\n\nParagraph 6. This long paragraph keeps going so that it wraps at both terminal widths, This long paragraph keeps going so that it wraps at both terminal widths, This long paragraph keeps going so that it wraps at both terminal widths, end.\n\nParagraph 7. Short paragraph.\n\nParagraph 8. Short paragraph.\n\nParagraph 9. This long paragraph keeps going so that it wraps at both terminal widths, This long paragraph keeps going so that it wraps at both terminal widths, This long paragraph keeps going so that it wraps at both terminal widths, end.\n\nParagraph 10. Short paragraph.\n\nParagraph 11. Short paragraph.\n\nParagraph 12. This long paragraph keeps going so that it wraps at both terminal widths, This long paragraph keeps going so that it wraps at both terminal widths, This long paragraph keeps going so that it wraps at both terminal widths, end.\n\nParagraph 13. Short paragraph.\n\nParagraph 14. Short paragraph.\n\nParagraph 15. This long paragraph keeps going so that it wraps at both terminal widths, This long paragraph keeps going so that it wraps at both terminal widths, This long paragraph keeps going so that it wraps at both terminal widths, end.\n\nParagraph 16. Short paragraph.\n\nParagraph 17. Short paragraph.\n\nParagraph 18. This long paragraph keeps going so that it wraps at both terminal widths, This long paragraph keeps going so that it wraps at both terminal widths, This long paragraph keeps going so that it wraps at both terminal widths, end.\n\nParagraph 19. Short paragraph.\n\nParagraph 20. Short paragraph.\n\nTall reply end."
+                  }
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 400,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "stop_details": null
+              },
+              "serverClassifierRequest": "{uuid4}",
+              "apiBlockIndex": 0,
+              "requestId": "req_mock_000002",
+              "requestRef": "{uuid5}",
+              "requestedModel": "claude-opus-5-5",
+              "promptCacheRequested": "5m",
+              "type": "assistant",
+              "uuid": "{uuid6}",
+              "effort": "medium",
+              "perTurnEffort": "medium",
+              "madeBy": "model",
+              "session_id": "{sessionId}"
+            },
+            {
+              "parentUuid": "{uuid7}",
+              "type": "system",
+              "subtype": "turn_duration",
+              "durationMs": "{ms}",
+              "messageCount": 13,
+              "uuid": "{uuid8}",
+              "isMeta": false
+            }
+          ]
+        },
+        "mainScreenAfterExit": [
+          "Resume this session with:",
+          "claude --resume {sessionId}"
+        ],
+        "exitCode": 0,
+        "observedEnterMs": [
+          14127,
+          14132
+        ],
+        "observedRequestMs": [
+          [
+            14289,
+            14290
+          ],
+          [
+            14312,
+            14313
+          ]
+        ],
+        "hintRows": [
+          {
+            "label": "pgup-0",
+            "row": 18,
+            "cells": [
+              " ",
+              " ",
+              "t",
+              "e",
+              "r",
+              "m",
+              "i",
+              "n",
+              "a",
+              "l",
+              " ",
+              "w",
+              "i",
+              "d",
+              "t",
+              "h",
+              "s",
+              ",",
+              " ",
+              "T",
+              "h",
+              "i",
+              "s",
+              " ",
+              "l",
+              "o",
+              " ",
+              "J",
+              "u",
+              "m",
+              "p",
+              " ",
+              "t",
+              "o",
+              " ",
+              "b",
+              "o",
+              "t",
+              "t",
+              "o",
+              "m",
+              " ",
+              "(",
+              "c",
+              "t",
+              "r",
+              "l",
+              "+",
+              "E",
+              "n",
+              "d",
+              ")",
+              " ",
+              "↓",
+              " ",
+              "h",
+              "a",
+              "t",
+              " ",
+              "i",
+              "t",
+              " ",
+              "w",
+              "r",
+              "a",
+              "p",
+              "s",
+              " ",
+              "a",
+              "t",
+              " ",
+              "b",
+              "o",
+              "t",
+              "h",
+              " ",
+              " ",
+              " ",
+              " ",
+              " "
+            ]
+          },
+          {
+            "label": "pgup-3",
+            "row": 18,
+            "cells": [
+              " ",
+              " ",
+              "w",
+              "i",
+              "d",
+              "t",
+              "h",
+              "s",
+              ",",
+              " ",
+              "T",
+              "h",
+              "i",
+              "s",
+              " ",
+              "l",
+              "o",
+              "n",
+              "g",
+              " ",
+              "p",
+              "a",
+              "r",
+              "a",
+              "g",
+              "r",
+              " ",
+              "J",
+              "u",
+              "m",
+              "p",
+              " ",
+              "t",
+              "o",
+              " ",
+              "b",
+              "o",
+              "t",
+              "t",
+              "o",
+              "m",
+              " ",
+              "(",
+              "c",
+              "t",
+              "r",
+              "l",
+              "+",
+              "E",
+              "n",
+              "d",
+              ")",
+              " ",
+              "↓",
+              " ",
+              "a",
+              "p",
+              "s",
+              " ",
+              "a",
+              "t",
+              " ",
+              "b",
+              "o",
+              "t",
+              "h",
+              " ",
+              "t",
+              "e",
+              "r",
+              "m",
+              "i",
+              "n",
+              "a",
+              "l",
+              " ",
+              " ",
+              " ",
+              " ",
+              " "
+            ]
+          },
+          {
+            "label": "pgup-6",
+            "row": 18,
+            "cells": [
+              " ",
+              " ",
+              "か",
+              "",
+              "な",
+              "",
+              "漢",
+              "",
+              "字",
+              "",
+              "か",
+              "",
+              "な",
+              "",
+              "漢",
+              "",
+              "字",
+              "",
+              "か",
+              "",
+              "な",
+              "",
+              "漢",
+              "",
+              "字",
+              "",
+              " ",
+              "J",
+              "u",
+              "m",
+              "p",
+              " ",
+              "t",
+              "o",
+              " ",
+              "b",
+              "o",
+              "t",
+              "t",
+              "o",
+              "m",
+              " ",
+              "(",
+              "c",
+              "t",
+              "r",
+              "l",
+              "+",
+              "E",
+              "n",
+              "d",
+              ")",
+              " ",
+              "↓",
+              " ",
+              " ",
+              "字",
+              "",
+              "か",
+              "",
+              "な",
+              "",
+              "漢",
+              "",
+              "字",
+              "",
+              "か",
+              "",
+              "な",
+              "",
+              "漢",
+              "",
+              "字",
+              "",
+              "か",
+              "",
+              "な",
+              "",
+              "漢",
+              ""
+            ]
+          },
+          {
+            "label": "pgup-7",
+            "row": 18,
+            "cells": [
+              " ",
+              " ",
+              "漢",
+              "",
+              "字",
+              "",
+              "か",
+              "",
+              "な",
+              "",
+              "漢",
+              "",
+              "字",
+              "",
+              "か",
+              "",
+              "な",
+              "",
+              "漢",
+              "",
+              "字",
+              "",
+              "か",
+              "",
+              "な",
+              "",
+              " ",
+              "J",
+              "u",
+              "m",
+              "p",
+              " ",
+              "t",
+              "o",
+              " ",
+              "b",
+              "o",
+              "t",
+              "t",
+              "o",
+              "m",
+              " ",
+              "(",
+              "c",
+              "t",
+              "r",
+              "l",
+              "+",
+              "E",
+              "n",
+              "d",
+              ")",
+              " ",
+              "↓",
+              " ",
+              " ",
+              "な",
+              "",
+              "漢",
+              "",
+              "字",
+              "",
+              "か",
+              "",
+              "な",
+              "",
+              "漢",
+              "",
+              "字",
+              "",
+              "か",
+              "",
+              "な",
+              "",
+              "漢",
+              "",
+              "字",
+              "",
+              "か",
+              ""
+            ]
+          },
+          {
+            "label": "pgdn-0",
+            "row": 18,
+            "cells": [
+              " ",
+              " ",
+              "か",
+              "",
+              "な",
+              "",
+              "漢",
+              "",
+              "字",
+              "",
+              "か",
+              "",
+              "な",
+              "",
+              "漢",
+              "",
+              "字",
+              "",
+              "か",
+              "",
+              "な",
+              "",
+              "漢",
+              "",
+              "字",
+              "",
+              " ",
+              "J",
+              "u",
+              "m",
+              "p",
+              " ",
+              "t",
+              "o",
+              " ",
+              "b",
+              "o",
+              "t",
+              "t",
+              "o",
+              "m",
+              " ",
+              "(",
+              "c",
+              "t",
+              "r",
+              "l",
+              "+",
+              "E",
+              "n",
+              "d",
+              ")",
+              " ",
+              "↓",
+              " ",
+              " ",
+              "字",
+              "",
+              "か",
+              "",
+              "な",
+              "",
+              "漢",
+              "",
+              "字",
+              "",
+              "か",
+              "",
+              "な",
+              "",
+              "漢",
+              "",
+              "字",
+              "",
+              "か",
+              "",
+              "な",
+              "",
+              "漢",
+              ""
+            ]
+          },
+          {
+            "label": "pgdn-1",
+            "row": 18,
+            "cells": [
+              " ",
+              " ",
+              "w",
+              "i",
+              "d",
+              "t",
+              "h",
+              "s",
+              ",",
+              " ",
+              "T",
+              "h",
+              "i",
+              "s",
+              " ",
+              "l",
+              "o",
+              "n",
+              "g",
+              " ",
+              "p",
+              "a",
+              "r",
+              "a",
+              "g",
+              "r",
+              " ",
+              "J",
+              "u",
+              "m",
+              "p",
+              " ",
+              "t",
+              "o",
+              " ",
+              "b",
+              "o",
+              "t",
+              "t",
+              "o",
+              "m",
+              " ",
+              "(",
+              "c",
+              "t",
+              "r",
+              "l",
+              "+",
+              "E",
+              "n",
+              "d",
+              ")",
+              " ",
+              "↓",
+              " ",
+              "a",
+              "p",
+              "s",
+              " ",
+              "a",
+              "t",
+              " ",
+              "b",
+              "o",
+              "t",
+              "h",
+              " ",
+              "t",
+              "e",
+              "r",
+              "m",
+              "i",
+              "n",
+              "a",
+              "l",
+              " ",
+              " ",
+              " ",
+              " ",
+              " "
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "expected": {
+    "summary": "After PageUp scrolls a reply taller than the screen, the hint 'Jump to bottom (ctrl+End) ↓' is drawn over the transcript's last row, row 18, centered: the 27 characters fill columns 27-53 and the pill adds one blank cell on each side, column 26 and column 54, so 29 cells (columns 26-54) replace the transcript's cells; the rest of the row keeps the transcript's text. The hint stays while the view is scrolled up (PageUp and PageDown) and goes with Ctrl+End, which scrolls back to the end.",
+    "wideCharacters": "On the rows of the wide-character line, a wide character whose left cell falls under the pill's right blank (column 54) is not drawn in half: its right cell (column 55) is blank too, so two blanks follow the hint. The left edge split no wide character in these runs. Other cells next to the blanks keep the transcript's text, which may itself be a space. hintRows give the cells of every distinct hint row; '' marks the right half of a wide character.",
+    "hintCells": {
+      "row": 18,
+      "blankBefore": 26,
+      "firstCharacter": 27,
+      "lastCharacter": 53,
+      "blankAfter": 54,
+      "text": "Jump to bottom (ctrl+End) ↓"
+    },
+    "staticRule": "Ig in chunk-95501bc6.js: the hint is a box positioned absolutely at the transcript's bottom (bottom 0, left 0, right 0, justifyContent center) holding a pill (FR, padded, background userMessageBackground, which NO_COLOR leaves undrawn) of the first of 'Jump to bottom (ctrl+End) ↓', 'Jump to bottom ↓' and 'Jump to bottom' that fits in columns - 2; with new messages below, '{n} new message(s)' replaces 'Jump to bottom'."
+  },
+  "normalizations": [
+    "Placeholders as in terminal/stream-two-chunks-120x40.json: {spinner}, {titleSpinner}, {verb}, {pastVerb}, {seconds}, {minutes}, {tokens}, {clock} and {sessionId}; '  ⎿  {tip}' is a spinner tip row; 'retrying in {n}s' stands for the retry countdown's value.",
+    "A step lists the rows that changed since the previous step; the first step lists its non-blank rows. Trailing spaces are ignored. labels give the first and last driver step at which the state was seen in the first run. drawnCursor is the one inverse cell (NO_COLOR leaves no other attribute); the terminal's own cursor is hidden and not compared.",
+    "observedMs gives, per run, the first and last capture times at which the step's state was seen; observedEnterMs and observedRequestMs (mock arrival of each request, in order) are per run; observed values are not compared.",
+    "requests lists every request of the relaunch in order; for claude-opus-5-5 the messages are given as in print/no-content-block-follow-up.json ({attributionReminder}, {environmentMessage}) with the mock's response (status, events written, completed); the session-title request to claude-haiku-5-5 and the first main request are sent together (within 50 ms) and the title request is listed first whatever their arrival order.",
+    "Session-file records are normalized as in print/no-content-block-follow-up.json, and mode and permission-mode records are left out of sessionFile.recordTypes and listed in sessionFile.metadataTypes as well: the comparator writes them only in its session-metadata batch, together with last-prompt and atis-latch, and appends that batch again asynchronously once enough bytes have been written since the last one (chunk-apeq4vjx.js), so records written meanwhile can come before it; their number and position vary with timing and are not compared. See terminal/queued-input-during-529-wait-120x40.json for a run in which the batch moved.",
+    "A step with notSeenIn was caught only by the snapshots of the other run; each such state was seen in one snapshot only, shorter than the snapshot interval, so missing it is a sampling gap and not a difference. Steps are in the order of their first capture time, and each lists the rows changed since the step before it.",
+    "hintRows lists, for each distinct hint row seen in the first run, the row's cells from column 0: one string per cell, ' ' for a blank cell and '' for the right half of a wide character; the second run's hint rows are the same."
+  ],
+  "coverage": "Each variant ran twice: a first launch for onboarding, then the measured relaunch; both runs agreed on every distinct screen state in order (rows, title, buffer, drawn cursor), apart from states shorter than the snapshot interval that only one run's snapshots caught (notSeenIn), and on the requests and their histories, the session file, the main screen after exit and exit status 0. Not covered: the shorter hint forms at narrower widths, the '{n} new messages' form, mouse clicks on the hint, color (the pill's background) and the classic renderer."
+}
