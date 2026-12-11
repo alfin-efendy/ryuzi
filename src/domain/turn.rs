@@ -1,8 +1,9 @@
 //! A Turn's reply as its Provider streamed it: the text, why it stopped, the tokens it used and
-//! when each part arrived; and the follow-up a reply without visible output gets (ADR 0039).
+//! when each part arrived, the events of its stream; and the follow-up a reply without visible
+//! output gets (ADR 0039).
 
 use std::ops::Add;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// What follows up a reply that ended normally with no visible output (ADR 0039,
 /// fixtures/print/no-content-block-follow-up.json): a short functional message to the Model,
@@ -157,6 +158,51 @@ pub fn is_whitespace(c: char) -> bool {
     const SINGLES: &str =
         "\t\n\u{B}\u{C}\r \u{A0}\u{1680}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}";
     SINGLES.contains(c) || ('\u{2000}'..='\u{200A}').contains(&c)
+}
+
+/// What a streamed reply reports as its events arrive, for print mode's stream-json records.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    /// A content block of any type started.
+    BlockStart,
+    /// A thinking delta: its text, and the token estimate the event itself carries, if it is a
+    /// JSON number.
+    Thinking {
+        text: String,
+        estimated_tokens: Option<f64>,
+    },
+    /// A signature delta of a thinking block.
+    Signature(String),
+    /// A text or thinking block completed.
+    Block(Box<Part>),
+    /// A reply with no visible output is followed up with this text (ADR 0039).
+    FollowUp(&'static str),
+}
+
+/// A complete text or thinking block, with the message it belongs to: the message's ID and Model
+/// as `message_start` named them, the request ID the response's `request-id` header gave, if
+/// any, the usage reported so far, and `message_start`'s usage object as the Provider sent it,
+/// which the comparator copies into its records.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Part {
+    pub message_id: String,
+    pub model: String,
+    pub request_id: Option<String>,
+    pub usage: Usage,
+    pub started_usage: Option<String>,
+    pub block: Block,
+}
+
+/// A complete content block of a reply.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Block {
+    Text(String),
+    /// The Model's thinking, its signature, and how long the block took to stream.
+    Thinking {
+        thinking: String,
+        signature: String,
+        duration: Duration,
+    },
 }
 
 /// Why a prompt got no reply.

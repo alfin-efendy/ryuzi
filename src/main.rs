@@ -9,14 +9,13 @@ use std::{env, process::ExitCode};
 
 use adapters::input::cli::{self, Invocation};
 use adapters::input::{print, selection, tui};
-use adapters::output::anthropic::{Anthropic, Event};
+use adapters::output::anthropic::Anthropic;
 use adapters::output::credentials::{Memory, Protected};
 use adapters::output::profile::{self, GlobalState};
 use adapters::output::{git_ignore, repository, settings, temporary};
 use application::chat::{Chat, LogoutError, Provider};
 use application::model::ModelSources;
 use application::workspace::{Opening, Profile};
-use domain::session::Message;
 use domain::workspace::{ProjectValues, TrustRoot};
 
 fn main() -> ExitCode {
@@ -35,15 +34,6 @@ fn main() -> ExitCode {
                 let anthropic = Arc::new(Anthropic::new(|name| env::var(name).ok()));
                 let key = environment_key(&anthropic);
                 let chat = Chat::new(vec![anthropic], Box::new(Protected::open()));
-                // A `--model` that names no Model ends the launch before the shell opens.
-                if let Some(Err(unresolved)) =
-                    model.as_deref().map(|model| chat.resolve_configured(model))
-                {
-                    return cli::refuse(
-                        &format!("error: {}", selection::unresolved(&unresolved)),
-                        1,
-                    );
-                }
                 let models = tui::Models {
                     option: model,
                     environment: env::var("ANTHROPIC_MODEL").ok(),
@@ -65,9 +55,9 @@ fn main() -> ExitCode {
                     .map(|(_, value)| value.clone())
                     .or_else(|| env::var(name).ok())
             };
-            // ADR 0020: no built-in default. Print mode reaches only the Anthropic adapter
-            // (ADR 0008), so a Model on another Provider is not supported yet. It selects as the
-            // shell does, without consent (ADR 0010).
+            // ADR 0020: no built-in default. Print mode has the environment's Anthropic adapter
+            // (ADR 0008) and selects with the shell's resolver (ADR 0036), without consent
+            // (ADR 0010).
             let sources = ModelSources {
                 option: options.model.take(),
                 environment: var("ANTHROPIC_MODEL"),
@@ -75,36 +65,33 @@ fn main() -> ExitCode {
                     .map(|workspace| settings::model_settings(&workspace))
                     .unwrap_or_default(),
             };
-            let anthropic = Anthropic::from_vars(var).map(Arc::new);
-            let mut chat = chat_with(anthropic.clone());
-            let provider = match sources.pick() {
+            let anthropic = Arc::new(Anthropic::new(var));
+            // With a key, a base URL this build cannot reach yet is not supported in print mode.
+            let unreachable = anthropic.credential().is_some() && !anthropic.reachable();
+            let mut chat = headless_chat(anthropic);
+            let configured = match sources.pick() {
                 None => Err(print::Unconfigured::NoModel),
-                Some((selected, _)) => chat
-                    .choose_headless(&selected)
-                    .ok()
-                    .zip(anthropic)
-                    .map(|(model, provider)| (provider, model.id))
-                    .ok_or(print::Unconfigured::Unsupported),
-            };
-            let mut ignore_local_settings = print_ignores_local_settings();
-            print::run(
-                options,
-                &notices,
-                provider.map(|(provider, model)| {
-                    let send = {
-                        let model = model.clone();
-                        move |messages: &[Message], event: &mut dyn FnMut(Event)| {
-                            // Housekeeping, as on the comparator, once before the run's first
-                            // request: a failure does not stop the turn.
-                            if std::mem::take(&mut ignore_local_settings) {
+                Some((selected, _)) => match chat.choose_headless(&selected) {
+                    Err(refused) => Err(print::Unconfigured::Refused(selection::refused(&refused))),
+                    Ok(_) if unreachable => Err(print::Unconfigured::Unsupported),
+                    Ok(model) => {
+                        let ignore_local_settings = print_ignores_local_settings();
+                        // Housekeeping, as on the comparator, once before the run's first
+                        // request: a failure does not stop the turn.
+                        let prepare = move || {
+                            if ignore_local_settings {
                                 let _ = git_ignore::ignore_local_settings();
                             }
-                            provider.converse(&model, messages, event)
-                        }
-                    };
-                    (model, send)
-                }),
-            )
+                        };
+                        Ok(print::Configured {
+                            chat,
+                            model,
+                            prepare: Some(prepare),
+                        })
+                    }
+                },
+            };
+            print::run(options, &notices, configured)
         }
         Ok(Invocation::AuthStatus { text }) => {
             let chat = access_chat();
@@ -187,18 +174,15 @@ fn access_chat() -> Chat {
     chat
 }
 
-/// Print mode's chat with the Anthropic adapter as the environment configures it (ADR 0008), if
-/// given, with the environment's key, if any, kept in memory only (ADR 0010) and access added
-/// without a request (ADR 0021) when there is a key. A saved key is not read in print mode yet.
-fn chat_with(anthropic: Option<Arc<Anthropic>>) -> Chat {
-    let mut providers: Vec<Arc<dyn Provider>> = Vec::new();
+/// Print mode's chat with the Anthropic adapter as the environment configures it (ADR 0008), with
+/// the environment's key, if any, kept in memory only (ADR 0010) and access added without a
+/// request (ADR 0021) when there is a key. A saved key is not read in print mode yet.
+fn headless_chat(anthropic: Arc<Anthropic>) -> Chat {
     let mut store = Memory::default();
-    if let Some(anthropic) = anthropic {
-        if let Some(credential) = anthropic.credential() {
-            store = store.with(Anthropic::PROVIDER, credential);
-        }
-        providers.push(anthropic);
+    if let Some(credential) = anthropic.credential() {
+        store = store.with(Anthropic::PROVIDER, credential);
     }
+    let providers: Vec<Arc<dyn Provider>> = vec![anthropic];
     let mut chat = Chat::new(providers, Box::new(store));
     let _ = chat.login(Anthropic::PROVIDER);
     chat

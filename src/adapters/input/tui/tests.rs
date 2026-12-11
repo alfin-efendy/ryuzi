@@ -379,8 +379,8 @@ fn an_ambiguous_or_unknown_selection_changes_nothing() {
         shell.transcript.last(),
         Some(&result(
             "/model org/model",
-            "More than one provider offers the model org/model: anthropic, openai. Name one as \
-             <provider>::org/model"
+            "More than one provider offers the model org/model · Name one: anthropic::org/model \
+             or openai::org/model"
         ))
     );
     assert_eq!(shell.screen()[2], "  █▀█");
@@ -724,9 +724,10 @@ fn a_turn_of_a_minute_or_more_shows_minutes_and_rounded_seconds() {
 /// Without Provider access, the Model a launch's configuration names is still shown with its
 /// billing label and, when the project file named it, its origin, as the comparator shows its
 /// configured model without a key (evidence 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa, x-model-no-key
-/// and x-origin-project-no-key, header row 2 and row 5). A prompt to it is refused, in the words of
-/// the comparator's message for a request without a credential (static reading), and nothing is
-/// sent.
+/// and x-origin-project-no-key, header row 2 and row 5). A prompt to it is refused in the
+/// comparator's words, which both targets showed on rows 6 and 7 (evidence
+/// b3e62910-7893-4e11-94e4-2ef709f620f0 and cf36ea9b-91af-4e49-8525-f345a1740034, x-no-key-prompt),
+/// and nothing is sent.
 #[test]
 fn a_configured_model_without_access_is_shown_and_a_prompt_to_it_sends_nothing() {
     let anthropic = listing_haiku_and_sonnet().shared();
@@ -785,6 +786,166 @@ fn a_configured_model_without_access_is_shown_and_a_prompt_to_it_sends_nothing()
     assert!(screen[4..36].iter().all(String::is_empty), "{screen:#?}");
     assert_eq!(anthropic.requests(), []);
     assert_eq!(anthropic.logins(), [] as [String; 0]);
+}
+
+/// A launch whose configured Model is the project file's `model`, with `providers` and no login.
+fn configured_from_project(providers: &[Arc<Recording>]) -> Conversation {
+    let sources = ModelSources {
+        option: None,
+        environment: None,
+        settings: [None, Some("claude-haiku-4-5".into()), None],
+    };
+    launched(chat(providers), sources, None, saving(None).0)
+}
+
+/// ADR 0036's login rule in the shell: the launch-configured Model without access stays when the
+/// Provider logged in to serves it, with its origin notice; otherwise that Provider's Default
+/// Model replaces it, and the login's result row names both IDs; with no Default Model the
+/// selection stays and /model is offered.
+#[test]
+fn a_login_keeps_a_configured_model_its_provider_serves_and_otherwise_switches_with_a_notice() {
+    let notice =
+        format!("▎ Using claude-haiku-4-5 (from .ryuzi{MAIN_SEPARATOR}settings.json) · /model");
+    let configured = model_row("claude-haiku-4-5 · API Usage Billing");
+    // OpenAI does not list it: its Default Model, with one notice naming both.
+    let (first, second) = (anthropic().shared(), openai().shared());
+    let mut boot = Boot::default();
+    let mut screen = shell(
+        &mut boot,
+        configured_from_project(&[first.clone(), second.clone()]),
+    );
+    assert_eq!(screen.screen()[2], configured);
+    assert_eq!(screen.screen()[5], notice);
+    screen.enter("/login openai");
+    assert_eq!(
+        screen.transcript.last(),
+        Some(&result(
+            "/login openai",
+            "Logged in to OpenAI · Using openai-default in place of claude-haiku-4-5"
+        ))
+    );
+    assert_eq!(
+        screen.screen()[2],
+        model_row("openai-default · API Usage Billing")
+    );
+    assert_eq!(screen.conversation.startup(), None);
+    screen.prompt("Hello.");
+    assert_eq!(second.requests()[0].model, "openai-default");
+    assert_eq!(first.requests(), []);
+
+    // Anthropic lists it: it stays, with its origin notice, and the prompt goes to it.
+    let (first, second) = (listing_haiku_and_sonnet().shared(), openai().shared());
+    let mut boot = Boot::default();
+    let mut screen = shell(
+        &mut boot,
+        configured_from_project(&[first.clone(), second.clone()]),
+    );
+    screen.enter("/login anthropic");
+    assert_eq!(
+        screen.transcript.last(),
+        Some(&result("/login anthropic", "Logged in to Anthropic"))
+    );
+    assert_eq!(screen.screen()[2], configured);
+    assert_eq!(screen.screen()[5], notice);
+    screen.prompt("Hello.");
+    assert_eq!(first.requests()[0].model, "claude-haiku-4-5");
+    assert_eq!(second.requests(), []);
+
+    // OpenAI neither lists it nor has a Default Model: the selection stays, still refused.
+    let quiet = Recording::new("openai", "OpenAI", &["openai-default"], None).shared();
+    let first = listing_haiku_and_sonnet().shared();
+    let mut boot = Boot::default();
+    let mut screen = shell(
+        &mut boot,
+        configured_from_project(&[first.clone(), quiet.clone()]),
+    );
+    screen.enter("/login openai");
+    assert_eq!(
+        screen.transcript.last(),
+        Some(&result(
+            "/login openai",
+            "Logged in to OpenAI · Run /model to choose a model"
+        ))
+    );
+    assert_eq!(screen.screen()[2], configured);
+    screen.enter("Hello.");
+    assert_eq!(
+        screen.transcript.last(),
+        Some(&result("Hello.", "Not logged in · Please run /login"))
+    );
+    assert_eq!(quiet.requests(), []);
+    assert_eq!(first.requests(), []);
+}
+
+/// ADR 0036: a launch whose configured Model names no Model still opens the shell, and a prompt is
+/// refused in the resolver's words, naming the Providers, until a Model is selected.
+#[test]
+fn a_launch_selector_that_names_no_model_opens_the_shell_and_refuses_a_prompt() {
+    let launch = |chat: Chat, option: &str| {
+        let sources = ModelSources {
+            option: Some(option.to_owned()),
+            environment: None,
+            settings: [None, None, None],
+        };
+        launched(chat, sources, None, saving(None).0)
+    };
+    // Two connected Providers serve it and none is active yet.
+    let first = Recording::new("anthropic", "Anthropic", &["org/model"], None).shared();
+    let second = Recording::new("openai", "OpenAI", &["org/model"], None).shared();
+    let mut both = chat(&[first.clone(), second.clone()]);
+    assert_eq!(both.login_all(), []);
+    let mut boot = Boot::default();
+    let mut screen = shell(&mut boot, launch(both, "org/model"));
+    assert_eq!(screen.screen()[2], "  █▀█");
+    screen.enter("Hello.");
+    assert_eq!(
+        screen.transcript.last(),
+        Some(&result(
+            "Hello.",
+            "More than one provider offers the model org/model · Name one: anthropic::org/model \
+             or openai::org/model"
+        ))
+    );
+    screen.enter("/model openai::org/model");
+    screen.prompt("Hello.");
+    assert_eq!(second.requests()[0].model, "org/model");
+    assert_eq!(first.requests(), []);
+
+    // A Provider that is not one of the chat's.
+    let lone = Recording::new("anthropic", "Anthropic", &[], None).shared();
+    let mut boot = Boot::default();
+    let mut screen = shell(
+        &mut boot,
+        launch(chat(std::slice::from_ref(&lone)), "nowhere::some-model"),
+    );
+    assert_eq!(screen.screen()[2], "  █▀█");
+    screen.enter("Hello.");
+    assert_eq!(
+        screen.transcript.last(),
+        Some(&result("Hello.", "Not logged in to provider: nowhere"))
+    );
+    assert_eq!(lone.requests(), []);
+
+    // Only Providers without access list it: it is shown, and the refusal names them.
+    let unread = Chat::new(
+        vec![anthropic().shared() as Arc<dyn Provider>, openai().shared()],
+        Box::new(Memory::default()),
+    );
+    let mut boot = Boot::default();
+    let mut screen = shell(&mut boot, launch(unread, "claude-haiku-4-5"));
+    assert_eq!(
+        screen.screen()[2],
+        model_row("claude-haiku-4-5 · API Usage Billing")
+    );
+    screen.enter("Hello.");
+    assert_eq!(
+        screen.transcript.last(),
+        Some(&result(
+            "Hello.",
+            "No connected provider offers the model claude-haiku-4-5 · Run /login anthropic or \
+             /login openai"
+        ))
+    );
 }
 
 #[test]

@@ -26,7 +26,7 @@ use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 use ratatui::{Terminal, TerminalOptions, Viewport};
 
-use super::cli;
+use super::{cli, selection};
 use crate::adapters::output::{
     agents, commands, credentials, files, history, process, profile, settings, temporary,
 };
@@ -287,16 +287,20 @@ fn conversation(chat: Chat, models: Models, workspace: &Path, save: Save) -> Con
     launched(chat, sources, pin, save)
 }
 
-/// The conversation at launch: the Model `sources` name, selected in the empty Session. A source
-/// that names no Model leaves it unset. When the project settings file named it, the notice under
-/// the header says so (fixtures/terminal/model-origin-display.json); the comparator shows none for
-/// `--model` or `ANTHROPIC_MODEL` (fixtures/selection/env-model-120x40.json).
+/// The conversation at launch: the Model `sources` name, selected in the empty Session by the one
+/// resolver (ADR 0036). When the project settings file named it, the notice under the header says
+/// so (fixtures/terminal/model-origin-display.json); the comparator shows none for `--model` or
+/// `ANTHROPIC_MODEL` (fixtures/selection/env-model-120x40.json). A source that names no Model
+/// leaves it unset, and the shell still opens: a prompt is refused with why (ADR 0036).
 fn launched(mut chat: Chat, sources: ModelSources, pin: Option<Pin>, save: Save) -> Conversation {
-    let origin = sources
-        .pick()
-        .filter(|(selected, _)| chat.configure(selected).is_ok())
-        .map(|(_, origin)| origin);
-    let conversation = Conversation::new(chat, pin, save);
+    let (origin, error) = match sources.pick() {
+        None => (None, None),
+        Some((selected, origin)) => match chat.choose_headless(&selected) {
+            Ok(_) => (Some(origin), None),
+            Err(refused) => (None, Some(selection::refused(&refused))),
+        },
+    };
+    let conversation = Conversation::new(chat, pin, save).with_launch_error(error);
     match origin {
         Some(Origin::ProjectSettings) => conversation.with_origin(&project_file("settings.json")),
         _ => conversation,

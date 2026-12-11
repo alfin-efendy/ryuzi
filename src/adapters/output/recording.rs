@@ -3,9 +3,10 @@
 
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
-use crate::domain::turn::TurnError;
+use crate::domain::turn::{Event, Reply, Timeline, TurnError, Usage};
 
 pub struct Recording {
     id: &'static str,
@@ -129,7 +130,9 @@ impl Provider for Recording {
         request: &Request,
         credential: &Credential,
         delta: &mut dyn FnMut(Delta),
-    ) -> Result<(), TurnError> {
+        _event: &mut dyn FnMut(Event),
+    ) -> Result<Reply, TurnError> {
+        let sent = Instant::now();
         self.keys
             .lock()
             .unwrap()
@@ -139,13 +142,23 @@ impl Provider for Recording {
             requests.push(request.clone());
             requests.len()
         };
+        let mut text = String::new();
+        let mut delta = |part: Delta| {
+            if let Delta::Text(piece) = &part {
+                text.push_str(piece);
+            }
+            delta(part);
+        };
         if let Some(script) = &self.script {
             for part in script {
                 self.wait();
                 delta(part.clone());
             }
             self.wait();
-            return self.failure.lock().unwrap().take().map_or(Ok(()), Err);
+            if let Some(failure) = self.failure.lock().unwrap().take() {
+                return Err(failure);
+            }
+            return Ok(answered(request, text, sent));
         }
         let reply =
             |replies: &Vec<String>| replies.get(count - 1).cloned().map(|reply| vec![reply]);
@@ -161,6 +174,24 @@ impl Provider for Recording {
         self.wait();
         delta(Delta::BlockEnd);
         self.wait();
-        Ok(())
+        Ok(answered(request, text, sent))
+    }
+}
+
+/// The reply to a recorded request: its text, the request sent at `sent` and complete now.
+fn answered(request: &Request, text: String, sent: Instant) -> Reply {
+    let now = Instant::now();
+    Reply {
+        model: request.model.clone(),
+        stop_reason: Some("end_turn".into()),
+        usage: Usage::default(),
+        timeline: Timeline {
+            sent,
+            first_event: now,
+            first_text: (!text.is_empty()).then_some(now),
+            finished: now,
+        },
+        text,
+        requests: 1,
     }
 }

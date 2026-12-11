@@ -24,23 +24,26 @@ fn with_history(active: &ModelRef) -> Session {
 #[test]
 fn an_empty_session_takes_a_default_model_and_otherwise_stays_unset() {
     let mut session = Session::default();
-    assert_eq!(session.login("openai", None), Login::AccessOnly);
+    assert_eq!(session.login("openai", None, None), Login::AccessOnly);
     assert_eq!(session.active(), None);
     let adopted = model("anthropic", "anthropic-default");
     assert_eq!(
-        session.login("anthropic", Some("anthropic-default")),
+        session.login("anthropic", None, Some("anthropic-default")),
         Login::Adopted(adopted.clone())
     );
     assert_eq!(session.active(), Some(&adopted));
     // A usable Active Model stays when another Provider with a default logs in.
-    assert_eq!(session.login("openai", Some("openai-default")), Login::Kept);
+    assert_eq!(
+        session.login("openai", None, Some("openai-default")),
+        Login::Kept
+    );
     assert_eq!(session.active(), Some(&adopted));
 }
 
 #[test]
 fn an_empty_session_switches_provider_without_consent() {
     let mut session = Session::default();
-    session.login("anthropic", Some("anthropic-default"));
+    session.login("anthropic", None, Some("anthropic-default"));
     let target = model("openai", "openai-default");
     assert_eq!(
         session.choose(target.clone()),
@@ -96,31 +99,15 @@ fn accepting_sets_the_model_and_only_a_submitted_prompt_releases_the_wait() {
     session.choose(target.clone());
     assert_eq!(session.confirm(), Some(target.clone()));
     assert_eq!(session.active(), Some(&target));
-    // Only a submitted prompt releases the wait, not a helper's request of any intent.
-    for intent in [
-        Intent::Prompt,
-        Intent::Compaction,
-        Intent::Suggestion,
-        Intent::Fallback,
-        Intent::Delegated,
-        Intent::Title,
-    ] {
-        assert_eq!(
-            session.dispatch(intent, "openai"),
-            Err(Denied::AwaitingPrompt),
-            "{intent:?}"
-        );
-    }
+    // Only a submitted prompt releases the wait, not a helper's request, whatever it is for.
+    assert_eq!(session.dispatch("openai"), Err(Denied::AwaitingPrompt));
     // A same-Provider change cannot release the wait.
     let sibling = model("openai", "openai-other");
     assert_eq!(
         session.choose(sibling.clone()),
         Choice::Selected(sibling.clone())
     );
-    assert_eq!(
-        session.dispatch(Intent::Compaction, "openai"),
-        Err(Denied::AwaitingPrompt)
-    );
+    assert_eq!(session.dispatch("openai"), Err(Denied::AwaitingPrompt));
     // The old Provider receives nothing more.
     assert_eq!(
         session.submit("Second prompt.", "anthropic"),
@@ -133,10 +120,10 @@ fn accepting_sets_the_model_and_only_a_submitted_prompt_releases_the_wait() {
         session.submit("Second prompt.", "openai"),
         Ok(sibling.clone())
     );
-    assert_eq!(session.dispatch(Intent::Compaction, "openai"), Ok(sibling));
+    assert_eq!(session.dispatch("openai"), Ok(sibling));
     // Even after the prompt, a helper aimed at the other Provider is denied.
     assert_eq!(
-        session.dispatch(Intent::Suggestion, "anthropic"),
+        session.dispatch("anthropic"),
         Err(Denied::OtherProvider {
             recipient: "anthropic".into(),
             active: "openai".into(),
@@ -147,18 +134,8 @@ fn accepting_sets_the_model_and_only_a_submitted_prompt_releases_the_wait() {
 #[test]
 fn helpers_before_the_first_prompt_are_denied() {
     let mut session = Session::default();
-    session.login("anthropic", Some("anthropic-default"));
-    for intent in [
-        Intent::Compaction,
-        Intent::Suggestion,
-        Intent::Fallback,
-        Intent::Delegated,
-    ] {
-        assert_eq!(
-            session.dispatch(intent, "anthropic"),
-            Err(Denied::AwaitingPrompt)
-        );
-    }
+    session.login("anthropic", None, Some("anthropic-default"));
+    assert_eq!(session.dispatch("anthropic"), Err(Denied::AwaitingPrompt));
 }
 
 #[test]
@@ -180,7 +157,7 @@ fn lost_access_unsets_the_model_keeps_history_and_a_later_login_adds_access_only
     );
     // A Default Model cannot acquire the history.
     assert_eq!(
-        session.login("openai", Some("openai-default")),
+        session.login("openai", None, Some("openai-default")),
         Login::AccessOnly
     );
     assert_eq!(session.active(), None);
@@ -253,7 +230,7 @@ fn a_login_during_the_first_turn_adopts_no_default_model() {
     let mut session = answering_first(&first);
     session.lose("anthropic");
     assert_eq!(
-        session.login("openai", Some("openai-default")),
+        session.login("openai", None, Some("openai-default")),
         Login::AccessOnly
     );
     assert_eq!(session.active(), None);
@@ -338,4 +315,121 @@ fn history_holds_completed_exchanges_in_order() {
             Message::Assistant("Second reply.".into()),
         ]
     );
+}
+
+fn unconnected(id: &str, providers: &[&str]) -> Unconnected {
+    Unconnected {
+        id: id.to_owned(),
+        providers: providers
+            .iter()
+            .map(|provider| provider.to_string())
+            .collect(),
+    }
+}
+
+/// ADR 0036's login rule: a launch-configured Model without access stays when the Provider logged
+/// in to serves it, unless its selector named another Provider; otherwise that Provider's Default Model replaces it, or, with
+/// none, the selection stays and the login adds access only. Until then a prompt is refused.
+#[test]
+fn a_login_keeps_a_configured_model_it_serves_and_otherwise_takes_its_default() {
+    let catalog = [
+        "anthropic-default".to_owned(),
+        "claude-haiku-4-5".to_owned(),
+    ];
+    let configured = || {
+        let mut session = Session::default();
+        session.configure(
+            unconnected("claude-haiku-4-5", &["anthropic", "openai"]),
+            false,
+        );
+        session
+    };
+    let mut session = configured();
+    assert_eq!(session.active(), None);
+    assert_eq!(session.model_id(), Some("claude-haiku-4-5"));
+    assert_eq!(
+        session.submit("Hello.", "anthropic"),
+        Err(Denied::NotLoggedIn(unconnected(
+            "claude-haiku-4-5",
+            &["anthropic", "openai"]
+        )))
+    );
+    assert_eq!(
+        session.dispatch("anthropic"),
+        Err(Denied::NotLoggedIn(unconnected(
+            "claude-haiku-4-5",
+            &["anthropic", "openai"]
+        )))
+    );
+    assert_eq!(
+        session.recipient(),
+        session.dispatch("openai").map(|m| m.provider)
+    );
+    // The Provider lists it and its catalog serves it: the Model stays, now on that Provider.
+    assert_eq!(
+        session.login("anthropic", Some(&catalog), Some("anthropic-default")),
+        Login::Kept
+    );
+    assert_eq!(
+        session.active(),
+        Some(&model("anthropic", "claude-haiku-4-5"))
+    );
+    assert_eq!(
+        session.submit("Hello.", "anthropic"),
+        Ok(model("anthropic", "claude-haiku-4-5"))
+    );
+    // A catalog that lists no IDs serves it too.
+    let mut session = configured();
+    assert_eq!(session.login("openai", None, None), Login::Kept);
+    assert_eq!(session.active(), Some(&model("openai", "claude-haiku-4-5")));
+    // A catalog without it: the Provider's Default Model, with both IDs named.
+    let mut session = configured();
+    let others = ["openai-default".to_owned()];
+    assert_eq!(
+        session.login("openai", Some(&others), Some("openai-default")),
+        Login::Replaced {
+            configured: "claude-haiku-4-5".into(),
+            model: model("openai", "openai-default"),
+        }
+    );
+    assert_eq!(session.active(), Some(&model("openai", "openai-default")));
+    assert_eq!(session.model_id(), Some("openai-default"));
+    // Without a Default Model the selection stays, still without access.
+    let mut session = configured();
+    assert_eq!(
+        session.login("openai", Some(&others), None),
+        Login::AccessOnly
+    );
+    assert_eq!(session.active(), None);
+    assert_eq!(session.model_id(), Some("claude-haiku-4-5"));
+    // A qualified configured ID stays only on the Provider it names.
+    let mut session = Session::default();
+    session.configure(unconnected("claude-haiku-4-5", &["anthropic"]), true);
+    assert_eq!(
+        session.login("openai", None, Some("openai-default")),
+        Login::Replaced {
+            configured: "claude-haiku-4-5".into(),
+            model: model("openai", "openai-default"),
+        }
+    );
+    // An explicit selection replaces it; a logout of the only Provider that listed it ends it.
+    let mut session = configured();
+    let chosen = model("openai", "openai-other");
+    assert_eq!(
+        session.choose(chosen.clone()),
+        Choice::Selected(chosen.clone())
+    );
+    assert_eq!(session.model_id(), Some("openai-other"));
+    session.lose("openai");
+    assert_eq!(session.model_id(), None);
+    let mut session = Session::default();
+    session.configure(
+        unconnected("claude-haiku-4-5", &["anthropic", "openai"]),
+        false,
+    );
+    session.lose("openai");
+    assert_eq!(session.model_id(), Some("claude-haiku-4-5"));
+    session.lose("anthropic");
+    assert_eq!(session.model_id(), None);
+    assert_eq!(session.submit("Hello.", "anthropic"), Err(Denied::NoModel));
 }

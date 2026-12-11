@@ -14,12 +14,13 @@ use serde_json::Value;
 
 use super::cli::{self, OutputFormat, PrintOptions};
 use super::failure::{self, CONNECTION_DROPPED};
-use crate::adapters::output::anthropic::Event;
+use super::selection;
 use crate::adapters::output::settings::PROJECT_FILE;
 use crate::adapters::output::temporary;
-use crate::domain::session::Message;
+use crate::application::chat::{Chat, Outgoing};
+use crate::domain::session::Denied;
 pub(super) use crate::domain::turn::is_blank;
-use crate::domain::turn::{Reply, TurnError, Usage};
+use crate::domain::turn::{Event, Reply, TurnError, Usage};
 use crate::domain::workspace::PrintValues;
 use records::Records;
 
@@ -31,33 +32,66 @@ const STREAM_JSON_NEEDS_VERBOSE: &str =
 /// ADR 0020's line for print mode without a configured Model.
 const NO_MODEL: &str = "Error: No model is configured. Pass --model, set \"model\" in settings, or set ANTHROPIC_MODEL.";
 
-/// Why print mode has no Provider to send a prompt to.
+/// Why print mode has no Model to send a prompt to.
 pub enum Unconfigured {
     /// No Model is configured, and Ryuzi has none of its own (ADR 0020).
     NoModel,
-    /// The Model names a Provider other than print mode's Anthropic adapter, or its Provider or
-    /// model part is empty; or the Provider's key or base URL is missing or empty, or names a
-    /// server this build cannot reach yet.
+    /// The configured selection names no Model, or would need consent, for this reason (ADR
+    /// 0036, ADR 0010).
+    Refused(String),
+    /// The Provider has a key but a base URL this build cannot reach yet.
     Unsupported,
 }
 
-/// Reads the prompt from the prompt argument and stdin and answers it on stdout with `provider`,
-/// the configured Model's ID and the request that sends the history and the prompt to it, after
-/// writing `notices` to stderr. The input errors, then the stream-json output check, then a
-/// missing Model, are reported before anything is sent. Without a usable Provider the prompt is
-/// not answered yet; that, and a missing Model, leave nothing behind. With stream-json input the
-/// prompts are the user records on stdin instead.
-pub fn run<F>(
+/// What print mode answers with: the chat whose Session holds the configured Model, that Model's
+/// ID as requests name it, and the housekeeping to do once, before the run's first request.
+pub struct Configured<P> {
+    pub chat: Chat,
+    pub model: String,
+    pub prepare: Option<P>,
+}
+
+impl<P: FnOnce()> Configured<P> {
+    /// Submits `prompt` through the chat's dispatch check, which starts its Turn and builds the
+    /// request from the Session's history and the prompt; the housekeeping runs before the first
+    /// request.
+    fn submit(&mut self, prompt: &str) -> Result<Outgoing, Denied> {
+        let outgoing = self.chat.submit(prompt)?;
+        if let Some(prepare) = self.prepare.take() {
+            prepare();
+        }
+        Ok(outgoing)
+    }
+
+    /// Sends the checked request, reporting the stream's events, and records how its Turn ended:
+    /// the reply joins the Session's history, or the prompt is dropped.
+    fn send(
+        &mut self,
+        outgoing: Outgoing,
+        event: &mut dyn FnMut(Event),
+    ) -> Result<Reply, TurnError> {
+        let outcome = outgoing.reply(event);
+        match &outcome {
+            Ok(reply) => self.chat.finish(&reply.text),
+            Err(_) => self.chat.fail(),
+        }
+        outcome
+    }
+}
+
+/// Reads the prompt from the prompt argument and stdin and answers it on stdout through the
+/// chat's use cases with the `configured` Model, after writing `notices` to stderr. The input
+/// errors, then the stream-json output check, then a missing or refused Model, are reported before
+/// anything is sent and leave nothing behind. A prompt the dispatch check refuses sends nothing.
+/// With stream-json input the prompts are the user records on stdin instead.
+pub fn run<P: FnOnce()>(
     options: PrintOptions,
     notices: &[String],
-    provider: Result<(String, F), Unconfigured>,
-) -> ExitCode
-where
-    F: FnMut(&[Message], &mut dyn FnMut(Event)) -> Result<Reply, TurnError>,
-{
+    configured: Result<Configured<P>, Unconfigured>,
+) -> ExitCode {
     let started = Instant::now();
     if options.records {
-        return answer_records(notices, provider, started);
+        return answer_records(notices, configured, started);
     }
     let prompt = read_input(options.prompt.as_deref());
     if let Some(message) = input_error(&prompt) {
@@ -68,19 +102,22 @@ where
         temporary::create_directory();
         return cli::refuse(STREAM_JSON_NEEDS_VERBOSE, 1);
     }
-    let Some((model, mut send)) = configured(provider, notices) else {
+    let Some(mut run) = set_up(configured, notices) else {
         return ExitCode::FAILURE;
     };
-    let messages = [Message::User(prompt)];
+    let outgoing = match run.submit(&prompt) {
+        Ok(outgoing) => outgoing,
+        Err(denied) => return refused(&denied, options.output),
+    };
     if options.output == OutputFormat::StreamJson {
-        let mut records = Records::new(model);
+        let mut records = Records::new(run.model.clone());
         records.init();
-        return match records.turn(&mut send, &messages, started) {
+        return match records.turn(|event| run.send(outgoing, event), started) {
             Ok(_) => ExitCode::SUCCESS,
             Err(code) => code,
         };
     }
-    match send(&messages, &mut |_| {}) {
+    match run.send(outgoing, &mut |_| {}) {
         Ok(reply) => cli::answer(&match options.output {
             OutputFormat::Json => json_line(&result(&reply, started)),
             OutputFormat::Text | OutputFormat::StreamJson => format!("{}\n", reply.text),
@@ -100,16 +137,13 @@ where
 
 /// Answers the user records on stdin as stream-json records: the first record in a Turn of its
 /// own, then the records queued behind it in one more Turn, each Turn's request carrying the
-/// exchanges before it. A line that is not JSON ends the run before any Turn; no record at all
-/// ends it without output.
-fn answer_records<F>(
+/// Session's exchanges before it. A line that is not JSON ends the run before any Turn; no record
+/// at all ends it without output.
+fn answer_records<P: FnOnce()>(
     notices: &[String],
-    provider: Result<(String, F), Unconfigured>,
+    configured: Result<Configured<P>, Unconfigured>,
     started: Instant,
-) -> ExitCode
-where
-    F: FnMut(&[Message], &mut dyn FnMut(Event)) -> Result<Reply, TurnError>,
-{
+) -> ExitCode {
     let prompts = match records::read_prompts(&read_stdin()) {
         Ok(prompts) => prompts,
         Err(records::Unread::Malformed(message)) => {
@@ -122,33 +156,38 @@ where
         temporary::create_directory();
         return ExitCode::SUCCESS;
     }
-    let Some((model, mut send)) = configured(provider, notices) else {
+    let Some(mut run) = set_up(configured, notices) else {
         return ExitCode::FAILURE;
     };
-    let mut records = Records::new(model);
-    let mut history = Vec::new();
+    let mut records = Records::new(run.model.clone());
     for (turn, prompt) in records::turns(prompts).into_iter().enumerate() {
         let started = if turn == 0 { started } else { Instant::now() };
-        history.push(Message::User(prompt));
+        let outgoing = match run.submit(&prompt) {
+            Ok(outgoing) => outgoing,
+            Err(denied) => return refused(&denied, OutputFormat::StreamJson),
+        };
         records.init();
-        match records.turn(&mut send, &history, started) {
-            Ok(reply) => history.push(Message::Assistant(reply.text)),
-            Err(code) => return code,
+        if let Err(code) = records.turn(|event| run.send(outgoing, event), started) {
+            return code;
         }
     }
     ExitCode::SUCCESS
 }
 
-/// The configured Model's ID and request, after setting up the temporary directory and writing
-/// `notices`; `None` after reporting why there is none.
-fn configured<F>(
-    provider: Result<(String, F), Unconfigured>,
+/// The configured Model, after setting up the temporary directory and writing `notices`; `None`
+/// after reporting why there is none.
+fn set_up<P>(
+    configured: Result<Configured<P>, Unconfigured>,
     notices: &[String],
-) -> Option<(String, F)> {
-    let provider = match provider {
-        Ok(provider) => provider,
+) -> Option<Configured<P>> {
+    let configured = match configured {
+        Ok(configured) => configured,
         Err(Unconfigured::NoModel) => {
             cli::report(NO_MODEL);
+            return None;
+        }
+        Err(Unconfigured::Refused(reason)) => {
+            cli::report(format_args!("Error: {reason}"));
             return None;
         }
         Err(Unconfigured::Unsupported) => {
@@ -160,7 +199,24 @@ fn configured<F>(
     for notice in notices {
         cli::report(notice);
     }
-    Some(provider)
+    Some(configured)
+}
+
+/// A prompt the dispatch check refused, with nothing sent. When one Provider without access lists
+/// the Model, text output writes the comparator's turn result for a request without a credential
+/// on stdout (fixtures/print/input-and-value-errors.json, ADR 0036); otherwise the refusal goes to
+/// stderr. The run fails.
+fn refused(denied: &Denied, output: OutputFormat) -> ExitCode {
+    let message = selection::denied(denied);
+    match denied {
+        Denied::NotLoggedIn(model)
+            if model.providers.len() == 1 && output == OutputFormat::Text =>
+        {
+            let _ = cli::answer(&format!("{message}\n"));
+        }
+        _ => cli::report(format_args!("Error: {message}")),
+    }
+    ExitCode::FAILURE
 }
 
 /// Reports a Turn that got no reply on stderr; the run fails.
