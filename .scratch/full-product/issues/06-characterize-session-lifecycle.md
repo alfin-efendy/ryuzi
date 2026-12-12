@@ -38,7 +38,7 @@ Create, continue, fork, export and reopen a disposable Session; repeat with pers
 - [x] Wave 8 entry 8: interactive `/export` without an argument, absolute and `..` paths, and workspace paths of 40 to 45 characters.
 - [ ] The items under [Still open after wave 8](#still-open-after-wave-8).
 - [ ] Raised by P13 (wave 9): how `--continue` redraws a call the user refused at the permission prompt (No), where the live transcript says 'Did not run 1 call'; whether print `-c` continues a Session made in the shell; and interactive `--resume <uuid>` when the UUID names no Session (the line, the screen and the exit status).
-- [ ] Raised by the owner rulings of 2026-12-12 ([ADR 0048](../../../docs/adr/0048-announce-a-changed-working-directory-with-the-comparators-update.md), D47): print `--resume <id> -p` from another workspace, as in [print resume](../../../fixtures/sessions/print-resume.json)'s step 7. Record the `# Environment update` message's text, its place in the request and its cache marker; whether later requests and later reopens keep it; and what other changed fields add to it.
+- [x] Raised by the owner rulings of 2026-12-12 ([ADR 0048](../../../docs/adr/0048-announce-a-changed-working-directory-with-the-comparators-update.md), D47): print `--resume <id> -p` from another workspace, as in [print resume](../../../fixtures/sessions/print-resume.json)'s step 7. Record the `# Environment update` message's text, its place in the request and its cache marker; whether later requests and later reopens keep it; and what other changed fields add to it. Measured in wave 10, entry 1 ([Wave 10](#wave-10)).
 - [ ] Raised by the owner rulings of 2026-12-12 ([ADR 0049](../../../docs/adr/0049-report-a-reopened-sessions-running-token-counts.md), D47): the JSON result's `modelUsage` on every reopened step of print continue, resume, killed Action, torn record and fork. Record its token members, their values and their key order.
 - [ ] Raised by the owner rulings of 2026-12-12 ([ADR 0010](../../../docs/adr/0010-credentials-rejected-prompts-headless-consent-and-journal.md)'s owner edit): interactive `--resume <id>` of an ID that names no Session, in a trusted and in an untrusted Workspace. Record the line, the screen and the exit status, and whether the report comes before or after the trust dialog.
 
@@ -373,6 +373,29 @@ Evidence (wave 5; wording fixed in wave 6 without a new probe): print create `6e
 
 These are comparator observations, not verification of a Ryuzi binary. F06 is partially characterized: the wave 5 and wave 8 entries above. Interrupted and killed turns, recovery of a torn file, concurrent writers, interactive forks, named Sessions and resume by title are now characterized. `/rewind`, `/copy`, diff, the picker's search and keys, and git workspaces have not been characterized yet.
 ```
+
+## Wave 10
+
+### Probe conditions
+
+Wave 8's [probe conditions](#probe-conditions-1) apply, with these differences:
+
+- Label `c06-w10`. Probe roots are new per run under `D:\ryuzi-probes\c06-w10\runs`. Before each batch the driver confirmed that no directory between the probe root and the drive root holds `.claude`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `.git`. The proxy variables point at the node's assigned loopback port, where a refusing logger listened during each batch.
+- The comparator's pin was checked at the start and end of every batch and never changed. Credential Manager target names were listed before and after each batch.
+- The scans covered the account name, the host name, the home path and a list of real-profile names that was kept outside the evidence root and deleted after each scan.
+- Raw captures, `_driver/` and a `REDACTIONS.md` are under each evidence ID, outside the repository.
+
+### Entries
+
+1. **Print: the environment update on a reopen from another workspace.** [print-reopen-environment-update](../../../fixtures/sessions/print-reopen-environment-update.json), evidence `9a4f33d4-538e-474c-8334-c8cfdc966d32`.
+   - Invocation: case envmove, `claude -p "First prompt." --output-format json` in `ws-a`; then `--resume <id> -p` twice in `ws-b` (print-resume's step 7, then again); `-c -p` in `ws-b`; `--resume <id> -p` back in `ws-a`; and `-c -p` in `ws-a`. Case envfields: `--resume <id> --add-dir <ws-x> -p` and `--resume <id> -p` in `ws-a`; then `--resume <id> -p` in a git repository `ws-g`, before and after a branch switch. Mode: print, piped, mock, `--output-format json`. Preconditions: a fresh profile per run; git on `PATH` in envfields only.
+   - Static: `chunk-apeq4vjx.js` compares the latest environment record with the present environment each turn and stores the changes as an `environment` attachment. Its renderer writes `# Environment update` and one line per changed field. A different platform, shell or OS version resends the whole `# Environment` block instead.
+   - Observed: a reopen whose working directory differs from the latest environment record ends its request with a role-system message `# Environment update` and LF, then ` - Primary working directory: {new} (was {recorded})`. It comes after the new prompt's user message, which is then a plain string, as a one-block array whose block carries `cache_control` `{"type": "ephemeral"}`. The Session's first environment message is sent unchanged, naming `ws-a`. The file gains an `environment` attachment with the new snapshot and `changes` `[{field: 'workingDirectory', from: <recorded>}]`.
+   - Observed in later requests: the update is kept where it was first sent, after that turn's user message and before its reply. It is now a plain string without the marker and is never repeated or dropped. The marker moves to the new last message, the new prompt as a one-block array. A reopen in the same directory adds nothing. A reopen back in `ws-a` adds a second update, `(was {ws-b})`: the recorded directory is the latest one, not the Session's first.
+   - Observed for other fields: `--add-dir` adds ` - Additional working directories added:` with `  - {dir}`, and a later reopen without it adds ` - Additional working directories removed:` with the same row. A reopen in a git repository adds ` - Primary working directory: …` and ` - Is a git repository: true (was false)`, with no version-control or branch line. A branch switch adds nothing.
+   - Observed: `-c` in `ws-b` does not find the Session, whose file stays under `ws-a`'s project, and silently starts a new one with no update. In 1 of 4 runs that new file had 27 records instead of 24: an early `last-prompt`, `atis-latch` and `api-request-route` were written before the assistant as well as after it. This is a write-timing variation.
+   - Negative path: none fails; every step exits 0 with empty stderr.
+   - Runs: four runs of each case agreed. For envmove runs 1 and 2 and envfields run 1 the driver stopped at a clean-up error before the end-of-batch checks. The later batches ran every check: the pin was unchanged, no Credential Manager target was added or removed, the refusing logger logged nothing, the SSH stub logged nothing and the scans found nothing. See `_batch-envmove_envfields-1.json` in the evidence.
 
 ## Comments
 
