@@ -5,6 +5,7 @@ use super::{
     http::{self, Endpoint},
     loopback,
 };
+use crate::application::retry::Interrupt;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
 use ring::{
     digest,
@@ -226,7 +227,12 @@ impl Registration<'_> {
         self.check(&grant)?;
         Ok(grant)
     }
-    fn exchange(&self, fields: &[(&str, &str)], previous: Option<&Value>) -> Result<Value, String> {
+    fn exchange(
+        &self,
+        fields: &[(&str, &str)],
+        previous: Option<&Value>,
+        stop: Option<&Interrupt>,
+    ) -> Result<Value, String> {
         let endpoint = Endpoint::parse(self.issuer).ok_or(INVALID)?;
         // Anthropic takes JSON for both grants. Codex takes form for the code
         // exchange and JSON for refresh, as legacy Ryuzi and 9router send them.
@@ -243,7 +249,7 @@ impl Registration<'_> {
         } else {
             ("application/x-www-form-urlencoded", loopback::form(fields))
         };
-        let resp = http::post(
+        let resp = http::discovery(
             &endpoint,
             self.path,
             &[
@@ -251,8 +257,8 @@ impl Registration<'_> {
                 ("Content-Type", kind),
                 ("User-Agent", concat!("ryuzi/", env!("CARGO_PKG_VERSION"))),
             ],
-            body.as_bytes(),
-            &mut |_| {},
+            Some(body.as_bytes()),
+            stop,
         )
         .map_err(|_| "Could not reach the subscription sign-in service.")?;
         if resp.status != 200 {
@@ -304,9 +310,10 @@ pub fn refresh(provider: &str, saved: &Value) -> Result<Value, String> {
     if !cfg.secret.is_empty() {
         fields.push(("client_secret", cfg.secret));
     }
-    cfg.exchange(&fields, Some(saved))
+    cfg.exchange(&fields, Some(saved), None)
 }
-pub fn login(provider: &str, manual: bool, cancel: &dyn Fn() -> bool) -> Result<Value, String> {
+pub fn login(provider: &str, manual: bool, stop: &Interrupt) -> Result<Value, String> {
+    let cancel = || stop.is_set();
     let cfg = registration(provider)?;
     if cancel() {
         return Err("Sign-in cancelled.".into());
@@ -369,7 +376,7 @@ pub fn login(provider: &str, manual: bool, cancel: &dyn Fn() -> bool) -> Result<
     } else {
         loopback::browser(&url)?;
     }
-    let (code, _) = loopback::listen(listener, &state, cfg.client, cancel)?;
+    let (code, _) = loopback::listen(listener, &state, cfg.client, &cancel)?;
     if cancel() {
         return Err("Sign-in cancelled.".into());
     }
@@ -386,9 +393,12 @@ pub fn login(provider: &str, manual: bool, cancel: &dyn Fn() -> bool) -> Result<
     if !cfg.secret.is_empty() {
         params.push(("client_secret", cfg.secret));
     }
-    let mut grant = cfg.exchange(&params, None)?;
+    let mut grant = cfg.exchange(&params, None, Some(stop))?;
     if provider == "antigravity" {
-        super::antigravity::bootstrap(&mut grant, cancel)?;
+        super::antigravity::bootstrap(&mut grant, stop)?;
+    }
+    if cancel() {
+        return Err("Sign-in cancelled.".into());
     }
     Ok(grant)
 }

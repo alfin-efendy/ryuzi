@@ -12,6 +12,7 @@ use super::credentials::{Protect, Protected};
 use super::http::{self, Endpoint, Response};
 use super::sse::read_events;
 use crate::application::chat::{Credential, CredentialStore};
+use crate::application::retry::Interrupt;
 use crate::domain::model::ModelRef;
 use crate::domain::turn::TurnError;
 
@@ -172,6 +173,10 @@ impl Effort {
                 settings.caps.clone_from(&listed.caps);
             }
             settings.max_output_tokens = listed.max_output_tokens.or(settings.max_output_tokens);
+        }
+        if provider == "antigravity" {
+            // No effort field is supported, even if a user lists choices.
+            settings.choices.clear();
         }
         settings
     }
@@ -387,7 +392,7 @@ pub fn run(provider: &str, args: &[&str]) -> Result<String, String> {
         provider,
         &credential,
         operation,
-        &|| false,
+        &Interrupt::default(),
         &mut BTreeMap::new(),
         &env_value,
     )
@@ -397,15 +402,15 @@ fn dispatch(
     provider: Provider,
     credential: &Credential,
     operation: Operation<'_>,
-    cancel: &dyn Fn() -> bool,
+    stop: &Interrupt,
     effort: &mut BTreeMap<String, Levels>,
     var: &impl Fn(&str) -> Option<String>,
 ) -> Result<String, String> {
     if provider == Provider::Antigravity {
-        return antigravity_catalog(credential, operation, cancel);
+        return antigravity_catalog(credential, operation, stop);
     }
     let endpoint;
-    let client = if credential.is_plan() {
+    let mut client = if credential.is_plan() {
         let base = match provider {
             Provider::Anthropic => super::anthropic::DEFAULT_BASE_URL,
             Provider::OpenAi => super::opencode::CODEX_BASE,
@@ -413,15 +418,11 @@ fn dispatch(
             Provider::Antigravity => unreachable!("handled above"),
         };
         endpoint = Endpoint::parse(base).expect("fixed subscription endpoint");
-        let key = Protected::open().plan_key(provider.id(), credential)?;
-        if cancel() {
+        let key = Protected::open().plan_key(provider.id(), credential, stop)?;
+        if stop.is_set() {
             return Err("Cancelled.".into());
         }
-        let client = Client::plan(provider, &endpoint, &key)?;
-        if provider == Provider::OpenAi {
-            return responses_catalog(&client, operation, cancel, effort);
-        }
-        client
+        Client::plan(provider, &endpoint, &key)?
     } else if credential.authorization.is_some() {
         return Err(
             "This account was signed in with the removed ChatGPT sign-in. Sign in again with the Codex subscription method."
@@ -431,94 +432,59 @@ fn dispatch(
         endpoint = provider.endpoint(var)?;
         Client::new(provider, &endpoint, credential)?
     };
+    client.interrupt = stop.clone();
+    if client.plan && provider == Provider::OpenAi {
+        return responses_catalog(&client, operation, effort);
+    }
     match operation {
         Operation::List | Operation::Refresh => client.list_with_effort(effort),
-        _ => client.run_until(operation, cancel),
+        _ => client.run(operation),
     }
 }
 
 fn antigravity_catalog(
     credential: &Credential,
     operation: Operation<'_>,
-    cancel: &dyn Fn() -> bool,
+    stop: &Interrupt,
 ) -> Result<String, String> {
+    use super::antigravity;
     if !credential.is_plan() {
         return Err(
             "Antigravity sign-in required. Run ryuzi auth login antigravity --method oauth.".into(),
         );
     }
-    let key = Protected::open().plan_key(Provider::Antigravity.id(), credential)?;
-    if cancel() {
-        return Err("Cancelled.".into());
-    }
-    let token = key.secret();
-    let saved_project = credential
-        .authorization
-        .as_deref()
-        .and_then(|grant| grant["project_id"].as_str())
-        .unwrap_or("")
-        .to_owned();
-    let seed = format!(
-        "project:{}",
-        credential.account_id.as_deref().unwrap_or("default")
-    );
-    // Every operation resolves the project the same way inference does, so
-    // they cannot disagree about whether this account can generate.
-    let resolve = |credential: &Credential| {
-        super::antigravity::resolve_project(token, &saved_project, &seed, None).map(|project| {
-            if project != saved_project {
-                let _ = Protected::open().update_authorization(
-                    Provider::Antigravity.id(),
-                    credential,
-                    |object| {
-                        object.insert("project_id".into(), json!(project.clone()));
-                    },
-                );
-            }
-            project
-        })
+    let key = Protected::open().plan_key(Provider::Antigravity.id(), credential, stop)?;
+    let project = antigravity::project_for(&key, stop)?;
+    let list = || antigravity::models(key.secret(), &project, stop);
+    let test = |id: &str| {
+        if stop.is_set() {
+            return Err("Cancelled.".into());
+        }
+        antigravity::probe(key.secret(), &project, id, stop)
+            .map(|_| format!("antigravity::{id}: OK.\n"))
     };
     match operation {
-        Operation::List | Operation::Refresh => {
-            // A refresh also performs the recovery the inference error
-            // suggests: discover the project and persist it into the grant.
-            let _ = resolve(credential);
-            let ids = super::antigravity::models(token)?;
-            Ok(ids
-                .iter()
-                .map(|id| format!("antigravity::{id}\n"))
-                .collect())
-        }
+        Operation::List | Operation::Refresh => Ok(list()?
+            .iter()
+            .map(|id| format!("antigravity::{id}\n"))
+            .collect()),
         Operation::Connection => {
-            resolve(credential)?;
+            list()?;
             Ok("Antigravity: connection OK.\n".into())
         }
-        Operation::Test(id) => {
-            let id = model_id(Provider::Antigravity, id)?;
-            let project = resolve(credential)?;
-            super::antigravity::probe(token, &project, id)
-                .map(|_| format!("antigravity::{id}: OK.\n"))
-        }
-        Operation::TestAll => {
-            let project = resolve(credential)?;
-            let ids = super::antigravity::models(token)?;
-            report(ids.iter().map(|id| {
-                let result = if cancel() {
-                    Err("Cancelled.".into())
-                } else {
-                    super::antigravity::probe(token, &project, id)
-                        .map(|_| format!("antigravity::{id}: OK.\n"))
-                };
-                (id.clone(), result)
-            }))
-        }
+        Operation::Test(id) => test(model_id(Provider::Antigravity, id)?),
+        Operation::TestAll => report(list()?.into_iter().take_while(|_| !stop.is_set()).map(
+            |id| {
+                let result = test(&id);
+                (id, result)
+            },
+        )),
     }
 }
 
 fn responses_catalog(
     client: &Client<'_>,
     operation: Operation<'_>,
-    cancel: &dyn Fn() -> bool,
     effort: &mut BTreeMap<String, Levels>,
 ) -> Result<String, String> {
     let endpoint = client.endpoint;
@@ -528,19 +494,25 @@ fn responses_catalog(
     } else {
         "/models"
     };
-    let catalog = read_json(response(http::get(endpoint, path, &client.headers(false)))?)?;
+    let catalog = read_json(response(http::discovery(
+        endpoint,
+        path,
+        &client.headers(false),
+        None,
+        Some(&client.interrupt),
+    ))?)?;
     let models = responses_models(&catalog)?;
     let test = |id: &str| {
-        if cancel() {
+        if client.interrupt.is_set() {
             return Err("Cancelled.".into());
         }
         let body = json!({"model":id,"input":[{"role":"user","content":PROMPT}],"instructions":"Answer briefly.","store":false,"stream":true});
-        let reply = response(http::post(
+        let reply = response(http::discovery(
             endpoint,
-            &endpoint.target("/responses"),
+            "/responses",
             &client.headers(true),
-            body.to_string().as_bytes(),
-            &mut |_| {},
+            Some(body.to_string().as_bytes()),
+            Some(&client.interrupt),
         ))?;
         check_stream(reply, Format::Responses)?;
         Ok(format!("openai::{id}: OK.\n"))
@@ -568,7 +540,7 @@ fn responses_catalog(
         Operation::TestAll => report(
             models
                 .into_iter()
-                .take_while(|_| !cancel())
+                .take_while(|_| !client.interrupt.is_set())
                 .map(|id| (id.to_owned(), test(id))),
         ),
     }
@@ -596,7 +568,7 @@ fn refresh_accounts<P: Protect>(
             provider,
             credential,
             Operation::List,
-            &|| false,
+            &Interrupt::default(),
             &mut BTreeMap::new(),
             var,
         )
@@ -677,6 +649,7 @@ struct Client<'a> {
     plan: bool,
     account: Option<String>,
     codex_user_agent: String,
+    interrupt: Interrupt,
 }
 
 impl<'a> Client<'a> {
@@ -701,6 +674,7 @@ impl<'a> Client<'a> {
             plan: false,
             account: None,
             codex_user_agent: super::opencode::codex_user_agent(),
+            interrupt: Interrupt::default(),
         })
     }
 
@@ -756,16 +730,7 @@ impl<'a> Client<'a> {
         headers
     }
 
-    #[cfg(test)]
     fn run(&self, operation: Operation<'_>) -> Result<String, String> {
-        self.run_until(operation, &|| false)
-    }
-
-    fn run_until(
-        &self,
-        operation: Operation<'_>,
-        cancel: &dyn Fn() -> bool,
-    ) -> Result<String, String> {
         match operation {
             Operation::List | Operation::Refresh => self.list(),
             Operation::Connection => {
@@ -783,7 +748,7 @@ impl<'a> Client<'a> {
                         .ok_or("Model has no verified free Zen route.")?,
                     Provider::Antigravity => Format::Messages,
                 };
-                if cancel() {
+                if self.interrupt.is_set() {
                     return Err("Cancelled.".into());
                 }
                 self.test_model(id, format)?;
@@ -797,7 +762,7 @@ impl<'a> Client<'a> {
                 report(
                     models
                         .into_iter()
-                        .take_while(|_| !cancel())
+                        .take_while(|_| !self.interrupt.is_set())
                         .map(|(id, format)| {
                             let name = format!("{}::{id}", self.provider.id());
                             let outcome =
@@ -892,7 +857,13 @@ impl<'a> Client<'a> {
     }
 
     fn model_page(&self, path: &str) -> Result<Value, String> {
-        let reply = response(http::get(self.endpoint, path, &self.headers(false)))?;
+        let reply = response(http::discovery(
+            self.endpoint,
+            path,
+            &self.headers(false),
+            None,
+            Some(&self.interrupt),
+        ))?;
         let page = read_json(reply)?;
         if !page["data"].is_array() {
             return Err("The provider sent an invalid model listing.".into());
@@ -907,19 +878,17 @@ impl<'a> Client<'a> {
         if self.provider == Provider::Zen && format == Format::Messages {
             headers.push(("anthropic-version", "2023-06-01"));
         }
-        let path = self
-            .endpoint
-            .target(if self.plan && self.provider == Provider::Anthropic {
-                super::anthropic::PLAN_MESSAGES
-            } else {
-                format.path(self.provider)
-            });
-        let reply = response(http::post(
+        let path = if self.plan && self.provider == Provider::Anthropic {
+            super::anthropic::PLAN_MESSAGES
+        } else {
+            format.path(self.provider)
+        };
+        let reply = response(http::discovery(
             self.endpoint,
-            &path,
+            path,
             &headers,
-            body.as_bytes(),
-            &mut |_| {},
+            Some(body.as_bytes()),
+            Some(&self.interrupt),
         ))?;
         if stream
             && reply
@@ -945,12 +914,12 @@ pub fn interactive(
     provider: &str,
     args: &[&str],
     selected: Result<Option<Credential>, crate::application::chat::StoreError>,
-    cancel: &dyn Fn() -> bool,
+    stop: &Interrupt,
     effort: &mut BTreeMap<String, Levels>,
 ) -> Result<String, String> {
     let provider = Provider::parse(provider)?;
     let (operation, label) = options(args)?;
-    if cancel() {
+    if stop.is_set() {
         return Err("Cancelled.".into());
     }
     let credential = if label.is_some() || provider == Provider::Zen {
@@ -960,7 +929,7 @@ pub fn interactive(
             .map_err(|e| e.0)?
             .ok_or("Select a connected account first.")?
     };
-    dispatch(provider, &credential, operation, cancel, effort, &env_value)
+    dispatch(provider, &credential, operation, stop, effort, &env_value)
 }
 
 fn encode_query(value: &str) -> String {
@@ -1335,6 +1304,15 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn settings_cannot_enable_unsupported_antigravity_effort() {
+        let effort = Effort::from_settings(&json!({"modelSettings":{
+            "antigravity::example":{"effortLevels":["high"],"defaultEffort":"high"}
+        }}));
+        assert!(effort.select("antigravity", "example", "high").is_err());
+        assert!(effort.level("antigravity", "example").is_err());
+    }
+
+    #[test]
     fn effort_from_anthropic_capabilities_excludes_unsupported_levels() {
         let levels = Levels::parse(&json!({"capabilities":{"effort":{
             "supported":true,"low":{"supported":true},"medium":{"supported":false},
@@ -1524,11 +1502,11 @@ pub(super) mod tests {
         let client = Client::plan(Provider::OpenAi, &endpoint, &key).unwrap();
         let mut effort = BTreeMap::new();
         assert_eq!(
-            responses_catalog(&client, Operation::List, &|| false, &mut effort).unwrap(),
+            responses_catalog(&client, Operation::List, &mut effort).unwrap(),
             "openai::visible\n"
         );
         assert_eq!(effort["visible"].choices, ["high"]);
-        responses_catalog(&client, Operation::Test("visible"), &|| false, &mut effort).unwrap();
+        responses_catalog(&client, Operation::Test("visible"), &mut effort).unwrap();
         let requests = worker.join().unwrap();
         for req in &requests {
             assert!(req

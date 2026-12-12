@@ -4,7 +4,7 @@
 //! with its own PKCE flow and stores tokens only in the DPAPI store; it never
 //! reads the desktop app's stored credentials.
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{HashMap, HashSet},
     io::Read,
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
@@ -96,22 +96,22 @@ impl Provider for Antigravity {
                     .into(),
             ));
         }
+        self.effort
+            .level(Self::ID, &request.model)
+            .map_err(TurnError::Invalid)?;
         let key = Protected::open()
-            .plan_key(Self::ID, credential)
+            .plan_key(Self::ID, credential, interrupt)
             .map_err(TurnError::Invalid)?;
         if interrupt.is_set() {
             return Err(TurnError::Interrupted);
         }
-        if let Some(effort) = self
-            .effort
-            .level(Self::ID, &request.model)
-            .map_err(TurnError::Invalid)?
-        {
-            return Err(TurnError::Invalid(format!(
-                "Antigravity does not support effort selection ({effort} rejected)."
-            )));
-        }
-        let project = project_for(&key, interrupt)?;
+        let project = project_for(&key, interrupt).map_err(|error| {
+            if interrupt.is_set() {
+                TurnError::Interrupted
+            } else {
+                TurnError::Invalid(error)
+            }
+        })?;
         let seed = key.account_id.clone().unwrap_or_default();
         send(
             &Call {
@@ -867,9 +867,8 @@ fn build_body(request: &Request, follow_up: Option<&str>, project: &str, seed: &
 }
 
 struct CallBuf {
-    id: String,
-    name: String,
-    args: Value,
+    position: usize,
+    tool: ToolUse,
     signature: Option<String>,
 }
 
@@ -887,9 +886,9 @@ struct Stream {
     content: Vec<Content>,
     usage: Usage,
     stop_reason: Option<String>,
-    completed: bool,
-    calls: BTreeMap<usize, CallBuf>,
-    next_call: usize,
+    prompt_tokens: Option<u64>,
+    candidate_tokens: Option<u64>,
+    calls: Vec<CallBuf>,
     pending_signature: Option<String>,
     used_ids: HashSet<String>,
 }
@@ -910,9 +909,9 @@ impl Stream {
             content: Vec::new(),
             usage: Usage::unreported(),
             stop_reason: None,
-            completed: false,
-            calls: BTreeMap::new(),
-            next_call: 0,
+            prompt_tokens: None,
+            candidate_tokens: None,
+            calls: Vec::new(),
             pending_signature: None,
             used_ids: HashSet::new(),
         }
@@ -987,10 +986,7 @@ impl Stream {
         event: &mut dyn FnMut(Event),
     ) -> Result<bool, TurnError> {
         self.first_event.get_or_insert_with(Instant::now);
-        let response = value
-            .get("response")
-            .cloned()
-            .unwrap_or_else(|| value.clone());
+        let response = value.get("response").unwrap_or(value);
         if let Some(error) = response.get("error").filter(|e| e.is_object()) {
             let message = error["message"]
                 .as_str()
@@ -1010,44 +1006,44 @@ impl Stream {
             // tokens, candidatesTokenCount excludes thoughts. Normalize to
             // the application's convention (uncached input, output including
             // thinking) before pricing sees them.
-            let cached = usage
-                .get("cachedContentTokenCount")
-                .and_then(Value::as_u64)
-                .unwrap_or(0);
-            if let Some(input) = usage.get("promptTokenCount").and_then(Value::as_u64) {
-                self.usage.input_tokens = input.saturating_sub(cached);
+            let count = |name: &str| usage.get(name).and_then(Value::as_u64);
+            self.prompt_tokens = count("promptTokenCount").or(self.prompt_tokens);
+            self.candidate_tokens = count("candidatesTokenCount").or(self.candidate_tokens);
+            if let Some(cached) = count("cachedContentTokenCount") {
+                self.usage.cache_read_input_tokens = cached;
+            }
+            if let Some(thoughts) = count("thoughtsTokenCount") {
+                self.usage.thinking_tokens = thoughts;
+            }
+            if let Some(input) = self.prompt_tokens {
+                self.usage.input_tokens = input.saturating_sub(self.usage.cache_read_input_tokens);
                 self.usage.missing_input = false;
             }
-            self.usage.cache_read_input_tokens = cached;
-            let thoughts = usage
-                .get("thoughtsTokenCount")
-                .and_then(Value::as_u64)
-                .unwrap_or(0);
-            if let Some(output) = usage.get("candidatesTokenCount").and_then(Value::as_u64) {
-                self.usage.output_tokens = output.saturating_add(thoughts);
+            if let Some(output) = self.candidate_tokens {
+                self.usage.output_tokens = output.saturating_add(self.usage.thinking_tokens);
                 self.usage.missing_output = false;
             }
-            self.usage.thinking_tokens = thoughts;
         }
         let Some(candidates) = response["candidates"].as_array() else {
             return Ok(false);
         };
+        if candidates.len() > 1 {
+            return Err(failed("Unexpected alternative Antigravity candidates."));
+        }
         for candidate in candidates {
+            // Only one candidate is requested. Never combine Actions from
+            // alternative answers or accept more content after completion.
+            if candidate["index"].as_u64().unwrap_or(0) != 0 || self.stop_reason.is_some() {
+                return Err(failed("Unexpected Antigravity candidate."));
+            }
             if let Some(reason) = candidate["finishReason"].as_str() {
                 match reason {
-                    "SAFETY" | "RECITATION" | "BLOCKLIST" | "PROHIBITED_CONTENT" | "SPII"
-                    | "OTHER" => {
+                    "STOP" => self.stop_reason = Some("end_turn".into()),
+                    "MAX_TOKENS" => self.stop_reason = Some("max_tokens".into()),
+                    _ => {
                         return Err(failed(format!(
                             "Antigravity refused the request ({reason})."
                         )));
-                    }
-                    "MAX_TOKENS" => {
-                        self.completed = true;
-                        self.stop_reason = Some("max_tokens".into());
-                    }
-                    _ => {
-                        self.completed = true;
-                        self.stop_reason = Some("end_turn".into());
                     }
                 }
             }
@@ -1082,7 +1078,18 @@ impl Stream {
                 if let Some(call) = part.get("functionCall") {
                     self.close_text(delta, event);
                     self.close_thought(delta, event);
-                    let name = call["name"].as_str().unwrap_or("tool").to_owned();
+                    let name = call["name"]
+                        .as_str()
+                        .filter(|name| !name.trim().is_empty())
+                        .ok_or_else(|| failed("Missing Antigravity tool name."))?
+                        .to_owned();
+                    let input = match call.get("args") {
+                        Some(Value::Object(args)) => args.clone(),
+                        None => Map::new(),
+                        _ => {
+                            return Err(failed("Antigravity tool arguments are not a JSON object."))
+                        }
+                    };
                     let mut id = call["id"]
                         .as_str()
                         .filter(|id| !id.is_empty())
@@ -1103,22 +1110,15 @@ impl Stream {
                         id = format!("{id}_{suffix}");
                         self.used_ids.insert(id.clone());
                     }
-                    let args = call["args"].clone();
                     let signature = part["thoughtSignature"]
                         .as_str()
                         .map(str::to_owned)
-                        .or_else(|| self.pending_signature.take());
-                    let key = self.next_call;
-                    self.next_call += 1;
-                    self.calls.insert(
-                        key,
-                        CallBuf {
-                            id,
-                            name,
-                            args,
-                            signature,
-                        },
-                    );
+                        .or(self.pending_signature.take());
+                    self.calls.push(CallBuf {
+                        position: self.content.len() + self.calls.len(),
+                        tool: ToolUse { id, name, input },
+                        signature,
+                    });
                     continue;
                 }
                 if let Some(text) = part["text"].as_str() {
@@ -1145,7 +1145,7 @@ impl Stream {
     ) -> Result<Reply, TurnError> {
         self.close_text(delta, event);
         self.close_thought(delta, event);
-        if !self.completed {
+        let Some(mut stop_reason) = self.stop_reason.take() else {
             // The connection ended before any terminal finish reason: a
             // partial reply is a cut or dropped stream, never a success,
             // and buffered tool calls must not be released.
@@ -1159,39 +1159,28 @@ impl Stream {
                     }
                 },
             );
+        };
+        if stop_reason != "end_turn" {
+            self.calls.clear();
         }
-        let has_calls = !self.calls.is_empty();
-        for (_, call) in std::mem::take(&mut self.calls) {
+        for call in std::mem::take(&mut self.calls) {
+            stop_reason = "tool_use".into();
+            let tool = call.tool;
             if let Some(signature) = &call.signature {
-                store_signature(&call.id, signature);
+                store_signature(&tool.id, signature);
             }
-            let mut input = Map::new();
-            if let Value::Object(args) = &call.args {
-                input = args.clone();
-            }
-            let tool = ToolUse {
-                id: call.id.clone(),
-                name: call.name.clone(),
-                input,
-            };
-            delta(Delta::ToolStart(call.name.clone()));
+            delta(Delta::ToolStart(tool.name.clone()));
             delta(Delta::ToolUse(tool.clone()));
             event(Event::Block(Box::new(
                 self.part(Block::ToolUse(tool.clone())),
             )));
-            self.content.push(Content::ToolUse(tool));
+            self.content.insert(call.position, Content::ToolUse(tool));
         }
         Ok(Reply {
-            model: self.model.clone(),
-            text: self.text.clone(),
-            stop_reason: Some(if has_calls {
-                "tool_use".into()
-            } else {
-                self.stop_reason
-                    .clone()
-                    .unwrap_or_else(|| "end_turn".into())
-            }),
-            usage: self.usage.clone(),
+            model: self.model,
+            text: self.text,
+            stop_reason: Some(stop_reason),
+            usage: self.usage,
             timeline: Timeline {
                 sent: self.sent,
                 first_event: self.first_event.unwrap_or(self.sent),
@@ -1199,7 +1188,7 @@ impl Stream {
                 finished: Instant::now(),
             },
             requests: 1,
-            content: self.content.clone(),
+            content: self.content,
         })
     }
 }
@@ -1214,22 +1203,7 @@ fn discovery_post(
     body: &[u8],
     interrupt: Option<&Interrupt>,
 ) -> Result<http::Response, http::Failure> {
-    let mut connected = |stream: &std::net::TcpStream| {
-        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(30)));
-        let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(30)));
-        if let Some(interrupt) = interrupt {
-            if let Ok(stream) = stream.try_clone() {
-                interrupt.on_set(Box::new(move || {
-                    let _ = stream.shutdown(std::net::Shutdown::Both);
-                }));
-            }
-        }
-    };
-    let result = http::post(endpoint, path, headers, body, &mut connected);
-    if let Some(interrupt) = interrupt {
-        interrupt.clear_close();
-    }
-    result
+    http::discovery(endpoint, path, headers, Some(body), interrupt)
 }
 
 fn client_metadata() -> Value {
@@ -1341,22 +1315,24 @@ fn onboard_project(token: &str, tier: &str, interrupt: Option<&Interrupt>) -> Op
 /// project (onboarding once when loadCodeAssist has none yet), nothing else
 /// persisted. Best-effort: a failed bootstrap leaves the grant usable, and
 /// the first request retries discovery.
-pub(super) fn bootstrap(grant: &mut Value, cancel: &dyn Fn() -> bool) -> Result<(), String> {
+pub(super) fn bootstrap(grant: &mut Value, stop: &Interrupt) -> Result<(), String> {
     let Some(token) = grant["access_token"].as_str().map(str::to_owned) else {
         return Ok(());
     };
-    if cancel() {
+    if stop.is_set() {
         return Err("Sign-in cancelled.".into());
     }
     if let Some(endpoint) = Endpoint::parse("https://www.googleapis.com") {
         let authorization = format!("Bearer {token}");
-        if let Ok(response) = http::get(
+        if let Ok(response) = http::discovery(
             &endpoint,
             "/oauth2/v1/userinfo?alt=json",
             &[
                 ("Authorization", authorization.as_str()),
                 ("x-request-source", "local"),
             ],
+            None,
+            Some(stop),
         ) {
             if response.status == 200 {
                 let mut text = String::new();
@@ -1375,28 +1351,28 @@ pub(super) fn bootstrap(grant: &mut Value, cancel: &dyn Fn() -> bool) -> Result<
             }
         }
     }
-    if cancel() {
+    if stop.is_set() {
         return Err("Sign-in cancelled.".into());
     }
     // A transport failure is not an empty project: only a successful answer
     // with no project yet justifies onboarding.
-    let (mut project, tier) = match load_project(&token, None) {
+    let (mut project, tier) = match load_project(&token, Some(stop)) {
         Ok(found) => found,
         Err(_) => return Ok(()),
     };
     if project.is_empty() {
-        if cancel() {
+        if stop.is_set() {
             return Err("Sign-in cancelled.".into());
         }
-        if let Some(onboarded) = onboard_project(&token, &tier, None) {
+        if let Some(onboarded) = onboard_project(&token, &tier, Some(stop)) {
             project = onboarded;
         }
     }
     if project.is_empty() {
-        if cancel() {
+        if stop.is_set() {
             return Err("Sign-in cancelled.".into());
         }
-        if let Ok((again, _)) = load_project(&token, None) {
+        if let Ok((again, _)) = load_project(&token, Some(stop)) {
             project = again;
         }
     }
@@ -1406,61 +1382,35 @@ pub(super) fn bootstrap(grant: &mut Value, cancel: &dyn Fn() -> bool) -> Result<
     Ok(())
 }
 
-fn project_seed(credential: &Credential) -> String {
-    format!(
-        "project:{}",
-        credential.account_id.as_deref().unwrap_or("default")
-    )
-}
-
-/// The one project resolution every Antigravity path shares: the saved
-/// grant's project, else this process's discovered cache, else a fresh
-/// loadCodeAssist. Inference, catalog checks and refresh all agree.
-pub(super) fn resolve_project(
-    token: &str,
-    saved: &str,
-    seed: &str,
-    interrupt: Option<&Interrupt>,
-) -> Result<String, String> {
-    if !saved.trim().is_empty() {
-        return Ok(saved.to_owned());
+/// Use the current grant for inference, catalog and quota requests. Persist a
+/// recovered project against that same grant so a replacement account cannot
+/// inherit a process-local lookup from another revision.
+pub(super) fn project_for(key: &Credential, stop: &Interrupt) -> Result<String, String> {
+    if stop.is_set() {
+        return Err("Cancelled.".into());
     }
-    use std::sync::{Mutex, OnceLock};
-    static PROJECTS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
-    let projects = PROJECTS.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Ok(guard) = projects.lock() {
-        if let Some(project) = guard.get(seed).cloned() {
-            return Ok(project);
-        }
-    }
-    match load_project(token, interrupt) {
-        Ok((project, _)) if !project.is_empty() => {
-            if let Ok(mut guard) = projects.lock() {
-                guard.insert(seed.to_owned(), project.clone());
-            }
-            Ok(project)
-        }
-        Ok(_) => Err(
-            "Antigravity account has no project yet. Sign in again or run ryuzi auth models antigravity --refresh."
-                .into(),
-        ),
-        Err(error) => Err(error),
-    }
-}
-
-fn project_for(credential: &Credential, interrupt: &Interrupt) -> Result<String, TurnError> {
-    let saved = credential
+    if let Some(project) = key
         .authorization
         .as_deref()
         .and_then(|grant| grant["project_id"].as_str())
-        .unwrap_or("");
-    resolve_project(
-        credential.secret(),
-        saved,
-        &project_seed(credential),
-        Some(interrupt),
-    )
-    .map_err(TurnError::Invalid)
+        .map(str::trim)
+        .filter(|project| !project.is_empty())
+    {
+        return Ok(project.to_owned());
+    }
+    let (project, _) = load_project(key.secret(), Some(stop))?;
+    if stop.is_set() {
+        return Err("Cancelled.".into());
+    }
+    if project.is_empty() {
+        return Err("Antigravity account has no project yet. Sign in again or run ryuzi auth models antigravity --refresh.".into());
+    }
+    Protected::open()
+        .update_authorization(Antigravity::ID, key, |grant| {
+            grant.insert("project_id".into(), json!(project));
+        })
+        .map_err(|e| e.0)?;
+    Ok(project)
 }
 
 fn is_nonchat_model(id: &str) -> bool {
@@ -1486,7 +1436,9 @@ fn parse_models(data: &Value) -> Vec<String> {
     models
         .iter()
         .filter(|(id, info)| {
-            info["isInternal"].as_bool() != Some(true)
+            !id.is_empty()
+                && !id.chars().any(|c| c.is_control() || c.is_whitespace())
+                && info["isInternal"].as_bool() != Some(true)
                 && !id.contains("-disabled")
                 && !id.starts_with("tab_")
                 && !is_nonchat_model(id)
@@ -1497,15 +1449,12 @@ fn parse_models(data: &Value) -> Vec<String> {
 
 fn models_request(
     token: &str,
-    project: Option<&str>,
-    interrupt: Option<&Interrupt>,
+    project: &str,
+    interrupt: &Interrupt,
 ) -> Result<http::Response, String> {
     let endpoint = Endpoint::parse(BASE_URL).ok_or("Invalid Antigravity endpoint.")?;
     let authorization = format!("Bearer {token}");
-    let body = match project.filter(|p| !p.is_empty()) {
-        Some(project) => json!({"project": project}).to_string(),
-        None => "{}".into(),
-    };
+    let body = json!({"project": project}).to_string();
     discovery_post(
         &endpoint,
         "/v1internal:fetchAvailableModels",
@@ -1517,7 +1466,7 @@ fn models_request(
             ("X-Client-Version", CLIENT_VERSION),
         ],
         body.as_bytes(),
-        interrupt,
+        Some(interrupt),
     )
     .map_err(|error| format!("{error:?}"))
 }
@@ -1534,8 +1483,8 @@ fn read_json(response: http::Response) -> Result<(u16, Value), String> {
     Ok((status, value))
 }
 
-pub(super) fn models(token: &str) -> Result<Vec<String>, String> {
-    let (status, data) = read_json(models_request(token, None, None)?)?;
+pub(super) fn models(token: &str, project: &str, stop: &Interrupt) -> Result<Vec<String>, String> {
+    let (status, data) = read_json(models_request(token, project, stop)?)?;
     if status != 200 {
         return Err(format!("Model listing failed (HTTP {status})."));
     }
@@ -1546,7 +1495,12 @@ pub(super) fn models(token: &str) -> Result<Vec<String>, String> {
     Ok(ids)
 }
 
-pub(super) fn probe(token: &str, project: &str, model: &str) -> Result<(), String> {
+pub(super) fn probe(
+    token: &str,
+    project: &str,
+    model: &str,
+    stop: &Interrupt,
+) -> Result<(), String> {
     let endpoint = Endpoint::parse(BASE_URL).ok_or("Invalid Antigravity endpoint.")?;
     let authorization = format!("Bearer {token}");
     let body = json!({
@@ -1570,27 +1524,25 @@ pub(super) fn probe(token: &str, project: &str, model: &str) -> Result<(), Strin
             ("User-Agent", USER_AGENT),
         ],
         body.as_bytes(),
-        None,
+        Some(stop),
     )
     .map_err(|error| format!("{error:?}"))?;
     let (status, data) = read_json(response)?;
     if status != 200 {
-        let message = data["error"]["message"]
-            .as_str()
-            .or_else(|| data["message"].as_str())
-            .unwrap_or("Antigravity request failed.");
-        return Err(message.to_owned());
+        return Err(format!("Antigravity model test failed (HTTP {status})."));
     }
     let response = data.get("response").cloned().unwrap_or(data);
     let has_text = response["candidates"].as_array().is_some_and(|candidates| {
         candidates.iter().any(|candidate| {
-            candidate["content"]["parts"]
-                .as_array()
-                .is_some_and(|parts| {
-                    parts
-                        .iter()
-                        .any(|part| part["text"].as_str().is_some_and(|t| !t.is_empty()))
-                })
+            candidate["finishReason"] == "STOP"
+                && candidate["content"]["parts"]
+                    .as_array()
+                    .is_some_and(|parts| {
+                        parts.iter().any(|part| {
+                            part["thought"] != true
+                                && part["text"].as_str().is_some_and(|t| !t.trim().is_empty())
+                        })
+                    })
         })
     });
     if has_text {
@@ -1610,18 +1562,21 @@ pub(crate) struct AntigravityWindows {
 pub(crate) fn quota_report(
     token: &str,
     project: &str,
+    stop: &Interrupt,
 ) -> Result<(String, AntigravityWindows), String> {
     let mut out = String::new();
     let mut session: Option<(f64, Option<String>)> = None;
     let mut weekly: Option<(f64, Option<String>)> = None;
-    let (status, data) = read_json(models_request(token, Some(project), None)?)?;
-    if status == 200 {
+    if let Ok((200, data)) = models_request(token, project, stop).and_then(read_json) {
         if let Some(models) = data["models"].as_object() {
             for (id, info) in models {
                 let Some(quota) = info.get("quotaInfo").filter(|q| q.is_object()) else {
                     continue;
                 };
-                let Some(fraction) = quota["remainingFraction"].as_f64() else {
+                let Some(fraction) = quota["remainingFraction"]
+                    .as_f64()
+                    .filter(|v| (0.0..=1.0).contains(v))
+                else {
                     continue;
                 };
                 let percent = (fraction * 100.0).round() as i64;
@@ -1638,11 +1593,7 @@ pub(crate) fn quota_report(
     }
     let endpoint = Endpoint::parse(BASE_URL).ok_or("Invalid Antigravity endpoint.")?;
     let authorization = format!("Bearer {token}");
-    let body = if project.is_empty() {
-        "{}".into()
-    } else {
-        json!({"project": project}).to_string()
-    };
+    let body = json!({"project": project}).to_string();
     if let Ok(response) = discovery_post(
         &endpoint,
         "/v1internal:retrieveUserQuotaSummary",
@@ -1654,7 +1605,7 @@ pub(crate) fn quota_report(
             ("X-Client-Version", CLIENT_VERSION),
         ],
         body.as_bytes(),
-        None,
+        Some(stop),
     ) {
         if let Ok((200, summary)) = read_json(response) {
             let groups = summary["groups"]
@@ -1671,15 +1622,13 @@ pub(crate) fn quota_report(
                     };
                     for bucket in buckets {
                         let window = bucket["window"].as_str().unwrap_or("window");
-                        if bucket["enabled"].as_bool() == Some(false)
-                            && window.to_ascii_lowercase().contains("weekly")
-                        {
+                        if bucket["enabled"].as_bool() == Some(false) {
                             continue;
                         }
                         let fraction = bucket["remaining"]["remainingFraction"]
                             .as_f64()
                             .or_else(|| bucket["remainingFraction"].as_f64());
-                        let Some(fraction) = fraction else {
+                        let Some(fraction) = fraction.filter(|v| (0.0..=1.0).contains(v)) else {
                             continue;
                         };
                         let percent = (fraction * 100.0).round() as i64;
@@ -1715,7 +1664,7 @@ pub(crate) fn quota_report(
         }
     }
     if out.is_empty() {
-        out.push_str("Usage unknown.\n");
+        return Err("Antigravity usage unavailable.".into());
     }
     Ok((out, AntigravityWindows { session, weekly }))
 }
@@ -1796,10 +1745,179 @@ mod tests {
     }
 
     #[test]
+    fn discovery_can_be_interrupted_after_response_headers() {
+        use std::io::Write;
+        use std::net::TcpListener;
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint =
+            Endpoint::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        let stop = Interrupt::default();
+        let cancel = stop.clone();
+        let (ready, headers) = mpsc::channel();
+        let (done, ended) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let response = discovery_post(&endpoint, "/check", &[], b"{}", Some(&cancel)).unwrap();
+            ready.send(()).unwrap();
+            let _ = response.body().read_to_end(&mut Vec::new());
+            done.send(()).unwrap();
+        });
+        let (mut socket, _) = listener.accept().unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\n{}") {
+            let mut bytes = [0; 512];
+            let size = socket.read(&mut bytes).unwrap();
+            assert_ne!(size, 0);
+            request.extend_from_slice(&bytes[..size]);
+        }
+        socket
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{")
+            .unwrap();
+        headers.recv_timeout(Duration::from_secs(5)).unwrap();
+        // Exercise a receive already pending when cancellation arrives.
+        std::thread::sleep(Duration::from_millis(100));
+        stop.set();
+        ended.recv_timeout(Duration::from_secs(3)).unwrap();
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn alternative_candidates_cannot_complete_an_unfinished_tool_call() {
+        let mut stream = Stream::new(Instant::now(), "model", None);
+        let event = json!({"candidates":[
+            {"content":{"parts":[{"functionCall":{"name":"Read","args":{}}}]}},
+            {"finishReason":"STOP"}
+        ]});
+        assert!(stream
+            .apply_value(&event, &mut |_| {}, &mut |_| {})
+            .is_err());
+    }
+
+    #[test]
+    fn multiple_calls_keep_their_order_and_wait_for_a_terminal_candidate() {
+        let event = json!({"candidates":[{"content":{"parts":[
+            {"functionCall":{"name":"Read","args":{"path":"one"}}},
+            {"text":"between"},
+            {"functionCall":{"name":"Read","args":{"path":"two"}}}
+        ]}}]});
+        for complete in [false, true] {
+            let mut stream = Stream::new(Instant::now(), "model", None);
+            let mut deltas = Vec::new();
+            let mut sink = |delta| deltas.push(delta);
+            stream.apply_value(&event, &mut sink, &mut |_| {}).unwrap();
+            if complete {
+                stream
+                    .apply_value(
+                        &json!({"candidates":[{"finishReason":"STOP"}]}),
+                        &mut sink,
+                        &mut |_| {},
+                    )
+                    .unwrap();
+            }
+            stream.apply_sse("[DONE]", &mut sink, &mut |_| {}).unwrap();
+            let result = stream.finish(&mut sink, &mut |_| {});
+            if complete {
+                let reply = result.unwrap();
+                let [Content::ToolUse(a), Content::Text(text), Content::ToolUse(b)] =
+                    reply.content.as_slice()
+                else {
+                    panic!("missing or reordered blocks");
+                };
+                assert_ne!(a.id, b.id);
+                assert_eq!(text, "between");
+                assert_eq!(a.input["path"], "one");
+                assert_eq!(b.input["path"], "two");
+            } else {
+                assert!(matches!(result, Err(TurnError::Dropped { .. })));
+                assert!(!deltas.iter().any(|d| matches!(d, Delta::ToolUse(_))));
+            }
+        }
+    }
+
+    #[test]
+    fn incomplete_or_malformed_candidates_never_publish_tools() {
+        for reason in [
+            "MAX_TOKENS",
+            "MALFORMED_FUNCTION_CALL",
+            "UNEXPECTED_TOOL_CALL",
+            "SAFETY",
+            "UNKNOWN",
+        ] {
+            let mut stream = Stream::new(Instant::now(), "model", None);
+            let mut deltas = Vec::new();
+            let mut sink = |delta| deltas.push(delta);
+            let result = stream
+                .apply_value(
+                    &json!({"candidates":[{
+                        "content":{"parts":[{"functionCall":{"name":"Read","args":{}}}]},
+                        "finishReason":reason
+                    }]}),
+                    &mut sink,
+                    &mut |_| {},
+                )
+                .and_then(|_| stream.finish(&mut sink, &mut |_| {}));
+            assert!(
+                !deltas.iter().any(|d| matches!(d, Delta::ToolUse(_))),
+                "{reason}"
+            );
+            if reason == "MAX_TOKENS" {
+                assert_eq!(result.unwrap().stop_reason.as_deref(), Some("max_tokens"));
+            } else {
+                assert!(result.is_err(), "{reason}");
+            }
+        }
+    }
+
+    #[test]
+    fn tools_must_be_well_formed_and_precede_completion() {
+        let mut stream = Stream::new(Instant::now(), "model", None);
+        let mut apply = |candidate: Value| {
+            stream.apply_value(&json!({"candidates":[candidate]}), &mut |_| {}, &mut |_| {})
+        };
+        apply(json!({"finishReason":"STOP"})).unwrap();
+        assert!(
+            apply(json!({"content":{"parts":[{"functionCall":{"name":"Read","args":{}}}]}}))
+                .is_err()
+        );
+        let mut stream = Stream::new(Instant::now(), "model", None);
+        assert!(stream
+            .apply_value(
+                &json!({"candidates":[{"content":{"parts":[
+            {"functionCall":{"name":"Read","args":"bad"}}
+        ]},"finishReason":"STOP"}]}),
+                &mut |_| {},
+                &mut |_| {}
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn partial_usage_updates_preserve_cached_and_thinking_counts() {
+        let mut stream = Stream::new(Instant::now(), "model", None);
+        for value in [
+            json!({"usageMetadata":{"promptTokenCount":12,"cachedContentTokenCount":4,"thoughtsTokenCount":3}}),
+            json!({"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"candidatesTokenCount":5}}),
+        ] {
+            stream
+                .apply_value(&value, &mut |_| {}, &mut |_| {})
+                .unwrap();
+        }
+        let usage = stream.finish(&mut |_| {}, &mut |_| {}).unwrap().usage;
+        assert_eq!(usage.input_tokens, 8);
+        assert_eq!(usage.cache_read_input_tokens, 4);
+        assert_eq!(usage.output_tokens, 8);
+        assert_eq!(usage.thinking_tokens, 3);
+    }
+
+    #[test]
     fn stream_parses_text_tool_call_and_usage() {
         let events = concat!(
-            "data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Hel\"}]},\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":11,\"candidatesTokenCount\":7,\"thoughtsTokenCount\":3}}}\n\n",
-            "data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"thoughtSignature\":\"sig-1\"},{\"functionCall\":{\"name\":\"Read\",\"args\":{\"path\":\"Cargo.toml\"}}}]}}]}}\n\n",
+            "data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Hel\"}]}}]}}\n\n",
+            "data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"thoughtSignature\":\"sig-1\"},{\"functionCall\":{\"name\":\"Read\",\"args\":{\"path\":\"Cargo.toml\"}}}]},\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":11,\"candidatesTokenCount\":7,\"thoughtsTokenCount\":3}}}\n\n",
         );
         let (endpoint, worker) = super::super::catalog::tests::serve(vec![(
             "200 OK",

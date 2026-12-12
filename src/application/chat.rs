@@ -688,6 +688,13 @@ impl Chat {
         Ok(BareLogout::LoggedOut(name))
     }
 
+    /// A completed listing changes which bare IDs the connected account offers.
+    pub fn update_listing(&mut self, provider: &str, models: Vec<String>) {
+        if let Some((_, catalog)) = self.access.iter_mut().find(|(id, _)| id == provider) {
+            catalog.models = Some(models);
+        }
+    }
+
     /// `model` is no longer offered.
     #[cfg_attr(
         not(test),
@@ -915,32 +922,24 @@ impl Chat {
         self.session.history()
     }
 
-    /// How requests to the Session's Model are billed: as its credential is, or by API usage while
-    /// it has none, as the comparator labels its model without a key (evidence
-    /// 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa, x-model-no-key).
+    /// A Combo is selected even before its first destination responds.
+    pub fn is_combo(&self) -> bool {
+        self.combo.is_some()
+    }
+
     /// Every distinct billing kind the Session's Model can dispatch to: one
     /// for a single Provider, the constituents for a Combo (so subscription
     /// warnings survive aggregation into `Mixed`).
     pub fn billing_kinds(&self) -> Vec<Billing> {
-        if self.session.model_id().is_none() {
-            return Vec::new();
-        }
         if let Some(combo) = &self.combo {
             return combo.billing_kinds();
         }
-        if self.active().is_some_and(|m| m.provider == "opencode-free") {
-            return vec![Billing::Public];
-        }
-        if let Some((_, billing)) = self
-            .subscriptions
-            .iter()
-            .find(|(id, _)| self.active().is_some_and(|m| m.provider == *id))
-        {
-            return vec![*billing];
-        }
-        vec![Billing::ApiUsage]
+        self.billing().into_iter().collect()
     }
 
+    /// How requests to the Session's Model are billed: as its credential is, or by API usage while
+    /// it has none, as the comparator labels its model without a key (evidence
+    /// 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa, x-model-no-key).
     pub fn billing(&self) -> Option<Billing> {
         self.session.model_id()?;
         if let Some(combo) = &self.combo {

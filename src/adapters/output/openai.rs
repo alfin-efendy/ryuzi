@@ -300,7 +300,7 @@ impl Provider for OpenAi {
                 return Err(TurnError::Interrupted);
             }
             let key = store
-                .plan_key(Self::PROVIDER, credential)
+                .plan_key(Self::PROVIDER, credential, interrupt)
                 .map_err(TurnError::Invalid)?;
             return super::opencode::responses::send(
                 super::opencode::responses::Access::Codex(&key, effort.as_deref()),

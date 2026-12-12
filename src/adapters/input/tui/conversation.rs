@@ -78,7 +78,7 @@ pub struct Conversation {
     chat: Chat,
     effort: Effort,
     operation: Option<AccountOperation>,
-    warned_billing: Vec<crate::application::chat::Billing>,
+    warned_billing: Vec<&'static str>,
     running: Option<Running>,
     panel: Option<Panel>,
     /// The notice under the header naming the file the Session's Model came from, while that
@@ -710,15 +710,76 @@ impl Prompt {
     }
 }
 
-/// What stands in the composer's place.
-const SETUP_METHODS: [(&str, &str); 6] = [
-    ("openai", "OpenAI · API key"),
-    ("anthropic", "Anthropic · API key"),
-    ("opencode-free", "OpenCode Free · public models"),
-    ("anthropic", "Claude subscription · browser sign-in"),
-    ("openai", "Codex subscription · OAuth"),
-    ("antigravity", "Antigravity · browser sign-in"),
+#[test]
+fn setup_reuse_checks_billing_and_asks_before_sharing_history() {
+    use crate::adapters::output::credentials::Memory;
+    let mut chat = Chat::new(Vec::new(), Box::new(Memory::default()));
+    chat.restore(vec![Message::User("previous".into())]);
+    let mut conversation = Conversation::new(chat, None, Box::new(|_| Ok(())));
+    let key = Credential::api_key("synthetic");
+    let select = |conversation: &mut Conversation, method| {
+        conversation.select_saved("/setup", "openai", "personal", key.clone(), Some(method))
+    };
+    assert!(select(&mut conversation, "plan")
+        .unwrap()
+        .contains("another sign-in method"));
+    assert!(!conversation.modal());
+    assert!(select(&mut conversation, "api_key").is_none());
+    assert!(matches!(
+        conversation.panel,
+        Some(Panel::Account { confirm: false, .. })
+    ));
+    let mut transcript = Vec::new();
+    conversation.key(Key::Enter, &mut transcript);
+    assert!(!conversation.modal());
+    assert!(
+        matches!(&transcript[0], Entry::Submitted { result, .. } if result == &["Account unchanged."])
+    );
+}
+
+#[test]
+fn antigravity_listing_updates_bare_model_resolution() {
+    use crate::adapters::output::{antigravity::Antigravity, credentials::Memory};
+    let store = Memory::default().with("antigravity", Credential::api_key("synthetic"));
+    let mut chat = Chat::new(vec![Arc::new(Antigravity::new())], Box::new(store));
+    chat.login("antigravity").unwrap();
+    assert!(chat.resolve("listed").is_err());
+    let mut conversation = Conversation::new(chat, None, Box::new(|_| Ok(())));
+    let (tx, result) = mpsc::channel();
+    tx.send(Ok(AccountResult::Models {
+        provider: "antigravity".into(),
+        options: vec!["antigravity::listed".into()],
+        effort: Default::default(),
+    }))
+    .unwrap();
+    conversation.operation = Some(AccountOperation {
+        line: "/models antigravity".into(),
+        status: String::new(),
+        interrupt: Interrupt::default(),
+        result,
+    });
+    conversation.poll_operation(&mut Vec::new());
+    assert_eq!(
+        conversation.chat.resolve("listed").unwrap().provider,
+        "antigravity"
+    );
+    assert!(conversation.chat.resolve("unlisted").is_err());
+}
+
+const SETUP_METHODS: [(&str, &str, &str); 6] = [
+    ("openai", "OpenAI · API key", ""),
+    ("anthropic", "Anthropic · API key", ""),
+    ("opencode-free", "OpenCode Free · public models", ""),
+    (
+        "anthropic",
+        "Claude subscription · browser sign-in",
+        "oauth",
+    ),
+    ("openai", "Codex subscription · OAuth", "codex"),
+    ("antigravity", "Antigravity · browser sign-in", "oauth"),
 ];
+
+/// What stands in the composer's place.
 enum Panel {
     Effort {
         choices: Vec<String>,
@@ -807,6 +868,15 @@ impl Conversation {
                 options,
                 effort,
             })) => {
+                if provider == "antigravity" {
+                    let ids = options
+                        .iter()
+                        .filter_map(|option| {
+                            option.strip_prefix("antigravity::").map(str::to_owned)
+                        })
+                        .collect();
+                    self.chat.update_listing(&provider, ids);
+                }
                 self.effort.refresh(&provider, effort);
                 self.effort.switch(self.chat.active());
                 if options.is_empty() {
@@ -843,6 +913,33 @@ impl Conversation {
             }
             Err(e) => login_failed(e),
         }
+    }
+
+    fn select_saved(
+        &mut self,
+        line: &str,
+        provider: &str,
+        label: &str,
+        key: Credential,
+        method: Option<&str>,
+    ) -> Option<String> {
+        if method.is_some_and(|expected| expected != key.method()) {
+            return Some(
+                "That label uses another sign-in method. Choose its setup row or a new label."
+                    .into(),
+            );
+        }
+        if self.chat.history().is_empty() {
+            return Some(self.activate_account(provider, label, key));
+        }
+        self.panel = Some(Panel::Account {
+            line: line.into(),
+            provider: provider.into(),
+            label: label.into(),
+            key,
+            confirm: false,
+        });
+        None
     }
 
     pub fn account_command(&mut self, line: String, transcript: &mut Vec<Entry>) {
@@ -902,7 +999,7 @@ impl Conversation {
                     if stop.is_set() {
                         return Err("Cancelled.".into());
                     }
-                    accounts::run(&command).map(AccountResult::Report)
+                    accounts::run_until(&command, &stop).map(AccountResult::Report)
                 });
                 return;
             }
@@ -926,7 +1023,7 @@ impl Conversation {
                         &provider,
                         &args,
                         selected,
-                        &|| stop.is_set(),
+                        &stop,
                         &mut effort,
                     )
                     .map(|text| {
@@ -951,17 +1048,10 @@ impl Conversation {
             }
 
             ["/account", provider, label] => match Protected::open().named(provider, label) {
-                Ok(key) if !self.chat.history().is_empty() => {
-                    self.panel = Some(Panel::Account {
-                        line: line.clone(),
-                        provider: provider.to_string(),
-                        label: label.to_string(),
-                        key,
-                        confirm: false,
-                    });
-                    return;
-                }
-                Ok(key) => Ok(self.activate_account(provider, label, key)),
+                Ok(key) => match self.select_saved(&line, provider, label, key, None) {
+                    Some(result) => Ok(result),
+                    None => return,
+                },
                 Err(e) => Err(e.0),
             },
             _ => Err("Use /account PROVIDER [LABEL], /quota PROVIDER LABEL or /combo list.".into()),
@@ -1093,14 +1183,15 @@ impl Conversation {
                 label,
                 saved,
             }) => {
-                let (provider, _) = SETUP_METHODS[*focus];
+                let (provider, _, auth) = SETUP_METHODS[*focus];
+                let method = if auth.is_empty() { "api_key" } else { "plan" };
                 match (key, label.as_mut()) {
                     (Key::Up, None) => {
                         *focus = (*focus + SETUP_METHODS.len() - 1) % SETUP_METHODS.len()
                     }
                     (Key::Down, None) => *focus = (*focus + 1) % SETUP_METHODS.len(),
                     (Key::Enter, None)
-                        if matches!(*focus, 3..=5)
+                        if !auth.is_empty()
                             && !crate::adapters::output::enrollment::available(provider) =>
                     {
                         self.panel = None;
@@ -1125,6 +1216,7 @@ impl Conversation {
                             .accounts(provider)
                             .unwrap_or_default()
                             .into_iter()
+                            .filter(|row| row.method == method)
                             .map(|row| row.label)
                             .collect();
                         *label = Some(String::new());
@@ -1146,14 +1238,20 @@ impl Conversation {
                             // Reuse the saved account for this Session, as
                             // the CLI wizard's selection does, instead of
                             // starting a duplicate sign-in.
-                            let provider = provider.to_owned();
                             let label = s.clone();
                             self.panel = None;
-                            let result = match Protected::open().named(&provider, &label) {
-                                Ok(key) => self.activate_account(&provider, &label, key),
-                                Err(e) => login_failed(
-                                    crate::application::chat::LoginError::NoCredential(e.0),
-                                ),
+                            let result = match Protected::open().named(provider, &label) {
+                                Ok(key) => match self.select_saved(
+                                    "/setup",
+                                    provider,
+                                    &label,
+                                    key,
+                                    Some(method),
+                                ) {
+                                    Some(result) => result,
+                                    None => return true,
+                                },
+                                Err(e) => e.0,
                             };
                             transcript.push(Entry::Submitted {
                                 line: "/setup".into(),
@@ -1161,14 +1259,9 @@ impl Conversation {
                             });
                             return true;
                         }
-                        let auth = match *focus {
-                            3 | 5 => " oauth",
-                            4 => " codex",
-                            _ => "",
-                        };
-                        let route = format!("{provider} {s}{auth}");
+                        let route = format!("{provider} {s} {auth}");
                         self.panel = None;
-                        self.login(&route, "/setup".into(), transcript);
+                        self.login(route.trim_end(), "/setup".into(), transcript);
                     }
                     _ => {}
                 }
@@ -1526,8 +1619,7 @@ impl Conversation {
                             .into(),
                     );
                 }
-                let data =
-                    crate::adapters::output::enrollment::login(&p, false, &|| stop.is_set())?;
+                let data = crate::adapters::output::enrollment::login(&p, false, &stop)?;
                 Ok(AccountResult::Login(
                     p,
                     label,
@@ -1537,7 +1629,7 @@ impl Conversation {
             return;
         }
         let notice = match provider.split_whitespace().next() {
-            Some("antigravity") => Some(accounts::ANTIGRAVITY_NO_KEY),
+            Some("antigravity") if provider != "antigravity" => Some(accounts::ANTIGRAVITY_NO_KEY),
             Some("opencode-free") => {
                 Some("Public access. Run /models opencode-free. The service may refuse inference.")
             }
@@ -1554,14 +1646,12 @@ impl Conversation {
             // No API-key form exists: bare /login opens the setup panel on
             // the Antigravity row, where saved accounts and labels are shown.
             self.panel = Some(Panel::Setup {
-                focus: 5,
+                focus: SETUP_METHODS
+                    .iter()
+                    .position(|row| row.0 == provider)
+                    .unwrap(),
                 label: None,
-                saved: Protected::open()
-                    .accounts("antigravity")
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|row| row.label)
-                    .collect(),
+                saved: Vec::new(),
             });
             return;
         }
@@ -1661,7 +1751,7 @@ impl Conversation {
 
     pub fn effort(&mut self, level: &str, line: String, transcript: &mut Vec<Entry>) {
         let message = match self.chat.active() {
-            _ if self.chat.combo_model().is_some() => "Effort not supported for a Combo".into(),
+            _ if self.chat.is_combo() => "Effort not supported for a Combo".into(),
             None => "Choose a model with /model before setting effort.".into(),
             Some(model) => {
                 let (provider, id) = (&model.provider, &model.id);
@@ -1775,25 +1865,11 @@ impl Conversation {
     /// or refused: with no Model after a launch whose configured Model named none, in that
     /// error's words (ADR 0036). A prompt the journal cannot record is not sent.
     pub fn submit(&mut self, prompt: String, now: Instant, transcript: &mut Vec<Entry>) {
-        use crate::application::chat::Billing;
-        let kinds = self.chat.billing_kinds();
-        let mut notices: Vec<(Billing, &'static str)> = Vec::new();
-        if kinds.len() > 1 && !self.warned_billing.contains(&Billing::Mixed) {
-            notices.push((
-                Billing::Mixed,
-                accounts::billing_warning(Billing::Mixed).unwrap(),
-            ));
-        }
-        for kind in &kinds {
-            if !self.warned_billing.contains(kind) {
-                if let Some(text) = accounts::billing_warning(*kind) {
-                    notices.push((*kind, text));
-                }
+        for text in accounts::billing_warnings(&self.chat.billing_kinds(), self.chat.is_combo()) {
+            if !self.warned_billing.contains(&text) {
+                self.warned_billing.push(text);
+                transcript.push(Entry::Notice(text.into()));
             }
-        }
-        for (kind, text) in notices {
-            self.warned_billing.push(kind);
-            transcript.push(Entry::Notice(text.into()));
         }
         self.placeholder = None;
         let result = match (self.chat.submit(&prompt), &self.launch_error) {
@@ -2202,15 +2278,20 @@ impl Conversation {
             } => {
                 let mut rows = vec!["─".repeat(width), " Set up a provider".into()];
                 if let Some(label) = label {
-                    let (_, name) = SETUP_METHODS[*focus];
+                    let (_, name, _) = SETUP_METHODS[*focus];
                     rows.push(format!(" {name}"));
                     if !saved.is_empty() {
                         rows.push(format!(" Saved accounts · {}", saved.join(", ")));
                     }
-                    rows.push(format!(" New account label  {label}▏"));
+                    let prompt = if saved.is_empty() {
+                        "New account label"
+                    } else {
+                        "Saved or new account label"
+                    };
+                    rows.push(format!(" {prompt}  {label}▏"));
                     rows.push(" Enter to continue · Esc to go back".into());
                 } else {
-                    for (i, (_, name)) in SETUP_METHODS.iter().enumerate() {
+                    for (i, (_, name, _)) in SETUP_METHODS.iter().enumerate() {
                         rows.push(format!(" {} {name}", if i == *focus { "❯" } else { " " }));
                     }
                     rows.push(" ↑↓ to move · Enter to select · Esc to cancel".into());
@@ -2310,12 +2391,12 @@ impl Conversation {
                 .map(|row| format!("  {row}")),
         );
         rows.extend([String::new(), "  Select a provider:".into(), String::new()]);
-        for (index, (_, name)) in self.chat.providers().iter().enumerate() {
+        for (index, (id, name)) in self.chat.providers().iter().enumerate() {
             let marker = if index == focus { '❯' } else { ' ' };
-            let access = if name == "OpenCode Free" {
-                "Public"
-            } else {
-                "API key"
+            let access = match id.as_str() {
+                "opencode-free" => "Public",
+                "antigravity" => "browser sign-in",
+                _ => "API key",
             };
             rows.push(format!("  {marker} {}. {name} · {access}", index + 1));
         }

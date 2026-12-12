@@ -325,6 +325,34 @@ fn codex_stream_keeps_encrypted_reasoning_for_replay() {
 }
 
 #[test]
+fn codex_replays_each_reasoning_item_once_even_without_summary_text() {
+    let credential = Credential::api_key(TOKEN);
+    let access = Access::Codex(&credential, None);
+    let mut request = request();
+    let mut stream = Stream::new(Instant::now(), &request, None, access);
+    let mut sinks = Sinks {
+        delta: &mut |_| {},
+        event: &mut |_| {},
+    };
+    let items = json!([
+        {"type":"reasoning","encrypted_content":"one","summary":[]},
+        {"type":"reasoning","encrypted_content":"two","summary":[
+            {"type":"summary_text","text":"first"},
+            {"type":"summary_text","text":"second"}
+        ]}
+    ]);
+    stream
+        .json_reply(&json!({"status":"completed","output":items}), &mut sinks)
+        .unwrap();
+    let reply = stream.finish(&mut sinks).unwrap();
+    request.messages = vec![Message::AssistantBlocks(reply.content)];
+    let body: Value =
+        serde_json::from_str(&input::body(&request, None, true, access).unwrap()).unwrap();
+    assert_eq!(body["input"], items);
+    assert_eq!(body["include"], json!(["reasoning.encrypted_content"]));
+}
+
+#[test]
 fn codex_replays_encrypted_reasoning_before_the_call_it_produced() {
     let credential = Credential::api_key("synthetic-plan");
     let access = Access::Codex(&credential, None);

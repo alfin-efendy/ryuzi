@@ -82,8 +82,10 @@ fn main() -> ExitCode {
                 .into_iter()
                 .flatten()
                 .collect();
+                let mut antigravity = Antigravity::new();
+                antigravity.effort = effort.clone();
                 let providers: Vec<Arc<dyn Provider>> =
-                    vec![anthropic, openai, Arc::new(Antigravity::new())];
+                    vec![anthropic, openai, Arc::new(antigravity)];
                 let chat = Chat::new(providers, Box::new(Protected::open()));
                 let models = tui::Models {
                     effort,
@@ -183,11 +185,12 @@ fn main() -> ExitCode {
                 }
                 _ => "saved",
             };
-            let antigravity = Arc::new(Antigravity::new());
+            let mut antigravity = Antigravity::new();
+            antigravity.effort = effort.clone();
             let mut chat = match headless_chat(
                 anthropic,
                 openai,
-                antigravity,
+                Arc::new(antigravity),
                 requested,
                 options.account.as_deref(),
             ) {
@@ -215,7 +218,7 @@ fn main() -> ExitCode {
                         Ok(route) => route,
                         Err(e) => return cli::refuse(&e, 1),
                     };
-                    cli::report(format!("Using {selector}. Requests may incur API charges. Subscription quota is unknown for API keys."));
+                    cli::report(format!("Using {selector}."));
                     options.limits.combo_targets.clone_from(&combo.targets);
                     match chat.select_combo(combo, keys) {
                         Ok(model) => Some((format!("{}::{}", model.provider, model.id), origin)),
@@ -235,9 +238,10 @@ fn main() -> ExitCode {
                             .active()
                             .map(|model| model.provider.clone())
                             .unwrap_or_default();
-                        for warning in
-                            adapters::input::accounts::billing_warnings(&chat.billing_kinds())
-                        {
+                        for warning in adapters::input::accounts::billing_warnings(
+                            &chat.billing_kinds(),
+                            chat.is_combo(),
+                        ) {
                             cli::report(warning);
                         }
                         if let Some(level) = &options.limits.effort {

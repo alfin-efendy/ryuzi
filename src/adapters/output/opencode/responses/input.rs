@@ -60,15 +60,24 @@ pub(super) fn body(
                             // item the backend issued, encrypted content and
                             // all, ahead of the call it produced.
                             if matches!(access, Access::Codex(..)) && !signature.is_empty() {
-                                let mut item = json!({
-                                    "type": "reasoning",
-                                    "encrypted_content": signature,
-                                });
-                                if !thinking.is_empty() {
-                                    item["summary"] =
-                                        json!([{"type": "summary_text", "text": thinking}]);
+                                // Summary parts stream as separate blocks but
+                                // share the enclosing item's encrypted content.
+                                if !input.last().is_some_and(|item| {
+                                    item["type"] == "reasoning"
+                                        && item["encrypted_content"] == *signature
+                                }) {
+                                    input.push(json!({
+                                        "type": "reasoning",
+                                        "encrypted_content": signature,
+                                        "summary": [],
+                                    }));
                                 }
-                                input.push(item);
+                                if !thinking.is_empty() {
+                                    input.last_mut().unwrap()["summary"]
+                                        .as_array_mut()
+                                        .unwrap()
+                                        .push(json!({"type":"summary_text", "text":thinking}));
+                                }
                             }
                         }
                         Content::ToolUse(call) => {
@@ -104,8 +113,11 @@ pub(super) fn body(
         "stream": streaming,
         "store": false,
     });
-    if matches!(access, Access::Codex(..)) {
+    if let Access::Codex(_, effort) = access {
         body["instructions"] = json!("You are Ryuzi, a coding assistant.");
+        if effort != Some("none") {
+            body["include"] = json!(["reasoning.encrypted_content"]);
+        }
     }
     if let Access::Codex(_, Some(effort)) = access {
         let effort = if effort == "ultra" { "max" } else { effort };
@@ -113,7 +125,6 @@ pub(super) fn body(
             body["reasoning"] = json!({"effort": effort});
         } else {
             body["reasoning"] = json!({"effort": effort, "summary": "auto"});
-            body["include"] = json!(["reasoning.encrypted_content"]);
         }
     }
     if !context.system.is_empty() {

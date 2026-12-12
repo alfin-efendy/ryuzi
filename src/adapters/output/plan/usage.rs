@@ -81,6 +81,8 @@ fn line(label: &str, w: &Value) -> String {
 pub(super) fn windows(row: &Value) -> String {
     let labels = if row["codex"] == true {
         ["Codex primary", "Codex secondary"]
+    } else if row["antigravity"] == true {
+        ["Antigravity session", "Antigravity weekly"]
     } else {
         ["Claude 5 hour", "Claude 7 day"]
     };

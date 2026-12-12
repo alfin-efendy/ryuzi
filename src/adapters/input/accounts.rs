@@ -1,6 +1,7 @@
 //! Account management for the terminal. Secrets never come from arguments.
 use crate::adapters::output::credentials::{Change, Protected};
 use crate::application::chat::Credential;
+use crate::application::retry::Interrupt;
 use crossterm::{
     event::{self, Event, KeyCode, KeyEventKind, KeyModifiers},
     terminal,
@@ -56,15 +57,20 @@ fn prompt(label: &str, secret: bool) -> Result<String, String> {
     Ok(value.to_owned())
 }
 
-/// The warnings for a set of billing kinds: the mixed-billing charge notice
-/// when several kinds can dispatch, plus each kind's own warning.
-pub fn billing_warnings(kinds: &[crate::application::chat::Billing]) -> Vec<&'static str> {
+/// Warn about each possible destination before dispatch, including API
+/// charges only when a Combo actually has an API-key destination.
+pub fn billing_warnings(
+    kinds: &[crate::application::chat::Billing],
+    combo: bool,
+) -> Vec<&'static str> {
     use crate::application::chat::Billing;
     let mut warnings = Vec::new();
     if kinds.len() > 1 {
-        if let Some(mixed) = billing_warning(Billing::Mixed) {
-            warnings.push(mixed);
-        }
+        warnings.push("This Combo can switch billing methods.");
+    }
+    if combo && kinds.contains(&Billing::ApiUsage) {
+        warnings
+            .push("API requests may incur charges. Subscription quota is unknown for API keys.");
     }
     for kind in kinds {
         if let Some(warning) = billing_warning(*kind) {
@@ -74,19 +80,16 @@ pub fn billing_warnings(kinds: &[crate::application::chat::Billing]) -> Vec<&'st
     warnings
 }
 
-pub fn billing_warning(billing: crate::application::chat::Billing) -> Option<&'static str> {
+fn billing_warning(billing: crate::application::chat::Billing) -> Option<&'static str> {
     use crate::adapters::output::enrollment;
     use crate::application::chat::Billing;
     match billing {
         Billing::Claude => Some(enrollment::WARNING),
         Billing::Antigravity => Some(enrollment::ANTIGRAVITY_WARNING),
-        Billing::Mixed => {
-            Some("This Combo can switch billing methods. API requests may incur charges.")
-        }
         Billing::Public => {
             Some("OpenCode Free uses public access. The service may refuse requests.")
         }
-        Billing::ApiUsage | Billing::Codex => None,
+        Billing::ApiUsage | Billing::Codex | Billing::Mixed => None,
     }
 }
 
@@ -96,8 +99,21 @@ fn billing_warnings_cover_subscription_risk_and_mixed_charges() {
     assert!(billing_warning(Billing::Antigravity)
         .unwrap()
         .contains("Antigravity"));
-    assert!(billing_warning(Billing::Mixed).unwrap().contains("charges"));
-    assert_eq!(billing_warning(Billing::ApiUsage), None);
+    assert!(billing_warnings(&[Billing::ApiUsage], false).is_empty());
+    let warnings = billing_warnings(
+        &[Billing::ApiUsage, Billing::Claude, Billing::Antigravity],
+        true,
+    );
+    assert_eq!(warnings.len(), 4);
+    assert!(warnings[0].contains("switch billing"));
+    assert!(warnings[1].contains("charges"));
+    assert_eq!(warnings[2], billing_warning(Billing::Claude).unwrap());
+    assert_eq!(warnings[3], billing_warning(Billing::Antigravity).unwrap());
+    assert_eq!(billing_warnings(&[Billing::Public], true).len(), 1);
+    assert_eq!(billing_warnings(&[Billing::ApiUsage], true), [warnings[1]]);
+    let no_keys = billing_warnings(&[Billing::Codex, Billing::Public], true);
+    assert!(no_keys.iter().any(|text| text.contains("switch billing")));
+    assert!(no_keys.iter().all(|text| !text.contains("API")));
 }
 
 pub fn list(provider: &str) -> Result<String, String> {
@@ -127,6 +143,10 @@ pub const ANTIGRAVITY_ACCESS: &str =
     "Antigravity sign-in uses the oauth method. Run ryuzi auth login antigravity --method oauth.";
 
 pub fn run(args: &[String]) -> Result<String, String> {
+    run_until(args, &Interrupt::default())
+}
+
+pub(super) fn run_until(args: &[String], stop: &Interrupt) -> Result<String, String> {
     let words: Vec<_> = args.iter().map(String::as_str).collect();
     if words == ["setup"] {
         let p = prompt(
@@ -273,7 +293,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
                             crate::adapters::output::enrollment::ANTIGRAVITY_WARNING
                         );
                     }
-                    let data = crate::adapters::output::enrollment::login(p, manual, &|| false)?;
+                    let data = crate::adapters::output::enrollment::login(p, manual, stop)?;
                     Credential::oauth(data, None).map_err(|e| e.0)?
                 }
                 _ => {
@@ -301,7 +321,10 @@ pub fn run(args: &[String]) -> Result<String, String> {
             if !saved.is_plan() {
                 return Err("A Codex subscription grant is required. No credit was spent.".into());
             }
-            let key = store.plan_key(p, &saved)?;
+            let key = store.plan_key(p, &saved, stop)?;
+            if stop.is_set() {
+                return Err("Cancelled.".into());
+            }
             return crate::adapters::output::plan::redeem(&key, choice)
                 .map(|report| format!("Codex account {label}\n{report}"));
         }
@@ -317,20 +340,8 @@ pub fn run(args: &[String]) -> Result<String, String> {
                     return Err("Reset credits require a Codex subscription.".into());
                 }
                 let saved = store.named(p, label).map_err(|e| e.0)?;
-                let key = store.plan_key(p, &saved)?;
-                if *p == "antigravity" {
-                    let project = saved
-                        .authorization
-                        .as_deref()
-                        .and_then(|grant| grant["project_id"].as_str())
-                        .unwrap_or("")
-                        .to_owned();
-                    let (report, windows) =
-                        crate::adapters::output::antigravity::quota_report(key.secret(), &project)?;
-                    let _ = crate::adapters::output::plan::record_antigravity(&key, &windows);
-                    return Ok(format!("antigravity subscription · {label}\n{report}"));
-                }
-                let report = crate::adapters::output::plan::quota(p, &key)?;
+                let key = store.plan_key(p, &saved, stop)?;
+                let report = crate::adapters::output::plan::quota(p, &key, stop)?;
                 let help = if *op == "reset-credit" {
                     format!("\nNo credit was spent. To redeem one listed reset for {label}, append --confirm CHOICE to this command.\n")
                 } else {

@@ -17,6 +17,7 @@ use serde_json::{json, Map, Value};
 
 use crate::adapters::output::profile;
 use crate::application::chat::{Credential, CredentialStore, StoreError};
+use crate::application::retry::Interrupt;
 
 #[derive(Debug, Default)]
 pub struct Memory {
@@ -98,7 +99,15 @@ pub struct Protected<P: Protect = Dpapi> {
 }
 
 impl Protected<Dpapi> {
-    pub fn plan_key(&self, provider: &str, credential: &Credential) -> Result<Credential, String> {
+    pub fn plan_key(
+        &self,
+        provider: &str,
+        credential: &Credential,
+        stop: &Interrupt,
+    ) -> Result<Credential, String> {
+        if stop.is_set() {
+            return Err("Cancelled.".into());
+        }
         super::enrollment::validate(
             provider,
             credential
@@ -107,6 +116,11 @@ impl Protected<Dpapi> {
                 .ok_or("Subscription sign-in required.")?,
         )?;
         let mut key = self.oauth_key_with(provider, credential, |data| {
+            // A refresh can rotate the grant. Check after the lock wait, then
+            // persist the response even if the caller cancels during refresh.
+            if stop.is_set() {
+                return Err("Cancelled.".into());
+            }
             super::enrollment::refresh(provider, data)
         })?;
         // The returned credential already carries the current grant (saved
@@ -1212,21 +1226,20 @@ pub(crate) mod tests {
             })
             .unwrap();
         assert_eq!(key.secret(), OTHER);
+        assert_eq!(key.authorization.as_deref(), Some(&rotated));
         assert_eq!(format!("{key:?}"), "Credential(..)");
         let current = reopened.named("openai", "office").unwrap();
         assert_eq!(current.authorization.as_deref(), Some(&rotated));
         assert_eq!(current.account_id, pinned.account_id);
         assert_eq!(current.revision, pinned.revision);
         assert_eq!(format!("{current:?}"), "Credential(..)");
-        assert_eq!(
-            reopened
-                .oauth_key_with("openai", &pinned, |_| panic!(
-                    "fresh token needs no refresh"
-                ))
-                .unwrap()
-                .secret(),
-            OTHER
-        );
+        let cached = reopened
+            .oauth_key_with("openai", &pinned, |_| {
+                panic!("fresh token needs no refresh")
+            })
+            .unwrap();
+        assert_eq!(cached.secret(), OTHER);
+        assert_eq!(cached.authorization.as_deref(), Some(&rotated));
         let after = fs::read_to_string(&file).unwrap();
         assert!(holds_no_part_of(&after, KEY));
         assert!(holds_no_part_of(&after, OTHER));

@@ -242,8 +242,10 @@ impl<'a> Stream<'a> {
         match item["type"].as_str() {
             Some("function_call") if complete => self.call_item(index, item, true, sinks)?,
             Some("message" | "reasoning") => {
-                if item["type"] == "reasoning" {
-                    if let Some(encrypted) = item["encrypted_content"].as_str() {
+                if self.require_completion && item["type"] == "reasoning" {
+                    if let Some(encrypted) =
+                        item["encrypted_content"].as_str().filter(|s| !s.is_empty())
+                    {
                         self.reasoning_encrypted.insert(index, encrypted.to_owned());
                     }
                 }
@@ -452,6 +454,16 @@ impl<'a> Stream<'a> {
         }
         let now = Instant::now();
         let mut blocks = Vec::new();
+        // A reasoning item can have encrypted content without a visible summary.
+        for &index in self.reasoning_encrypted.keys() {
+            self.parts
+                .entry((index, 0, Kind::Thinking))
+                .or_insert_with(|| Text {
+                    value: String::new(),
+                    started: now,
+                    ended: Some(now),
+                });
+        }
         for ((index, _, kind), part) in self.parts {
             let block = if kind == Kind::Thinking {
                 Block::Thinking {

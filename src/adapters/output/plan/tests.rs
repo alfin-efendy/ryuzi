@@ -84,6 +84,28 @@ fn second(report: &str) -> &str {
 }
 
 #[test]
+fn missing_antigravity_summary_keeps_exhaustion_until_a_new_reading() {
+    use super::super::antigravity::AntigravityWindows;
+    let mut windows = AntigravityWindows {
+        session: Some((0.75, None)),
+        weekly: Some((0.0, Some("2100-01-01T00:00:00Z".into()))),
+    };
+    let row = antigravity_snapshot(None, &windows);
+    assert!(usage::fresh(&row));
+    assert_eq!(row["session"]["used"], 25.0);
+    assert_eq!(row["weekly"]["reset"], 4102444800u64);
+    windows.weekly = None;
+    let partial = antigravity_snapshot(Some(&row), &windows);
+    assert!(!usage::fresh(&partial));
+    assert_eq!(partial["exhausted"], true);
+    assert!(usage::windows(&partial).contains("Antigravity weekly"));
+    windows.weekly = Some((0.5, None));
+    let recovered = antigravity_snapshot(Some(&partial), &windows);
+    assert!(usage::fresh(&recovered));
+    assert_eq!(recovered["exhausted"], false);
+}
+
+#[test]
 fn claude_windows_are_scoped_and_failure_marks_cache_stale() {
     let (client, server) = fake(
         "anthropic",

@@ -58,6 +58,27 @@ fn chat(providers: &[Arc<Recording>]) -> Chat {
     Chat::new(providers, Box::new(store))
 }
 
+#[test]
+fn combo_rejects_effort_before_the_first_turn() {
+    use crate::adapters::output::catalog::Effort;
+    use crate::application::combo::parse_combos;
+    let mut chat = chat(&[openai().shared()]);
+    let settings = serde_json::json!({
+        "combos":{"team":{"strategy":"priority","targets":[
+            {"provider":"openai","model":"openai-default","account":"work"}
+        ]}},
+        "modelSettings":{"openai::openai-default":{"effortLevels":["high"]}}
+    });
+    let combo = parse_combos(&settings).unwrap().remove("team").unwrap();
+    chat.select_combo(combo, vec![Credential::api_key(OPENAI_KEY)])
+        .unwrap();
+    let mut conversation = talk(chat).0.with_effort(Effort::from_settings(&settings));
+    let mut transcript = Vec::new();
+    conversation.effort("high", "/effort high".into(), &mut transcript);
+    assert!(matches!(&transcript[0], Entry::Submitted { result, .. }
+        if result == &["Effort not supported for a Combo"]));
+}
+
 /// The selections saved as the `model` user setting.
 type Saved = Arc<Mutex<Vec<String>>>;
 
@@ -2664,9 +2685,27 @@ fn provider_setup_can_back_out_before_opening_a_browser() {
         .panel(WIDTH)
         .unwrap()
         .iter()
-        .any(|line| line.contains("New account label  a▏")));
+        .any(|line| line.contains("account label  a▏")));
     shell.key(Key::Esc);
     assert!(shell.conversation.modal());
+    shell.key(Key::Esc);
+    assert!(!shell.conversation.modal());
+    assert!(!shell.conversation.busy());
+}
+
+#[test]
+fn bare_antigravity_login_opens_setup_without_starting_sign_in() {
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[anthropic().shared()])).0);
+    shell.enter("/login antigravity");
+    assert!(shell
+        .conversation
+        .panel(WIDTH)
+        .unwrap()
+        .iter()
+        .any(|line| line
+            .trim_start()
+            .starts_with("❯ Antigravity · browser sign-in")));
     shell.key(Key::Esc);
     assert!(!shell.conversation.modal());
     assert!(!shell.conversation.busy());

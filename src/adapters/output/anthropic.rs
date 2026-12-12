@@ -238,7 +238,7 @@ impl Anthropic {
             || model.starts_with("claude-haiku-5-5"))
             && !request.context.system.is_empty()
             && !request.tools.is_empty()
-            && body.contains("\"role\":\"system\"");
+            && request.has_system_turn();
         if self.subscription {
             let device_id = plan_device_id(credential);
             session_id = plan_session_id(&device_id);
@@ -248,6 +248,9 @@ impl Anthropic {
                 Some(interrupt),
                 self.bootstrap_account_uuid.as_deref(),
             );
+            if interrupt.is_set() {
+                return Err(TurnError::Interrupted);
+            }
             body = cloak_body(
                 &body,
                 &device_id,
@@ -548,7 +551,7 @@ impl Provider for Anthropic {
                 return Err(TurnError::Interrupted);
             }
             let key = store
-                .plan_key(Self::PROVIDER, credential)
+                .plan_key(Self::PROVIDER, credential, interrupt)
                 .map_err(TurnError::Invalid)?;
             return self
                 .subscription()
@@ -569,6 +572,17 @@ struct Outbound<'a> {
     messages: &'a [Message],
     tools: &'a [ToolSpec],
     context: &'a Context,
+}
+
+impl Outbound<'_> {
+    fn has_system_turn(&self) -> bool {
+        // request_body inserts the environment after the first user prompt.
+        self.messages.iter().any(|message| match message {
+            Message::System(_) => true,
+            Message::User(_) => self.context.environment.is_some(),
+            _ => false,
+        })
+    }
 }
 
 fn failed(reason: String) -> TurnError {
@@ -1089,17 +1103,7 @@ fn plan_account_uuid(
 fn fetch_plan_account_uuid(token: &str, interrupt: Option<&Interrupt>) -> Option<String> {
     let endpoint = Endpoint::parse("https://api.anthropic.com")?;
     let authorization = format!("Bearer {token}");
-    let mut connected = |stream: &std::net::TcpStream| {
-        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(30)));
-        if let Some(interrupt) = interrupt {
-            if let Ok(stream) = stream.try_clone() {
-                interrupt.on_set(Box::new(move || {
-                    let _ = stream.shutdown(Shutdown::Both);
-                }));
-            }
-        }
-    };
-    let response = http::get_connected(
+    let response = http::discovery(
         &endpoint,
         "/api/claude_cli/bootstrap",
         &[
@@ -1108,12 +1112,10 @@ fn fetch_plan_account_uuid(token: &str, interrupt: Option<&Interrupt>) -> Option
             ("User-Agent", PLAN_USER_AGENT),
             ("anthropic-beta", "oauth-2025-04-20"),
         ],
-        &mut connected,
+        None,
+        interrupt,
     )
     .ok()?;
-    if let Some(interrupt) = interrupt {
-        interrupt.clear_close();
-    }
     if response.status != 200 {
         return None;
     }
@@ -2652,6 +2654,29 @@ mod tests {
             body["messages"][1]["content"],
             serde_json::json!([{"type": "text", "text": "env", "cache_control": {"type": "ephemeral"}}])
         );
+    }
+
+    #[test]
+    fn nested_tool_data_is_not_a_system_turn() {
+        let call = ToolUse {
+            name: "Read".into(),
+            id: "one".into(),
+            input: serde_json::from_str(r#"{"role":"system"}"#).unwrap(),
+        };
+        let messages = [Message::AssistantBlocks(vec![Content::ToolUse(call)])];
+        assert!(!outbound("fixture", &messages).has_system_turn());
+        assert!(outbound("fixture", &[Message::System("update".into())]).has_system_turn());
+        let context = Context {
+            environment: Some("workspace".into()),
+            system: Vec::new(),
+            reminders: Vec::new(),
+        };
+        let user = [Message::User("hello".into())];
+        let request = Outbound {
+            context: &context,
+            ..outbound("fixture", &user)
+        };
+        assert!(request.has_system_turn());
     }
 
     #[test]

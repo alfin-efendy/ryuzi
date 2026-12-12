@@ -3,7 +3,9 @@
 use std::env;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, Ipv6Addr, TcpStream};
+use std::time::{Duration, Instant};
 
+use crate::application::retry::Interrupt;
 use native_tls::{HandshakeError, TlsConnector};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -271,35 +273,118 @@ pub fn post(
     body: &[u8],
     connected: &mut dyn FnMut(&TcpStream),
 ) -> Result<Response, Failure> {
-    request(endpoint, target, headers, Some(body), connected)
+    let proxy = proxy_for(endpoint, |name| env::var(name).ok()).map_err(Failure::Connect)?;
+    request_via(
+        endpoint,
+        target,
+        headers,
+        Some(body),
+        connected,
+        proxy.as_ref(),
+    )
 }
 
-/// Sends a GET to a path below the base URL, for example /models.
-#[allow(dead_code, reason = "Entry point for the provider model catalog")]
-pub fn get(endpoint: &Endpoint, path: &str, headers: &[(&str, &str)]) -> Result<Response, Failure> {
-    request(endpoint, &endpoint.target(path), headers, None, &mut |_| {})
+const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Keep cancellation active through the proxy, TLS, response head and body.
+struct DiscoverySocket {
+    socket: TcpStream,
+    stop: Interrupt,
 }
 
-/// Sends a GET with `connected` given the connection once it is made, so a
-/// caller can bound or interrupt the wait.
-pub fn get_connected(
+impl Read for DiscoverySocket {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        // A pending Winsock receive can outlive shutdown on a cloned socket.
+        // Poll for cancellation without shortening the idle timeout.
+        let start = Instant::now();
+        while !self.stop.is_set() {
+            match self.socket.read(buf) {
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                    ) && start.elapsed() < DISCOVERY_TIMEOUT =>
+                {
+                    continue
+                }
+                result => return result,
+            }
+        }
+        Err(io::ErrorKind::ConnectionAborted.into())
+    }
+}
+
+impl Write for DiscoverySocket {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if self.stop.is_set() {
+            return Err(io::ErrorKind::ConnectionAborted.into());
+        }
+        self.socket.write(buf)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.socket.flush()
+    }
+}
+
+impl Drop for DiscoverySocket {
+    fn drop(&mut self) {
+        self.stop.clear_close();
+    }
+}
+
+fn connect_discovery(peer: &Endpoint, stop: &Interrupt) -> io::Result<Box<dyn Wire>> {
+    if stop.is_set() {
+        return Err(io::ErrorKind::Interrupted.into());
+    }
+    // The system resolver and TCP connect can block before a socket exists.
+    // Only the host and port go to this worker. A late socket is dropped.
+    let host = peer.hostname().to_owned();
+    let port = peer.port;
+    let (send, receive) = std::sync::mpsc::channel();
+    let cancel = send.clone();
+    stop.on_set(Box::new(move || {
+        let _ = cancel.send(Err(io::ErrorKind::Interrupted.into()));
+    }));
+    std::thread::Builder::new().spawn(move || {
+        let _ = send.send(TcpStream::connect((host.as_str(), port)));
+    })?;
+    let socket = receive
+        .recv_timeout(DISCOVERY_TIMEOUT)
+        .map_err(|_| io::ErrorKind::TimedOut)??;
+    socket.set_read_timeout(Some(Duration::from_millis(250)))?;
+    socket.set_write_timeout(Some(DISCOVERY_TIMEOUT))?;
+    let close = socket.try_clone()?;
+    stop.on_set(Box::new(move || {
+        let _ = close.shutdown(std::net::Shutdown::Both);
+    }));
+    Ok(Box::new(DiscoverySocket {
+        socket,
+        stop: stop.clone(),
+    }))
+}
+
+/// A bounded GET or POST to a path below the endpoint's base URL.
+pub fn discovery(
     endpoint: &Endpoint,
     path: &str,
     headers: &[(&str, &str)],
-    connected: &mut dyn FnMut(&TcpStream),
-) -> Result<Response, Failure> {
-    request(endpoint, &endpoint.target(path), headers, None, connected)
-}
-
-fn request(
-    endpoint: &Endpoint,
-    target: &str,
-    headers: &[(&str, &str)],
     body: Option<&[u8]>,
-    connected: &mut dyn FnMut(&TcpStream),
+    interrupt: Option<&Interrupt>,
 ) -> Result<Response, Failure> {
+    let stop = interrupt.cloned().unwrap_or_default();
     let proxy = proxy_for(endpoint, |name| env::var(name).ok()).map_err(Failure::Connect)?;
-    request_via(endpoint, target, headers, body, connected, proxy.as_ref())
+    let result = request_with(
+        endpoint,
+        &endpoint.target(path),
+        headers,
+        body,
+        proxy.as_ref(),
+        |peer| connect_discovery(peer, &stop),
+    );
+    if result.is_err() {
+        stop.clear_close();
+    }
+    result
 }
 
 fn request_via(
@@ -309,6 +394,21 @@ fn request_via(
     body: Option<&[u8]>,
     connected: &mut dyn FnMut(&TcpStream),
     proxy: Option<&Endpoint>,
+) -> Result<Response, Failure> {
+    request_with(endpoint, target, headers, body, proxy, |peer| {
+        let socket = TcpStream::connect((peer.hostname(), peer.port))?;
+        connected(&socket);
+        Ok(Box::new(socket))
+    })
+}
+
+fn request_with(
+    endpoint: &Endpoint,
+    target: &str,
+    headers: &[(&str, &str)],
+    body: Option<&[u8]>,
+    proxy: Option<&Endpoint>,
+    connect: impl FnOnce(&Endpoint) -> io::Result<Box<dyn Wire>>,
 ) -> Result<Response, Failure> {
     if !target.starts_with('/')
         || target.contains(['#', '\\'])
@@ -320,10 +420,7 @@ fn request_via(
     }
 
     let peer = proxy.unwrap_or(endpoint);
-    let socket = TcpStream::connect((peer.hostname(), peer.port)).map_err(Failure::Connect)?;
-    // Closing this socket also interrupts proxy negotiation, TLS and response reads.
-    connected(&socket);
-    let mut stream: Box<dyn Wire> = Box::new(socket);
+    let mut stream = connect(peer).map_err(Failure::Connect)?;
     if proxy.is_some_and(|proxy| proxy.scheme == Scheme::Https) {
         stream = tls(peer, stream).map_err(Failure::Exchange)?;
     }
@@ -613,6 +710,27 @@ mod tests {
                 return head;
             }
         }
+    }
+
+    #[test]
+    fn discovery_waits_across_receive_polls_when_not_cancelled() {
+        let (listener, endpoint) = listener();
+        let peer = std::thread::spawn(move || {
+            let mut reader = BufReader::new(accept(&listener));
+            request_head(&mut reader);
+            reader
+                .get_mut()
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{")
+                .unwrap();
+            std::thread::sleep(Duration::from_millis(400));
+            reader.get_mut().write_all(b"}").unwrap();
+        });
+
+        let response = discovery(&endpoint, "/models", &[], None, None).unwrap();
+        let mut body = String::new();
+        response.body().read_to_string(&mut body).unwrap();
+        assert_eq!(body, "{}");
+        peer.join().unwrap();
     }
 
     #[test]

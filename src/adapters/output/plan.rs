@@ -8,6 +8,7 @@ use super::{
 use crate::application::{
     chat::Credential,
     combo::{QuotaSnapshot, QuotaWindow},
+    retry::Interrupt,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde_json::{json, Value};
@@ -56,37 +57,64 @@ pub fn snapshot(provider: &str, key: &Credential) -> Option<QuotaSnapshot> {
     read_snapshot(&profile::data_dir()?.join(scope(provider, key)?))
 }
 
-pub fn quota(provider: &str, key: &Credential) -> Result<String, String> {
-    Client::new(provider, key, profile::data_dir().ok_or(CACHE_ERROR)?)?.quota()
+pub fn quota(provider: &str, key: &Credential, stop: &Interrupt) -> Result<String, String> {
+    let mut client = Client::new(provider, key, profile::data_dir().ok_or(CACHE_ERROR)?)?;
+    client.interrupt = stop.clone();
+    if provider != "antigravity" {
+        return client.quota();
+    }
+    let _guard = client.lock()?;
+    let result = super::antigravity::project_for(key, stop)
+        .and_then(|project| super::antigravity::quota_report(key.secret(), &project, stop));
+    if stop.is_set() {
+        return Err("Cancelled.".into());
+    }
+    let (mut report, windows) = match result {
+        Ok(result) => result,
+        Err(error) => return Err(client.stale(error)?),
+    };
+    let previous = usage::load(&client.path);
+    let snapshot = antigravity_snapshot(previous.as_ref(), &windows);
+    if snapshot["stale"] == true {
+        report.push_str("Last usage (stale)\n");
+        report.push_str(&usage::windows(&snapshot));
+    }
+    client.save(&snapshot)?;
+    Ok(report)
 }
 
-/// Persists an Antigravity quota report's most-constrained session and
-/// weekly windows as this account revision's snapshot, so the quota-aware
-/// Combo strategies can rank it like the other subscriptions.
-pub(crate) fn record_antigravity(
-    key: &Credential,
+fn antigravity_snapshot(
+    previous: Option<&Value>,
     windows: &super::antigravity::AntigravityWindows,
-) -> Result<(), String> {
-    let client = Client::new("antigravity", key, profile::data_dir().ok_or(CACHE_ERROR)?)?;
-    let window = |found: &Option<(f64, Option<String>)>| match found {
+) -> Value {
+    let mut stale = false;
+    let mut window = |name: &str, found: &Option<(f64, Option<String>)>| match found {
         Some((fraction, reset)) => json!({
             "used": (1.0 - fraction) * 100.0,
             "reset": reset.as_deref().and_then(|r| timestamp(&json!(r))),
         }),
-        None => json!({"used": null, "reset": null}),
+        None => {
+            let last = previous
+                .map(|row| &row[name])
+                .filter(|w| w["used"].is_number());
+            stale |= last.is_some();
+            last.cloned().unwrap_or(Value::Null)
+        }
     };
-    let session = window(&windows.session);
-    let weekly = window(&windows.weekly);
+    let session = window("session", &windows.session);
+    let weekly = window("weekly", &windows.weekly);
     let exhausted = [&session, &weekly]
         .iter()
         .any(|w| w["used"].as_f64().is_some_and(|used| used >= 100.0));
-    client.save(&json!({
+    json!({
         "at": now(),
+        "antigravity": true,
+        "stale": stale,
         "codex": false,
         "session": session,
         "weekly": weekly,
         "exhausted": exhausted,
-    }))
+    })
 }
 
 pub fn redeem(key: &Credential, confirmation: &str) -> Result<String, String> {
@@ -94,6 +122,7 @@ pub fn redeem(key: &Credential, confirmation: &str) -> Result<String, String> {
 }
 
 struct Client {
+    interrupt: Interrupt,
     endpoint: Endpoint,
     path: PathBuf,
     bearer: String,
@@ -113,6 +142,7 @@ impl Client {
             return Err("Missing subscription access.".into());
         }
         Ok(Self {
+            interrupt: Interrupt::default(),
             endpoint: Endpoint::parse(origin).unwrap(),
             path: root.join(scope(provider, key).ok_or("Missing account revision.")?),
             bearer: format!("Bearer {}", key.secret()),
@@ -159,7 +189,7 @@ impl Client {
             )
             .ok()?
         } else {
-            http::get(&self.endpoint, path, &headers).ok()?
+            http::discovery(&self.endpoint, path, &headers, None, Some(&self.interrupt)).ok()?
         };
         let status = response.status;
         let mut bytes = Vec::new();
@@ -216,6 +246,20 @@ impl Client {
         self.refresh(true)
     }
 
+    fn stale(&self, mut error: String) -> Result<String, String> {
+        if self.interrupt.is_set() {
+            return Ok("Cancelled.".into());
+        }
+        if let Some(mut previous) = usage::load(&self.path) {
+            previous["stale"] = json!(true);
+            previous["choices"] = Value::Null;
+            self.save(&previous)?;
+            error.push_str("\nLast usage (stale)\n");
+            error.push_str(&usage::windows(&previous));
+        }
+        Ok(error)
+    }
+
     fn refresh(&self, offer: bool) -> Result<String, String> {
         let path = if self.codex {
             "/backend-api/wham/usage"
@@ -226,15 +270,7 @@ impl Client {
             .request(path, None)
             .filter(|v| v.get("error").is_none())
         else {
-            let mut error = UNAVAILABLE.to_owned();
-            if let Some(mut previous) = usage::load(&self.path) {
-                previous["stale"] = json!(true);
-                previous["choices"] = Value::Null;
-                self.save(&previous)?;
-                error.push_str("\nLast usage (stale)\n");
-                error.push_str(&usage::windows(&previous));
-            }
-            return Err(error);
+            return Err(self.stale(UNAVAILABLE.to_owned())?);
         };
         let (mut row, mut report) = usage::parse(&data, self.codex);
         if self.codex {
@@ -276,6 +312,9 @@ impl Client {
             }
             row["nonce"] = json!(nonce);
             row["choices"] = json!(choices);
+        }
+        if self.interrupt.is_set() {
+            return Err("Cancelled.".into());
         }
         self.save(&row)?;
         Ok(report)
