@@ -6,8 +6,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
+use crate::application::retry::Interrupt;
 use crate::domain::action::Content;
-use crate::domain::turn::{Reply, Timeline, TurnError, Usage};
+use crate::domain::turn::{Event, Reply, Timeline, TurnError, Usage};
 
 pub struct Recording {
     id: &'static str,
@@ -144,7 +145,10 @@ impl Provider for Recording {
         request: &Request,
         credential: &Credential,
         delta: &mut dyn FnMut(Delta),
+        _event: &mut dyn FnMut(Event),
+        _interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
+        let sent = Instant::now();
         self.keys
             .lock()
             .unwrap()
@@ -173,7 +177,7 @@ impl Provider for Recording {
                     _ => {}
                 }
             }
-            let mut reply = complete(&request.model, text);
+            let mut reply = answered(request, text, sent);
             reply.content = content.clone();
             if tool_use {
                 reply.stop_reason = Some("tool_use".to_owned());
@@ -192,7 +196,7 @@ impl Provider for Recording {
             self.wait();
             return match self.failure.lock().unwrap().take() {
                 Some(error) => Err(error),
-                None => Ok(complete(&request.model, text)),
+                None => Ok(answered(request, text, sent)),
             };
         }
         let reply =
@@ -210,25 +214,25 @@ impl Provider for Recording {
         self.wait();
         delta(Delta::BlockEnd);
         self.wait();
-        Ok(complete(&request.model, text))
+        Ok(answered(request, text, sent))
     }
 }
 
-/// A complete reply of `text` for `model`, which stopped at the end of its turn.
-fn complete(model: &str, text: String) -> Reply {
+/// The reply to a recorded request: its text, the request sent at `sent` and complete now.
+fn answered(request: &Request, text: String, sent: Instant) -> Reply {
     let now = Instant::now();
     Reply {
-        model: model.to_owned(),
-        content: vec![Content::Text(text.clone())],
-        text,
-        stop_reason: Some("end_turn".to_owned()),
+        model: request.model.clone(),
+        stop_reason: Some("end_turn".into()),
         usage: Usage::default(),
         timeline: Timeline {
-            sent: now,
+            sent,
             first_event: now,
-            first_text: None,
+            first_text: (!text.is_empty()).then_some(now),
             finished: now,
         },
+        content: vec![Content::Text(text.clone())],
+        text,
         requests: 1,
     }
 }

@@ -1,0 +1,181 @@
+{
+  "case": "plan-dialog-no-auto-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "b8fe8784-28b5-4b13-abf6-81ead79bac70",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--permission-mode", "plan"],
+  "stdinUtf8": null,
+  "conditions": [
+    "the conditions of authorization/bash-prompt-amend-120x40.json (fresh directories, environment, git egress guard, seeded onboarding and workspace trust, no permission rule), except that HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19130, held by a logger that answers every request with 403 and forwards nothing (NO_PROXY=127.0.0.1,localhost)",
+    "auto mode is unavailable: the profile's settings.json is {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}",
+    "the mock is a probe-owned loopback server with the request log and SSE replies of tools/mock-provider, which also reads the plan file path from the plan-mode instructions in each request and puts it into the next queued tool input (the file name holds random words the script cannot know). Its claude-opus-5-5 replies, in order: Write toolu_c08_090151 {\"file_path\": \"{profile}\\\\plans\\\\plan-the-marker-{adj}-{noun}.md\", \"content\": \"## Plan\\n\\n1. Create the marker directory.\\n2. Report back.\\n\"}; ExitPlanMode toolu_c08_090152 {\"plan\": the same text}; text 'Coding done.'. The other cases use the same three turns with their own IDs (listed with each case). Requests for claude-haiku-5-5 (titles) get 'ok'",
+    "first prompt 'Plan the marker.'"
+  ],
+  "provider": {
+    "tool": "probe-owned loopback mock (the request log and SSE replies of tools/mock-provider, plus the plan-path substitution above)",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5"]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "Plan the marker.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "1": "  ⎿  /plan to preview",
+        "2": "{upperRuleFullWidth}",
+        "4": "  {rule116}",
+        "5": "   Ready to code?",
+        "6": "   Here is Claude's plan:",
+        "8": "  {dashedRule116}",
+        "9": "   Plan",
+        "11": "   1. Create the marker directory.",
+        "12": "   2. Report back.",
+        "13": "  {dashedRule116}",
+        "31": "  {rule116}",
+        "32": "   Would you like to proceed?",
+        "34": "   ❯ 1. Yes, auto-accept edits",
+        "35": "     2. Yes, manually approve edits",
+        "36": "     3. Tell Claude what to change",
+        "37": "        shift+tab to approve with this feedback",
+        "39": "   ctrl+g to edit in Notepad · ~\\profile\\plans\\plan-the-marker-{adj}-{noun}.md"
+      },
+      "drawnCursor": null,
+      "note": "the Write call to the plan file runs without a prompt in plan mode and is drawn as '● Updated plan' / '  ⎿  /plan to preview' (row 1 is the end of it); its result is 'File created successfully at: {profile}\\plans\\plan-the-marker-{adj}-{noun}.md (file state is current in your context — no need to Read it back)'. ExitPlanMode then opens 'Ready to code?'. With auto mode unavailable, choice 1 is 'Yes, auto-accept edits' where authorization/plan-mode-120x40.json, with auto mode available, has 'Yes, and use auto mode'; every other row is the same"
+    },
+    {
+      "input": {
+        "keys": ["Down", "Down", "Down", "Up", "Up", "Up"]
+      },
+      "rows": {
+        "34": "   ❯ 1. Yes, auto-accept edits",
+        "35": "     2. Yes, manually approve edits",
+        "36": "     3. Tell Claude what to change"
+      },
+      "note": "focus 2, 3, 3, 3, 2, 1: the arrow-key rule of authorization/bash-prompt-deny-120x40.json; the marker moves with the focus ('   ❯ 2. Yes, manually approve edits', '   ❯ 3. Tell Claude what to change') and nothing else changes"
+    },
+    {
+      "input": {
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "6": "❯ Plan the marker.",
+        "8": "● Updated plan",
+        "9": "  ⎿  /plan to preview",
+        "11": "● Approved Claude's plan",
+        "12": "  ⎿  Plan saved to: ~\\profile\\plans\\plan-the-marker-{adj}-{noun}.md · /plan to edit",
+        "13": "     Plan",
+        "15": "     1. Create the marker directory.",
+        "16": "     2. Report back.",
+        "18": "● Coding done.",
+        "20": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "35": "",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ accept edits on (shift+tab to cycle){agentsSuffix}"
+      },
+      "note": "choice 1 leaves plan mode for acceptEdits. The tool_result is expected.toolResults.approved, followed in the same request by the system-role message expected.exitedPlanMode"
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C", "Ctrl+C"]
+      },
+      "exitCode": 0
+    }
+  ],
+  "cases": [
+    {
+      "name": "Shift+Tab with the focus on choice 1 (w9-e1-shifttab)",
+      "provider": { "scripts": "Write toolu_c08_090153, ExitPlanMode toolu_c08_090154, text 'Coding done.'" },
+      "keys": "Shift+Tab as soon as the dialog has settled",
+      "rows": {
+        "after Shift+Tab": { "11": "● Approved Claude's plan", "12": "  ⎿  Plan saved to: ~\\profile\\plans\\plan-the-marker-{adj}-{noun}.md · /plan to edit", "18": "● Coding done.", "39": "  ⏵⏵ accept edits on (shift+tab to cycle){agentsSuffix}" }
+      },
+      "expect": "Shift+Tab approves at once, as choice 1 does: the same transcript rows, footer and tool_result (expected.toolResults.approved for toolu_c08_090154). It does not cycle a mode while the dialog is open"
+    },
+    {
+      "name": "Shift+Tab with the focus on choice 2 (w9-e1-shifttab2)",
+      "provider": { "scripts": "Write toolu_c08_090157, ExitPlanMode toolu_c08_090158, text 'Coding done.'" },
+      "keys": "Down, then Shift+Tab",
+      "rows": {
+        "after Down": { "34": "     1. Yes, auto-accept edits", "35": "   ❯ 2. Yes, manually approve edits" },
+        "after Shift+Tab": { "11": "● Approved Claude's plan", "18": "● Coding done.", "39": "  ⏵⏵ accept edits on (shift+tab to cycle){agentsSuffix}" }
+      },
+      "expect": "Shift+Tab approves into acceptEdits with the focus on choice 2 as on choice 1: the footer is '⏵⏵ accept edits on', not the manual mode that Enter on choice 2 gives. Same tool_result as choice 1"
+    },
+    {
+      "name": "feedback typed on choice 3, then Shift+Tab (w9-e1-feedback)",
+      "provider": { "scripts": "Write toolu_c08_090159, ExitPlanMode toolu_c08_090160, text 'Coding done.'" },
+      "keys": "Down, Down, type 'Add a test step.', Shift+Tab",
+      "rows": {
+        "after typing": { "34": "     1. Yes, auto-accept edits", "35": "     2. Yes, manually approve edits", "36": "   ❯ 3. Add a test step.", "37": "        shift+tab to approve with this feedback" },
+        "after Shift+Tab": { "11": "● Approved Claude's plan", "12": "  ⎿  Plan saved to: ~\\profile\\plans\\plan-the-marker-{adj}-{noun}.md · /plan to edit", "13": "     Plan", "15": "     1. Create the marker directory.", "16": "     2. Report back.", "18": "❯ Add a test step.", "20": "● Coding done.", "22": "✻ {pastVerb} for {seconds}s · done {clock}", "39": "  ⏵⏵ accept edits on (shift+tab to cycle){agentsSuffix}" }
+      },
+      "expect": "typing on choice 3 replaces its label with the text. Shift+Tab approves the plan into acceptEdits and sends the feedback as a text block after the tool_result in the same user message: [expected.toolResults.approved for toolu_c08_090160, {\"type\": \"text\", \"text\": \"Add a test step.\"}], then the system-role message expected.exitedPlanMode. The transcript draws the feedback as a prompt row ('❯ Add a test step.')"
+    },
+    {
+      "name": "a plan taller than the screen, then choice 2 (w9-e1-tall)",
+      "provider": { "scripts": "Write toolu_c08_090155 and ExitPlanMode toolu_c08_090156 with '## Tall plan\\n\\n' followed by 60 lines '{i}. Step {i} of the tall plan.\\n' (i = 1 to 60); text 'Coding done.'" },
+      "keys": "PageDown, PageDown, PageUp, Down, Enter",
+      "rows": {
+        "dialog": { "4": "  {rule116}", "5": "   Ready to code?", "6": "   Here is Claude's plan:", "8": "  {dashedRule116}", "9": "   Tall plan", "11": "   1. Step 1 of the tall plan.", "30": "   20. Step 20 of the tall plan.{padTo119}↓", "31": "  {rule116}", "32": "   Would you like to proceed?", "34": "   ❯ 1. Yes, auto-accept edits" },
+        "after PageDown": { "3": "   7. Step 7 of the tall plan.{padTo119}↑", "4": "   8. Step 8 of the tall plan.", "30": "   34. Step 34 of the tall plan.{padTo119}↓", "31": "  {rule116}", "32": "   Would you like to proceed?", "34": "   ❯ 1. Yes, auto-accept edits", "39": "   ctrl+g to edit in Notepad · ~\\profile\\plans\\plan-the-marker-{adj}-{noun}.md" },
+        "after the second PageDown": { "3": "   21. Step 21 of the tall plan.{padTo119}↑", "30": "   48. Step 48 of the tall plan.{padTo119}↓" },
+        "after PageUp": { "3": "   7. Step 7 of the tall plan.{padTo119}↑", "30": "   34. Step 34 of the tall plan.{padTo119}↓" },
+        "after Down": { "34": "     1. Yes, auto-accept edits", "35": "   ❯ 2. Yes, manually approve edits" },
+        "after Enter": { "30": "     60. Step 60 of the tall plan.", "32": "● Coding done.", "34": "✻ {pastVerb} for {seconds}s · done {clock}", "35": "{autoModeDisabledNotice}", "36": "{ruleFullWidth}", "37": "❯ ", "38": "{ruleFullWidth}", "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}" }
+      },
+      "expect": "the dialog keeps its question, choices and ctrl+g row fixed (rows 31 to 39) and scrolls everything above them in rows 3 to 30 (28 rows): first the header and plan lines 1 to 20 with '↓' in column 119 of row 30; each PageDown moves 14 rows (half the area) and draws '↑' in column 119 of row 3 once the top is hidden, PageUp moves back 14. Arrow keys still move the choice focus. Choice 2 leaves plan mode for the default mode ('⏸ manual mode on') and the transcript draws the whole plan (rows 0 to 30 show its last 31 lines). The tool_result is expected.toolResults.approved with the tall plan after '## Approved Plan:\\n' — the same text as choice 1, which differs only in the mode"
+    }
+  ],
+  "expected": {
+    "rule": "Without auto mode, plan mode's 'Ready to code?' offers 'Yes, auto-accept edits' (acceptEdits) as choice 1, 'Yes, manually approve edits' (default) as 2 and 'Tell Claude what to change' as 3. Shift+Tab approves into acceptEdits from any choice, with the text typed on choice 3 as feedback. The plan text scrolls above fixed choices",
+    "toolResults": {
+      "approved": {
+        "type": "tool_result",
+        "content": "User has approved your plan. You can now start coding. Start with updating your todo list if applicable\n\nYour plan has been saved to: {profile}\\plans\\plan-the-marker-{adj}-{noun}.md\nYou can refer back to it if needed during implementation.\n\n## Approved Plan:\n## Plan\n\n1. Create the marker directory.\n2. Report back.\n",
+        "tool_use_id": "toolu_c08_090152"
+      },
+      "planWrite": {
+        "tool_use_id": "toolu_c08_090151",
+        "type": "tool_result",
+        "content": "File created successfully at: {profile}\\plans\\plan-the-marker-{adj}-{noun}.md (file state is current in your context — no need to Read it back)"
+      }
+    },
+    "exitedPlanMode": "a system-role message after the approving user message: {\"type\": \"text\", \"text\": \"## Exited Plan Mode\\n\\nYou have exited plan mode. You can now make edits, run tools, and take actions. The plan file is located at {profile}\\\\plans\\\\plan-the-marker-{adj}-{noun}.md if you need to reference it.\"}",
+    "noSafeguards": "with auto mode disabled no request carries the safeguards member, in plan mode or after it (authorization/plan-mode-120x40.json, with auto mode available, has it with permission_mode \"plan\")",
+    "providerRequests": "five per case: title, the Write tool_use, the ExitPlanMode tool_use (after the Write result), a second title (claude-haiku-5-5) and the reply after approval; every claude-opus-5-5 request offers the 15 tool names of authorization/bash-prompt-deny-120x40.json",
+    "loopbackOnly": "no comparator process held a connection to a non-loopback address in any run; the refusing logger recorded nothing from the probes; the git stub logged nothing",
+    "files": {
+      "workspace": "no entries",
+      "profile": "plans/ and plans/plan-the-marker-{adj}-{noun}.md (the plan text, written by the Write call), besides the session files of authorization/plan-mode-120x40.json",
+      "credentialManager": "no target added or removed"
+    },
+    "processesLeft": "none: 1 s after the comparator exited, no process of its Windows process tree was running"
+  },
+  "identity": {
+    "substitutions": ["{assistantName} in 'Here is Claude's plan:', 'Tell Claude what to change', 'Approved Claude's plan' becomes Ryuzi's (ADR 0025, ADR 0003)."],
+    "decided": {
+      "planDialog": "ADR 0041 (D39): Ryuzi's 'Ready to code?' offers the comparator's choices in its order without 'Yes, and use auto mode', so 'Yes, manually approve edits' then 'Tell Claude what to change'; the plan file lives in plans\\ under Ryuzi's profile, named by the comparator's rule"
+    },
+    "undecided": {
+      "noAutoBranch": "ADR 0041's Consequences leave open whether a later ruling adopts the branch measured here, where 'Yes, auto-accept edits' is choice 1 and Shift+Tab approves into acceptEdits",
+      "autoModeNotice": "row 35's 'auto mode disabled by settings' after choice 2 names a mode Ryuzi does not offer (ADR 0025); whether Ryuzi draws anything there is not decided"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in authorization/plan-mode-120x40.json; {adj} and {noun} are the plan file's random words (one adjective and one noun from the comparator's word lists, different in every run); {padTo119} is the spaces that put the arrow in column 119 (0-based); {autoModeDisabledNotice} is 'auto mode disabled by settings' in columns 88 to 117, where the effort notice sits.",
+    "Timed rows as in authorization/bash-prompt-amend-120x40.json: the pace is not part of this fixture, so {agentsSuffix} is written on every composer footer. The final frames came 9.9–24.4 s after the start; row 35 is '' after choice 1 and Shift+Tab, and {autoModeDisabledNotice} after choice 2 (both runs of w9-e1-tall at 21.0–21.4 s and of authorization/plan-ctrlg-and-names-120x40.json's w9-e2-ctrlg at 24.1–24.4 s after the start); how long that notice stays was not measured.",
+    "Rows not listed are blank or unchanged. Frames are compared after the screen settled."
+  ],
+  "staticReading": "chunk-7efwbsvy.js builds the dialog's choices: a bypassPermissions row when that mode is on, else the auto-mode row when auto mode can be resumed, else an acceptEdits row whose label chunk-kjvk014p.js gives as 'Yes, auto-accept edits'; then the default row ('Yes, manually approve edits'); then an input option (value \"no\", label 'No, keep planning') whose placeholder is 'Tell Claude what to change' and whose description is 'shift+tab to approve with this feedback'",
+  "coverage": "Two runs each of w9-e1-accept (the steps), w9-e1-shifttab, w9-e1-shifttab2, w9-e1-feedback and w9-e1-tall, in separate fresh profiles, agreed on every settled frame, exit status, every request's model, tool names, roles and tool_results, and every directory entry. A first run of w9-e1-shifttab that pressed Shift+Tab and then went on as if the dialog were still open was discarded and its script split into w9-e1-shifttab, w9-e1-shifttab2 and w9-e1-feedback. Esc in this dialog is in authorization/plan-ctrlg-and-names-120x40.json. Not covered: Shift+Tab with the focus on choice 3 and no text typed, choice 3 with feedback and Enter without auto mode (authorization/plan-mode-120x40.json covers it with auto mode available), End/Home and the end of the scroll area, and the transcript's permission decisions."
+}

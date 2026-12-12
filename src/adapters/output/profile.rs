@@ -34,6 +34,16 @@ impl GlobalState {
             _ => None,
         }
     }
+
+    /// Whether the `projects` entry of `folder` approves instruction imports from outside the
+    /// working directory: `hasAgentsMdExternalIncludesApproved` (ADR 0043).
+    pub fn approves_external_imports(&self, folder: &Path) -> bool {
+        self.state
+            .get("projects")
+            .and_then(|projects| projects.get(project_key(folder)))
+            .and_then(|project| project.get("hasAgentsMdExternalIncludesApproved"))
+            == Some(&Value::Bool(true))
+    }
 }
 
 impl Profile for GlobalState {

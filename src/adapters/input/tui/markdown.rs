@@ -4,7 +4,7 @@
 //! bullets as '- ' nested two columns further in per level, numbered items as written, fenced
 //! code verbatim without its fences, and a table drawn with box-drawing lines, a rule between
 //! every two rows. Blocks are separated by one blank row; each source line of a paragraph keeps
-//! its own rows, wrapped at words.
+//! its own rows, wrapped at words as the comparator wraps a reply's lines ([`wrap::hard`]).
 
 use unicode_width::UnicodeWidthStr;
 
@@ -45,11 +45,18 @@ pub fn rows(text: &str, width: usize) -> Vec<String> {
     rows
 }
 
-/// A line's rows, wrapped at words; an empty line keeps one row.
+/// A line's rows, wrapped at words as the comparator wraps a reply's lines: a word longer than the
+/// row starts on the row of the word before it unless that takes more rows, and after a row that
+/// is exactly full the next holds one cell less ([`wrap::hard`], evidence
+/// 694b6f36-cf78-48de-b5e2-598987e0358d and 0a59ade9-9b6a-470f-883a-bb7feeb07bcf). The space a
+/// row ends with is not drawn. An empty line keeps one row.
 fn wrapped(line: &str, width: usize) -> Vec<String> {
     match line.is_empty() {
         true => vec![String::new()],
-        false => wrap::words(line, width.max(1)),
+        false => wrap::hard(line, width)
+            .into_iter()
+            .map(|row| row.trim_end_matches(' ').to_owned())
+            .collect(),
     }
 }
 
@@ -132,17 +139,29 @@ fn list(lines: &[&str], at: usize, width: usize) -> (Vec<String>, usize) {
 }
 
 /// The rows of the paragraph that starts at `at`, each line on rows of its own, and the line
-/// after it.
+/// after it. A line keeps the spaces it ends with: one that wraps after a full row takes a blank
+/// row (P03-wrap-cells.json, cases iw-sp-m and iw-sp-80-m). Two or more spaces before the
+/// paragraph's next line are a hard break, drawn without them (evidence
+/// 4b34a15c-e023-49d6-a847-70c41febc9f7, cases iw-sp2-m and iw-sp2-80-m). Other whitespace around
+/// a line is dropped.
 fn paragraph(lines: &[&str], at: usize, width: usize) -> (Vec<String>, usize) {
+    let continues = |next: usize| {
+        lines.get(next).is_some_and(|line| {
+            let starts_block = next > at
+                && (fence(line).is_some() || heading(line).is_some() || item(line).is_some());
+            !line.trim().is_empty() && !starts_block
+        })
+    };
     let mut rows = Vec::new();
     let mut next = at;
-    while let Some(line) = lines.get(next) {
-        let starts_block =
-            next > at && (fence(line).is_some() || heading(line).is_some() || item(line).is_some());
-        if line.trim().is_empty() || starts_block {
-            break;
+    while continues(next) {
+        let mut line = lines[next]
+            .trim_start()
+            .trim_end_matches(|c: char| c != ' ' && c.is_whitespace());
+        if continues(next + 1) && line.ends_with("  ") {
+            line = line.trim_end_matches(' ');
         }
-        rows.extend(wrapped(&inline(line.trim()), width));
+        rows.extend(wrapped(&inline(line), width));
         next += 1;
     }
     (rows, next)

@@ -125,6 +125,8 @@ pub struct SourceSettings {
     /// offer (`auto`, ADR 0025).
     pub default_mode: Option<Option<Mode>>,
     pub disable_bypass: bool,
+    /// `permissions.additionalDirectories`, as written.
+    pub directories: Vec<String>,
 }
 
 /// What the command line says about permissions.
@@ -137,6 +139,8 @@ pub struct Launch {
     /// `--allowedTools` and `--disallowedTools`.
     pub allow: Vec<Rule>,
     pub deny: Vec<Rule>,
+    /// `--add-dir`, as written.
+    pub directories: Vec<String>,
 }
 
 /// The directories a call's paths are judged against: the working directories of the Workspace,
@@ -183,6 +187,53 @@ impl Places {
             _ => path.to_path_buf(),
         };
         normalize(&path)
+    }
+
+    /// The directory a `permissions.additionalDirectories` entry or an `--add-dir` value names:
+    /// `~` and what follows `~/` from the home directory, an absolute path (with `\` or `/`) as
+    /// it is, and anything else from the project root
+    /// (fixtures/settings/additional-directories-print.json).
+    pub fn directory(&self, entry: &str) -> PathBuf {
+        let home = self.home.as_deref();
+        match (entry, home) {
+            ("~", Some(home)) => normalize(home),
+            (entry, Some(home)) if entry.starts_with("~/") || entry.starts_with("~\\") => {
+                normalize(&home.join(&entry[2..]))
+            }
+            (entry, _) => self.resolve(Path::new(entry)),
+        }
+    }
+
+    /// The places of a launch in `workspace`: the workspace, then each existing directory the
+    /// settings sources list, an untrusted workspace's project entries left out, then each
+    /// existing directory `--add-dir` names, each once; a missing one is left out without a
+    /// message (fixtures/settings/additional-directories-print.json,
+    /// authorization/read-outside-add-dir-print.json).
+    pub fn of_launch(
+        workspace: PathBuf,
+        home: Option<PathBuf>,
+        launch: &Launch,
+        sources: &[(Source, &SourceSettings)],
+        trusted: bool,
+        is_dir: impl Fn(&Path) -> bool,
+    ) -> Places {
+        let mut places = Places {
+            working: vec![workspace],
+            home,
+        };
+        let entries: Vec<&String> = sources
+            .iter()
+            .filter(|(source, _)| trusted || *source != Source::Project)
+            .flat_map(|(_, settings)| &settings.directories)
+            .chain(&launch.directories)
+            .collect();
+        for entry in entries {
+            let dir = places.directory(entry);
+            if is_dir(&dir) {
+                places.add(dir);
+            }
+        }
+        places
     }
 }
 
@@ -741,6 +792,32 @@ fn shell_words(part: &str) -> Vec<String> {
     words
 }
 
+/// `path` in the POSIX form a rule writes an absolute path in, `/d/…` for `D:\…`, as the Read
+/// prompt's session choice names a folder (fixtures/authorization/read-outside-prompt-120x40.json:
+/// '{rootPosix}/outside', the drive 'D:' as '/d').
+pub fn posix_path(path: &Path) -> String {
+    let text = path.to_string_lossy().replace('\\', "/");
+    let bytes = text.as_bytes();
+    match bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        true => format!(
+            "/{}{}",
+            char::from(bytes[0]).to_ascii_lowercase(),
+            text[2..].trim_end_matches('/')
+        ),
+        false => text,
+    }
+}
+
+/// The session rule the Read prompt's second choice adds for `folder`: a Read rule for anything
+/// in it, written with its POSIX form after `/`, as the comparator writes it (static reading of
+/// its bundle, chunk-7efwbsvy.js, which renders the rule as 'allow reading from {folder}').
+pub fn read_folder_rule(folder: &Path) -> Rule {
+    Rule {
+        tool: "Read".to_owned(),
+        content: Some(format!("/{}/**", posix_path(folder))),
+    }
+}
+
 /// Whether a path rule's gitignore-style pattern matches `path`: `//d/…` is an absolute POSIX
 /// path (a drive letter after `//`; `//D:/…` never matches), `~/` the home directory, `D:/…` an
 /// absolute drive path, `/` and `./` the project root, and any other pattern is relative to the
@@ -879,6 +956,77 @@ mod tests {
             allow: rules.iter().map(|text| rule(text)).collect(),
             ..SourceSettings::default()
         }
+    }
+
+    /// fixtures/settings/additional-directories-print.json: absolute, forward-slash, '~/' and
+    /// workspace-relative entries name directories; settings and `--add-dir` add up, missing
+    /// directories and an untrusted workspace's project entries are left out, each directory once.
+    #[test]
+    fn a_launchs_working_directories_add_up() {
+        let places = places();
+        assert_eq!(
+            places.directory(r"D:\p\extraA"),
+            PathBuf::from(r"D:\p\extraA")
+        );
+        assert_eq!(
+            places.directory("D:/p/extraA"),
+            PathBuf::from(r"D:\p\extraA")
+        );
+        assert_eq!(places.directory("~/extraA"), PathBuf::from(r"D:\p\extraA"));
+        assert_eq!(places.directory("../extraA"), PathBuf::from(r"D:\p\extraA"));
+        let user = SourceSettings {
+            directories: vec!["~/extraA".into(), r"D:\p\missing".into()],
+            ..SourceSettings::default()
+        };
+        let project = SourceSettings {
+            directories: vec!["../extraC".into()],
+            ..SourceSettings::default()
+        };
+        let launch = Launch {
+            directories: vec![r"D:\p\extraB".into(), "../extraA".into()],
+            ..Launch::default()
+        };
+        let sources = [(Source::User, &user), (Source::Project, &project)];
+        let exists = |dir: &Path| !dir.ends_with("missing");
+        let launched = |trusted| {
+            Places::of_launch(
+                PathBuf::from(r"D:\p\ws"),
+                Some(PathBuf::from(r"D:\p")),
+                &launch,
+                &sources,
+                trusted,
+                exists,
+            )
+            .working
+        };
+        assert_eq!(
+            launched(true),
+            [r"D:\p\ws", r"D:\p\extraA", r"D:\p\extraC", r"D:\p\extraB"].map(PathBuf::from)
+        );
+        assert_eq!(
+            launched(false),
+            [r"D:\p\ws", r"D:\p\extraA", r"D:\p\extraB"].map(PathBuf::from)
+        );
+    }
+
+    /// The Read prompt's session choice names the folder in POSIX form, and its rule allows a
+    /// read of anything in that folder, as an outside read with the rule shows.
+    #[test]
+    fn a_folder_rule_allows_reading_in_the_folder_only() {
+        assert_eq!(posix_path(Path::new(r"D:\p\outside")), "/d/p/outside");
+        let rule = read_folder_rule(Path::new(r"D:\p\outside"));
+        assert_eq!(rule.text(), "Read(//d/p/outside/**)");
+        let mut policy = Policy::default();
+        policy.allow(rule, Source::Session);
+        let places = places();
+        assert_eq!(
+            policy.decide(Call::Read(Path::new(r"D:\p\outside\notes.txt")), &places),
+            Decision::Allow(Grant::Rule(Source::Session))
+        );
+        assert!(matches!(
+            policy.decide(Call::Read(Path::new(r"D:\p\other\notes.txt")), &places),
+            Decision::Ask(Ask::Read(_))
+        ));
     }
 
     #[test]

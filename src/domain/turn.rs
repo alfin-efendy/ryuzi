@@ -1,10 +1,12 @@
 //! A Turn's reply as its Provider streamed it: the text, why it stopped, the tokens it used and
-//! when each part arrived; and the follow-up a reply without visible output gets (ADR 0039).
+//! when each part arrived, the events of its stream; and the follow-up a reply without visible
+//! output gets (ADR 0039).
 
 use std::ops::Add;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use super::action::Content;
+use super::action::{Content, ToolUse};
+use super::retry::Retrying;
 
 /// What follows up a reply that ended normally with no visible output (ADR 0039,
 /// fixtures/print/no-content-block-follow-up.json): a short functional message to the Model,
@@ -163,20 +165,122 @@ pub fn is_whitespace(c: char) -> bool {
     SINGLES.contains(c) || ('\u{2000}'..='\u{200A}').contains(&c)
 }
 
+/// What a streamed reply reports as its events arrive, for print mode's stream-json records.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    /// A content block of any type started.
+    BlockStart,
+    /// A thinking delta: its text, and the token estimate the event itself carries, if it is a
+    /// JSON number.
+    Thinking {
+        text: String,
+        estimated_tokens: Option<f64>,
+    },
+    /// A signature delta of a thinking block.
+    Signature(String),
+    /// A text or thinking block completed.
+    Block(Box<Part>),
+    /// A reply with no visible output is followed up with this text (ADR 0039).
+    FollowUp(&'static str),
+    /// A request failed before any response content and is sent again after this wait (ADR
+    /// 0040).
+    Retry(Retrying),
+}
+
+/// A complete text or thinking block, with the message it belongs to: the message's ID and Model
+/// as `message_start` named them, the request ID the response's `request-id` header gave, if
+/// any, the usage reported so far, and `message_start`'s usage object as the Provider sent it,
+/// which the comparator copies into its records.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Part {
+    pub message_id: String,
+    pub model: String,
+    pub request_id: Option<String>,
+    pub usage: Usage,
+    pub started_usage: Option<String>,
+    pub block: Block,
+}
+
+/// A complete content block of a reply.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Block {
+    Text(String),
+    /// The Model's thinking, its signature, and how long the block took to stream.
+    Thinking {
+        thinking: String,
+        signature: String,
+        duration: Duration,
+    },
+    /// A tool use, its input as streamed.
+    ToolUse(ToolUse),
+}
+
 /// Why a prompt got no reply.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TurnError {
     /// The request was sent but did not end in a complete reply; holds the reason.
     Failed(String),
-    /// The Provider answered the request with an error status; holds it and the error's message,
-    /// or the response's body when it names none.
-    Answered { status: u16, message: String },
+    /// The Provider answered the request with an error status, before any response content.
+    Answered(Box<Answer>),
+    /// The Provider answered three requests in a row as overloaded (529); holds the last answer.
+    Overloaded(Box<Answer>),
+    /// The request got no response: the connection could not be made, or it ended before the
+    /// status line.
+    Unreachable(Connection),
+    /// The connection ended after the status line and headers, before the message started: no
+    /// response content had arrived.
+    Cut,
     /// The connection ended after the response started and before the message was complete; holds
-    /// the usage the Provider reported. The Turn is not re-sent (ADR 0009).
-    Dropped(Box<Usage>),
+    /// the usage the Provider reported and the setting that names the Provider's gateway, which
+    /// the message points the user to. The Turn is not re-sent (ADR 0009).
+    Dropped {
+        usage: Box<Usage>,
+        gateway: &'static str,
+    },
     /// The Provider's settings cannot make a valid request, so nothing was sent; holds the
     /// message that says which setting to fix.
     Invalid(String),
+    /// The user interrupted the Turn before its reply was complete.
+    Interrupted,
+}
+
+/// An error status a Provider answered a request with, and what its response said about it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Answer {
+    pub status: u16,
+    /// The error's message, or the response's body when it names none.
+    pub message: String,
+    /// The error's type, as the body names it.
+    pub kind: Option<String>,
+    /// The request's ID, as the response's headers name it.
+    pub request_id: Option<String>,
+    /// The `retry-after` and `x-should-retry` headers, as sent.
+    pub retry_after: Option<String>,
+    pub should_retry: Option<String>,
+    /// The rate limit a rejected request reached, as the `anthropic-ratelimit-unified-*` headers
+    /// name it.
+    pub limit: Option<Limit>,
+    /// The `host:port` of the server requests went to, when it is not the Provider's own.
+    pub gateway: Option<String>,
+}
+
+/// A rate limit a request reached: the limit's name, as the Provider claims it, and when it
+/// resets, in seconds since the Unix epoch, if it says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Limit {
+    pub claim: String,
+    pub reset: Option<u64>,
+}
+
+/// How a request got no response.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Connection {
+    /// Nothing accepted the connection.
+    Refused,
+    /// The connection was closed or reset before the status line.
+    Dropped,
+    /// It could not be made for another reason, which this holds.
+    Other(String),
 }
 
 #[cfg(test)]

@@ -1,0 +1,197 @@
+{
+  "case": "webfetch-limits-print",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "0740e13f-463f-4f20-a6bf-b5d6bf0ab571",
+  "wildcardEvidenceId": "f1502845-77a9-4db0-9131-f3c63f405cb5",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "the conditions of authorization/web-tools-print.json's TLS case: fresh directories, environment, git egress guard, trusted workspace, stdin at end of file, HTTPS_PROXY and HTTP_PROXY at this node's assigned port 127.0.0.1:19130 (a logger that answers 403 and forwards nothing), NO_PROXY=127.0.0.1,localhost, the user settings file {\"skipWebFetchPreflight\": true}, and NODE_EXTRA_CA_CERTS naming a self-signed certificate for IP 127.0.0.1 and DNS localhost made for the batch",
+    "every case passes --allowedTools WebFetch (the Cache cases add Bash), so each fetch runs without a prompt",
+    "a loopback TLS page server on 127.0.0.1:{pagePort} logs each request and serves: /page.html and /page2.html (200 text/html, the page of authorization/web-tools-print.json); /redir-same (302 to /page.html); /redir-other-host (302 to https://127.0.0.2:{pagePort}/page.html); /redir-other-port (302 to https://127.0.0.1:{pagePort+1}/page.html); /redir-empty (302 with no Location); /chain/{n} (302 to /chain/{n-1}, and /chain/0 serves the page); /binary.png (200 image/png, a 69-byte 1x1 PNG); /data.bin (200 application/octet-stream, the 4096 bytes 0x00–0xFF repeated 16 times); /large.html (200 text/html, 2097152 bytes: an h1 'C08 large page' and 29535 paragraphs 'Paragraph {n:07} of the large probe page, repeated to fill it.'); /huge.html (the same pattern, 11534336 bytes); /silent (accepts the request and sends nothing for 75 s); /trickle (sends headers, then 1 byte every 0.5 s for 60 s); /error500 (500); anything else 404. {closedPort} is a loopback port bound and closed before the run",
+    "the mock (tools/mock-provider with one --queue-events script per call and --target-model claude-opus-5-5) answers the first main requests with one six-event tool_use turn each, in the order of the case's calls, and every later request, whatever its model, with 'Mock reply.'. Each WebFetch input is {\"url\": …, \"prompt\": \"Summarize the page.\"} unless the case says otherwise"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--queue-events", "queue-1.sse", "…", "--target-model", "claude-opus-5-5"]
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "NODE_EXTRA_CA_CERTS": "{batchCertificate}"
+  },
+  "argv": ["-p", "Fetch the pages.", "--allowedTools", "WebFetch", "--output-format", "json"],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "redirects",
+      "calls": ["toolu_c08_090601 /redir-same", "toolu_c08_090602 /redir-other-host", "toolu_c08_090603 /redir-other-port", "toolu_c08_090604 /redir-empty", "toolu_c08_090605 /chain/10", "toolu_c08_090606 /chain/11"],
+      "expect": {
+        "toolResults": [
+          { "tool_use_id": "toolu_c08_090601", "type": "tool_result", "content": "Mock reply." },
+          { "tool_use_id": "toolu_c08_090602", "type": "tool_result", "content": "REDIRECT DETECTED: The URL redirects to a location that was not fetched automatically.\n\n    Original URL: https://127.0.0.1:{pagePort}/redir-other-host\n    Redirect URL (from the server's Location header — server-supplied, not verified): https://127.0.0.2:{pagePort}/page.html\n    Status: 302 Found\n\n    To complete your request, I need to fetch content from the redirected URL. Please use WebFetch again with these parameters:\n    - url: \"https://127.0.0.2:{pagePort}/page.html\"\n    - prompt: \"Summarize the page.\"" },
+          { "tool_use_id": "toolu_c08_090603", "type": "tool_result", "content": "REDIRECT DETECTED: The URL redirects to a location that was not fetched automatically.\n\n    Original URL: https://127.0.0.1:{pagePort}/redir-other-port\n    Redirect URL (from the server's Location header — server-supplied, not verified): https://127.0.0.1:{pagePort+1}/page.html\n    Status: 302 Found\n\n    To complete your request, I need to fetch content from the redirected URL. Please use WebFetch again with these parameters:\n    - url: \"https://127.0.0.1:{pagePort+1}/page.html\"\n    - prompt: \"Summarize the page.\"" },
+          { "tool_use_id": "toolu_c08_090604", "type": "tool_result", "content": "The server returned HTTP 302 Found.\n\nThe response body was not retrieved. If this URL requires authentication, use an authenticated tool (e.g. `gh` for GitHub, or an MCP-provided fetch tool) instead of WebFetch." },
+          { "tool_use_id": "toolu_c08_090605", "type": "tool_result", "content": "Mock reply." },
+          { "type": "tool_result", "content": "Too many redirects (exceeded 10)", "is_error": true, "tool_use_id": "toolu_c08_090606" }
+        ],
+        "pageRequests": ["GET /redir-same", "GET /page.html", "GET /redir-other-host", "GET /redir-other-port", "GET /redir-empty", "GET /chain/10 … GET /chain/0 (11 requests)", "GET /chain/11 … GET /chain/1 (11 requests)"],
+        "helperRequests": "2 (after 090601 and 090605), to claude-haiku-5-5 with no tools, each carrying the page as in authorization/web-tools-print.json",
+        "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 7, "result": "Mock reply.", "permission_denials": [] }
+      }
+    },
+    {
+      "name": "host names, errors and schemes",
+      "calls": ["toolu_c08_090611 https://localhost:{pagePort}/page.html", "toolu_c08_090612 https://ryuziprobe:{pagePort}/page.html", "toolu_c08_090613 /missing.html", "toolu_c08_090614 /error500", "toolu_c08_090615 https://127.0.0.1:{closedPort}/page.html", "toolu_c08_090616 ftp://127.0.0.1/page.html"],
+      "expect": {
+        "toolResults": [
+          { "type": "tool_result", "content": "WebFetch cannot fetch localhost or other hostnames without a dot. To reach a local server, use Bash with curl instead.", "is_error": true, "tool_use_id": "toolu_c08_090611" },
+          { "type": "tool_result", "content": "WebFetch cannot fetch localhost or other hostnames without a dot. To reach a local server, use Bash with curl instead.", "is_error": true, "tool_use_id": "toolu_c08_090612" },
+          { "tool_use_id": "toolu_c08_090613", "type": "tool_result", "content": "The server returned HTTP 404 Not Found.\n\nThe response body was not retrieved. If this URL requires authentication, use an authenticated tool (e.g. `gh` for GitHub, or an MCP-provided fetch tool) instead of WebFetch." },
+          { "tool_use_id": "toolu_c08_090614", "type": "tool_result", "content": "The server returned HTTP 500 Internal Server Error.\n\nThe response body was not retrieved. If this URL requires authentication, use an authenticated tool (e.g. `gh` for GitHub, or an MCP-provided fetch tool) instead of WebFetch." },
+          { "type": "tool_result", "content": "connect ECONNREFUSED 127.0.0.1:{closedPort}", "is_error": true, "tool_use_id": "toolu_c08_090615" },
+          { "type": "tool_result", "content": "Unsupported protocol ftp:", "is_error": true, "tool_use_id": "toolu_c08_090616" }
+        ],
+        "pageRequests": ["GET /missing.html", "GET /error500"],
+        "helperRequests": 0,
+        "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 7, "result": "Mock reply.", "permission_denials": [] },
+        "note": "the dotless host names are refused before any name lookup or connection; a status of 400 or more, like a 3xx without Location, is a result without is_error"
+      }
+    },
+    {
+      "name": "wildcard domain rules (evidence f1502845-77a9-4db0-9131-f3c63f405cb5)",
+      "argvs": [
+        ["-p", "Fetch the page.", "--allowedTools", "WebFetch(domain:*.0.0.1)", "--output-format", "json"],
+        ["-p", "Fetch the page.", "--allowedTools", "WebFetch(domain:*)", "--output-format", "json"],
+        ["-p", "Fetch the page.", "--allowedTools", "WebFetch(domain:*.127.0.0.1)", "--output-format", "json"]
+      ],
+      "calls": ["toolu_c08_090671 /page.html"],
+      "expect": {
+        "domain:*.0.0.1": { "toolResult": { "tool_use_id": "toolu_c08_090671", "type": "tool_result", "content": "Mock reply." }, "pageRequests": ["GET /page.html"], "helperRequests": 1, "permission_denials": [] },
+        "domain:*": { "toolResult": { "tool_use_id": "toolu_c08_090671", "type": "tool_result", "content": "Mock reply." }, "pageRequests": ["GET /page.html"], "helperRequests": 1, "permission_denials": [] },
+        "domain:*.127.0.0.1": {
+          "toolResult": { "type": "tool_result", "content": "{assistantName} requested permissions to use WebFetch, but you haven't granted it yet.", "is_error": true, "tool_use_id": "toolu_c08_090671" },
+          "pageRequests": [],
+          "helperRequests": 0,
+          "permission_denials": [{ "tool_name": "WebFetch", "tool_use_id": "toolu_c08_090671", "tool_input": { "url": "https://127.0.0.1:{pagePort}/page.html", "prompt": "Summarize the page." } }]
+        },
+        "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 2, "result": "Mock reply." },
+        "note": "'*.' matches one or more leading labels and not the bare name, and an IP address is matched label by label like a host name; 'domain:*' matches every host. Host-name wildcards were not fetched: a dotted host name other than an IP address would need a name lookup outside loopback"
+      }
+    },    {
+      "name": "binary and large pages",
+      "calls": ["toolu_c08_090621 /binary.png", "toolu_c08_090622 /data.bin", "toolu_c08_090623 /large.html", "toolu_c08_090624 /huge.html"],
+      "expect": {
+        "toolResults": [
+          { "tool_use_id": "toolu_c08_090621", "type": "tool_result", "content": "Mock reply.\n\n[Binary content (image/png, 69 bytes) also saved to {profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\webfetch-{ms13}-{id6}.png]" },
+          { "tool_use_id": "toolu_c08_090622", "type": "tool_result", "content": "Mock reply.\n\n[Binary content (application/octet-stream, 4KB) also saved to {profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\webfetch-{ms13}-{id6}.bin]" },
+          { "tool_use_id": "toolu_c08_090623", "type": "tool_result", "content": "Mock reply.\n\n[WebFetch note: this page's text is 959964 characters long and the answer above covers only characters 0 to 100000; the final 859964 were not read — to read on, call WebFetch again with the same url and offset: 100000.]" },
+          { "type": "tool_result", "content": "maxContentLength size of 10485760 exceeded", "is_error": true, "tool_use_id": "toolu_c08_090624" }
+        ],
+        "savedFiles": "the two binary bodies are saved byte for byte in the profile under projects/{projectKey}/{sessionId}/tool-results/, named webfetch-{ms13}-{id6} with the extension .png or .bin",
+        "helperRequests": "3, to claude-haiku-5-5 with no tools, each one user message with one text block: the PNG's and the octet-stream's bytes decoded as UTF-8 text between the '---' lines, one U+FFFD per byte that is not valid UTF-8 (615 and 4642 characters of message text, 13 and 2048 of them U+FFFD), and the first 100000 characters of the large page's Markdown (100584 characters of message text). None for the huge page. Characters are code points, the same count as UTF-16 units here; re-measured in evidence e018c4db-eb4b-45b8-a90c-6fc3e57dd47a (two runs), which agrees with evidenceId's runs",
+        "largePage": "959964 characters is the Markdown of the page's first 1048576 bytes (14767 whole paragraphs and part of the next): the page is cut at 1 MiB before conversion, and the helper reads the first 100000 characters",
+        "pageRequests": ["GET /binary.png", "GET /data.bin", "GET /large.html", "GET /huge.html (the comparator closes the connection while the body is still being sent)"],
+        "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 5, "result": "Mock reply.", "permission_denials": [] }
+      }
+    },
+    {
+      "name": "a server that sends nothing",
+      "calls": ["toolu_c08_090631 /silent"],
+      "expect": {
+        "toolResults": [{ "type": "tool_result", "content": "No data for 30s. The site or this network isn't answering.", "is_error": true, "tool_use_id": "toolu_c08_090631" }],
+        "pageRequests": ["GET /silent; the comparator closed the connection 29.99–30.00 s after the request arrived"],
+        "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 2, "result": "Mock reply.", "permission_denials": [] }
+      }
+    },
+    {
+      "name": "the fetch deadline, shortened",
+      "environment": { "CLAUDE_CODE_WEBFETCH_DEADLINE_MS": "4000" },
+      "calls": ["toolu_c08_090632 /trickle"],
+      "expect": {
+        "toolResults": [{ "type": "tool_result", "content": "Fetch did not complete within the 4s deadline", "is_error": true, "tool_use_id": "toolu_c08_090632" }],
+        "pageRequests": ["GET /trickle; the comparator closed the connection after 8 body bytes, 4.51 s after the request arrived in both runs"],
+        "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 2, "result": "Mock reply.", "permission_denials": [] }
+      }
+    },
+    {
+      "name": "the cache",
+      "argv": ["-p", "Fetch the pages.", "--allowedTools", "WebFetch", "Bash", "--output-format", "json"],
+      "calls": ["toolu_c08_090641 /page.html", "toolu_c08_090642 Bash 'sleep 20'", "toolu_c08_090643 /page.html, prompt 'Summarize the page again.'", "toolu_c08_090644 /page2.html"],
+      "expect": {
+        "toolResults": [
+          { "tool_use_id": "toolu_c08_090641", "type": "tool_result", "content": "Mock reply." },
+          { "tool_use_id": "toolu_c08_090642", "type": "tool_result", "content": "(Bash completed with no output)", "is_error": false },
+          { "tool_use_id": "toolu_c08_090643", "type": "tool_result", "content": "Mock reply." },
+          { "tool_use_id": "toolu_c08_090644", "type": "tool_result", "content": "Mock reply." }
+        ],
+        "pageRequests": ["GET /page.html", "GET /page2.html"],
+        "helperRequests": "3: every fetch, the cached one too, sends the page and its prompt to claude-haiku-5-5",
+        "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 5, "result": "Mock reply.", "permission_denials": [] }
+      }
+    },
+    {
+      "name": "the cache lifetime, shortened",
+      "argv": ["-p", "Fetch the pages.", "--allowedTools", "WebFetch", "Bash", "--output-format", "json"],
+      "environment": { "CLAUDE_CODE_WEBFETCH_CACHE_TTL_MS": "3000" },
+      "calls": ["toolu_c08_090651 /page.html", "toolu_c08_090652 Bash 'sleep 1'", "toolu_c08_090653 /page.html", "toolu_c08_090654 Bash 'sleep 5'", "toolu_c08_090655 /page.html"],
+      "expect": {
+        "pageRequests": ["GET /page.html (first fetch)", "GET /page.html (third fetch); the second, 1.57–1.63 s after the first, was served from the cache; the third came 6.73–6.78 s after the first (times of the helper requests)"],
+        "helperRequests": 3,
+        "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 6, "result": "Mock reply.", "permission_denials": [] }
+      }
+    },
+    {
+      "name": "the default cache lifetime",
+      "argv": ["-p", "Fetch the pages.", "--allowedTools", "WebFetch", "Bash", "--output-format", "json"],
+      "calls": ["toolu_c08_090661 /page.html", "toolu_c08_090662 Bash 'echo c08-wait-1; sleep 590' (timeout 600000)", "toolu_c08_090663 Bash 'echo c08-wait-2; sleep 280' (timeout 600000)", "toolu_c08_090664 /page.html, prompt 'Summarize the page again.'", "toolu_c08_090665 Bash 'echo c08-wait-3; sleep 45' (timeout 600000)", "toolu_c08_090666 /page.html, prompt 'Summarize the page a third time.'"],
+      "expect": {
+        "toolResults": [
+          { "tool_use_id": "toolu_c08_090661", "type": "tool_result", "content": "Mock reply." },
+          { "tool_use_id": "toolu_c08_090662", "type": "tool_result", "content": "c08-wait-1", "is_error": false },
+          { "tool_use_id": "toolu_c08_090663", "type": "tool_result", "content": "c08-wait-2", "is_error": false },
+          { "tool_use_id": "toolu_c08_090664", "type": "tool_result", "content": "Mock reply." },
+          { "tool_use_id": "toolu_c08_090665", "type": "tool_result", "content": "c08-wait-3", "is_error": false },
+          { "tool_use_id": "toolu_c08_090666", "type": "tool_result", "content": "Mock reply." }
+        ],
+        "pageRequests": ["GET /page.html (first fetch)", "GET /page.html (third fetch, 916.09–916.14 s after the first); the second fetch, 870.88–870.92 s after the first, was served from the cache"],
+        "helperRequests": 3,
+        "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 7, "result": "Mock reply.", "permission_denials": [] },
+        "note": "the waits start with echo because a command that starts with 'sleep 25' or more is refused (authorization/bash-process-control-print.json). The times are the helper requests' times on the mock's clock, the first fetch's helper request counted as 0; the lifetime lies between them, consistent with the 900000 ms of the static reading"
+      }
+    }
+  ],
+  "expected": {
+    "stdoutJson": "every case: type result, subtype success, is_error false, result 'Mock reply.', no permission_denials",
+    "stderrUtf8": "empty in every case",
+    "exitCode": 0,
+    "redirects": "a redirect to the same host and port is followed; up to 10 redirects are followed and the 11th is refused with 'Too many redirects (exceeded 10)' after 11 requests. A redirect to another host or port is not followed: the result names both URLs and asks for a new call. A 3xx without Location is reported like an error status, without is_error",
+    "dotlessHosts": "a host name without a dot is refused before any connection, localhost included; an IP address is fetched",
+    "sizeLimits": "a body over 10485760 bytes fails with the HTTP client's message 'maxContentLength size of 10485760 exceeded' and no helper request; HTML is converted from its first 1 MiB only; the helper reads 100000 characters, and the result adds a note naming the total length and the offset to read on",
+    "timeLimits": "a connection that sends nothing for 30 s fails with 'No data for 30s. The site or this network isn't answering.'; a fetch still sending at the deadline fails with 'Fetch did not complete within the {n}s deadline'. By static reading the deadline is 300000 ms and the silence limit 30000 ms, read from CLAUDE_CODE_WEBFETCH_DEADLINE_MS and CLAUDE_CODE_WEBFETCH_SILENCE_MS",
+    "cache": "a fetch of a URL fetched earlier in the session within the cache lifetime makes no page request but still asks the helper with the new prompt; another URL is fetched. By static reading the lifetime is 900000 ms, read from CLAUDE_CODE_WEBFETCH_CACHE_TTL_MS",
+    "pageRequest": "every page request has the method line and headers of authorization/web-tools-print.json's TLS case",
+    "toolResultKeyOrder": "tool_use_id, type, content for a fetch that returned, a redirect note or an error status, with no is_error member; type, content, is_error, tool_use_id for an error; cache_control follows",
+    "wildcards": "by static reading (chunk-1p5983y6.js, the rule matcher for domain: contents), a rule 'domain:*.{suffix}' needs at least one label before the suffix, and 'domain:*' matches every host; the three wildcard cases agree",
+    "providerRequests": "main requests to claude-opus-5-5 offering the 14 tool names; helper requests to claude-haiku-5-5 with no tools",
+    "loopbackOnly": "no comparator process held a connection to a non-loopback address in any run (TCP table polled every 25 ms); the proxy logger recorded no request from any run; the git stub logged nothing",
+    "files": "workspace empty; profile as print/json-result.json plus the saved binary files; temporary directory claude/ and the transient fswatch probe in some runs; no Credential Manager change"
+  },
+  "identity": {
+    "substitutions": [
+      "The page requests' User-Agent becomes ryuzi/<version> (ADR 0042).",
+      "{assistantName}: the comparator's assistant name in the WebFetch denial becomes Ryuzi's (ADR 0025, ADR 0003)."
+    ],
+    "deliberateDifference": "the domain check is skipped here by skipWebFetchPreflight; Ryuzi has no check to skip (ADR 0042)"
+  },
+  "normalizations": [
+    "{pagePort}, {closedPort} and {mockPort} are the loopback ports of the run; {profile}, {projectKey}, {sessionId}, {ms13} and {id6} the run's profile path, project key, session ID, 13-digit epoch milliseconds and 6-character random name.",
+    "The tool_result object is compared without its cache_control member. Usage, cost, timing and ID fields of the result object are not compared. Page-server records are compared without times and byte counts.",
+    "toolResults lists the tool_result of each call in order; a helper request sits between a fetch's tool_use and the next main request."
+  ],
+  "timings": "not compared; observed minimum and maximum of the two runs, evidence 0740e13f-463f-4f20-a6bf-b5d6bf0ab571: the silent case took 30.73–30.75 s from launch to exit, the deadline case 4.61–4.63 s and the default cache lifetime case 916.81–916.82 s",
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout (volatile fields removed), stderr, exit status, every request's model, tool names, roles and tool_results, the page-server and proxy records and every directory entry (the transient fswatch probe aside). Not covered: wildcard rules on host names (a fetch would need a name lookup outside loopback), wildcard rules in settings files, a redirect from https to http, Markdown served as text/markdown, an offset input, PDF pages, a body over 10485760 bytes with Content-Length known in advance compared with a streamed one, and the default 300 s deadline."
+}

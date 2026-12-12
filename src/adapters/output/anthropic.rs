@@ -3,17 +3,24 @@
 //! with its own User-Agent and sends no other client's headers (ADR 0017); the user's own
 //! `ANTHROPIC_CUSTOM_HEADERS` are sent after them.
 
+use std::cell::RefCell;
 use std::io::{self, BufRead, Read};
-use std::time::{Duration, Instant};
+use std::net::Shutdown;
+use std::time::Instant;
 
 use serde_json::{json, Map, Value};
 
 use super::http::{self, Endpoint};
+use super::sse::read_events;
 use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
-use crate::application::tools::{conform, ToolSpec};
+use crate::application::retry::{self, Interrupt, Streaming};
+use crate::application::tools::{kept, ToolSpec};
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
+use crate::domain::context::Context;
 use crate::domain::session::Message;
-use crate::domain::turn::{reminder, Reply, Timeline, TurnError, Usage};
+use crate::domain::turn::{
+    reminder, Answer, Block, Connection, Event, Limit, Part, Reply, Timeline, TurnError, Usage,
+};
 
 /// The Messages API version the request and stream follow.
 const API_VERSION: &str = "2023-06-01";
@@ -43,58 +50,14 @@ const INVALID_CUSTOM_HEADERS: &str =
 /// The base URL of the Anthropic API, which requests go to when `ANTHROPIC_BASE_URL` is unset.
 const DEFAULT_BASE_URL: &str = "https://api.anthropic.com";
 
-/// What a streamed reply reports as its events arrive, for print mode's stream-json records.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Event {
-    /// A content block of any type started.
-    BlockStart,
-    /// A thinking delta: its text, and the token estimate the event itself carries, if it is a
-    /// JSON number.
-    Thinking {
-        text: String,
-        estimated_tokens: Option<f64>,
-    },
-    /// A signature delta of a thinking block.
-    Signature(String),
-    /// A text or thinking block completed.
-    Block(Box<Part>),
-    /// A reply with no visible output is followed up with this text (ADR 0039).
-    FollowUp(&'static str),
-}
-
-/// A complete text or thinking block, with the message it belongs to: the message's ID and Model
-/// as `message_start` named them, the request ID the response's `request-id` header gave, if
-/// any, the usage reported so far, and `message_start`'s usage object as the Provider sent it,
-/// which the comparator copies into its records.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Part {
-    pub message_id: String,
-    pub model: String,
-    pub request_id: Option<String>,
-    pub usage: Usage,
-    pub started_usage: Option<String>,
-    pub block: Block,
-}
-
-/// A complete content block of a reply.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Block {
-    Text(String),
-    /// The Model's thinking, its signature, and how long the block took to stream.
-    Thinking {
-        thinking: String,
-        signature: String,
-        duration: Duration,
-    },
-    /// A tool use, its input as streamed.
-    ToolUse(ToolUse),
-}
-
 /// The Messages endpoint of one Anthropic-compatible server, or why this build cannot reach its
 /// base URL, with the environment's key, if any, and the user's custom headers, or the message
 /// that refuses them.
 pub struct Anthropic {
     endpoint: Result<Endpoint, String>,
+    /// The `host:port` of the base URL when it is not the Anthropic API's own, which the
+    /// comparator names in its messages for server errors.
+    gateway: Option<String>,
     api_key: Option<String>,
     custom_headers: Result<Vec<(String, String)>, String>,
 }
@@ -110,20 +73,21 @@ impl Anthropic {
     pub fn new(var: impl Fn(&str) -> Option<String>) -> Anthropic {
         let var = |name| var(name).filter(|value: &String| !value.is_empty());
         let base_url = var("ANTHROPIC_BASE_URL").unwrap_or_else(|| DEFAULT_BASE_URL.to_owned());
+        let endpoint = Endpoint::parse(&base_url).ok_or_else(|| {
+            format!("{base_url} is not a plain http:// URL, which this build cannot reach yet")
+        });
         Anthropic {
-            endpoint: Endpoint::parse(&base_url).ok_or_else(|| {
-                format!("{base_url} is not a plain http:// URL, which this build cannot reach yet")
-            }),
+            gateway: endpoint.as_ref().ok().map(Endpoint::host_header),
+            endpoint,
             api_key: var("ANTHROPIC_API_KEY"),
             custom_headers: custom_headers(&var("ANTHROPIC_CUSTOM_HEADERS").unwrap_or_default()),
         }
     }
 
-    /// The adapter print mode sends with: `None` when the key is missing or empty, or when the base
-    /// URL is unset or is not a plain `http://` URL.
-    pub fn from_vars(var: impl Fn(&str) -> Option<String>) -> Option<Anthropic> {
-        Some(Anthropic::new(var))
-            .filter(|anthropic| anthropic.endpoint.is_ok() && anthropic.api_key.is_some())
+    /// Whether this build can reach the base URL: a plain `http://` URL. An unset base URL is
+    /// `https://api.anthropic.com`, which it cannot reach yet.
+    pub fn reachable(&self) -> bool {
+        self.endpoint.is_ok()
     }
 
     /// The environment's key, which is kept for this process only (ADR 0010).
@@ -131,58 +95,88 @@ impl Anthropic {
         self.api_key.clone().map(Credential::api_key)
     }
 
-    /// Sends `messages`, the history and the prompt, to `model` with the environment's key,
-    /// offering `tools`, reports the stream's events to `event` as they arrive, and reads the
-    /// streamed reply to its end.
-    pub fn converse(
-        &self,
-        model: &str,
-        messages: &[Message],
-        tools: &[ToolSpec],
-        event: &mut dyn FnMut(Event),
-    ) -> Result<Reply, TurnError> {
-        let api_key = self.api_key.as_deref().unwrap_or_default();
-        let request = Outbound {
-            model,
-            messages,
-            tools,
-        };
-        self.send(&request, api_key, &mut |_| {}, event)
-    }
-
-    /// Sends `request` with `api_key`, reports each part of the reply to `delta` and the
-    /// stream's events to `event` as they arrive, and reads the reply to its end. A reply with no
-    /// visible output is followed up once, with the same messages and the follow-up's text, and
-    /// the Turn's reply is the follow-up's (ADR 0039).
+    /// Sends `request` with `api_key`, reports each part of the reply to `delta` and the stream's
+    /// events to `event` as they arrive, and reads the reply to its end. A reply with no visible
+    /// output is followed up once, with the same messages and the follow-up's text, and the Turn's
+    /// reply is the follow-up's (ADR 0039). Each request is retried before response content as
+    /// ADR 0009 rules (ADR 0040).
     fn send(
         &self,
         request: &Outbound<'_>,
         api_key: &str,
         delta: &mut dyn FnMut(Delta),
         event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
-        let reply = self.exchange(request, None, api_key, delta, event)?;
+        let mut exchange = Exchange {
+            request,
+            follow_up: None,
+            api_key,
+            streaming: Streaming::On,
+        };
+        let reply = self.attempts(&exchange, delta, event, interrupt)?;
         let Some(follow_up) = reply.follow_up() else {
             return Ok(reply);
         };
         event(Event::FollowUp(follow_up));
-        let next = self.exchange(request, Some(follow_up), api_key, delta, event)?;
+        exchange.follow_up = Some(follow_up);
+        let next = self.attempts(&exchange, delta, event, interrupt)?;
         Ok(reply.followed_by(next))
     }
 
-    /// One request of a Turn: `messages`, with `follow_up`'s text after the prompt when there is
-    /// one. A custom header value that cannot be sent, or a base URL this build cannot reach,
-    /// refuses the turn before any request. Once the response has started, a connection that ends
-    /// before the message is complete, by a reset or an orderly close, drops the Turn, which is
-    /// not re-sent (ADR 0009).
-    fn exchange(
+    /// Sends `request` with the retries ADR 0009 allows before response content, reporting each
+    /// wait to `delta` and `event`, and to `delta` each time the request goes out again.
+    fn attempts(
         &self,
-        request: &Outbound<'_>,
-        follow_up: Option<&str>,
-        api_key: &str,
+        request: &Exchange<'_>,
         delta: &mut dyn FnMut(Delta),
         event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
+        let sinks = RefCell::new((delta, event));
+        let mut first = true;
+        retry::send(
+            interrupt,
+            &mut |streaming| {
+                let mut sinks = sinks.borrow_mut();
+                let (delta, event) = &mut *sinks;
+                if !std::mem::take(&mut first) {
+                    delta(Delta::Resent);
+                }
+                let attempt = Exchange {
+                    streaming,
+                    ..*request
+                };
+                self.exchange(&attempt, *delta, *event, interrupt)
+            },
+            &mut |retrying| {
+                let mut sinks = sinks.borrow_mut();
+                (sinks.0)(Delta::Retry(retrying.clone()));
+                (sinks.1)(Event::Retry(retrying.clone()));
+            },
+        )
+    }
+
+    /// One attempt at one request of a Turn: its messages and tools, with `follow_up`'s text after
+    /// the prompt when there is one, streamed or not. A custom header value that cannot be sent,
+    /// or a base URL this build cannot reach, refuses the turn before any request. A failure
+    /// before any response content says how the request failed, for the retry rules. Once the
+    /// message has started, a connection that ends before the message is complete, by a reset or
+    /// an orderly close, drops the Turn, which is not re-sent (ADR 0009). `interrupt` closes the
+    /// connection.
+    fn exchange(
+        &self,
+        exchange: &Exchange<'_>,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        let Exchange {
+            request,
+            follow_up,
+            api_key,
+            streaming,
+        } = *exchange;
         let model = request.model;
         let custom_headers = self
             .custom_headers
@@ -192,7 +186,7 @@ impl Anthropic {
             .endpoint
             .as_ref()
             .map_err(|why| failed(format!("cannot reach the Provider: {why}")))?;
-        let body = request_body(request, follow_up);
+        let body = request_body(request, follow_up, streaming);
         let mut headers = vec![
             ("Accept", "application/json"),
             ("Content-Type", "application/json"),
@@ -207,24 +201,178 @@ impl Anthropic {
         );
         let target = endpoint.target("/v1/messages");
         let sent = Instant::now();
-        let response = http::post(endpoint, &target, &headers, body.as_bytes())
-            .map_err(|error| failed(format!("cannot reach the Provider: {error}")))?;
-        let status = response.status;
-        let request_id = request_id(|name| response.header(name));
-        let mut body = response.body();
-        if status != 200 {
-            let mut text = String::new();
-            let _ = body.read_to_string(&mut text);
-            return Err(TurnError::Answered {
-                status,
-                message: error_message(&text).unwrap_or(text),
+        let mut connected = |stream: &std::net::TcpStream| {
+            if let Ok(stream) = stream.try_clone() {
+                interrupt.on_set(Box::new(move || {
+                    let _ = stream.shutdown(Shutdown::Both);
+                }));
+            }
+        };
+        let outcome = http::post(endpoint, &target, &headers, body.as_bytes(), &mut connected)
+            .map_err(unreached)
+            .and_then(|response| {
+                let request_id = request_id(|name| response.header(name));
+                if response.status != 200 {
+                    return Err(self.answer(response, request_id));
+                }
+                match streaming {
+                    Streaming::On => {
+                        let mut stream = Stream::new(sent, model, request_id);
+                        stream.tools = request.tools.to_vec();
+                        read_events(response.body(), |data| stream.apply(data, delta, event))?;
+                        stream.finish(model)
+                    }
+                    Streaming::Off => {
+                        unstreamed(response.body(), sent, model, request_id, delta, event)
+                    }
+                }
             });
-        }
-        let mut stream = Stream::new(sent, model, request_id);
-        stream.tools = request.tools.to_vec();
-        read_events(body, |data| stream.apply(data, delta, event))?;
-        stream.finish(model)
+        interrupt.clear_close();
+        outcome.map_err(|error| match interrupt.is_set() {
+            true => TurnError::Interrupted,
+            false => error,
+        })
     }
+
+    /// The error status `response` answered with, read to its end.
+    fn answer(&self, response: http::Response, request_id: Option<String>) -> TurnError {
+        let headers: Vec<(&str, Option<String>)> = ANSWER_HEADERS
+            .iter()
+            .map(|name| (*name, response.header(name).map(str::to_owned)))
+            .collect();
+        let status = response.status;
+        let mut text = String::new();
+        let _ = response.body().read_to_string(&mut text);
+        let header = |name: &str| {
+            headers
+                .iter()
+                .find(|(other, _)| *other == name)
+                .and_then(|(_, value)| value.as_deref())
+        };
+        answered(status, header, &text, request_id, self.gateway.clone())
+    }
+}
+
+/// The headers of an error response that bear on a retry or on how the error is shown.
+const ANSWER_HEADERS: [&str; 4] = [
+    "retry-after",
+    "x-should-retry",
+    "anthropic-ratelimit-unified-representative-claim",
+    "anthropic-ratelimit-unified-reset",
+];
+
+/// The answer of an error `status` with `body`, its headers as `header` gives them: the error's
+/// message and type from the body (the whole body when it names no message), the request's ID,
+/// the `retry-after` and `x-should-retry` headers, the rate limit the Provider names as the one
+/// the request reached, and the server's `gateway`.
+fn answered<'a>(
+    status: u16,
+    header: impl Fn(&str) -> Option<&'a str>,
+    body: &str,
+    request_id: Option<String>,
+    gateway: Option<String>,
+) -> TurnError {
+    let owned = |name: &str| header(name).map(str::to_owned);
+    let limit = owned("anthropic-ratelimit-unified-representative-claim").map(|claim| Limit {
+        claim,
+        reset: header("anthropic-ratelimit-unified-reset")
+            .and_then(|reset| reset.trim().parse().ok()),
+    });
+    let parsed: Option<Value> = serde_json::from_str(body).ok();
+    let field = |name: &str| {
+        parsed
+            .as_ref()
+            .and_then(|parsed| parsed["error"][name].as_str())
+            .map(str::to_owned)
+    };
+    TurnError::Answered(Box::new(Answer {
+        status,
+        message: field("message").unwrap_or_else(|| body.to_owned()),
+        kind: field("type"),
+        request_id,
+        retry_after: owned("retry-after"),
+        should_retry: owned("x-should-retry"),
+        limit,
+        gateway,
+    }))
+}
+
+/// One request of a Turn: its content, the follow-up's text, if any, the key it is sent with, and
+/// whether it is streamed.
+#[derive(Clone, Copy)]
+struct Exchange<'a> {
+    request: &'a Outbound<'a>,
+    follow_up: Option<&'static str>,
+    api_key: &'a str,
+    streaming: Streaming,
+}
+
+/// How a request that got no response head failed: a refused connection, or one closed or reset
+/// before the status line. A response that is not HTTP is not one the retry rules know.
+fn unreached(failure: http::Failure) -> TurnError {
+    match failure {
+        http::Failure::Connect(error) if error.kind() == io::ErrorKind::ConnectionRefused => {
+            TurnError::Unreachable(Connection::Refused)
+        }
+        http::Failure::Connect(error) => {
+            TurnError::Unreachable(Connection::Other(error.to_string()))
+        }
+        http::Failure::Exchange(error) if error.kind() == io::ErrorKind::InvalidData => {
+            failed(format!("cannot reach the Provider: {error}"))
+        }
+        http::Failure::Exchange(_) => TurnError::Unreachable(Connection::Dropped),
+    }
+}
+
+/// The reply of a request sent without streaming: one JSON message, whose text blocks are reported
+/// to `delta` and `event` as completed blocks. A body cut before its end is a cut connection.
+fn unstreamed(
+    mut body: Box<dyn BufRead>,
+    sent: Instant,
+    model: &str,
+    request_id: Option<String>,
+    delta: &mut dyn FnMut(Delta),
+    event: &mut dyn FnMut(Event),
+) -> Result<Reply, TurnError> {
+    let mut text = String::new();
+    if body.read_to_string(&mut text).is_err() {
+        return Err(TurnError::Unreachable(Connection::Dropped));
+    }
+    let message: Value = serde_json::from_str(&text)
+        .map_err(|error| failed(format!("unreadable reply: {error}")))?;
+    let first_event = Instant::now();
+    let mut stream = Stream::new(sent, model, request_id);
+    stream.first_event = Some(first_event);
+    stream.started = true;
+    if let Some(id) = message["id"].as_str() {
+        stream.message_id = id.to_owned();
+    }
+    if let Some(served) = message["model"].as_str() {
+        stream.model = served.to_owned();
+    }
+    if message["usage"].is_object() {
+        stream.started_usage = Some(message["usage"].to_string());
+    }
+    stream.count(&message["usage"]);
+    let blocks = message["content"].as_array().cloned().unwrap_or_default();
+    for block in blocks.iter().filter(|block| block["type"] == "text") {
+        let text = block["text"].as_str().unwrap_or_default();
+        delta(Delta::BlockStart { thinking: false });
+        stream.push_text(Some(text), first_event, delta);
+        delta(Delta::BlockEnd);
+        stream.content.push(Content::Text(text.to_owned()));
+        event(Event::Block(Box::new(Part {
+            message_id: stream.message_id.clone(),
+            model: stream.model.clone(),
+            request_id: stream.request_id.clone(),
+            started_usage: stream.started_usage.clone(),
+            usage: stream.usage.clone(),
+            block: Block::Text(text.to_owned()),
+        })));
+    }
+    stream.stop_reason = message["stop_reason"].as_str().map(str::to_owned);
+    stream.complete = true;
+    stream.finish(model)
 }
 
 /// The Anthropic adapter as the shell's Provider. Its catalog is not read: login sends no request
@@ -247,25 +395,40 @@ impl Provider for Anthropic {
         request: &Request,
         credential: &Credential,
         delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
         let outbound = Outbound {
             model: &request.model,
             messages: &request.messages,
             tools: &request.tools,
+            context: &request.context,
         };
-        self.send(&outbound, credential.secret(), delta, &mut |_| {})
+        self.send(&outbound, credential.secret(), delta, event, interrupt)
     }
 }
 
-/// One request's content: the Model ID, unchanged, the messages and the tools offered.
+/// One request's content: the Model ID, unchanged, the messages, the tools offered and the
+/// context around the messages.
+#[derive(Clone, Copy)]
 struct Outbound<'a> {
     model: &'a str,
     messages: &'a [Message],
     tools: &'a [ToolSpec],
+    context: &'a Context,
 }
 
 fn failed(reason: String) -> TurnError {
     TurnError::Failed(reason)
+}
+
+/// A Turn whose stream ended before its message was complete, with the usage reported until
+/// then; its message names the variable the base URL comes from.
+fn dropped(usage: Usage) -> TurnError {
+    TurnError::Dropped {
+        usage: Box::new(usage),
+        gateway: "ANTHROPIC_BASE_URL",
+    }
 }
 
 /// `ANTHROPIC_CUSTOM_HEADERS`: one `Name: value` pair per line, at LF or CRLF. A line without a
@@ -325,45 +488,174 @@ fn line_break(value: &str) -> Option<String> {
     ))
 }
 
-/// The request: the Model ID unchanged, the messages, the tools offered with their input schemas
-/// when there are any, thinking off and a streamed reply. A text message is its one text block,
-/// and messages of the same role in a row join into one, as a user's prompt after an interrupted
-/// tool call joins the rejection (fixtures/terminal/esc-during-tool-call-120x40.json). A
-/// follow-up's prompt gains a LF and its text follows as a system reminder in the same message
+/// A message's content on the wire: a string, as the environment message and a mention's Read
+/// call are, a typed prompt alone in its message, or content blocks.
+enum Wire {
+    Text(String),
+    /// A prompt, sent as a string as the comparator sends an earlier typed prompt (lane TIP-tools,
+    /// evidence a75c6c38-89e8-4545-ad7d-9918c8819caf); a user message next to it joins it as one
+    /// text block.
+    Prompt(String),
+    Blocks(Vec<Value>),
+}
+
+impl Wire {
+    /// Whether a user message next to this one joins it: blocks and a prompt do.
+    fn joins(&self) -> bool {
+        matches!(self, Wire::Prompt(_) | Wire::Blocks(_))
+    }
+
+    /// This content as blocks, a prompt or a string as its one text block.
+    fn into_blocks(self) -> Vec<Value> {
+        match self {
+            Wire::Text(text) | Wire::Prompt(text) => vec![json!({"type": "text", "text": text})],
+            Wire::Blocks(blocks) => blocks,
+        }
+    }
+}
+
+/// The request: the Model ID unchanged, the messages, the system field, the tools offered with
+/// their input schemas when there are any, thinking off and a streamed reply, or with
+/// `Streaming::Off` the same request with `stream` false. A text message is its one text block,
+/// and block messages of the same role in a row join into one, as a user's prompt after an
+/// interrupted tool call joins the rejection (fixtures/terminal/esc-during-tool-call-120x40.json).
+/// A follow-up's prompt gains a LF and its text follows as a system reminder in the same message
 /// (fixtures/print/no-content-block-follow-up.json).
-fn request_body(request: &Outbound<'_>, follow_up: Option<&str>) -> String {
+///
+/// The context goes where the comparator puts it (fixtures/context/*-print.json, ADR 0044): its
+/// reminders open the first prompt's message, before the prompt and after any mention's Read
+/// result; its environment message follows that message; and its system blocks form the system
+/// field after the messages. The last block of the last message carries the comparator's one
+/// message cache marker, `cache_control` ephemeral, as its last member: a tool_result or a prompt
+/// that ends the request carries it (fixtures/context/read-tool-results-print.json,
+/// fixtures/print/stream-json-input-batching.json), and a block it ended in an earlier request no
+/// longer does (ancestor-local-user-print.json); a string message, and a typed prompt alone in its
+/// message, is sent as a string unless it is last, when it becomes one text block carrying it
+/// (prompt-sources-print.json; lane TIP-tools, evidence a75c6c38-89e8-4545-ad7d-9918c8819caf).
+/// Without an environment message, which takes the marker after the first prompt, a request of
+/// one message carries none on its blocks.
+fn request_body(request: &Outbound<'_>, follow_up: Option<&str>, streaming: Streaming) -> String {
     let messages = request.messages;
+    let context = request.context;
     let last = messages.len().saturating_sub(1);
+    let first_prompt = messages
+        .iter()
+        .position(|message| matches!(message, Message::User(_)));
     let text = |text: &str| json!({"type": "text", "text": text});
-    let mut wire: Vec<(&str, Vec<Value>)> = Vec::new();
+    let mut wire: Vec<(&str, Wire)> = Vec::new();
+    let mut environment_after = None;
     for (at, message) in messages.iter().enumerate() {
-        let (role, blocks) = match message {
-            Message::User(prompt) => (
-                "user",
-                match follow_up.filter(|_| at == last) {
+        let parts: Vec<(&str, Wire)> = match message {
+            Message::User(prompt) => {
+                let mut blocks: Vec<Value> = match Some(at) == first_prompt {
+                    true => context
+                        .reminders
+                        .iter()
+                        .map(|text| json!({"type": "text", "text": text}))
+                        .collect(),
+                    false => Vec::new(),
+                };
+                let content = match follow_up.filter(|_| at == last) {
                     Some(follow_up) => {
-                        vec![text(&format!("{prompt}\n")), text(&reminder(follow_up))]
+                        blocks.push(text(&format!("{prompt}\n")));
+                        blocks.push(text(&reminder(follow_up)));
+                        Wire::Blocks(blocks)
                     }
-                    None => vec![text(prompt)],
-                },
-            ),
-            Message::Assistant(reply) => ("assistant", vec![text(reply)]),
-            Message::AssistantBlocks(content) => ("assistant", content.iter().map(block).collect()),
-            Message::UserBlocks(content) => ("user", content.iter().map(block).collect()),
+                    None if blocks.is_empty() => Wire::Prompt(prompt.clone()),
+                    None => {
+                        blocks.push(text(prompt));
+                        Wire::Blocks(blocks)
+                    }
+                };
+                vec![("user", content)]
+            }
+            Message::Assistant(reply) => vec![("assistant", Wire::Blocks(vec![text(reply)]))],
+            Message::AssistantBlocks(content) => {
+                vec![(
+                    "assistant",
+                    Wire::Blocks(content.iter().map(block).collect()),
+                )]
+            }
+            Message::UserBlocks(content) => {
+                vec![("user", Wire::Blocks(content.iter().map(block).collect()))]
+            }
             // A system message keeps its place in the history, as the comparator sends the
             // working directories an answer added (fixtures/authorization/
             // bash-repeat-approval-120x40.json, the path case).
-            Message::System(update) => ("system", vec![text(update)]),
+            Message::System(update) => vec![("system", Wire::Text(update.clone()))],
+            // A mention's files, as if the Model had called Read: each call in a message of its
+            // own, then the results, which join the prompt's message
+            // (fixtures/context/file-mentions-print.json).
+            Message::Attached(files) => {
+                let mut parts: Vec<(&str, Wire)> = files
+                    .iter()
+                    .map(|file| ("user", Wire::Text(file.call())))
+                    .collect();
+                let results = files.iter().map(|file| text(&file.result())).collect();
+                parts.push(("user", Wire::Blocks(results)));
+                parts
+            }
         };
-        match wire.last_mut() {
-            Some((previous, joined)) if *previous == role => joined.extend(blocks),
-            _ => wire.push((role, blocks)),
+        for (role, content) in parts {
+            match wire.last_mut() {
+                Some((previous, joined))
+                    if *previous == role && joined.joins() && content.joins() =>
+                {
+                    let mut blocks =
+                        std::mem::replace(joined, Wire::Blocks(Vec::new())).into_blocks();
+                    blocks.extend(content.into_blocks());
+                    *joined = Wire::Blocks(blocks);
+                }
+                _ => wire.push((role, content)),
+            }
+        }
+        if Some(at) == first_prompt {
+            environment_after = Some(wire.len());
         }
     }
+    if let (Some(at), Some(environment)) = (environment_after, &context.environment) {
+        wire.insert(at, ("system", Wire::Text(environment.clone())));
+    }
+    let breakpoint = || json!({"type": "ephemeral"});
+    let count = wire.len();
+    let marked = count > 1;
     let messages: Vec<Value> = wire
         .into_iter()
-        .map(|(role, content)| json!({"role": role, "content": content}))
+        .enumerate()
+        .map(|(at, (role, content))| {
+            let content = match (content, marked && at + 1 == count) {
+                // A prompt alone in the request stays one text block, with no marker.
+                (Wire::Prompt(text), false) if !marked => json!([{"type": "text", "text": text}]),
+                (Wire::Text(text) | Wire::Prompt(text), false) => Value::from(text),
+                (Wire::Text(text) | Wire::Prompt(text), true) => {
+                    json!([{"type": "text", "text": text, "cache_control": breakpoint()}])
+                }
+                (Wire::Blocks(blocks), false) => Value::from(blocks),
+                (Wire::Blocks(mut blocks), true) => {
+                    if let Some(Value::Object(last)) = blocks.last_mut() {
+                        last.insert("cache_control".to_owned(), breakpoint());
+                    }
+                    Value::from(blocks)
+                }
+            };
+            json!({"role": role, "content": content})
+        })
         .collect();
+    let system = match context.system.as_slice() {
+        [] => String::new(),
+        blocks => {
+            let blocks: Vec<Value> = blocks
+                .iter()
+                .map(|block| match block.cached {
+                    true => {
+                        json!({"type": "text", "text": block.text, "cache_control": breakpoint()})
+                    }
+                    false => json!({"type": "text", "text": block.text}),
+                })
+                .collect();
+            format!(r#","system":{}"#, Value::from(blocks))
+        }
+    };
     let tools = match request.tools {
         [] => String::new(),
         tools => {
@@ -378,14 +670,17 @@ fn request_body(request: &Outbound<'_>, follow_up: Option<&str>) -> String {
         }
     };
     format!(
-        r#"{{"model":{},"messages":{}{tools},"max_tokens":{MAX_OUTPUT_TOKENS},"thinking":{{"type":"disabled"}},"stream":true}}"#,
+        r#"{{"model":{},"messages":{}{system}{tools},"max_tokens":{MAX_OUTPUT_TOKENS},"thinking":{{"type":"disabled"}},"stream":{}}}"#,
         Value::from(request.model),
-        Value::from(messages)
+        Value::from(messages),
+        streaming == Streaming::On
     )
 }
 
 /// A content block as the Messages API takes it. A tool_result's members follow the
-/// comparator's order: type, content, is_error, tool_use_id for a call that did not run;
+/// comparator's order: type, content, is_error, tool_use_id for a call that did not run or whose
+/// outcome is unknown (fixtures/sessions/print-killed-action.json, evidence
+/// ecb5d2b3-6730-4b17-8251-e077c08372ab);
 /// tool_use_id, type, content, then is_error when the tool's result says it, for one that ran
 /// (fixtures/authorization/bash-default-deny-print.json, bash-allowed-tools-print.json and
 /// write-default-and-accept-edits-print.json).
@@ -403,9 +698,10 @@ fn block(content: &Content) -> Value {
     }
 }
 
-/// A tool use's input as the comparator sends it back in the history: as conformed, except that
-/// an Edit's `replace_all` comes first (P20 differential: `{replace_all, file_path, old_string,
-/// new_string}` where the denial lists `{file_path, old_string, new_string, replace_all}`).
+/// A tool use's input as the comparator sends it back in the history: as the history keeps it
+/// (`kept`), except that an Edit's `replace_all` comes first (P20 differential: `{replace_all,
+/// file_path, old_string, new_string}` where the denial lists `{file_path, old_string,
+/// new_string, replace_all}`).
 fn echoed(call: &ToolUse) -> Map<String, Value> {
     match (call.name.as_str(), call.input.get("replace_all")) {
         ("Edit", Some(all)) => {
@@ -422,14 +718,24 @@ fn echoed(call: &ToolUse) -> Map<String, Value> {
     }
 }
 
+/// A tool_result's content: its text, or a list of one image block, `{type, source: {type, data,
+/// media_type}}` (fixtures/context/read-tool-results-print.json, the PNG case).
 fn tool_result(result: &ToolResult) -> Value {
     let ToolResult {
         tool_use_id,
         content,
+        image,
         outcome,
     } = result;
+    let content = match image {
+        Some(image) => json!([{
+            "type": "image",
+            "source": {"type": "base64", "data": image.data, "media_type": image.media_type},
+        }]),
+        None => Value::from(content.as_str()),
+    };
     match outcome {
-        Outcome::NotRun => json!({
+        Outcome::NotRun | Outcome::Unknown => json!({
             "type": "tool_result",
             "content": content,
             "is_error": true,
@@ -464,60 +770,6 @@ fn request_id<'a>(header: impl Fn(&str) -> Option<&'a str>) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The `error.message` of an API error body.
-fn error_message(body: &str) -> Option<String> {
-    let body: Value = serde_json::from_str(body).ok()?;
-    body["error"]["message"].as_str().map(str::to_owned)
-}
-
-/// Calls `apply` with the data of each server-sent event, in order, until the body ends or
-/// `apply` reports that the reply is complete or failed. Lines are read as UTF-8, any invalid
-/// sequence replaced. A connection cut by a reset or in the middle of a chunk ends the body like
-/// an orderly close: the stream then says whether its message was complete. Any other read error
-/// fails the Turn with its reason.
-fn read_events(
-    mut body: Box<dyn BufRead>,
-    mut apply: impl FnMut(&str) -> Result<bool, TurnError>,
-) -> Result<(), TurnError> {
-    let mut data = String::new();
-    let mut bytes = Vec::new();
-    loop {
-        bytes.clear();
-        let read = match body.read_until(b'\n', &mut bytes) {
-            Ok(read) => read,
-            Err(error) if is_cut(&error) => 0,
-            Err(error) => return Err(failed(format!("the reply stream broke off: {error}"))),
-        };
-        let line = String::from_utf8_lossy(&bytes);
-        let text = line.trim_end_matches(['\r', '\n']);
-        if read == 0 || text.is_empty() {
-            if !data.is_empty() && apply(&data)? {
-                return Ok(());
-            }
-            data.clear();
-            if read == 0 {
-                return Ok(());
-            }
-        } else if let Some(value) = text.strip_prefix("data:") {
-            if !data.is_empty() {
-                data.push('\n');
-            }
-            data.push_str(value.strip_prefix(' ').unwrap_or(value));
-        }
-        // `event:` names repeat the data's `type`; comments and other fields are ignored.
-    }
-}
-
-/// Whether a read error means the connection was cut: reset or aborted by the peer, or closed in
-/// the middle of a chunk.
-fn is_cut(error: &io::Error) -> bool {
-    use io::ErrorKind::{BrokenPipe, ConnectionAborted, ConnectionReset, UnexpectedEof};
-    matches!(
-        error.kind(),
-        ConnectionReset | ConnectionAborted | BrokenPipe | UnexpectedEof
-    )
-}
-
 /// A reply being assembled from its stream events.
 struct Stream {
     sent: Instant,
@@ -530,11 +782,13 @@ struct Stream {
     request_id: Option<String>,
     /// The usage object of `message_start`, as the Provider sent it.
     started_usage: Option<String>,
+    /// Whether message_start arrived: from then on the Provider has served the request.
+    started: bool,
     /// The text, thinking or tool use block being streamed.
-    block: Option<Streaming>,
+    block: Option<OpenBlock>,
     /// The completed blocks, in order.
     content: Vec<Content>,
-    /// The tools the request offered, whose schemas a tool use's input is conformed to.
+    /// The tools the request offered, whose schemas a tool use's input is kept to (`kept`).
     tools: Vec<ToolSpec>,
     /// Whether a content block of any type has started and not stopped.
     in_block: bool,
@@ -548,7 +802,7 @@ struct Stream {
 
 /// A block being streamed: its index and kind, its text so far (a tool use's input JSON as it
 /// arrives) and, for thinking, its signature, and when it started.
-struct Streaming {
+struct OpenBlock {
     index: u64,
     kind: Kind,
     text: String,
@@ -580,6 +834,7 @@ impl Stream {
             model: model.to_owned(),
             request_id,
             started_usage: None,
+            started: false,
             block: None,
             content: Vec::new(),
             tools: Vec::new(),
@@ -610,6 +865,7 @@ impl Stream {
         }
         match kind {
             Some("message_start") => {
+                self.started = true;
                 let message = &event["message"];
                 if let Some(id) = message["id"].as_str() {
                     self.message_id = id.to_owned();
@@ -643,7 +899,7 @@ impl Stream {
                         thinking: *kind == Kind::Thinking,
                     }),
                 }
-                self.block = Some(Streaming {
+                self.block = Some(OpenBlock {
                     index: event["index"].as_u64().unwrap_or_default(),
                     kind: kind.clone(),
                     text: String::new(),
@@ -724,7 +980,7 @@ impl Stream {
                                 text => serde_json::from_str::<Map<String, Value>>(text)
                                     .unwrap_or_default(),
                             };
-                            let call = conform(&ToolUse { id, name, input }, &self.tools);
+                            let call = kept(&ToolUse { id, name, input }, &self.tools);
                             delta(Delta::ToolUse(call.clone()));
                             self.content.push(Content::ToolUse(call.clone()));
                             Block::ToolUse(call)
@@ -850,12 +1106,16 @@ impl Stream {
 
     /// The complete reply to a request for `model`. The message is complete once message_stop
     /// arrived, or, as on the comparator, once message_delta gave a stop reason with no block
-    /// open and no content event after it. A stream that ended before then dropped the Turn,
-    /// with the usage reported until then.
+    /// open and no content event after it. A stream that ended before message_start was cut
+    /// before any response content (P08-dropped-stream.json's boundary); one that ended after it
+    /// and before the message was complete dropped the Turn, with the usage reported until then.
     fn finish(self, model: &str) -> Result<Reply, TurnError> {
         let complete = self.complete || (self.stop_reason_last && !self.in_block);
         let (true, Some(first_event)) = (complete, self.first_event) else {
-            return Err(TurnError::Dropped(Box::new(self.usage)));
+            return Err(match self.started {
+                false => TurnError::Cut,
+                true => dropped(self.usage),
+            });
         };
         Ok(Reply {
             model: model.to_owned(),
@@ -876,13 +1136,23 @@ impl Stream {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{self, BufRead};
+
     use super::*;
+
+    /// No context, as a request without a workspace has.
+    static NONE: Context = Context {
+        system: Vec::new(),
+        reminders: Vec::new(),
+        environment: None,
+    };
 
     fn outbound<'a>(model: &'a str, messages: &'a [Message]) -> Outbound<'a> {
         Outbound {
             model,
             messages,
             tools: &[],
+            context: &NONE,
         }
     }
 
@@ -910,8 +1180,9 @@ mod tests {
             model: "m",
             messages: &messages,
             tools,
+            context: &NONE,
         };
-        let body = request_body(&request, None);
+        let body = request_body(&request, None, Streaming::On);
         let names: Vec<String> = serde_json::from_str::<Map<String, Value>>(&body)
             .unwrap()
             .keys()
@@ -938,13 +1209,9 @@ mod tests {
         );
         assert_eq!(
             body["messages"][2]["content"].to_string(),
-            r#"[{"type":"tool_result","content":"No.","is_error":true,"tool_use_id":"t1"},{"type":"text","text":"[Request interrupted by user for tool use]\n"},{"type":"text","text":"Again."}]"#
+            r#"[{"type":"tool_result","content":"No.","is_error":true,"tool_use_id":"t1"},{"type":"text","text":"[Request interrupted by user for tool use]\n"},{"type":"text","text":"Again.","cache_control":{"type":"ephemeral"}}]"#
         );
-        let ran = |is_error| ToolResult {
-            tool_use_id: "t2".into(),
-            content: "ok".into(),
-            outcome: Outcome::Ran(is_error),
-        };
+        let ran = |is_error| ToolResult::ran("t2", "ok", is_error);
         assert_eq!(
             tool_result_json(&ran(Some(false))),
             r#"{"tool_use_id":"t2","type":"tool_result","content":"ok","is_error":false}"#
@@ -952,6 +1219,135 @@ mod tests {
         assert_eq!(
             tool_result_json(&ran(None)),
             r#"{"tool_use_id":"t2","type":"tool_result","content":"ok"}"#
+        );
+    }
+
+    /// The request's one message cache marker is the last member of its last block: the
+    /// tool_result that ends a tool loop's request (members tool_use_id, type, content,
+    /// cache_control, or type, content, is_error, tool_use_id, cache_control), a system message
+    /// that ends one, or a later prompt's follow-up reminder; no other block carries it, and a
+    /// request of the first prompt alone, whose marker the comparator puts on the environment
+    /// message after it, carries none (fixtures/context/read-tool-results-print.json,
+    /// ancestor-local-user-print.json, fixtures/print/no-content-block-follow-up.json and
+    /// stream-json-input-batching.json).
+    #[test]
+    fn the_last_block_of_the_request_carries_the_cache_marker() {
+        let marked = |messages: &[Message], follow_up: Option<&str>| {
+            let body: Value = serde_json::from_str(&request_body(
+                &outbound("m", messages),
+                follow_up,
+                Streaming::On,
+            ))
+            .unwrap();
+            let mut marks = Vec::new();
+            for (at, message) in body["messages"].as_array().unwrap().iter().enumerate() {
+                // A string carries no marker.
+                let Some(blocks) = message["content"].as_array() else {
+                    continue;
+                };
+                for (place, block) in blocks.iter().enumerate() {
+                    if let Some(mark) = block.get("cache_control") {
+                        assert_eq!(mark.to_string(), r#"{"type":"ephemeral"}"#);
+                        let names: Vec<&String> = block.as_object().unwrap().keys().collect();
+                        assert_eq!(names.last().unwrap().as_str(), "cache_control");
+                        marks.push((at, place, names.len()));
+                    }
+                }
+            }
+            marks
+        };
+        let call = ToolUse {
+            id: "t1".into(),
+            name: "Read".into(),
+            input: serde_json::from_str(r#"{"file_path":"a.txt"}"#).unwrap(),
+        };
+        let mut messages = vec![
+            Message::User("Go.".into()),
+            Message::AssistantBlocks(vec![Content::ToolUse(call)]),
+            Message::UserBlocks(vec![Content::ToolResult(ToolResult::ran(
+                "t1", "1\ta", None,
+            ))]),
+        ];
+        assert!(marked(&messages[..1], None).is_empty());
+        assert!(marked(&messages[..1], Some("Answer.")).is_empty());
+        assert_eq!(marked(&messages, None), [(2, 0, 4)]);
+        messages[2] =
+            Message::UserBlocks(vec![Content::ToolResult(ToolResult::not_run("t1", "No"))]);
+        assert_eq!(marked(&messages, None), [(2, 0, 5)]);
+        messages.push(Message::System("Added a folder.".into()));
+        assert_eq!(marked(&messages, None), [(3, 0, 3)]);
+        let prompts = [
+            Message::User("One.".into()),
+            Message::Assistant("Two.".into()),
+            Message::User("Three.".into()),
+        ];
+        assert_eq!(marked(&prompts, None), [(2, 0, 3)]);
+        assert_eq!(marked(&prompts, Some("Answer.")), [(2, 1, 3)]);
+    }
+
+    /// The comparator sends a typed prompt that is not the request's last message as a string,
+    /// and the last one as one text block with the marker; the first prompt's message keeps the
+    /// reminders as blocks, and a prompt after an interrupted call joins the rejection's message
+    /// (lane TIP-tools, evidence a75c6c38-89e8-4545-ad7d-9918c8819caf, repeat-ping: requests 5,
+    /// 6 and 8; P16-system-field.json).
+    #[test]
+    fn an_earlier_typed_prompt_is_sent_as_a_string() {
+        let context = Context {
+            system: Vec::new(),
+            reminders: vec!["<system-reminder>\nr\n</system-reminder>".into()],
+            environment: Some("env".into()),
+        };
+        let call = ToolUse {
+            id: "t1".into(),
+            name: "Bash".into(),
+            input: serde_json::from_str(r#"{"command":"mkdir m"}"#).unwrap(),
+        };
+        let messages = [
+            Message::User("One.".into()),
+            Message::Assistant("Two.".into()),
+            Message::User("Again.".into()),
+            Message::AssistantBlocks(vec![Content::ToolUse(call)]),
+            Message::UserBlocks(vec![Content::ToolResult(ToolResult::not_run("t1", "No."))]),
+            Message::User("Once more.".into()),
+        ];
+        let contents = |messages: &[Message]| -> Vec<String> {
+            let request = Outbound {
+                model: "m",
+                messages,
+                tools: &[],
+                context: &context,
+            };
+            let body: Value =
+                serde_json::from_str(&request_body(&request, None, Streaming::On)).unwrap();
+            body["messages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|message| message["content"].to_string())
+                .collect()
+        };
+        let text = |text: &str| format!(r#"{{"type":"text","text":"{text}"}}"#);
+        let marked = |text: &str| {
+            format!(r#"{{"type":"text","text":"{text}","cache_control":{{"type":"ephemeral"}}}}"#)
+        };
+        let reminder = text(r"<system-reminder>\nr\n</system-reminder>");
+        assert_eq!(
+            contents(&messages[..3]),
+            [
+                format!("[{reminder},{}]", text("One.")),
+                r#""env""#.to_owned(),
+                format!("[{}]", text("Two.")),
+                format!("[{}]", marked("Again.")),
+            ]
+        );
+        let all = contents(&messages);
+        assert_eq!(all[3], r#""Again.""#);
+        assert_eq!(
+            all[5],
+            format!(
+                r#"[{{"type":"tool_result","content":"No.","is_error":true,"tool_use_id":"t1"}},{}]"#,
+                marked("Once more.")
+            )
         );
     }
 
@@ -966,9 +1362,12 @@ mod tests {
     #[test]
     fn the_request_carries_the_prompt_unchanged_as_the_last_user_text_block() {
         let messages = [Message::User("Say \"hi\".\n".into())];
-        let body: Value =
-            serde_json::from_str(&request_body(&outbound("claude-opus-5-5", &messages), None))
-                .unwrap();
+        let body: Value = serde_json::from_str(&request_body(
+            &outbound("claude-opus-5-5", &messages),
+            None,
+            Streaming::On,
+        ))
+        .unwrap();
         assert_eq!(body["model"], "claude-opus-5-5");
         assert_eq!(body["messages"][0]["role"], "user");
         assert_eq!(body["messages"][0]["content"][0]["text"], "Say \"hi\".\n");
@@ -1159,13 +1558,15 @@ mod tests {
             Message::Assistant("Two.".into()),
             Message::User("Say hello.\n".into()),
         ];
-        let body: Value =
-            serde_json::from_str(&request_body(&outbound("m", &messages), Some("Nudge."))).unwrap();
+        let body: Value = serde_json::from_str(&request_body(
+            &outbound("m", &messages),
+            Some("Nudge."),
+            Streaming::On,
+        ))
+        .unwrap();
         let text = |text: &str| serde_json::json!({"type": "text", "text": text});
-        assert_eq!(
-            body["messages"][0]["content"],
-            serde_json::json!([text("One.")])
-        );
+        // An earlier prompt with no reminders is a string, as the comparator sends it.
+        assert_eq!(body["messages"][0]["content"], serde_json::json!("One."));
         assert_eq!(
             body["messages"][1]["content"],
             serde_json::json!([text("Two.")])
@@ -1174,8 +1575,99 @@ mod tests {
             body["messages"][2]["content"],
             serde_json::json!([
                 text("Say hello.\n\n"),
-                text("<system-reminder>\nNudge.\n</system-reminder>")
+                {
+                    "type": "text",
+                    "text": "<system-reminder>\nNudge.\n</system-reminder>",
+                    "cache_control": {"type": "ephemeral"}
+                }
             ])
+        );
+    }
+
+    /// The context goes where the comparator puts it (fixtures/context/*-print.json, ADR 0044):
+    /// the system field after the messages, the reminders before the first prompt and after a
+    /// mention's Read result, the environment message after the first prompt's message as a
+    /// string, and the cache breakpoint on the last block of the last message.
+    #[test]
+    fn the_context_goes_where_the_comparator_puts_it() {
+        use crate::domain::context::{Attachment, SystemBlock};
+        let context = Context {
+            system: vec![
+                SystemBlock {
+                    text: "client".into(),
+                    cached: false,
+                },
+                SystemBlock {
+                    text: "identity".into(),
+                    cached: true,
+                },
+            ],
+            reminders: vec!["r1".into(), "r2".into()],
+            environment: Some("env".into()),
+        };
+        let attached = Attachment {
+            path: std::path::PathBuf::from(r"D:\w\a.txt"),
+            numbered: "1\ta".into(),
+        };
+        let messages = [
+            Message::Attached(vec![attached.clone()]),
+            Message::User("One.".into()),
+            Message::Assistant("Two.".into()),
+            Message::User("Three.".into()),
+        ];
+        let request = Outbound {
+            model: "m",
+            messages: &messages,
+            tools: &[],
+            context: &context,
+        };
+        let body = request_body(&request, None, Streaming::On);
+        let names: Vec<String> = serde_json::from_str::<Map<String, Value>>(&body)
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "model",
+                "messages",
+                "system",
+                "max_tokens",
+                "thinking",
+                "stream"
+            ]
+        );
+        let body: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(
+            body["system"],
+            serde_json::json!([
+                {"type": "text", "text": "client"},
+                {"type": "text", "text": "identity", "cache_control": {"type": "ephemeral"}}
+            ])
+        );
+        let text = |text: &str| serde_json::json!({"type": "text", "text": text});
+        assert_eq!(
+            body["messages"],
+            serde_json::json!([
+                {"role": "user", "content": attached.call()},
+                {"role": "user", "content": [text(&attached.result()), text("r1"), text("r2"), text("One.")]},
+                {"role": "system", "content": "env"},
+                {"role": "assistant", "content": [text("Two.")]},
+                {"role": "user", "content": [{"type": "text", "text": "Three.", "cache_control": {"type": "ephemeral"}}]},
+            ])
+        );
+        // A string message that is last becomes one text block carrying the breakpoint.
+        let messages = [Message::User("One.".into())];
+        let request = Outbound {
+            messages: &messages,
+            ..request
+        };
+        let body: Value =
+            serde_json::from_str(&request_body(&request, None, Streaming::On)).unwrap();
+        assert_eq!(
+            body["messages"][1]["content"],
+            serde_json::json!([{"type": "text", "text": "env", "cache_control": {"type": "ephemeral"}}])
         );
     }
 
@@ -1186,8 +1678,22 @@ mod tests {
             Message::Assistant("Two.".into()),
             Message::User("Three.".into()),
         ];
-        let body: Value =
-            serde_json::from_str(&request_body(&outbound("m", &messages), None)).unwrap();
+        let body: Value = serde_json::from_str(&request_body(
+            &outbound("m", &messages),
+            None,
+            Streaming::On,
+        ))
+        .unwrap();
+        // Without streaming, the same request with stream false.
+        let unstreamed: Value = serde_json::from_str(&request_body(
+            &outbound("m", &messages),
+            None,
+            Streaming::Off,
+        ))
+        .unwrap();
+        let mut streamed = body.clone();
+        streamed["stream"] = Value::Bool(false);
+        assert_eq!(unstreamed, streamed);
         assert_eq!(body["messages"][1]["role"], "assistant");
         assert_eq!(body["messages"][1]["content"][0]["text"], "Two.");
         assert_eq!(body["messages"][2]["role"], "user");
@@ -1236,7 +1742,7 @@ mod tests {
             output_tokens: 1,
             ..Usage::default()
         };
-        assert_eq!(result.unwrap_err(), TurnError::Dropped(Box::new(usage)));
+        assert_eq!(result.unwrap_err(), dropped(usage));
         let broken = std::io::BufReader::new(Failing(
             Some(b"data: {\"type\":\"message_start\",\"message\":{\"usage\":{}}}\n\n"),
             io::ErrorKind::ConnectionReset,
@@ -1246,11 +1752,9 @@ mod tests {
             stream.apply(event, &mut |_| {}, &mut |_| {})
         })
         .unwrap();
-        assert_eq!(
-            stream.finish("m").unwrap_err(),
-            TurnError::Dropped(Box::default())
-        );
-        assert_eq!(events("").unwrap_err(), TurnError::Dropped(Box::default()));
+        assert_eq!(stream.finish("m").unwrap_err(), dropped(Usage::default()));
+        // A body that ends before message_start was cut before any response content.
+        assert_eq!(events("").unwrap_err(), TurnError::Cut);
     }
 
     /// Once message_delta has given a stop reason, with no block open and no content event after
@@ -1313,7 +1817,7 @@ mod tests {
             ] {
                 assert_eq!(
                     read(wire.clone(), cut).map(|reply| reply.text),
-                    Err(TurnError::Dropped(Box::new(usage.clone()))),
+                    Err(dropped(usage.clone())),
                     "cut {cut}: {wire}"
                 );
             }
@@ -1356,7 +1860,7 @@ mod tests {
         ] {
             assert_eq!(
                 read(Failing(Some(start), kind)),
-                Err(TurnError::Dropped(Box::default())),
+                Err(dropped(Usage::default())),
                 "{kind:?}"
             );
         }
@@ -1561,18 +2065,34 @@ mod tests {
         );
         let refused = Anthropic {
             endpoint: Ok(Endpoint::parse("http://127.0.0.1:9").unwrap()),
+            gateway: None,
             api_key: Some("k".to_owned()),
             custom_headers: custom_headers("X-C09-Ctl: a\rb"),
         };
+        let request = Request {
+            model: "m".into(),
+            messages: vec![Message::User("hi".into())],
+            tools: vec![],
+            context: Default::default(),
+        };
         assert!(matches!(
-            refused.converse("m", &[Message::User("hi".into())], &[], &mut |_| {}),
+            refused.stream(
+                &request,
+                &Credential::api_key("k"),
+                &mut |_| {},
+                &mut |_| {},
+                &Interrupt::default()
+            ),
             Err(TurnError::Invalid(_))
         ));
     }
 
-    /// The shell's Provider exists without a key or a reachable base URL; print mode needs both.
+    /// The Provider exists without a key, which gives no access, and without a base URL this build
+    /// can reach: an unset one is https://api.anthropic.com, and only a plain http:// URL is
+    /// reached. Print mode with a key refuses a base URL it cannot reach (ADR 0036's restatement of
+    /// P06-cli-resolution.json).
     #[test]
-    fn the_shell_has_the_provider_without_a_key_and_print_mode_needs_one_and_an_http_url() {
+    fn the_provider_exists_without_a_key_and_reaches_only_a_plain_http_url() {
         let vars = |pairs: &'static [(&'static str, &'static str)]| {
             move |name: &str| {
                 pairs
@@ -1585,7 +2105,9 @@ mod tests {
             ("ANTHROPIC_API_KEY", "k"),
             ("ANTHROPIC_BASE_URL", "http://127.0.0.1:9"),
         ]);
-        assert!(Anthropic::from_vars(http).is_some());
+        let reached = Anthropic::new(http);
+        assert!(reached.reachable());
+        assert_eq!(reached.credential(), Some(Credential::api_key("k")));
         let unconfigured: [&'static [(&str, &str)]; 4] = [
             &[("ANTHROPIC_BASE_URL", "http://127.0.0.1:9")],
             &[
@@ -1598,14 +2120,14 @@ mod tests {
                 ("ANTHROPIC_BASE_URL", "https://127.0.0.1:9/"),
             ],
         ];
-        for pairs in unconfigured {
-            assert!(Anthropic::from_vars(vars(pairs)).is_none(), "{pairs:?}");
+        for pairs in &unconfigured[..2] {
+            let anthropic = Anthropic::new(vars(pairs));
+            assert!(anthropic.reachable(), "{pairs:?}");
+            assert_eq!(anthropic.credential(), None, "{pairs:?}");
         }
-        assert!(
-            Anthropic::new(vars(&[("ANTHROPIC_BASE_URL", "http://127.0.0.1:9")]))
-                .credential()
-                .is_none()
-        );
+        for pairs in &unconfigured[2..] {
+            assert!(!Anthropic::new(vars(pairs)).reachable(), "{pairs:?}");
+        }
         // A request to a base URL this build cannot reach fails before anything is sent.
         for (pairs, url) in [
             (unconfigured[2], "https://api.anthropic.com"),
@@ -1617,12 +2139,20 @@ mod tests {
                 model: "m".into(),
                 messages: vec![Message::User("hi".into())],
                 tools: vec![],
+                context: Default::default(),
             };
+            let key = Credential::api_key("k");
             assert_eq!(
                 anthropic
-                    .stream(&request, &Credential::api_key("k"), &mut |_| {})
-                    .map(|reply| reply.text),
-                Err(TurnError::Failed(format!(
+                    .stream(
+                        &request,
+                        &key,
+                        &mut |_| {},
+                        &mut |_| {},
+                        &Interrupt::default()
+                    )
+                    .err(),
+                Some(TurnError::Failed(format!(
                     "cannot reach the Provider: {url} is not a plain http:// URL, which this \
                      build cannot reach yet"
                 )))
@@ -1630,10 +2160,96 @@ mod tests {
         }
     }
 
+    /// An error answer names the body's message and type, or the whole body when it is not an
+    /// API error; the headers that bear on a retry, as sent; and the rate limit of a rejected
+    /// request (fixtures/print/rate-limit-unified-429.json).
     #[test]
-    fn api_error_bodies_name_their_message() {
+    fn error_answers_name_their_message_type_and_retry_headers() {
         let body = r#"{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}"#;
-        assert_eq!(error_message(body).as_deref(), Some("invalid x-api-key"));
-        assert_eq!(error_message("not json"), None);
+        let none = |_: &str| None;
+        let TurnError::Answered(answer) = answered(401, none, body, Some("req_1".into()), None)
+        else {
+            panic!("not an answer");
+        };
+        assert_eq!(
+            *answer,
+            Answer {
+                status: 401,
+                message: "invalid x-api-key".into(),
+                kind: Some("authentication_error".into()),
+                request_id: Some("req_1".into()),
+                ..Answer::default()
+            }
+        );
+        let TurnError::Answered(answer) = answered(502, none, "Bad gateway", None, None) else {
+            panic!("not an answer");
+        };
+        assert_eq!(
+            (answer.message.as_str(), answer.kind),
+            ("Bad gateway", None)
+        );
+        let headers = [
+            ("retry-after", "2"),
+            ("x-should-retry", "false"),
+            (
+                "anthropic-ratelimit-unified-representative-claim",
+                "five_hour",
+            ),
+            ("anthropic-ratelimit-unified-reset", "1800000000"),
+        ];
+        let header = |name: &str| {
+            headers
+                .iter()
+                .find(|(other, _)| *other == name)
+                .map(|(_, value)| *value)
+        };
+        let gateway = Some("127.0.0.1:9".to_owned());
+        let TurnError::Answered(answer) = answered(429, header, body, None, gateway.clone()) else {
+            panic!("not an answer");
+        };
+        assert_eq!(answer.retry_after.as_deref(), Some("2"));
+        assert_eq!(answer.should_retry.as_deref(), Some("false"));
+        assert_eq!(
+            answer.limit,
+            Some(Limit {
+                claim: "five_hour".into(),
+                reset: Some(1_800_000_000)
+            })
+        );
+        assert_eq!(answer.gateway, gateway);
+    }
+
+    /// A request sent without streaming gets one JSON message: its text blocks are reported as
+    /// completed blocks and joined into the reply, with its usage and stop reason.
+    #[test]
+    fn an_unstreamed_reply_is_read_from_one_json_message() {
+        let body = r#"{"id":"msg_1","type":"message","role":"assistant","model":"served","content":[{"type":"text","text":"Hello "},{"type":"text","text":"world."}],"stop_reason":"end_turn","usage":{"input_tokens":12,"output_tokens":5}}"#;
+        let (mut parts, mut blocks) = (Vec::new(), Vec::new());
+        let reply = unstreamed(
+            Box::new(body.as_bytes()),
+            Instant::now(),
+            "m",
+            Some("req_1".into()),
+            &mut |delta| parts.push(delta),
+            &mut |event| {
+                if let Event::Block(part) = event {
+                    blocks.push(*part)
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!(reply.text, "Hello world.");
+        assert_eq!(reply.stop_reason.as_deref(), Some("end_turn"));
+        assert_eq!(
+            (reply.usage.input_tokens, reply.usage.output_tokens),
+            (12, 5)
+        );
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[1].block, Block::Text("world.".into()));
+        assert_eq!(
+            (blocks[0].message_id.as_str(), blocks[0].model.as_str()),
+            ("msg_1", "served")
+        );
+        assert_eq!(parts[0], Delta::BlockStart { thinking: false });
     }
 }

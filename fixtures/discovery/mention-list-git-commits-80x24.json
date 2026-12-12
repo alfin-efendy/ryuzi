@@ -252,7 +252,7 @@
       "row": 21,
       "column": 8
      },
-     "note": "the common prefix 'src' is no longer than the query, so Tab inserts the selected entry 'src\\' with no space and closes the list. No suggestion follows for '@src\\', since the tracked paths use '/'"
+     "note": "the common prefix 'src' is no longer than the query, so Tab inserts the selected entry 'src\\' and one space, so the drawn cursor is on the cell after the space, and closes the list (corrected in wave 9: fixtures/discovery/mention-folder-insert-git-80x24.json, evidence 9aed815f-5ed5-434b-a323-8bcdd12e8ad0). No suggestion follows for '@src\\', since the tracked paths use '/'"
     },
     {
      "input": {

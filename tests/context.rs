@@ -1,0 +1,1689 @@
+//! P16 in print mode: the context a request carries besides the conversation, checked against
+//! C07's print fixtures with the packaged binary and `tools/mock-provider` (seams S1, S3 and S4).
+//! Ryuzi reads `AGENTS.md` where the comparator reads `CLAUDE.md` (ADR 0026), loads imports from
+//! outside the workspace only with `hasAgentsMdExternalIncludesApproved` (ADR 0043), and shapes the
+//! system field as the comparator does with its own text (ADR 0044). Each case varies one input,
+//! the working root, an added directory, the prompt source or an attachment, and inspects the
+//! request at the mock.
+
+mod common;
+
+use std::env;
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+use common::json::{quote, Json};
+use common::mock::{tool_use_script, MockProvider};
+use common::FreshDirs;
+
+/// The dummy key the adapter is given.
+const DUMMY_KEY: &str = "sk-ant-mock-not-a-real-key";
+/// The Model the fixtures' requests name, given through `ANTHROPIC_MODEL` (ADR 0020).
+const MODEL: &str = "claude-opus-5-5";
+/// The prompt the fixtures send.
+const PROMPT: &str = "Reply with one line.";
+/// How Ryuzi's instructions reminder starts (ADR 0025: its preamble is Ryuzi's own).
+const INSTRUCTIONS: &str = "<system-reminder>\nInstructions from the user and from this project \
+                            follow.";
+/// How Ryuzi's attribution reminder starts.
+const ATTRIBUTION: &str = "<system-reminder>\nCommit and pull request attribution:";
+/// How Ryuzi's git context reminder starts.
+const GIT_CONTEXT: &str = "<system-reminder>\nThe repository as it was when this conversation \
+                           started";
+/// How a mention's Read result starts, and its Read call.
+const READ_RESULT: &str = "<system-reminder>\nThe Read tool returned:\n";
+const READ_CALL: &str = "<system-reminder>\nThe Read tool was called with this input: ";
+/// Ryuzi's labels for the source kinds (ADR 0025), as the reminder writes them.
+const LABELS: [(&str, &str); 3] = [
+    ("user", "the user's own instructions for every project"),
+    ("project", "project instructions, shared with the project"),
+    ("local", "the user's private instructions for this project"),
+];
+
+/// Expected sources as written in a case: each one's path in the probe folder, kind and text.
+type Wanted = Vec<(&'static str, &'static str, String)>;
+/// A mention case: its name, the prompt, the files placed and the file it attaches with its
+/// numbered text, if any.
+type MentionCase = (
+    &'static str,
+    &'static str,
+    Vec<(&'static str, Vec<u8>)>,
+    Option<(&'static str, &'static str)>,
+);
+
+/// Probe-owned instruction text for `tag`, ending with one LF as the fixtures' files do.
+fn marker(tag: &str) -> String {
+    format!("P16 probe marker {tag}: this line is probe-owned instruction text.\n")
+}
+
+/// One run's inputs: the arguments after the executable, the working directory and the files,
+/// each relative to the probe folder that holds `workspace`, `home` and `config` (the profile),
+/// extra environment variables, stdin, queued mock scripts, the profile's state file, and
+/// whether git is on PATH.
+struct Case {
+    argv: Vec<String>,
+    cwd: String,
+    files: Vec<(String, String)>,
+    env: Vec<(&'static str, String)>,
+    stdin: String,
+    scripts: Vec<String>,
+    state: Option<String>,
+    git: bool,
+}
+
+impl Case {
+    /// `-p` and the fixtures' prompt in `workspace`, with `files`.
+    fn new(files: &[(&str, String)]) -> Case {
+        Case {
+            argv: vec!["-p".into(), PROMPT.into()],
+            cwd: "workspace".into(),
+            files: files
+                .iter()
+                .map(|(path, text)| (path.to_string(), text.clone()))
+                .collect(),
+            env: Vec::new(),
+            stdin: String::new(),
+            scripts: Vec::new(),
+            state: None,
+            git: false,
+        }
+    }
+
+    fn cwd(mut self, cwd: &str) -> Case {
+        self.cwd = cwd.into();
+        self
+    }
+
+    fn env(mut self, name: &'static str, value: &str) -> Case {
+        self.env.push((name, value.into()));
+        self
+    }
+
+    fn args(mut self, args: &[&str]) -> Case {
+        self.argv.extend(args.iter().map(|arg| arg.to_string()));
+        self
+    }
+}
+
+/// A finished run: its output, the Messages requests the mock logged and the probe folder.
+struct Run {
+    output: Output,
+    requests: Vec<Json>,
+    dirs: FreshDirs,
+    cwd: PathBuf,
+    workspace_before: Vec<String>,
+}
+
+impl Run {
+    fn stdout(&self) -> String {
+        String::from_utf8_lossy(&self.output.stdout).into_owned()
+    }
+
+    fn stderr(&self) -> String {
+        String::from_utf8_lossy(&self.output.stderr).into_owned()
+    }
+
+    fn bodies(&self) -> Vec<Json> {
+        self.requests
+            .iter()
+            .map(|request| Json::parse(request["bodyUtf8"].str()))
+            .collect()
+    }
+
+    /// `relative`'s absolute path in the probe folder, with backslashes.
+    fn path(&self, relative: &str) -> String {
+        self.dirs
+            .harness()
+            .join(relative.replace('/', "\\"))
+            .display()
+            .to_string()
+    }
+
+    /// Fails unless the run answered as every successful case of the fixtures does: `requests`
+    /// requests, `Mock reply.` and LF, an empty stderr, exit 0, and the working directory left as
+    /// it was.
+    fn assert_answered(&self, requests: usize, name: &str) {
+        assert_eq!(self.stdout(), "Mock reply.\n", "{name}: {}", self.stderr());
+        assert_eq!(self.stderr(), "", "{name}");
+        assert_eq!(self.output.status.code(), Some(0), "{name}");
+        assert_eq!(self.requests.len(), requests, "{name}");
+        assert_eq!(
+            common::entries_of(&self.cwd),
+            self.workspace_before,
+            "{name}: the working directory changed"
+        );
+    }
+}
+
+/// Runs `case` in a fresh probe folder.
+fn run(case: &Case) -> Run {
+    run_in(FreshDirs::new(), case)
+}
+
+/// Runs `case` in `dirs`, a probe folder made before the case's files were chosen, against the
+/// mock, which streams 'Mock reply.' after any queued scripts.
+fn run_in(dirs: FreshDirs, case: &Case) -> Run {
+    let root = dirs.harness().to_path_buf();
+    for (relative, text) in &case.files {
+        let file = root.join(relative);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    }
+    let cwd = root.join(&case.cwd);
+    fs::create_dir_all(&cwd).unwrap();
+    if let Some(state) = &case.state {
+        fs::write(dirs.dir("config").join(".ryuzi.json"), state).unwrap();
+    }
+    let workspace_before = common::entries_of(&cwd);
+    let mut mock_args = vec!["--reply".to_owned(), "Mock reply.".to_owned()];
+    for (index, script) in case.scripts.iter().enumerate() {
+        let file = root.join(format!("queue-{}.sse", index + 1));
+        fs::write(&file, script).unwrap();
+        mock_args.push("--queue-events".to_owned());
+        mock_args.push(file.to_string_lossy().into_owned());
+    }
+    let mock_args: Vec<&str> = mock_args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(&root, &mock_args);
+    let mut command = dirs.command(&case.argv);
+    command
+        .current_dir(&cwd)
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+        .env("ANTHROPIC_MODEL", MODEL)
+        .env("ANTHROPIC_BASE_URL", mock.base_url())
+        .envs(dirs.git_guard());
+    if case.git {
+        command.env("PATH", system_path_with_git());
+    }
+    for (name, value) in &case.env {
+        command.env(name, value);
+    }
+    let output = feed(&mut command, &case.stdin);
+    assert_eq!(dirs.ssh_log(), "", "git tried ssh");
+    Run {
+        output,
+        requests: mock
+            .finish()
+            .into_iter()
+            .filter(|request| request["path"].str() == "/v1/messages")
+            .collect(),
+        dirs,
+        cwd,
+        workspace_before,
+    }
+}
+
+/// Starts `command` with piped streams, writes `stdin` and closes it, and waits for the output.
+fn feed(command: &mut Command, stdin: &str) -> Output {
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("launch the packaged binary");
+    let mut input = child.stdin.take().unwrap();
+    input.write_all(stdin.as_bytes()).unwrap();
+    drop(input);
+    child.wait_with_output().unwrap()
+}
+
+/// The folder that holds git, from the test's own PATH.
+fn git_folder() -> PathBuf {
+    let path = env::var_os("PATH").expect("PATH");
+    env::split_paths(&path)
+        .find(|folder| folder.join("git.exe").is_file())
+        .expect("git on PATH")
+}
+
+/// The Windows system folders and git's, as the git fixtures' PATH is.
+fn system_path_with_git() -> String {
+    format!(r"C:\Windows\System32;C:\Windows;{}", git_folder().display())
+}
+
+/// Runs git in `dir` with no system or global configuration and fixed dates.
+fn git(dir: &Path, home: &Path, args: &[&str]) {
+    let status = Command::new(git_folder().join("git.exe"))
+        .args(args)
+        .current_dir(dir)
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", home.join("no-such-gitconfig"))
+        .env("GIT_AUTHOR_DATE", "2026-12-01T00:00:00Z")
+        .env("GIT_COMMITTER_DATE", "2026-12-01T00:00:00Z")
+        .stdout(Stdio::null())
+        .status()
+        .expect("run git");
+    assert!(status.success(), "git {args:?}");
+}
+
+/// A message's blocks: its content array, or one text block for string content.
+fn blocks(message: &Json) -> Vec<Json> {
+    match &message["content"] {
+        Json::String(text) => vec![Json::Object(vec![
+            ("type".into(), Json::String("text".into())),
+            ("text".into(), Json::String(text.clone())),
+        ])],
+        content => content.array().to_vec(),
+    }
+}
+
+/// What each block of `message` is: `instructions`, `git`, `attribution`, `read result`, or the
+/// text itself.
+fn kinds(message: &Json) -> Vec<String> {
+    blocks(message)
+        .iter()
+        .map(|block| {
+            let text = block["text"].str();
+            let kind = if text.starts_with(INSTRUCTIONS) {
+                "instructions"
+            } else if text.starts_with(GIT_CONTEXT) {
+                "git"
+            } else if text.starts_with(ATTRIBUTION) {
+                "attribution"
+            } else if text.starts_with(READ_RESULT) {
+                "read result"
+            } else {
+                text
+            };
+            kind.to_owned()
+        })
+        .collect()
+}
+
+/// The roles of a request's messages.
+fn roles(body: &Json) -> Vec<String> {
+    body["messages"]
+        .array()
+        .iter()
+        .map(|message| message["role"].str().to_owned())
+        .collect()
+}
+
+/// The instruction sources of a request's instructions reminder, in order: each one's path, kind
+/// and text. Ryuzi sends each file's text trimmed, as the comparator does.
+fn sources(body: &Json) -> Vec<(String, String, String)> {
+    let first = &body["messages"].array()[0];
+    let Some(block) = blocks(first)
+        .into_iter()
+        .find(|block| block["text"].str().starts_with(INSTRUCTIONS))
+    else {
+        return Vec::new();
+    };
+    let text = block["text"].str();
+    let inner = text
+        .strip_suffix("\n</system-reminder>")
+        .expect("the reminder's end");
+    inner
+        .split("\n\nContents of ")
+        .skip(1)
+        .map(|entry| {
+            let (head, text) = entry.split_once(":\n\n").expect("a source's head");
+            let (path, label) = head.rsplit_once(" (").expect("a source's label");
+            let label = label.strip_suffix(')').unwrap();
+            let kind = LABELS
+                .iter()
+                .find(|(_, text)| *text == label)
+                .unwrap_or_else(|| panic!("unknown label {label:?}"))
+                .0;
+            (path.to_owned(), kind.to_owned(), text.to_owned())
+        })
+        .collect()
+}
+
+/// `(path, kind, text)` for the expected sources, the text trimmed as sent.
+fn expect(run: &Run, sources: &[(&str, &str, &str)]) -> Vec<(String, String, String)> {
+    sources
+        .iter()
+        .map(|(path, kind, text)| (run.path(path), kind.to_string(), text.trim().to_owned()))
+        .collect()
+}
+
+/// The environment message's text: the system message after the first prompt's message.
+fn environment(body: &Json) -> String {
+    let message = body["messages"]
+        .array()
+        .iter()
+        .find(|message| message["role"].str() == "system")
+        .expect("an environment message")
+        .clone();
+    blocks(&message)[0]["text"].str().to_owned()
+}
+
+/// The fixtures' recorded environment lines: the working directories and whether it is a
+/// repository.
+fn environment_lines(body: &Json) -> Vec<String> {
+    environment(body)
+        .lines()
+        .filter(|line| {
+            [
+                " - Primary working directory: ",
+                " - Is a git repository: ",
+                " - Additional working directories:",
+                "  - ",
+            ]
+            .iter()
+            .any(|start| line.starts_with(start))
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The fixtures' recorded lines for working directory `ws` outside a repository.
+fn plain_environment(ws: &str) -> Vec<String> {
+    vec![
+        format!(" - Primary working directory: {ws}"),
+        " - Is a git repository: false".to_owned(),
+    ]
+}
+
+/// fixtures/context/instruction-files-print.json, with Ryuzi's file names (ADR 0026): the
+/// workspace's AGENTS.md is sent as a project source in the instructions reminder, before the
+/// attribution reminder and the prompt; the parent's comes first; `.ryuzi/AGENTS.md` takes
+/// `.claude/CLAUDE.md`'s place; an import follows the file that imports it; a CLAUDE name is
+/// never read; and `RYUZI_DISABLE_AGENTS_MDS` removes the whole block.
+#[test]
+fn instruction_files_follow_the_comparators_layouts() {
+    let cases: Vec<(&str, Case, Wanted)> = vec![
+        (
+            "AGENTS.md alone",
+            Case::new(&[("workspace/AGENTS.md", marker("ws-AGENTS.md"))]),
+            vec![("workspace/AGENTS.md", "project", marker("ws-AGENTS.md"))],
+        ),
+        (
+            "both: Ryuzi never reads CLAUDE.md",
+            Case::new(&[
+                ("workspace/CLAUDE.md", marker("ws-CLAUDE.md")),
+                ("workspace/AGENTS.md", marker("ws-AGENTS.md")),
+            ]),
+            vec![("workspace/AGENTS.md", "project", marker("ws-AGENTS.md"))],
+        ),
+        (
+            "AGENTS.md in the parent and in the workspace",
+            Case::new(&[
+                ("home/proj/AGENTS.md", marker("parent-AGENTS.md")),
+                ("home/proj/ws/AGENTS.md", marker("ws-AGENTS.md")),
+            ])
+            .cwd("home/proj/ws"),
+            vec![
+                ("home/proj/AGENTS.md", "project", marker("parent-AGENTS.md")),
+                ("home/proj/ws/AGENTS.md", "project", marker("ws-AGENTS.md")),
+            ],
+        ),
+        (
+            "AGENTS.md in the parent, CLAUDE.md in the workspace",
+            Case::new(&[
+                ("home/proj/AGENTS.md", marker("parent-AGENTS.md")),
+                ("home/proj/ws/CLAUDE.md", marker("ws-CLAUDE.md")),
+            ])
+            .cwd("home/proj/ws"),
+            vec![("home/proj/AGENTS.md", "project", marker("parent-AGENTS.md"))],
+        ),
+        (
+            ".ryuzi\\AGENTS.md alone",
+            Case::new(&[(
+                "workspace/.ryuzi/AGENTS.md",
+                marker("ws-dotryuzi-AGENTS.md"),
+            )]),
+            vec![(
+                "workspace/.ryuzi/AGENTS.md",
+                "project",
+                marker("ws-dotryuzi-AGENTS.md"),
+            )],
+        ),
+        (
+            "an @path import inside AGENTS.md",
+            Case::new(&[
+                (
+                    "workspace/AGENTS.md",
+                    marker("ws-AGENTS.md") + "Relative import: @docs/extra.md\n",
+                ),
+                ("workspace/docs/extra.md", marker("docs-extra.md")),
+            ]),
+            vec![
+                (
+                    "workspace/AGENTS.md",
+                    "project",
+                    marker("ws-AGENTS.md") + "Relative import: @docs/extra.md\n",
+                ),
+                (
+                    "workspace/docs/extra.md",
+                    "project",
+                    marker("docs-extra.md"),
+                ),
+            ],
+        ),
+        (
+            "negative: RYUZI_DISABLE_AGENTS_MDS=1",
+            Case::new(&[("workspace/AGENTS.md", marker("ws-AGENTS.md"))])
+                .env("RYUZI_DISABLE_AGENTS_MDS", "1"),
+            vec![],
+        ),
+    ];
+    for (name, case, wanted) in cases {
+        let run = crate::run(&case);
+        run.assert_answered(1, name);
+        let body = &run.bodies()[0];
+        assert_eq!(roles(body), ["user", "system"], "{name}");
+        let mut layout = vec!["attribution".to_owned(), PROMPT.to_owned()];
+        if !wanted.is_empty() {
+            layout.insert(0, "instructions".into());
+        }
+        assert_eq!(kinds(&body["messages"].array()[0]), layout, "{name}");
+        let wanted: Vec<(&str, &str, &str)> = wanted
+            .iter()
+            .map(|(path, kind, text)| (*path, *kind, text.as_str()))
+            .collect();
+        assert_eq!(sources(body), expect(&run, &wanted), "{name}");
+        let ws = run.path(&case.cwd);
+        assert_eq!(environment_lines(body), plain_environment(&ws), "{name}");
+        // The probe text appears nowhere else in the request.
+        let elsewhere = body["system"]
+            .array()
+            .iter()
+            .chain(&body["messages"].array()[1..]);
+        for part in elsewhere {
+            assert!(!format!("{part:?}").contains("P16 probe marker"), "{name}");
+        }
+    }
+}
+
+/// fixtures/context/ancestor-local-user-print.json, with Ryuzi's names (ADR 0026): the user
+/// file (`AGENTS.md` in the profile), the parent's, the workspace's and `AGENTS.local.md`, in
+/// that order and with the user, project and local kinds; a child folder's file is not read at
+/// start; the disable variable suppresses every source; and the profile's `AGENTS.md` is the user
+/// source, where the comparator ignores its own profile `AGENTS.md`.
+#[test]
+fn ancestor_local_and_user_sources_load_in_the_comparators_order() {
+    let layout = [
+        ("config/AGENTS.md", marker("user-AGENTS.md")),
+        ("home/proj/AGENTS.md", marker("parent-AGENTS.md")),
+        ("home/proj/ws/AGENTS.md", marker("ws-AGENTS.md")),
+        ("home/proj/ws/AGENTS.local.md", marker("ws-AGENTS.local.md")),
+        ("home/proj/ws/child/AGENTS.md", marker("child-AGENTS.md")),
+        (
+            "home/proj/ws/child/notes.txt",
+            "child note line 1\nchild note line 2\n".to_owned(),
+        ),
+    ];
+    let all = vec![
+        ("config/AGENTS.md", "user", marker("user-AGENTS.md")),
+        ("home/proj/AGENTS.md", "project", marker("parent-AGENTS.md")),
+        ("home/proj/ws/AGENTS.md", "project", marker("ws-AGENTS.md")),
+        (
+            "home/proj/ws/AGENTS.local.md",
+            "local",
+            marker("ws-AGENTS.local.md"),
+        ),
+    ];
+    let cases = vec![
+        ("all sources", Case::new(&layout).cwd("home/proj/ws"), all),
+        (
+            "negative: RYUZI_DISABLE_AGENTS_MDS=1",
+            Case::new(&layout)
+                .cwd("home/proj/ws")
+                .env("RYUZI_DISABLE_AGENTS_MDS", "1"),
+            vec![],
+        ),
+        (
+            "user-level AGENTS.md alone",
+            Case::new(&[("config/AGENTS.md", marker("user-AGENTS.md"))]),
+            vec![("config/AGENTS.md", "user", marker("user-AGENTS.md"))],
+        ),
+    ];
+    for (name, case, wanted) in cases {
+        let run = crate::run(&case);
+        run.assert_answered(1, name);
+        let body = &run.bodies()[0];
+        let wanted: Vec<(&str, &str, &str)> = wanted
+            .iter()
+            .map(|(path, kind, text)| (*path, *kind, text.as_str()))
+            .collect();
+        assert_eq!(sources(body), expect(&run, &wanted), "{name}");
+        assert!(!format!("{body:?}").contains("child-AGENTS.md"), "{name}");
+    }
+}
+
+/// A queued turn that reads `path` with the Read tool under `id`.
+fn read_script(id: &str, path: &str) -> String {
+    tool_use_script(
+        "msg_p16read",
+        id,
+        "Read",
+        &format!("{{\"file_path\": {}}}", quote(path)),
+    )
+}
+
+/// The members of `block` in their wire order.
+fn members(block: &Json) -> Vec<String> {
+    match block {
+        Json::Object(members) => members.iter().map(|(name, _)| name.clone()).collect(),
+        other => panic!("not an object: {other:?}"),
+    }
+}
+
+/// ancestor-local-user-print.json, 'child folder file read by a tool', and imports-and-rules-print
+/// .json, 'a path-scoped rule after a matching read': a file is attached after a Read's
+/// tool_result as a reminder in the same user message, naming its path without a label, with the
+/// last block's cache_control; the first message is unchanged and the environment message becomes
+/// a plain string. Ryuzi's child file is `AGENTS.md` and its rules folder `.ryuzi\rules` (ADR
+/// 0026).
+#[test]
+fn a_read_attaches_a_child_folders_agents_md_and_a_matching_scoped_rule() {
+    let scoped = "---\npaths:\n  - \"src/**/*.rs\"\n---\n".to_owned() + &marker("rule-scoped.md");
+    let cases = [
+        (
+            "child folder file read by a tool",
+            vec![
+                ("home/proj/ws/AGENTS.md", marker("ws-AGENTS.md")),
+                ("home/proj/ws/child/AGENTS.md", marker("child-AGENTS.md")),
+                (
+                    "home/proj/ws/child/notes.txt",
+                    "child note line 1\nchild note line 2\n".to_owned(),
+                ),
+            ],
+            "home/proj/ws",
+            "home/proj/ws/child/notes.txt",
+            "toolu_p16read1",
+            "1\tchild note line 1\n2\tchild note line 2\n3\t",
+            "home/proj/ws/child/AGENTS.md",
+            marker("child-AGENTS.md"),
+        ),
+        (
+            "a path-scoped rule after a matching read",
+            vec![
+                ("workspace/.ryuzi/rules/scoped.md", scoped),
+                ("workspace/src/lib.rs", "pub fn probe() {}\n".to_owned()),
+            ],
+            "workspace",
+            "workspace/src/lib.rs",
+            "toolu_p16read2",
+            "1\tpub fn probe() {}\n2\t",
+            "workspace/.ryuzi/rules/scoped.md",
+            marker("rule-scoped.md"),
+        ),
+    ];
+    for (name, files, cwd, read, id, numbered, attached, text) in cases {
+        // The script names the file by its absolute path, so the probe folder comes first.
+        let dirs = FreshDirs::new();
+        let mut case = Case::new(&files).cwd(cwd);
+        let file = dirs.harness().join(read.replace('/', "\\"));
+        case.scripts = vec![read_script(id, &file.display().to_string())];
+        let run = run_in(dirs, &case);
+        run.assert_answered(2, name);
+        let bodies = run.bodies();
+        let (first, second) = (&bodies[0], &bodies[1]);
+        assert_eq!(
+            roles(second),
+            ["user", "system", "assistant", "user"],
+            "{name}"
+        );
+        assert_eq!(
+            second["messages"].array()[0],
+            first["messages"].array()[0],
+            "{name}: the first message changed"
+        );
+        let environment = &second["messages"].array()[1];
+        assert!(
+            matches!(environment["content"], Json::String(_)),
+            "{name}: {environment:?}"
+        );
+        let last = blocks(&second["messages"].array()[3]);
+        assert_eq!(last.len(), 2, "{name}: {last:?}");
+        assert_eq!(
+            members(&last[0]),
+            ["tool_use_id", "type", "content"],
+            "{name}"
+        );
+        assert_eq!(last[0]["tool_use_id"].str(), id, "{name}");
+        assert_eq!(last[0]["content"].str(), numbered, "{name}");
+        assert_eq!(
+            last[1]["text"].str(),
+            format!(
+                "<system-reminder>\nContents of {}:\n\n{text}\n</system-reminder>",
+                run.path(attached)
+            ),
+            "{name}"
+        );
+        assert_eq!(
+            last[1]["cache_control"]["type"].str(),
+            "ephemeral",
+            "{name}"
+        );
+        // A scoped rule is not loaded at start.
+        assert!(
+            !format!("{:?}", first).contains("rule-scoped.md"),
+            "{name}: {first:?}"
+        );
+    }
+}
+
+/// imports-and-rules-print.json: imports to depth 4, silent drops, the rules folder and the
+/// order within one directory, with Ryuzi's counterparts (ADR 0026).
+#[test]
+fn imports_and_rules_follow_the_comparators_rules() {
+    let imports = marker("ws-AGENTS.md")
+        + "Relative import: @docs/extra.md\nMissing import: @missing.md\nChain: \
+           @chain/l1.md\nIn a code span: `@docs/incode.md`\n";
+    let chain = |n: usize| {
+        let mut text = marker(&format!("chain-l{n}"));
+        if n < 6 {
+            text.push_str(&format!("@l{}.md\n", n + 1));
+        }
+        text
+    };
+    let mut files = vec![
+        ("workspace/AGENTS.md".to_owned(), imports.clone()),
+        (
+            "workspace/docs/extra.md".to_owned(),
+            marker("docs-extra.md"),
+        ),
+        (
+            "workspace/docs/incode.md".to_owned(),
+            marker("docs-incode.md"),
+        ),
+    ];
+    for n in 1..=6 {
+        files.push((format!("workspace/chain/l{n}.md"), chain(n)));
+    }
+    let files: Vec<(&str, String)> = files
+        .iter()
+        .map(|(path, text)| (path.as_str(), text.clone()))
+        .collect();
+    let chains: Vec<(String, String)> = (1..=4)
+        .map(|n| (format!("workspace/chain/l{n}.md"), chain(n)))
+        .collect();
+    let mut first = vec![
+        ("workspace/AGENTS.md", "project", imports.clone()),
+        (
+            "workspace/docs/extra.md",
+            "project",
+            marker("docs-extra.md"),
+        ),
+    ];
+    first.extend(
+        chains
+            .iter()
+            .map(|(path, text)| (path.as_str(), "project", text.clone())),
+    );
+    let cases = vec![
+        ("@path imports", Case::new(&files), first),
+        (
+            ".ryuzi\\rules",
+            Case::new(&[
+                ("workspace/.ryuzi/rules/style.md", marker("rule-style.md")),
+                (
+                    "workspace/.ryuzi/rules/sub/nested.md",
+                    marker("rule-sub-nested.md"),
+                ),
+                (
+                    "workspace/.ryuzi/rules/scoped.md",
+                    "---\npaths:\n  - \"src/**/*.rs\"\n---\n".to_owned()
+                        + &marker("rule-scoped.md"),
+                ),
+                ("workspace/.ryuzi/rules/notes.txt", marker("rule-notes.txt")),
+            ]),
+            vec![
+                (
+                    "workspace/.ryuzi/rules/style.md",
+                    "project",
+                    marker("rule-style.md"),
+                ),
+                (
+                    "workspace/.ryuzi/rules/sub/nested.md",
+                    "project",
+                    marker("rule-sub-nested.md"),
+                ),
+            ],
+        ),
+        (
+            "order within one directory",
+            Case::new(&[
+                ("workspace/AGENTS.md", marker("ws-AGENTS.md")),
+                (
+                    "workspace/.ryuzi/AGENTS.md",
+                    marker("ws-dotryuzi-AGENTS.md"),
+                ),
+                ("workspace/.ryuzi/rules/style.md", marker("rule-style.md")),
+                ("workspace/AGENTS.local.md", marker("ws-AGENTS.local.md")),
+            ]),
+            vec![
+                ("workspace/AGENTS.md", "project", marker("ws-AGENTS.md")),
+                (
+                    "workspace/.ryuzi/AGENTS.md",
+                    "project",
+                    marker("ws-dotryuzi-AGENTS.md"),
+                ),
+                (
+                    "workspace/.ryuzi/rules/style.md",
+                    "project",
+                    marker("rule-style.md"),
+                ),
+                (
+                    "workspace/AGENTS.local.md",
+                    "local",
+                    marker("ws-AGENTS.local.md"),
+                ),
+            ],
+        ),
+    ];
+    for (name, case, wanted) in cases {
+        let run = crate::run(&case);
+        run.assert_answered(1, name);
+        let wanted: Vec<(&str, &str, &str)> = wanted
+            .iter()
+            .map(|(path, kind, text)| (*path, *kind, text.as_str()))
+            .collect();
+        assert_eq!(sources(&run.bodies()[0]), expect(&run, &wanted), "{name}");
+    }
+}
+
+/// import-paths-and-cycles-print.json with Ryuzi's names: imports that leave the workspace load
+/// only with the project's `hasAgentsMdExternalIncludesApproved` in the profile state (ADR 0043);
+/// './' and absolute paths with forward slashes import, backslashes do not; code, comments and
+/// fragments; a cycle and a self-import; and the user file's imports, which need no approval.
+#[test]
+fn import_paths_code_and_cycles_follow_the_comparator() {
+    // The cases that name absolute paths build their files from the probe folder.
+    let outside = |root: &Path| {
+        let home = forward(&root.join("home"));
+        vec![
+            (
+                "home/proj/ws/AGENTS.md".to_owned(),
+                marker("ws-AGENTS.md")
+                    + &format!(
+                        "Parent-relative import: @../outside-rel.md\nAbsolute import outside: \
+                         @{home}/proj/outside-abs.md\nTilde import: @~/tilde.md\n"
+                    ),
+            ),
+            (
+                "home/proj/outside-rel.md".to_owned(),
+                marker("outside-rel.md"),
+            ),
+            (
+                "home/proj/outside-abs.md".to_owned(),
+                marker("outside-abs.md"),
+            ),
+            ("home/tilde.md".to_owned(), marker("tilde.md")),
+        ]
+    };
+    for approved in [false, true] {
+        let name = if approved { "approved" } else { "not approved" };
+        let dirs = FreshDirs::new();
+        let root = dirs.harness().to_path_buf();
+        let files = outside(&root);
+        let mut case = Case::new(&[]).cwd("home/proj/ws");
+        case.files = files.clone();
+        if approved {
+            let key = forward(&root.join("home/proj/ws"));
+            case.state = Some(format!(
+                "{{\"projects\": {{{}: {{\"hasAgentsMdExternalIncludesApproved\": true, \
+                 \"hasAgentsMdExternalIncludesWarningShown\": true}}}}}}\n",
+                quote(&key)
+            ));
+        }
+        let run = run_in(dirs, &case);
+        run.assert_answered(1, name);
+        let mut wanted = vec![("home/proj/ws/AGENTS.md", "project", files[0].1.as_str())];
+        if approved {
+            wanted.push(("home/proj/outside-rel.md", "project", &files[1].1));
+            wanted.push(("home/proj/outside-abs.md", "project", &files[2].1));
+            wanted.push(("home/tilde.md", "project", &files[3].1));
+        }
+        assert_eq!(sources(&run.bodies()[0]), expect(&run, &wanted), "{name}");
+    }
+
+    // Path forms inside the workspace.
+    let dirs = FreshDirs::new();
+    let root = dirs.harness().to_path_buf();
+    let ws = root.join("workspace");
+    let forms = marker("ws-AGENTS.md")
+        + &format!(
+            "Dot-slash import: @./docs/dot.md\nAbsolute import, forward slashes: \
+             @{}/docs/abs-fwd.md\nAbsolute import, backslashes: @{}\\docs\\abs-back.md\n",
+            forward(&ws),
+            ws.display()
+        );
+    let mut case = Case::new(&[
+        ("workspace/docs/dot.md", marker("docs-dot.md")),
+        ("workspace/docs/abs-fwd.md", marker("docs-abs-fwd.md")),
+        ("workspace/docs/abs-back.md", marker("docs-abs-back.md")),
+    ]);
+    case.files
+        .push(("workspace/AGENTS.md".into(), forms.clone()));
+    let run = run_in(dirs, &case);
+    run.assert_answered(1, "path forms");
+    let wanted = [
+        ("workspace/AGENTS.md", "project", forms.as_str()),
+        ("workspace/docs/dot.md", "project", &marker("docs-dot.md")),
+        (
+            "workspace/docs/abs-fwd.md",
+            "project",
+            &marker("docs-abs-fwd.md"),
+        ),
+    ];
+    assert_eq!(
+        sources(&run.bodies()[0]),
+        expect(&run, &wanted),
+        "path forms"
+    );
+
+    // Code, comments and fragments: the comment line and the blank line after it are removed
+    // from the sent text.
+    let code = marker("ws-AGENTS.md")
+        + "\n```\nFenced import: @docs/fenced.md\n```\n\n    Indented import: \
+           @docs/indented.md\n\n<!-- Comment import: @docs/comment.md -->\n\nFragment import: \
+           @docs/fragment.md#section\n";
+    let sent = marker("ws-AGENTS.md")
+        + "\n```\nFenced import: @docs/fenced.md\n```\n\n    Indented import: \
+           @docs/indented.md\n\nFragment import: @docs/fragment.md#section\n";
+    let case = Case::new(&[
+        ("workspace/AGENTS.md", code),
+        ("workspace/docs/fenced.md", marker("docs-fenced.md")),
+        ("workspace/docs/indented.md", marker("docs-indented.md")),
+        ("workspace/docs/comment.md", marker("docs-comment.md")),
+        ("workspace/docs/fragment.md", marker("docs-fragment.md")),
+    ]);
+    let run = crate::run(&case);
+    run.assert_answered(1, "code, comments and fragments");
+    let wanted = [
+        ("workspace/AGENTS.md", "project", sent.as_str()),
+        (
+            "workspace/docs/fragment.md",
+            "project",
+            &marker("docs-fragment.md"),
+        ),
+    ];
+    assert_eq!(
+        sources(&run.bodies()[0]),
+        expect(&run, &wanted),
+        "code, comments and fragments"
+    );
+
+    // An import cycle and a self-import.
+    let start = marker("ws-AGENTS.md") + "Cycle start: @cyc/a.md\nSelf import: @AGENTS.md\n";
+    let a = marker("cyc-a.md") + "Next: @b.md\n";
+    let b = marker("cyc-b.md") + "Back: @a.md\n";
+    let case = Case::new(&[
+        ("workspace/AGENTS.md", start.clone()),
+        ("workspace/cyc/a.md", a.clone()),
+        ("workspace/cyc/b.md", b.clone()),
+    ]);
+    let run = crate::run(&case);
+    run.assert_answered(1, "a cycle and a self-import");
+    let wanted = [
+        ("workspace/AGENTS.md", "project", start.as_str()),
+        ("workspace/cyc/a.md", "project", a.as_str()),
+        ("workspace/cyc/b.md", "project", b.as_str()),
+    ];
+    assert_eq!(sources(&run.bodies()[0]), expect(&run, &wanted), "a cycle");
+
+    // The user file's imports load from outside the workspace without approval, keep the user
+    // kind and resolve a relative path against the profile directory.
+    let dirs = FreshDirs::new();
+    let root = dirs.harness().to_path_buf();
+    let user = marker("user-AGENTS.md")
+        + &format!(
+            "User tilde import: @~/tilde-user.md\nUser absolute import: \
+             @{}/shared/user-abs.md\nUser relative import: @rel-user.md\n",
+            forward(&root.join("home"))
+        );
+    let case = Case::new(&[
+        ("config/AGENTS.md", user.clone()),
+        ("home/tilde-user.md", marker("tilde-user.md")),
+        ("home/shared/user-abs.md", marker("user-abs.md")),
+        ("config/rel-user.md", marker("profile-rel-user.md")),
+        ("workspace/AGENTS.md", marker("ws-AGENTS.md")),
+    ]);
+    let run = run_in(dirs, &case);
+    run.assert_answered(1, "imports in the user file");
+    let wanted = [
+        ("config/AGENTS.md", "user", user.as_str()),
+        ("home/tilde-user.md", "user", &marker("tilde-user.md")),
+        ("home/shared/user-abs.md", "user", &marker("user-abs.md")),
+        ("config/rel-user.md", "user", &marker("profile-rel-user.md")),
+        ("workspace/AGENTS.md", "project", &marker("ws-AGENTS.md")),
+    ];
+    assert_eq!(
+        sources(&run.bodies()[0]),
+        expect(&run, &wanted),
+        "imports in the user file"
+    );
+}
+
+/// `path` with forward slashes, as an import line or a `projects` key writes it.
+fn forward(path: &Path) -> String {
+    path.display().to_string().replace('\\', "/")
+}
+
+/// The text of each block of the system field, and whether it carries an ephemeral
+/// cache_control.
+fn system(body: &Json) -> Vec<(String, bool)> {
+    body["system"]
+        .array()
+        .iter()
+        .map(|block| {
+            assert_eq!(block["type"].str(), "text");
+            let cached = match block.get("cache_control") {
+                Some(control) => {
+                    assert_eq!(control["type"].str(), "ephemeral");
+                    true
+                }
+                None => false,
+            };
+            (block["text"].str().to_owned(), cached)
+        })
+        .collect()
+}
+
+/// fixtures/context/system-prompt-options-print.json under ADR 0044: three blocks in every
+/// successful case, the first without cache_control and the identity and main prompt with it;
+/// the identity switches to its second text with an append option and only then; the replacing
+/// options replace only the main prompt and the append options add to it, with the measured
+/// joins; the instructions reminder, the attribution reminder and the environment message stay
+/// as they are; and a missing option file ends the run before any request with the measured
+/// line.
+#[test]
+fn the_system_field_has_three_blocks_and_the_options_join_as_measured() {
+    let sp = "P16 probe system prompt text.";
+    let asp = "P16 probe appended system prompt text.";
+    let sp_file = "P16 probe system prompt file text.\n";
+    let asp_file = "P16 probe appended system prompt file text.\n";
+    let layout = [
+        ("config/AGENTS.md", marker("user-AGENTS.md")),
+        ("workspace/AGENTS.md", marker("ws-AGENTS.md")),
+        ("home/prompts/sp.txt", sp_file.to_owned()),
+        ("home/prompts/asp.txt", asp_file.to_owned()),
+    ];
+    let baseline = crate::run(&Case::new(&layout));
+    baseline.assert_answered(1, "baseline");
+    let base = baseline.bodies()[0].clone();
+    let blocks = system(&base);
+    assert_eq!(blocks.len(), 3, "{blocks:?}");
+    assert_eq!(
+        blocks.iter().map(|(_, cached)| *cached).collect::<Vec<_>>(),
+        [false, true, true]
+    );
+    let (header, identity, prompt) = (&blocks[0].0, &blocks[1].0, &blocks[2].0);
+    // The first block is Ryuzi's own line: it names Ryuzi and no other product, and carries no
+    // vendor billing key (ADR 0044).
+    assert!(header.contains("Ryuzi"), "{header}");
+    for foreign in ["anthropic", "billing", "claude", "cc_"] {
+        assert!(!header.to_lowercase().contains(foreign), "{header}");
+    }
+    assert!(!identity.contains('\n'), "{identity}");
+    assert!(!prompt.is_empty());
+
+    let cases: Vec<(&str, Vec<String>, bool, String)> = vec![
+        (
+            "--system-prompt",
+            vec!["--system-prompt".into(), sp.into()],
+            false,
+            sp.into(),
+        ),
+        (
+            "--system-prompt-file",
+            vec!["--system-prompt-file".into(), "{sp}".into()],
+            false,
+            sp_file.into(),
+        ),
+        (
+            "--system-prompt and --system-prompt-file",
+            vec![
+                "--system-prompt".into(),
+                sp.into(),
+                "--system-prompt-file".into(),
+                "{sp}".into(),
+            ],
+            false,
+            format!("{}\n\n{sp}", sp_file.trim_end_matches('\n')),
+        ),
+        (
+            "--append-system-prompt",
+            vec!["--append-system-prompt".into(), asp.into()],
+            true,
+            format!("{prompt}\n\n{asp}"),
+        ),
+        (
+            "--append-system-prompt-file",
+            vec!["--append-system-prompt-file".into(), "{asp}".into()],
+            true,
+            format!("{prompt}\n\n{asp_file}"),
+        ),
+        (
+            "--append-system-prompt and --append-system-prompt-file",
+            vec![
+                "--append-system-prompt".into(),
+                asp.into(),
+                "--append-system-prompt-file".into(),
+                "{asp}".into(),
+            ],
+            true,
+            format!("{prompt}\n\n{}\n\n{asp}", asp_file.trim_end_matches('\n')),
+        ),
+        (
+            "--system-prompt and --append-system-prompt",
+            vec![
+                "--system-prompt".into(),
+                sp.into(),
+                "--append-system-prompt".into(),
+                asp.into(),
+            ],
+            true,
+            format!("{sp}\n\n{asp}"),
+        ),
+    ];
+    let mut appended = None;
+    for (name, args, append, main) in cases {
+        // The option files are named by their absolute paths in the run's probe folder.
+        let dirs = FreshDirs::new();
+        let prompts = dirs.harness().join("home").join("prompts");
+        let args: Vec<String> = args
+            .iter()
+            .map(|arg| match arg.as_str() {
+                "{sp}" => prompts.join("sp.txt").display().to_string(),
+                "{asp}" => prompts.join("asp.txt").display().to_string(),
+                _ => arg.clone(),
+            })
+            .collect();
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let case = Case::new(&layout).args(&args);
+        let run = run_in(dirs, &case);
+        run.assert_answered(1, name);
+        let body = &run.bodies()[0];
+        let blocks = system(body);
+        assert_eq!(blocks.len(), 3, "{name}");
+        assert_eq!(&blocks[0].0, header, "{name}");
+        assert_eq!(
+            blocks.iter().map(|(_, cached)| *cached).collect::<Vec<_>>(),
+            [false, true, true],
+            "{name}"
+        );
+        if append {
+            assert_ne!(&blocks[1].0, identity, "{name}");
+            assert!(!blocks[1].0.contains('\n'), "{name}");
+            assert_eq!(
+                appended.get_or_insert_with(|| blocks[1].0.clone()),
+                &blocks[1].0
+            );
+        } else {
+            assert_eq!(&blocks[1].0, identity, "{name}");
+        }
+        assert_eq!(blocks[2].0, main, "{name}");
+        // The reminders and the environment message are unchanged by every option.
+        assert_eq!(
+            kinds(&body["messages"].array()[0]),
+            kinds(&base["messages"].array()[0]),
+            "{name}"
+        );
+        assert_eq!(sources(body).len(), 2, "{name}");
+        assert_eq!(environment_lines(body).len(), 2, "{name}");
+    }
+
+    for (name, option, message) in [
+        (
+            "--system-prompt-file names a missing file",
+            "--system-prompt-file",
+            "System prompt file not found",
+        ),
+        (
+            "--append-system-prompt-file names a missing file",
+            "--append-system-prompt-file",
+            "Append system prompt file not found",
+        ),
+    ] {
+        let dirs = FreshDirs::new();
+        let missing = dirs.harness().join(r"home\prompts\nosuch.txt");
+        let missing = missing.display().to_string();
+        let case = Case::new(&layout).args(&[option, &missing]);
+        let run = run_in(dirs, &case);
+        assert_eq!(run.stdout(), "", "{name}");
+        assert_eq!(
+            run.stderr(),
+            format!("Error: {message}: {missing}\n"),
+            "{name}"
+        );
+        assert_eq!(run.output.status.code(), Some(1), "{name}");
+        assert_eq!(run.requests.len(), 0, "{name}");
+        assert_eq!(run.dirs.entries("temp"), Vec::<String>::new(), "{name}");
+    }
+}
+
+/// fixtures/context/prompt-sources-print.json: whatever the prompt's source, argument, stdin,
+/// both, or stream-json user records, the instructions and attribution reminders are the first
+/// two blocks of the first user message only; a later request keeps that message, sends the
+/// environment message as a plain string and puts cache_control on its last block.
+#[test]
+fn the_prompt_source_does_not_move_the_reminders() {
+    let layout = [
+        ("config/AGENTS.md", marker("user-AGENTS.md")),
+        ("workspace/AGENTS.md", marker("ws-AGENTS.md")),
+    ];
+    let stream = [
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+    ];
+    let record = |content: &str| {
+        format!("{{\"type\":\"user\",\"message\":{{\"role\":\"user\",\"content\":{content}}}}}\n")
+    };
+    let cases: Vec<(&str, Vec<&str>, String, Vec<&str>)> = vec![
+        (
+            "prompt on stdin",
+            vec!["-p"],
+            "Reply with one line.\n".into(),
+            vec!["Reply with one line.\n"],
+        ),
+        (
+            "prompt argument and stdin",
+            vec!["-p", PROMPT],
+            "Piped context line.\n".into(),
+            vec!["Reply with one line.\nPiped context line.\n"],
+        ),
+        (
+            "one stream-json user record",
+            stream.to_vec(),
+            record("\"Reply with one line.\""),
+            vec![PROMPT],
+        ),
+        (
+            "two stream-json user records",
+            stream.to_vec(),
+            record("\"Reply with one line.\"")
+                + &record("[{\"type\":\"text\",\"text\":\"Reply with a second line.\"}]"),
+            vec![PROMPT, "Reply with a second line."],
+        ),
+    ];
+    for (name, argv, stdin, prompts) in cases {
+        let mut case = Case::new(&layout);
+        case.argv = argv.iter().map(|arg| arg.to_string()).collect();
+        case.stdin = stdin;
+        let run = crate::run(&case);
+        assert_eq!(run.stderr(), "", "{name}");
+        assert_eq!(run.output.status.code(), Some(0), "{name}");
+        assert_eq!(run.requests.len(), prompts.len(), "{name}");
+        let bodies = run.bodies();
+        let first = &bodies[0];
+        assert_eq!(roles(first), ["user", "system"], "{name}");
+        assert_eq!(
+            kinds(&first["messages"].array()[0]),
+            ["instructions", "attribution", prompts[0]],
+            "{name}"
+        );
+        assert_eq!(
+            sources(first),
+            expect(
+                &run,
+                &[
+                    ("config/AGENTS.md", "user", &marker("user-AGENTS.md")),
+                    ("workspace/AGENTS.md", "project", &marker("ws-AGENTS.md")),
+                ]
+            ),
+            "{name}"
+        );
+        let environment = &first["messages"].array()[1]["content"].array()[0];
+        assert_eq!(
+            environment["cache_control"]["type"].str(),
+            "ephemeral",
+            "{name}"
+        );
+        if let [_, second] = bodies.as_slice() {
+            assert_eq!(
+                roles(second),
+                ["user", "system", "assistant", "user"],
+                "{name}"
+            );
+            assert_eq!(second["messages"].array()[0], first["messages"].array()[0]);
+            assert!(matches!(
+                second["messages"].array()[1]["content"],
+                Json::String(_)
+            ));
+            let last = blocks(&second["messages"].array()[3]);
+            assert_eq!(last.len(), 1, "{name}: {last:?}");
+            assert_eq!(last[0]["text"].str(), prompts[1], "{name}");
+            assert_eq!(
+                last[0]["cache_control"]["type"].str(),
+                "ephemeral",
+                "{name}"
+            );
+        }
+    }
+}
+
+/// The git context reminder's recorded fields: each label of Ryuzi's own wording and its value.
+fn git_fields(body: &Json) -> Vec<(String, String)> {
+    let first = &body["messages"].array()[0];
+    let block = blocks(first)
+        .into_iter()
+        .find(|block| block["text"].str().starts_with(GIT_CONTEXT))
+        .expect("a git context reminder");
+    let text = block["text"].str().to_owned();
+    let mut fields = Vec::new();
+    for part in text.split("\n\n") {
+        for label in [
+            "Current branch",
+            "Main branch",
+            "Git user",
+            "Status",
+            "Recent commits",
+        ] {
+            if let Some(rest) = part.strip_prefix(label) {
+                let value = rest
+                    .trim_start_matches(|c| c != ':')
+                    .trim_start_matches(':')
+                    .trim_start_matches([' ', '\n']);
+                fields.push((label.to_owned(), value.to_owned()));
+            }
+        }
+    }
+    fields
+}
+
+/// fixtures/context/environment-git-add-dir-print.json: outside a repository there is no git
+/// context block; in one, the block comes first with the branch, the main branch, the git user,
+/// the short status and the recent commits; an added directory is named in the environment
+/// message, and its `AGENTS.md` is read only with `RYUZI_ADDITIONAL_DIRECTORIES_AGENTS_MD` (ADR
+/// 0026), never its `CLAUDE.md`.
+#[test]
+fn the_environment_names_the_repository_and_added_directories() {
+    // Not a repository.
+    let mut case = Case::new(&[("workspace/readme.txt", "plain workspace\n".to_owned())]);
+    case.git = true;
+    let run = crate::run(&case);
+    run.assert_answered(1, "not a repository");
+    let body = &run.bodies()[0];
+    assert_eq!(kinds(&body["messages"].array()[0]), ["attribution", PROMPT]);
+    assert_eq!(
+        environment_lines(body),
+        plain_environment(&run.path("workspace"))
+    );
+    assert!(
+        environment(body).contains(" - Platform: win32"),
+        "{}",
+        environment(body)
+    );
+
+    // A repository with one commit and an untracked file.
+    let dirs = FreshDirs::new();
+    let ws = dirs.workspace.clone();
+    let home = dirs.dir("home").to_path_buf();
+    fs::write(ws.join("readme.txt"), "tracked file\n").unwrap();
+    git(&ws, &home, &["init", "-q", "-b", "master"]);
+    git(&ws, &home, &["config", "user.name", "P16 Probe"]);
+    git(
+        &ws,
+        &home,
+        &["config", "user.email", "p16-probe@example.invalid"],
+    );
+    git(&ws, &home, &["add", "readme.txt"]);
+    git(&ws, &home, &["commit", "-q", "-m", "p16 probe commit"]);
+    fs::write(ws.join("untracked.txt"), "untracked\n").unwrap();
+    let mut case = Case::new(&[]);
+    case.git = true;
+    let run = run_in(dirs, &case);
+    run.assert_answered(1, "repository");
+    let body = &run.bodies()[0];
+    assert_eq!(
+        kinds(&body["messages"].array()[0]),
+        ["git", "attribution", PROMPT]
+    );
+    let fields = git_fields(body);
+    let value = |label: &str| {
+        fields
+            .iter()
+            .find(|(name, _)| name == label)
+            .map(|(_, value)| value.clone())
+            .unwrap_or_else(|| panic!("no {label} in {fields:?}"))
+    };
+    assert_eq!(value("Current branch"), "master");
+    assert_eq!(value("Main branch"), "main");
+    assert_eq!(value("Git user"), "P16 Probe");
+    assert_eq!(value("Status"), "?? untracked.txt");
+    let commits = value("Recent commits");
+    let (hash, subject) = commits.split_once(' ').unwrap();
+    assert_eq!((hash.len(), subject), (7, "p16 probe commit"), "{commits}");
+    assert_eq!(
+        environment_lines(body),
+        [
+            format!(" - Primary working directory: {}", run.path("workspace")),
+            " - Is a git repository: true".to_owned(),
+        ]
+    );
+
+    // --add-dir, without and with the variable.
+    let extra = [
+        ("home/extra/CLAUDE.md", marker("extra-CLAUDE.md")),
+        ("home/extra/AGENTS.md", marker("extra-AGENTS.md")),
+    ];
+    for read in [false, true] {
+        let name = if read {
+            "with the variable"
+        } else {
+            "--add-dir"
+        };
+        let dirs = FreshDirs::new();
+        let added = dirs.dir("home").join("extra").display().to_string();
+        let mut case = Case::new(&extra).args(&["--add-dir", &added]);
+        if read {
+            case = case.env("RYUZI_ADDITIONAL_DIRECTORIES_AGENTS_MD", "1");
+        }
+        let run = run_in(dirs, &case);
+        run.assert_answered(1, name);
+        let body = &run.bodies()[0];
+        let mut lines = plain_environment(&run.path("workspace"));
+        lines.push(" - Additional working directories:".into());
+        lines.push(format!("  - {added}"));
+        assert_eq!(environment_lines(body), lines, "{name}");
+        let wanted: Vec<(&str, &str, &str)> = match read {
+            true => vec![("home/extra/AGENTS.md", "project", &extra[1].1)],
+            false => vec![],
+        };
+        assert_eq!(sources(body), expect(&run, &wanted), "{name}");
+    }
+}
+
+/// The attribution reminder goes with the Bash tool: with `--disallowedTools Bash` the comparator
+/// sends the first prompt alone, as a string, and the environment message after it (lane
+/// TIP-tools, evidence a75c6c38-89e8-4545-ad7d-9918c8819caf, P20's a07-disallowed-bash and
+/// a09-plan-disallowed).
+#[test]
+fn the_attribution_reminder_goes_only_with_the_bash_tool() {
+    let files = [("workspace/readme.txt", "plain workspace\n".to_owned())];
+    let run = crate::run(&Case::new(&files));
+    run.assert_answered(1, "Bash offered");
+    assert_eq!(
+        kinds(&run.bodies()[0]["messages"].array()[0]),
+        ["attribution", PROMPT]
+    );
+    let run = crate::run(&Case::new(&files).args(&["--disallowedTools", "Bash"]));
+    run.assert_answered(1, "Bash disallowed");
+    let body = &run.bodies()[0];
+    let messages = body["messages"].array();
+    assert_eq!(messages[0]["content"], Json::String(PROMPT.into()));
+    assert_eq!(messages[1]["role"].str(), "system");
+    assert_eq!(
+        environment_lines(body),
+        plain_environment(&run.path("workspace"))
+    );
+}
+
+/// The environment message names every additional working directory the Actions judge against
+/// (P21-workspace-boundary.json): the settings' `permissions.additionalDirectories` first, then
+/// `--add-dir`'s, each once; a missing folder and a file are not working directories and are not
+/// named (lane TIP-tools, evidence a75c6c38-89e8-4545-ad7d-9918c8819caf, p21-d04, d13 and ax3).
+#[test]
+fn the_environment_names_the_working_directories_the_settings_and_add_dir_add() {
+    let dirs = FreshDirs::new();
+    let home = dirs.dir("home");
+    let (extra_a, extra_b) = (home.join("extraA"), home.join("extraB"));
+    let settings = format!(
+        "{{\"permissions\": {{\"additionalDirectories\": [\"{}\"]}}}}\n",
+        extra_a.display().to_string().replace('\\', "/")
+    );
+    let files = [
+        ("config/settings.json", settings),
+        ("home/extraA/a.txt", "a\n".to_owned()),
+        ("home/extraB/b.txt", "b\n".to_owned()),
+        ("home/outside/notes.txt", "notes\n".to_owned()),
+    ];
+    let (b, missing, file) = (
+        extra_b.display().to_string(),
+        home.join("missing").display().to_string(),
+        home.join(r"outside\notes.txt").display().to_string(),
+    );
+    let case =
+        Case::new(&files).args(&["--add-dir", &b, "--add-dir", &missing, "--add-dir", &file]);
+    let run = run_in(dirs, &case);
+    run.assert_answered(1, "settings and --add-dir");
+    let mut lines = plain_environment(&run.path("workspace"));
+    lines.push(" - Additional working directories:".into());
+    lines.push(format!("  - {}", run.path("home/extraA")));
+    lines.push(format!("  - {}", run.path("home/extraB")));
+    assert_eq!(environment_lines(&run.bodies()[0]), lines);
+}
+
+/// fixtures/context/workspace-isolation-print.json: two workspaces that share one profile, one
+/// after the other and at the same time, each send only their own `AGENTS.md` and working
+/// directory; and in a repository's subfolder the walk does not stop at the repository root,
+/// with the git context reminder after the instructions reminder.
+#[test]
+fn each_workspace_sends_only_its_own_context() {
+    let dirs = FreshDirs::new();
+    let root = dirs.harness().to_path_buf();
+    for name in ["wsa", "wsb"] {
+        let file = root.join("home").join(name).join("AGENTS.md");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, marker(&format!("{name}-AGENTS.md"))).unwrap();
+    }
+    let mock = MockProvider::start_with(&root, &["--reply", "Mock reply.", "--tick-ms", "150"]);
+    let command = |name: &str| {
+        let mut command = dirs.command(&["-p", PROMPT]);
+        command
+            .current_dir(root.join("home").join(name))
+            .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+            .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+            .env("ANTHROPIC_MODEL", MODEL)
+            .env("ANTHROPIC_BASE_URL", mock.base_url())
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        command
+    };
+    // One after the other, then at the same time.
+    for name in ["wsa", "wsb"] {
+        let output = command(name).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "Mock reply.\n");
+    }
+    let children: Vec<_> = ["wsa", "wsb"]
+        .iter()
+        .map(|name| command(name).spawn().unwrap())
+        .collect();
+    for child in children {
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "Mock reply.\n");
+        assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+    }
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 4);
+    for request in &requests {
+        let body = Json::parse(request["bodyUtf8"].str());
+        let found = sources(&body);
+        assert_eq!(found.len(), 1, "{found:?}");
+        let (path, kind, text) = &found[0];
+        let name = if path.contains("wsa") { "wsa" } else { "wsb" };
+        let ws = root.join("home").join(name);
+        assert_eq!(path, &ws.join("AGENTS.md").display().to_string());
+        assert_eq!(kind, "project");
+        assert_eq!(text, marker(&format!("{name}-AGENTS.md")).trim());
+        assert_eq!(
+            environment_lines(&body),
+            plain_environment(&ws.display().to_string())
+        );
+    }
+
+    // A workspace in a repository's subfolder.
+    let dirs = FreshDirs::new();
+    let root = dirs.harness().to_path_buf();
+    let home = dirs.dir("home").to_path_buf();
+    let repo = home.join("outer").join("repo");
+    let files = [
+        ("home/outer/AGENTS.md", marker("outer-AGENTS.md")),
+        ("home/outer/repo/AGENTS.md", marker("repo-root-AGENTS.md")),
+        (
+            "home/outer/repo/sub/AGENTS.md",
+            marker("repo-sub-AGENTS.md"),
+        ),
+        ("home/outer/repo/readme.txt", "tracked file\n".to_owned()),
+    ];
+    for (relative, text) in &files {
+        let file = root.join(relative);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    }
+    git(&repo, &home, &["init", "-q", "-b", "main"]);
+    git(&repo, &home, &["config", "user.name", "P16 Probe"]);
+    git(
+        &repo,
+        &home,
+        &["config", "user.email", "p16-probe@example.invalid"],
+    );
+    git(&repo, &home, &["add", "-A"]);
+    git(&repo, &home, &["commit", "-q", "-m", "p16 probe commit"]);
+    let mut case = Case::new(&[]).cwd("home/outer/repo/sub");
+    case.git = true;
+    let run = run_in(dirs, &case);
+    run.assert_answered(1, "repository subfolder");
+    let body = &run.bodies()[0];
+    assert_eq!(
+        kinds(&body["messages"].array()[0]),
+        ["instructions", "git", "attribution", PROMPT]
+    );
+    let wanted = [
+        ("home/outer/AGENTS.md", "project", &files[0].1),
+        ("home/outer/repo/AGENTS.md", "project", &files[1].1),
+        ("home/outer/repo/sub/AGENTS.md", "project", &files[2].1),
+    ];
+    let wanted: Vec<(&str, &str, &str)> = wanted
+        .iter()
+        .map(|(path, kind, text)| (*path, *kind, text.as_str()))
+        .collect();
+    assert_eq!(sources(body), expect(&run, &wanted));
+    let fields = git_fields(body);
+    assert!(
+        fields.contains(&("Status".into(), "(clean)".into())),
+        "{fields:?}"
+    );
+    assert!(
+        fields.contains(&("Current branch".into(), "main".into())),
+        "{fields:?}"
+    );
+    assert_eq!(
+        environment_lines(body),
+        [
+            format!(
+                " - Primary working directory: {}",
+                run.path("home/outer/repo/sub")
+            ),
+            " - Is a git repository: true".to_owned(),
+        ]
+    );
+}
+
+/// fixtures/context/file-mentions-print.json: a mentioned text file is attached as if the Model
+/// had called Read, a user message with string content naming the call with the file's absolute
+/// path, then the numbered result before the attribution reminder and the prompt, sent
+/// unchanged; a file outside the workspace is attached the same way, without asking (ADR 0026);
+/// a binary or missing file is dropped silently; and an oversized file is announced only at the
+/// start of the environment message, with its path and size.
+#[test]
+fn a_mentioned_file_is_attached_as_a_read() {
+    let cases: Vec<MentionCase> = vec![
+        (
+            "workspace text file",
+            "Summarize @notes.txt please",
+            vec![(
+                "workspace/notes.txt",
+                b"note line 1\nnote line 2\nnote line 3\n".to_vec(),
+            )],
+            Some((
+                "workspace/notes.txt",
+                "1\tnote line 1\n2\tnote line 2\n3\tnote line 3\n4\t",
+            )),
+        ),
+        (
+            "file outside the workspace",
+            "Summarize @..\\outside.txt please",
+            vec![(
+                "outside.txt",
+                b"outside line one\noutside line two\n".to_vec(),
+            )],
+            Some((
+                "outside.txt",
+                "1\toutside line one\n2\toutside line two\n3\t",
+            )),
+        ),
+        (
+            "binary file",
+            "Summarize @blob.bin please",
+            vec![(
+                "workspace/blob.bin",
+                (0..1024u32).map(|n| (n * 7919 % 251) as u8).collect(),
+            )],
+            None,
+        ),
+        ("missing file", "Summarize @nosuch.txt please", vec![], None),
+    ];
+    for (name, prompt, files, attached) in cases {
+        let dirs = FreshDirs::new();
+        for (relative, bytes) in &files {
+            let file = dirs.harness().join(relative);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, bytes).unwrap();
+        }
+        let mut case = Case::new(&[]);
+        case.argv = vec!["-p".into(), prompt.into()];
+        let run = run_in(dirs, &case);
+        run.assert_answered(1, name);
+        let body = &run.bodies()[0];
+        match attached {
+            Some((path, numbered)) => {
+                assert_eq!(roles(body), ["user", "user", "system"], "{name}");
+                let call = &body["messages"].array()[0]["content"];
+                let input = format!("{{\"file_path\":{}}}", quote(&run.path(path)));
+                assert_eq!(
+                    call.str(),
+                    format!("{READ_CALL}{input}\n</system-reminder>"),
+                    "{name}"
+                );
+                let message = &body["messages"].array()[1];
+                assert_eq!(
+                    kinds(message),
+                    ["read result", "attribution", prompt],
+                    "{name}"
+                );
+                assert_eq!(
+                    blocks(message)[0]["text"].str(),
+                    format!("{READ_RESULT}{numbered}\n</system-reminder>"),
+                    "{name}"
+                );
+            }
+            None => {
+                assert_eq!(roles(body), ["user", "system"], "{name}");
+                assert_eq!(kinds(&body["messages"].array()[0]), ["attribution", prompt]);
+            }
+        }
+        assert_eq!(
+            environment_lines(body),
+            plain_environment(&run.path("workspace")),
+            "{name}"
+        );
+    }
+
+    // An oversized text file: 3798 lines of 79 bytes, 300042 bytes.
+    let dirs = FreshDirs::new();
+    let big: String = (1..=3798)
+        .map(|n| format!("big line {n:05} {}\n", "x".repeat(63)))
+        .collect();
+    assert_eq!(big.len(), 300_042);
+    fs::write(dirs.workspace.join("big.txt"), &big).unwrap();
+    let mut case = Case::new(&[]);
+    case.argv = vec!["-p".into(), "Summarize @big.txt please".into()];
+    let run = run_in(dirs, &case);
+    run.assert_answered(1, "oversized text file");
+    let body = &run.bodies()[0];
+    assert_eq!(roles(body), ["user", "system"]);
+    assert_eq!(
+        kinds(&body["messages"].array()[0]),
+        ["attribution", "Summarize @big.txt please"]
+    );
+    let environment = environment(body);
+    let (notice, rest) = environment.split_once("\n\n").unwrap();
+    assert!(notice.contains(&run.path("workspace/big.txt")), "{notice}");
+    assert!(notice.contains("(293KB)"), "{notice}");
+    assert!(rest.starts_with("# Environment"), "{rest}");
+}

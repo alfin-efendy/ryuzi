@@ -52,7 +52,7 @@ pub fn trust_dialog(
     let indent = |rows: Vec<String>| rows.into_iter().map(|row| format!(" {row}"));
     let mut rows = vec![String::new(), rule(width), " Accessing workspace:".into()];
     rows.push(String::new());
-    rows.extend(indent(wrap::characters(&workspace.to_string_lossy(), text)));
+    rows.extend(indent(wrap::graphemes(&workspace.to_string_lossy(), text)));
     rows.push(String::new());
     rows.extend(indent(wrap::words(SAFETY_CHECK, text)));
     rows.push(String::new());
@@ -77,7 +77,7 @@ pub fn trust_dialog(
     if let Some(repository) = repository {
         let repository = repository.to_string_lossy().replace('\\', "/");
         rows.push(" This folder is part of the repository at:".into());
-        rows.extend(indent(wrap::characters(&repository, text)));
+        rows.extend(indent(wrap::graphemes(&repository, text)));
         rows.extend(indent(wrap::words(SAYING_YES, text)));
         rows.push(String::new());
         yes = "Yes, I trust this folder and its repository";
@@ -89,6 +89,64 @@ pub fn trust_dialog(
     rows.push(String::new());
     rows.push(format!(" {}", if armed { CTRL_C_HINT } else { FOOTER }));
     rows
+}
+
+/// The add-directory dialog's rows, from the blank row above its rule to its footer, in the
+/// comparator's layout and words with Ryuzi's name, re-wrapped (ADR 0003;
+/// fixtures/authorization/read-outside-prompt-120x40.json, cases[1]). `focus` is 0 for 'No, start
+/// without it' and 1 for 'Yes, add it'.
+pub fn add_directory_dialog(width: usize, folder: &Path, focus: usize, armed: bool) -> Vec<String> {
+    let text = width.saturating_sub(2);
+    let indent = |rows: Vec<String>| rows.into_iter().map(|row| format!(" {row}"));
+    let mut rows = vec![
+        String::new(),
+        rule(width),
+        " Adding a new directory:".into(),
+    ];
+    rows.push(String::new());
+    rows.extend(indent(wrap::graphemes(&folder.to_string_lossy(), text)));
+    rows.push(String::new());
+    let question = "This session hasn't worked here before. Is this a directory you created or \
+                    one you trust?";
+    rows.extend(indent(wrap::words(question, text)));
+    let able = format!(
+        "{PRODUCT}'ll be able to read, edit, and execute files here. Its skills, commands, and \
+         agents load and can run commands, and so can the git settings of its repository. Your \
+         answer holds for this session. Starting {PRODUCT} in this directory and trusting it \
+         there lasts, and covers its whole repository or everything below it."
+    );
+    rows.extend(indent(wrap::words(&able, text)));
+    rows.push(String::new());
+    rows.push(" Security guide".into());
+    rows.push(String::new());
+    for (index, label) in ["No, start without it", "Yes, add it"].iter().enumerate() {
+        let marker = if index == focus { '❯' } else { ' ' };
+        rows.push(format!(" {marker} {label}"));
+    }
+    rows.push(String::new());
+    let footer = if armed {
+        CTRL_C_HINT
+    } else {
+        "Enter to confirm · Esc to exit"
+    };
+    rows.push(format!(" {footer}"));
+    rows
+}
+
+/// The line a launch leaves on the main screen once the add-directory dialog was declined, where
+/// the dialog was (P21 differential, read-outside-prompt-120x40's cases[2]: 'Starting without
+/// {folder}…' on the main screen's first row after the comparator ended).
+pub fn starting_without(folders: &[String]) -> String {
+    format!("Starting without {}…", folders.join(", "))
+}
+
+/// The information notice of a launch that started without the folders `--add-dir` named
+/// (fixtures/authorization/read-outside-prompt-120x40.json, cases[2]).
+pub fn started_without(folders: &[String]) -> String {
+    format!(
+        "Started without --add-dir {} · use /add-dir to add a directory",
+        folders.join(", ")
+    )
 }
 
 /// The notice on stderr when a fullscreen start failed and this launch uses the classic
@@ -158,10 +216,7 @@ pub fn settings_dialog(
     let indent = |rows: Vec<String>| rows.into_iter().map(|row| format!("  {row}"));
     let mut rows = vec![String::new(), rule(width), "  Settings Error".into()];
     rows.push(String::new());
-    rows.extend(indent(wrap::characters(
-        &error.file.to_string_lossy(),
-        text,
-    )));
+    rows.extend(indent(wrap::graphemes(&error.file.to_string_lossy(), text)));
     let problem = format!(
         "└ Invalid or malformed JSON (line {}, column {})",
         error.line, error.column
@@ -257,8 +312,9 @@ fn has_footer_row(draft_rows: usize, height: usize) -> bool {
 /// The most rows the fullscreen frame shows of the draft on a screen `height` rows high: half
 /// the screen less five (fixtures/terminal/tall-draft-footer.json: 7 at 24 rows, 15 at 40), and
 /// at least the three a short screen shows (paste-threshold-short-screens.json). A taller draft
-/// scrolls inside them, the cursor's row as near their middle as the draft allows (evidence
-/// 4b61f604-8c52-4460-972d-5a369d63eb93, tall-mid-80x24).
+/// scrolls inside them, the cursor's row as near their middle as the draft allows: the view
+/// starts at the cursor's row less half the area, pulled back at the draft's ends
+/// (fixtures/terminal/tall-draft-middle-row.json).
 fn draft_area(height: usize) -> usize {
     (height / 2).saturating_sub(5).max(3)
 }
@@ -308,6 +364,17 @@ impl DraftView {
         self
     }
 
+    /// The view with `placeholder` in an empty draft's row, the drawn cursor on its first cell
+    /// (fixtures/terminal/error-401-120x40.json, connection-error-120x40.json).
+    pub fn with_placeholder(mut self, placeholder: Option<&str>) -> DraftView {
+        if let (Some(placeholder), [row]) = (placeholder, self.rows.as_mut_slice()) {
+            if row == "❯\u{a0}" {
+                row.push_str(placeholder);
+            }
+        }
+        self
+    }
+
     /// The view with a command's argument `hint` one cell after the drawn cursor, at the end of
     /// a one-row draft (fixtures/discovery/filter-and-help.json).
     pub fn with_hint(mut self, hint: Option<String>) -> DraftView {
@@ -348,7 +415,10 @@ impl Entry {
     /// The entry's rows on a screen `width` columns wide. A notice's text wraps as the
     /// comparator wraps it, in a column [`NOTICE_MARGIN`] cells narrower than the screen that
     /// starts after the glyph's two cells; a result row wraps the same way five cells in, up to
-    /// the right edge. A reply's markdown is rendered in a column two cells in.
+    /// the right edge. A reply's markdown is rendered in a column two cells in, its lines wrapping
+    /// the same way, a word longer than the row starting on the row of the word before it unless
+    /// that takes more rows (the comparator at 120x40, evidence
+    /// 694b6f36-cf78-48de-b5e2-598987e0358d, case zwj-wide-m).
     pub fn rows(&self, width: usize) -> Vec<String> {
         match self {
             Entry::Notice(text) => wrap::hard(text, width.saturating_sub(NOTICE_MARGIN))
@@ -408,7 +478,7 @@ fn labelled_rule(width: usize, label: Option<&str>) -> String {
     match label {
         Some(label) => {
             let head = format!("{RULE}{RULE}{RULE} {label} ");
-            format!("{head}{}", rule(width.saturating_sub(cells(&head))))
+            format!("{head}{}", rule(width.saturating_sub(wrap::cells(&head))))
         }
         None => rule(width),
     }
@@ -439,6 +509,8 @@ pub struct Frame<'a> {
     pub notice: Option<String>,
     pub footer: Option<&'static str>,
     pub model: Option<String>,
+    /// The information notice under the header, after [`INFO`].
+    pub info: Option<String>,
     pub startup: Option<String>,
     pub spinner: Option<String>,
     pub panel: Option<Vec<String>>,
@@ -458,6 +530,10 @@ const SCROLLED: &str = "Jump to bottom (ctrl+End) ↓";
 /// The glyph and space before each row of a notice under the header
 /// (evidence 9073b279-a8ab-44a8-8a15-b92411b8c6d4, a-project-haiku).
 const STARTUP: &str = "▎ ";
+
+/// The glyph and space before an information notice under the header, whose later rows are two
+/// cells in (fixtures/authorization/read-outside-prompt-120x40.json, cases[2]).
+const INFO: &str = "ℹ ";
 
 /// The footer of the detailed transcript, as far as Ryuzi offers its keys.
 pub const DETAILED_FOOTER: &str = "  Showing detailed transcript · ctrl+o to toggle";
@@ -564,7 +640,7 @@ impl Widget for &Frame<'_> {
                 put(0, &overlay("", 0, &above[prompt], width));
             }
             // The hint clears one cell on each side of it.
-            let column = width.saturating_sub(cells(SCROLLED)) / 2;
+            let column = width.saturating_sub(wrap::cells(SCROLLED)) / 2;
             let under = above.get(skipped + last).map_or("", String::as_str);
             put(
                 last,
@@ -606,6 +682,7 @@ impl Frame<'_> {
         above.extend(header(width, self.workspace, self.model.as_deref()));
         above.push(String::new());
         above.extend(self.message.map(String::from));
+        above.extend(info_rows(self.info.as_deref(), width));
         above.extend(startup_rows(self.startup.as_deref(), width));
         let mut prompts = Vec::new();
         for entry in self.transcript {
@@ -678,19 +755,43 @@ fn startup_rows(startup: Option<&str>, width: usize) -> Vec<String> {
         .collect()
 }
 
+/// The information notice under the header, its text wrapped at spaces two cells in, the first
+/// row after [`INFO`]: 'ℹ Started without --add-dir {folder} · use /add-dir to add a directory'
+/// breaks after 'add a' once it passes the screen's width
+/// (fixtures/authorization/read-outside-prompt-120x40.json, cases[2]).
+fn info_rows(info: Option<&str>, width: usize) -> Vec<String> {
+    let Some(text) = info else {
+        return Vec::new();
+    };
+    wrap::words(text, width.saturating_sub(2).max(1))
+        .into_iter()
+        .enumerate()
+        .map(|(index, row)| match index {
+            0 => format!("{INFO}{row}"),
+            _ => format!("  {row}"),
+        })
+        .collect()
+}
+
 /// The classic renderer's rows printed once above its frame: the header, then the message, if
-/// any, between blank rows, and the notice under the header.
+/// any, between blank rows, the information notice and the notice under the header.
 pub fn classic_header(
     width: usize,
     workspace: &str,
     message: Option<&str>,
     model: Option<&str>,
+    info: Option<&str>,
     startup: Option<&str>,
 ) -> Vec<String> {
     let mut rows = header(width, workspace, model);
     rows.push(String::new());
     if let Some(message) = message {
         rows.push(message.into());
+        rows.push(String::new());
+    }
+    let info = info_rows(info, width);
+    if !info.is_empty() {
+        rows.extend(info);
         rows.push(String::new());
     }
     let startup = startup_rows(startup, width);
@@ -751,7 +852,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
     let left = frame.footer.unwrap_or_default();
     let footer = match &frame.notice {
         Some(notice) => {
-            let used = cells(left) + cells(notice);
+            let used = wrap::cells(left) + wrap::cells(notice);
             match width.saturating_sub(2).checked_sub(used) {
                 Some(pad) => format!("{left}{}{notice}", " ".repeat(pad)),
                 None => left.to_owned(),
@@ -777,35 +878,37 @@ fn inverse_at(text: &str, column: usize) -> String {
 }
 
 /// `row` with `text` drawn over it from cell `column`, as wide as the screen's `width` cells: a
-/// character of `row` that `text` covers in part leaves spaces in its cells.
+/// grapheme of `row` that `text` covers in part leaves spaces in its cells. Text is measured as
+/// the draft measures it, by whole graphemes ([`wrap::cells`]).
 fn overlay(row: &str, column: usize, text: &str, width: usize) -> String {
-    let end = column + cells(text);
+    let end = column + wrap::cells(text);
     let (mut before, mut after, mut used) = (String::new(), String::new(), 0);
-    for c in row.chars() {
-        let size = draft::cells(c);
+    for grapheme in row.graphemes(true) {
+        let size = wrap::cells(grapheme);
         if used + size <= column {
-            before.push(c);
+            before.push_str(grapheme);
         } else if used >= end {
-            after.push(c);
+            after.push_str(grapheme);
         } else if used + size > end {
             after.push_str(&" ".repeat(used + size - end));
         }
         used += size;
     }
-    let pad = " ".repeat(column - cells(&before));
+    let pad = " ".repeat(column - wrap::cells(&before));
     let drawn = format!("{before}{pad}{text}{after}");
-    let rest = " ".repeat(width.saturating_sub(cells(&drawn)));
+    let rest = " ".repeat(width.saturating_sub(wrap::cells(&drawn)));
     format!("{drawn}{rest}")
 }
 
-/// `text` right-aligned to end at cell `end`.
+/// `text` right-aligned to end at cell `end`, measured as the draft measures text, by whole
+/// graphemes ([`wrap::cells`]).
 fn ending_at(text: &str, end: usize) -> String {
-    format!("{}{text}", " ".repeat(end.saturating_sub(cells(text))))
+    format!(
+        "{}{text}",
+        " ".repeat(end.saturating_sub(wrap::cells(text)))
+    )
 }
 
-fn cells(text: &str) -> usize {
-    text.chars().map(draft::cells).sum()
-}
 fn rule(width: usize) -> String {
     std::iter::repeat_n(RULE, width).collect()
 }
@@ -1223,6 +1326,248 @@ mod tests {
     }
 
     #[test]
+    fn the_draft_area_scrolls_around_its_middle_row() {
+        // fixtures/terminal/tall-draft-middle-row.json: every step at both sizes, Up from the last
+        // line and Down back; the view depends only on the cursor's line.
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../fixtures/terminal/tall-draft-middle-row.json"
+        ))
+        .unwrap();
+        for (width, height, lines, key) in
+            [(80, 24, 12, "steps80x24"), (120, 40, 20, "steps120x40")]
+        {
+            let lower = usize::from(height) - 2;
+            let upper = lower - draft_area(usize::from(height)) - 1;
+            let ruled = |label: &str| match label {
+                "plain" => rule(usize::from(width)),
+                head => format!("{head}{}", rule(usize::from(width) - wrap::cells(head))),
+            };
+            let steps = fixture["expected"][key].as_array().unwrap();
+            assert_eq!(steps.len(), 2 * lines - 1, "{key}");
+            for step in steps {
+                let context = format!("{width}x{height} {}", step["at"]);
+                let line = step["cursorLine"].as_u64().unwrap() as usize;
+                let frame = Frame {
+                    workspace: "w",
+                    draft: DraftView::new(&tall(lines, line), usize::from(width)),
+                    ..Default::default()
+                };
+                let (rows, inverse) = drawn(&frame, width, height);
+                let (first, last) = step["shown"].as_str().unwrap().split_once('–').unwrap();
+                let (first, last): (usize, usize) = (first.parse().unwrap(), last.parse().unwrap());
+                assert_eq!(
+                    rows[upper],
+                    ruled(step["upperRule"].as_str().unwrap()),
+                    "{context}"
+                );
+                for (row, n) in (upper + 1..lower).zip(first..=last) {
+                    let text = match n {
+                        1 => "❯\u{a0}line 01".to_owned(),
+                        n => format!("  line {n:02}"),
+                    };
+                    assert_eq!(rows[row], text, "{context}: row {row}");
+                }
+                assert_eq!(last + 1 - first, lower - upper - 1, "{context}");
+                assert_eq!(
+                    rows[lower],
+                    ruled(step["lowerRule"].as_str().unwrap()),
+                    "{context}"
+                );
+                let cursor = step["cursor"].as_array().unwrap();
+                let cursor = (
+                    cursor[0].as_u64().unwrap() as usize,
+                    cursor[1].as_u64().unwrap() as usize,
+                );
+                assert_eq!(inverse, [cursor], "{context}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_reply_breaks_a_long_word_from_the_row_it_follows_as_a_notice_does() {
+        // The comparator at 120x40 (evidence 694b6f36-cf78-48de-b5e2-598987e0358d, case
+        // zwj-wide-m): a word longer than the row starts on the row of the word before it unless
+        // that takes more rows, and a wide character that does not fit starts the next row.
+        let wide = "\u{6f22}";
+        let reply = Entry::Reply(format!("ab {}\n\nws {}", "x".repeat(130), wide.repeat(70)));
+        assert_eq!(
+            trimmed(&reply, 120),
+            [
+                format!("● ab {}", "x".repeat(115)),
+                format!("  {}", "x".repeat(15)),
+                String::new(),
+                format!("  ws {}", wide.repeat(57)),
+                format!("  {}", wide.repeat(13)),
+            ]
+        );
+        // A word that would take more rows started there starts the next row.
+        let later = Entry::Reply(format!("{} {}", "w".repeat(113), "y".repeat(130)));
+        assert_eq!(
+            trimmed(&later, 120),
+            [
+                format!("● {}", "w".repeat(113)),
+                format!("  {}", "y".repeat(118)),
+                format!("  {}", "y".repeat(12)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_reply_line_keeps_the_spaces_it_ends_with_when_they_wrap() {
+        // The comparator at 120x40 and 80x24 (P03-wrap-cells.json; evidence
+        // 53d0d221-7ba3-49c4-8961-5c946d03d137, cases iw-sp-m and iw-sp-80-m): the first of two
+        // spaces fills a row; a lone space after a full row wraps to a blank row of its own; three
+        // spaces after a full row leave two on the next.
+        for width in [120, 80] {
+            let w = width - 2;
+            let half = (w - 1) / 2;
+            let full = format!("{} {}", "x".repeat(half), "y".repeat(w - 1 - half));
+            let reply = Entry::Reply(format!(
+                "{}  fg\n\n{} \n\n{full}   three\n\n{} {}",
+                "x".repeat(w - 1),
+                "m".repeat(w),
+                "k".repeat(w - 1),
+                "l".repeat(20)
+            ));
+            assert_eq!(
+                trimmed(&reply, width),
+                [
+                    format!("● {}", "x".repeat(w - 1)),
+                    "  fg".to_owned(),
+                    String::new(),
+                    format!("  {}", "m".repeat(w)),
+                    String::new(),
+                    String::new(),
+                    format!("  {full}"),
+                    "    three".to_owned(),
+                    String::new(),
+                    format!("  {}", "k".repeat(w - 1)),
+                    format!("  {}", "l".repeat(20)),
+                ],
+                "{width}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_hard_break_drops_the_spaces_before_it_and_a_paragraph_end_keeps_them() {
+        // The comparator at 120x40 and 80x24 (evidence 4b34a15c-e023-49d6-a847-70c41febc9f7,
+        // cases iw-sp2-m and iw-sp2-80-m): two or more spaces before the next line of the same
+        // paragraph are a hard break, drawn without them, while one space before it stays and
+        // wraps to a blank row after a full row.
+        for width in [120, 80] {
+            let w = width - 2;
+            let reply = Entry::Reply(format!(
+                "{}  \nafter two spaces at the width\n\n{}  \nafter two spaces one short\n\n\
+                 {} \nafter one space at the width\n\n{}    \ntail after four spaces",
+                "m".repeat(w),
+                "n".repeat(w - 1),
+                "o".repeat(w),
+                "p".repeat(w - 2),
+            ));
+            assert_eq!(
+                trimmed(&reply, width),
+                [
+                    format!("● {}", "m".repeat(w)),
+                    "  after two spaces at the width".to_owned(),
+                    String::new(),
+                    format!("  {}", "n".repeat(w - 1)),
+                    "  after two spaces one short".to_owned(),
+                    String::new(),
+                    format!("  {}", "o".repeat(w)),
+                    String::new(),
+                    "  after one space at the width".to_owned(),
+                    String::new(),
+                    format!("  {}", "p".repeat(w - 2)),
+                    "  tail after four spaces".to_owned(),
+                ],
+                "{width}"
+            );
+        }
+        // The same evidence at 120x40, case iw-sp3-m: spaces that end a paragraph's last line
+        // stay, and those past a full row take a blank row.
+        let w = 118;
+        let reply = Entry::Reply(format!(
+            "{}  \n\n{}   \n\n{}  \n\n{} \n\nend",
+            "m".repeat(w),
+            "n".repeat(w),
+            "o".repeat(w - 1),
+            "q".repeat(w - 1),
+        ));
+        assert_eq!(
+            trimmed(&reply, 120),
+            [
+                format!("● {}", "m".repeat(w)),
+                String::new(),
+                String::new(),
+                format!("  {}", "n".repeat(w)),
+                String::new(),
+                String::new(),
+                format!("  {}", "o".repeat(w - 1)),
+                String::new(),
+                String::new(),
+                format!("  {}", "q".repeat(w - 1)),
+                String::new(),
+                "  end".to_owned(),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_dialog_path_breaks_by_cells() {
+        // The comparator's trust dialog at 120x40 (evidence 694b6f36-cf78-48de-b5e2-598987e0358d,
+        // case trust-cjk): the path breaks at 118 cells by whole characters, a wide one that does
+        // not fit starting the next row.
+        let wide = "\u{6f22}";
+        let prefix = format!(r"D:\{}\ws-a", "p".repeat(35));
+        assert_eq!(prefix.chars().count(), 43);
+        let path = format!("{prefix}{}", wide.repeat(60));
+        let rows = trust_dialog(120, Path::new(&path), &TrustRoot::Folder, false, 0, false);
+        assert_eq!(rows[4], format!(" {prefix}{}", wide.repeat(37)));
+        assert_eq!(rows[5], format!(" {}", wide.repeat(23)));
+        assert_eq!(rows[6], "");
+        // The settings dialog's file, two cells further in.
+        let error = SettingsError {
+            file: PathBuf::from(format!(r"D:\{}", wide.repeat(70))),
+            line: 1,
+            column: 1,
+        };
+        let rows = settings_dialog(120, &error, 0, false);
+        assert_eq!(rows[4], format!(r"  D:\{}", wide.repeat(56)));
+        assert_eq!(rows[5], format!("  {}", wide.repeat(14)));
+    }
+
+    #[test]
+    fn notices_and_rules_are_measured_in_grapheme_cells() {
+        // As wrap.rs measures text, by the comparator's count of whole graphemes
+        // (fixtures/terminal/emoji-sequences-draft-transcript-header-120x40.json: two cells for a
+        // sequence with a zero-width joiner or a skin tone), not by its characters' widths.
+        let woman = "\u{1f469}\u{200d}\u{1f4bb}";
+        let thumb = "\u{1f44d}\u{1f3fd}";
+        let hint = format!("ctrl+g to edit in {woman}");
+        assert_eq!(ending_at(&hint, 118), format!("{}{hint}", " ".repeat(98)));
+        let hint = format!("ctrl+g to edit in x{thumb}y");
+        assert_eq!(ending_at(&hint, 118), format!("{}{hint}", " ".repeat(96)));
+        // The classic footer row pads its notice by the same count.
+        let frame = Frame {
+            workspace: "w",
+            draft: DraftView::new(&draft(""), 40),
+            notice: Some(format!("in {woman}")),
+            ..Default::default()
+        };
+        assert_eq!(
+            classic_frame(40, 24, &frame)[3],
+            format!("{}in {woman}", " ".repeat(33))
+        );
+        // Narrow, wide and combined characters count as before.
+        assert_eq!(
+            labelled_rule(20, Some("↑ 5 more")),
+            format!("─── ↑ 5 more {}", rule(7))
+        );
+        assert_eq!(ending_at("漢字 e\u{301}", 8), "  漢字 e\u{301}");
+    }
+
+    #[test]
     fn the_ctrl_c_hint_wraps_at_narrow_widths_and_moves_the_frame_up() {
         // fixtures/terminal/ctrl-c-hint-narrow-widths.json.
         let cases: [(u16, &[&str]); 7] = [
@@ -1474,7 +1819,7 @@ mod tests {
                 "     · Not logged in",
             ]
         );
-        assert!(failed.rows(80).iter().all(|row| cells(row) <= 80));
+        assert!(failed.rows(80).iter().all(|row| wrap::cells(row) <= 80));
 
         // Each result row wraps on its own, and the rows after the first start five cells in.
         let two = Entry::Submitted {
@@ -1563,7 +1908,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            classic_header(40, frame.workspace, Some(CLASSIC_ON), None, None)[3..],
+            classic_header(40, frame.workspace, Some(CLASSIC_ON), None, None, None)[3..],
             ["", CLASSIC_ON, "", ""]
         );
         let rows = classic_frame(40, 24, &frame);
@@ -1590,5 +1935,48 @@ mod tests {
             echo("/tui fullscreen"),
             ["❯ /tui fullscreen", "", "", ""].map(String::from)
         );
+    }
+
+    /// fixtures/authorization/read-outside-prompt-120x40.json, cases[1]: the add-directory
+    /// dialog's rows at 120 columns, with Ryuzi's name, its default on 'No, start without it'.
+    #[test]
+    fn the_add_directory_dialog_asks_about_the_folder() {
+        let rows = add_directory_dialog(120, Path::new(r"D:\p\outside"), 0, false);
+        assert_eq!(rows[0], "");
+        assert_eq!(rows[1], rule(120));
+        assert_eq!(rows[2], " Adding a new directory:");
+        assert_eq!(rows[4], r" D:\p\outside");
+        assert_eq!(
+            rows[6],
+            " This session hasn't worked here before. Is this a directory you created or one you \
+             trust?"
+        );
+        assert!(rows[7].starts_with(" Ryuzi'll be able to read, edit, and execute files here."));
+        let last = rows.len() - 1;
+        // The fixture's rows 10 to 16, as its row 6 question and three rows of text above them.
+        assert_eq!(last, 16);
+        assert_eq!(rows[last - 5], " Security guide");
+        assert_eq!(rows[last - 3], " ❯ No, start without it");
+        assert_eq!(rows[last - 2], "   Yes, add it");
+        assert_eq!(rows[last], " Enter to confirm · Esc to exit");
+        let yes = add_directory_dialog(120, Path::new(r"D:\p\outside"), 1, false);
+        assert_eq!(yes[last - 2], " ❯ Yes, add it");
+    }
+
+    /// fixtures/authorization/read-outside-prompt-120x40.json, cases[2] and its outsideLength
+    /// rule: the notice is 62 cells plus the folder's length; it takes one row up to a folder of
+    /// 58 characters and breaks after 'add a' from 59.
+    #[test]
+    fn the_started_without_notice_wraps_after_add_a() {
+        let folder = |length: usize| format!(r"D:\{}", "f".repeat(length - 3));
+        let notice = |length: usize| info_rows(Some(&started_without(&[folder(length)])), 120);
+        let fits = notice(58);
+        assert_eq!(fits.len(), 1);
+        assert_eq!(wrap::cells(&fits[0]), 120);
+        assert!(fits[0].starts_with("ℹ Started without --add-dir D:\\"));
+        let wrapped = notice(59);
+        assert_eq!(wrapped.len(), 2);
+        assert!(wrapped[0].ends_with(" · use /add-dir to add a"));
+        assert_eq!(wrapped[1], "  directory");
     }
 }

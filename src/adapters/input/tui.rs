@@ -27,10 +27,11 @@ use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 use ratatui::{Terminal, TerminalOptions, Viewport};
 
-use super::cli;
+use super::session::Opened;
+use super::{cli, selection};
 use crate::adapters::output::{
-    agents, commands, credentials, files, git_ignore, history, process, profile, settings,
-    temporary, tools,
+    agents, commands, credentials, files, git_ignore, history, instructions, process, profile,
+    settings, temporary, tools,
 };
 use crate::application::chat::{Chat, Credential};
 use crate::application::model::{ModelSources, Origin};
@@ -38,6 +39,7 @@ use crate::application::tools::{Actions, Effects};
 use crate::application::workspace::{Opening, Profile};
 use crate::domain::agent;
 use crate::domain::command::Catalog;
+use crate::domain::context::SystemOptions;
 use crate::domain::mention;
 use crate::domain::permission::{self, Places, Policy, Rule};
 use crate::domain::renderer::{self, Launch, Pending, Renderer, Verdict, HEALTHY_AFTER};
@@ -76,7 +78,8 @@ pub struct EnvironmentKey {
 
 /// Runs the shell in the console that stdin and stdout are attached to, offering its commands
 /// unless `slash_commands` is false, with `chat`'s Providers and the Model `models` or the
-/// settings files name, if any, and the environment's `key`, if the user approves it.
+/// settings files name, if any, the environment's `key`, if the user approves it, and the
+/// Session `opened`, new or reopened from its journal.
 pub fn run<P: Profile>(
     opening: Opening<P>,
     slash_commands: bool,
@@ -84,6 +87,7 @@ pub fn run<P: Profile>(
     models: Models,
     key: Option<EnvironmentKey>,
     permissions: permission::Launch,
+    opened: Opened,
 ) -> ExitCode {
     temporary::create_directory();
     let renderer = start_renderer();
@@ -94,6 +98,7 @@ pub fn run<P: Profile>(
         models,
         key,
         permissions,
+        opened,
     };
     let ended = Console::open().and_then(|mut console| {
         let ending = session(&mut console, opening, renderer, launch, &mut boot)?;
@@ -201,11 +206,12 @@ struct Launched {
     models: Models,
     key: Option<EnvironmentKey>,
     permissions: permission::Launch,
+    opened: Opened,
 }
 
 /// The shell's Actions in `workspace`: the rules of the user, project and local settings files of
-/// the open (trusted) Workspace, judged against it and the home directory, with Git Bash and the
-/// local files. The shell starts in the default mode, whatever a `defaultMode` setting says, as
+/// the open (trusted) Workspace, judged against it, the folders the settings files and the
+/// accepted `--add-dir` folders add, and the home directory, with Git Bash and the local files. The shell starts in the default mode, whatever a `defaultMode` setting says, as
 /// `cli` refuses another mode on the command line: plan mode's start is characterized
 /// (fixtures/authorization/plan-mode-120x40.json, ADR 0041) but its prompt, plan file and dialog
 /// are not delivered, and a start in acceptEdits, dontAsk or bypassPermissions has no fixture.
@@ -215,15 +221,44 @@ fn shell_actions(workspace: &Path, launch: &permission::Launch) -> SharedActions
         .iter()
         .map(|(source, settings)| (*source, settings))
         .collect();
-    let places = Places {
-        working: vec![workspace.to_path_buf()],
-        home: profile::home_dir(),
-    };
+    let places = Places::of_launch(
+        workspace.to_path_buf(),
+        profile::home_dir(),
+        launch,
+        &sources,
+        true,
+        Path::is_dir,
+    );
     let effects: Box<dyn Effects + Send> =
         Box::new(tools::Local::new(|name| std::env::var(name).ok(), false));
     let mut policy = Policy::new(launch, &sources, true);
     policy.mode = permission::Mode::Default;
     Arc::new(Mutex::new(Actions::new(policy, places, effects)))
+}
+
+/// The folders `--add-dir` names that the launch asks about: each existing folder outside the
+/// workspace, once. A missing folder is left out without a message, as print mode leaves it out
+/// (fixtures/settings/additional-directories-print.json; interactively not measured).
+fn requested_folders(
+    workspace: &Path,
+    home: Option<&Path>,
+    launch: &permission::Launch,
+) -> Vec<PathBuf> {
+    let places = Places {
+        working: vec![workspace.to_path_buf()],
+        home: home.map(Path::to_path_buf),
+    };
+    let mut folders: Vec<PathBuf> = Vec::new();
+    for entry in &launch.directories {
+        let folder = places.directory(entry);
+        let known = folders
+            .iter()
+            .any(|known| permission::same_path(known, &folder));
+        if folder.is_dir() && places.holding(&folder).is_none() && !known {
+            folders.push(folder);
+        }
+    }
+    folders
 }
 
 /// Saves a prompt's lasting rule in `workspace`'s local settings file and lists that file in the
@@ -294,9 +329,30 @@ fn session<P: Profile>(
             Answer::End(ending) | Answer::Erase(ending) => return Ok(ending),
         }
     }
+    // Each folder `--add-dir` names is asked about before the composer opens; only 'Yes, add it'
+    // makes it a working directory, for this Session only
+    // (fixtures/authorization/read-outside-prompt-120x40.json, cases[1] and cases[2]).
+    let home = profile::home_dir();
+    let mut added = Vec::new();
+    let mut left_out = Vec::new();
+    for folder in requested_folders(&workspace, home.as_deref(), &launch.permissions) {
+        match ask(console, &Dialog::AddDirectory(&folder))? {
+            Answer::Approve(true) => added.push(folder.to_string_lossy().into_owned()),
+            Answer::Approve(false) | Answer::Proceed => left_out.push(folder.display().to_string()),
+            Answer::End(ending) | Answer::Erase(ending) => return Ok(ending),
+        }
+    }
+    // The main screen keeps a line naming the folders left out where the dialog was, which stays
+    // there after the shell ends (P21 differential, read-outside-prompt-120x40's cases[2]).
+    if !left_out.is_empty() {
+        terminal::write(&format!("{}\r\n", view::starting_without(&left_out)))?;
+    }
+    let permissions = permission::Launch {
+        directories: added,
+        ..launch.permissions
+    };
     // A launch logs in to every Provider with a credential, sending no request (ADR 0021).
     let failures = chat.login_all();
-    let home = profile::home_dir();
     // The user's and the project's commands are read once the Workspace is open (ADR 0004,
     // ADR 0005).
     let catalog = match launch.slash_commands {
@@ -317,20 +373,48 @@ fn session<P: Profile>(
             unsaved(&error, file.as_deref(), home.as_deref())
         })
     });
+    // The instruction files and the rest of the context are read once the Workspace is open and
+    // trusted, and go with every prompt's request (ADR 0026, ADR 0044). The environment names the
+    // working directories the Actions judge against: the settings' and the accepted `--add-dir`
+    // folders (read-outside-prompt-120x40.json, cases[1]).
+    let actions = shell_actions(&workspace, &permissions);
+    let (additional, shell) = actions
+        .lock()
+        .map(|shared| {
+            let shell = shared.offered().iter().any(|tool| tool.name == "Bash");
+            (shared.places().working[1..].to_vec(), shell)
+        })
+        .unwrap_or_default();
+    let (context, attachments) = instructions::session(
+        "interactive",
+        &workspace,
+        &SystemOptions::default(),
+        &[],
+        &additional,
+        shell,
+    );
+    chat.set_context(context);
+    if let (Some(attachments), Ok(mut shared)) = (attachments, actions.lock()) {
+        shared.attach_with(Box::new(attachments));
+    }
+    let opened = launch.opened;
+    let mut conversation = conversation(chat, launch.models, &workspace, save)
+        .with_actions(actions, rule_saver(&workspace));
+    let mut transcript = conversation.open_journal(opened.recorder, &opened.reopened);
+    transcript.extend(
+        failures
+            .into_iter()
+            .map(|failure| Entry::Notice(conversation::login_failed(failure))),
+    );
     let mut shell = Shell {
         shown,
         composer: Composer::new(catalog, Some(Box::new(paths))).with_agents(agents),
-        conversation: conversation(chat, launch.models, &workspace, save).with_actions(
-            shell_actions(&workspace, &launch.permissions),
-            rule_saver(&workspace),
-        ),
+        conversation,
         housekeeping: Some(housekeeping(&workspace)),
         workspace,
-        session: history::new_session_id(),
-        transcript: failures
-            .into_iter()
-            .map(|failure| Entry::Notice(conversation::login_failed(failure)))
-            .collect(),
+        session: opened.id,
+        transcript,
+        info: (!left_out.is_empty()).then(|| view::started_without(&left_out)),
         scroll: 0,
         boot,
     };
@@ -350,16 +434,20 @@ fn conversation(chat: Chat, models: Models, workspace: &Path, save: Save) -> Con
     launched(chat, sources, pin, save)
 }
 
-/// The conversation at launch: the Model `sources` name, selected in the empty Session. A source
-/// that names no Model leaves it unset. When the project settings file named it, the notice under
-/// the header says so (fixtures/terminal/model-origin-display.json); the comparator shows none for
-/// `--model` or `ANTHROPIC_MODEL` (fixtures/selection/env-model-120x40.json).
+/// The conversation at launch: the Model `sources` name, selected in the empty Session by the one
+/// resolver (ADR 0036). When the project settings file named it, the notice under the header says
+/// so (fixtures/terminal/model-origin-display.json); the comparator shows none for `--model` or
+/// `ANTHROPIC_MODEL` (fixtures/selection/env-model-120x40.json). A source that names no Model
+/// leaves it unset, and the shell still opens: a prompt is refused with why (ADR 0036).
 fn launched(mut chat: Chat, sources: ModelSources, pin: Option<Pin>, save: Save) -> Conversation {
-    let origin = sources
-        .pick()
-        .filter(|(selected, _)| chat.configure(selected).is_ok())
-        .map(|(_, origin)| origin);
-    let conversation = Conversation::new(chat, pin, save);
+    let (origin, error) = match sources.pick() {
+        None => (None, None),
+        Some((selected, origin)) => match chat.choose_headless(&selected) {
+            Ok(_) => (Some(origin), None),
+            Err(refused) => (None, Some(selection::refused(&refused))),
+        },
+    };
+    let conversation = Conversation::new(chat, pin, save).with_launch_error(error);
     match origin {
         Some(Origin::ProjectSettings) => conversation.with_origin(&project_file("settings.json")),
         _ => conversation,
@@ -474,6 +562,8 @@ enum Dialog<'a> {
         sets_environment: bool,
     },
     Settings(&'a SettingsError),
+    /// Whether to add a folder `--add-dir` names to this Session's working directories.
+    AddDirectory(&'a Path),
 }
 
 enum Answer {
@@ -498,6 +588,7 @@ impl Dialog<'_> {
                 sets_environment,
             } => view::trust_dialog(width, workspace, root, *sets_environment, focus, armed),
             Dialog::Settings(error) => view::settings_dialog(width, error, focus, armed),
+            Dialog::AddDirectory(folder) => view::add_directory_dialog(width, folder, focus, armed),
         }
     }
 
@@ -506,6 +597,7 @@ impl Dialog<'_> {
             Dialog::ApiKey { .. } => 2,
             Dialog::Trust { .. } => 2,
             Dialog::Settings(_) => 3,
+            Dialog::AddDirectory(_) => 2,
         }
     }
 
@@ -527,27 +619,32 @@ impl Dialog<'_> {
             (Dialog::Settings(_), 0) => None,
             (Dialog::Settings(_), 1) => Some(Answer::End(quit(1))),
             (Dialog::Settings(_), _) => Some(Answer::Proceed),
+            (Dialog::AddDirectory(_), focus) => Some(Answer::Approve(focus == 1)),
         }
     }
 
     /// Esc. On the key dialog it answers No, as the comparator's does (evidence
-    /// 18f1a5d8-e815-4c7f-ae7a-705591405da2).
+    /// 18f1a5d8-e815-4c7f-ae7a-705591405da2). On the add-directory dialog it exits, as its hint
+    /// says; what the comparator leaves then is not measured.
     fn escape(&self) -> Answer {
         match self {
             Dialog::ApiKey { .. } => Answer::Approve(false),
             Dialog::Trust { .. } => declined(0),
             Dialog::Settings(_) => Answer::End(quit(1)),
+            Dialog::AddDirectory(_) => Answer::Erase(quit(0)),
         }
     }
 
     /// Ctrl+C twice. The comparator leaves the trust dialog on screen but erases the settings
     /// dialog and the key dialog, which then records no answer (evidence
-    /// e589b20d-e9ad-4c97-970f-7129ef15f93b).
+    /// e589b20d-e9ad-4c97-970f-7129ef15f93b); the add-directory dialog is erased too (not
+    /// measured).
     fn interrupt(&self) -> Answer {
         match self {
             Dialog::ApiKey { .. } => Answer::Erase(quit(1)),
             Dialog::Trust { .. } => declined(1),
             Dialog::Settings(_) => Answer::Erase(quit(1)),
+            Dialog::AddDirectory(_) => Answer::Erase(quit(1)),
         }
     }
 }
@@ -636,6 +733,8 @@ struct Shell<'a> {
     housekeeping: Option<Housekeeping>,
     /// The notices and command results shown above the composer.
     transcript: Vec<Entry>,
+    /// The information notice under the header: the folders the launch started without.
+    info: Option<String>,
     /// How many rows the fullscreen transcript is scrolled up from its bottom.
     scroll: usize,
     boot: &'a mut Boot,
@@ -694,6 +793,14 @@ impl Shell<'_> {
             Input::Paste(text) if self.conversation.modal() => {
                 self.conversation.paste(&text);
                 return Vec::new();
+            }
+            // Esc before any reply content withdraws the Turn and gives its prompt back to the
+            // composer.
+            Input::Key(Key::Esc) if self.conversation.busy() => {
+                if let Some(prompt) = self.conversation.withdraw(&mut self.transcript) {
+                    self.composer.restore(&prompt);
+                    return Vec::new();
+                }
             }
             _ => {}
         }
@@ -799,6 +906,8 @@ impl Shell<'_> {
                     }
                 }
             }
+            // Such as the @ list's notice that its index could not be read.
+            self.transcript.extend(self.composer.take_notices());
         }
     }
 
@@ -827,6 +936,7 @@ impl Shell<'_> {
                     &self.shown,
                     message,
                     model.as_deref(),
+                    self.info.as_deref(),
                     startup.as_deref(),
                 );
                 for row in header {
@@ -902,10 +1012,11 @@ impl Shell<'_> {
             transcript: self.transcript.len(),
             draft: DraftView::new(self.composer.draft(), width)
                 .with_hint(self.composer.hint())
-                .with_history(self.composer.history_label()),
+                .with_history(self.composer.history_label())
+                .with_placeholder(self.conversation.placeholder()),
             menu: self.composer.menu(),
             notice: self.composer.notice(),
-            footer: self.composer.footer(),
+            footer: self.composer.footer().or_else(|| self.interrupt_hint()),
             model: self.conversation.model_label(),
             startup: self.conversation.startup(),
             spinner: self.conversation.spinner(Instant::now()),
@@ -924,6 +1035,7 @@ impl Shell<'_> {
             notice: shown.notice.clone(),
             footer: shown.footer,
             model: shown.model.clone(),
+            info: self.info.clone(),
             startup: shown.startup.clone(),
             spinner: shown.spinner.clone(),
             panel: shown.panel.clone(),
@@ -933,6 +1045,14 @@ impl Shell<'_> {
             group: shown.group.clone(),
         };
         (shown, frame)
+    }
+
+    /// The footer's hint while a Turn runs with an empty draft: Esc interrupts it; with a draft
+    /// the comparator leaves it out (fixtures/terminal/retry-before-stream-120x40.json,
+    /// esc-with-draft-120x40.json and draft-during-retry-wait-120x40.json).
+    fn interrupt_hint(&self) -> Option<&'static str> {
+        (self.conversation.busy() && self.composer.draft().is_empty())
+            .then_some("  esc to interrupt")
     }
 
     /// Draws the composer when anything it shows changed. The screen then shows any open panel,

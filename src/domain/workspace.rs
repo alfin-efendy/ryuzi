@@ -60,6 +60,8 @@ pub struct ProjectValues {
     pub env: Vec<(String, String)>,
     /// How many `permissions.allow` rules the file has.
     pub allow_rules: usize,
+    /// How many `permissions.additionalDirectories` entries the file has.
+    pub additional_directories: usize,
 }
 
 /// What print mode applies from a project settings file, and what it ignores.
@@ -69,14 +71,17 @@ pub struct PrintValues {
     pub env: Vec<(String, String)>,
     /// The allow rules an untrusted Workspace ignores.
     pub ignored_allow_rules: usize,
+    /// The additional directories an untrusted Workspace ignores
+    /// (fixtures/settings/additional-directories-print.json).
+    pub ignored_additional_directories: usize,
     /// The env names an untrusted Workspace does not apply (ADR 0006), in the file's order.
     pub withheld_env: Vec<String>,
 }
 
 impl ProjectValues {
-    /// Untrusted, a Workspace's allow rules are ignored, and so are the env values that would
-    /// change where a request goes or the credentials it carries (ADR 0006); every other value
-    /// applies whether or not it is trusted.
+    /// Untrusted, a Workspace's allow rules and additional directories are ignored, and so are
+    /// the env values that would change where a request goes or the credentials it carries
+    /// (ADR 0006); every other value applies whether or not it is trusted.
     pub fn in_print_mode(self, trusted: bool) -> PrintValues {
         if trusted {
             return PrintValues {
@@ -91,6 +96,7 @@ impl ProjectValues {
         PrintValues {
             env,
             ignored_allow_rules: self.allow_rules,
+            ignored_additional_directories: self.additional_directories,
             withheld_env: withheld.into_iter().map(|(name, _)| name).collect(),
         }
     }
@@ -299,6 +305,7 @@ mod tests {
                 .map(|(name, value)| (name.to_string(), value.to_string()))
                 .collect(),
             allow_rules: 2,
+            additional_directories: 1,
         }
     }
 
@@ -309,8 +316,13 @@ mod tests {
             PrintValues {
                 env: values().env,
                 ignored_allow_rules: 0,
+                ignored_additional_directories: 0,
                 withheld_env: vec![],
             }
+        );
+        assert_eq!(
+            values().in_print_mode(false).ignored_additional_directories,
+            1
         );
     }
 
