@@ -228,7 +228,7 @@ fn printed_lines(
     let mut shown = vec![false; lines.len()];
     for (index, _) in matching.iter().enumerate().filter(|(_, matched)| **matched) {
         let first = index.saturating_sub(query.before);
-        let last = (index + query.after).min(lines.len() - 1);
+        let last = index.saturating_add(query.after).min(lines.len() - 1);
         shown[first..=last].iter_mut().for_each(|line| *line = true);
     }
     let context = query.before > 0 || query.after > 0;

@@ -2771,7 +2771,7 @@ fn a_bash_call_that_needs_approval_asks_and_esc_or_no_denies_it() {
         let turns = vec![vec![call.clone()], text("Second answer.")];
         let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
         shell.enter("Create the marker directory.");
-        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
         let screen = shell.screen();
         assert_eq!(screen[6], "❯ Create the marker directory.");
         assert_blinking(&screen[8], "Creating a marker directory");
@@ -2855,7 +2855,7 @@ fn yes_runs_the_call_once_and_its_group_collapses_after_the_reply() {
     let turns = vec![vec![call.clone()], text("Done 1.")];
     let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
     shell.enter("Second.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
     assert_blinking(&shell.screen()[8], "Creating directory m1");
     shell.key(Key::Char('1'));
     shell.wait(|shell| !shell.conversation.busy());
@@ -2922,7 +2922,7 @@ fn choice_two_saves_a_rule_for_the_commands_first_word() {
     ];
     let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
     shell.enter("Create the marker directory.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
     let screen = shell.screen();
     assert_blinking(&screen[8], "Pinging the loopback address once");
     assert_eq!(
@@ -2935,7 +2935,7 @@ fn choice_two_saves_a_rule_for_the_commands_first_word() {
     assert!(record.rules().is_empty());
 
     shell.enter("Again.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
     assert_eq!(shell.inverse(), [], "no cursor cell while Yes has focus");
     shell.key(Key::Down);
     let screen = shell.screen();
@@ -2953,7 +2953,7 @@ fn choice_two_saves_a_rule_for_the_commands_first_word() {
     assert_eq!(record.rules(), ["Bash(ping *)"]);
 
     shell.prompt("Once more.");
-    assert!(shell.conversation.panel(WIDTH).is_none());
+    assert!(shell.conversation.panel(WIDTH, HEIGHT).is_none());
     assert_eq!(record.ran().len(), 3);
     let screen = shell.screen();
     assert_eq!(screen[22], "❯ Once more.");
@@ -2981,7 +2981,7 @@ fn keys_before_the_prompt_is_drawn_do_not_answer_it() {
     let mut boot = Boot::default();
     let (mut shell, record) = tool_shell(&mut boot, ping_turns("Done."), Policy::default(), None);
     shell.enter("Ping it.");
-    shell.take_until(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.take_until(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
     for key in [
         Key::Char('2'),
         Key::Down,
@@ -3025,7 +3025,7 @@ fn a_prompt_waits_for_a_panel_opened_during_the_turn() {
     shell.enter("Ping it.");
     shell.enter("/login");
     let open = |shell: &Shell, row: &str| {
-        let rows = shell.conversation.panel(WIDTH).unwrap_or_default();
+        let rows = shell.conversation.panel(WIDTH, HEIGHT).unwrap_or_default();
         rows.iter().any(|shown| shown == row)
     };
     assert!(
@@ -3084,13 +3084,13 @@ fn choice_two_for_a_path_adds_the_folder_for_the_session() {
     let choice =
         |dir: &str| format!("   2. Yes, and always allow access to {dir} from this project");
     shell.enter("Create the marker directory.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
     assert_eq!(shell.screen()[36], choice(r"D:\p\ws"));
     shell.key(Key::Enter);
     shell.wait(|shell| !shell.conversation.busy());
 
     shell.enter("Again.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
     assert_eq!(shell.screen()[36], choice(r"D:\p\ws\marker"));
     shell.key(Key::Down);
     assert_eq!(shell.inverse(), [], "no cursor cell for a folder");
@@ -3099,7 +3099,7 @@ fn choice_two_for_a_path_adds_the_folder_for_the_session() {
     assert!(record.rules().is_empty(), "nothing is saved");
 
     shell.enter("Once more.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
     let screen = shell.screen();
     assert_eq!(screen[4], "❯ Create the marker directory.");
     assert_eq!(screen[20], "❯ Once more.");
@@ -3637,7 +3637,7 @@ fn a_read_outside_the_workspace_asks_with_the_folder_choice() {
         outside_files(),
     );
     shell.enter("Read the outside notes.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
     let screen = shell.screen();
     assert_eq!(screen[6], "❯ Read the outside notes.");
     assert_blinking(&screen[8], r"Reading ~\outside\notes.txt");
@@ -3708,7 +3708,7 @@ fn esc_at_the_read_prompt_denies_the_read() {
         outside_files(),
     );
     shell.enter("Read the outside notes.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
     shell.key(Key::Esc);
     shell.wait(|shell| !shell.conversation.busy());
     let screen = shell.screen();
@@ -3764,7 +3764,7 @@ fn choice_two_allows_reading_the_folder_for_the_session() {
         outside_files(),
     );
     shell.enter("Read the outside notes.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
     shell.key(Key::Down);
     assert_eq!(shell.screen()[39], " Esc to cancel");
     shell.key(Key::Enter);
@@ -3772,7 +3772,10 @@ fn choice_two_allows_reading_the_folder_for_the_session() {
     assert_eq!(shell.screen()[10], "● Done.");
 
     shell.prompt("Read it again.");
-    assert!(shell.conversation.panel(WIDTH).is_none(), "no prompt");
+    assert!(
+        shell.conversation.panel(WIDTH, HEIGHT).is_none(),
+        "no prompt"
+    );
     assert!(record.rules().is_empty(), "nothing is saved");
     let requests = record.provider.requests();
     assert_eq!(requests.len(), 4);
@@ -3810,7 +3813,7 @@ fn a_read_ask_rule_offers_accept_edits_then_asks_yes_or_no() {
     let files = vec![(PathBuf::from(source), b"alpha\n".to_vec())];
     let (mut shell, record) = tool_shell_in(&mut boot, turns, policy, None, read_places(), files);
     shell.enter("Read the source.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
     let screen = shell.screen();
     assert_blinking(&screen[8], r"Reading src\a.txt");
     assert_eq!(screen[9], r"  ⎿  src\a.txt");
@@ -3829,7 +3832,7 @@ fn a_read_ask_rule_offers_accept_edits_then_asks_yes_or_no() {
     );
 
     shell.enter("Read it again.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
     assert_eq!(shell.screen()[28..], read_prompt(source, &["Yes", "No"], 0));
     shell.key(Key::Esc);
     shell.wait(|shell| !shell.conversation.busy());
@@ -3873,7 +3876,7 @@ fn a_choice_wider_than_the_row_wraps_its_words_six_cells_in() {
             Vec::new(),
         );
         shell.enter("Create the marker directory.");
-        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
         let choice = |marker| format!(" {marker} 2. Yes, and always allow access to {ws} {first}");
         let screen = shell.screen();
         assert_eq!(screen[24], "", "{length}");
@@ -3974,7 +3977,7 @@ fn the_outside_read_prompt_follows_the_root_length_layouts() {
         let (mut shell, _) =
             tool_shell_in(&mut boot, turns, Policy::default(), None, places, files);
         shell.enter("Read the note.");
-        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
         let expected = read_prompt_rows(&outside, &choices, length <= 68);
         let screen = shell.screen();
         let top = screen.len() - expected.len();
@@ -4021,7 +4024,7 @@ fn the_ask_rule_read_prompt_leaves_out_its_blank_rows_for_a_long_path() {
         let (mut shell, _) = tool_shell_in(&mut boot, turns, policy, None, places, files);
         let margins = length <= 73;
         shell.enter("Read the source.");
-        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
         let choices = [
             " ❯ 1. Yes".to_owned(),
             accept.to_owned(),
@@ -4038,7 +4041,7 @@ fn the_ask_rule_read_prompt_leaves_out_its_blank_rows_for_a_long_path() {
         shell.wait(|shell| !shell.conversation.busy());
 
         shell.enter("Read it again.");
-        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
         let choices = [" ❯ 1. Yes".to_owned(), "   2. No".to_owned()];
         let expected = read_prompt_rows(&source, &choices, margins);
         let screen = shell.screen();
@@ -4236,7 +4239,7 @@ fn the_read_prompt_follows_the_long_root_offset_and_short_screen_layouts() {
         let mut boot = Boot::default();
         let (mut shell, record) = tool_shell_in(&mut boot, turns, policy, None, places, files);
         shell.enter("Read the note.");
-        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
         let screen = shell.screen_at(width, height);
         let top = screen.len() - expected.len();
         assert_eq!(screen[top..], expected, "{length} at {width}x{height}");
@@ -4289,7 +4292,7 @@ fn a_read_row_names_its_lines_and_breaks_at_the_width() {
             outside_files(),
         );
         shell.enter("Read the note.");
-        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
         let screen = shell.screen();
         let at = screen
             .iter()
