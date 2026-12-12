@@ -428,4 +428,4 @@ These are comparator observations, not verification of a Ryuzi binary. F11 is pa
     - The https case's proxy and timing statements and the rule: a 407 to `CONNECT` is retried by the schedule and the call waits for it, while a 407 to an absolute-form request is not retried and the call makes its own attempt.
     - A `remeasure` record and the check as `relatedEvidence`. `mcp-https-connect-403-print.json`'s schedule rule names both kinds of 407 and the in-flight attempt.
   - Ticket changes for batch F: entry 17 and the register proposal's 407 row and evidence line, and "Not covered" (a call after the schedule's last step).
-  - Seen outside the assigned scope: nothing. No other record contradicts these runs.
+  - Seen outside the assigned scope, not measured: the transient set in `chunk-7mkcewee.js` also holds `ECONNREFUSED`. So entry 10's refused case ("a `tool_use` makes one more attempt") may also be the start-up retry pass's step attempt and not the call's own. Its fixture was not re-measured here.
