@@ -2709,3 +2709,322 @@ fn print_read_rule_forms_decide_as_measured() {
         );
     }
 }
+
+/// The extra files of a C07 rider case: each `{ws}\…` or `{home}\…` key as a probe file with the
+/// content and modification time the case's text gives (`'text' (N = n)`, `text (+n s)` and
+/// the like), as `content` builds it from the key and the case's text.
+fn rider_files(
+    files: &Json,
+    content: impl Fn(&str, &str) -> (Vec<u8>, u64),
+) -> (Vec<(String, Vec<u8>)>, Vec<(String, u64)>) {
+    let Json::Object(files) = files else {
+        return (Vec::new(), Vec::new());
+    };
+    let mut contents = Vec::new();
+    let mut times = Vec::new();
+    for (key, text) in files {
+        let relative = key
+            .replace("{ws}\\", "ws/")
+            .replace("{home}\\", "root/")
+            .replace('\\', "/");
+        let (bytes, seconds) = content(key, text.str());
+        contents.push((relative.clone(), bytes));
+        times.push((relative, seconds));
+    }
+    (contents, times)
+}
+
+/// The number after `marker` in a rider case's file text, up to the next non-digit.
+fn number_after(text: &str, marker: &str) -> u64 {
+    let at = text.rfind(marker).expect("a time") + marker.len();
+    text[at..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>()
+        .parse()
+        .unwrap()
+}
+
+/// The content a rider case's file text gives: the text before its time, unquoted.
+fn plain_content(text: &str) -> String {
+    let text = text.rsplit_once(" (").map_or(text, |(text, _)| text);
+    text.trim_matches('\'').replace("\\n", "\n")
+}
+
+/// The stdout json of a C07 rider run: 'Mock reply.' after `turns` turns, with the case's
+/// permission denials or none.
+fn assert_rider_result(run: &ToolRun, case: &Json, turns: i64, name: &str) {
+    let result = run.result();
+    assert_eq!(result["is_error"], Json::Bool(false), "{name}");
+    assert_eq!(result["num_turns"].to_text(), turns.to_string(), "{name}");
+    assert_eq!(result["result"].str(), "Mock reply.", "{name}");
+    let denials = match case.get("stdout.permission_denials") {
+        Some(denials) => Json::parse(&input_text(
+            denials,
+            &[
+                ("{ws}", run.dirs.workspace.as_path()),
+                ("{home}", run.dirs.harness()),
+            ],
+        )),
+        None => Json::Array(vec![]),
+    };
+    assert_eq!(result["permission_denials"], denials, "{name}");
+    assert_eq!(run.stderr(), "", "{name}");
+    assert_eq!(run.code(), Some(0), "{name}");
+}
+
+/// context/grep-tool-results-more-print.json (C07, evidence
+/// a8f371bc-f54b-414e-8512-3ea04f9c0927): Grep's paging, -i, -o, context without line numbers,
+/// no match in each mode, a file path, a refused folder, ripgrep's refusals, a hidden file and a
+/// .gitignore outside and inside a repository, a binary file, UTF-16, multiline and its refusal
+/// without it, the alias inputs and their notes, and content-mode order. The second request
+/// sends the tool_use back with the input as streamed, alias keys included.
+#[test]
+fn print_grep_returns_the_more_measured_results() {
+    let fixture = common::fixture("context/grep-tool-results-more-print.json");
+    let base = common::fixture("context/grep-tool-results-print.json");
+    let layout = layout_contents(&base["layout"]);
+    let argv = fixture["argv"].strings();
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let mut previous = Json::Null;
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let files = match case.get("files") {
+            Some(Json::String(_)) => previous.clone(),
+            Some(files) => files.clone(),
+            None => Json::Null,
+        };
+        previous = files.clone();
+        let (extra, times) = rider_files(&files, |key, text| {
+            let seconds = text.contains("(N = ").then(|| number_after(text, "(N = "));
+            let bytes = match key {
+                r"{ws}\wide.txt" => format!("needle {}\n", "w".repeat(600)).into_bytes(),
+                r"{ws}\blob.bin" => {
+                    b"needle at the start\x00\x01\x02 binary tail needle\n".to_vec()
+                }
+                r"{ws}\wide16.txt" => {
+                    let mut bytes = vec![0xff, 0xfe];
+                    for unit in "utf16 needle line\r\nsecond line\r\n".encode_utf16() {
+                        bytes.extend(unit.to_le_bytes());
+                    }
+                    bytes
+                }
+                _ => plain_content(text).into_bytes(),
+            };
+            (bytes, seconds.unwrap_or(4))
+        });
+        let mut contents = layout.clone();
+        contents.retain(|(file, _)| !extra.iter().any(|(added, _)| added == file));
+        contents.extend(extra);
+        let mut modified = grep_times(name.starts_with("gx1:"));
+        modified.retain(|(file, _)| !times.iter().any(|(added, _)| added == file));
+        modified.extend(times);
+        let mut folders = Vec::new();
+        if case.get("git").is_some() {
+            folders.push("ws/.git");
+        }
+        let setup = Setup {
+            trusted: true,
+            contents,
+            modified,
+            folders,
+            home_is_root: true,
+            ..Setup::default()
+        };
+        let input = &case["input"];
+        let run = ToolRun::new(&argv, &setup, |ws| {
+            let root = ws.parent().unwrap();
+            one_call(
+                "toolu_c07grep1",
+                "Grep",
+                &input_text(input, &[("{ws}", ws), ("{home}", root)]),
+            )
+        });
+
+        assert_rider_result(&run, case, 2, name);
+        assert_eq!(run.requests.len(), 2, "{name}");
+        let root = run.dirs.workspace.parent().unwrap();
+        assert_eq!(
+            run.echoed_input(1).to_text(),
+            input_text(
+                input,
+                &[("{ws}", run.dirs.workspace.as_path()), ("{home}", root)]
+            ),
+            "{name}"
+        );
+        let result = run.sent_tool_results(1).remove(0);
+        let failed = case["toolResult"].get("is_error").is_some();
+        let members = c07_members(failed);
+        let members: Vec<&str> = members.iter().map(String::as_str).collect();
+        let content = rooted_text(case["toolResult"]["content"].str(), &run);
+        assert_c07_result(&result, &members, &Json::String(content), name);
+    }
+}
+
+/// A Glob input with the fixture's workspace folder name, 'ws' in a pattern, as the run's.
+fn named_ws(input: &str, ws: &Path) -> String {
+    let name = ws.file_name().unwrap().to_string_lossy();
+    input.replace("\"ws/g/", &format!("\"{name}/g/"))
+}
+
+/// context/glob-tool-results-more-print.json (C07, evidence
+/// 59a5ece3-bf43-422f-a182-bc907765b852): an absolute pattern, a bare pattern with a path, a
+/// pattern with '/' matched from the working directory, the rewrite of a pattern that repeats the
+/// end of path (not made when the repeated folders exist under path), equal modification times in
+/// path order, hidden and ignored files listed inside and outside a repository, and a folder
+/// that --add-dir allows listed with absolute paths.
+#[test]
+fn print_glob_returns_the_more_measured_results() {
+    let fixture = common::fixture("context/glob-tool-results-more-print.json");
+    let base = common::fixture("context/glob-tool-results-print.json");
+    let layout: Vec<(String, Vec<u8>)> = layout_contents(&base["layout"])
+        .into_iter()
+        .map(|(file, content)| {
+            let content = String::from_utf8(content).unwrap();
+            let content = content.split(" (").next().unwrap().to_owned();
+            (file, content.into_bytes())
+        })
+        .collect();
+    let mut previous = Json::Null;
+    let mut previous_argv = fixture["argv"].clone();
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let files = match case.get("files") {
+            Some(Json::String(_)) => previous.clone(),
+            Some(files) => files.clone(),
+            None => Json::Null,
+        };
+        previous = files.clone();
+        let argv = match case.get("argv") {
+            Some(Json::String(_)) => previous_argv.clone(),
+            Some(argv) => argv.clone(),
+            None => fixture["argv"].clone(),
+        };
+        previous_argv = argv.clone();
+        let (extra, times) = rider_files(&files, |_, text| {
+            let seconds = number_after(text, "+");
+            let content = match text.starts_with('+') {
+                true => String::new(),
+                false => plain_content(text.split(", +").next().unwrap()),
+            };
+            (content.into_bytes(), seconds)
+        });
+        let mut contents = layout.clone();
+        contents.extend(extra);
+        let mut modified = match case.get("mtimes") {
+            Some(_) => glob_times()
+                .into_iter()
+                .take(5)
+                .map(|(file, _)| (file, 50))
+                .collect(),
+            None => glob_times().into_iter().take(5).collect::<Vec<_>>(),
+        };
+        modified.extend(times);
+        let mut folders = Vec::new();
+        if case.get("git").is_some() {
+            folders.push("ws/.git");
+        }
+        let setup = Setup {
+            trusted: true,
+            contents,
+            modified,
+            folders,
+            home_is_root: true,
+            ..Setup::default()
+        };
+        let input = &case["input"];
+        let argv = argv.strings();
+        let run = ToolRun::new_with_argv(
+            |root| {
+                argv.iter()
+                    .map(|arg| arg.replace("{home}", &root.to_string_lossy()))
+                    .collect()
+            },
+            &setup,
+            |ws| {
+                let root = ws.parent().unwrap();
+                one_call(
+                    "toolu_c07glob1",
+                    "Glob",
+                    &named_ws(&input_text(input, &[("{ws}", ws), ("{home}", root)]), ws),
+                )
+            },
+        );
+
+        assert_rider_result(&run, case, 2, name);
+        assert_eq!(run.requests.len(), 2, "{name}");
+        let root = run.dirs.workspace.parent().unwrap();
+        let ws = run.dirs.workspace.as_path();
+        assert_eq!(
+            run.echoed_input(1).to_text(),
+            named_ws(&input_text(input, &[("{ws}", ws), ("{home}", root)]), ws),
+            "{name}"
+        );
+        let result = run.sent_tool_results(1).remove(0);
+        let failed = case["toolResult"].get("is_error").is_some();
+        let members = c07_members(failed);
+        let members: Vec<&str> = members.iter().map(String::as_str).collect();
+        let content = rooted_text(case["toolResult"]["content"].str(), &run);
+        assert_c07_result(&result, &members, &Json::String(content), name);
+    }
+}
+
+/// context/searches-under-read-deny-print.json (C07, evidence
+/// b8b18ee7-e33e-4ae8-9ad2-31584194e257): under a user `Read(./secret/**)` deny rule, Glob and
+/// Grep leave the denied file out of their results in every mode without a denial, the count
+/// mode's summary counting only what is listed; a Glob or Grep whose path is the denied folder is
+/// refused with the denial text and listed in permission_denials.
+#[test]
+fn print_searches_leave_out_what_a_read_deny_rule_denies() {
+    let fixture = common::fixture("context/searches-under-read-deny-print.json");
+    let contents = layout_contents(&fixture["layout"])
+        .into_iter()
+        .map(|(file, content)| {
+            let content = String::from_utf8(content).unwrap();
+            let content = content.split(" (").next().unwrap().to_owned();
+            (file, content.into_bytes())
+        })
+        .collect::<Vec<_>>();
+    let argv = fixture["argv"].strings();
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let settings = match case.get("rule") {
+            Some(_) => vec![],
+            None => vec![(
+                "user",
+                r#"{"permissions": {"deny": ["Read(./secret/**)"]}}"#.to_owned(),
+            )],
+        };
+        let setup = Setup {
+            settings,
+            trusted: true,
+            contents: contents.clone(),
+            modified: vec![
+                ("ws/src/a.txt".into(), 10),
+                ("ws/secret/data.txt".into(), 20),
+            ],
+            home_is_root: true,
+            ..Setup::default()
+        };
+        let input = &case["input"];
+        let tool = case["tool"].str();
+        let run = ToolRun::new(&argv, &setup, |ws| {
+            one_call("toolu_c07deny1", tool, &input_text(input, &[("{ws}", ws)]))
+        });
+
+        assert_rider_result(&run, case, 2, name);
+        assert_eq!(run.requests.len(), 2, "{name}");
+        assert_eq!(
+            run.echoed_input(1).to_text(),
+            input_text(input, &[("{ws}", run.dirs.workspace.as_path())]),
+            "{name}"
+        );
+        let result = run.sent_tool_results(1).remove(0);
+        let failed = case["toolResult"].get("is_error").is_some();
+        let members = c07_members(failed);
+        let members: Vec<&str> = members.iter().map(String::as_str).collect();
+        let content = rooted_text(case["toolResult"]["content"].str(), &run);
+        assert_c07_result(&result, &members, &Json::String(content), name);
+    }
+}
