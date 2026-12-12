@@ -336,15 +336,21 @@ impl Running {
                     return;
                 }
             }
+            // An input check's error is not shown; a change that no longer applies shows its
+            // error (evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2, case stale-write).
             (Report::Refused, Some(header)) => {
+                let row = format!("● {header}");
                 let failed = match call.tool.as_str() {
                     "Write" => "Couldn't write file",
                     _ => "Couldn't edit file",
                 };
-                transcript.push(Entry::Rows(vec![
-                    format!("● {header}"),
-                    format!("  ⎿ \u{a0}{failed}"),
-                ]));
+                transcript.push(match content.starts_with("<tool_use_error>") {
+                    true => Entry::Rows(vec![row, format!("  ⎿ \u{a0}{failed}")]),
+                    false => Entry::Answered {
+                        row,
+                        result: vec![format!("Error: {content}")],
+                    },
+                });
                 self.call = None;
                 return;
             }

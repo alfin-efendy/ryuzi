@@ -260,17 +260,37 @@ pub struct Change {
     pub after: Vec<u8>,
 }
 
-/// The result of a Write or an Edit whose file changed on disk since its change was proposed,
-/// which writes nothing: the comparator's text for a file changed since the Session read it
-/// (static reading of its bundle, chunk-znap43pv.js; the P22 clearance P22-stale-and-unknown.json).
+/// What running a Write or an Edit makes of its file: the change, and the note its result ends
+/// with; or nothing written, with the text the call fails with; or, for an Edit of a file that
+/// cannot be read, nothing.
+enum Applying {
+    Make(Change, &'static str),
+    Stale(&'static str),
+    Unreadable,
+}
+
+/// The result of a Write whose file changed on disk while its prompt was open, and of an Edit of
+/// a file the Session read whose old_string is gone since, which write nothing (the comparator at
+/// 120x40, evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2, cases stale-write and stale-edit-read).
 const STALE: &str =
     "File content has changed since it was last read. This commonly happens when a \
                      linter or formatter run via Bash rewrites the file. Call Read on this file to \
                      refresh, then retry the edit.";
 
+/// The result of an Edit of a file the Session never read whose old_string is gone since its
+/// prompt opened (evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2, case stale-edit).
+const NOT_APPLIED: &str = "String not found in file. Failed to apply edit.";
+
 /// The note a Write's result, and an Edit's of a file the Session read, ends with
 /// (fixtures/authorization/write-over-and-edit-failures-print.json).
 const CURRENT: &str = " (file state is current in your context — no need to Read it back)";
+
+/// The note an Edit's result ends with when the file the Session read changed while its prompt
+/// was open and the edit was made on what it holds now (evidence
+/// ff0687ae-07e4-4d0a-95fc-ca48abef8fc2, case stale-edit-read-kept).
+const MODIFIED: &str = " (note: the file had been modified on disk since you last read it — the \
+                        edit applied cleanly, but the file contains other changes not in your \
+                        context. Read it before edits that depend on surrounding content.)";
 
 /// What a prompt's second choice does besides running the call
 /// (fixtures/authorization/bash-repeat-approval-120x40.json,
@@ -498,20 +518,51 @@ impl<E: Effects> Actions<E> {
         }
     }
 
-    /// The change `call` applies to the file at `path`: the one its check proposed, or one
-    /// proposed now. A change whose file no longer holds the bytes it was proposed from is stale,
-    /// and nothing is written (the P22 clearance P22-stale-and-unknown.json).
-    fn change_for(&mut self, call: &ToolUse, path: &Path) -> Result<Option<Change>, String> {
-        let change = match self.proposed.take() {
+    /// What running the Write or Edit `call` makes of the file at `path`: the change its check
+    /// proposed, or one proposed now (an input check's text when it fails), as it stands against
+    /// the file now, as the comparator applies it (the P22 clearance P22-stale-and-unknown.json,
+    /// evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2). A Write whose file no longer holds the
+    /// bytes its change was proposed from writes nothing. An Edit whose file changed is made again
+    /// on what the file holds now: where its old_string is gone nothing is written, and where it
+    /// is still there the edit is made, its result noting, for a file the Session read, that the
+    /// file holds other changes. Where it is there more than once without replace_all, unmeasured,
+    /// nothing is written either.
+    fn change_for(&mut self, call: &ToolUse, path: &Path) -> Result<Applying, String> {
+        let proposed = match self.proposed.take() {
             Some((id, change)) if id == call.id => Some(change),
             _ => self.propose(call, path)?,
         };
-        if let Some(change) = &change {
-            if self.bytes(path) != change.before {
-                return Err(STALE.to_owned());
-            }
+        let Some(change) = proposed else {
+            return Ok(Applying::Unreadable);
+        };
+        let read = self.was_read(path);
+        let now = self.bytes(path);
+        if now == change.before {
+            let note = if read || call.name == "Write" {
+                CURRENT
+            } else {
+                ""
+            };
+            return Ok(Applying::Make(change, note));
         }
-        Ok(change)
+        let (Some(now), "Edit") = (now, call.name.as_str()) else {
+            return Ok(Applying::Stale(STALE));
+        };
+        let old = call.text("old_string").unwrap_or_default();
+        let new = call.text("new_string").unwrap_or_default();
+        let all = call.input.get("replace_all").and_then(Value::as_bool) == Some(true);
+        match occurrences(&now, old.as_bytes()) {
+            count if count == 1 || (count > 1 && all) => {
+                let after = replace_bytes(&now, old.as_bytes(), new.as_bytes());
+                let change = Change {
+                    path: path.to_path_buf(),
+                    before: Some(now),
+                    after,
+                };
+                Ok(Applying::Make(change, if read { MODIFIED } else { "" }))
+            }
+            _ => Ok(Applying::Stale(if read { STALE } else { NOT_APPLIED })),
+        }
     }
 
     /// The question a call that needs approval for `ask` is put with: what its prompt's second
@@ -687,6 +738,8 @@ impl<E: Effects> Actions<E> {
                 Report::Refused,
             )
         };
+        // A file change that no longer applies fails with its text as it is.
+        let stale = |text: &str| (ToolResult::not_run(&call.id, text), Report::Refused);
         let path = call
             .text("file_path")
             .map(|path| self.places.resolve(Path::new(path)));
@@ -725,9 +778,10 @@ impl<E: Effects> Actions<E> {
                         "File has not been read yet. Read it first before writing to it.".into(),
                     );
                 }
-                let change = match self.change_for(call, &path) {
-                    Ok(Some(change)) => change,
-                    Ok(None) => return failed(STALE.to_owned()),
+                let (change, note) = match self.change_for(call, &path) {
+                    Ok(Applying::Make(change, note)) => (change, note),
+                    Ok(Applying::Stale(text)) => return stale(text),
+                    Ok(Applying::Unreadable) => return stale(STALE),
                     Err(text) => return failed(text),
                 };
                 match self.effects.write(&path, &change.after) {
@@ -745,7 +799,7 @@ impl<E: Effects> Actions<E> {
                             shell: None,
                             change: Some(change),
                         };
-                        (ran(format!("{text}{CURRENT}"), None), report)
+                        (ran(format!("{text}{note}"), None), report)
                     }
                     Err(error) => failed(error.to_string()),
                 }
@@ -758,9 +812,10 @@ impl<E: Effects> Actions<E> {
             // (fixtures/authorization/edit-write-remaining-print.json,
             // write-over-and-edit-failures-print.json).
             ("Edit", Some(path)) => {
-                let change = match self.change_for(call, &path) {
-                    Ok(Some(change)) => change,
-                    Ok(None) => {
+                let (change, note) = match self.change_for(call, &path) {
+                    Ok(Applying::Make(change, note)) => (change, note),
+                    Ok(Applying::Stale(text)) => return stale(text),
+                    Ok(Applying::Unreadable) => {
                         let error = self.effects.read(&path).err();
                         return failed(error.map_or_else(|| STALE.to_owned(), |e| e.to_string()));
                     }
@@ -780,7 +835,6 @@ impl<E: Effects> Actions<E> {
                                 path.display()
                             ),
                         };
-                        let note = if self.was_read(&path) { CURRENT } else { "" };
                         self.read.push(path);
                         let report = Report::Ran {
                             grant,

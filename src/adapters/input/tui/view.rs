@@ -406,6 +406,10 @@ pub enum Entry {
     /// wraps as a notice does, in a column that starts [`RESULT_INDENT`] cells in and ends at the
     /// right edge (fixtures/selection/effort-command-120x40.json rows 14-15 and 27-28).
     Submitted { line: String, result: Vec<String> },
+    /// A row drawn as it is, and the rows of a result under it, wrapped as a submitted line's
+    /// result is: a file change's call and its error (the comparator at 120x40, evidence
+    /// ff0687ae-07e4-4d0a-95fc-ca48abef8fc2, case stale-write).
+    Answered { row: String, result: Vec<String> },
     /// A reply's text: '● ' before its first row and two spaces before the others
     /// (fixtures/terminal/stream-two-chunks-120x40.json), its markdown rendered.
     Reply(String),
@@ -440,16 +444,11 @@ impl Entry {
                         0 => format!("❯ {row}"),
                         _ => format!("  {row}"),
                     });
-                let result = result
-                    .iter()
-                    .flat_map(|row| wrap::hard(row, width.saturating_sub(RESULT_INDENT)))
-                    .enumerate()
-                    .map(|(index, row)| match index {
-                        0 => format!("  ⎿ \u{a0}{row}"),
-                        _ => format!("     {row}"),
-                    });
-                echo.chain(result).collect()
+                echo.chain(result_rows(result, width)).collect()
             }
+            Entry::Answered { row, result } => std::iter::once(row.clone())
+                .chain(result_rows(result, width))
+                .collect(),
             Entry::Reply(text) => markdown::rows(text, width.saturating_sub(2))
                 .into_iter()
                 .enumerate()
@@ -460,6 +459,20 @@ impl Entry {
                 .collect(),
         }
     }
+}
+
+/// The rows of a `result` under the row it belongs to, the first after '⎿', a space and a
+/// no-break space, the others five cells in, each wrapping in a column that starts
+/// [`RESULT_INDENT`] cells in and ends at the right edge.
+fn result_rows(result: &[String], width: usize) -> impl Iterator<Item = String> + '_ {
+    result
+        .iter()
+        .flat_map(move |row| wrap::hard(row, width.saturating_sub(RESULT_INDENT)))
+        .enumerate()
+        .map(|(index, row)| match index {
+            0 => format!("  ⎿ \u{a0}{row}"),
+            _ => format!("     {row}"),
+        })
 }
 
 /// The command echoed after '❯' and an ordinary space, and the result of /tui naming the

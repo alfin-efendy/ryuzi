@@ -4543,55 +4543,128 @@ fn yes_on_an_overwrite_and_a_replace_all_edit_draws_their_diffs() {
     );
 }
 
-/// Delivery of P22: a preview that went stale while its prompt was open is not applied. The file
-/// changed on disk after the Overwrite or Edit prompt showed its diff; Yes then writes nothing,
-/// the file keeps the bytes it changed to, and the model is told to read the file again.
+/// Delivery of P22: a preview that went stale while its prompt was open, measured on the
+/// comparator at 120x40 (evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2). The file changed on
+/// disk after the Overwrite or Edit prompt showed its diff, then Yes. A Write writes nothing and
+/// the model is told to read the file again. An Edit is made again on what the file holds now:
+/// with its old_string gone it writes nothing either, and with it still there the edit is made
+/// on the changed file, noting the other changes when the Session had read the file.
 #[test]
-fn a_stale_preview_leaves_the_file_as_it_changed() {
-    let stale = "<tool_use_error>File content has changed since it was last read. This commonly \
-                 happens when a linter or formatter run via Bash rewrites the file. Call Read on \
-                 this file to refresh, then retry the edit.</tool_use_error>";
+fn a_stale_preview_is_applied_only_where_it_still_applies() {
+    let stale = "File content has changed since it was last read. This commonly happens when a \
+                 linter or formatter run via Bash rewrites the file. Call Read on this file to \
+                 refresh, then retry the edit.";
+    let stale_rows = [
+        "  ⎿ \u{a0}Error: File content has changed since it was last read. This commonly happens \
+         when a linter or formatter run via",
+        "     Bash rewrites the file. Call Read on this file to refresh, then retry the edit.",
+    ];
+    let modified = r"The file D:\p\ws\unread.txt has been updated successfully. (note: the file had been modified on disk since you last read it — the edit applied cleanly, but the file contains other changes not in your context. Read it before edits that depend on surrounding content.)";
+    let kept_rows = [
+        "  ⎿ \u{a0}Added 1 line, removed 1 line",
+        "      1 -unread line",
+        "      1 +edited line",
+        "      2  added meanwhile",
+    ];
     let existing = r"D:\p\ws\existing.txt";
-    for (calls, path, question) in [
+    let unread = r"D:\p\ws\unread.txt";
+    let read = |path| read_call("toolu_p22_000000", path);
+    let edit = || {
+        edit_call(
+            "toolu_p22_000001",
+            unread,
+            "unread line",
+            "edited line",
+            None,
+        )
+    };
+    let gone = "changed meanwhile\n";
+    let kept = "unread line\nadded meanwhile\n";
+    let cases = [
         (
+            "stale-write",
             vec![
-                read_call("toolu_p22_000000", existing),
+                read(existing),
                 write_call("toolu_p22_000001", existing, "new line\n"),
             ],
             existing,
-            " Do you want to overwrite existing.txt?",
+            gone,
+            gone,
+            (false, stale.to_owned()),
+            &stale_rows[..],
         ),
         (
-            vec![edit_call(
-                "toolu_p22_000001",
-                r"D:\p\ws\unread.txt",
-                "unread line",
-                "edited line",
-                None,
-            )],
-            r"D:\p\ws\unread.txt",
-            " Do you want to make this edit to unread.txt?",
+            "stale-edit",
+            vec![edit()],
+            unread,
+            gone,
+            gone,
+            (
+                false,
+                "String not found in file. Failed to apply edit.".to_owned(),
+            ),
+            &["  ⎿ \u{a0}Error: String not found in file. Failed to apply edit."][..],
         ),
-    ] {
+        (
+            "stale-edit-kept",
+            vec![edit()],
+            unread,
+            kept,
+            "edited line\nadded meanwhile\n",
+            (
+                true,
+                r"The file D:\p\ws\unread.txt has been updated successfully.".to_owned(),
+            ),
+            &kept_rows[..],
+        ),
+        (
+            "stale-edit-read",
+            vec![read(unread), edit()],
+            unread,
+            gone,
+            gone,
+            (false, stale.to_owned()),
+            &stale_rows[..],
+        ),
+        (
+            "stale-edit-read-kept",
+            vec![read(unread), edit()],
+            unread,
+            kept,
+            "edited line\nadded meanwhile\n",
+            (true, modified.to_owned()),
+            &kept_rows[..],
+        ),
+    ];
+    for (name, calls, path, changed, after, (made, result), rows) in cases {
         let mut boot = Boot::default();
         let mut turns: Vec<Vec<Content>> = calls.into_iter().map(|call| vec![call]).collect();
         turns.push(text("Stopped."));
         let (mut shell, record) = edit_shell(&mut boot, turns);
         shell.enter("Change it.");
         shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
-        assert!(shell.screen().contains(&question.to_owned()), "{question}");
-        put_file(&record.files, Path::new(path), b"changed meanwhile\n");
+        put_file(&record.files, Path::new(path), changed.as_bytes());
         shell.key(Key::Enter);
         shell.wait(|shell| !shell.conversation.busy());
-        assert_eq!(record.file(path).as_deref(), Some("changed meanwhile\n"));
+        assert_eq!(record.file(path).as_deref(), Some(after), "{name}");
+        let expected = match made {
+            true => ToolResult::ran("toolu_p22_000001", result, None),
+            false => ToolResult::not_run("toolu_p22_000001", result),
+        };
         let requests = record.provider.requests();
         assert_eq!(
             requests.last().unwrap().messages.last(),
-            Some(&Message::UserBlocks(vec![Content::ToolResult(
-                ToolResult::not_run("toolu_p22_000001", stale)
-            )])),
-            "{question}"
+            Some(&Message::UserBlocks(vec![Content::ToolResult(expected)])),
+            "{name}"
         );
+        let screen = shell.screen();
+        let header = if path == existing {
+            "● Write(existing.txt)"
+        } else {
+            "● Update(unread.txt)"
+        };
+        let at = screen.iter().position(|row| row == header).expect(name);
+        assert_eq!(screen[at + 1..=at + rows.len()], *rows, "{name}");
     }
 }
 
