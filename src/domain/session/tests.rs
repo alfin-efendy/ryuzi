@@ -433,3 +433,49 @@ fn a_login_keeps_a_configured_model_it_serves_and_otherwise_takes_its_default() 
     assert_eq!(session.model_id(), None);
     assert_eq!(session.submit("Hello.", "anthropic"), Err(Denied::NoModel));
 }
+
+/// "On resume or fork, revalidate the destination": a run that cannot ask for consent reopens a
+/// history its journal last sent to the Active Model's Provider, or one whose route names none,
+/// and is refused one last sent to another Provider, changing nothing (ADR 0010, part 3). Without
+/// an Active Model nothing is judged, and the dispatch check refuses the prompt as before.
+#[test]
+fn a_headless_reopen_keeps_the_provider_the_history_last_went_to() {
+    let history = with_history(&model("anthropic", "anthropic-default"))
+        .history()
+        .to_vec();
+    let launched = |active: &ModelRef| {
+        let mut session = Session::default();
+        session.choose(active.clone());
+        session
+    };
+    let other = model("anthropic", "anthropic-other");
+    for route in [Some("anthropic::anthropic-default"), Some("bare-id"), None] {
+        let mut session = launched(&other);
+        assert_eq!(session.reopen(history.clone(), route), Ok(()), "{route:?}");
+        assert_eq!(session.history(), history.as_slice());
+        assert_eq!(session.submit("Next.", "anthropic"), Ok(other.clone()));
+    }
+    let openai = model("openai", "openai-default");
+    let mut session = launched(&openai);
+    assert_eq!(
+        session.reopen(history.clone(), Some("anthropic::anthropic-default")),
+        Err(Consent {
+            target: openai.clone(),
+            messages: 2,
+        })
+    );
+    assert!(session.is_empty(), "the refused history was restored");
+    assert_eq!(session.active(), Some(&openai));
+    let mut session = launched(&openai);
+    assert_eq!(session.reopen(Vec::new(), Some("anthropic::m")), Ok(()));
+    let mut session = Session::default();
+    session.configure(unconnected("anthropic-default", &["anthropic"]), false);
+    assert_eq!(session.reopen(history.clone(), Some("openai::m")), Ok(()));
+    assert_eq!(
+        session.submit("Next.", "anthropic"),
+        Err(Denied::NotLoggedIn(unconnected(
+            "anthropic-default",
+            &["anthropic"]
+        )))
+    );
+}

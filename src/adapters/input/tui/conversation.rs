@@ -1161,12 +1161,11 @@ impl Conversation {
         self.placeholder = None;
         let result = match (self.chat.submit(&prompt), &self.launch_error) {
             (Ok(outgoing), _) => {
-                let model = format!("{}::{}", outgoing.recipient(), outgoing.request.model);
                 let recorded = self.journal.as_ref().map_or(Ok(()), |journal| {
                     let mut journal = journal
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner());
-                    journal.prompt(&prompt, &model)
+                    journal.prompt(&prompt, &outgoing.model())
                 });
                 match recorded {
                     Ok(()) => {

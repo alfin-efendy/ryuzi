@@ -3227,7 +3227,6 @@ fn journal_shell<'a>(
     (shell, record)
 }
 
-/// The records the journal at `path` keeps, read without changing it.
 /// A prompt record, with the Provider-qualified Model the shell sent it to.
 fn routed(text: &str) -> Record {
     Record::Prompt {
@@ -3236,6 +3235,7 @@ fn routed(text: &str) -> Record {
     }
 }
 
+/// The records the journal at `path` keeps, read without changing it.
 fn kept(path: &Path) -> Vec<Record> {
     let (_, kept) = Writer::open(path.to_path_buf(), Path::new(r"D:\p\ws"), Entrypoint::Shell)
         .expect("the journal opens");

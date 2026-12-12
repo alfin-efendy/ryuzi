@@ -134,11 +134,7 @@ mod tests {
         let saved = |id: &str, modified_ms| Saved {
             id: id.into(),
             location: id.into(),
-            shell: false,
-            title: Some("Shared title".into()),
-            prompt: None,
             modified_ms,
-            size: 0,
         };
         let refusal = Refusal::Ambiguous {
             value: "Shared title".into(),

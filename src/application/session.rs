@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 
 use crate::domain::journal::{self, Record, Reopened};
+use crate::domain::model::ModelRef;
 use crate::domain::session::Message;
 
 /// A Session's journal, behind a port: only its current owner appends.
@@ -21,27 +22,13 @@ pub trait Journal: Send {
     }
 }
 
-/// A Session a [`Store`] keeps: its ID, where the store keeps it, whether the shell wrote it, its
-/// title and last prompt, when it was last modified, in milliseconds since the Unix epoch, and its
-/// size in bytes.
+/// A Session a [`Store`] keeps: its ID, where the store keeps it, and when it was last modified,
+/// in milliseconds since the Unix epoch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Saved {
     pub id: String,
     pub location: PathBuf,
-    pub shell: bool,
-    pub title: Option<String>,
-    pub prompt: Option<String>,
     pub modified_ms: u64,
-    pub size: u64,
-}
-
-impl Saved {
-    /// What a Session's `records` say of it: its title and last prompt.
-    pub fn described(mut self, records: &[Record]) -> Saved {
-        self.title = journal::title(records).map(str::to_owned);
-        self.prompt = journal::last_prompt(records).map(str::to_owned);
-        self
-    }
 }
 
 /// Why a saved Session cannot be opened for writing.
@@ -60,6 +47,8 @@ pub trait Store {
     fn holds(&self, id: &str) -> bool;
     /// The Session `id` in any project of the profile.
     fn find(&self, id: &str) -> Option<Saved>;
+    /// The project's newest Session, among those the shell wrote when `shell`.
+    fn latest(&self, shell: bool) -> Option<Saved>;
     /// The project's Sessions, newest first.
     fn list(&self) -> Vec<Saved>;
     /// Opens `saved` for writing, with its valid records.
@@ -142,10 +131,7 @@ pub fn open(
             return Ok(fresh(store, id.clone(), persist));
         }
         Reopen::Continue => {
-            let found = store.and_then(|store| {
-                let mut listed = store.list().into_iter();
-                listed.find(|saved| opener == Opener::Print || saved.shell)
-            });
+            let found = store.and_then(|store| store.latest(opener == Opener::Shell));
             if found.is_none() && opener == Opener::Shell {
                 return Err(Refusal::NothingToContinue);
             }
@@ -200,21 +186,22 @@ fn fresh(store: Option<&dyn Store>, id: String, persist: bool) -> Opened {
 }
 
 /// The one Session of the project whose title is `value` as a whole, ignoring case and the
-/// spaces around either (fixtures/sessions/print-resume-by-title.json).
+/// spaces around either (fixtures/sessions/print-resume-by-title.json). Only this lookup reads
+/// each Session's records for its title.
 fn titled(store: Option<&dyn Store>, value: &str) -> Result<Saved, Refusal> {
     let wanted = value.trim().to_lowercase();
-    let mut matches: Vec<Saved> = store
-        .map(|store| store.list())
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|saved| {
-            let title = saved
-                .title
-                .as_deref()
-                .map(|title| title.trim().to_lowercase());
-            title.is_some_and(|title| !title.is_empty() && title == wanted)
-        })
-        .collect();
+    let mut matches: Vec<Saved> = match store {
+        Some(store) => store
+            .list()
+            .into_iter()
+            .filter(|saved| {
+                let records = store.read(saved);
+                let title = journal::title(&records).map(|title| title.trim().to_lowercase());
+                title.is_some_and(|title| !title.is_empty() && title == wanted)
+            })
+            .collect(),
+        None => Vec::new(),
+    };
     match matches.len() {
         0 => Err(Refusal::NoSuchTitle(value.to_owned())),
         1 => Ok(matches.remove(0)),
@@ -282,14 +269,14 @@ impl Recorder {
     }
 
     /// A submitted prompt, before any request: what the Session owes, then the prompt with the
-    /// Provider-qualified Model it goes to, `provider::id`.
-    pub fn prompt(&mut self, prompt: &str, model: &str) -> Result<(), String> {
+    /// Model it goes to, in its Provider-qualified form.
+    pub fn prompt(&mut self, prompt: &str, model: &ModelRef) -> Result<(), String> {
         for record in std::mem::take(&mut self.owed) {
             self.append(&record)?;
         }
         self.append(&Record::Prompt {
             text: prompt.to_owned(),
-            model: model.to_owned(),
+            model: model.qualified(),
         })
     }
 
@@ -337,6 +324,14 @@ mod tests {
         }
     }
 
+    /// The Model the tests' prompts go to.
+    fn m() -> ModelRef {
+        ModelRef {
+            provider: "anthropic".into(),
+            id: "m".into(),
+        }
+    }
+
     /// The repairs are written right before the first prompt and only once.
     #[test]
     fn a_reopened_session_writes_what_it_owes_before_its_next_prompt_once() {
@@ -348,8 +343,8 @@ mod tests {
             memory.0.lock().unwrap().is_empty(),
             "nothing before a prompt"
         );
-        recorder.prompt("Second prompt.", "anthropic::m").unwrap();
-        recorder.prompt("Third prompt.", "anthropic::m").unwrap();
+        recorder.prompt("Second prompt.", &m()).unwrap();
+        recorder.prompt("Third prompt.", &m()).unwrap();
         assert_eq!(
             *memory.0.lock().unwrap(),
             [
@@ -368,7 +363,7 @@ mod tests {
         let mut recorder = Recorder::new(Box::new(memory.clone()));
         recorder.name("Alpha title");
         assert!(!recorder.kept());
-        recorder.prompt("First prompt.", "anthropic::m").unwrap();
+        recorder.prompt("First prompt.", &m()).unwrap();
         assert!(recorder.kept());
         assert_eq!(
             *memory.0.lock().unwrap(),
@@ -376,11 +371,13 @@ mod tests {
         );
     }
 
-    /// A store in memory: its Sessions newest first, and the IDs it was asked to open or read.
+    /// A store in memory: its Sessions newest first, each with whether the shell wrote it, and
+    /// the IDs it was asked to open for writing or to read.
     #[derive(Default)]
     struct Shelf {
-        saved: Vec<(Saved, Vec<Record>)>,
+        saved: Vec<(Saved, bool, Vec<Record>)>,
         opened: RefCell<Vec<String>>,
+        read: RefCell<Vec<String>>,
     }
 
     impl Shelf {
@@ -388,15 +385,17 @@ mod tests {
             let saved = Saved {
                 id: id.into(),
                 location: PathBuf::from(id),
-                shell,
-                title: None,
-                prompt: None,
                 modified_ms: 0,
-                size: 0,
-            }
-            .described(&records);
-            self.saved.push((saved, records));
+            };
+            self.saved.push((saved, shell, records));
             self
+        }
+
+        fn records(&self, id: &str) -> Vec<Record> {
+            let found = self.saved.iter().find(|(saved, _, _)| saved.id == id);
+            found
+                .map(|(_, _, records)| records.clone())
+                .unwrap_or_default()
         }
     }
 
@@ -405,24 +404,28 @@ mod tests {
             Box::new(Memory::default())
         }
         fn holds(&self, id: &str) -> bool {
-            self.saved.iter().any(|(saved, _)| saved.id == id)
+            self.saved.iter().any(|(saved, _, _)| saved.id == id)
         }
         fn find(&self, id: &str) -> Option<Saved> {
-            let found = self.saved.iter().find(|(saved, _)| saved.id == id);
-            found.map(|(saved, _)| saved.clone())
+            let found = self.saved.iter().find(|(saved, _, _)| saved.id == id);
+            found.map(|(saved, _, _)| saved.clone())
+        }
+        fn latest(&self, shell: bool) -> Option<Saved> {
+            let mut kept = self.saved.iter();
+            let found = kept.find(|(_, by_shell, _)| !shell || *by_shell);
+            found.map(|(saved, _, _)| saved.clone())
         }
         fn list(&self) -> Vec<Saved> {
-            self.saved.iter().map(|(saved, _)| saved.clone()).collect()
+            let listed = self.saved.iter().map(|(saved, _, _)| saved.clone());
+            listed.collect()
         }
         fn open(&self, saved: &Saved) -> Result<(Box<dyn Journal>, Vec<Record>), Unopened> {
             self.opened.borrow_mut().push(saved.id.clone());
-            Ok((Box::new(Memory::default()), self.read(saved)))
+            Ok((Box::new(Memory::default()), self.records(&saved.id)))
         }
         fn read(&self, saved: &Saved) -> Vec<Record> {
-            let found = self.saved.iter().find(|(kept, _)| kept.id == saved.id);
-            found
-                .map(|(_, records)| records.clone())
-                .unwrap_or_default()
+            self.read.borrow_mut().push(saved.id.clone());
+            self.records(&saved.id)
         }
     }
 
@@ -454,7 +457,8 @@ mod tests {
     }
 
     /// fixtures/sessions/resume-picker-and-continue-120x40.json printSessionsOnly,
-    /// print-resume-by-title.json and print-session-id.json, through the port.
+    /// print-resume-by-title.json and print-session-id.json, through the port. Only a title
+    /// lookup reads the Sessions' records.
     #[test]
     fn a_launch_opens_the_session_its_options_name() {
         let shelf = shelf();
@@ -467,6 +471,11 @@ mod tests {
             Ok(B.into())
         );
         assert_eq!(
+            opened(&shelf, Reopen::Resume(A.into()), Opener::Print),
+            Ok(A.into())
+        );
+        assert!(shelf.read.borrow().is_empty(), "a record was read");
+        assert_eq!(
             opened(&Shelf::default(), Reopen::Continue, Opener::Shell),
             Err(Refusal::NothingToContinue)
         );
@@ -478,6 +487,7 @@ mod tests {
             opened(&shelf, Reopen::Resume(" ALPHA ".into()), Opener::Print),
             Ok(A.into())
         );
+        assert_eq!(*shelf.read.borrow(), [C, B, A]);
         assert_eq!(
             opened(&shelf, Reopen::Resume("Alp".into()), Opener::Print),
             Err(Refusal::NoSuchTitle("Alp".into()))
@@ -524,7 +534,7 @@ mod tests {
         assert_eq!(opened.id, C);
         assert!(shelf.opened.borrow().is_empty());
         assert_eq!(opened.reopened.route.as_deref(), Some("anthropic::m"));
-        opened.recorder.prompt("Four.", "anthropic::m").unwrap();
+        opened.recorder.prompt("Four.", &m()).unwrap();
         assert!(!opened.recorder.kept());
     }
 

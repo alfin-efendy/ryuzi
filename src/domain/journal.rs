@@ -23,8 +23,9 @@ pub enum Record {
     /// durable start of each Action it asks for), a user message of results (each Action's
     /// durable result) and interruptions, or a system message.
     Message(Message),
-    /// A Turn's prompt with the Provider-qualified Model it was sent to, `provider::id` (ADR
-    /// 0008, ADR 0036); a prompt recorded without one is a [`Message::User`].
+    /// A Turn's prompt with the Provider-qualified Model it was sent to, `provider::id` as
+    /// [`ModelRef::qualified`](super::model::ModelRef::qualified) writes it (ADR 0008, ADR 0036);
+    /// a prompt recorded without one is a [`Message::User`].
     Prompt { text: String, model: String },
     /// The title the user gave the Session (`--name`); the last one recorded names it.
     Title(String),
@@ -70,14 +71,6 @@ pub fn reopen(records: Vec<Record>) -> Reopened {
 pub fn title(records: &[Record]) -> Option<&str> {
     records.iter().rev().find_map(|record| match record {
         Record::Title(title) => Some(title.as_str()),
-        _ => None,
-    })
-}
-
-/// The last prompt `records` hold, which names a Session without a title in the resume picker.
-pub fn last_prompt(records: &[Record]) -> Option<&str> {
-    records.iter().rev().find_map(|record| match record {
-        Record::Prompt { text, .. } | Record::Message(Message::User(text)) => Some(text.as_str()),
         _ => None,
     })
 }

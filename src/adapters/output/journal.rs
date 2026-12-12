@@ -128,7 +128,15 @@ pub fn list(data: &Path, workspace: &Path) -> Vec<Saved> {
     listed
 }
 
-/// What the store says of the journal at `journal`, read without its lock; `None` when it is no
+/// The journal of `workspace`'s project modified last, among the Sessions `only` wrote when it is
+/// given; only then is a journal read, up to its first valid record.
+pub fn latest(data: &Path, workspace: &Path, only: Option<Entrypoint>) -> Option<Saved> {
+    list(data, workspace)
+        .into_iter()
+        .find(|saved| only.is_none_or(|only| entrypoint(&saved.location) == Some(only)))
+}
+
+/// What the store says of the journal at `journal`, from its metadata alone; `None` when it is no
 /// file.
 fn saved(journal: &Path) -> Option<Saved> {
     let meta = fs::metadata(journal).ok().filter(|meta| meta.is_file())?;
@@ -139,16 +147,11 @@ fn saved(journal: &Path) -> Option<Saved> {
         .map_or(0, |since| {
             u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
         });
-    let saved = Saved {
+    Some(Saved {
         id: session_of(journal),
         location: journal.to_owned(),
-        shell: entrypoint(journal) == Some(Entrypoint::Shell),
-        title: None,
-        prompt: None,
         modified_ms,
-        size: meta.len(),
-    };
-    Some(saved.described(&read(journal)))
+    })
 }
 
 /// The valid records of the journal at `journal`, read without its lock.
@@ -181,6 +184,11 @@ impl Store for Projects {
 
     fn find(&self, id: &str) -> Option<Saved> {
         saved(&find(&self.data, id)?)
+    }
+
+    fn latest(&self, shell: bool) -> Option<Saved> {
+        let only = shell.then_some(Entrypoint::Shell);
+        latest(&self.data, &self.workspace, only)
     }
 
     fn list(&self) -> Vec<Saved> {
@@ -885,8 +893,8 @@ mod tests {
         assert_ne!(key, project_key(Path::new(&format!("{long}b"))));
     }
 
-    /// A project's journals are listed modified last first, each with who wrote it and its last
-    /// prompt; `--resume` finds a journal in any project.
+    /// A project's journals are listed modified last first; `--continue` takes the one modified
+    /// last, of the shell's Sessions only when asked; `--resume` finds a journal in any project.
     #[test]
     fn the_newest_journal_of_a_project_and_a_journal_by_id_are_found() {
         let scratch = Scratch::new("journal-find");
@@ -903,19 +911,19 @@ mod tests {
         let mut later = Writer::create(path(data, workspace, "p2"), workspace, Entrypoint::Print);
         later.append(&prompt("Later.")).unwrap();
         drop(later);
-        let listed: Vec<(String, bool, Option<String>)> = list(data, workspace)
+        let listed: Vec<String> = list(data, workspace)
             .into_iter()
-            .map(|saved| (saved.id, saved.shell, saved.prompt))
+            .map(|saved| saved.id)
             .collect();
+        assert_eq!(listed, ["p2", "s1", "p1"]);
+        let newest = |only| latest(data, workspace, only).map(|saved| saved.location);
+        assert_eq!(newest(None), Some(path(data, workspace, "p2")));
         assert_eq!(
-            listed,
-            [
-                ("p2".into(), false, Some("Later.".into())),
-                ("s1".into(), true, Some("Shell.".into())),
-                ("p1".into(), false, Some("Print.".into())),
-            ]
+            newest(Some(Entrypoint::Shell)),
+            Some(path(data, workspace, "s1"))
         );
         assert!(list(data, Path::new(r"D:\w\other")).is_empty());
+        assert!(latest(data, Path::new(r"D:\w\other"), None).is_none());
         assert_eq!(find(data, "s1"), Some(path(data, workspace, "s1")));
         assert_eq!(find(data, "s9"), None);
         assert_eq!(session_of(&path(data, workspace, "s1")), "s1");
