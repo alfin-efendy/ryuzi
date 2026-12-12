@@ -3144,8 +3144,8 @@ fn agent_rows_in_the_mention_list() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn an_agent_mention_label_in_the_draft() {
     // fixtures/discovery/agent-and-resource-mentions-120x40.json, launch 2, without the MCP
-    // resource rows (the MCP client's ticket) and the submission (M2): the relative path and
-    // the agent lead the list in every run-directory form.
+    // resource rows (the MCP client's ticket) and the submission, whose agent note waits for
+    // agents (M6): the relative path and the agent lead the list in every run-directory form.
     let probe = Probe::new();
     let workspace = probe.dir("ws");
     probe.seed_profile(&[&workspace]);
