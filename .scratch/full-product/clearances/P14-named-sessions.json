@@ -1,0 +1,50 @@
+{
+  "ticket": "P14",
+  "entry": "Named Sessions: print --resume by title with one and with several matches (print-resume-by-title), and the title shown after a title reply (title-reply-json-120x40); without a helper Model the title is derived locally (ADR 0007).",
+  "seam": "S1 with S3 and S4",
+  "conditions": "-n/--name titles a print Session: a title record is written before its next prompt, and the last one names the Session. --resume <value> that is not a UUID matches a title of the working directory's project as a whole, ignoring case and the spaces around it; one match is resumed, several are refused with 'Error: --resume \"{value}\" matches {n} sessions. Pass one of these session IDs to disambiguate:' and one line per match, newest first, '  {id}  (modified {ISO 8601 UTC with ms})'; no match (a part of a title, a title of another project) gets the 'Provided value ... is not a UUID and does not match any session title.' refusal; --resume without a value, or before an option, gets the usage alone. Every refusal is exit 1, empty stdout, no request and no journal change. Ryuzi's command name replaces claude in the usage. Ryuzi sends no title request (ADR 0007): a Session without a title is named locally by its last prompt, the name the comparator shows a Session without an AI title.",
+  "evidence": {
+    "F06": [
+      "fixtures/sessions/print-resume-by-title.json",
+      "evidence aaba3111-b519-44a3-ad03-3ff3d01d572e",
+      "fixtures/sessions/title-reply-json-120x40.json",
+      "docs/adr/0007-no-model-request-before-a-submitted-prompt.md"
+    ]
+  },
+  "gates": [
+    "D0"
+  ],
+  "predecessors": [
+    "P13"
+  ],
+  "testName": "print_resumes_a_session_by_its_whole_title_in_the_project; the_refusals_of_resume_by_title_name_the_matches; a_title_is_recorded_with_the_next_prompt; a_launch_opens_the_session_its_options_name; records_round_trip_with_their_checksums",
+  "read": [
+    "fixtures/sessions/print-resume-by-title.json",
+    "fixtures/sessions/title-reply-json-120x40.json"
+  ],
+  "tests": [
+    "tests/sessions.rs",
+    "src/application/session.rs",
+    "src/adapters/input/session.rs",
+    "src/adapters/output/journal.rs"
+  ],
+  "source": [
+    "src/application/session.rs",
+    "src/domain/journal.rs",
+    "src/adapters/input/cli.rs",
+    "src/adapters/input/session.rs",
+    "src/adapters/input/print.rs",
+    "src/adapters/output/journal.rs"
+  ],
+  "builtOn": "main at 83ec7f1 (P13 integrated at 0337d40); tests first at 70c72c1, implementation at 112f27e on p14/w10-p14-named-sessions-resume-picker.",
+  "narrowed": {
+    "aiTitle": "title-reply-json-120x40's AI title (the claude-haiku-5-5 title request, the terminal title '✳ Alpha JSON title', the picker name and print --resume by an AI title) is the comparator's helper request, which ADR 0007 rules out without a configured helper Model; Ryuzi has none, so no Session gets an AI title. A deliberate difference.",
+    "titleRecords": "the comparator writes custom-title and agent-name records before the prompt and again near the end; Ryuzi writes one title record before the next prompt, its own format (ADR 0010)."
+  },
+  "unverified": {
+    "renameAndInteractiveName": "/rename, an interactive --name, a title equal to another Session's ID and --resume by title with --fork-session are not measured."
+  },
+  "differential": "evidence 417c1930-2616-4887-a64c-a3b776dcc523 checked 112f27e (release build): one fresh profile per side, the comparator's pin checked before and after, refusing proxy 127.0.0.1:19230 with nothing listening, the git egress stub logged nothing, 41 Credential Manager targets unchanged, no redaction needed. Batch title (print-resume-by-title steps 1-8 and 10-12): every step matched, the ambiguity lines included (IDs newest first; times read as {iso}).",
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-12)"
+}

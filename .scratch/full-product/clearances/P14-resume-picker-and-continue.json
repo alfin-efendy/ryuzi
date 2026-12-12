@@ -1,0 +1,42 @@
+{
+  "ticket": "P14",
+  "entry": "The interactive resume picker and --continue (resume-picker-and-continue-120x40): list the Sessions and resume the selected one after a restart, with opening, listing and resuming behind the Session storage port in src/application/ (P13's Standards layering finding). Partial: the port and --continue; the picker is not built.",
+  "seam": "S4 (Session operations through the store port) with S2 for the picker",
+  "conditions": "The application's Store port (create, holds, find, list newest first with each Session's title, last prompt, modification time and size, open for writing, read) and its open use case decide which Session a launch opens and each refusal; the journal adapter implements it and the input adapter only words the refusals. The shell's --continue takes the project's newest shell Session or is refused with 'No conversation found to continue'; print -c takes the newest of either kind; --resume <id> finds a Session in any project.",
+  "evidence": {
+    "F06": [
+      "fixtures/sessions/resume-picker-and-continue-120x40.json",
+      "evidence e3efda01-d101-4207-b561-f98ffb8cb54e"
+    ]
+  },
+  "gates": [
+    "D0"
+  ],
+  "predecessors": [
+    "P13"
+  ],
+  "testName": "a_launch_opens_the_session_its_options_name; continue_without_an_interactive_session_refuses; the_newest_journal_of_a_project_and_a_journal_by_id_are_found; print_continues_the_working_directorys_newest_session; print_resumes_a_session_by_id_from_any_workspace_and_refuses_unknown_values",
+  "read": [
+    "fixtures/sessions/resume-picker-and-continue-120x40.json"
+  ],
+  "tests": [
+    "src/application/session.rs",
+    "src/adapters/input/session.rs",
+    "src/adapters/output/journal.rs",
+    "tests/sessions.rs"
+  ],
+  "source": [
+    "src/application/session.rs",
+    "src/adapters/input/session.rs",
+    "src/adapters/output/journal.rs",
+    "src/main.rs"
+  ],
+  "builtOn": "main at 83ec7f1 (P13 integrated at 0337d40); tests first at 70c72c1, implementation at 112f27e on p14/w10-p14-named-sessions-resume-picker.",
+  "unverified": {
+    "picker": "the picker itself is not built in this wave: interactive --resume without a value stays unsupported, and /resume is not run. Its rows (title row, search field, the entries with age, branch and size, the wrap of Down and Up, the search focus, Esc's exit 1, Space's preview, Enter's resume in place, /resume's overlay and 'Resume cancelled', the empty list and the terminal title 'ryuzi · resume') wait for it; the store's list already gives what each row needs.",
+    "gitBranchAndKeys": "the picker in a git workspace (a branch instead of HEAD), typed search, ctrl+a, ctrl+b and ctrl+r were not measured."
+  },
+  "differential": "The print paths through the port were compared in the sessionid, nopersist and title batches of evidence 417c1930-2616-4887-a64c-a3b776dcc523 (all matched); the shell's --continue keeps P13's behavior (P13-reopen-paths.json).",
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-12)"
+}

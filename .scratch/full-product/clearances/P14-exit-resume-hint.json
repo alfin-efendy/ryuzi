@@ -1,0 +1,43 @@
+{
+  "ticket": "P14",
+  "entry": "The exit's 'Resume this session with:' and 'ryuzi --resume {id}' rows, and the cursor row they move, as exit-paths and the reply fixtures record them (raised by P13).",
+  "seam": "S2",
+  "conditions": "When the shell exits (Ctrl+C twice, Ctrl+D, /exit) and its Session's journal keeps it, the main screen shows 'Resume this session with:' on the row below where the shell left the cursor and 'ryuzi --resume {id}' below it, and the cursor ends on the next row; a Session that kept nothing (nothing submitted, or a run without persistence) prints no hint. The comparator's rows are dim; Ryuzi's are plain.",
+  "evidence": {
+    "F06": [
+      "fixtures/terminal/exit-paths.json",
+      "evidence 325ce115-577a-4221-b1f8-1dc7e26da03f",
+      "fixtures/sessions/interactive-forks-and-ids-120x40.json (launches 2 and 4)",
+      "evidence 7a8d622b-5585-4483-a448-9020dca67a6b"
+    ]
+  },
+  "gates": [
+    "D0"
+  ],
+  "predecessors": [
+    "P13"
+  ],
+  "testName": "the_exit_names_how_to_resume_a_kept_session",
+  "read": [
+    "fixtures/terminal/exit-paths.json",
+    "fixtures/sessions/interactive-forks-and-ids-120x40.json"
+  ],
+  "tests": [
+    "src/adapters/input/tui/tests.rs"
+  ],
+  "source": [
+    "src/adapters/input/tui.rs",
+    "src/adapters/input/tui/conversation.rs",
+    "src/application/session.rs"
+  ],
+  "builtOn": "main at 83ec7f1 (P13 integrated at 0337d40); tests first at 70c72c1, implementation at 112f27e on p14/w10-p14-named-sessions-resume-picker.",
+  "narrowed": {
+    "commandOnlySessions": "a Session with only commands (such as /tui in exit-paths' classic launch) is journaled by the comparator, not by Ryuzi (ADR 0013), so it gets no hint in Ryuzi.",
+    "dim": "the hint's dim attribute is not written."
+  },
+  "unverified": {
+    "differential": "no ConPTY differential ran in this wave: the comparator's first run needs onboarding in a fresh profile, which this node did not script; the rows are checked by the unit test against the fixtures' rows."
+  },
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-12)"
+}

@@ -1,0 +1,44 @@
+{
+  "ticket": "P14",
+  "entry": "The Provider-qualified Model of each Turn in the journal, so that a reopened Session keeps its route restrictions (ADR 0008, ADR 0036); narrowed where it would change Model resolution, which is the owner's: recorded and restored through the existing selector parse only.",
+  "seam": "S4 with S1 and S3",
+  "conditions": "Each prompt record carries the Provider-qualified Model it was sent to, 'model':'provider::id', in print mode and in the shell; a reopened Session's route is the last one, read with SelectedModel::parse. A print run whose Model's Provider differs from that route, with history to send, is refused with ADR 0010 part 3's line 'Error: Sending this conversation to {name} ({provider}::{id}) needs your confirmation, which a non-interactive run cannot give. Nothing was sent.', exit 1, no request and no journal change. Prompt records without a Model, as P13 wrote them, read back as before.",
+  "evidence": {
+    "F06": [
+      "docs/adr/0008-print-source-uses-the-anthropic-adapter.md",
+      "docs/adr/0036-one-model-resolver-for-print-and-interactive-modes.md",
+      "docs/adr/0010-credentials-rejected-prompts-headless-consent-and-journal.md (parts 3 and 4)"
+    ]
+  },
+  "gates": [
+    "D0"
+  ],
+  "predecessors": [
+    "P13"
+  ],
+  "testName": "print_keeps_a_reopened_sessions_provider; records_round_trip_with_their_checksums; without_persistence_a_session_is_only_read; continue_shows_a_killed_call_and_sends_its_unknown_outcome_once; a_reopened_esc_interrupted_call_is_shown_as_live_and_closed_once",
+  "read": [],
+  "tests": [
+    "tests/sessions.rs",
+    "src/adapters/output/journal.rs",
+    "src/application/session.rs",
+    "src/adapters/input/tui/tests.rs"
+  ],
+  "source": [
+    "src/domain/journal.rs",
+    "src/domain/model.rs",
+    "src/application/session.rs",
+    "src/adapters/input/print.rs",
+    "src/adapters/input/tui/conversation.rs",
+    "src/adapters/output/journal.rs"
+  ],
+  "builtOn": "main at 83ec7f1 (P13 integrated at 0337d40); tests first at 70c72c1, implementation at 112f27e on p14/w10-p14-named-sessions-resume-picker.",
+  "narrowed": {
+    "shellRoute": "the shell does not act on a reopened route: its launch keeps its own selection, and asking for consent or reselecting the recorded Model at launch would change Model resolution, the owner's (ADR 0036)."
+  },
+  "unverified": {
+    "comparator": "no fixture records a route across Providers; the comparator has one Provider. Checked by tests only."
+  },
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-12)"
+}
