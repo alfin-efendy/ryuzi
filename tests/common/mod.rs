@@ -38,6 +38,8 @@ impl FreshDirs {
             .as_nanos();
         let run = RUNS.fetch_add(1, Ordering::Relaxed);
         let parent = test_root();
+        #[cfg(windows)]
+        keep_bash_tmp(&parent);
         let root = parent.join(format!("ryuzi-cli-{}-{run}-{nonce}", process::id()));
         fs::create_dir(&root).unwrap();
         let observed = OBSERVED.map(|name| {
@@ -232,6 +234,48 @@ pub fn test_root() -> PathBuf {
         vetted_root(env::var_os("RYUZI_TEST_ROOT").map_or_else(env::temp_dir, PathBuf::from))
     })
     .clone()
+}
+
+/// Git for Windows' runtime keeps one mount table for all of its processes that run at once,
+/// with /tmp at the TEMP of the process that made it. Runs that overlap would otherwise share
+/// the /tmp of whichever run's bash came first, and once that run's directories are removed,
+/// each later bash writes 'bash.exe: warning: could not find /tmp, please create!' into its
+/// output while any runtime process still lives. A bash started before any run, with `root` as
+/// TEMP, holds the table for the life of the test process: it waits on a pipe whose writing end
+/// only this process holds, and ends when this process ends and the pipe closes.
+#[cfg(windows)]
+fn keep_bash_tmp(root: &Path) {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Child, ChildStdin};
+    use std::sync::Mutex;
+
+    static KEEPER: OnceLock<Mutex<Option<(Child, ChildStdin)>>> = OnceLock::new();
+    KEEPER.get_or_init(|| {
+        let bash = [r"C:\Program Files\Git", r"C:\Program Files (x86)\Git"]
+            .iter()
+            .map(|git| Path::new(git).join(r"usr\bin\bash.exe"))
+            .find(|bash| bash.exists());
+        let mut keeper = bash.and_then(|bash| {
+            Command::new(bash)
+                .args(["--noprofile", "--norc", "-c", "echo ready; read line"])
+                .env_clear()
+                .envs([("TEMP", root), ("TMP", root), ("TMPDIR", root)])
+                .envs(env::var_os("SystemRoot").map(|system| ("SystemRoot", system)))
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .ok()
+        });
+        let ready = keeper.as_mut().and_then(|keeper| {
+            let mut line = String::new();
+            BufReader::new(keeper.stdout.take()?)
+                .read_line(&mut line)
+                .ok()?;
+            keeper.stdin.take()
+        });
+        Mutex::new(keeper.zip(ready))
+    });
 }
 
 /// `root`, created when it is missing and canonicalized, after the checks `test_root` makes.
