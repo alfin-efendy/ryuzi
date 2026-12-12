@@ -16,7 +16,7 @@ Predecessors: none
 
 Clearance: characterization only
 
-Integrated: e141716bbc971f5182b425b7527d7ff1e3e61b99 for entries 1 to 8, with the re-measurement of entries 1 and 5. 9c4db3c8622ab4c308591b19f98aa1d935fd07ad for entries 9 to 16 (wave 8), with their two fix rounds. Later entries: pending.
+Integrated: e141716bbc971f5182b425b7527d7ff1e3e61b99 for entries 1 to 8, with the re-measurement of entries 1 and 5. 9c4db3c8622ab4c308591b19f98aa1d935fd07ad for entries 9 to 16 (wave 8), with their two fix rounds. 0337d40c77f0315127c6b93f08745a56d4a18186 for entries 17 to 24 (wave 9), with their fix round, and the wave 9 re-verification of `read-outside-prompt-120x40.json` at stated `{outside}` lengths. Later entries: pending.
 
 Blocked by: none. [D0](../../../plans/README.md) is Approved.
 
@@ -649,3 +649,9 @@ Questions, task tools, ask rules and interactive dontAsk have not been character
 - 2026-12-09, wave 9 re-verification fix round: answers the verifier's round 2 at `cc82c94`, which left two captures, `bdb60a01-6415-48a1-bc51-428d8f5c67a6` and `2b1e6c26-0ab9-4173-9f3b-f89e41aff177`. Its runs at 48, 58, 59 and 61 characters agreed with the fixture, and so did its reading of the author's 20 runs in `dd270c56-1208-4a1c-baf2-d13137a95d93`. It rejected no case.
   - It raised one hygiene issue: the "Wave 9 re-verification" hygiene list said that four leftover entries had reused PIDs. The 20 `summary.json` files of `dd270c56-1208-4a1c-baf2-d13137a95d93` hold three, which this round counted again. The list now says three and names their runs.
   - No case was measured again, and the fixture and the register proposal do not change.
+- 2026-12-12, integration under owner delegation: `w9/tip` (`e04a55f`), which carries `c08/w9-c08-plan-edit-bash-web` (`7cac47d`), `c08/w9-reverify-read-outside-lengths` (`6096c0a`) and the [wave 9 report](../waves/w9.md), was merged into `main` with `--no-ff` as `0337d40c77f0315127c6b93f08745a56d4a18186`, without conflict; its tree equals `w9/tip`'s. The checks that the report's [Integration and gates](../waves/w9.md#integration-and-gates) section lists pass on that commit.
+  - Integrated: entries 17 to 24 with their fix round, and the re-verification of [read-outside-prompt-120x40](../../../fixtures/authorization/read-outside-prompt-120x40.json) at stated `{outside}` lengths (one row at 58 characters or fewer, wrapped at 59 and 61; wave 8 finding 5). The [register](../../../plans/compatibility-register.md) carries the F08 proposal above, and the M0 exit cell of the [delivery map](../../../plans/README.md) lists the fixtures.
+  - These record the comparator's behavior; they are not a Ryuzi delivery. Independent checks that no file cited before this one (wave 9 report, findings 4 and 5): the final round `cd0d8b71-ca81-48e0-a85c-d710746ee525` at `7cac47d`, and the re-verification's final round `36bd0749-c4b6-499f-ae3f-4d9f24ead03b` at `6096c0a`. The re-verification's second round has two captures at `cc82c94`, `bdb60a01-…` and `2b1e6c26-…`, which this ticket cites as one round; they do not disagree.
+  - P20 and P21 compared their wave 9 entries with this ticket's fixtures where their clearances say so; they are integrated in the same merge ([ticket 34](34-approve-or-deny-a-particular-action.md), [ticket 35](35-read-or-search-permitted-files.md)). Interactive plan mode is not delivered.
+  - Open decision D53 in the [delivery map](../../../plans/README.md) carries the two owner questions of "Wave 9 decisions raised": "Ready to code?" without auto mode, and the plan file's word lists.
+  - Still open: the items under "Wave 9 not covered", and the choice-wrap and Read-prompt items the wave 9 fix rounds queued.

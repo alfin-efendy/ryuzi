@@ -16,7 +16,7 @@ Predecessors: none
 
 Clearance: characterization only
 
-Integrated: 219958a52c8e7c2fbb5ae152d305de3462b49396 for entries 1 to 6. Later entries: pending.
+Integrated: 219958a52c8e7c2fbb5ae152d305de3462b49396 for entries 1 to 6. 0337d40c77f0315127c6b93f08745a56d4a18186 for entries 7 to 14 (wave 9), with the re-measured malformed-answer case of `mcp-http-faults-print.json`. Later entries: pending.
 
 Blocked by: none. [D0](../../../plans/README.md) is Approved.
 
@@ -308,3 +308,8 @@ These are comparator observations, not verification of a Ryuzi binary. F11 is pa
     - With that normalization the 20 runs agree with each other. The peer logs of all 27 runs (these 20, the check's 5 and the author's 2) are equal. Two new connections were used in 25 of the 27 runs and one in 2.
   - Fixture changes (text and normalization only): `expect.peer` now says "on one or two new connections", with the number not compared. A new normalization covers the case, and an `observed` note gives the counts. A `remeasure` record cites the new evidence and gives the correction, and the coverage names the normalization. No request, answer, record, log line, file or exit status changed.
   - Ticket changes: entry 10 cites the new evidence and states the connection count. The wave 9 F11 register proposal's evidence line cites it too; its HTTP faults row does not name connections and is unchanged.
+- 2026-12-12, integration under owner delegation: `w9/tip` (`e04a55f`), which carries `c11/w9-c11-http-sse-transports` (`9d4c1d0`) and the [wave 9 report](../waves/w9.md), was merged into `main` with `--no-ff` as `0337d40c77f0315127c6b93f08745a56d4a18186`, without conflict; its tree equals `w9/tip`'s. The checks that the report's [Integration and gates](../waves/w9.md#integration-and-gates) section lists pass on that commit, `tools/mcp-peer`'s HTTP tests among them.
+  - Integrated: entries 7 to 14 (the Streamable HTTP lifecycle, event-stream answers and `list_changed`, legacy SSE, HTTP faults, headers and `headersHelper`, 401 discovery and the `/mcp` panel, `mcp add/list/get/remove` over http and sse, and proxy variables), with the re-measured malformed-answer case of `mcp-http-faults-print.json`. The [register](../../../plans/compatibility-register.md) carries the F11 proposal of wave 9, and the M0 exit cell of the [delivery map](../../../plans/README.md) lists the fixtures.
+  - These record the comparator's behavior; they are not a Ryuzi delivery. Independent checks that no file cited before this one (wave 9 report, findings 4 and 5): the final round `198f4d64-b35d-4469-94d5-4e2633c4b7df` at `9d4c1d0`, which confirms the malformed-answer value that `3b89fdd1-a2e2-4bc3-a286-1a1a25efde55` rejected at `6f343b6` and `8894b0c5-b6c2-4b40-9d3b-d15112fb5f1b` re-measured; and `1668404d-ab6b-4865-a989-b7981d5043bb` at `6f343b6`, a first-segment round of the panel-authenticate case only (134 of 134 checks passed), superseded when the resumed workflow ran the round again.
+  - Open decision D55 in the [delivery map](../../../plans/README.md) carries this wave's owner items for MCP over HTTP: the User-Agent values, the server name and URL variables, where sign-in state is kept, a proxy's 403 and the registered client name.
+  - Still open: the items under "Not covered", and C11's later entries.

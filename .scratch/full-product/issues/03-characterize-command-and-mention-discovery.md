@@ -16,7 +16,7 @@ Predecessors: none
 
 Clearance: characterization only
 
-Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for entries 1–8 below; b25784c69e886e37d4a3b49ce76369fe17f9032c for entries 9–16; 3dbc9eaa57ea36e1749c273746d1bb39b54a0ba9 for entries 17–25; ca04280312e0e9f245c0473e0000f9f914b0beb1 for entries 26–32; 219958a52c8e7c2fbb5ae152d305de3462b49396 for entries 33–39; 9c4db3c8622ab4c308591b19f98aa1d935fd07ad for entries 40–47, entry 46 without Enter on `/heapdump`. Signed-in mode, Enter on `/heapdump` and later modes: pending.
+Integrated: 284630449fd9c4086bc951845389045381d7f1d5 for entries 1–8 below; b25784c69e886e37d4a3b49ce76369fe17f9032c for entries 9–16; 3dbc9eaa57ea36e1749c273746d1bb39b54a0ba9 for entries 17–25; ca04280312e0e9f245c0473e0000f9f914b0beb1 for entries 26–32; 219958a52c8e7c2fbb5ae152d305de3462b49396 for entries 33–39; 9c4db3c8622ab4c308591b19f98aa1d935fd07ad for entries 40–47, entry 46 without Enter on `/heapdump`; 0337d40c77f0315127c6b93f08745a56d4a18186 for entries 48–54, entry 49 without the `Args from` row of a command marked sensitive, with the wave 9 correction round. Signed-in mode, Enter on `/heapdump`, the `Args from` row of a sensitive command and later modes: pending.
 
 Blocked by: none for the measured entries; [D0](../../../plans/README.md) is Approved. The remaining unchecked item is blocked by an authorized real account (signed-in mode); its Windows Terminal part moved to [P50](64-close-the-release-scope-against-evidence.md). See that item.
 
@@ -1488,6 +1488,11 @@ Replacement rows (same Invocation and Observation cells; only the Limit cell cha
   - Credential Manager held the same 41 target names before the first run list and after the last. Only the names were compared; nothing was added or deleted.
   - Each run's leftovers are listed in the evidence's `leftovers/`. The label folder was removed after staging, and no process the probes started remains.
   - No Rust code or tool changed. All 365 fixtures under `fixtures/` parse as JSON.
+- 2026-12-12, integration under owner delegation: `w9/tip` (`e04a55f`), which carries `c03/w9-c03-p04-queue` (`e0d0b5c`) and the [wave 9 report](../waves/w9.md), was merged into `main` with `--no-ff` as `0337d40c77f0315127c6b93f08745a56d4a18186`, without conflict; its tree equals `w9/tip`'s. The checks that the report's [Integration and gates](../waves/w9.md#integration-and-gates) section lists pass on that commit.
+  - Integrated: entries 48–54, with their fixtures and the wave 9 correction round (the word rule's split writes as a timed rule, the folder insert at column 12), and the corrected notes in the four wave 7 mention fixtures. The [register](../../../plans/compatibility-register.md) carries the wave 9 proposal below, and the M0 exit cell of the [delivery map](../../../plans/README.md) lists the fixtures.
+  - These record the comparator's behavior; they are not a Ryuzi delivery. The final independent check, which no file cited before this one (wave 9 report, finding 4): `f67a2514-89b9-4c8d-a81d-59220f20ce9c` at `e0d0b5c`. The first round's `68960a71-…` and `66774124-…` at `de5f062` are cited in the comment above.
+  - P04 cleared and compared the fixtures of entries 49, 50, 51 and 53 and entry 54's folder insert outside git; they are integrated in the same merge ([ticket 19](19-discover-and-dismiss-a-command-or-mention.md)). Entry 48's word rule, entry 52's scrolled top row and entry 54's git folder insert are not cleared for Ryuzi yet.
+  - Still open: the unchecked Measurement items above (signed-in mode, Windows Terminal, and the queued P04 and P03 items), Enter on `/heapdump`, the `Args from` row of a command marked sensitive, and the Unverified items above.
 
 ### Register proposal, wave 9
 

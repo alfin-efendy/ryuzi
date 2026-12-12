@@ -16,7 +16,7 @@ Predecessors: none
 
 Clearance: characterization only
 
-Integrated: pending
+Integrated: 0337d40c77f0315127c6b93f08745a56d4a18186 for entries 1 to 8 (wave 9), with their four fix rounds. Later entries: pending.
 
 Blocked by: none. [D0](../../../plans/README.md) is Approved.
 
@@ -175,3 +175,7 @@ These are comparator observations, not verification of a Ryuzi binary. F12 is pa
   - New in this round: in one short-settle run a redraw of the session's screen began 2 ms before the Ctrl+Z, and a repaint of the whole alternate screen (1226 bytes) came between `ESC[<u` and `ESC[38;3H` of the 86-byte detach sequence, before the alternate buffer was left. The other eleven launch 1 runs of rounds 2 to 4 had none. The fixture now allows that repaint without comparing it, says that no text reaches the main screen, and gives the 216-byte clear as 0 to 23 ms after the key (it came at +0 ms in one run).
   - Within each variant the two runs have 0 row differences; rows 34 and 37 have their no-break spaces; the requests are as listed (no label request after "Second prompt.").
   - `a832baa7-58f6-49e6-ac42-1e5b36a50241`'s PROBE.md also says the default settle followed every step, "sleeps included"; its own step records show otherwise. That capture is not this run's and was not changed; the corrected statement is in `657dd638-933b-4bf3-a5bd-774435c328e5`'s PROBE.md.
+- 2026-12-12, integration under owner delegation: `w9/tip` (`e04a55f`), which carries `c12/w9-c12-background-sessions` (`7bd949a`) and the [wave 9 report](../waves/w9.md), was merged into `main` with `--no-ff` as `0337d40c77f0315127c6b93f08745a56d4a18186`, without conflict; its tree equals `w9/tip`'s. The checks that the report's [Integration and gates](../waves/w9.md#integration-and-gates) section lists pass on that commit.
+  - Integrated: entries 1 to 8 (`--bg`, `agents`, `logs`, `attach` at 120x40, `stop` and `kill`, `rm`, `--bg --resume`, and `--bg -w` with a permission prompt), with their four fix rounds. The [register](../../../plans/compatibility-register.md) carries the new F12 proposal, and the M0 exit cell of the [delivery map](../../../plans/README.md) lists the fixtures.
+  - These record the comparator's behavior; they are not a Ryuzi delivery. Independent checks that no file cited before this one (wave 9 report, findings 4 and 5): the final round `1f5660d0-0464-4670-a471-b7025eb6ecdd` at `7bd949a`; and two first-segment rounds superseded when the resumed workflow ran the rounds again, `d3554a5e-65d5-4cd6-9a0f-7662c1695851` at `3dc9562` (round 1; the first fix comment above names that commit but not the verifier's ID) and `e3470392-c678-405e-a130-09a10594f8ec` (round 2, whose capture names no commit). The verifier rounds `f6bbb23c-…`, `e711ea12-…` and `f4ab25b1-…` are cited in the comments above.
+  - Still open: the items under "Not covered", and C12's later entries.
