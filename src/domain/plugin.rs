@@ -72,11 +72,6 @@ impl Plugin {
         format!("{}@{}", self.name, self.source.suffix())
     }
 
-    /// The name of its folder in the profile's `plugins/data`.
-    pub fn data_folder(&self) -> String {
-        format!("{}-{}", self.name, self.source.suffix())
-    }
-
     /// Whether print mode withholds its hooks and MCP servers (ADR 0052): the Workspace is not
     /// trusted and only its own project or local settings file enables the plugin. A
     /// `--plugin-dir` plugin comes from the command line, and a value in the user's file is the
@@ -313,6 +308,6 @@ mod tests {
         assert!(!plugin(market(), Some(Scope::User)).withheld(false));
         assert!(!plugin(Source::Inline, Some(Scope::Project)).withheld(false));
         assert_eq!(plugin(market(), None).key(), "p@m");
-        assert_eq!(plugin(Source::Inline, None).data_folder(), "p-inline");
+        assert_eq!(plugin(Source::Inline, None).key(), "p@inline");
     }
 }

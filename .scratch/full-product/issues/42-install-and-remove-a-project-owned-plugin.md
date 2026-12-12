@@ -39,3 +39,19 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - [ADR 0037](../../../docs/adr/0037-keep-protocol-keys-and-substitute-product-values.md) rules the `.mcp.json` half, and the owner has been asked whether it stands together with the hooks half.
   - Until the owner answers, nothing delivers an untrusted Workspace's project or local hooks, or its `.mcp.json` servers, in print mode. A project-owned plugin's hooks and servers delivered before then run only where the Workspace is trusted, and the clearance lists the untrusted print case as not delivered, pending D54.
 - 2026-12-12, owner ruling given by the owner in person: D54 is settled by [ADR 0052](../../../docs/adr/0052-do-not-run-untrusted-hooks-or-project-servers-in-print-mode.md). In print mode Ryuzi runs nothing that an untrusted Workspace's own files declare. The comment above that calls D54 open is superseded, and the last Delivery item carries the plugin case.
+- 2026-12-12, wave 10 (branch `p28/w10-p28-plugin-lifecycle`), differential in evidence 8460b317-c0a0-413d-bac5-98d350b3115f. The comparator and Ryuzi matched on these:
+  - both `plugin` CLI forms' lines, √ and ✔;
+  - the user and project settings, `known_marketplaces.json` and `installed_plugins.json` byte for byte, the cache copy and `marketplaces/`;
+  - system/init's plugins and plugin_errors for `--plugin-dir` and for an installed plugin, whose path is the marketplace's source folder;
+  - `enabledPlugins` false in the user and project files.
+
+  One difference was found and fixed. The comparator makes `plugins/data/{name}-{source}/` only when a hook of the plugin runs, so loading writes nothing and the folder is left to P30.
+
+  Not delivered, each with its reason in the clearances:
+  - the interactive `/plugin` screens, because the built-in plugin catalog is open;
+  - disable, enable and uninstall, which have no characterized entry point outside those screens;
+  - init's slash_commands and skills and the request's skill listing, kept empty under P08's rule until print mode runs commands and skills;
+  - running hooks and servers, which belong to P30 and P31;
+  - the comparator's pluginUsage entry in its state file.
+
+  The ADR 0052 plugin notice is a deliberate difference and has no comparator counterpart.

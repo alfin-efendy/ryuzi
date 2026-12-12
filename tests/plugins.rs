@@ -179,9 +179,11 @@ fn plugin_entry(name: &str, path: &Path, source: &str, version: &str) -> Json {
 
 /// plugin-dir-print.json, cases 'valid plugin, text' and 'valid plugin, stream-json' (evidence
 /// 9375433b-0a6a-4064-828c-7fec6197e08a): the plugin loads without a word on stdout or stderr,
-/// system/init lists it as `c10-plugin@inline` with its absolute path and version, and the
-/// profile gains its empty data directory. The comparator's four built-in plugins are its own
-/// catalog (ADR 0046), so the list holds only the user's plugin.
+/// system/init lists it as `c10-plugin@inline` with its absolute path and version, and loading
+/// writes nothing to the profile. The comparator's four built-in plugins are its own catalog (ADR
+/// 0046), so the list holds only the user's plugin, and their `plugins/store/` is its own too; the
+/// fixture's `plugins/data/c10-plugin-inline/` comes with the plugin's hook's run (evidence
+/// 8460b317-c0a0-413d-bac5-98d350b3115f: none for a hook that does not run), which is P30's.
 #[test]
 fn plugin_dir_lists_the_plugin_in_system_init() {
     let fixture = common::fixture("extensions/plugin-dir-print.json");
@@ -209,13 +211,10 @@ fn plugin_dir_lists_the_plugin_in_system_init() {
         )])
     );
     assert_eq!(init.get("plugin_errors"), None);
-    assert_eq!(
-        plugin_entries(&dirs),
-        [
-            "plugins/",
-            "plugins/data/",
-            "plugins/data/c10-plugin-inline/"
-        ]
+    assert!(
+        plugin_entries(&dirs).is_empty(),
+        "{:?}",
+        plugin_entries(&dirs)
     );
     // Nothing of the plugin reaches the request: its skill listing waits for the Skill tool and
     // its hook line for P30.
@@ -273,7 +272,7 @@ fn an_invalid_manifest_is_reported_only_in_plugin_errors() {
 /// enabled-plugins-and-disable-all-hooks-print.json, case 'enabledPlugins false for the
 /// --plugin-dir plugin, in user or in project settings' (evidence
 /// fedb55db-788e-410f-a822-dbdb89cd59ac): the plugin does not load, leaves no data directory, and
-/// nothing says so.
+/// nothing says so (differential 8460b317-c0a0-413d-bac5-98d350b3115f, user settings).
 #[test]
 fn enabled_plugins_false_unloads_a_plugin_dir_plugin() {
     let settings = "{\"enabledPlugins\": {\"c10-plugin@inline\": false}}";
@@ -403,7 +402,6 @@ fn marketplace_add_and_install_write_the_plugin_records() {
             "0.0.1",
         )])
     );
-    assert!(plugin_entries(&dirs).contains(&"plugins/data/c10-plugin-c10-market/".to_owned()));
 
     // Project scope: the project settings file, with the user settings left alone, and the
     // record's projectPath; the tick of a Unicode terminal.
@@ -465,12 +463,12 @@ fn marketplace_add_and_install_write_the_plugin_records() {
         record["projectPath"].str(),
         dirs.workspace.to_string_lossy()
     );
-    let (text, _) = text_and_stream_json(&dirs, &[]);
+    let (text, records) = text_and_stream_json(&dirs, &[]);
     assert_eq!(
         (text.stdout.as_str(), text.stderr.as_str()),
         ("Mock reply.\n", "")
     );
-    assert!(plugin_entries(&dirs).contains(&"plugins/data/c10-plugin-c10-market/".to_owned()));
+    assert_eq!(records.init()["plugins"].array().len(), 1);
 }
 
 /// An ISO 8601 UTC time with milliseconds, as JavaScript's toISOString writes it.
@@ -492,7 +490,7 @@ fn assert_iso_time(text: &str) {
 
 /// The same case's variants: which settings load the user-installed plugin. A project true loads
 /// it when the user entry is absent, a project false overrides a user true, and with no entry it
-/// stays off; an unloaded plugin leaves no data directory, and nothing is reported.
+/// stays off; the cache and both JSON files stay, and nothing is reported.
 #[test]
 fn enabled_plugins_decide_whether_an_installed_plugin_loads() {
     let extra = "\"extraKnownMarketplaces\": {\"c10-market\": {\"source\": {\"source\": \"directory\", \"path\": \"{path}\"}}}";
@@ -540,9 +538,6 @@ fn enabled_plugins_decide_whether_an_installed_plugin_loads() {
         assert_eq!((text.code, records.code), (Some(0), Some(0)), "{context}");
         let listed = records.init()["plugins"].array().len();
         assert_eq!(listed, usize::from(loaded), "{context}");
-        let data =
-            plugin_entries(&dirs).contains(&"plugins/data/c10-plugin-c10-market/".to_owned());
-        assert_eq!(data, loaded, "{context}");
         for file in ["known_marketplaces.json", "installed_plugins.json"] {
             assert!(
                 dirs.dir("config").join("plugins").join(file).is_file(),

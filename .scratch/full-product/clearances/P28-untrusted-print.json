@@ -30,6 +30,7 @@
   "source": [
     "src/domain/plugin.rs",
     "src/adapters/output/plugins.rs",
+    "src/adapters/input/print.rs",
     "src/main.rs"
   ],
   "bootstrap": false,

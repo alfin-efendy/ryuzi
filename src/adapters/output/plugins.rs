@@ -1,8 +1,7 @@
 //! Plugins on disk (ADR 0046): reading a plugin folder's manifest, commands, skills, agents, hook
 //! handlers and MCP servers without running any of them; the profile's `plugins/` folder, which
-//! holds the marketplaces the user added (`known_marketplaces.json`), the installed plugins
-//! (`installed_plugins.json` and copies in `cache/`) and each loaded plugin's `data/` folder; and
-//! adding a directory marketplace and installing from it, as the comparator's CLI forms do
+//! holds the marketplaces the user added (`known_marketplaces.json`) and the installed plugins
+//! (`installed_plugins.json` and copies in `cache/`); and adding a directory marketplace and installing from it, as the comparator's CLI forms do
 //! (fixtures/extensions/plugin-dir-print.json, enabled-plugins-and-disable-all-hooks-print.json,
 //! plugin-marketplace-install-remove-120x40.json). Nothing is fetched: a directory marketplace is
 //! read where it lies.
@@ -22,7 +21,9 @@ const MANIFEST_FOLDER: &str = ".ryuzi-plugin";
 
 /// The plugins a launch in `workspace` loads: those of the `--plugin-dir` options `dirs`, unless
 /// an `enabledPlugins` value turns one off, then the installed ones an `enabledPlugins` value
-/// turns on, each read from its marketplace's folder. Each loaded plugin's data folder is made.
+/// turns on, each read from its marketplace's folder. Nothing is written: the comparator makes a
+/// plugin's `data/{name}-{market}` folder only when one of its hooks runs (evidence
+/// 8460b317-c0a0-413d-bac5-98d350b3115f), which is P30's.
 pub fn load(workspace: &Path, dirs: &[String]) -> Inventory {
     let enabled = settings::enabled_plugins(workspace);
     let mut inventory = Inventory::default();
@@ -57,11 +58,6 @@ pub fn load(workspace: &Path, dirs: &[String]) -> Inventory {
             }
             Some(Err(failure)) => inventory.failures.push(failure),
             None => {}
-        }
-    }
-    if let Some(data) = plugins_dir().map(|dir| dir.join("data")) {
-        for plugin in &inventory.plugins {
-            let _ = fs::create_dir_all(data.join(plugin.data_folder()));
         }
     }
     inventory
