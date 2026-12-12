@@ -714,34 +714,44 @@
   "expected": {
     "providerRequests": "five per case: the session-title request (claude-haiku-5-5, no tools) and four turn requests (claude-opus-5-5, 15 tools), the second to fourth carrying the Bash, Read and Edit results in that order. The title request and the turn's first request leave together, in either order",
     "toolResults": {
+      "wireForm": "each result below is a tool_result block, written with exactly its wire members in wire order; a member not written is absent on the wire. The Read result and the applied Edit's result have no is_error member at all, which differs from is_error false; the Bash result that ran has is_error false; the denials have is_error true and put tool_use_id last. Each result is the only block of its user message, and its content is a string. A block that is the last block of the request's last message ends with a further member, \"cache_control\": {\"type\": \"ephemeral\"}, and no other result block has one. In the request that first carries a result, the result was that last block in every run but one, so it ended with cache_control; in every later request of the turn the same block came back without it. The exception, user-plan run-2 of the re-measurement (remeasure), sent its last request after midnight: the comparator added a message announcing the date change after the Edit result, which was then not the last block and had no cache_control",
       "run": {
         "modes": "acceptEdits, user bypassPermissions, plan after Yes, manual after 1. Yes",
         "bash": {
-          "is_error": false,
-          "content": "(Bash completed with no output)"
+          "tool_use_id": "{bashToolUseId}",
+          "type": "tool_result",
+          "content": "(Bash completed with no output)",
+          "is_error": false
         },
         "read": {
-          "is_error": false,
+          "tool_use_id": "{readToolUseId}",
+          "type": "tool_result",
           "content": "1\talpha\n2\t"
         },
         "edit": {
-          "is_error": false,
+          "tool_use_id": "{editToolUseId}",
+          "type": "tool_result",
           "content": "The file {home}\\ws\\notes.txt has been updated successfully. (file state is current in your context — no need to Read it back)"
         },
         "effect": "{home}\\ws\\c09-marker created; notes.txt becomes 'beta\\n'"
       },
       "dontAsk": {
         "bash": {
+          "type": "tool_result",
+          "content": "Permission to use Bash has been denied because Claude Code is running in don't ask mode. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed.",
           "is_error": true,
-          "content": "Permission to use Bash has been denied because Claude Code is running in don't ask mode. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed."
+          "tool_use_id": "{bashToolUseId}"
         },
         "read": {
-          "is_error": false,
+          "tool_use_id": "{readToolUseId}",
+          "type": "tool_result",
           "content": "1\talpha\n2\t"
         },
         "edit": {
+          "type": "tool_result",
+          "content": "Permission to use Edit has been denied because Claude Code is running in don't ask mode. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed.",
           "is_error": true,
-          "content": "Permission to use Edit has been denied because Claude Code is running in don't ask mode. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed."
+          "tool_use_id": "{editToolUseId}"
         },
         "effect": "nothing created; notes.txt stays 'alpha\\n'"
       }
@@ -767,7 +777,7 @@
     }
   },
   "normalizations": [
-    "{home} is the probe root, {profile} the configuration directory, {mockPort} a free loopback port (it is also the port the auto-check notice names), {boxRule} a row of 120 '─', {dashedRule} a row of 120 '╌', {upperEighthBlockRule} a row of 120 '▔', {agentsSuffix} the timed footer suffix, {clock} a clock time, {dur} a duration, {spinner} {verb} the spinner glyph and verb and {blinkDot} the first cell of a pending tool line.",
+    "{home} is the probe root, {profile} the configuration directory, {mockPort} a free loopback port (it is also the port the auto-check notice names), {bashToolUseId}, {readToolUseId} and {editToolUseId} the ids of the mock's Bash, Read and Edit tool_use blocks,{boxRule} a row of 120 '─', {dashedRule} a row of 120 '╌', {upperEighthBlockRule} a row of 120 '▔', {agentsSuffix} the timed footer suffix, {clock} a clock time, {dur} a duration, {spinner} {verb} the spinner glyph and verb and {blinkDot} the first cell of a pending tool line.",
     "Row and cursor numbers count from 0. Trailing ASCII spaces are dropped; U+00A0 is written \\u00a0. A hidden cursor's position is not compared, only that it is hidden, and a screen's cursor is then written \"hidden\".",
     "Row 35's effort notice ('◐ medium · /effort', right-aligned) and the footer's ' · ← for agents' suffix are timed and not compared (timedEffects gives their rule and the times observed); the composer screens give rows 36 to 39 only. {agentsSuffix} is ' · ← for agents' or nothing, and every footer with an empty draft is written with it.",
     "The session-title request and the turn's first request leave together, in either order: the turn's requests are compared in order and the request without tools apart from them."
@@ -780,7 +790,7 @@
     "rule": "the manual Bash prompt's second choice names the workspace ({home}\\ws). With a 61-character probe root it wraps after 'from this' and 'project' sits alone on the next row, starting at column 6 under the choice's text, so choices 3 and 4 move down a row and the prompt starts a row higher; with a 48-character root it fits on one row. Lengths between 48 and 61, and longer than 61, were not measured",
     "unaffected": "no other row given here names the probe root: the banner shows ~\\ws and the plan prompt names only notes.txt and the command"
   },
-  "coverage": "Fourteen cases, two runs each in fresh profiles; the runs agreed on every snapshot's rows and inverse spans, a visible cursor's position, the exit status, the turn's requests in order and the request without tools apart from them, the settings files and their change sequence, the excludes file and the key its write followed, the projects entries, the profile's top-level keys and every entry added to the probe root. Screens named sameAs agree with the cited case's after the same normalizations, except row 35's timed effort notice; the plan and manual Edit prompts agree on rows 24 to 39. Not measured: the nudge's Yes for modes other than plan (permission-default-mode-and-bypass-120x40 measured plan), No or Esc at the plan and manual prompts, a Bash command that accept edits does not allow, auto as a settings default at the prompt, an untrusted workspace, --permission-mode against these files, and managed settings (blocked).",
+  "coverage": "Fourteen cases, two runs each in fresh profiles; the runs agreed on every snapshot's rows and inverse spans, a visible cursor's position, the exit status, the turn's requests in order and the request without tools apart from them, the settings files and their change sequence, the excludes file and the key its write followed, the projects entries, the profile's top-level keys and every entry added to the probe root. Screens named sameAs agree with the cited case's after the same normalizations, except row 35's timed effort notice; the plan and manual Edit prompts agree on rows 24 to 39. The re-measurement (remeasure) ran the fourteen cases again, two runs each, with the same agreement and the tool_result blocks compared in their wire form. Not measured: the nudge's Yes for modes other than plan (permission-default-mode-and-bypass-120x40 measured plan), No or Esc at the plan and manual prompts, a Bash command that accept edits does not allow, auto as a settings default at the prompt, an untrusted workspace, --permission-mode against these files, and managed settings (blocked).",
   "timedEffects": {
     "evidenceId": "ca0f741f-62b0-406d-bf8c-06d9bdf74c1e",
     "conditions": [
@@ -795,5 +805,17 @@
     },
     "otherEvidence": "the independent verifier's run b7cf8b5b-62c8-4fb5-be26-00b75f05ea85 (e51, which checked 165bfc738dfebde1a23b8a386e6bd965d1dc502b), one run per case: every composer screen with an empty draft up to 9,770 ms after the first frame showed the suffix and none from 10,085 ms on did. Its user-bypassPermissions composer snapshot came 6,423 ms after the first frame and showed the suffix; its other user composer snapshots came 10,393 to 10,411 ms after it, without. Its project-dontAsk done snapshot came 8,916 ms after it and showed the suffix",
     "correction": "the earlier version gave row 39 of the four user composer screens and of the five done screens as fixed values without the suffix, and stated the effort notice and the suffix as lasting 'about 10 s'. The rows are timed: the verifier's userBypassComposer and project-dontAsk done screen ended with ' · ← for agents', and so did project-dontAsk's run-2 done screen in the main evidence. The other screens came just after the expiry in every run seen, so their form depends on the pace"
-  }
+  },
+  "remeasure": [
+    {
+      "evidenceId": "7f90bd8e-5b3f-4807-8dda-3c51c875bdc3",
+      "cases": "all fourteen, two runs each (run-1 and run-2), and user-plan once more (run-3)",
+      "conditions": [
+        "the main evidence's driver (its _driver/probe.py and cases_modestart.py) with only its probe directory and evidence ID changed, and one change to its request summary: a tool_result's is_error is recorded as absent when the block has no is_error member, where the main evidence's summary had filled in false. The raw request bodies the mock logged (mock.jsonl) were compared for every result. Each run in a fresh probe root of the stated length under the runner's own probe directory. HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19151, that runner's assigned loopback port, which nothing bound (no listener at any poll). The git egress stub logged nothing",
+        "the batch ran from 23:53 to 00:05 local time; user-plan's run-2 sent its last request after midnight, and run-3 ran at 00:06"
+      ],
+      "observed": "the runs of each case agreed with each other, and every run with run-1 of its case in the main evidence, on every snapshot's rows and inverse spans and a visible cursor's position (paths normalized, the timed suffix and effort notice removed), the exit status, the step outcomes, the turn's requests in order with each tool_result's members in wire order, is_error and content, the request without tools apart from them, the settings files and their change sequence, the excludes file and the key its write followed, the projects entries, the profile's top-level keys (hasSeenAutoDefaultNudge in the four user cases only) and every entry added to the probe root, with two exceptions. (1) In user-plan run-2, the last request ended with a message announcing the date change after the Edit result, so that result carried no cache_control (toolResults.wireForm); run-3 agreed with run-1 throughout. (2) In project-plan run-2, the snapshot taken 1,500 ms after Yes at the Bash prompt (bashAsk2, which no screen here describes) showed the Read still running ('Reading notes.txt') where run-1 showed the Edit prompt; the Edit prompt and every later screen agreed. Every tool_result block of every turn request was compared member for member and in wire order with toolResults (the run or dontAsk set by case), cache_control apart: 174 blocks over the 29 runs, all equal, as were the 168 blocks of the main evidence's 28 runs and the 84 of the independent verifier's d8585a1c-0f2a-45a1-b359-d30c7bc30f1c (e51, 14 runs). The Read result and the applied Edit's result had no is_error member in every run of all three. Every row this fixture gives as text, row 39 with {agentsSuffix}, and every hidden cursor was compared with each snapshot it describes, through sameAs too: 1,114 checks over the 29 runs, 1,040 over the main evidence and 520 over d8585a1c-…, all equal. The timed rows followed timedEffects' rule: empty-draft footers showed the suffix up to 9,984 ms after the composer's first frame and none from 10,378 ms on; the project and local composer snapshots came 7,564 to 7,810 ms after it, with the suffix, and the user cases' 10,798 to 12,249 ms, without; the effort notice was last seen 8,503 to 9,928 ms after it in the project and local cases and never in the user cases. The Credential Manager's 41 target names did not change, and the comparator's sha256 matched the pin before the first and after the last run",
+      "correction": "the earlier version gave the Read result (in both sets) and the applied Edit's result as {\"is_error\": false, \"content\": …}. On the wire those blocks have no is_error member at all, which differs from false: in every run of the main evidence, of d8585a1c-… and of this re-measurement. The wave 10 driver's request summary had filled in false for an absent is_error, and the fixture was written from that summary. The results are now written with their wire members in wire order"
+    }
+  ]
 }
