@@ -2810,7 +2810,8 @@ fn no_with_words_refuses_the_call_and_the_turn_goes_on() {
     assert_eq!(screen[10], "  ⎿  $ mkdir marker2");
     assert_eq!(screen[35], " ❯ 1. Yes");
     assert_eq!(screen[39], " Esc to cancel · Tab to amend");
-    let said = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. \
+    let said =
+        "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. \
                 if it was a file edit, the new_string was NOT written to the file). To tell you \
                 how to proceed, the user said:\nUse marker2 instead.";
     let requests = record.provider.requests();

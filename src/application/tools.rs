@@ -135,6 +135,11 @@ pub const REJECTED: &str = "The user doesn't want to proceed with this tool use.
                             was rejected (eg. if it was a file edit, the new_string was NOT \
                             written to the file). STOP what you are doing and wait for the user \
                             to tell you how to proceed.";
+/// The start of the result a call refused with the user's words gets; the words follow it
+/// (fixtures/authorization/bash-prompt-amend-120x40.json, thirdRequest).
+const DECLINED: &str = "The user doesn't want to proceed with this tool use. The tool use was \
+                        rejected (eg. if it was a file edit, the new_string was NOT written to \
+                        the file). To tell you how to proceed, the user said:\n";
 /// The result each later call of the same reply gets once a call was refused or interrupted: the
 /// comparator's cancellation text for a tool use that did not start (static reading of its
 /// bundle, chunk-apeq4vjx.js; not measured, queued for C08).
@@ -226,6 +231,8 @@ pub enum Report {
     Refused,
     /// The user refused the call, or interrupted it.
     Rejected,
+    /// The user refused the call and said what to do instead; the Turn goes on.
+    Declined,
 }
 
 /// The decision for a call before any effect.
@@ -271,16 +278,21 @@ pub enum Offer {
 }
 
 /// An answer to a call that needs approval.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
     /// Nobody can be asked, as in print mode: the call is denied with the reason's text.
     Unanswerable,
     /// Run it.
     Yes,
+    /// Run it, and send these words of the user's after its result (Tab to amend on Yes).
+    YesWith(String),
     /// Run it, and do what the question's [`Offer`] says.
     Always,
     /// Do not run it: the Turn stops, as after an interrupt.
     No,
+    /// Do not run it, and give the Model these words of the user's as the reason; the Turn goes
+    /// on (Tab to amend on No).
+    NoWith(String),
 }
 
 impl Effects for Box<dyn Effects + Send> {
@@ -358,14 +370,20 @@ fn directories_added(dirs: &[PathBuf]) -> String {
 }
 
 /// The Actions of a Session: the policy and places calls are judged against, the effects they
-/// may have, the files read so far, which Edit may change, and what a read attaches.
+/// may have, the files read so far, which Edit may change, what a read attaches, and whether an
+/// answer granted the primary working directory.
 pub struct Actions<E: Effects> {
     policy: Policy,
     places: Places,
     effects: E,
     read: Vec<PathBuf>,
     attachments: Option<Box<dyn Attachments + Send>>,
+    root_granted: bool,
 }
+
+/// The longest folder a prompt's folder choice names; a longer one gives the command's rule
+/// instead (fixtures/authorization/prompt-choice-wrap-120x40-80x24.json, lengthRules.folderCap).
+const FOLDER_CHOICE_CAP: usize = 160;
 
 impl<E: Effects> Actions<E> {
     pub fn new(policy: Policy, places: Places, effects: E) -> Actions<E> {
@@ -375,6 +393,7 @@ impl<E: Effects> Actions<E> {
             effects,
             read: Vec::new(),
             attachments: None,
+            root_granted: false,
         }
     }
 
@@ -412,7 +431,8 @@ impl<E: Effects> Actions<E> {
 
     /// The question a call that needs approval for `ask` is put with: what its prompt's second
     /// choice offers. A command that changes a path outside the working directories is offered
-    /// nothing lasting: its prompt is not measured.
+    /// nothing lasting: its prompt is not measured. A folder longer than [`FOLDER_CHOICE_CAP`]
+    /// characters gives the rule for the command's first word instead.
     fn question(&self, call: &ToolUse, ask: Ask) -> Question {
         let folder = |path: &PathBuf| match self.effects.is_dir(path) {
             true => path.clone(),
@@ -422,7 +442,13 @@ impl<E: Effects> Actions<E> {
         };
         let reading = matches!(call.name.as_str(), "Read" | "Glob" | "Grep");
         let offer = match (&ask, call.name.as_str()) {
-            (Ask::ShellPath { path, .. }, _) => Offer::Directory(folder(path)),
+            (Ask::ShellPath { path, command, .. }, _) => {
+                let folder = folder(path);
+                match folder.display().to_string().chars().count() > FOLDER_CHOICE_CAP {
+                    true => lasting_rule(command).map_or(Offer::Nothing, Offer::Rule),
+                    false => Offer::Directory(folder),
+                }
+            }
             (Ask::Command(part), _) => lasting_rule(part).map_or(Offer::Nothing, Offer::Rule),
             (Ask::Read(path), _) => Offer::ReadFolder(folder(path)),
             // In acceptEdits, a read an ask rule matches asks with Yes and No only
@@ -437,7 +463,9 @@ impl<E: Effects> Actions<E> {
 
     /// Does what an answer's offer says: saves its rule as a local one, adds its directory to the
     /// working directories, or switches to acceptEdits. Returns the grant the call then runs
-    /// under, and the directory when it was new.
+    /// under, and the directory when it was new to the Session's added directories: the primary
+    /// working directory the first time it is granted, without adding it twice
+    /// (fixtures/authorization/grant-update-request-120x40.json, ADR 0048).
     fn accept(&mut self, offer: &Offer) -> (Grant, Option<PathBuf>) {
         match offer {
             Offer::Rule(rule) => {
@@ -445,8 +473,15 @@ impl<E: Effects> Actions<E> {
                 (Grant::Rule(Source::Local), None)
             }
             Offer::Directory(dir) => {
-                let added = self.places.add(dir.clone()).then(|| dir.clone());
-                (Grant::Rule(Source::Session), added)
+                let primary = self
+                    .places
+                    .root()
+                    .is_some_and(|root| permission::same_path(root, dir));
+                let added = match primary {
+                    true => !std::mem::replace(&mut self.root_granted, true),
+                    false => self.places.add(dir.clone()),
+                };
+                (Grant::Rule(Source::Session), added.then(|| dir.clone()))
             }
             Offer::AcceptEdits => {
                 self.set_mode(Mode::AcceptEdits);
@@ -585,17 +620,11 @@ impl<E: Effects> Actions<E> {
                     Err(error) => failed(error),
                 }
             }
-            // A Write over a file that was read says it updated it
-            // (fixtures/authorization/write-over-and-edit-failures-print.json, existing.txt). The
-            // comparator also overwrites a file the Session never read; that, and the overwrite's
-            // 'Overwrite file' prompt and its preview, are P22's.
+            // A Write over a file says it updated it, whether or not the Session read the file
+            // (fixtures/authorization/write-over-and-edit-failures-print.json, existing.txt and
+            // unread.txt). The overwrite's 'Overwrite file' prompt and its preview are P22's.
             ("Write", Some(path)) => {
                 let existed = self.effects.exists(&path);
-                if existed && !self.was_read(&path) {
-                    return failed(
-                        "File has not been read yet. Read it first before writing to it.".into(),
-                    );
-                }
                 let content = call.text("content").unwrap_or_default();
                 match self.effects.write(&path, content.as_bytes()) {
                     Ok(()) => {
@@ -1104,7 +1133,8 @@ pub struct Turn {
 /// each call as the reply gives it ([`kept`]). A call that needs approval is put to `ask`. A call
 /// the user refuses, or one interrupted by `cancel`, gets the rejection, each later call of the
 /// same reply gets the cancellation without running, and the Turn stops there without another
-/// request.
+/// request. Words the user adds to an answer follow the call's result in the same message, or are
+/// the reason a refused call is given, and the Turn goes on.
 /// Every tool use the Turn adds to the history has its result: a reply that holds tool uses but
 /// stopped for another reason ends the Turn with [`MISSING`] for each.
 ///
@@ -1185,6 +1215,7 @@ pub fn run_turn<E: Effects>(
                 observe(Step::Running);
                 actions.run(call, grant, cancel)
             };
+            let mut words = None;
             let (answered, report) = match actions.check(call) {
                 Check::Run(grant) => run(actions, grant),
                 Check::Refuse(result, report) => (result, report),
@@ -1194,12 +1225,22 @@ pub fn run_turn<E: Effects>(
                         Report::Denied,
                     ),
                     Answer::Yes => run(actions, Grant::Rule(Source::Session)),
+                    // The user's words follow the result in the same message
+                    // (fixtures/authorization/bash-prompt-amend-120x40.json, the Yes case).
+                    Answer::YesWith(said) => {
+                        words = Some(said);
+                        run(actions, Grant::Rule(Source::Session))
+                    }
                     Answer::Always => {
                         let (grant, added) = actions.accept(&question.offer);
                         directories.extend(added);
                         run(actions, grant)
                     }
                     Answer::No => (ToolResult::not_run(&call.id, REJECTED), Report::Rejected),
+                    Answer::NoWith(said) => (
+                        ToolResult::not_run(&call.id, format!("{DECLINED}{said}")),
+                        Report::Declined,
+                    ),
                 },
             };
             record(&result(&answered))?;
@@ -1208,6 +1249,11 @@ pub fn run_turn<E: Effects>(
             }
             observe(Step::Answered(call, &answered, &report));
             results.push(Content::ToolResult(answered));
+            if let Some(words) = words {
+                let words = vec![Content::Text(words)];
+                record(&Message::UserBlocks(words.clone()))?;
+                results.extend(words);
+            }
             // A read that ran attaches what it finds after its result, in the same message, which
             // is recorded with it.
             if call.name == "Read" && matches!(report, Report::Ran { .. }) {
@@ -1688,7 +1734,7 @@ mod tests {
                         question.offer,
                         Offer::Rule(Rule::parse("Bash(ping *)").unwrap())
                     );
-                    answer
+                    answer.clone()
                 },
                 &mut |_| {},
                 &Cancel::default(),
@@ -1964,7 +2010,7 @@ mod tests {
             actions.accept(&Offer::Directory(root.clone())),
             (Grant::Rule(Source::Session), None)
         );
-        assert_eq!(actions.places.working, [root.clone()]);
+        assert_eq!(actions.places.working, std::slice::from_ref(&root));
         let added = PathBuf::from(r"D:\p\extra");
         let places = Places {
             working: vec![root, added.clone()],
@@ -2049,7 +2095,8 @@ mod tests {
     /// words runs the call and sends them after its result, in the same message.
     #[test]
     fn an_amended_answer_sends_the_users_words_with_the_result() {
-        let said = "The user doesn't want to proceed with this tool use. The tool use was rejected \
+        let said =
+            "The user doesn't want to proceed with this tool use. The tool use was rejected \
                     (eg. if it was a file edit, the new_string was NOT written to the file). To \
                     tell you how to proceed, the user said:\nUse marker2 instead.";
         let cases = [

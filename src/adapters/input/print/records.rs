@@ -219,7 +219,8 @@ impl Records {
                 };
                 (used, entry(("permission_decision", decision(*grant))))
             }
-            Report::Rejected => (
+            // Print mode asks nobody, so a call is never declined there.
+            Report::Rejected | Report::Declined => (
                 string("User rejected tool use"),
                 entry(("non_execution_kind", string("user-rejected"))),
             ),
