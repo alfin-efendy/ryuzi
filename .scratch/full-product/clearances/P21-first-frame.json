@@ -16,6 +16,9 @@
   "narrowed": {
     "timing": "the comparator's time from Enter to its first frame is not a compared bound in either fixture, so no millisecond bound is claimed; the check is that Enter's frame does not wait for the journal (the test holds the first record until the frame is drawn). The housekeeping that runs at the first prompt (the global git ignore entry for a loaded local settings file) still runs in the input step; it writes only when that file loads, which the Read cases do not seed."
   },
+  "unverified": {
+    "differential": "no pseudo-console run was made this wave: read-outside-digit-3 (evidence d516ab80-a258-475f-9de5-64206e1b7912, step p1-enter) and the TIP lane are not re-measured, so the first frame's time after Enter is checked by the tests only."
+  },
   "bootstrap": false,
   "clearedBy": "workflow under owner delegation (2026-12-12)"
 }

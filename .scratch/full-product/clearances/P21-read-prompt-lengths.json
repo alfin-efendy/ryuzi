@@ -18,6 +18,9 @@
     "unmeasured": "limit without offset, offset or limit at 80x24, pages, a Read with other keys (allow_large), a terminal of 28 or more rows at 80 columns, and the prompt after 'Yes, and switch to accept edits' at these lengths are not measured (the fixture's coverage); they follow the static reading above. The comparator takes the row count when the dialog first renders and keeps it; Ryuzi takes the screen's rows at each frame, which differs only when the screen is resized while the prompt is open (not measured).",
     "header": "at 80x24 only the prompt's rows and the blank row above it are compared; the header and transcript rows above them are P03's and P20's."
   },
+  "unverified": {
+    "differential": "no pseudo-console differential of these layouts was run this wave; the expected rows are C08's fixture rows (evidence 4baf93ad-aa94-4e0c-9e9d-d6ec84a93fda), compared on the Ratatui test backend."
+  },
   "bootstrap": false,
   "clearedBy": "workflow under owner delegation (2026-12-12)"
 }
