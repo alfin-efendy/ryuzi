@@ -3391,7 +3391,12 @@ fn a_reopened_esc_interrupted_call_is_shown_as_live_and_closed_once() {
         let (mut shell, record) = journal_shell(&mut boot, turns, allow_bash(), held, &path);
         shell.enter("Ping the loopback address.");
         shell.wait(|_| !record.ran().is_empty());
-        shell.wait(|shell| shell.screen()[9] == format!("  ⎿  $ {command}"));
+        // Esc interrupts the call only once the shell has read that it runs, which its title row
+        // shows; before that, Esc withdraws the Turn.
+        shell.wait(|shell| {
+            shell.screen()[8].ends_with("Pinging the loopback address for thirty seconds")
+        });
+        assert_eq!(shell.screen()[9], format!("  ⎿  $ {command}"));
         shell.key(Key::Esc);
         shell.wait(|shell| !shell.conversation.busy());
         assert_eq!(shell.screen()[8..=10], no_result_rows(command));
