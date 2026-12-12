@@ -16,7 +16,7 @@
     "environment built from scratch as in that fixture, with WT_SESSION set, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1 and the git egress guard (GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND naming a logging stub that exits 255; the stub logged nothing). HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19150, the loopback port assigned to this runner, which nothing bound: no listener was seen before each run or at any poll during it",
     "the dummy key has the form sk-ant-api03-… (68 characters); the mock replies 'ok'. first-prompt-no-key drops ANTHROPIC_API_KEY from the environment, so the session has no credential",
     "the three settings files and {home}\\.config\\git\\ignore are polled every 50 ms from launch; conpty-capture logs each key it writes",
-    "each case waits for the composer and 3,000 ms more, types its text, waits 800 ms, presses Enter, waits 3,000 to 5,000 ms (then Esc and 2,000 ms for the two panels), holds 6,000 ms and ends with Ctrl+C twice; nothing waits for the composer, then 12,000 ms, then Ctrl+C twice"
+    "each case waits for the composer and 3,000 ms more, types its text, waits 800 ms, presses Enter, waits 3,000 to 5,000 ms (then Esc and 2,000 ms for the two panels), holds 6,000 ms and ends with Ctrl+C twice; nothing waits for the composer and 3,000 ms more, then 12,000 ms, then Ctrl+C twice"
   ],
   "comparatorEnvironment": {
     "ANTHROPIC_API_KEY": "{dummyKey}",
@@ -234,7 +234,7 @@
     {
       "name": "nothing",
       "submit": null,
-      "result": "the composer, unchanged for 12 s; Ctrl+C twice exits 0",
+      "result": "the composer, unchanged for 15 s (3,000 ms, then 12,000 ms); Ctrl+C twice exits 0",
       "write": "none, during the session or at exit",
       "screens": [
         "nothingIdle"
@@ -250,7 +250,7 @@
     "settingsFiles": "unchanged byte for byte",
     "profileProjects": "projects[{workspaceFwd}] holds hasTrustDialogAccepted true and lastGracefulShutdown true after exit"
   },
-  "negativePath": "the session that submits nothing: no write while the composer waits 12 s, nor at exit.",
+  "negativePath": "the session that submits nothing: no write while the composer waits 15 s, nor at exit.",
   "writeTiming": {
     "rule": "in each written case the file is first seen after the Enter that submitted the case's text, with no other key written in between; before that Enter it does not exist (polls every 50 ms from launch)",
     "observed": "first seen 235 and 267 ms after Enter (first-prompt, runs 1 and 2), 157 and 1,061 ms (first-status), 100 and 130 ms (first-model), 789 and 161 ms (first-unknown) and 376 and 212 ms (first-prompt-no-key). The poll clock starts when the harness creates its first output file and the key times come from the harness's input log, as in wave 4. In the set-aside batch b07ee5db-e42a-4fcc-842a-2beacdb63928, 117 to 252 ms",
