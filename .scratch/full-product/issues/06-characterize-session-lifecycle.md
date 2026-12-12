@@ -40,7 +40,7 @@ Create, continue, fork, export and reopen a disposable Session; repeat with pers
 - [ ] Raised by P13 (wave 9): how `--continue` redraws a call the user refused at the permission prompt (No), where the live transcript says 'Did not run 1 call'; whether print `-c` continues a Session made in the shell; and interactive `--resume <uuid>` when the UUID names no Session (the line, the screen and the exit status).
 - [x] Raised by the owner rulings of 2026-12-12 ([ADR 0048](../../../docs/adr/0048-announce-a-changed-working-directory-with-the-comparators-update.md), D47): print `--resume <id> -p` from another workspace, as in [print resume](../../../fixtures/sessions/print-resume.json)'s step 7. Record the `# Environment update` message's text, its place in the request and its cache marker; whether later requests and later reopens keep it; and what other changed fields add to it. Measured in wave 10, entry 1 ([Wave 10](#wave-10)).
 - [x] Raised by the owner rulings of 2026-12-12 ([ADR 0049](../../../docs/adr/0049-report-a-reopened-sessions-running-token-counts.md), D47): the JSON result's `modelUsage` on every reopened step of print continue, resume, killed Action, torn record and fork. Record its token members, their values and their key order. Measured in wave 10, entry 2 ([Wave 10](#wave-10)), with a reopen whose `--model` differs.
-- [ ] Raised by the owner rulings of 2026-12-12 ([ADR 0010](../../../docs/adr/0010-credentials-rejected-prompts-headless-consent-and-journal.md)'s owner edit): interactive `--resume <id>` of an ID that names no Session, in a trusted and in an untrusted Workspace. Record the line, the screen and the exit status, and whether the report comes before or after the trust dialog.
+- [x] Raised by the owner rulings of 2026-12-12 ([ADR 0010](../../../docs/adr/0010-credentials-rejected-prompts-headless-consent-and-journal.md)'s owner edit): interactive `--resume <id>` of an ID that names no Session, in a trusted and in an untrusted Workspace. Record the line, the screen and the exit status, and whether the report comes before or after the trust dialog. Measured in wave 10, entry 3 ([Wave 10](#wave-10)).
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
 
@@ -403,7 +403,7 @@ Wave 8's [probe conditions](#probe-conditions-1) apply, with these differences:
      - Continue and resume: 24/10 after two Turns and 36/15 after three. A `-c` in another workspace starts a new Session at 12/5, which is not added to the first.
      - Killed Action: the killed Turn (12 input, 20 output) is not counted. The next reopen reports 12/5 and the one after 24/10.
      - Torn record: the first Turn, whose cost-state line was torn away, is not counted; the counts are 12/5, then 24/10.
-     - Fork: the fork reports its parent's 24/10 plus nothing more, then 36/15 on `-c`, and a fork of the fork reports 48/20.
+     - Fork: the fork reports 24/10, its parent's counts plus its own Turn. It reports 36/15 on `-c`, and a fork of the fork reports 48/20.
    - Observed key orders:
      - A model that the restored cost-state lacks (a new Session, after a kill or a tear, a new model) is in the first-use order: `inputTokens`, `outputTokens`, `cacheReadInputTokens`, `cacheCreationInputTokens`, `webSearchRequests`, `costUSD`, `contextWindow`, `maxOutputTokens`, `thinkingTokens`, `cacheCreationEphemeral5mInputTokens`, `cacheCreationEphemeral1hInputTokens`, `canonicalModel`, `provider`, `costBasis`.
      - A restored model is in the cost-state order: `inputTokens`, `outputTokens`, `thinkingTokens`, `cacheReadInputTokens`, `cacheCreationInputTokens`, the two `cacheCreationEphemeral` keys, `webSearchRequests`, `costUSD`, `contextWindow`, `maxOutputTokens`. It also has `canonicalModel`, `provider` and `costBasis` only if this run used that model, so it has 14 keys if used and 11 if not.
@@ -412,6 +412,17 @@ Wave 8's [probe conditions](#probe-conditions-1) apply, with these differences:
    - Observed after the model change: a following `-c` without `--model` still sends `claude-sonnet-5-5`, the Session's last model, not the profile's default. `--resume <id> --model sonnet` adds no second model message.
    - Negative path: the killed step exits 1 with empty stdout; no other step fails.
    - Runs: two runs of each of the eight cases agreed, with every end-of-batch check run. The scan found the host name in the killed runs' `profile/sessions` files and the home path in their shell snapshots. Both were redacted, which is recorded in `REDACTIONS.md`, and a rescan found nothing.
+3. **Interactive `--resume` of an unknown ID.** [tty-resume-unknown-id-120x40](../../../fixtures/sessions/tty-resume-unknown-id-120x40.json), evidence `eee4de47-22b0-4c2b-bbd0-fab782dbd722`.
+   - Invocation: `claude --resume <fresh uuid>`, interactive, conhost 120x40, with a mock that received no request. Each run uses a new profile in one of three states:
+     - trusted: onboarding seeded and the Workspace trusted;
+     - untrusted: onboarding seeded and the Workspace never trusted;
+     - fresh: an empty profile. The proxy port answers the two startup reachability checks locally, under a throwaway probe CA.
+   - Static: `chunk-sk23fbq3.js` writes `No conversation found with session ID: ${id}` through the interactive exit path, with exit code 1.
+   - Observed when trusted: nothing else is drawn. Row 0 of the main screen reads `No conversation found with session ID: {id}`, followed by CR LF and the comparator's mode resets. The cursor is visible at row 1, column 0, and the exit code is 1. No Session file is written.
+   - Observed when untrusted: the trust dialog comes first, with `No, exit` focused. After Down and Enter, the dialog's rows are erased and the same line is drawn at row 0. The cursor is again at row 1, column 0, and the exit code is 1. The trust is kept: `hasTrustDialogAccepted` is true afterwards.
+   - Observed with a fresh profile: the theme picker, the API key prompt and the security notes come before the trust dialog; then the same line, cursor and exit code appear. **The report comes after onboarding and the trust dialog, never before.**
+   - Negative path: with the reachability checks refused (403 at the proxy port), a fresh profile shows `Unable to connect to Anthropic services`, `Failed to connect to api.anthropic.com: ERR_PROXY_TUNNEL` and the proxy hint. It exits 1 before the theme picker, and the unknown ID is never reported. This is first-run's negative path.
+   - Runs: two runs of each state, and of the negative path, agreed. The proxy port logged only the fresh-profile reachability CONNECTs: refused in the negative path, answered locally in the fresh case. Nothing left the loopback interface.
 
 ## Comments
 
