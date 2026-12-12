@@ -12,6 +12,7 @@ mod keys;
 mod markdown;
 mod mentions;
 mod menu;
+mod permissions;
 mod terminal;
 mod view;
 mod wrap;

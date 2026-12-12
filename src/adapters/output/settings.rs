@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 
 use super::profile;
-use crate::domain::permission::{Mode, Rule, Source, SourceSettings};
+use crate::domain::permission::{Kind, Mode, Rule, Source, SourceSettings};
 use crate::domain::renderer::Renderer;
 use crate::domain::workspace::{ProjectSettings, ProjectValues, SettingsError};
 
@@ -95,6 +95,21 @@ pub fn add_local_allow_rule(workspace: &Path, rule: &str) -> io::Result<()> {
         allow.push(rule.into());
         true
     })
+}
+
+/// Adds `rule` to the `kind` rules of the settings file `file`.
+pub fn add_rule(_file: &Path, _kind: Kind, _rule: &Rule) -> io::Result<()> {
+    Ok(())
+}
+
+/// Removes `rule` from the `kind` rules of the settings file `file`.
+pub fn delete_rule(_file: &Path, _kind: Kind, _rule: &Rule) -> io::Result<()> {
+    Ok(())
+}
+
+/// Adds `folder` to the additional directories of the settings file `file`.
+pub fn add_directory(_file: &Path, _folder: &Path) -> io::Result<()> {
+    Ok(())
 }
 
 /// Applies `edit` to the JSON object in the settings file `file`, or to an empty one when there
@@ -429,6 +444,64 @@ mod tests {
         assert_eq!(
             settings["permissions"]["allow"],
             serde_json::json!(["Bash(ping *)", "Bash(git *)"])
+        );
+    }
+
+    /// fixtures/settings/settings-key-order-and-detailed-view-120x40.json (order-perm-add-mixed,
+    /// order-perm-add-ask-only) and permissions-panel-flows-120x40.json (add-ask-user,
+    /// delete-project-ask): a rule the panel adds or deletes rewrites the file with the known keys
+    /// in the comparator's order, the others after them, and a new key last in its object.
+    #[test]
+    fn a_rewritten_settings_file_takes_the_comparators_key_order() {
+        let order: Value = serde_json::from_str(include_str!(
+            "../../../fixtures/settings/settings-key-order-and-detailed-view-120x40.json"
+        ))
+        .unwrap();
+        let flows: Value = serde_json::from_str(include_str!(
+            "../../../fixtures/settings/permissions-panel-flows-120x40.json"
+        ))
+        .unwrap();
+        let case = |fixture: &Value, name: &str| -> Value {
+            let cases = fixture["cases"].as_array().unwrap();
+            cases
+                .iter()
+                .find(|case| case["name"] == name)
+                .unwrap()
+                .clone()
+        };
+        let scratch = profile::tests::Scratch::new("key-order");
+        let file = scratch.0.join("settings.json");
+        let read = || fs::read_to_string(&file).unwrap();
+        let rule = |text: &str| Rule::parse(text).unwrap();
+
+        let mixed = case(&order, "order-model-mixed");
+        fs::write(&file, mixed["seed"]["user"].as_str().unwrap()).unwrap();
+        add_rule(&file, Kind::Allow, &rule("Bash(echo c09)")).unwrap();
+        let expected = case(&order, "order-perm-add-mixed");
+        assert_eq!(read(), expected["writes"]["user"].as_str().unwrap());
+
+        let ask_only = case(&order, "order-perm-add-ask-only");
+        fs::write(&file, ask_only["seed"]["user"].as_str().unwrap()).unwrap();
+        add_rule(&file, Kind::Allow, &rule("Bash(echo c09)")).unwrap();
+        assert_eq!(read(), ask_only["writes"]["user"].as_str().unwrap());
+
+        fs::write(&file, r#"{"theme": "auto"}"#).unwrap();
+        add_rule(&file, Kind::Ask, &rule("Bash(echo c09-ask)")).unwrap();
+        let add_ask = case(&flows, "add-ask-user");
+        assert_eq!(read(), add_ask["writes"]["user"].as_str().unwrap());
+
+        let seeded = flows["seed"]["seeded"]["project"].as_str().unwrap();
+        fs::write(&file, seeded).unwrap();
+        delete_rule(&file, Kind::Ask, &rule("Bash(echo project-ask)")).unwrap();
+        let deleted = case(&flows, "delete-project-ask");
+        assert_eq!(read(), deleted["writes"]["project"].as_str().unwrap());
+
+        // remember-accept-edits: the folder as a Windows path, in a new local file.
+        let local = scratch.0.join(".ryuzi").join("settings.local.json");
+        add_directory(&local, Path::new(r"D:\p\extraA")).unwrap();
+        assert_eq!(
+            fs::read_to_string(&local).unwrap(),
+            "{\n  \"permissions\": {\n    \"additionalDirectories\": [\n      \"D:\\\\p\\\\extraA\"\n    ]\n  }\n}\n"
         );
     }
 

@@ -11,6 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::keys::Key;
+use super::permissions::Files;
 use super::view::{self, Entry};
 use super::wrap;
 use crate::adapters::input::{failure, selection};
@@ -96,6 +97,8 @@ pub struct Conversation {
     /// The Session's journal, which records each Turn as it runs (ADR 0010, part 4); none when
     /// the Session is not kept.
     journal: Option<SharedRecorder>,
+    /// The settings files the /permissions panel and /add-dir save changes in.
+    files: Option<Box<dyn Files>>,
 }
 
 /// A Turn whose thread is sending its request and reading the reply.
@@ -730,6 +733,7 @@ impl Conversation {
             actions: None,
             places: None,
             journal: None,
+            files: None,
         }
     }
 
@@ -765,6 +769,19 @@ impl Conversation {
         }
         self.actions = Some((actions, save_rule));
         self
+    }
+
+    /// Saves the /permissions panel's and /add-dir's changes in `files`.
+    pub fn with_files(mut self, files: Box<dyn Files>) -> Conversation {
+        self.files = Some(files);
+        self
+    }
+
+    /// The places the Actions judge calls against now.
+    #[cfg(test)]
+    pub fn places(&self) -> Option<Places> {
+        let (actions, _) = self.actions.as_ref()?;
+        Some(actions.lock().ok()?.places().clone())
     }
 
     /// Adds the notice under the header that the Session's Model came from `file`.

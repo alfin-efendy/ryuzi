@@ -492,6 +492,37 @@ fn test_root_refuses_a_drive_root() {
     common::vetted_root(drive);
 }
 
+/// fixtures/settings/add-dir-120x40-and-print.json, print-slash and print-slash-noarg: a prompt
+/// that is the /add-dir command, with or without a path, is refused on stdout with exit status 0
+/// and sends nothing.
+#[test]
+fn print_refuses_the_add_dir_command() {
+    let fixture = common::fixture("settings/add-dir-120x40-and-print.json");
+    let cases = fixture["cases"].array();
+    let result = |name: &str| {
+        let case = cases
+            .iter()
+            .find(|case| case["name"].str() == name)
+            .unwrap();
+        case["result"].str().to_owned()
+    };
+    assert!(result("print-slash").starts_with(
+        "stdout \"/add-dir isn't available in this environment.\" and LF, stderr empty, exit 0, no request"
+    ));
+    assert_eq!(result("print-slash-noarg"), "as print-slash");
+    for prompt in ["/add-dir extraA", "/add-dir"] {
+        let argv = ["-p".to_owned(), prompt.to_owned()];
+        let run = Run::with(&argv, "", Some("claude-opus-5-5"));
+        assert_eq!(
+            run.stdout(),
+            "/add-dir isn't available in this environment.\n"
+        );
+        assert_eq!(run.stderr(), "");
+        assert_eq!(run.output.status.code(), Some(0));
+        run.assert_no_request();
+    }
+}
+
 /// `-p` with stdin at EOF and no prompt argument: the input error, and no request, whether or not
 /// a model is configured.
 #[test]

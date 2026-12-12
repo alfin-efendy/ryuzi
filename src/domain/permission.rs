@@ -55,6 +55,25 @@ pub enum Source {
     Session,
 }
 
+/// The list a rule belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Allow,
+    Ask,
+    Deny,
+}
+
+impl Kind {
+    /// The kind as the settings files and the /permissions panel name it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Allow => "allow",
+            Kind::Ask => "ask",
+            Kind::Deny => "deny",
+        }
+    }
+}
+
 /// A permission rule: a tool's name, and what its parentheses hold, if anything.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rule {
