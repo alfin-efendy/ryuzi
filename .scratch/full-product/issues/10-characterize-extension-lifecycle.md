@@ -51,7 +51,7 @@ Wave 8 assignments, measured as a rider to entry 6 and as entries 7 to 13:
 
 Raised by the owner rulings of 2026-12-12, open:
 
-- [ ] Print, piped, mock `tool_use`, an untrusted Workspace: whether a project PreToolUse hook's `permissionDecision: allow` runs a call that has no allow rule, and whether a hook's other outputs take effect. This records the comparator only: Ryuzi does not run such a hook ([ADR 0052](../../../docs/adr/0052-do-not-run-untrusted-hooks-or-project-servers-in-print-mode.md), D54).
+- [x] Print, piped, mock `tool_use`, an untrusted Workspace: whether a project PreToolUse hook's `permissionDecision: allow` runs a call that has no allow rule, and whether a hook's other outputs take effect. This records the comparator only: Ryuzi does not run such a hook ([ADR 0052](../../../docs/adr/0052-do-not-run-untrusted-hooks-or-project-servers-in-print-mode.md), D54): entry 15.
 - [x] Print, piped, mock `tool_use`, a trusted Workspace ([ADR 0046](../../../docs/adr/0046-keep-the-comparators-extension-vocabulary-under-ryuzis-names.md)'s owner edit, D58): a PreToolUse hook's `permissionDecision` (`allow`, `deny`, `ask`) against a deny rule and against an ask rule for the same call: entry 14, for ticket 44.
 - [ ] Blocked: the same decisions under managed settings, which stay blocked until the orchestrator's end-of-parity pass ([delivery map](../../../plans/README.md)).
 
@@ -190,6 +190,12 @@ Wave 10 (entries 14 to 16) used the conditions above, with these differences:
    - `deny` against either rule: `PreToolUse:Bash hook error: c10 JSON deny reason` (`refused_by` hook), and its `systemMessage` shows as the informational `PreToolUse:Bash says: …`, sent nowhere.
    - Output: `permission_denials` lists the call, the result is `Mock reply.` after two requests, no PostToolUse runs, nothing is created, stderr is empty and the exit status is 0 in every case.
    - Negative path: every case is a refusal. Static reading agrees: a hook's allow or ask is checked against the rules, a deny rule wins, and an ask from the rule check hands the call to the permission pipeline, which print mode refuses.
+15. **An untrusted Workspace's project PreToolUse hook, print.** [pretooluse-hook-untrusted-print](../../../fixtures/extensions/pretooluse-hook-untrusted-print.json), evidence `1b35d098-37ba-44fb-8204-bbf1dfbd9e1c`. A record of the comparator only: under [ADR 0052](../../../docs/adr/0052-do-not-run-untrusted-hooks-or-project-servers-in-print-mode.md) Ryuzi does not run this hook.
+   - Invocation: entry 10's JSON cases (`allow`, `updatedInput`, `deny` with `systemMessage`, `ask`, legacy `block`, `additionalContext`, `continue: false`), exit 2 and a no-decision baseline, with entry 10's argv for each, including `--allowedTools` where entry 10 used it. Precondition: the profile starts with no `.claude.json`, so the workspace was never trusted. The project `.claude/settings.json` holds only the hooks. A trusted `allow` run is the control.
+   - Every output takes effect exactly as in a trusted workspace (entry 10, and the control, which differs only in the request lengths that follow the path). `allow` runs the call with no allow rule (`source` hook), and PostToolUse runs. `updatedInput` runs `mkdir marker2`. `deny`, `block` and exit 2 refuse with their texts. `ask` is refused with the hook's reason. `additionalContext` reaches the second request. `continue: false` ends with `terminal_reason` `hook_stopped`. `systemMessage` is shown as the informational `PreToolUse:Bash says: …`.
+   - Notices: none. Stderr is empty, because the project has no allow entry to withhold, and nothing says the hook came from an untrusted folder. No run writes a `projects` entry. The exit status is 0.
+   - Negative path: the refusals above, and the baseline's `needs approval` result as in wave 9's untrusted run.
+   - Load-dependent, not compared: `system/hook_progress` records, a 1000 ms poll of a running hook's output, appeared in runs where a hook outlived a poll under machine load (runs took 1.6 to 19.9 s). The profile's `.last-cleanup` is not compared either.
 
 ### Raised for the owner
 
