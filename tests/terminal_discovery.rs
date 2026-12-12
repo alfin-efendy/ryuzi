@@ -1349,7 +1349,7 @@ fn a_submitted_mention_of_a_folder_a_line_range_a_spaced_path_and_an_outside_fil
     let notes: String = (1..=6).map(|n| format!("note line {n}\n")).collect();
     let workspace_of = |probe: &Probe| {
         let run = probe.dir("run");
-        let workspace = probe.dir("run/ws");
+        let workspace = probe.dir(r"run\ws");
         probe.seed_profile(&[&workspace]);
         mention_workspace(&workspace);
         fs::write(workspace.join("notes.txt"), &notes).unwrap();

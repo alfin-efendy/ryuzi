@@ -25,7 +25,7 @@ use crate::application::chat::{Chat, Outgoing};
 use crate::application::retry::{Interrupt, Retrying};
 use crate::application::tools::{self, run_turn, Actions, Answer, Cancel, Effects};
 use crate::domain::action::ToolUse;
-use crate::domain::context::{Attachment, Context};
+use crate::domain::context::{Attachment, Context, Mentioned};
 use crate::domain::model::ModelRef;
 use crate::domain::session::{Denied, Message};
 pub(super) use crate::domain::turn::is_blank;
@@ -46,7 +46,7 @@ const INTERRUPTED: &str = "[Request interrupted by user]";
 const NO_MODEL: &str = "Error: No model is configured. Pass --model, set \"model\" in settings, or set ANTHROPIC_MODEL.";
 
 /// Reads the files a prompt's mentions attach, with the notices for those too large to attach.
-pub type Attach<'a> = dyn Fn(&str) -> (Vec<Attachment>, Vec<String>) + 'a;
+pub type Attach<'a> = dyn Fn(&str) -> Mentioned + 'a;
 
 /// Why print mode has no Model to send a prompt to.
 pub enum Unconfigured {
@@ -71,34 +71,28 @@ pub struct Configured<P> {
 }
 
 impl<P: FnOnce()> Configured<P> {
-    /// Submits `prompt` through the chat's dispatch check, which starts its Turn and builds the
-    /// request from the Session's history and the prompt; the housekeeping runs before the first
-    /// request.
-    fn submit(&mut self, prompt: &str) -> Result<Outgoing, Denied> {
-        let outgoing = self.chat.submit(prompt)?;
+    /// Submits `prompt`, with what its mentions attached, through the chat's dispatch check,
+    /// which starts its Turn and builds the request from the Session's history and the prompt;
+    /// the housekeeping runs before the first request.
+    fn submit(&mut self, prompt: &str, mentioned: &Mentioned) -> Result<Outgoing, Denied> {
+        let outgoing = self.chat.submit_with(prompt, mentioned)?;
         if let Some(prepare) = self.prepare.take() {
             prepare();
         }
         Ok(outgoing)
     }
 
-    /// Runs the checked request's Turn with `turn`, which is given the request's messages, with
-    /// the files `attached` by the prompt's mentions just before the prompt, and the function that
-    /// sends each request of the Turn with the messages it carries, reporting the stream's events;
-    /// and records how the Turn ended: the messages it added join the Session's history, or the
-    /// prompt is dropped.
+    /// Runs the checked request's Turn with `turn`, which is given the request's messages and
+    /// the function that sends each request of the Turn with the messages it carries, reporting
+    /// the stream's events; and records how the Turn ended: the messages it added join the
+    /// Session's history, or the prompt is dropped.
     fn send<R>(
         &mut self,
         outgoing: Outgoing,
-        attached: Vec<Attachment>,
         turn: impl FnOnce(&[Message], &mut Send<'_>) -> Result<tools::Turn, R>,
     ) -> Result<tools::Turn, R> {
         let interrupt = &self.interrupt;
-        let mut messages = outgoing.messages().to_vec();
-        if !attached.is_empty() {
-            let prompt = messages.len().saturating_sub(1);
-            messages.insert(prompt, Message::Attached(attached));
-        }
+        let messages = outgoing.messages().to_vec();
         let outcome = turn(&messages, &mut |messages, event| {
             outgoing.continue_with(messages, &mut |_| {}, event, interrupt)
         });
@@ -160,13 +154,13 @@ pub fn run<P: FnOnce(), E: Effects>(
     if !session.reopened.history.is_empty() {
         run.chat.restore(session.reopened.history.clone());
     }
-    let (attached, oversized) = attach(&prompt);
-    run.chat.set_context(context.with_notices(&oversized));
-    let outgoing = match run.submit(&prompt) {
+    let mentioned = attach(&prompt);
+    run.chat.set_context(context);
+    let outgoing = match run.submit(&prompt, &mentioned) {
         Ok(outgoing) => outgoing,
         Err(denied) => return refused(&denied, options.output),
     };
-    if let Err(code) = record_prompt(&mut session, &prompt) {
+    if let Err(code) = record_prompt(&mut session, &mentioned.attached, &prompt) {
         return code;
     }
     let recorder = &mut session.recorder;
@@ -174,7 +168,7 @@ pub fn run<P: FnOnce(), E: Effects>(
     if options.output == OutputFormat::StreamJson {
         let mut records = Records::new(run.model.clone(), actions.mode(), session.id.clone());
         records.init(&actions);
-        return match run.send(outgoing, attached, |messages, send| {
+        return match run.send(outgoing, |messages, send| {
             records.turn(send, &mut actions, messages, started, record)
         }) {
             Ok(_) => ExitCode::SUCCESS,
@@ -187,7 +181,7 @@ pub fn run<P: FnOnce(), E: Effects>(
         io::stdout().is_terminal(),
     );
     let mut notices = Notices::new(started);
-    let outcome = run.send(outgoing, attached, |messages, send| {
+    let outcome = run.send(outgoing, |messages, send| {
         run_turn(
             &mut actions,
             messages,
@@ -451,17 +445,17 @@ fn answer_records<P: FnOnce(), E: Effects>(
     let mut records = Records::new(run.model.clone(), actions.mode(), session.id.clone());
     for (index, prompt) in records::turns(prompts).into_iter().enumerate() {
         let started = if index == 0 { started } else { Instant::now() };
-        let outgoing = match run.submit(&prompt) {
+        let outgoing = match run.submit(&prompt, &Mentioned::default()) {
             Ok(outgoing) => outgoing,
             Err(denied) => return refused(&denied, OutputFormat::StreamJson),
         };
-        if let Err(code) = record_prompt(&mut session, &prompt) {
+        if let Err(code) = record_prompt(&mut session, &[], &prompt) {
             return code;
         }
         records.init(&actions);
         let recorder = &mut session.recorder;
         let record = &mut |message: &Message| recorder.message(message);
-        if let Err(code) = run.send(outgoing, Vec::new(), |messages, send| {
+        if let Err(code) = run.send(outgoing, |messages, send| {
             records.turn(send, &mut actions, messages, started, record)
         }) {
             return code;
@@ -476,10 +470,14 @@ fn open(reopen: &Reopen) -> Result<Opened, String> {
     session::open(reopen, Opener::Print, &cwd)
 }
 
-/// Records a submitted prompt before its request; a Session that cannot record it fails the run
-/// before anything is sent.
-fn record_prompt(session: &mut Opened, prompt: &str) -> Result<(), ExitCode> {
-    session.recorder.prompt(prompt).map_err(|why| {
+/// Records a submitted prompt, after the files its mentions `attached`, before its request; a
+/// Session that cannot record it fails the run before anything is sent.
+fn record_prompt(
+    session: &mut Opened,
+    attached: &[Attachment],
+    prompt: &str,
+) -> Result<(), ExitCode> {
+    session.recorder.prompt(attached, prompt).map_err(|why| {
         fail(&TurnError::Failed(format!(
             "the Session could not be recorded: {why}"
         )))

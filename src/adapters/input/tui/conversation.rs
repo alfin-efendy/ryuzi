@@ -25,6 +25,7 @@ use crate::application::tools::{
     REJECTED,
 };
 use crate::domain::action::{Content, Outcome, ToolUse};
+use crate::domain::context::Mentioned;
 use crate::domain::journal::{Record, Reopened};
 use crate::domain::model::ModelRef;
 use crate::domain::permission::{self, Places, Rule};
@@ -71,6 +72,8 @@ pub struct Pin {
 /// Saves a selection as the `model` user setting, the default for new sessions, or says why it
 /// was not saved.
 pub type Save = Box<dyn FnMut(&str) -> Result<(), String>>;
+/// Reads what a prompt's mentions attach.
+pub type Attach = Box<dyn Fn(&str) -> Mentioned>;
 
 pub struct Conversation {
     chat: Chat,
@@ -96,6 +99,8 @@ pub struct Conversation {
     /// The Session's journal, which records each Turn as it runs (ADR 0010, part 4); none when
     /// the Session is not kept.
     journal: Option<SharedRecorder>,
+    /// Reads what a submitted prompt's mentions attach; none attaches nothing.
+    attach: Option<Attach>,
 }
 
 /// A Turn whose thread is sending its request and reading the reply.
@@ -730,7 +735,14 @@ impl Conversation {
             actions: None,
             places: None,
             journal: None,
+            attach: None,
         }
+    }
+
+    /// Attaches what a submitted prompt's mentions name, as `attach` reads it.
+    pub fn with_attach(mut self, attach: Attach) -> Conversation {
+        self.attach = Some(attach);
+        self
     }
 
     /// Records Turns in `recorder`, the Session's journal. A reopened Session's history, which
@@ -1145,23 +1157,31 @@ impl Conversation {
     /// A submitted prompt: echoed, and sent on its own thread when the Session may send it, once
     /// the journal has recorded it (and, in a reopened Session, what the Session owed it first),
     /// or refused: with no Model after a launch whose configured Model named none, in that
-    /// error's words (ADR 0036). A prompt the journal cannot record is not sent.
+    /// error's words (ADR 0036). A prompt the journal cannot record is not sent. What its
+    /// mentions attach goes just before it, and each attachment's row under its echo
+    /// (fixtures/discovery/mention-submit-120x40.json).
     pub fn submit(&mut self, prompt: String, now: Instant, transcript: &mut Vec<Entry>) {
         self.placeholder = None;
-        let result = match (self.chat.submit(&prompt), &self.launch_error) {
+        let mentioned = self
+            .attach
+            .as_ref()
+            .map(|attach| attach(&prompt))
+            .unwrap_or_default();
+        let submitted = self.chat.submit_with(&prompt, &mentioned);
+        let result = match (submitted, &self.launch_error) {
             (Ok(outgoing), _) => {
                 let recorded = self.journal.as_ref().map_or(Ok(()), |journal| {
                     let mut journal = journal
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner());
-                    journal.prompt(&prompt)
+                    journal.prompt(&mentioned.attached, &prompt)
                 });
                 match recorded {
                     Ok(()) => {
                         let actions = self.actions.as_ref().map(|(actions, _)| actions.clone());
                         let journal = self.journal.clone();
                         self.running = Some(start(outgoing, prompt.clone(), actions, journal, now));
-                        Vec::new()
+                        mentioned.rows
                     }
                     Err(why) => {
                         self.chat.fail();

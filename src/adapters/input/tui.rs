@@ -412,8 +412,12 @@ fn session<P: Profile>(
         shared.attach_with(Box::new(attachments));
     }
     let opened = launch.opened;
+    let mentioned = workspace.clone();
     let mut conversation = conversation(chat, launch.models, &workspace, save)
-        .with_actions(actions, rule_saver(&workspace));
+        .with_actions(actions, rule_saver(&workspace))
+        .with_attach(Box::new(move |prompt| {
+            files::attachments(prompt, &mentioned)
+        }));
     let mut transcript = conversation.open_journal(opened.recorder, &opened.reopened);
     transcript.extend(
         failures
