@@ -82,7 +82,7 @@
         "1": " ▐▛███▛█   Claude Code v2.1.337",
         "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
         "3": " ▝▝   ▝▝   ~\\ws",
-        "35": "                                                                                                    ◐ medium · /effort",
+        "35": "{effortNotice}",
         "36": "{boxRule}",
         "37": "❯\u00a0",
         "38": "{boxRule}",
@@ -248,7 +248,7 @@
         "1": " ▐▛███▛█   Claude Code v2.1.337",
         "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
         "3": " ▝▝   ▝▝   ~\\ws",
-        "35": "                                                                                                    ◐ medium · /effort",
+        "35": "{effortNotice}",
         "36": "{boxRule}",
         "37": "❯\u00a0",
         "38": "{boxRule}",
@@ -453,7 +453,18 @@
     }
   ],
   "expected": {
-    "providerRequests": "when the Read runs: three, the session-title request (claude-haiku-5-5, no tools) and two turn requests (claude-opus-5-5, 15 tools), the second carrying the Read result {\"is_error\": false, \"content\": \"1\\textra line 1\\n2\\t\"}. When the Read asks and Esc refuses it: two, the title request and the turn's first, and nothing more",
+    "providerRequests": "when the Read runs: three, the session-title request (claude-haiku-5-5, no tools) and two turn requests (claude-opus-5-5, 15 tools), the second carrying the Read result as readResult gives it. When the Read asks and Esc refuses it: two, the title request and the turn's first, and nothing more",
+    "readResult": {
+      "block": {
+        "tool_use_id": "{readToolUseId}",
+        "type": "tool_result",
+        "content": "1\textra line 1\n2\t",
+        "cache_control": {
+          "type": "ephemeral"
+        }
+      },
+      "wireForm": "exactly these members in this order, with a string content and no is_error member at all (absent, which differs from is_error false). The block is the only block of its user message, the request's last message"
+    },
     "exitCode": 0,
     "settingsFiles": "unchanged in every case; neither answer to the trust question writes a file",
     "profile": "nothing in .claude.json names {home}\\extraA after exit; projects[{workspaceFwd}] holds hasTrustDialogAccepted true and lastGracefulShutdown true",
@@ -472,9 +483,9 @@
     }
   },
   "normalizations": [
-    "{home} is the probe root, {homePosix} the same path in the form /d/…/… that the Read prompt's session choice uses, {profile} the configuration directory, {mockPort} a free loopback port, {boxRule} a row of 120 '─', {dashedRule} a row of 120 '╌', {upperEighthBlockRule} a row of 120 '▔', {agentsSuffix} the timed footer suffix, {clock} a clock time, {dur} a duration, {spinner} {verb} the spinner glyph and verb and {blinkDot} the first cell of a pending tool line.",
+    "{home} is the probe root, {homePosix} the same path in the form /d/…/… that the Read prompt's session choice uses, {profile} the configuration directory, {mockPort} a free loopback port, {boxRule} a row of 120 '─', {dashedRule} a row of 120 '╌', {upperEighthBlockRule} a row of 120 '▔', {agentsSuffix} the timed footer suffix, {effortNotice} the timed row 35, {readToolUseId} the id of the mock's Read tool_use block, {clock} a clock time, {dur} a duration, {spinner} {verb} the spinner glyph and verb and {blinkDot} the first cell of a pending tool line.",
     "Row and cursor numbers count from 0. Trailing ASCII spaces are dropped; U+00A0 is written \\u00a0. A hidden cursor's position is not compared, only that it is hidden, and a screen's cursor is then written \"hidden\".",
-    "Row 35's effort notice and the footer's ' · ← for agents' suffix are timed and not compared (timedEffects). {agentsSuffix} is ' · ← for agents' or nothing; every footer with an empty draft given here is written with it.",
+    "Row 35's effort notice and the footer's ' · ← for agents' suffix are timed and not compared (timedEffects.effortNotice, timedEffects.agentsSuffix). {effortNotice} is the right-aligned notice, 100 spaces and '◐ medium · /effort', or a blank row; row 35 of each composer screen given here is written with it. {agentsSuffix} is ' · ← for agents' or nothing; every footer with an empty draft given here is written with it.",
     "The session-title request and the turn's first request leave together, in either order: the turn's requests are compared in order and the request without tools apart from them."
   ],
   "rootLength": {
@@ -488,12 +499,24 @@
     "question": "the start-up question's folder row ({home}\\extraA) fits on one row at every length measured",
     "unmeasured": "lengths other than 48, 61 and 70"
   },
-  "coverage": "Fourteen cases, two runs each in fresh profiles; the runs agreed on every snapshot's rows and inverse spans, a visible cursor's position, the exit status, the turn's requests in order and the request without tools apart from them, the settings files and their change sequence, the excludes file and the key its write followed, the projects entries, the profile's top-level keys and every entry added to the probe root. The snapshot taken 1.5 s after the start-up answer (dialogYes, dialogNo) is not compared: it can fall in the restart after No (one run of local-adddir-no showed only 'Starting without {home}\\extraA…') or in the banner's start-up animation (one run of user-adddir-no). Screens named sameAs agree with the cited case's after the same normalizations. The extra lengths (adddir-no-48, adddir-no-70) ran in a second invocation of the same batch. Not measured: Esc at the start-up question, a settings folder that does not exist, relative and ~ paths, a folder inside the workspace, other permission modes, an untrusted workspace interactively, and managed settings (blocked).",
+  "coverage": "Fourteen cases, two runs each in fresh profiles; the runs agreed on every snapshot's rows and inverse spans, a visible cursor's position, the exit status, the turn's requests in order and the request without tools apart from them, the settings files and their change sequence, the excludes file and the key its write followed, the projects entries, the profile's top-level keys and every entry added to the probe root. The snapshot taken 1.5 s after the start-up answer (dialogYes, dialogNo) is not compared: it can fall in the restart after No (one run of local-adddir-no showed only 'Starting without {home}\\extraA…') or in the banner's start-up animation (one run of user-adddir-no). Screens named sameAs agree with the cited case's after the same normalizations. The extra lengths (adddir-no-48, adddir-no-70) ran in a second invocation of the same batch. The re-measurement (remeasure) ran the fourteen cases again, two runs each, with the same agreement and the Read result compared in its wire form. Not measured: Esc at the start-up question, a settings folder that does not exist, relative and ~ paths, a folder inside the workspace, other permission modes, an untrusted workspace interactively, and managed settings (blocked).",
   "timedEffects": {
     "evidenceId": "bebca090-7742-492b-abce-0f1a510ab1b9",
     "conditions": [
-      "the main evidence's 28 runs, read again in the wave 10 fix round (no new run). conpty-capture records the screen at every step. Times are milliseconds after the composer's first frame: the arrival of the output chunk that completes the footer's first 'manual mode on' (a cursor-forward sequence counted as a space). With --add-dir that frame follows the start-up question's answer; after No it is the restarted process's first frame"
+      "the main evidence's 28 runs, read again in the wave 10 fix round (no new run). conpty-capture records the screen at every step. Times are milliseconds after the composer's first frame: the arrival of the output chunk that completes the footer's first 'manual mode on' (a cursor-forward sequence counted as a space). With --add-dir that frame follows the start-up question's answer; after No it is the restarted process's first frame",
+      "effortNotice was measured in the wave 10 second fix round, the same way, over the main evidence, the re-measurement 5f370dc6-6c44-49c8-ac79-811d39a26ce8 (remeasure; its tail-user and tail-adddir-yes variants sample the composer every 250 to 280 ms with nothing typed) and the independent verifier's run d8585a1c-0f2a-45a1-b359-d30c7bc30f1c (e53, one run per case, which checked f1e12e1d99d35237279260942ee5bc76eacfabeb)"
     ],
+    "effortNotice": {
+      "row": 35,
+      "text": "'◐ medium · /effort' after 100 spaces, right-aligned",
+      "rule": "C03's rule (fixtures/discovery/slash-menu-120x40.json, timedEffects.effortNotice; evidence 09b62de4-c66a-4917-8174-ffe4f648ad99): row 35 shows the notice from the composer's first frame until it expires, unless something covers the row. Here every composer screen shows it, with the draft empty or holding the typed prompt, until it expires; the Read prompt covers row 35, and the composer that Esc brings back after the prompt does not show it again. The screens given here with row 35 at the composer (addedComposer, settingsOnlyComposer) write it as {effortNotice}; the others either do not give row 35 or have the Read prompt there",
+      "observed": {
+        "bebca090-7742-492b-abce-0f1a510ab1b9": "every composer screen up to 9,937 ms after the first frame showed the notice (297 screens), and none without a Read prompt before it did from 10,092 ms on (96); none of the 40 composer screens after a Read prompt showed it, the earliest 7,952 ms after the first frame. The composer snapshots (addedComposer, settingsOnlyComposer and the other cases' composer step) came 3,328 to 7,818 ms after the first frame, all with the notice. Per run it was last seen 4,474 to 9,937 ms after the first frame, the next screen having the Read prompt on row 35 or an empty row 35",
+        "5f370dc6-6c44-49c8-ac79-811d39a26ce8": "every composer screen up to 9,967 ms after the first frame showed the notice (547 screens), and none without a Read prompt before it did from 9,990 ms on (342); none of the 40 composer screens after a Read prompt showed it, the earliest 9,292 ms after the first frame. The composer snapshots of the fourteen cases came 2,328 to 7,811 ms after the first frame, all with the notice. In the four tail runs it was last seen 9,733 to 9,967 ms after the first frame and gone from the next sample, 9,990 to 10,228 ms after it; the footer's suffix ended on the same sample in each",
+        "d8585a1c-0f2a-45a1-b359-d30c7bc30f1c": "e53: every composer screen up to 9,442 ms after the first frame showed the notice (184 screens), and none without a Read prompt before it did from 10,902 ms on (12); none of the 16 composer screens after a Read prompt showed it, the earliest 6,795 ms after the first frame. The composer snapshots came 2,700 to 7,153 ms after the first frame, all with the notice"
+      },
+      "correction": "the earlier version said row 35 was timed (normalizations) but gave no rule or times for it here, and wrote row 35 of addedComposer and settingsOnlyComposer as the notice's fixed text. The row is now written {effortNotice} and its rule and observed times are given here. The composer snapshots showed the notice in every run of the three captures, so the fixed text was never contradicted; it holds only while the snapshot comes before the expiry"
+    },
     "agentsSuffix": {
       "row": 39,
       "text": "' · ← for agents' after '  ⏸ manual mode on · ? for shortcuts'",
@@ -502,5 +525,16 @@
     },
     "otherEvidence": "the independent verifier's run b7cf8b5b-62c8-4fb5-be26-00b75f05ea85 (e53, which checked 165bfc738dfebde1a23b8a386e6bd965d1dc502b), one run per case: every composer screen with an empty draft up to 9,954 ms after the first frame showed the suffix and none from 9,973 ms on did. Its esc snapshot came 7,193 to 8,248 ms after the first frame in the ten cases with --add-dir, all with the suffix (adddir-no's at 7,193 ms), and 10,979 to 12,236 ms after it in none, user, project and local, without",
     "correction": "the earlier version gave declinedEsc row 39 as '  ⏸ manual mode on · ? for shortcuts', a fixed value, although the row is timed: the verifier's adddir-no read '  ⏸ manual mode on · ? for shortcuts · ← for agents' at that step, and three runs of the main evidence showed it at the same step of other cases"
-  }
+  },
+  "remeasure": [
+    {
+      "evidenceId": "5f370dc6-6c44-49c8-ac79-811d39a26ce8",
+      "cases": "all fourteen, two runs each, and two variants, two runs each: tail-user (the user case) and tail-adddir-yes (adddir-yes with Yes), which wait for the composer's footer, take a snapshot at once and then 60 more 250 ms apart with nothing typed, then press Ctrl+C twice",
+      "conditions": [
+        "the main evidence's driver (its _driver/probe.py and cases_adddirs.py) with only its probe directory and evidence ID changed, and one change to its request summary: a tool_result's is_error is recorded as absent when the block has no is_error member, where the main evidence's summary had filled in false. The raw request bodies the mock logged (mock.jsonl) were compared for every result. Each run in a fresh probe root of the stated length under the runner's own probe directory. HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19151, that runner's assigned loopback port, which nothing bound (no listener at any poll). The git egress stub logged nothing"
+      ],
+      "observed": "the runs of each of the fourteen cases agreed with each other, and every run with run-1 of its case in the main evidence, on every snapshot's rows and inverse spans and a visible cursor's position (paths normalized, the timed suffix and effort notice removed, the dialogYes and dialogNo snapshots apart as coverage says), the exit status (0), the step outcomes, the turn's requests in order with the Read result's members in wire order and content, the request without tools apart from them, the settings files (unchanged), the excludes file, the projects entries, the profile's top-level keys and every entry added to the probe root. The Read result was {tool_use_id, type, content, cache_control} in that order with a string content '1\\textra line 1\\n2\\t' and no is_error member, the only block of the request's last message, in all 20 runs where the Read ran, as in the 20 of the main evidence and the 10 of the independent verifier's d8585a1c-0f2a-45a1-b359-d30c7bc30f1c (e53): each compared member for member with readResult, all equal. Every row this fixture gives as text, rows 35 and 39 with their placeholders, and every hidden cursor was compared with each snapshot it describes: 296 checks over the 28 runs of the fourteen cases, 296 over the main evidence and 148 over d8585a1c-…, all equal. The two runs of tail-adddir-yes agreed with each other; those of tail-user differed only in rows 1 to 3, the banner's logo, which was drawn in other forms (blank cells, '▐▟███▟█', '▐▂███▂█') in run-2's samples up to 1,174 ms after the composer's first frame and in run-1's from 3,205 to 3,766 ms after it. One step screen of local-adddir-no run-2, 5,333 ms after the first frame while the turn ran, also showed the logo as ' ▐▛███▂█'. No snapshot this fixture describes showed the logo other than as written, in any run of the three captures. The effort notice followed timedEffects.effortNotice, which gives its times. The suffix followed timedEffects.agentsSuffix: every composer screen with an empty draft up to 9,967 ms after the first frame showed it, and none from 9,990 ms on did; none of the 54 screens with text in the draft showed it; the esc snapshot came 9,220 to 14,423 ms after the first frame and showed it only in local-adddir-no run-2, the one that came by 9,220 ms (adddir-no's, which declinedEsc describes, at 11,346 and 11,880 ms, without). The Credential Manager's 41 target names did not change, and the comparator's sha256 matched the pin before the first and after the last run",
+      "correction": "the earlier version gave the Read result as {\"is_error\": false, \"content\": \"1\\textra line 1\\n2\\t\"}. On the wire the block has no is_error member at all, which differs from false, in every run of the main evidence, of d8585a1c-… and of this re-measurement. The wave 10 driver's request summary had filled in false for an absent is_error, and the fixture was written from that summary. readResult now gives the block's members in wire order"
+    }
+  ]
 }
