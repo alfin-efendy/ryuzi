@@ -8,6 +8,7 @@
 
 use std::env;
 use std::fs;
+use std::io;
 use std::path::{Component, Path, PathBuf};
 
 use super::profile::{self, GlobalState};
@@ -38,7 +39,9 @@ pub struct ScopedRule {
 pub struct Loaded {
     pub sources: Vec<Instruction>,
     pub scoped: Vec<ScopedRule>,
-    /// The files imported from outside the working directory.
+    /// The files a project, rules or local file imports from outside the working directory,
+    /// directly or through another such import, in load order: loaded only with the approval
+    /// (ADR 0043).
     pub external: Vec<PathBuf>,
 }
 
@@ -63,7 +66,7 @@ pub fn load(places: &Places<'_>) -> Loaded {
         loaded: Loaded::default(),
     };
     if let Some(user) = places.user {
-        walk.file(&user.join(FILE), Kind::User, 0);
+        walk.file(&user.join(FILE), Kind::User, 0, false);
     }
     let folders: Vec<&Path> = places.working.ancestors().collect();
     for folder in folders.into_iter().rev() {
@@ -98,10 +101,9 @@ pub fn session(
     let loaded = match truthy("RYUZI_DISABLE_AGENTS_MDS") {
         true => None,
         false => {
-            let root = TrustRoot::of(working, repository::root(working), home.as_deref());
-            let key = root.print_key(working);
+            let folder = approval_folder(working, home.as_deref());
             let approved =
-                GlobalState::load().is_some_and(|state| state.approves_external_imports(key));
+                GlobalState::load().is_some_and(|state| state.approves_external_imports(&folder));
             let user = profile::data_dir();
             let read_added = truthy("RYUZI_ADDITIONAL_DIRECTORIES_AGENTS_MD");
             Some(load(&Places {
@@ -139,6 +141,43 @@ pub fn session(
     (context, attachments)
 }
 
+/// The folder whose `projects` entry holds the approval of imports from outside `working`: the
+/// one print mode reads trust from, the repository root or else `working` (ADR 0043).
+fn approval_folder(working: &Path, home: Option<&Path>) -> PathBuf {
+    let root = TrustRoot::of(working, repository::root(working), home);
+    root.print_key(working).to_path_buf()
+}
+
+/// What the external imports dialog asks about at the start of a Session in `working` (ADR 0043,
+/// fixtures/context/external-imports-dialog-120x40.json): the files that project, rules and
+/// local files would import from outside the working directory with the approval, in load
+/// order. None when the project's entry already holds an answer, or when
+/// `RYUZI_DISABLE_AGENTS_MDS` leaves out every instruction file.
+pub fn imports_to_approve(working: &Path) -> Vec<PathBuf> {
+    let home = profile::home_dir();
+    let folder = approval_folder(working, home.as_deref());
+    let answered =
+        GlobalState::load().is_some_and(|state| state.external_imports_answered(&folder));
+    if answered || truthy("RYUZI_DISABLE_AGENTS_MDS") {
+        return Vec::new();
+    }
+    let user = profile::data_dir();
+    load(&Places {
+        working,
+        user: user.as_deref(),
+        home: home.as_deref(),
+        approved: true,
+        additional: &[],
+    })
+    .external
+}
+
+/// Keeps the answer to the external imports dialog of a Session in `working`.
+pub fn record_imports_answer(working: &Path, approved: bool) -> io::Result<()> {
+    let home = profile::home_dir();
+    profile::record_external_imports(&approval_folder(working, home.as_deref()), approved)
+}
+
 /// Whether the environment variable `name` is set to a true value: 1, true, yes or on.
 fn truthy(name: &str) -> bool {
     env::var(name).is_ok_and(|value| {
@@ -158,8 +197,8 @@ struct Walk<'a> {
 impl Walk<'_> {
     /// One folder's files, in the comparator's order within a folder.
     fn folder(&mut self, folder: &Path) {
-        self.file(&folder.join(FILE), Kind::Project, 0);
-        self.file(&folder.join(".ryuzi").join(FILE), Kind::Project, 0);
+        self.file(&folder.join(FILE), Kind::Project, 0, false);
+        self.file(&folder.join(".ryuzi").join(FILE), Kind::Project, 0, false);
         for rule in rule_files(&folder.join(".ryuzi").join("rules")) {
             let Ok(text) = fs::read_to_string(&rule) else {
                 continue;
@@ -171,16 +210,16 @@ impl Walk<'_> {
                     globs,
                     body,
                 }),
-                None => self.file(&rule, Kind::Project, 0),
+                None => self.file(&rule, Kind::Project, 0, false),
             }
         }
-        self.file(&folder.join(LOCAL_FILE), Kind::Local, 0);
+        self.file(&folder.join(LOCAL_FILE), Kind::Local, 0, false);
     }
 
     /// The file at `path` at import `depth`, then what it imports. A missing file, a folder and
     /// a file already loaded are skipped; so is a project or local file's import outside the
-    /// working directory without the approval.
-    fn file(&mut self, path: &Path, kind: Kind, depth: usize) {
+    /// working directory without the approval. `external` says that the file is such an import.
+    fn file(&mut self, path: &Path, kind: Kind, depth: usize, external: bool) {
         let path = normalize(path);
         if self.seen.iter().any(|seen| same(seen, &path)) || !path.is_file() {
             return;
@@ -190,6 +229,9 @@ impl Walk<'_> {
         };
         let text = String::from_utf8_lossy(&bytes).replace("\r\n", "\n");
         self.seen.push(path.clone());
+        if external {
+            self.loaded.external.push(path.clone());
+        }
         self.loaded.sources.push(Instruction {
             path: path.clone(),
             kind,
@@ -204,11 +246,11 @@ impl Walk<'_> {
                 continue;
             };
             let target = normalize(&target);
-            let outside = !inside(self.places.working, &target);
-            if kind != Kind::User && outside && !self.places.approved {
+            let external = kind != Kind::User && !inside(self.places.working, &target);
+            if external && !self.places.approved {
                 continue;
             }
-            self.file(&target, kind, depth + 1);
+            self.file(&target, kind, depth + 1, external);
         }
     }
 }

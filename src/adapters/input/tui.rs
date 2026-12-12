@@ -347,6 +347,20 @@ fn session<P: Profile>(
     if !left_out.is_empty() {
         terminal::write(&format!("{}\r\n", view::starting_without(&left_out)))?;
     }
+    // A project file that imports from outside the workspace is asked about once, after the
+    // trust and add-directory dialogs; the answer is kept in the project's entry, which the
+    // context below reads (ADR 0043, fixtures/context/external-imports-dialog-120x40.json). An
+    // answer that cannot be kept leaves the imports out and is asked again at the next launch.
+    let imports = instructions::imports_to_approve(&workspace);
+    if !imports.is_empty() {
+        match ask(console, &Dialog::ExternalImports(&imports))? {
+            Answer::Approve(approved) => {
+                let _ = instructions::record_imports_answer(&workspace, approved);
+            }
+            Answer::Proceed => {}
+            Answer::End(ending) | Answer::Erase(ending) => return Ok(ending),
+        }
+    }
     let permissions = permission::Launch {
         directories: added,
         ..launch.permissions
@@ -564,6 +578,8 @@ enum Dialog<'a> {
     Settings(&'a SettingsError),
     /// Whether to add a folder `--add-dir` names to this Session's working directories.
     AddDirectory(&'a Path),
+    /// Whether the instruction files may load these imports from outside the workspace.
+    ExternalImports(&'a [PathBuf]),
 }
 
 enum Answer {
@@ -589,6 +605,9 @@ impl Dialog<'_> {
             } => view::trust_dialog(width, workspace, root, *sets_environment, focus, armed),
             Dialog::Settings(error) => view::settings_dialog(width, error, focus, armed),
             Dialog::AddDirectory(folder) => view::add_directory_dialog(width, folder, focus, armed),
+            Dialog::ExternalImports(imports) => {
+                view::external_imports_dialog(width, imports, focus, armed)
+            }
         }
     }
 
@@ -598,6 +617,7 @@ impl Dialog<'_> {
             Dialog::Trust { .. } => 2,
             Dialog::Settings(_) => 3,
             Dialog::AddDirectory(_) => 2,
+            Dialog::ExternalImports(_) => 2,
         }
     }
 
@@ -620,15 +640,17 @@ impl Dialog<'_> {
             (Dialog::Settings(_), 1) => Some(Answer::End(quit(1))),
             (Dialog::Settings(_), _) => Some(Answer::Proceed),
             (Dialog::AddDirectory(_), focus) => Some(Answer::Approve(focus == 1)),
+            (Dialog::ExternalImports(_), focus) => Some(Answer::Approve(focus == 1)),
         }
     }
 
     /// Esc. On the key dialog it answers No, as the comparator's does (evidence
-    /// 18f1a5d8-e815-4c7f-ae7a-705591405da2). On the add-directory dialog it exits, as its hint
+    /// 18f1a5d8-e815-4c7f-ae7a-705591405da2), and on the external imports dialog too
+    /// (external-imports-dialog-120x40.json). On the add-directory dialog it exits, as its hint
     /// says; what the comparator leaves then is not measured.
     fn escape(&self) -> Answer {
         match self {
-            Dialog::ApiKey { .. } => Answer::Approve(false),
+            Dialog::ApiKey { .. } | Dialog::ExternalImports(_) => Answer::Approve(false),
             Dialog::Trust { .. } => declined(0),
             Dialog::Settings(_) => Answer::End(quit(1)),
             Dialog::AddDirectory(_) => Answer::Erase(quit(0)),
@@ -637,14 +659,14 @@ impl Dialog<'_> {
 
     /// Ctrl+C twice. The comparator leaves the trust dialog on screen but erases the settings
     /// dialog and the key dialog, which then records no answer (evidence
-    /// e589b20d-e9ad-4c97-970f-7129ef15f93b); the add-directory dialog is erased too (not
-    /// measured).
+    /// e589b20d-e9ad-4c97-970f-7129ef15f93b); the add-directory and external imports dialogs
+    /// are erased too (not measured).
     fn interrupt(&self) -> Answer {
         match self {
             Dialog::ApiKey { .. } => Answer::Erase(quit(1)),
             Dialog::Trust { .. } => declined(1),
             Dialog::Settings(_) => Answer::Erase(quit(1)),
-            Dialog::AddDirectory(_) => Answer::Erase(quit(1)),
+            Dialog::AddDirectory(_) | Dialog::ExternalImports(_) => Answer::Erase(quit(1)),
         }
     }
 }

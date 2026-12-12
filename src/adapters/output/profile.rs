@@ -41,8 +41,14 @@ impl GlobalState {
         self.state
             .get("projects")
             .and_then(|projects| projects.get(project_key(folder)))
-            .and_then(|project| project.get("hasAgentsMdExternalIncludesApproved"))
+            .and_then(|project| project.get(IMPORTS_APPROVED))
             == Some(&Value::Bool(true))
+    }
+
+    /// Whether the `projects` entry of `folder` approves those imports or says that the external
+    /// imports dialog was shown, so that it is not shown again (ADR 0043).
+    pub fn external_imports_answered(&self, folder: &Path) -> bool {
+        imports_answered(&self.state, folder)
     }
 }
 
@@ -396,16 +402,49 @@ fn trusts(state: &Map<String, Value>, workspace: &Path) -> bool {
         == Some(&Value::Bool(true))
 }
 
-/// Whether the `projects` entry of `folder` holds an answer to the external imports dialog.
-fn imports_answered(_state: &Map<String, Value>, _folder: &Path) -> bool {
-    false
+/// The members that keep the answer to the external imports dialog (ADR 0043).
+const IMPORTS_APPROVED: &str = "hasAgentsMdExternalIncludesApproved";
+const IMPORTS_WARNING_SHOWN: &str = "hasAgentsMdExternalIncludesWarningShown";
+
+/// Whether the `projects` entry of `folder` says the external imports dialog need not be shown:
+/// the imports are approved, or the warning was shown.
+fn imports_answered(state: &Map<String, Value>, folder: &Path) -> bool {
+    let entry = state
+        .get("projects")
+        .and_then(|projects| projects.get(project_key(folder)));
+    [IMPORTS_APPROVED, IMPORTS_WARNING_SHOWN]
+        .iter()
+        .any(|member| entry.and_then(|entry| entry.get(member)) == Some(&Value::Bool(true)))
 }
 
-/// Keeps an answer to the external imports dialog in the `projects` entry of `folder`.
-fn add_imports_answer(_state: &mut Map<String, Value>, _folder: &Path, _approved: bool) {}
+/// Keeps an answer to the external imports dialog in the `projects` entry of `folder`: whether
+/// the imports are approved, and that the warning was shown.
+fn add_imports_answer(state: &mut Map<String, Value>, folder: &Path, approved: bool) {
+    let entry = project_entry(state, folder);
+    entry.insert(IMPORTS_APPROVED.into(), Value::Bool(approved));
+    entry.insert(IMPORTS_WARNING_SHOWN.into(), Value::Bool(true));
+}
+
+/// Records an answer to the external imports dialog for `folder`, keeping every other key.
+pub fn record_external_imports(folder: &Path, approved: bool) -> io::Result<()> {
+    let Some(path) = state_file() else {
+        return Ok(());
+    };
+    update_file(&path, |state| add_imports_answer(state, folder, approved))?;
+    Ok(())
+}
 
 /// Marks this Workspace trusted and keeps every other key.
 fn add_trust(state: &mut Map<String, Value>, workspace: &Path) {
+    project_entry(state, workspace).insert("hasTrustDialogAccepted".into(), Value::Bool(true));
+}
+
+/// The `projects` entry of `folder`, made when it is missing; a `projects` member or an entry
+/// that is not an object is replaced by an empty one.
+fn project_entry<'a>(
+    state: &'a mut Map<String, Value>,
+    folder: &Path,
+) -> &'a mut Map<String, Value> {
     let projects = state
         .entry("projects")
         .or_insert_with(|| Value::Object(Map::new()));
@@ -415,7 +454,7 @@ fn add_trust(state: &mut Map<String, Value>, workspace: &Path) {
     let project = projects
         .as_object_mut()
         .expect("projects is an object")
-        .entry(project_key(workspace))
+        .entry(project_key(folder))
         .or_insert_with(|| Value::Object(Map::new()));
     if !project.is_object() {
         *project = Value::Object(Map::new());
@@ -423,7 +462,6 @@ fn add_trust(state: &mut Map<String, Value>, workspace: &Path) {
     project
         .as_object_mut()
         .expect("the project entry is an object")
-        .insert("hasTrustDialogAccepted".into(), Value::Bool(true));
 }
 
 #[cfg(test)]
