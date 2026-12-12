@@ -2198,8 +2198,17 @@ fn the_thinking_times_follow_the_turn_and_the_blocks() {
     let at = |ms: u64| start + Duration::from_millis(ms);
     let deliver = |shell: &mut Shell, ms: u64| {
         release.send(()).unwrap();
-        thread::sleep(Duration::from_millis(50));
-        shell.tick(at(ms));
+        // Tick at the scripted instant until the released part is taken, so a
+        // busy machine cannot leave it untaken behind a fixed sleep.
+        let until = Instant::now() + Duration::from_secs(10);
+        while !shell.tick(at(ms)) {
+            assert!(
+                Instant::now() < until,
+                "released part was not taken at {ms}ms: {:#?}",
+                shell.screen()
+            );
+            thread::sleep(Duration::from_millis(2));
+        }
     };
     deliver(&mut shell, 3_000);
     deliver(&mut shell, 3_500);

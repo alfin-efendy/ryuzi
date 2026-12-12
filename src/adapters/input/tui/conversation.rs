@@ -717,7 +717,7 @@ const SETUP_METHODS: [(&str, &str); 6] = [
     ("opencode-free", "OpenCode Free · public models"),
     ("anthropic", "Claude subscription · browser sign-in"),
     ("openai", "Codex subscription · OAuth"),
-    ("antigravity", "Antigravity · unavailable"),
+    ("antigravity", "Antigravity · browser sign-in"),
 ];
 enum Panel {
     Effort {
@@ -1100,17 +1100,16 @@ impl Conversation {
                     }
                     (Key::Down, None) => *focus = (*focus + 1) % SETUP_METHODS.len(),
                     (Key::Enter, None)
-                        if provider == "antigravity"
-                            || (matches!(*focus, 3 | 4)
-                                && !crate::adapters::output::enrollment::available(provider)) =>
+                        if matches!(*focus, 3..=5)
+                            && !crate::adapters::output::enrollment::available(provider) =>
                     {
                         self.panel = None;
                         let message = if provider == "anthropic" {
                             accounts::CLAUDE_ACCESS
-                        } else if provider == "openai" {
-                            "Codex OAuth is unavailable. This build needs a Ryuzi registration."
-                        } else {
+                        } else if provider == "antigravity" {
                             accounts::ANTIGRAVITY_ACCESS
+                        } else {
+                            "Codex OAuth is unavailable. This build needs a Ryuzi registration."
                         };
                         transcript.push(Entry::Submitted {
                             line: "/setup".into(),
@@ -1144,7 +1143,7 @@ impl Conversation {
                         if crate::adapters::output::credentials::label_ok(s).is_ok() =>
                     {
                         let auth = match *focus {
-                            3 => " oauth",
+                            3 | 5 => " oauth",
                             4 => " codex",
                             _ => "",
                         };
@@ -1463,16 +1462,18 @@ impl Conversation {
     /// `/login <provider>`, typed as `line`: logs in with the Provider's credential, or asks for
     /// a key when it has none. Bare `/login` lists the Providers.
     pub fn login(&mut self, provider: &str, line: String, transcript: &mut Vec<Entry>) {
-        if let [p @ ("anthropic" | "openai"), label, method @ ("oauth" | "codex")] =
+        if let [p @ ("anthropic" | "openai" | "antigravity"), label, method @ ("oauth" | "codex")] =
             provider.split_whitespace().collect::<Vec<_>>().as_slice()
         {
             let p = p.to_string();
             let label = label.to_string();
             if !crate::adapters::output::enrollment::available(&p)
-                || (p == "anthropic" && *method != "oauth")
+                || ((p == "anthropic" || p == "antigravity") && *method != "oauth")
             {
                 let message = if p == "anthropic" {
                     accounts::CLAUDE_ACCESS
+                } else if p == "antigravity" {
+                    accounts::ANTIGRAVITY_ACCESS
                 } else {
                     "Codex OAuth is unavailable. This build needs a Ryuzi registration."
                 };
@@ -1485,6 +1486,11 @@ impl Conversation {
             if p == "anthropic" {
                 transcript.push(Entry::Notice(
                     crate::adapters::output::enrollment::WARNING.into(),
+                ));
+            }
+            if p == "antigravity" {
+                transcript.push(Entry::Notice(
+                    crate::adapters::output::enrollment::ANTIGRAVITY_WARNING.into(),
                 ));
             }
             let status = "Continue in your browser · Esc cancels";
@@ -1511,15 +1517,9 @@ impl Conversation {
             });
             return;
         }
-        if matches!(
-            provider.split_whitespace().next(),
-            Some("opencode-free" | "antigravity")
-        ) {
-            let result = if provider.starts_with("opencode-free") {
-                "Public access. Run /models opencode-free. The service may refuse inference."
-            } else {
-                accounts::ANTIGRAVITY_ACCESS
-            };
+        if matches!(provider.split_whitespace().next(), Some("opencode-free")) {
+            let result =
+                "Public access. Run /models opencode-free. The service may refuse inference.";
             transcript.push(Entry::Submitted {
                 line,
                 result: vec![result.into()],
@@ -1744,6 +1744,9 @@ impl Conversation {
         {
             let warning = match billing {
                 Billing::Claude => Some(crate::adapters::output::enrollment::WARNING),
+                Billing::Antigravity => {
+                    Some(crate::adapters::output::enrollment::ANTIGRAVITY_WARNING)
+                }
                 Billing::Mixed => {
                     Some("This Combo can switch billing methods. API requests may incur charges.")
                 }

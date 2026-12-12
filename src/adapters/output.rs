@@ -6,6 +6,7 @@
 
 pub mod agents;
 pub mod anthropic;
+pub mod antigravity;
 pub mod catalog;
 pub mod commands;
 pub mod credentials;

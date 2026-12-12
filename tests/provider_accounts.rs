@@ -81,7 +81,8 @@ fn account_precedence_and_combo_identity_survive_relaunch() {
     )
     .contains("do not expose"));
     assert!(run(&["auth", "setup"], "opencode-free\n", "", true).contains("public access"));
-    assert!(run(&["auth", "setup"], "antigravity\n", "", false).contains("unavailable"));
+    // Antigravity setup starts its browser sign-in; that path is covered by
+    // subscription_login_opens_first_party_oauth_and_respects_denial below.
     let print = ["-p", "hello", "--model", "openai::example"];
     assert!(run(
         &["auth", "logout", "openai", "--account", "work", "--revoke"],
@@ -355,6 +356,13 @@ fn subscription_login_opens_first_party_oauth_and_respects_denial() {
             "app_EMoamEEZ73f0CkXaXp7hrann",
             "/auth/callback",
         ),
+        (
+            "antigravity",
+            "oauth",
+            "https://accounts.google.com/o/oauth2/v2/auth?",
+            "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com",
+            "/",
+        ),
     ] {
         let mut child = dirs
             .command(&[
@@ -385,13 +393,18 @@ fn subscription_login_opens_first_party_oauth_and_respects_denial() {
         let fields: std::collections::HashMap<_, _> =
             form_urlencoded::parse(query.as_bytes()).collect();
         assert_eq!(fields["client_id"], client);
-        assert_eq!(fields["prompt"], "login");
         assert_eq!(fields["code_challenge_method"], "S256");
         assert!(!fields.contains_key("code_verifier"));
-        if provider == "anthropic" {
+        if provider == "antigravity" {
+            assert_eq!(fields["prompt"], "consent");
+            assert_eq!(fields["access_type"], "offline");
+            assert!(fields["scope"].contains("cloud-platform"));
+        } else if provider == "anthropic" {
+            assert_eq!(fields["prompt"], "login");
             assert_eq!(fields["code"], "true");
             assert!(fields["scope"].contains("user:inference"));
         } else {
+            assert_eq!(fields["prompt"], "login");
             assert_eq!(fields["originator"], "codex_cli_rs");
             assert_eq!(fields["codex_cli_simplified_flow"], "true");
         }

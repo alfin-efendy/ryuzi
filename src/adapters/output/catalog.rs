@@ -239,6 +239,7 @@ enum Provider {
     Anthropic,
     OpenAi,
     Zen,
+    Antigravity,
 }
 
 impl Provider {
@@ -247,6 +248,7 @@ impl Provider {
             "anthropic" => Ok(Self::Anthropic),
             "openai" => Ok(Self::OpenAi),
             "opencode-free" => Ok(Self::Zen),
+            "antigravity" => Ok(Self::Antigravity),
             _ => Err(format!("Unsupported catalog provider: {id}.")),
         }
     }
@@ -256,6 +258,7 @@ impl Provider {
             Self::Anthropic => "anthropic",
             Self::OpenAi => "openai",
             Self::Zen => "opencode-free",
+            Self::Antigravity => "antigravity",
         }
     }
 
@@ -264,6 +267,7 @@ impl Provider {
             Self::Anthropic => ("ANTHROPIC_BASE_URL", "https://api.anthropic.com"),
             Self::OpenAi => ("OPENAI_BASE_URL", "https://api.openai.com/v1"),
             Self::Zen => ("", "https://opencode.ai/zen/v1"),
+            Self::Antigravity => ("", "https://daily-cloudcode-pa.googleapis.com"),
         }
     }
 
@@ -271,7 +275,7 @@ impl Provider {
         match self {
             Self::Anthropic => "ANTHROPIC_API_KEY",
             Self::OpenAi => "OPENAI_API_KEY",
-            Self::Zen => "",
+            Self::Zen | Self::Antigravity => "",
         }
     }
 
@@ -287,6 +291,7 @@ impl Provider {
         match self {
             Self::Anthropic => "/v1/models",
             Self::OpenAi | Self::Zen => "/models",
+            Self::Antigravity => "/v1internal:fetchAvailableModels",
         }
     }
 
@@ -396,12 +401,16 @@ fn dispatch(
     effort: &mut BTreeMap<String, Levels>,
     var: &impl Fn(&str) -> Option<String>,
 ) -> Result<String, String> {
+    if provider == Provider::Antigravity {
+        return antigravity_catalog(credential, operation, cancel);
+    }
     let endpoint;
     let client = if credential.is_plan() {
         let base = match provider {
             Provider::Anthropic => super::anthropic::DEFAULT_BASE_URL,
             Provider::OpenAi => super::opencode::CODEX_BASE,
             Provider::Zen => return Err("OpenCode Free uses public access.".into()),
+            Provider::Antigravity => unreachable!("handled above"),
         };
         endpoint = Endpoint::parse(base).expect("fixed subscription endpoint");
         let key = Protected::open().plan_key(provider.id(), credential)?;
@@ -425,6 +434,59 @@ fn dispatch(
     match operation {
         Operation::List | Operation::Refresh => client.list_with_effort(effort),
         _ => client.run_until(operation, cancel),
+    }
+}
+
+fn antigravity_catalog(
+    credential: &Credential,
+    operation: Operation<'_>,
+    cancel: &dyn Fn() -> bool,
+) -> Result<String, String> {
+    if !credential.is_plan() {
+        return Err(
+            "Antigravity sign-in required. Run ryuzi auth login antigravity --method oauth.".into(),
+        );
+    }
+    let key = Protected::open().plan_key(Provider::Antigravity.id(), credential)?;
+    if cancel() {
+        return Err("Cancelled.".into());
+    }
+    let token = key.secret();
+    let project = credential
+        .authorization
+        .as_deref()
+        .and_then(|grant| grant["project_id"].as_str())
+        .unwrap_or("")
+        .to_owned();
+    match operation {
+        Operation::List | Operation::Refresh => {
+            let ids = super::antigravity::models(token)?;
+            Ok(ids
+                .iter()
+                .map(|id| format!("antigravity::{id}\n"))
+                .collect())
+        }
+        Operation::Connection => {
+            super::antigravity::load_project(token)?;
+            Ok("Antigravity: connection OK.\n".into())
+        }
+        Operation::Test(id) => {
+            let id = model_id(Provider::Antigravity, id)?;
+            super::antigravity::probe(token, &project, id)
+                .map(|_| format!("antigravity::{id}: OK.\n"))
+        }
+        Operation::TestAll => {
+            let ids = super::antigravity::models(token)?;
+            report(ids.iter().map(|id| {
+                let result = if cancel() {
+                    Err("Cancelled.".into())
+                } else {
+                    super::antigravity::probe(token, &project, id)
+                        .map(|_| format!("antigravity::{id}: OK.\n"))
+                };
+                (id.clone(), result)
+            }))
+        }
     }
 }
 
@@ -694,6 +756,7 @@ impl<'a> Client<'a> {
                         .models()?
                         .remove(id)
                         .ok_or("Model has no verified free Zen route.")?,
+                    Provider::Antigravity => Format::Messages,
                 };
                 if cancel() {
                     return Err("Cancelled.".into());
@@ -767,6 +830,7 @@ impl<'a> Client<'a> {
                     Provider::Anthropic => Some(Format::Messages),
                     Provider::OpenAi => Some(Format::Chat),
                     Provider::Zen => zen_format(row),
+                    Provider::Antigravity => None,
                 };
                 if self.provider != Provider::Zen {
                     let levels = Levels::parse(row);

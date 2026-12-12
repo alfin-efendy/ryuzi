@@ -99,6 +99,7 @@ pub enum Billing {
     ApiUsage,
     Claude,
     Codex,
+    Antigravity,
     Public,
     Mixed,
 }
@@ -147,6 +148,8 @@ impl Credential {
     fn plan_billing(&self, provider: &str) -> Billing {
         if provider == "anthropic" {
             Billing::Claude
+        } else if provider == "antigravity" {
+            Billing::Antigravity
         } else if self.is_plan() {
             Billing::Codex
         } else {

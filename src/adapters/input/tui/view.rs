@@ -297,6 +297,7 @@ pub fn billing(billing: Billing) -> &'static str {
         Billing::ApiUsage => "API Usage Billing",
         Billing::Claude => "Claude subscription",
         Billing::Codex => "Codex subscription",
+        Billing::Antigravity => "Antigravity subscription",
         Billing::Public => "Public access",
         Billing::Mixed => "Mixed billing",
     }

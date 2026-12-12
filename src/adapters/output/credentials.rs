@@ -245,7 +245,11 @@ impl<P: Protect> Protected<P> {
                 Ok(Account {
                     method: match a["method"].as_str() {
                         Some("oauth") if provider == "openai" => "oauth",
-                        Some("plan") if matches!(provider, "openai" | "anthropic") => "plan",
+                        Some("plan")
+                            if matches!(provider, "openai" | "anthropic" | "antigravity") =>
+                        {
+                            "plan"
+                        }
                         Some(API_KEY) => API_KEY,
                         _ => return Err(invalid()),
                     },
@@ -264,7 +268,8 @@ impl<P: Protect> Protected<P> {
                 format!("the {provider} key {why}"),
             )
         };
-        let plan = matches!(provider, "openai" | "anthropic") && entry["method"] == "plan";
+        let plan =
+            matches!(provider, "openai" | "anthropic" | "antigravity") && entry["method"] == "plan";
         let oauth = plan || (provider == "openai" && entry["method"] == "oauth");
         if !oauth && entry["method"] != API_KEY {
             return Err(fail("has an unknown method"));
@@ -314,7 +319,8 @@ impl<P: Protect> Protected<P> {
         let data;
         let bytes = if let Some(auth) = &key.authorization {
             if key.is_plan() {
-                if !matches!(provider, "anthropic" | "openai") || auth["plan_provider"] != provider
+                if !matches!(provider, "anthropic" | "openai" | "antigravity")
+                    || auth["plan_provider"] != provider
                 {
                     return Err(invalid());
                 }
@@ -1060,7 +1066,11 @@ pub(crate) mod tests {
 
     #[test]
     fn plan_accounts_keep_their_own_provider() {
-        for (provider, other) in [("anthropic", "openai"), ("openai", "anthropic")] {
+        for (provider, other) in [
+            ("anthropic", "openai"),
+            ("openai", "anthropic"),
+            ("antigravity", "openai"),
+        ] {
             let scratch = Scratch::new("registered-plan");
             let mut store = Protected::at(Some(scratch.0.join(FILE)), Scrambling);
             let mut grant = authorization(KEY, OTHER, 0);

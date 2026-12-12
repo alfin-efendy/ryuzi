@@ -78,7 +78,7 @@ pub fn list(provider: &str) -> Result<String, String> {
 
 pub const CLAUDE_ACCESS:&str = "Claude subscription OAuth is unavailable without a Ryuzi registration. API keys use separate billing.";
 pub const ANTIGRAVITY_ACCESS: &str =
-    "Antigravity OAuth is unavailable for Ryuzi. Google requires the official Antigravity runtime.";
+    "Antigravity sign-in uses the oauth method. Run ryuzi auth login antigravity --method oauth.";
 
 pub fn run(args: &[String]) -> Result<String, String> {
     let words: Vec<_> = args.iter().map(String::as_str).collect();
@@ -89,7 +89,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
         )?;
         match p.as_str() {
             "opencode-free" => return Ok("OpenCode Free uses public access. Requests may be refused. Run ryuzi auth models opencode-free to see available free models.\n".into()),
-            "antigravity" => return run(&["login".into(),p]),
+            "antigravity" => return run(&["login".into(),p,"--method".into(),"oauth".into()]),
             "anthropic"|"openai"=>{},
             _=>return Err("Unknown provider.".into())
         }
@@ -144,8 +144,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
         return crate::adapters::output::catalog::run(p, &args);
     }
     match *p {
-        "anthropic" | "openai" => {}
-        "antigravity" => return Err(ANTIGRAVITY_ACCESS.into()),
+        "anthropic" | "openai" | "antigravity" => {}
         "opencode-free" => return Err("OpenCode Free does not use a saved account.".into()),
         _ => return Err(format!("Unknown provider: {p}")),
     }
@@ -211,11 +210,19 @@ pub fn run(args: &[String]) -> Result<String, String> {
                 "oauth" | "codex"
                     if matches!(
                         (*p, method),
-                        ("anthropic", Some("oauth")) | ("openai", Some("oauth" | "codex"))
+                        ("anthropic", Some("oauth"))
+                            | ("openai", Some("oauth" | "codex"))
+                            | ("antigravity", Some("oauth"))
                     ) =>
                 {
                     if *p == "anthropic" {
                         eprintln!("{}", crate::adapters::output::enrollment::WARNING);
+                    }
+                    if *p == "antigravity" {
+                        eprintln!(
+                            "{}",
+                            crate::adapters::output::enrollment::ANTIGRAVITY_WARNING
+                        );
                     }
                     let data = crate::adapters::output::enrollment::login(p, manual, &|| false)?;
                     Credential::oauth(data, None).map_err(|e| e.0)?
@@ -262,6 +269,17 @@ pub fn run(args: &[String]) -> Result<String, String> {
                 }
                 let saved = store.named(p, label).map_err(|e| e.0)?;
                 let key = store.plan_key(p, &saved)?;
+                if *p == "antigravity" {
+                    let project = saved
+                        .authorization
+                        .as_deref()
+                        .and_then(|grant| grant["project_id"].as_str())
+                        .unwrap_or("")
+                        .to_owned();
+                    let report =
+                        crate::adapters::output::antigravity::quota_report(key.secret(), &project)?;
+                    return Ok(format!("antigravity subscription · {label}\n{report}"));
+                }
                 let report = crate::adapters::output::plan::quota(p, &key)?;
                 let help = if *op == "reset-credit" {
                     format!("\nNo credit was spent. To redeem one listed reset for {label}, append --confirm CHOICE to this command.\n")

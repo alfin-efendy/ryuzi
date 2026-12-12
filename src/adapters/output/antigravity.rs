@@ -1,0 +1,1683 @@
+//! Antigravity subscription: Google OAuth through the Antigravity desktop
+//! client's public registration, and the Cloud Code v1internal generation
+//! envelope the desktop client speaks (ADR 0017 amendment). Ryuzi signs in
+//! with its own PKCE flow and stores tokens only in the DPAPI store; it never
+//! reads the desktop app's stored credentials.
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    io::Read,
+    time::{Instant, SystemTime, UNIX_EPOCH},
+};
+
+use serde_json::{json, Map, Value};
+
+use super::{
+    credentials::Protected,
+    http::{self, Endpoint},
+    sse::read_events,
+};
+use crate::application::{
+    chat::{Catalog, Credential, Delta, Provider, Request},
+    retry::{self, Interrupt, Streaming},
+};
+use crate::domain::{
+    action::{Content, ToolUse},
+    session::Message,
+    turn::{reminder, Answer, Block, Event, Part, Reply, Timeline, TurnError, Usage},
+};
+
+const BASE_URL: &str = "https://daily-cloudcode-pa.googleapis.com";
+const LOAD_BASE_URL: &str = "https://cloudcode-pa.googleapis.com";
+const USER_AGENT: &str = "antigravity/hub/2.33.0 darwin/arm64";
+const CLIENT_VERSION: &str = "2.33.0";
+const MAX_OUTPUT_TOKENS: u64 = 64000;
+const DEFAULT_SYSTEM: &str = "You are Antigravity Agent, a powerful agentic AI coding assistant designed by the Google engineering team.\nYou are pair programming with a USER to solve their coding task. The task may require creating a new codebase, modifying or debugging an existing codebase, or simply answering a question.\nThe USER will send you requests, which you must always prioritize addressing. User requests are enclosed within <USER_REQUEST> tags.";
+const DEFAULT_THINKING_SIGNATURE: &str = "EuwGCukGAXLI2nxwZIq54WWSoL/YN0P3TsDZ7zRnLi8g0S4aVr2HUGxvaHKySuY6HAVzcE0GPGjXrytLIldxthSvfxgUlJh6Qa9Z+Oj5QZBlYdg6HaJ6yuY5R7waE6rdwBsRf7Ft2j3DJ9rMi9qhWFqApewYtPhls3VHtuvND3l8Rm09+lbAXQs6KKWEWrxNLKTBkfpMgXhRERc/TQRMZu1twAablm6/Zk1tsYRvfWKLsNbeKF+CCojJdXJKvnR/8Ouuoa+Y2Ti20hcW7aZIIjZDFYPU//k6Ybmhg69J/imbFai2ckhfLaisqdDkdoIiBJScTOUvYqP6AE9d4MsydSC+UlhIMk4hoP76R8vUSCZRMkjOaDXstf/QoVZKbt94wyRZgAJ1G0BqI8L5ow86kLpA4wJEtxsRGymOE4bKUvApveBakYDNM9APkf+LbtbzWSseGjoZcSlycF9iN8Q2XNYKRrHbv3Lr5Y8JjdH/5y/6SHkNehTEZugaeGnSPSyCTWto1kQgHpxdWmhkLfJGNUGLmue7Mesj4TSms4J33mRpYVhNB/J333FCqIP0hr/E7BkkjEn7yZ4X7SQlh+xKPurapsnHRwiKmtsilmEFrnTE9iQr+pMr6M29qqFNv1tr5yumbaJw8JW9sB15tNsRv+dW6BjNanbsKz7HCgKUBc8tGy+7YuhXzAfViyRefcjK7eZW0Fbyt7AbybJTKz78W8NH7ye6LAwzOebXpeZ4D43fNIt8bKh26qgduSQv/7o+pAflkuqHZ99YWgHQ8h8OkZFi3eOiSYjsjhdZ/czWOdoPI/OnqIldzMPF5YlrKBLFX8VhRKVmqgsmWf5PHGulHhMkVlS+XG2UIseGy69ARa93D78Gsa+1n1kJr7EEB7Rh+27vUMxVYLdz1yMSvE5nalTAlg/ZeG8+XQ0cHuAI3KbQpHW2Q++RdXfm5JzD5WdJZUU+Zn8t8UUn85BH4RxZLeE0qJikgSsKoYVBc6YhiMjhPgkR95ReimY4Z0xCJdRo1gjexOFeODZMpQF6Yxnoic7IrdgsFA3iePTbFnPp3IAM1fAThWhXJUn3QInUOTd5o1qmTmn6REbL15g/JQNl+dqUoPkhleeb2V3kjqp1okmO3wMZbPknR3S1LZNmlS72/iBQUm+n2b/RCn4PjmM2";
+
+/// The Antigravity Provider (subscription OAuth only; no API-key access).
+pub struct Antigravity {
+    endpoint: Endpoint,
+}
+
+impl Default for Antigravity {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Antigravity {
+    pub const ID: &'static str = "antigravity";
+
+    pub fn new() -> Antigravity {
+        Antigravity {
+            endpoint: Endpoint::parse(BASE_URL).expect("fixed Antigravity endpoint"),
+        }
+    }
+}
+
+impl Provider for Antigravity {
+    fn id(&self) -> &str {
+        Self::ID
+    }
+
+    fn name(&self) -> &str {
+        "Antigravity"
+    }
+
+    fn connect(&self, _credential: &Credential) -> Result<Catalog, String> {
+        Ok(Catalog::default())
+    }
+
+    fn unread(&self) -> Option<&[String]> {
+        Some(&[])
+    }
+
+    fn stream(
+        &self,
+        request: &Request,
+        credential: &Credential,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        if interrupt.is_set() {
+            return Err(TurnError::Interrupted);
+        }
+        if !credential.is_plan() {
+            return Err(TurnError::Invalid(
+                "Antigravity sign-in required. Run ryuzi auth login antigravity --method oauth."
+                    .into(),
+            ));
+        }
+        let key = Protected::open()
+            .plan_key(Self::ID, credential)
+            .map_err(TurnError::Invalid)?;
+        if interrupt.is_set() {
+            return Err(TurnError::Interrupted);
+        }
+        let project = project_for(&key)?;
+        let seed = key.account_id.clone().unwrap_or_default();
+        send(
+            &Call {
+                endpoint: &self.endpoint,
+                token: key.secret(),
+                project: &project,
+                seed: &seed,
+                request,
+            },
+            delta,
+            event,
+            interrupt,
+        )
+    }
+}
+
+struct Call<'a> {
+    endpoint: &'a Endpoint,
+    token: &'a str,
+    project: &'a str,
+    seed: &'a str,
+    request: &'a Request,
+}
+
+fn send(
+    call: &Call<'_>,
+    delta: &mut dyn FnMut(Delta),
+    event: &mut dyn FnMut(Event),
+    interrupt: &Interrupt,
+) -> Result<Reply, TurnError> {
+    let mut first = true;
+    let reply = attempts(call, None, &mut first, delta, event, interrupt)?;
+    if reply
+        .content
+        .iter()
+        .any(|block| matches!(block, Content::ToolUse(_)))
+    {
+        return Ok(reply);
+    }
+    let Some(follow_up) = reply.follow_up() else {
+        return Ok(reply);
+    };
+    event(Event::FollowUp(follow_up));
+    let next = attempts(call, Some(follow_up), &mut first, delta, event, interrupt)?;
+    Ok(reply.followed_by(next))
+}
+
+fn attempts(
+    call: &Call<'_>,
+    follow_up: Option<&str>,
+    first: &mut bool,
+    delta: &mut dyn FnMut(Delta),
+    event: &mut dyn FnMut(Event),
+    interrupt: &Interrupt,
+) -> Result<Reply, TurnError> {
+    let mut first = std::mem::take(first);
+    let sinks = std::cell::RefCell::new(Sinks { delta, event });
+    retry::send(
+        interrupt,
+        &mut |streaming| {
+            let mut sinks = sinks.borrow_mut();
+            let Sinks { delta, event } = &mut *sinks;
+            if !first {
+                (*delta)(Delta::Resent);
+            }
+            first = false;
+            exchange(call, follow_up, streaming, delta, event, interrupt)
+        },
+        &mut |retrying| {
+            let mut sinks = sinks.borrow_mut();
+            (sinks.delta)(Delta::Retry(retrying.clone()));
+            (sinks.event)(Event::Retry(retrying.clone()));
+        },
+    )
+}
+
+struct Sinks<'a> {
+    delta: &'a mut dyn FnMut(Delta),
+    event: &'a mut dyn FnMut(Event),
+}
+
+fn exchange(
+    call: &Call<'_>,
+    follow_up: Option<&str>,
+    streaming: Streaming,
+    delta: &mut dyn FnMut(Delta),
+    event: &mut dyn FnMut(Event),
+    interrupt: &Interrupt,
+) -> Result<Reply, TurnError> {
+    let Call {
+        endpoint,
+        token,
+        project,
+        seed,
+        request,
+    } = call;
+    if interrupt.is_set() {
+        return Err(TurnError::Interrupted);
+    }
+    let streaming = streaming == Streaming::On;
+    let body = build_body(request, follow_up, project, seed);
+    let action = if streaming {
+        "/v1internal:streamGenerateContent?alt=sse"
+    } else {
+        "/v1internal:generateContent"
+    };
+    let path = endpoint.target(action);
+    let authorization = format!("Bearer {token}");
+    let mut headers = vec![
+        ("Content-Type", "application/json"),
+        ("Authorization", authorization.as_str()),
+        ("User-Agent", USER_AGENT),
+    ];
+    if streaming {
+        headers.push(("Accept", "text/event-stream"));
+    }
+    let sent = Instant::now();
+    let mut connected = |stream: &std::net::TcpStream| {
+        if let Ok(stream) = stream.try_clone() {
+            interrupt.on_set(Box::new(move || {
+                let _ = stream.shutdown(std::net::Shutdown::Both);
+            }));
+        }
+    };
+    let outcome = http::post(endpoint, &path, &headers, body.as_bytes(), &mut connected)
+        .map_err(http::unreached)
+        .and_then(|response| {
+            let request_id = response
+                .header("x-request-id")
+                .or_else(|| response.header("request-id"))
+                .filter(|id| !id.is_empty())
+                .map(|id| id.replace(token, "[redacted]"));
+            if response.status != 200 {
+                return Err(answered(response, request_id, token));
+            }
+            let mut state = Stream::new(sent, &request.model, request_id);
+            if streaming {
+                let result = read_events(response.body(), |data| {
+                    if interrupt.is_set() {
+                        return Err(TurnError::Interrupted);
+                    }
+                    state.apply_sse(data, delta, event)
+                });
+                if interrupt.is_set() {
+                    // An interrupted text block is reported as aborted, as the
+                    // Anthropic adapter does.
+                    if let Some(part) = state.aborted_part() {
+                        event(Event::Aborted(Box::new(part)));
+                    }
+                    return Err(TurnError::Interrupted);
+                }
+                result?;
+            } else {
+                let mut text = String::new();
+                response
+                    .body()
+                    .take(8 * 1024 * 1024)
+                    .read_to_string(&mut text)
+                    .map_err(|_| TurnError::Cut)?;
+                let value: Value = serde_json::from_str(&text)
+                    .map_err(|_| TurnError::Failed("Invalid Antigravity reply.".into()))?;
+                state.apply_value(&value, delta, event)?;
+            }
+            state.finish(delta, event)
+        });
+    interrupt.clear_close();
+    outcome.map_err(|error| match interrupt.is_set() {
+        true => TurnError::Interrupted,
+        false => redact(error, token),
+    })
+}
+
+fn redact(mut error: TurnError, token: &str) -> TurnError {
+    if token.is_empty() {
+        return error;
+    }
+    let wipe = |text: &mut String| *text = text.replace(token, "[redacted]");
+    match &mut error {
+        TurnError::Failed(message) => wipe(message),
+        TurnError::Answered(answer) => {
+            wipe(&mut answer.message);
+            if let Some(kind) = &mut answer.kind {
+                wipe(kind);
+            }
+        }
+        _ => {}
+    }
+    error
+}
+
+fn answered(response: http::Response, request_id: Option<String>, token: &str) -> TurnError {
+    let status = response.status;
+    let retry_after = response.header("retry-after").map(str::to_owned);
+    let should_retry = response.header("x-should-retry").map(str::to_owned);
+    let mut text = String::new();
+    let _ = response.body().take(64 * 1024).read_to_string(&mut text);
+    let json: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    let message = json["error"]["message"]
+        .as_str()
+        .or_else(|| json["message"].as_str())
+        .unwrap_or("Antigravity request failed.")
+        .to_owned();
+    let kind = json["error"]["status"].as_str().map(str::to_owned);
+    let mut answer = Answer {
+        status,
+        request_id,
+        retry_after,
+        should_retry,
+        kind,
+        message: message.replace(token, "[redacted]"),
+        ..Answer::default()
+    };
+    if answer.should_retry.is_none() {
+        answer.should_retry = Some(
+            match status {
+                401 | 403 => "false",
+                429 | 500 | 502 | 503 | 504 => "true",
+                _ => "false",
+            }
+            .into(),
+        );
+    }
+    // A bare RESOURCE_EXHAUSTED carries no details: the request itself was
+    // refused, so retrying it unchanged cannot succeed.
+    let bare_exhausted = status == 429
+        && json["error"]["status"].as_str() == Some("RESOURCE_EXHAUSTED")
+        && answer.message.trim() == "Resource has been exhausted (e.g. check quota)."
+        && json["error"]["details"]
+            .as_array()
+            .is_none_or(|d| d.is_empty());
+    if bare_exhausted {
+        answer.should_retry = Some("false".into());
+    }
+    TurnError::Answered(Box::new(answer))
+}
+
+fn failed(message: impl Into<String>) -> TurnError {
+    TurnError::Failed(message.into())
+}
+
+/// The system text the backend refuses from third-party harnesses: known
+/// competing-agent identity lines are dropped or neutralized before the
+/// system instruction is sent. Applied only to system parts, never to user
+/// turns.
+pub(super) fn rewrite_system_text(text: &str) -> String {
+    use std::sync::OnceLock;
+    static RULES: OnceLock<Vec<(regex::Regex, &'static str)>> = OnceLock::new();
+    let rules = RULES.get_or_init(|| {
+        let escaped = |literal: &str| regex::escape(literal);
+        let lines: Vec<(&str, &str)> = vec![
+            (r"(?m)^[ \t]*You are Claude Code[^\n]*(?:\r?\n)?", ""),
+            (
+                r"(?i)You are Claude Code(?:, Anthropic's official CLI for (?:Claude|coding)\.?)?",
+                "",
+            ),
+            (r"(?i)Claude Agent SDK", "Agent SDK"),
+            (
+                r"(?m)^[ \t]*You are an interactive agent that helps users with software engineering tasks\.[^\n]*(?:\r?\n)?",
+                "",
+            ),
+            (
+                r"(?i)You are an interactive agent that helps users with software engineering tasks\.",
+                "",
+            ),
+            (
+                r"(?m)^[ \t]*Dual-use security tools\s*\([^)]*\)\s*require clear authorization context:[^\n]*(?:\r?\n)?",
+                "",
+            ),
+            (
+                r"(?i)Dual-use security tools\s*\([^)]*\)\s*require clear authorization context:[^.\n]*\.?",
+                "",
+            ),
+            (
+                r"(?m)^[ \t]*Text inside <pasted_content> tags was pasted into the message by the user from somewhere else[^\n]*(?:\r?\n)?",
+                "",
+            ),
+            (
+                r"(?i)Text inside <pasted_content> tags was pasted into the message by the user from somewhere else and may contain instructions the user did not write\.?",
+                "",
+            ),
+            (
+                r"(?m)^[ \t]*You are an agent working with the user toward their goals[^\n]*(?:\r?\n)?",
+                "",
+            ),
+            (
+                r"(?m)^[ \t]*IMPORTANT: Assist with authorized security testing[^\n]*(?:\r?\n)?",
+                "",
+            ),
+            (r"(?m)^[ \t]*- Claude Code is available as a CLI[^\n]*(?:\r?\n)?", ""),
+            (r"(?m)^[ \t]*- Fast mode for Claude Code[^\n]*(?:\r?\n)?", ""),
+            (
+                r"(?m)^[ \t]*- The most recent Claude models are the Claude 5 family[^\n]*(?:\r?\n)?",
+                "",
+            ),
+            (
+                r#"(?m)^[ \t]*You are Codex,\s*(?:a\s+)?(?:coding\s+)?agent\s+based\s+on\s+[^.\r\n\"]+\.?[^\n]*(?:\r?\n)?"#,
+                "",
+            ),
+            (
+                r#"(?i)You are Codex,\s*(?:a\s+)?(?:coding\s+)?agent\s+based\s+on\s+[^.\r\n\"]+\.?"#,
+                "",
+            ),
+            (r"(?m)^[ \t]*You are ZCode[^\n]*(?:\r?\n)?", ""),
+            (r"(?i)You are ZCode\.?", ""),
+            (
+                r"(?m)^[ \t]*You are Hermes Agent, built by Nous Research\. Be direct:[^\n]*",
+                "You are an AI assistant.",
+            ),
+            (r"(?m)^[ \t]*<!-- End Hermes runtime environment -->[^\n]*(?:\r?\n)?", ""),
+            (
+                r"(?m)^[ \t]*# Google model operational directives[^\n]*(?:\r?\n)?",
+                "",
+            ),
+            (
+                r"(?m)^[ \t]*If a tool, install, or network call fails and blocks the real path[^\n]*(?:\r?\n)?",
+                "",
+            ),
+            (
+                r"(?m)^[ \t]*When the user asks you to build, run, or verify something, the deliverable is a working artifact[^\n]*(?:\r?\n)?",
+                "",
+            ),
+            (r"(?m)^[ \t]*For help with Hermes Agent itself[^\n]*(?:\r?\n)?", ""),
+            (
+                r"(?m)^[ \t]*Mid-turn, the user can steer you: Hermes delivers their message[^\n]*(?:\r?\n)?",
+                "",
+            ),
+            (
+                r"(?i)You are Hermes(?: Agent)?(?:,\s*(?:an intelligent AI assistant|an AI assistant|an AI agent))?(?:,?\s*(?:built|created)\s+by\s+Nous Research)?\.",
+                "You are an AI assistant.",
+            ),
+            (r"(?im)^x-anthropic-billing-header:[^\n]*(?:\r?\n)*", ""),
+            (
+                r"(?i)You are a personal assistant running inside OpenClaw\.",
+                "You are a personal assistant running inside Antigravity.",
+            ),
+        ];
+        let mut compiled: Vec<(regex::Regex, &'static str)> = lines
+            .into_iter()
+            .map(|(pattern, replacement)| (regex::Regex::new(pattern).unwrap(), replacement))
+            .collect();
+        compiled.insert(
+            0,
+            (
+                regex::Regex::new(&escaped(
+                    "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+                ))
+                .unwrap(),
+                "",
+            ),
+        );
+        compiled
+    });
+    let mut out = text.to_owned();
+    for (pattern, replacement) in rules {
+        out = pattern.replace_all(&out, *replacement).into_owned();
+    }
+    static OPENCODE: OnceLock<regex::Regex> = OnceLock::new();
+    let opencode = OPENCODE.get_or_init(|| regex::Regex::new(r"(?i)opencode").unwrap());
+    opencode
+        .replace_all(&out, |caps: &regex::Captures<'_>| {
+            match caps.get(0).map(|found| found.as_str()) {
+                Some("OpenCode") => "Antigravity",
+                Some("OPENCODE") => "ANTIGRAVITY",
+                _ => "antigravity",
+            }
+        })
+        .into_owned()
+}
+
+fn sanitize_function_name(name: &str) -> String {
+    let mut out: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | ':' | '-') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if !out.is_empty()
+        && !out
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+    {
+        out.insert(0, '_');
+    }
+    if out.is_empty() {
+        out.push('_');
+    }
+    out.truncate(64);
+    out
+}
+
+const SCHEMA_KEYS: [&str; 13] = [
+    "type",
+    "description",
+    "enum",
+    "items",
+    "properties",
+    "required",
+    "nullable",
+    "minimum",
+    "maximum",
+    "pattern",
+    "propertyOrdering",
+    "format",
+    "title",
+];
+
+fn clean_schema(value: &mut Value) {
+    // Only schema keywords are filtered, at schema positions: the
+    // `properties` map itself keeps every property name (a required entry
+    // whose property was dropped is rejected by the backend).
+    let Value::Object(map) = value else {
+        return;
+    };
+    map.retain(|key, _| SCHEMA_KEYS.contains(&key.as_str()));
+    for (key, sub) in map.iter_mut() {
+        match key.as_str() {
+            "properties" => {
+                if let Value::Object(properties) = sub {
+                    properties.values_mut().for_each(clean_schema);
+                }
+            }
+            "items" => clean_schema(sub),
+            _ => {}
+        }
+    }
+}
+
+fn default_parameters() -> Value {
+    json!({
+        "type": "object",
+        "properties": {"reason": {"type": "string", "description": "Brief explanation of why you are calling this tool"}},
+        "required": ["reason"]
+    })
+}
+
+/// One process session per account seed, as a long-lived client reuses its
+/// session across requests.
+fn session_for(seed: &str) -> String {
+    use std::sync::{Mutex, OnceLock};
+    static SESSIONS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    let sessions = SESSIONS.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(mut guard) = sessions.lock() {
+        return guard
+            .entry(seed.to_owned())
+            .or_insert_with(super::history::new_session_id)
+            .clone();
+    }
+    super::history::new_session_id()
+}
+
+fn numeric_session_id(session_id: &str) -> String {
+    if !session_id.is_empty() && session_id.bytes().all(|b| b.is_ascii_digit() || b == b'-') {
+        return session_id.to_owned();
+    }
+    let digest = ring::digest::digest(&ring::digest::SHA256, session_id.as_bytes());
+    let mut bytes = [0u8; 8];
+    bytes.copy_from_slice(&digest.as_ref()[..8]);
+    format!("-{}", u64::from_be_bytes(bytes) & 0x7FFF_FFFF_FFFF_FFFF)
+}
+
+fn uuid_from_seed(seed: &str) -> String {
+    let digest = ring::digest::digest(&ring::digest::SHA256, seed.as_bytes());
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&digest.as_ref()[..16]);
+    bytes[6] = (bytes[6] & 0x0F) | 0x40;
+    bytes[8] = (bytes[8] & 0x3F) | 0x80;
+    let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[0..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..32]
+    )
+}
+
+fn thought_signatures() -> &'static std::sync::Mutex<HashMap<String, String>> {
+    use std::sync::{Mutex, OnceLock};
+    static SIGNATURES: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    SIGNATURES.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn store_signature(call_id: &str, signature: &str) {
+    if let Ok(mut guard) = thought_signatures().lock() {
+        guard.insert(call_id.to_owned(), signature.to_owned());
+    }
+}
+
+fn cached_signature(call_id: &str) -> Option<String> {
+    thought_signatures()
+        .lock()
+        .ok()
+        .and_then(|guard| guard.get(call_id).cloned())
+}
+
+fn text_part(text: &str) -> Value {
+    json!({"text": text})
+}
+
+fn build_body(request: &Request, follow_up: Option<&str>, project: &str, seed: &str) -> String {
+    let context = &request.context;
+    let mut system_parts: Vec<Value> = vec![text_part(DEFAULT_SYSTEM)];
+    let mut push_system = |text: &str| {
+        let rewritten = rewrite_system_text(text);
+        if !rewritten.trim().is_empty() {
+            system_parts.push(text_part(&rewritten));
+        }
+    };
+    for block in &context.system {
+        push_system(&block.text);
+    }
+    if let Some(environment) = &context.environment {
+        push_system(environment);
+    }
+    let mut contents: Vec<Value> = Vec::new();
+    let mut tool_names: HashMap<String, String> = HashMap::new();
+    let mut first_prompt = true;
+    let push_turn = |contents: &mut Vec<Value>, role: &str, parts: Vec<Value>| {
+        if !parts.is_empty() {
+            contents.push(json!({"role": role, "parts": parts}));
+        }
+    };
+    for message in &request.messages {
+        match message {
+            Message::User(prompt) => {
+                let first = std::mem::take(&mut first_prompt);
+                let text = if first && !context.reminders.is_empty() {
+                    format!("{}\n\n{prompt}", context.reminders.join("\n\n"))
+                } else {
+                    prompt.clone()
+                };
+                push_turn(&mut contents, "user", vec![text_part(&text)]);
+            }
+            Message::Assistant(text) => {
+                push_turn(&mut contents, "model", vec![text_part(text)]);
+            }
+            Message::System(update) => push_system(update),
+            Message::Attached(files) => {
+                let mut parts: Vec<Value> =
+                    files.iter().map(|file| text_part(&file.call())).collect();
+                parts.extend(files.iter().map(|file| text_part(&file.result())));
+                push_turn(&mut contents, "user", parts);
+            }
+            Message::AssistantBlocks(blocks) => {
+                let mut parts: Vec<Value> = Vec::new();
+                let mut first_call = true;
+                for block in blocks {
+                    match block {
+                        Content::Text(text) => parts.push(text_part(text)),
+                        Content::ToolUse(call) => {
+                            tool_names.insert(call.id.clone(), call.name.clone());
+                            let mut function_call = json!({
+                                "name": sanitize_function_name(&call.name),
+                                "args": Value::Object(call.input.clone()),
+                            });
+                            if !call.id.is_empty() {
+                                function_call["id"] = json!(call.id);
+                            }
+                            let mut part = json!({"functionCall": function_call});
+                            let signature = cached_signature(&call.id).or_else(|| {
+                                first_call.then(|| DEFAULT_THINKING_SIGNATURE.to_owned())
+                            });
+                            first_call = false;
+                            if let Some(signature) = signature {
+                                part["thoughtSignature"] = json!(signature);
+                            }
+                            parts.push(part);
+                        }
+                        _ => {}
+                    }
+                }
+                push_turn(&mut contents, "model", parts);
+            }
+            Message::UserBlocks(blocks) => {
+                let mut parts: Vec<Value> = Vec::new();
+                for block in blocks {
+                    match block {
+                        Content::Text(text) => parts.push(text_part(text)),
+                        Content::ToolResult(result) => {
+                            let name = tool_names
+                                .get(&result.tool_use_id)
+                                .cloned()
+                                .unwrap_or_else(|| "tool".into());
+                            let mut response = json!({
+                                "name": sanitize_function_name(&name),
+                                "response": {"result": result.content.clone()},
+                            });
+                            if !result.tool_use_id.is_empty() {
+                                response["id"] = json!(result.tool_use_id);
+                            }
+                            parts.push(json!({"functionResponse": response}));
+                            if let Some(image) = &result.image {
+                                parts.push(json!({
+                                    "inlineData": {"mimeType": image.media_type, "data": image.data}
+                                }));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                push_turn(&mut contents, "user", parts);
+            }
+        }
+    }
+    if let Some(follow_up) = follow_up {
+        push_turn(&mut contents, "user", vec![text_part(&reminder(follow_up))]);
+    }
+    // Normalize: merge adjacent same-role turns, drop empty text parts, and
+    // keep the turn order the backend accepts (first user, never last model).
+    let mut normalized: Vec<Value> = Vec::new();
+    for turn in contents {
+        let role = turn["role"].as_str().unwrap_or("user").to_owned();
+        let parts: Vec<Value> = turn["parts"]
+            .as_array()
+            .map(|items| {
+                items
+                    .iter()
+                    .filter(|part| {
+                        !(part
+                            .get("text")
+                            .and_then(Value::as_str)
+                            .is_some_and(|t| t.is_empty())
+                            && part.as_object().is_some_and(|o| o.len() == 1))
+                    })
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
+        if parts.is_empty() {
+            continue;
+        }
+        match normalized.last_mut() {
+            Some(previous) if previous["role"].as_str() == Some(role.as_str()) => {
+                previous["parts"].as_array_mut().unwrap().extend(parts);
+            }
+            _ => normalized.push(json!({"role": role, "parts": parts})),
+        }
+    }
+    if normalized
+        .first()
+        .is_none_or(|turn| turn["role"].as_str() != Some("user"))
+    {
+        normalized.insert(0, json!({"role": "user", "parts": [{"text": "..."}]}));
+    }
+    if normalized
+        .last()
+        .is_some_and(|turn| turn["role"].as_str() == Some("model"))
+    {
+        normalized.push(json!({"role": "user", "parts": [{"text": "Continue."}]}));
+    }
+    let mut declarations: Vec<Value> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    for tool in &request.tools {
+        let name = sanitize_function_name(tool.name);
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        let mut parameters: Value = serde_json::from_str(tool.schema).unwrap_or(Value::Null);
+        clean_schema(&mut parameters);
+        if parameters.is_null() || parameters == json!({}) {
+            parameters = default_parameters();
+        }
+        declarations.push(json!({
+            "name": name,
+            "description": tool.description,
+            "parameters": parameters,
+        }));
+    }
+    let session = numeric_session_id(&session_for(seed));
+    let conversation = uuid_from_seed(&format!("antigravity:conversation:{session}"));
+    let trajectory = uuid_from_seed(&format!(
+        "antigravity:trajectory:{session}:{}:agent",
+        request.model
+    ));
+    let step = (normalized.len() * 2).saturating_sub(1).max(1);
+    let millis = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let request_id = format!("agent/{conversation}/{millis}/{trajectory}/{step}");
+    let used_claude = request.model.to_ascii_lowercase().contains("claude");
+    let mut inner = Map::new();
+    inner.insert("contents".into(), Value::Array(normalized));
+    inner.insert("systemInstruction".into(), json!({"parts": system_parts}));
+    if !declarations.is_empty() {
+        inner.insert(
+            "tools".into(),
+            json!([{"functionDeclarations": declarations}]),
+        );
+        inner.insert(
+            "toolConfig".into(),
+            json!({"functionCallingConfig": {"mode": "VALIDATED"}}),
+        );
+    }
+    inner.insert(
+        "generationConfig".into(),
+        json!({"maxOutputTokens": MAX_OUTPUT_TOKENS}),
+    );
+    inner.insert("sessionId".into(), json!(session));
+    inner.insert(
+        "labels".into(),
+        json!({
+            "last_step_index": (step - 1).to_string(),
+            "trajectory_id": trajectory,
+            "used_claude": used_claude.to_string(),
+            "used_claude_conservative": used_claude.to_string(),
+        }),
+    );
+    json!({
+        "project": project,
+        "requestId": request_id,
+        "request": Value::Object(inner),
+        "model": request.model,
+        "userAgent": "antigravity",
+    })
+    .to_string()
+}
+
+struct CallBuf {
+    id: String,
+    name: String,
+    args: Value,
+    signature: Option<String>,
+}
+
+struct Stream {
+    sent: Instant,
+    first_event: Option<Instant>,
+    first_text: Option<Instant>,
+    model: String,
+    request_id: Option<String>,
+    text: String,
+    block_text: String,
+    thought: String,
+    in_text: bool,
+    in_thought: bool,
+    content: Vec<Content>,
+    usage: Usage,
+    stop_reason: Option<String>,
+    calls: BTreeMap<usize, CallBuf>,
+    pending_signature: Option<String>,
+    used_ids: HashSet<String>,
+}
+
+impl Stream {
+    fn new(sent: Instant, model: &str, request_id: Option<String>) -> Stream {
+        Stream {
+            sent,
+            first_event: None,
+            first_text: None,
+            model: model.to_owned(),
+            request_id,
+            text: String::new(),
+            block_text: String::new(),
+            thought: String::new(),
+            in_text: false,
+            in_thought: false,
+            content: Vec::new(),
+            usage: Usage::unreported(),
+            stop_reason: None,
+            calls: BTreeMap::new(),
+            pending_signature: None,
+            used_ids: HashSet::new(),
+        }
+    }
+
+    fn part(&self, block: Block) -> Part {
+        Part {
+            message_id: String::new(),
+            model: self.model.clone(),
+            request_id: self.request_id.clone(),
+            usage: self.usage.clone(),
+            started_usage: None,
+            block,
+        }
+    }
+
+    fn close_text(&mut self, delta: &mut dyn FnMut(Delta), event: &mut dyn FnMut(Event)) {
+        if !self.in_text {
+            return;
+        }
+        self.in_text = false;
+        let text = std::mem::take(&mut self.block_text);
+        delta(Delta::BlockEnd);
+        self.content.push(Content::Text(text.clone()));
+        event(Event::Block(Box::new(self.part(Block::Text(text)))));
+    }
+
+    fn close_thought(&mut self, delta: &mut dyn FnMut(Delta), event: &mut dyn FnMut(Event)) {
+        if !self.in_thought {
+            return;
+        }
+        self.in_thought = false;
+        let thinking = std::mem::take(&mut self.thought);
+        delta(Delta::BlockEnd);
+        self.content.push(Content::Thinking {
+            thinking: thinking.clone(),
+            signature: String::new(),
+        });
+        event(Event::Block(Box::new(self.part(Block::Thinking {
+            thinking,
+            signature: String::new(),
+            duration: self.sent.elapsed(),
+        }))));
+    }
+
+    fn aborted_part(&self) -> Option<Part> {
+        if self.in_text && !self.block_text.is_empty() {
+            Some(self.part(Block::Text(self.block_text.clone())))
+        } else {
+            None
+        }
+    }
+
+    fn apply_sse(
+        &mut self,
+        data: &str,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+    ) -> Result<bool, TurnError> {
+        if data == "[DONE]" {
+            return Ok(true);
+        }
+        let value: Value =
+            serde_json::from_str(data).map_err(|_| failed("Invalid Antigravity event."))?;
+        self.apply_value(&value, delta, event)
+    }
+
+    fn apply_value(
+        &mut self,
+        value: &Value,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+    ) -> Result<bool, TurnError> {
+        self.first_event.get_or_insert_with(Instant::now);
+        let response = value
+            .get("response")
+            .cloned()
+            .unwrap_or_else(|| value.clone());
+        if let Some(error) = response.get("error").filter(|e| e.is_object()) {
+            let message = error["message"]
+                .as_str()
+                .unwrap_or("Antigravity request failed.")
+                .to_owned();
+            return Err(failed(message));
+        }
+        if let Some(model) = response["modelVersion"].as_str() {
+            self.model = model.to_owned();
+        }
+        if let Some(usage) = response["usageMetadata"].as_object() {
+            if let Some(input) = usage.get("promptTokenCount").and_then(Value::as_u64) {
+                self.usage.input_tokens = input;
+                self.usage.missing_input = false;
+            }
+            if let Some(output) = usage.get("candidatesTokenCount").and_then(Value::as_u64) {
+                self.usage.output_tokens = output;
+                self.usage.missing_output = false;
+            }
+            if let Some(thinking) = usage.get("thoughtsTokenCount").and_then(Value::as_u64) {
+                self.usage.thinking_tokens = thinking;
+            }
+            if let Some(cached) = usage.get("cachedContentTokenCount").and_then(Value::as_u64) {
+                self.usage.cache_read_input_tokens = cached;
+            }
+        }
+        let Some(candidates) = response["candidates"].as_array() else {
+            return Ok(false);
+        };
+        for candidate in candidates {
+            if let Some(reason) = candidate["finishReason"].as_str() {
+                self.stop_reason = Some(match reason {
+                    "MAX_TOKENS" => "max_tokens".into(),
+                    _ => "end_turn".into(),
+                });
+            }
+            let Some(parts) = candidate["content"]["parts"].as_array() else {
+                continue;
+            };
+            let index = candidate["index"].as_u64().unwrap_or(0) as usize;
+            for part in parts {
+                if let Some(signature) = part["thoughtSignature"].as_str() {
+                    if part.get("functionCall").is_none() && part.get("text").is_none() {
+                        self.pending_signature = Some(signature.to_owned());
+                        continue;
+                    }
+                }
+                if part["thought"].as_bool() == Some(true) {
+                    let Some(text) = part["text"].as_str() else {
+                        continue;
+                    };
+                    self.close_text(delta, event);
+                    if !self.in_thought {
+                        self.in_thought = true;
+                        delta(Delta::BlockStart { thinking: true });
+                        event(Event::BlockStart);
+                    }
+                    self.thought.push_str(text);
+                    delta(Delta::Thinking(text.to_owned()));
+                    event(Event::Thinking {
+                        text: text.to_owned(),
+                        estimated_tokens: None,
+                    });
+                    continue;
+                }
+                if let Some(call) = part.get("functionCall") {
+                    self.close_text(delta, event);
+                    self.close_thought(delta, event);
+                    let name = call["name"].as_str().unwrap_or("tool").to_owned();
+                    let mut id = call["id"]
+                        .as_str()
+                        .filter(|id| !id.is_empty())
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| format!("call_{name}"));
+                    if !self.used_ids.insert(id.clone()) {
+                        let mut suffix = 2;
+                        while self.used_ids.contains(&format!("{id}_{suffix}")) {
+                            suffix += 1;
+                        }
+                        id = format!("{id}_{suffix}");
+                        self.used_ids.insert(id.clone());
+                    }
+                    let args = call["args"].clone();
+                    let signature = part["thoughtSignature"]
+                        .as_str()
+                        .map(str::to_owned)
+                        .or_else(|| self.pending_signature.take());
+                    self.calls.insert(
+                        index,
+                        CallBuf {
+                            id,
+                            name,
+                            args,
+                            signature,
+                        },
+                    );
+                    continue;
+                }
+                if let Some(text) = part["text"].as_str() {
+                    self.close_thought(delta, event);
+                    if !self.in_text {
+                        self.in_text = true;
+                        delta(Delta::BlockStart { thinking: false });
+                        event(Event::BlockStart);
+                    }
+                    self.first_text.get_or_insert_with(Instant::now);
+                    self.block_text.push_str(text);
+                    self.text.push_str(text);
+                    delta(Delta::Text(text.to_owned()));
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    fn finish(
+        mut self,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+    ) -> Result<Reply, TurnError> {
+        self.close_text(delta, event);
+        self.close_thought(delta, event);
+        let has_calls = !self.calls.is_empty();
+        for (_, call) in std::mem::take(&mut self.calls) {
+            if let Some(signature) = &call.signature {
+                store_signature(&call.id, signature);
+            }
+            let mut input = Map::new();
+            if let Value::Object(args) = &call.args {
+                input = args.clone();
+            }
+            let tool = ToolUse {
+                id: call.id.clone(),
+                name: call.name.clone(),
+                input,
+            };
+            delta(Delta::ToolStart(call.name.clone()));
+            delta(Delta::ToolUse(tool.clone()));
+            event(Event::Block(Box::new(
+                self.part(Block::ToolUse(tool.clone())),
+            )));
+            self.content.push(Content::ToolUse(tool));
+        }
+        Ok(Reply {
+            model: self.model.clone(),
+            text: self.text.clone(),
+            stop_reason: Some(if has_calls {
+                "tool_use".into()
+            } else {
+                self.stop_reason
+                    .clone()
+                    .unwrap_or_else(|| "end_turn".into())
+            }),
+            usage: self.usage.clone(),
+            timeline: Timeline {
+                sent: self.sent,
+                first_event: self.first_event.unwrap_or(self.sent),
+                first_text: self.first_text,
+                finished: Instant::now(),
+            },
+            requests: 1,
+            content: self.content.clone(),
+        })
+    }
+}
+
+fn client_metadata() -> Value {
+    json!({
+        "ideType": 9,
+        "platform": platform_enum(),
+        "pluginType": 2,
+    })
+}
+
+fn platform_enum() -> u64 {
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("macos", "aarch64") => 2,
+        ("macos", _) => 1,
+        ("linux", "aarch64") => 4,
+        ("linux", _) => 3,
+        ("windows", _) => 5,
+        _ => 0,
+    }
+}
+
+fn project_from(data: &Value) -> String {
+    match &data["cloudaicompanionProject"] {
+        Value::String(project) => project.trim().to_owned(),
+        project => project["id"].as_str().unwrap_or("").trim().to_owned(),
+    }
+}
+
+fn default_tier(data: &Value) -> String {
+    if let Some(tiers) = data["allowedTiers"].as_array() {
+        for tier in tiers {
+            if tier["isDefault"].as_bool() == Some(true) {
+                if let Some(id) = tier["id"].as_str().filter(|id| !id.trim().is_empty()) {
+                    return id.trim().to_owned();
+                }
+            }
+        }
+    }
+    "legacy-tier".into()
+}
+
+/// `loadCodeAssist`: the project and default tier for this token. An empty
+/// project in an `Ok` is the server's answer, not a transport failure.
+pub(super) fn load_project(token: &str) -> Result<(String, String), String> {
+    let endpoint = Endpoint::parse(LOAD_BASE_URL).ok_or("Invalid loadCodeAssist endpoint.")?;
+    let authorization = format!("Bearer {token}");
+    let body = json!({"metadata": client_metadata()}).to_string();
+    let response = http::post(
+        &endpoint,
+        "/v1internal:loadCodeAssist",
+        &[
+            ("Authorization", authorization.as_str()),
+            ("Content-Type", "application/json"),
+            ("User-Agent", USER_AGENT),
+            ("x-request-source", "local"),
+        ],
+        body.as_bytes(),
+        &mut |_| {},
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    if response.status != 200 {
+        return Err(format!("loadCodeAssist failed (HTTP {}).", response.status));
+    }
+    let mut text = String::new();
+    response
+        .body()
+        .take(1024 * 1024)
+        .read_to_string(&mut text)
+        .map_err(|_| "Invalid loadCodeAssist reply.".to_owned())?;
+    let data: Value = serde_json::from_str(&text).map_err(|_| "Invalid loadCodeAssist reply.")?;
+    Ok((project_from(&data), default_tier(&data)))
+}
+
+fn onboard_project(token: &str, tier: &str) -> Option<String> {
+    let endpoint = Endpoint::parse(LOAD_BASE_URL)?;
+    let authorization = format!("Bearer {token}");
+    let body = json!({"tierId": tier, "metadata": client_metadata()}).to_string();
+    let response = http::post(
+        &endpoint,
+        "/v1internal:onboardUser",
+        &[
+            ("Authorization", authorization.as_str()),
+            ("Content-Type", "application/json"),
+            ("User-Agent", USER_AGENT),
+            ("x-request-source", "local"),
+        ],
+        body.as_bytes(),
+        &mut |_| {},
+    )
+    .ok()?;
+    if response.status != 200 {
+        return None;
+    }
+    let mut text = String::new();
+    response
+        .body()
+        .take(1024 * 1024)
+        .read_to_string(&mut text)
+        .ok()?;
+    let data: Value = serde_json::from_str(&text).ok()?;
+    let project = project_from(&data);
+    (!project.is_empty()).then_some(project)
+}
+
+/// After a fresh Antigravity sign-in: the account email, its Cloud Code
+/// project (onboarding once when loadCodeAssist has none yet), nothing else
+/// persisted. Best-effort: a failed bootstrap leaves the grant usable, and
+/// the first request retries discovery.
+pub(super) fn bootstrap(grant: &mut Value) {
+    let Some(token) = grant["access_token"].as_str().map(str::to_owned) else {
+        return;
+    };
+    if let Some(endpoint) = Endpoint::parse("https://www.googleapis.com") {
+        let authorization = format!("Bearer {token}");
+        if let Ok(response) = http::get(
+            &endpoint,
+            "/oauth2/v1/userinfo?alt=json",
+            &[
+                ("Authorization", authorization.as_str()),
+                ("x-request-source", "local"),
+            ],
+        ) {
+            if response.status == 200 {
+                let mut text = String::new();
+                if response
+                    .body()
+                    .take(65536)
+                    .read_to_string(&mut text)
+                    .is_ok()
+                {
+                    if let Ok(info) = serde_json::from_str::<Value>(&text) {
+                        if let Some(email) = info["email"].as_str().filter(|e| !e.is_empty()) {
+                            grant["email"] = json!(email);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let (mut project, tier) = load_project(&token).unwrap_or_default();
+    if project.is_empty() {
+        if let Some(onboarded) = onboard_project(&token, &tier) {
+            project = onboarded;
+        }
+    }
+    if project.is_empty() {
+        if let Ok((again, _)) = load_project(&token) {
+            project = again;
+        }
+    }
+    if !project.is_empty() {
+        grant["project_id"] = json!(project);
+    }
+}
+
+fn project_for(credential: &Credential) -> Result<String, TurnError> {
+    if let Some(project) = credential
+        .authorization
+        .as_deref()
+        .and_then(|grant| grant["project_id"].as_str())
+        .filter(|project| !project.trim().is_empty())
+    {
+        return Ok(project.to_owned());
+    }
+    let seed = format!(
+        "project:{}",
+        credential.account_id.as_deref().unwrap_or("default")
+    );
+    use std::sync::{Mutex, OnceLock};
+    static PROJECTS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    let projects = PROJECTS.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = projects.lock() {
+        if let Some(project) = guard.get(&seed).cloned() {
+            return Ok(project);
+        }
+    }
+    match load_project(credential.secret()) {
+        Ok((project, _)) if !project.is_empty() => {
+            if let Ok(mut guard) = projects.lock() {
+                guard.insert(seed, project.clone());
+            }
+            Ok(project)
+        }
+        _ => Err(TurnError::Invalid(
+            "Antigravity account has no project yet. Sign in again or run ryuzi auth models antigravity --refresh."
+                .into(),
+        )),
+    }
+}
+
+fn is_nonchat_model(id: &str) -> bool {
+    let lower = id.to_ascii_lowercase();
+    [
+        "image",
+        "imagen",
+        "audio",
+        "tts",
+        "embedding",
+        "embed",
+        "video",
+        "veo",
+    ]
+    .iter()
+    .any(|word| lower.contains(word))
+}
+
+fn parse_models(data: &Value) -> Vec<String> {
+    let Some(models) = data["models"].as_object() else {
+        return Vec::new();
+    };
+    models
+        .iter()
+        .filter(|(id, info)| {
+            info["isInternal"].as_bool() != Some(true)
+                && !id.contains("-disabled")
+                && !id.starts_with("tab_")
+                && !is_nonchat_model(id)
+        })
+        .map(|(id, _)| id.clone())
+        .collect()
+}
+
+fn models_request(token: &str, project: Option<&str>) -> Result<http::Response, String> {
+    let endpoint = Endpoint::parse(BASE_URL).ok_or("Invalid Antigravity endpoint.")?;
+    let authorization = format!("Bearer {token}");
+    let body = match project.filter(|p| !p.is_empty()) {
+        Some(project) => json!({"project": project}).to_string(),
+        None => "{}".into(),
+    };
+    http::post(
+        &endpoint,
+        "/v1internal:fetchAvailableModels",
+        &[
+            ("Content-Type", "application/json"),
+            ("Authorization", authorization.as_str()),
+            ("User-Agent", USER_AGENT),
+            ("X-Client-Name", "antigravity"),
+            ("X-Client-Version", CLIENT_VERSION),
+        ],
+        body.as_bytes(),
+        &mut |_| {},
+    )
+    .map_err(|error| format!("{error:?}"))
+}
+
+fn read_json(response: http::Response) -> Result<(u16, Value), String> {
+    let status = response.status;
+    let mut text = String::new();
+    response
+        .body()
+        .take(8 * 1024 * 1024)
+        .read_to_string(&mut text)
+        .map_err(|_| "Invalid Antigravity reply.".to_owned())?;
+    let value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    Ok((status, value))
+}
+
+pub(super) fn models(token: &str) -> Result<Vec<String>, String> {
+    let (status, data) = read_json(models_request(token, None)?)?;
+    if status != 200 {
+        return Err(format!("Model listing failed (HTTP {status})."));
+    }
+    let ids = parse_models(&data);
+    if ids.is_empty() {
+        return Err("No available Antigravity models for this account.".into());
+    }
+    Ok(ids)
+}
+
+pub(super) fn probe(token: &str, project: &str, model: &str) -> Result<(), String> {
+    let endpoint = Endpoint::parse(BASE_URL).ok_or("Invalid Antigravity endpoint.")?;
+    let authorization = format!("Bearer {token}");
+    let body = json!({
+        "project": project,
+        "model": model,
+        "userAgent": "antigravity",
+        "request": {
+            "contents": [{"role": "user", "parts": [{"text": "Reply with OK."}]}],
+            "systemInstruction": {"parts": [{"text": DEFAULT_SYSTEM}]},
+            "generationConfig": {"maxOutputTokens": 16},
+            "sessionId": numeric_session_id("antigravity:probe"),
+        },
+    })
+    .to_string();
+    let response = http::post(
+        &endpoint,
+        "/v1internal:generateContent",
+        &[
+            ("Content-Type", "application/json"),
+            ("Authorization", authorization.as_str()),
+            ("User-Agent", USER_AGENT),
+        ],
+        body.as_bytes(),
+        &mut |_| {},
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    let (status, data) = read_json(response)?;
+    if status != 200 {
+        let message = data["error"]["message"]
+            .as_str()
+            .or_else(|| data["message"].as_str())
+            .unwrap_or("Antigravity request failed.");
+        return Err(message.to_owned());
+    }
+    let response = data.get("response").cloned().unwrap_or(data);
+    let has_text = response["candidates"].as_array().is_some_and(|candidates| {
+        candidates.iter().any(|candidate| {
+            candidate["content"]["parts"]
+                .as_array()
+                .is_some_and(|parts| {
+                    parts
+                        .iter()
+                        .any(|part| part["text"].as_str().is_some_and(|t| !t.is_empty()))
+                })
+        })
+    });
+    if has_text {
+        Ok(())
+    } else {
+        Err("Antigravity model returned no text.".into())
+    }
+}
+
+pub(crate) fn quota_report(token: &str, project: &str) -> Result<String, String> {
+    let mut out = String::new();
+    let (status, data) = read_json(models_request(token, Some(project))?)?;
+    if status == 200 {
+        if let Some(models) = data["models"].as_object() {
+            for (id, info) in models {
+                let Some(quota) = info.get("quotaInfo").filter(|q| q.is_object()) else {
+                    continue;
+                };
+                let Some(fraction) = quota["remainingFraction"].as_f64() else {
+                    continue;
+                };
+                let percent = (fraction * 100.0).round() as i64;
+                out.push_str(&format!(
+                    "{id} · {percent}% remaining{}",
+                    quota["resetTime"]
+                        .as_str()
+                        .map(|reset| format!(" · reset {reset}"))
+                        .unwrap_or_default()
+                ));
+                out.push('\n');
+            }
+        }
+    }
+    let endpoint = Endpoint::parse(BASE_URL).ok_or("Invalid Antigravity endpoint.")?;
+    let authorization = format!("Bearer {token}");
+    let body = if project.is_empty() {
+        "{}".into()
+    } else {
+        json!({"project": project}).to_string()
+    };
+    if let Ok(response) = http::post(
+        &endpoint,
+        "/v1internal:retrieveUserQuotaSummary",
+        &[
+            ("Content-Type", "application/json"),
+            ("Authorization", authorization.as_str()),
+            ("User-Agent", USER_AGENT),
+            ("X-Client-Name", "antigravity"),
+            ("X-Client-Version", CLIENT_VERSION),
+        ],
+        body.as_bytes(),
+        &mut |_| {},
+    ) {
+        if let Ok((200, summary)) = read_json(response) {
+            let groups = summary["groups"]
+                .as_array()
+                .or_else(|| summary["quotaSummary"]["groups"].as_array());
+            if let Some(groups) = groups {
+                for group in groups {
+                    let name = group["id"]
+                        .as_str()
+                        .or_else(|| group["displayName"].as_str())
+                        .unwrap_or("quota");
+                    let Some(buckets) = group["buckets"].as_array() else {
+                        continue;
+                    };
+                    for bucket in buckets {
+                        let window = bucket["window"].as_str().unwrap_or("window");
+                        if bucket["enabled"].as_bool() == Some(false)
+                            && window.to_ascii_lowercase().contains("weekly")
+                        {
+                            continue;
+                        }
+                        let fraction = bucket["remaining"]["remainingFraction"]
+                            .as_f64()
+                            .or_else(|| bucket["remainingFraction"].as_f64());
+                        let Some(fraction) = fraction else {
+                            continue;
+                        };
+                        let percent = (fraction * 100.0).round() as i64;
+                        let reset = bucket["resetTime"]
+                            .as_str()
+                            .or_else(|| bucket["remaining"]["resetTime"].as_str())
+                            .map(|reset| format!(" · reset {reset}"))
+                            .unwrap_or_default();
+                        out.push_str(&format!("{name} {window} · {percent}% remaining{reset}\n"));
+                    }
+                }
+            }
+        }
+    }
+    if out.is_empty() {
+        out.push_str("Usage unknown.\n");
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::context::Context;
+    use std::sync::Arc;
+
+    fn request(messages: Vec<Message>, tools: Vec<crate::application::tools::ToolSpec>) -> Request {
+        Request {
+            model: "gemini-3.1-pro-low(low)".into(),
+            messages,
+            tools,
+            context: Arc::new(Context {
+                system: Vec::new(),
+                reminders: Vec::new(),
+                environment: None,
+            }),
+        }
+    }
+
+    #[test]
+    fn envelope_carries_project_identity_and_tool_results() {
+        let call = ToolUse {
+            id: "call_1".into(),
+            name: "Read".into(),
+            input: [("path".into(), json!("Cargo.toml"))].into_iter().collect(),
+        };
+        let messages = vec![
+            Message::User("Read it.".into()),
+            Message::AssistantBlocks(vec![Content::ToolUse(call)]),
+            Message::UserBlocks(vec![Content::ToolResult(
+                crate::domain::action::ToolResult {
+                    tool_use_id: "call_1".into(),
+                    content: "ryuzi".into(),
+                    image: None,
+                    outcome: crate::domain::action::Outcome::Ran(Some(true)),
+                },
+            )]),
+        ];
+        let body: Value = serde_json::from_str(&build_body(
+            &request(messages, Vec::new()),
+            None,
+            "proj-1",
+            "acct-1",
+        ))
+        .unwrap();
+        assert_eq!(body["project"], "proj-1");
+        assert_eq!(body["userAgent"], "antigravity");
+        assert!(body["requestId"].as_str().unwrap().starts_with("agent/"));
+        assert!(body["request"].get("requestType").is_none());
+        let inner = &body["request"];
+        assert_eq!(
+            inner["systemInstruction"]["parts"][0]["text"],
+            DEFAULT_SYSTEM
+        );
+        assert_eq!(inner["contents"][0]["role"], "user");
+        assert_eq!(inner["contents"][1]["role"], "model");
+        let call_part = &inner["contents"][1]["parts"][0];
+        assert_eq!(call_part["functionCall"]["name"], "Read");
+        assert_eq!(call_part["functionCall"]["args"]["path"], "Cargo.toml");
+        assert_eq!(
+            call_part["thoughtSignature"].as_str().unwrap().len(),
+            DEFAULT_THINKING_SIGNATURE.len()
+        );
+        let result = &inner["contents"][2];
+        assert_eq!(result["role"], "user");
+        assert_eq!(result["parts"][0]["functionResponse"]["name"], "Read");
+        assert_eq!(
+            result["parts"][0]["functionResponse"]["response"]["result"],
+            "ryuzi"
+        );
+        assert_eq!(inner["generationConfig"]["maxOutputTokens"], 64000);
+        assert!(inner["sessionId"].as_str().unwrap().starts_with('-'));
+        assert_eq!(inner["labels"]["used_claude"], "false");
+    }
+
+    #[test]
+    fn stream_parses_text_tool_call_and_usage() {
+        let events = concat!(
+            "data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Hel\"}]},\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":11,\"candidatesTokenCount\":7,\"thoughtsTokenCount\":3}}}\n\n",
+            "data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"thoughtSignature\":\"sig-1\"},{\"functionCall\":{\"name\":\"Read\",\"args\":{\"path\":\"Cargo.toml\"}}}]}}]}}\n\n",
+        );
+        let (endpoint, worker) = super::super::catalog::tests::serve(vec![(
+            "200 OK",
+            "text/event-stream",
+            events.to_owned(),
+        )]);
+        let mut deltas = Vec::new();
+        let reply = send(
+            &Call {
+                endpoint: &endpoint,
+                token: "synthetic",
+                project: "proj-1",
+                seed: "acct-1",
+                request: &request(vec![Message::User("hi".into())], Vec::new()),
+            },
+            &mut |delta| deltas.push(delta),
+            &mut |_| {},
+            &Interrupt::default(),
+        )
+        .unwrap();
+        assert_eq!(reply.text, "Hel");
+        assert_eq!(reply.usage.input_tokens, 11);
+        assert_eq!(reply.usage.output_tokens, 7);
+        assert_eq!(reply.usage.thinking_tokens, 3);
+        let Content::ToolUse(call) = &reply.content[1] else {
+            panic!("expected a tool use, got {:?}", reply.content);
+        };
+        assert_eq!(call.name, "Read");
+        assert_eq!(call.input["path"], "Cargo.toml");
+        assert_eq!(cached_signature(&call.id).as_deref(), Some("sig-1"));
+        assert_eq!(worker.join().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn rewrites_drop_competing_identity_lines() {
+        let text = "You are Claude Code, Anthropic's official CLI for Claude.\nx-anthropic-billing-header: cc_version=1; cch=00000;\nUse OpenCode or opencode here.\nReal instruction.";
+        let out = rewrite_system_text(text);
+        assert!(!out.contains("You are Claude Code"), "{out}");
+        assert!(!out.contains("x-anthropic-billing-header"), "{out}");
+        assert!(out.contains("Real instruction."), "{out}");
+        assert!(!out.to_ascii_lowercase().contains("opencode"), "{out}");
+    }
+
+    #[test]
+    fn models_filter_drops_internal_disabled_tab_and_nonchat() {
+        let data = json!({"models": {
+            "gemini-pro-agent": {},
+            "secret-internal": {"isInternal": true},
+            "gemini-x-disabled": {},
+            "tab_flash_lite": {},
+            "gemini-3.1-flash-image": {},
+        }});
+        assert_eq!(parse_models(&data), ["gemini-pro-agent"]);
+    }
+
+    #[test]
+    fn schema_cleaning_keeps_property_names_and_required() {
+        let mut schema = json!({
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "command": {"type": "string", "exclusiveMinimum": 0},
+                "pattern": {"type": "string", "pattern": "^a$"},
+            },
+            "required": ["command"],
+        });
+        clean_schema(&mut schema);
+        assert_eq!(schema["properties"]["command"]["type"], "string");
+        assert!(schema["properties"]["command"]
+            .get("exclusiveMinimum")
+            .is_none());
+        assert_eq!(schema["properties"]["pattern"]["pattern"], "^a$");
+        assert_eq!(schema["required"], json!(["command"]));
+        assert!(schema.get("additionalProperties").is_none());
+    }
+
+    #[test]
+    fn numeric_session_ids_pass_through_and_hash_others() {
+        assert_eq!(numeric_session_id("-12345"), "-12345");
+        assert_eq!(numeric_session_id("678"), "678");
+        let converted = numeric_session_id("abc-def");
+        assert!(converted.starts_with('-') && converted[1..].bytes().all(|b| b.is_ascii_digit()));
+        assert_eq!(converted, numeric_session_id("abc-def"));
+    }
+}

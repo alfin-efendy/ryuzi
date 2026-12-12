@@ -11,6 +11,7 @@ use adapters::input::cli::{self, Invocation, Reopen};
 use adapters::input::session::{self, Opener};
 use adapters::input::{print, selection, tui};
 use adapters::output::anthropic::Anthropic;
+use adapters::output::antigravity::Antigravity;
 use adapters::output::credentials::{Memory, Protected};
 use adapters::output::openai::OpenAi;
 use adapters::output::opencode::OpenCode;
@@ -81,7 +82,8 @@ fn main() -> ExitCode {
                 .into_iter()
                 .flatten()
                 .collect();
-                let providers: Vec<Arc<dyn Provider>> = vec![anthropic, openai];
+                let providers: Vec<Arc<dyn Provider>> =
+                    vec![anthropic, openai, Arc::new(Antigravity::new())];
                 let chat = Chat::new(providers, Box::new(Protected::open()));
                 let models = tui::Models {
                     effort,
@@ -181,11 +183,17 @@ fn main() -> ExitCode {
                 }
                 _ => "saved",
             };
-            let mut chat =
-                match headless_chat(anthropic, openai, requested, options.account.as_deref()) {
-                    Ok(chat) => chat,
-                    Err(message) => return cli::refuse(&message, 1),
-                };
+            let antigravity = Arc::new(Antigravity::new());
+            let mut chat = match headless_chat(
+                anthropic,
+                openai,
+                antigravity,
+                requested,
+                options.account.as_deref(),
+            ) {
+                Ok(chat) => chat,
+                Err(message) => return cli::refuse(&message, 1),
+            };
             if options.limits.betas.is_some() && requested != Some("anthropic") {
                 return cli::refuse("--betas requires an Anthropic model.", 1);
             }
@@ -409,7 +417,7 @@ fn access_chat() -> Chat {
         ),
         environment_key(OpenAi::PROVIDER, "OPENAI_API_KEY", openai.credential()),
     ];
-    let providers: Vec<Arc<dyn Provider>> = vec![anthropic, openai];
+    let providers: Vec<Arc<dyn Provider>> = vec![anthropic, openai, Arc::new(Antigravity::new())];
     let mut chat = Chat::new(providers, Box::new(Protected::open()));
     for key in keys.into_iter().flatten() {
         chat.use_environment(key.provider, key.variable, key.credential);
@@ -435,6 +443,7 @@ fn configured_model() -> Option<String> {
 fn headless_chat(
     anthropic: Arc<Anthropic>,
     openai: Arc<OpenAi>,
+    antigravity: Arc<Antigravity>,
     requested: Option<&str>,
     account: Option<&str>,
 ) -> Result<Chat, String> {
@@ -461,6 +470,12 @@ fn headless_chat(
         providers.push(openai);
     } else if requested == Some("combo") {
         providers.push(openai);
+    }
+    if let Some(credential) = key(Antigravity::ID, None)? {
+        store = store.with(Antigravity::ID, credential);
+        providers.push(antigravity);
+    } else if requested == Some("combo") {
+        providers.push(antigravity);
     }
     if matches!(requested, Some(OpenCode::ID | "combo")) {
         if account.is_some() {

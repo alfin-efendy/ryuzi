@@ -19,10 +19,12 @@ use std::{
 
 const INVALID: &str = "The provider did not return the required subscription grant. Sign in again.";
 pub const WARNING:&str="Claude subscription access may be restricted or billed as extra usage. Check your account terms and usage settings.";
+pub const ANTIGRAVITY_WARNING:&str="Antigravity subscription access may be restricted outside the official Antigravity runtime or billed as extra usage. Check your account terms and usage settings.";
 
 struct Registration<'a> {
     provider: &'a str,
     client: &'a str,
+    secret: &'a str,
     scopes: &'a str,
     authorize: &'a str,
     issuer: &'a str,
@@ -39,11 +41,16 @@ const CLAUDE_SCOPES: &str =
     "org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers";
 const CODEX_CLIENT: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
 const CODEX_SCOPES: &str = "openid profile email offline_access";
+const ANTIGRAVITY_CLIENT: &str =
+    "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com";
+const ANTIGRAVITY_SECRET: &str = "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";
+const ANTIGRAVITY_SCOPES: &str = "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/cclog https://www.googleapis.com/auth/experimentsandconfigs";
 
 fn registration(provider: &str) -> Result<Registration<'_>, String> {
-    let (id, scope, authorize, issuer, path, port, callback) = match provider {
+    let (id, secret, scope, authorize, issuer, path, port, callback) = match provider {
         "anthropic" => (
             CLAUDE_CLIENT,
+            "",
             CLAUDE_SCOPES,
             "https://claude.ai/oauth/authorize",
             "https://api.anthropic.com",
@@ -53,12 +60,23 @@ fn registration(provider: &str) -> Result<Registration<'_>, String> {
         ),
         "openai" => (
             CODEX_CLIENT,
+            "",
             CODEX_SCOPES,
             "https://auth.openai.com/oauth/authorize",
             "https://auth.openai.com",
             "/oauth/token",
             1455,
             "auth/callback",
+        ),
+        "antigravity" => (
+            ANTIGRAVITY_CLIENT,
+            ANTIGRAVITY_SECRET,
+            ANTIGRAVITY_SCOPES,
+            "https://accounts.google.com/o/oauth2/v2/auth",
+            "https://oauth2.googleapis.com",
+            "/token",
+            0,
+            "",
         ),
         _ => return Err("Unknown subscription provider.".into()),
     };
@@ -71,6 +89,7 @@ fn registration(provider: &str) -> Result<Registration<'_>, String> {
     Ok(Registration {
         provider,
         client,
+        secret,
         scopes,
         authorize,
         issuer,
@@ -119,6 +138,8 @@ impl Registration<'_> {
         // scope, and Codex refresh needs the full requested set.
         let required: Vec<&str> = if self.provider == "anthropic" {
             vec!["user:inference"]
+        } else if self.provider == "antigravity" {
+            vec!["https://www.googleapis.com/auth/cloud-platform"]
         } else {
             self.scopes.split_ascii_whitespace().collect()
         };
@@ -182,6 +203,13 @@ impl Registration<'_> {
                 grant["plan"] = json!(plan);
             }
         }
+        if self.provider == "antigravity" {
+            for key in ["project_id", "email"] {
+                if let Some(value) = previous.and_then(|v| v[key].as_str()) {
+                    grant[key] = json!(value);
+                }
+            }
+        }
         if self.provider == "anthropic" {
             // The device identity the subscription client presents stays
             // stable across refreshes, as the real client's does.
@@ -205,7 +233,8 @@ impl Registration<'_> {
         let refresh = fields
             .iter()
             .any(|(k, v)| *k == "grant_type" && *v == "refresh_token");
-        let (kind, body) = if self.provider == "anthropic" || refresh {
+        let (kind, body) = if self.provider == "anthropic" || (self.provider == "openai" && refresh)
+        {
             let obj: serde_json::Map<String, Value> = fields
                 .iter()
                 .map(|(k, v)| (k.to_string(), json!(v)))
@@ -267,14 +296,15 @@ pub fn validate(provider: &str, saved: &Value) -> Result<(), String> {
 pub fn refresh(provider: &str, saved: &Value) -> Result<Value, String> {
     let cfg = registration(provider)?;
     cfg.check(saved)?;
-    cfg.exchange(
-        &[
-            ("grant_type", "refresh_token"),
-            ("client_id", cfg.client),
-            ("refresh_token", field(saved, "refresh_token")?),
-        ],
-        Some(saved),
-    )
+    let mut fields = vec![
+        ("grant_type", "refresh_token"),
+        ("client_id", cfg.client),
+        ("refresh_token", field(saved, "refresh_token")?),
+    ];
+    if !cfg.secret.is_empty() {
+        fields.push(("client_secret", cfg.secret));
+    }
+    cfg.exchange(&fields, Some(saved))
 }
 pub fn login(provider: &str, manual: bool, cancel: &dyn Fn() -> bool) -> Result<Value, String> {
     let cfg = registration(provider)?;
@@ -307,9 +337,19 @@ pub fn login(provider: &str, manual: bool, cancel: &dyn Fn() -> bool) -> Result<
         ("code_challenge_method", "S256"),
     ];
     // Force a fresh sign-in per flow: a carried browser session can otherwise
-    // rotate a sibling account's refresh family on the shared client.
-    authorize.push(("prompt", "login"));
-    if provider == "anthropic" {
+    // rotate a sibling account's refresh family on the shared client. Google
+    // instead needs consent, which is what re-issues a refresh token.
+    authorize.push((
+        "prompt",
+        if provider == "antigravity" {
+            "consent"
+        } else {
+            "login"
+        },
+    ));
+    if provider == "antigravity" {
+        authorize.push(("access_type", "offline"));
+    } else if provider == "anthropic" {
         // Asks Anthropic to show the code on its page, for manual entry.
         authorize.push(("code", "true"));
     } else {
@@ -343,7 +383,14 @@ pub fn login(provider: &str, manual: bool, cancel: &dyn Fn() -> bool) -> Result<
     if provider == "anthropic" {
         params.push(("state", &state));
     }
-    cfg.exchange(&params, None)
+    if !cfg.secret.is_empty() {
+        params.push(("client_secret", cfg.secret));
+    }
+    let mut grant = cfg.exchange(&params, None)?;
+    if provider == "antigravity" {
+        super::antigravity::bootstrap(&mut grant);
+    }
+    Ok(grant)
 }
 
 #[cfg(test)]
@@ -354,6 +401,7 @@ mod tests {
         let cfg = Registration {
             provider: "anthropic",
             client: "test-ryuzi",
+            secret: "",
             scopes: "user:inference profile",
             authorize: "",
             issuer: "",
@@ -393,6 +441,16 @@ mod tests {
         assert_eq!(codex.port, 1455);
         assert_eq!(codex.callback, "auth/callback");
         assert!(available("anthropic") && available("openai"));
+        let antigravity = registration("antigravity").unwrap();
+        assert_eq!(antigravity.client, ANTIGRAVITY_CLIENT);
+        assert_eq!(antigravity.secret, ANTIGRAVITY_SECRET);
+        assert_eq!(
+            antigravity.authorize,
+            "https://accounts.google.com/o/oauth2/v2/auth"
+        );
+        assert_eq!(antigravity.port, 0);
+        assert_eq!(antigravity.callback, "");
+        assert!(available("antigravity"));
     }
 
     #[test]

@@ -32,7 +32,8 @@ fn callback(target: &str, state: &str, registered: &str) -> Option<Result<(Strin
     // /auth/callback (Codex).
     let params = target
         .strip_prefix("/auth/callback?")
-        .or_else(|| target.strip_prefix("/callback?"))?;
+        .or_else(|| target.strip_prefix("/callback?"))
+        .or_else(|| target.strip_prefix("/?"))?;
     let mut values = HashMap::new();
     for (key, value) in form_urlencoded::parse(params.as_bytes()) {
         if values.insert(key, value).is_some() {
@@ -159,6 +160,13 @@ mod tests {
         // Claude's callback path; the client defaults to the registered one.
         assert_eq!(
             callback("/callback?state=s&code=x", "s", "reg")
+                .unwrap()
+                .unwrap(),
+            ("x".into(), "reg".into())
+        );
+        // Google's loopback redirect lands on the root path.
+        assert_eq!(
+            callback("/?state=s&code=x&scope=granted", "s", "reg")
                 .unwrap()
                 .unwrap(),
             ("x".into(), "reg".into())
