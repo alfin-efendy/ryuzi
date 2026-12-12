@@ -1120,8 +1120,16 @@ fn print_session_id_names_the_new_session_and_is_refused_when_taken_or_invalid()
         "Reply four.",
     );
     step.assert_answered(u, "Reply four.");
-    assert_eq!(step.messages(), ["user: Fourth prompt."], "no history from ws-a");
-    assert_eq!(fs::read(&journal).unwrap(), before, "ws-a's journal changed");
+    assert_eq!(
+        step.messages(),
+        ["user: Fourth prompt."],
+        "no history from ws-a"
+    );
+    assert_eq!(
+        fs::read(&journal).unwrap(),
+        before,
+        "ws-a's journal changed"
+    );
     assert!(profile.journal(&profile.ws_b, u).is_file());
 
     let step = profile.answer(
@@ -1132,7 +1140,9 @@ fn print_session_id_names_the_new_session_and_is_refused_when_taken_or_invalid()
     step.assert_answered(upper, "Reply five.");
     let key_a = project_key(profile.ws_a());
     assert!(
-        profile.journals().contains(&format!("{key_a}/{upper}.jsonl")),
+        profile
+            .journals()
+            .contains(&format!("{key_a}/{upper}.jsonl")),
         "{:?}",
         profile.journals()
     );
@@ -1239,13 +1249,16 @@ fn print_resumes_a_session_by_its_whole_title_in_the_project() {
     let titled = records(&profile.journal(profile.ws_a(), &s1));
     assert_chain(&titled, &s1);
     assert!(
-        titled
-            .iter()
-            .any(|record| record.get("title").is_some_and(|t| t.str() == "Alpha title")),
+        titled.iter().any(|record| record
+            .get("title")
+            .is_some_and(|t| t.str() == "Alpha title")),
         "no title record"
     );
 
-    let mut history = vec!["user: First prompt.".to_owned(), "assistant: Reply one.".to_owned()];
+    let mut history = vec![
+        "user: First prompt.".to_owned(),
+        "assistant: Reply one.".to_owned(),
+    ];
     for (value, prompt, reply) in [
         ("Alpha title", "Fourth prompt.", "Reply four."),
         ("ALPHA title", "Fifth prompt.", "Reply five."),
@@ -1374,24 +1387,17 @@ fn print_keeps_a_reopened_sessions_provider() {
     assert_eq!(journal_text(&journal), rerouted, "the journal changed");
 }
 
-/// fixtures/sessions/interactive-forks-and-ids-120x40.json launches 5 and 6, with piped streams:
-/// an interactive `--session-id` the project already holds, and `--no-session-persistence`
-/// outside print mode, are refused on stderr with status 1 before the shell starts.
+/// fixtures/sessions/interactive-forks-and-ids-120x40.json launch 6, with piped streams:
+/// `--no-session-persistence` outside print mode is refused on stderr with status 1 before
+/// anything starts. Launch 5, an interactive `--session-id` the project already holds, needs a
+/// terminal; its refusal is the print one's, from the same Session store.
 #[test]
-fn interactive_session_id_in_use_and_no_persistence_are_refused() {
+fn no_persistence_outside_print_mode_is_refused() {
     let profile = Profile::new();
-    let u = "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b";
-    let step = profile.answer(
-        profile.ws_a(),
-        &["--session-id", u, "-p", "First prompt."],
-        "Reply one.",
-    );
-    assert_eq!(step.code(), Some(0), "stderr: {}", step.stderr());
-    let step = profile.answer(profile.ws_a(), &["--session-id", u], "Unused.");
-    assert_refused(&step, &format!("Error: Session ID {u} is already in use.\n"));
     let step = profile.answer(profile.ws_a(), &["--no-session-persistence"], "Unused.");
     assert_refused(
         &step,
         "Error: --no-session-persistence only works with --print.\n",
     );
+    assert!(profile.journals().is_empty());
 }

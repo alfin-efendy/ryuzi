@@ -659,6 +659,16 @@ fn declined(code: u8) -> Answer {
     })
 }
 
+/// The rows a shell that ends with a kept Session prints below what it left on screen: how to
+/// resume it, with Ryuzi's command (fixtures/terminal/exit-paths.json,
+/// sessions/interactive-forks-and-ids-120x40.json). The cursor ends on the row after them.
+fn resume_hint(session: &str) -> Vec<String> {
+    vec![
+        "Resume this session with:".to_owned(),
+        format!("{} --resume {session}", view::COMMAND),
+    ]
+}
+
 fn quit(code: u8) -> Ending {
     Ending {
         code,
@@ -855,6 +865,18 @@ impl Shell<'_> {
         self.conversation.poll(now, &mut self.transcript);
     }
 
+    /// The shell's ending when the user exits: status 0, and how to resume the Session once its
+    /// journal keeps it; a Session that kept nothing gets no hint (fixtures/terminal/exit-paths.json).
+    fn exit(&self) -> Ending {
+        Ending {
+            message: match self.conversation.session_kept() {
+                true => resume_hint(&self.session),
+                false => Vec::new(),
+            },
+            ..quit(0)
+        }
+    }
+
     /// Runs the composer until it exits.
     fn run(&mut self, console: &mut Console, renderer: Renderer) -> io::Result<Ending> {
         let mut drawing = self.open(console, renderer, None)?;
@@ -891,7 +913,7 @@ impl Shell<'_> {
                             Effect::BackslashReturn => {
                                 let _ = profile::record_backslash_return();
                             }
-                            Effect::Exit => return Ok(quit(0)),
+                            Effect::Exit => return Ok(self.exit()),
                             Effect::Switch(target, command) => {
                                 self.composer.set_renderer(target);
                                 drawing = self.switch(console, drawing, target, &command)?;

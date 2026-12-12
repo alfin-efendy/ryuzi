@@ -16,12 +16,12 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde_json::{json, Map, Value};
 
 use super::{history, process};
-use crate::application::session::Journal;
+use crate::application::session::{Journal, Saved, Store, Unopened};
 use crate::domain::action::{Content, Image, Outcome, ToolResult, ToolUse};
 use crate::domain::context::Attachment;
 use crate::domain::journal::{Record, NO_RESPONSE};
@@ -112,18 +112,93 @@ pub fn find(data: &Path, session: &str) -> Option<PathBuf> {
         .find(|journal| journal.is_file())
 }
 
-/// The journal of `workspace`'s project modified last, among the Sessions `only` wrote when it is
-/// given.
-pub fn latest(data: &Path, workspace: &Path, only: Option<Entrypoint>) -> Option<PathBuf> {
+/// The journals of `workspace`'s project, modified last first.
+pub fn list(data: &Path, workspace: &Path) -> Vec<Saved> {
     let project = data.join("projects").join(project_key(workspace));
-    fs::read_dir(project)
-        .ok()?
+    let Ok(entries) = fs::read_dir(project) else {
+        return Vec::new();
+    };
+    let mut listed: Vec<Saved> = entries
         .flatten()
         .map(|entry| entry.path())
         .filter(|journal| journal.extension().is_some_and(|ext| ext == "jsonl"))
-        .filter(|journal| journal.is_file())
-        .filter(|journal| only.is_none_or(|only| entrypoint(journal) == Some(only)))
-        .max_by_key(|journal| fs::metadata(journal).and_then(|meta| meta.modified()).ok())
+        .filter_map(|journal| saved(&journal))
+        .collect();
+    listed.sort_by_key(|saved| std::cmp::Reverse(saved.modified_ms));
+    listed
+}
+
+/// What the store says of the journal at `journal`, read without its lock; `None` when it is no
+/// file.
+fn saved(journal: &Path) -> Option<Saved> {
+    let meta = fs::metadata(journal).ok().filter(|meta| meta.is_file())?;
+    let modified_ms = meta
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |since| {
+            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+        });
+    let saved = Saved {
+        id: session_of(journal),
+        location: journal.to_owned(),
+        shell: entrypoint(journal) == Some(Entrypoint::Shell),
+        title: None,
+        prompt: None,
+        modified_ms,
+        size: meta.len(),
+    };
+    Some(saved.described(&read(journal)))
+}
+
+/// The valid records of the journal at `journal`, read without its lock.
+pub fn read(journal: &Path) -> Vec<Record> {
+    let bytes = fs::read(journal).unwrap_or_default();
+    bytes
+        .split(|byte| *byte == b'\n')
+        .filter_map(decode)
+        .map(|(record, _)| record)
+        .collect()
+}
+
+/// The Sessions of one working directory's project in the profile at `data`, which new and
+/// reopened Sessions write to as `entrypoint`.
+pub struct Projects {
+    pub data: PathBuf,
+    pub workspace: PathBuf,
+    pub entrypoint: Entrypoint,
+}
+
+impl Store for Projects {
+    fn create(&self, id: &str) -> Box<dyn Journal> {
+        let journal = path(&self.data, &self.workspace, id);
+        Box::new(Writer::create(journal, &self.workspace, self.entrypoint))
+    }
+
+    fn holds(&self, id: &str) -> bool {
+        path(&self.data, &self.workspace, id).is_file()
+    }
+
+    fn find(&self, id: &str) -> Option<Saved> {
+        saved(&find(&self.data, id)?)
+    }
+
+    fn list(&self) -> Vec<Saved> {
+        list(&self.data, &self.workspace)
+    }
+
+    fn open(&self, saved: &Saved) -> Result<(Box<dyn Journal>, Vec<Record>), Unopened> {
+        let journal = saved.location.clone();
+        match Writer::open(journal, &self.workspace, self.entrypoint) {
+            Ok((writer, records)) => Ok((Box::new(writer), records)),
+            Err(OpenError::InUse(pid)) => Err(Unopened::InUse(pid)),
+            Err(OpenError::Io(error)) => Err(Unopened::Io(error.to_string())),
+        }
+    }
+
+    fn read(&self, saved: &Saved) -> Vec<Record> {
+        read(&saved.location)
+    }
 }
 
 /// The Session ID a journal's name gives.
@@ -221,6 +296,14 @@ impl Writer {
             Record::Message(Message::User(prompt)) => {
                 ("user", vec![("message", message("user", json!(prompt)))])
             }
+            Record::Prompt { text, model } => (
+                "user",
+                vec![
+                    ("model", json!(model)),
+                    ("message", message("user", json!(text))),
+                ],
+            ),
+            Record::Title(title) => ("title", vec![("title", json!(title))]),
             Record::Message(Message::UserBlocks(blocks)) => (
                 "user",
                 vec![("message", message("user", blocks_json(blocks)))],
@@ -439,7 +522,13 @@ fn decode(line: &[u8]) -> Option<(Record, String)> {
     let content = || message?.get("content");
     let decoded = match record.get("type")?.as_str()? {
         "user" => match content()? {
-            Value::String(prompt) => Record::Message(Message::User(prompt.clone())),
+            Value::String(text) => match record.get("model").and_then(Value::as_str) {
+                Some(model) => Record::Prompt {
+                    text: text.clone(),
+                    model: model.to_owned(),
+                },
+                None => Record::Message(Message::User(text.clone())),
+            },
             Value::Array(blocks) => Record::Message(Message::UserBlocks(blocks_from(blocks)?)),
             _ => return None,
         },
@@ -459,6 +548,7 @@ fn decode(line: &[u8]) -> Option<(Record, String)> {
             },
             _ => return None,
         },
+        "title" => Record::Title(record.get("title")?.as_str()?.to_owned()),
         "attachment" => Record::Message(Message::Attached(
             record
                 .get("files")?
@@ -632,6 +722,11 @@ mod tests {
                 Content::Text("[Request interrupted by user for tool use]\n".into()),
             ])),
             Record::Message(Message::System("Directories added.".into())),
+            Record::Title("Alpha title".into()),
+            Record::Prompt {
+                text: "Second prompt.".into(),
+                model: "anthropic::claude-opus-5-5".into(),
+            },
             Record::NoResponse,
             Record::TurnEnded {
                 elapsed_ms: 1234,
@@ -790,8 +885,8 @@ mod tests {
         assert_ne!(key, project_key(Path::new(&format!("{long}b"))));
     }
 
-    /// `--continue` takes the project's journal modified last, of the shell's Sessions only when
-    /// asked; `--resume` finds a journal in any project.
+    /// A project's journals are listed modified last first, each with who wrote it and its last
+    /// prompt; `--resume` finds a journal in any project.
     #[test]
     fn the_newest_journal_of_a_project_and_a_journal_by_id_are_found() {
         let scratch = Scratch::new("journal-find");
@@ -808,15 +903,19 @@ mod tests {
         let mut later = Writer::create(path(data, workspace, "p2"), workspace, Entrypoint::Print);
         later.append(&prompt("Later.")).unwrap();
         drop(later);
+        let listed: Vec<(String, bool, Option<String>)> = list(data, workspace)
+            .into_iter()
+            .map(|saved| (saved.id, saved.shell, saved.prompt))
+            .collect();
         assert_eq!(
-            latest(data, workspace, None),
-            Some(path(data, workspace, "p2"))
+            listed,
+            [
+                ("p2".into(), false, Some("Later.".into())),
+                ("s1".into(), true, Some("Shell.".into())),
+                ("p1".into(), false, Some("Print.".into())),
+            ]
         );
-        assert_eq!(
-            latest(data, workspace, Some(Entrypoint::Shell)),
-            Some(path(data, workspace, "s1"))
-        );
-        assert_eq!(latest(data, Path::new(r"D:\w\other"), None), None);
+        assert!(list(data, Path::new(r"D:\w\other")).is_empty());
         assert_eq!(find(data, "s1"), Some(path(data, workspace, "s1")));
         assert_eq!(find(data, "s9"), None);
         assert_eq!(session_of(&path(data, workspace, "s1")), "s1");

@@ -38,16 +38,18 @@ fn main() -> ExitCode {
             reopen,
         }) => match open_workspace() {
             Some(opening) => {
-                // A `--resume` value that is not a UUID is a title or a picker's search term,
-                // P14's.
+                // A `--resume` value that is not a UUID is a picker's search term in the shell,
+                // which is not measured.
                 if matches!(&reopen, Reopen::Resume(value) if !session::is_uuid(value)) {
                     return cli::unsupported();
                 }
                 // The Session is found, and its journal's lock taken, before the console opens:
-                // `--continue` with no shell Session in the project, an unknown ID and a Session
-                // another process writes end the launch with one line
-                // (fixtures/sessions/resume-picker-and-continue-120x40.json, launch 8).
-                let opened = match session::open(&reopen, Opener::Shell, opening.workspace()) {
+                // `--continue` with no shell Session in the project, an unknown ID, a
+                // `--session-id` the project holds and a Session another process writes end the
+                // launch with one line (fixtures/sessions/resume-picker-and-continue-120x40.json,
+                // launch 8; interactive-forks-and-ids-120x40.json, launch 5).
+                let workspace = opening.workspace();
+                let opened = match session::open(&reopen, Opener::Shell, true, workspace) {
                     Ok(opened) => opened,
                     Err(refusal) => return cli::refuse(&refusal, 1),
                 };

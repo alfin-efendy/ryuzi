@@ -3228,6 +3228,14 @@ fn journal_shell<'a>(
 }
 
 /// The records the journal at `path` keeps, read without changing it.
+/// A prompt record, with the Provider-qualified Model the shell sent it to.
+fn routed(text: &str) -> Record {
+    Record::Prompt {
+        text: text.into(),
+        model: "anthropic::anthropic-default".into(),
+    }
+}
+
 fn kept(path: &Path) -> Vec<Record> {
     let (_, kept) = Writer::open(path.to_path_buf(), Path::new(r"D:\p\ws"), Entrypoint::Shell)
         .expect("the journal opens");
@@ -3249,6 +3257,28 @@ fn no_result_rows(command: &str) -> [String; 3] {
         format!("  ⎿ \u{a0}$ {command}"),
         "  ⎿ \u{a0}Interrupted · What should Ryuzi do instead?".to_owned(),
     ]
+}
+
+/// fixtures/terminal/exit-paths.json and sessions/interactive-forks-and-ids-120x40.json: a shell
+/// whose Session kept nothing exits with no hint; once its journal keeps the Session, the exit
+/// prints how to resume it with Ryuzi's command, one line per row below what the shell left.
+#[test]
+fn the_exit_names_how_to_resume_a_kept_session() {
+    let scratch = Scratch::new("tui-exit-hint");
+    let path = scratch.0.join("S1.jsonl");
+    let mut boot = Boot::default();
+    let (mut shell, _) = journal_shell(&mut boot, vec![text("Reply.")], allow_bash(), None, &path);
+    let ending = shell.exit();
+    assert_eq!((ending.code, ending.message.len()), (0, 0));
+    shell.enter("Hello.");
+    shell.wait(|shell| !shell.conversation.busy());
+    let ending = shell.exit();
+    assert_eq!(ending.code, 0);
+    assert_eq!(
+        ending.message,
+        ["Resume this session with:", "ryuzi --resume session"]
+    );
+    assert!(!ending.spare_row);
 }
 
 /// fixtures/sessions/killed-action-continue-120x40.json: the shell records the reply that asks
@@ -3277,7 +3307,7 @@ fn continue_shows_a_killed_call_and_sends_its_unknown_outcome_once() {
         killed
     };
     std::fs::write(&path, &killed).unwrap();
-    let prompt = Record::Message(user("Count and wait."));
+    let prompt = routed("Count and wait.");
     let asked = Record::Message(Message::AssistantBlocks(vec![call.clone()]));
     assert_eq!(kept(&path), [prompt.clone(), asked.clone()]);
 
@@ -3328,7 +3358,7 @@ fn continue_shows_a_killed_call_and_sends_its_unknown_outcome_once() {
             asked,
             Record::Message(unknown),
             Record::NoResponse,
-            Record::Message(user("Next prompt.")),
+            routed("Next prompt."),
             Record::Message(Message::AssistantBlocks(text("Next reply."))),
         ]
     );
@@ -3407,7 +3437,7 @@ fn a_reopened_esc_interrupted_call_is_shown_as_live_and_closed_once() {
     assert_eq!(
         kept(&path),
         [
-            Record::Message(user("Ping the loopback address.")),
+            routed("Ping the loopback address."),
             Record::Message(Message::AssistantBlocks(vec![call.clone()])),
             Record::Message(Message::UserBlocks(vec![rejected.clone()])),
             Record::Message(Message::UserBlocks(vec![marker.clone()])),

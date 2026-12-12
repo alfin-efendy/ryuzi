@@ -23,6 +23,11 @@ pub enum Record {
     /// durable start of each Action it asks for), a user message of results (each Action's
     /// durable result) and interruptions, or a system message.
     Message(Message),
+    /// A Turn's prompt with the Provider-qualified Model it was sent to, `provider::id` (ADR
+    /// 0008, ADR 0036); a prompt recorded without one is a [`Message::User`].
+    Prompt { text: String, model: String },
+    /// The title the user gave the Session (`--name`); the last one recorded names it.
+    Title(String),
     /// The reply a reopened Session gives a Turn the journal left unanswered.
     NoResponse,
     /// A Turn finished after `elapsed_ms` at the local time `clock`, as its completion row says.
@@ -39,6 +44,8 @@ pub struct Reopened {
     /// What the reopened Session owes its journal, written before its next prompt: a result for
     /// each Action whose start has none, then a reply for a Turn left on the user's side.
     pub repairs: Vec<Record>,
+    /// The Provider-qualified Model the last recorded prompt was sent to, if any.
+    pub route: Option<String>,
 }
 
 /// Reads a Session back from the valid `records` of its journal.
@@ -47,11 +54,32 @@ pub fn reopen(records: Vec<Record>) -> Reopened {
     let repairs = repairs(&kept);
     let mut all = records.clone();
     all.extend(repairs.iter().cloned());
+    let route = records.iter().rev().find_map(|record| match record {
+        Record::Prompt { model, .. } => Some(model.clone()),
+        _ => None,
+    });
     Reopened {
         history: history(&all),
         records,
         repairs,
+        route,
     }
+}
+
+/// The title `records` give their Session: the last one recorded.
+pub fn title(records: &[Record]) -> Option<&str> {
+    records.iter().rev().find_map(|record| match record {
+        Record::Title(title) => Some(title.as_str()),
+        _ => None,
+    })
+}
+
+/// The last prompt `records` hold, which names a Session without a title in the resume picker.
+pub fn last_prompt(records: &[Record]) -> Option<&str> {
+    records.iter().rev().find_map(|record| match record {
+        Record::Prompt { text, .. } | Record::Message(Message::User(text)) => Some(text.as_str()),
+        _ => None,
+    })
 }
 
 /// The Conversation History `records` keep. The results of one reply, recorded one by one as
@@ -62,8 +90,9 @@ pub fn history(records: &[Record]) -> Vec<Message> {
     for record in records {
         let message = match record {
             Record::Message(message) => message.clone(),
+            Record::Prompt { text, .. } => Message::User(text.clone()),
             Record::NoResponse => Message::AssistantBlocks(vec![Content::Text(NO_RESPONSE.into())]),
-            Record::TurnEnded { .. } => continue,
+            Record::TurnEnded { .. } | Record::Title(_) => continue,
         };
         match (history.last_mut(), message) {
             (Some(Message::UserBlocks(joined)), Message::UserBlocks(blocks)) => {

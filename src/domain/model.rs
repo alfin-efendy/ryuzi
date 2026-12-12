@@ -79,6 +79,11 @@ impl SelectedModel {
         self.provider.is_some()
     }
 
+    /// The Provider a qualified selection names.
+    pub fn provider(&self) -> Option<&str> {
+        self.provider.as_deref()
+    }
+
     /// The Model this selection names among the chat's Providers, `offers`, with `active` the
     /// Provider of the Active Model, if any (ADR 0036). A qualified ID needs its Provider among
     /// them, with access, and is sent as given. A bare ID goes to the active Provider when it

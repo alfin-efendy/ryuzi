@@ -366,9 +366,10 @@ impl Session {
     }
 
     /// The Session is reopened with `history`, read back from its journal: no Turn runs, and the
-    /// wait for a submitted prompt stays. The Active Model is the launch's; every Session this
-    /// build reopens was answered by the same Provider, the only one it reaches (ADR 0008), and
-    /// keeping a reopened Session's route is P14's.
+    /// wait for a submitted prompt stays. The Active Model is the launch's. The journal records
+    /// each Turn's Provider-qualified Model; print mode refuses to send a reopened Session to
+    /// another Provider (ADR 0010, part 3), while the shell's launch keeps its own selection, as
+    /// choosing the Model at launch is the owner's (ADR 0036).
     pub fn restore(&mut self, history: Vec<Message>) {
         self.history = history;
         self.running = None;

@@ -17,6 +17,7 @@ use serde_json::{json, Map, Value};
 use super::{print, selection};
 use crate::adapters::output::temporary;
 use crate::application::chat::{Access, Source};
+use crate::application::session;
 use crate::domain::permission::{Launch, Mode, Rule};
 
 /// The commit `build.rs` found in the package's git metadata; empty for a build without it.
@@ -92,8 +93,12 @@ pub struct PrintOptions {
     pub permissions: Launch,
     /// The system prompt options, their files not read yet.
     pub system: SystemPrompt,
-    /// `-c` or `--resume <value>`.
+    /// `-c`, `--resume <value>`, `--resume` without a value, or `--session-id <id>`.
     pub reopen: Reopen,
+    /// Whether the Session is written to its journal: false with `--no-session-persistence`.
+    pub persist: bool,
+    /// `-n`, `--name`: the title the Session is given.
+    pub name: Option<String>,
 }
 
 /// What the system prompt options give (fixtures/context/system-prompt-options-print.json): the
@@ -106,16 +111,24 @@ pub struct SystemPrompt {
     pub append_file: Option<String>,
 }
 
-/// The Session a launch opens.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub enum Reopen {
-    /// A new Session.
-    #[default]
-    New,
-    /// `-c`, `--continue`: the working directory's newest Session.
-    Continue,
-    /// `-r <value>`, `--resume <value>`: the Session the value names.
-    Resume(String),
+pub use crate::application::session::Reopen;
+
+/// A `--session-id` value that is not a UUID (fixtures/sessions/print-session-id.json).
+const INVALID_SESSION_ID: &str = "Error: Invalid session ID. Must be a valid UUID.";
+/// `--session-id` with `-c` or `--resume`, which needs `--fork-session` (P15).
+const SESSION_ID_NEEDS_FORK: &str =
+    "Error: --session-id with --continue or --resume also needs --fork-session.";
+/// `--no-session-persistence` outside print mode
+/// (fixtures/sessions/interactive-forks-and-ids-120x40.json, launch 6).
+const PERSISTENCE_NEEDS_PRINT: &str = "Error: --no-session-persistence only works with --print.";
+
+/// A start-up refusal of `message` with status 1, before anything is set up.
+fn refused(message: &str) -> Result<Invocation, UsageError> {
+    Ok(Invocation::Refused {
+        message: message.to_owned(),
+        status: 1,
+        set_up: false,
+    })
 }
 
 /// The `--permission-mode` choices help and the parser error list (ADR 0025: no `auto`).
@@ -235,6 +248,9 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
         Some(["--resume" | "-r", id]) if !id.is_empty() && !id.starts_with('-') => {
             shell(Reopen::Resume(id.to_string()))
         }
+        Some(["--session-id", id]) if session::is_uuid(id) => shell(Reopen::Named(id.to_string())),
+        Some(["--session-id", id]) if !id.starts_with('-') => refused(INVALID_SESSION_ID),
+        Some(["--no-session-persistence"]) => refused(PERSISTENCE_NEEDS_PRINT),
         // The shell starts in the default mode only. Plan mode's start is characterized
         // (fixtures/authorization/plan-mode-120x40.json, ADR 0041) but its two-choice prompt,
         // plan file and dialog are not delivered, so it is refused until they are; a start in
@@ -351,6 +367,8 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let mut permissions = Launch::default();
     let mut system = SystemPrompt::default();
     let mut reopens = vec![];
+    let (mut session_ids, mut names) = (vec![], vec![]);
+    let mut persist = true;
     let mut words = args.iter().copied().peekable();
     while let Some(word) = words.next() {
         let (values, option, choices) = match word {
@@ -362,15 +380,30 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                 reopens.push(Reopen::Continue);
                 continue;
             }
-            // `--resume` without a value, which the comparator answers with its own refusal, is
-            // P14's (fixtures/sessions/print-resume-by-title.json).
-            "-r" | "--resume" => match words.next() {
-                Some(value) if !value.is_empty() && !value.starts_with('-') => {
-                    reopens.push(Reopen::Resume(value.to_owned()));
-                    continue;
+            // Without a value, or before an option, `--resume` takes none, which the Session's
+            // opening refuses (fixtures/sessions/print-resume-by-title.json, steps 10 and 11).
+            "-r" | "--resume" => {
+                match words.next_if(|value| !value.starts_with('-')) {
+                    Some("") => return Ok(Invocation::Unsupported),
+                    Some(value) => reopens.push(Reopen::Resume(value.to_owned())),
+                    None => reopens.push(Reopen::Pick),
                 }
-                _ => return Ok(Invocation::Unsupported),
-            },
+                continue;
+            }
+            "--session-id" | "-n" | "--name" => {
+                match words.next() {
+                    Some(value) if !value.is_empty() && !value.starts_with('-') => match word {
+                        "--session-id" => session_ids.push(value),
+                        _ => names.push(value),
+                    },
+                    _ => return Ok(Invocation::Unsupported),
+                }
+                continue;
+            }
+            "--no-session-persistence" => {
+                persist = false;
+                continue;
+            }
             "--verbose" => {
                 verbose = true;
                 continue;
@@ -468,10 +501,19 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         [model] => Some(model.to_string()),
         _ => return Ok(Invocation::Unsupported),
     };
-    // Both, or one twice, are not measured.
-    let reopen = match reopens.as_slice() {
-        [] => Reopen::New,
-        [one] => one.clone(),
+    // Both, or one twice, are not measured; `--session-id` with `-c` or `--resume` needs
+    // `--fork-session` (fixtures/sessions/print-session-id.json).
+    let reopen = match (reopens.as_slice(), session_ids.as_slice()) {
+        ([], []) => Reopen::New,
+        ([one], []) => one.clone(),
+        (_, [id]) if !session::is_uuid(id) => return refused(INVALID_SESSION_ID),
+        ([], [id]) => Reopen::Named(id.to_string()),
+        ([_], [_]) => return refused(SESSION_ID_NEEDS_FORK),
+        _ => return Ok(Invocation::Unsupported),
+    };
+    let name = match names.as_slice() {
+        [] => None,
+        [name] => Some(name.to_string()),
         _ => return Ok(Invocation::Unsupported),
     };
     let long = match flags.as_slice() {
@@ -524,6 +566,8 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         permissions,
         system,
         reopen,
+        persist,
+        name,
     }))
 }
 
@@ -919,14 +963,17 @@ mod tests {
         }
     }
 
-    /// fixtures/sessions/print-continue.json and print-resume.json: `-c` and `--resume <value>`
-    /// join the print lists in any position, once; interactive `--continue` and `--resume <id>`
-    /// stand alone. A bare `--resume` (P14's picker and refusal), both options, or either twice,
-    /// are not implemented yet.
+    /// fixtures/sessions/print-continue.json, print-resume.json, print-resume-by-title.json and
+    /// print-session-id.json: `-c`, `--resume <value>`, `--resume` without a value and
+    /// `--session-id <id>` join the print lists in any position, once; interactive `--continue`,
+    /// `--resume <id>` and `--session-id <id>` stand alone. Both of `-c` and `--resume`, or either
+    /// twice, are not implemented yet; the interactive picker is not either.
     #[test]
     fn print_session_options_parse_in_the_print_lists() {
         let resume = |id: &str| Some(Reopen::Resume(id.to_owned()));
-        let cases: [(&[&str], Option<Reopen>); 12] = [
+        let u = "3b9c2f4e-8a1d-4c6b-9e7f-1a2b3c4d5e6f";
+        let named = Some(Reopen::Named(u.to_owned()));
+        let cases: [(&[&str], Option<Reopen>); 16] = [
             (&["-p", "x"], Some(Reopen::New)),
             (
                 &["-c", "-p", "x", "--output-format", "json"],
@@ -938,16 +985,51 @@ mod tests {
                 &["-p", "x", "-r", "not-a-session", "--output-format", "json"],
                 resume("not-a-session"),
             ),
-            (&["--resume", "-p", "x"], None),
+            (&["--resume", "-p", "x"], Some(Reopen::Pick)),
+            (&["-p", "x", "--resume"], Some(Reopen::Pick)),
+            (&["--session-id", u, "-p", "x"], named.clone()),
+            (&["--session-id", u], named),
             (&["-c", "--resume", "S1", "-p", "x"], None),
             (&["-c", "-c", "-p", "x"], None),
             (&["--continue"], Some(Reopen::Continue)),
             (&["-c"], Some(Reopen::Continue)),
             (&["--resume", "S1"], resume("S1")),
             (&["--resume"], None),
+            (&["--no-session-persistence", "-p", "x"], Some(Reopen::New)),
         ];
         for (args, expected) in cases {
             assert_eq!(reopen_of(args), expected, "{args:?}");
         }
+        let refusal = |args: &[&str]| match parsed(args) {
+            Ok(Invocation::Refused {
+                message,
+                status: 1,
+                set_up: false,
+            }) => Some(message),
+            _ => None,
+        };
+        for (args, message) in [
+            (&["--session-id", "x", "-p", "y"][..], INVALID_SESSION_ID),
+            (&["--session-id", u, "-c", "-p", "y"], SESSION_ID_NEEDS_FORK),
+            (
+                &["--resume", u, "--session-id", u, "-p", "y"],
+                SESSION_ID_NEEDS_FORK,
+            ),
+            (&["--session-id", "x"], INVALID_SESSION_ID),
+            (&["--no-session-persistence"], PERSISTENCE_NEEDS_PRINT),
+        ] {
+            assert_eq!(refusal(args).as_deref(), Some(message), "{args:?}");
+        }
+        let Ok(Invocation::Print(options)) = parsed(&[
+            "-p",
+            "x",
+            "--name",
+            "Alpha title",
+            "--no-session-persistence",
+        ]) else {
+            panic!("not a print list");
+        };
+        assert_eq!(options.name.as_deref(), Some("Alpha title"));
+        assert!(!options.persist);
     }
 }
