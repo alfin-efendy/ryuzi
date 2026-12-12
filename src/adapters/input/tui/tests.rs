@@ -2551,7 +2551,8 @@ fn a_draft_typed_during_a_retry_wait_stays_in_the_composer() {
 }
 
 /// Effects in memory for the shell's tool loop: the commands run, each ending at once with no
-/// output, except a held one, which runs until it is cancelled or released.
+/// output, with exit code 3 when it ends with 'exit 3' and 0 otherwise, except a held one, which
+/// runs until it is cancelled or released.
 struct MemoryEffects {
     ran: Arc<Mutex<Vec<String>>>,
     held: Option<(&'static str, Arc<std::sync::atomic::AtomicBool>)>,
@@ -2579,7 +2580,7 @@ impl Effects for MemoryEffects {
             }
         }
         Ok(crate::application::tools::ShellRun {
-            code: Some(0),
+            code: Some(if command.ends_with("exit 3") { 3 } else { 0 }),
             interrupted: cancel.is_cancelled(),
             ..Default::default()
         })
@@ -3542,6 +3543,34 @@ fn a_running_call_shows_its_description_and_collapses_after_the_follow_up() {
     assert_eq!(screen[6], "❯ Run the marker command.");
     assert_eq!(screen[8..=10], ["  Ran 1 shell command", "", "● Done."]);
     assert!(screen[12].starts_with("✻ Worked for "), "{:?}", screen[12]);
+}
+
+/// fixtures/authorization/bash-failures-120x40.json, step 1: with `--allowedTools Bash` the call
+/// runs without a prompt, and once the reply after it ends it collapses to 'Ran 1 shell command ·
+/// 1 failed', counting the error result and showing neither output stream.
+#[test]
+fn a_failed_shell_command_is_counted_in_its_collapsed_row() {
+    let mut boot = Boot::default();
+    let command = "echo c08-out; echo c08-err >&2; exit 3";
+    let launch = permission::Launch {
+        allow: vec![Rule::parse("Bash").unwrap()],
+        ..permission::Launch::default()
+    };
+    let turns = vec![
+        vec![bash_call("toolu_c08_081501", command, "Fail on purpose")],
+        text("Step 1 done."),
+    ];
+    let policy = Policy::new(&launch, &[], true);
+    let (mut shell, record) = tool_shell(&mut boot, turns, policy, None);
+    shell.enter("Run the failing command.");
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(record.ran(), [command]);
+    let screen = shell.screen();
+    assert_eq!(screen[6], "❯ Run the failing command.");
+    assert_eq!(
+        screen[8..=10],
+        ["  Ran 1 shell command · 1 failed", "", "● Step 1 done."]
+    );
 }
 
 #[test]

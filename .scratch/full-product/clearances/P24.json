@@ -1,0 +1,72 @@
+{
+  "ticket": "P24",
+  "entry": "Run and interrupt an owned process. Print mode (fixtures/authorization/bash-process-control-print.json): Bash timeouts, background runs, output limits, interrupts and the cleanup of the process tree, the fixture's timed bounds compared under the serial lock. Interactive 120x40 (fixtures/authorization/bash-process-control-120x40.json): the rows while a command runs, Esc and Ctrl+C during a call, and the cleanup of the process tree. The cases of fixtures/authorization/bash-failures-print.json and bash-failures-120x40.json that P20's clearances leave unclaimed (P20 claims none of these fixtures; it delivered Esc during a running call ending the tree). Delivery item 2, a setting for the shell tool's own temporary directory (the comparator's CLAUDE_TMPDIR, ADR 0024), stays unverified unless a fixture characterizes the comparator's use.",
+  "seam": "S1 (the packaged binary with piped streams against tools/mock-provider with queued tool_use scripts, under the git egress guard), S4 (the shell's effects: the commands' output, exit status, timeouts, the saved output file in the profile, the background task's output file and the processes left after exit) and, for the interactive rows, the TUI shell with in-memory effects (src/adapters/input/tui/tests.rs)",
+  "conditions": "A Bash call's input takes timeout (ms) and run_in_background besides command and description; the conversation keeps them in the order command, description, timeout, run_in_background. The timeout is min(timeout, or BASH_DEFAULT_TIMEOUT_MS when set above 0, else 120000; BASH_MAX_TIMEOUT_MS when set above 0, but not below the default, else the larger of 600000 and the default); the variables are read with their own names, unprefixed, as the comparator reads them (ADR 0004 leaves product variables outside both prefixes to the entry that first needs them; this entry decides parity of the names). A command that outlives its timeout has its whole process tree ended and gets 'Exit code 143\\nCommand timed out after {d}' ({n}ms under one second, else whole seconds, rounded down) as an error result. Standard output and standard error are one stream, in the order written. Exit code 0, and exit code 1 of grep, rg, egrep, fgrep, find, diff, test, [ and of git diff and git grep (the last command of the line, its leading assignments skipped), is a success: the output without its leading blank lines and trailing whitespace, '(Bash completed with no output)' when empty, and above 30000 characters the whole output saved to {profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\{id9}.txt and replaced by the <persisted-output> text with a preview of the first 2000 characters, cut at the last line break after the first 1000. Any other exit is an error result 'Exit code {n}\\n' and the output without its trailing whitespace, at most 30000 characters of it, '\\n\\n(Bash returned no output)' after the line when empty, and, above 11024 characters, its first and last 5000 with '\\n\\n... [{n} characters truncated] ...\\n\\n' between them. An error result's members are type, content, is_error, tool_use_id; a success's tool_use_id, type, content, is_error false. A command whose first part is 'sleep N', N 25 or more, is refused before any permission check unless it runs in the background, with the comparator's block text ('standalone sleep N', or 'sleep N followed by: {the other parts}'). A part that is only 'sleep N' or an echo whose text hides nothing needs no rule. run_in_background starts the command in a job of its own, writing its output to {temp}\\ryuzi\\{hex16}\\{sessionId}\\tasks\\{taskId}.output, followed by '\\n[exited with code N]\\n' when it ends, and returns at once with the started text (print mode's or the interactive one). Print mode then waits: each background command that ends starts a notification turn whose prompt is the comparator's task-notification system-reminder (status completed and 'completed (exit code 0)', or failed and 'failed with exit code N'), and the run prints the last turn's result: num_turns of that turn, result_index the count of earlier turns, origin {kind task-notification, producer session-task, runId} after fast_mode_disabled_reason, its usage and the run's modelUsage. At exit every running background command's tree is ended and the per-session task tree is removed, leaving at most an empty ryuzi\\ (ADR 0019). Interactive: a call that ran with an error result collapses to 'Ran 1 shell command · 1 failed'.",
+  "evidence": {
+    "F08": [
+      "fixtures/authorization/bash-process-control-print.json",
+      "evidence fa95d5f3-f1e0-43e3-a5b6-eb5bc332d28b",
+      "fixtures/authorization/bash-process-control-120x40.json",
+      "evidence b8fe8784-28b5-4b13-abf6-81ead79bac70",
+      "fixtures/authorization/bash-failures-print.json",
+      "evidence 4f3775bf-0be8-41d4-8bad-065c41551064",
+      "fixtures/authorization/bash-failures-120x40.json",
+      "evidence 2a8e2a4c-8973-4738-8e56-7e4ae50642f5",
+      "docs/adr/0004-own-profile-and-environment-namespace.md",
+      "docs/adr/0019-leave-at-most-an-empty-ryuzi-temporary-directory.md",
+      "docs/adr/0024-map-only-claude-code-tmpdir-to-ryuzi-tmpdir.md",
+      "docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md"
+    ],
+    "probe": [
+      "wave 10 P24 comparator observations outside the fixtures (probe batch b0, the pinned comparator, hash checked before and after each batch, refusing logger on 127.0.0.1:19260, git egress guard with no stub line, no Credential Manager change): standard error and standard output interleave in the order written ('echo a >&2; echo b; echo c >&2' gives 'a\\nb\\nc'); 'grep zzz /dev/null' and 'test -f nothing-here' (exit 1) give '(Bash completed with no output)' with is_error false; 'exit 4' gives 'Exit code 4\\n\\n\\n(Bash returned no output)'; 'echo; echo; echo x; echo y >&2; exit 1' keeps the leading blank lines after 'Exit code 1\\n' where a success drops them; a failing command's output is cut to 30000 characters and, above 11024 characters with its 'Exit code' line, to its first and last 5000 around '... [{n} characters truncated] ...' (12000, 11988, 11989, 30000 and 30001 characters measured; 11000, 10100, 10040 and 10001 come back whole); a 700 ms timeout reads 'Command timed out after 700ms'; a failing background command's notification has <status>failed</status> and '<summary>Background command \"{description}\" failed with exit code 3</summary>', its output file ending '\\n[exited with code 3]\\n'. The evidence ID of this batch is given with the differential"
+    ]
+  },
+  "gates": ["D0", "M2"],
+  "predecessors": ["P20", "P13"],
+  "testName": "print_bash_failures_return_the_measured_results; print_bash_process_control_returns_the_measured_results; a_failed_shell_command_is_counted_in_its_collapsed_row; a_timeout_is_cut_to_the_maximum; a_long_first_sleep_is_blocked_unless_it_runs_in_the_background; exit_code_1_of_a_search_is_a_success; a_failed_commands_text_keeps_its_leading_lines_and_is_cut_in_the_middle; large_output_is_saved_with_a_preview; sizes_read_as_the_comparator_writes_them; a_background_command_notifies_with_its_end; a_read_free_command_needs_no_rule",
+  "read": [
+    "fixtures/authorization/bash-process-control-print.json",
+    "fixtures/authorization/bash-process-control-120x40.json",
+    "fixtures/authorization/bash-failures-print.json",
+    "fixtures/authorization/bash-failures-120x40.json"
+  ],
+  "tests": ["tests/tool_loop.rs", "src/application/tools/bash.rs", "src/application/tools.rs", "src/domain/permission.rs", "src/adapters/input/tui/tests.rs"],
+  "source": [
+    "src/main.rs",
+    "src/domain/permission.rs",
+    "src/application/tools.rs",
+    "src/application/tools/bash.rs",
+    "src/adapters/input/print.rs",
+    "src/adapters/input/print/records.rs",
+    "src/adapters/input/tui.rs",
+    "src/adapters/input/tui/conversation.rs",
+    "src/adapters/output/anthropic.rs",
+    "src/adapters/output/temporary.rs",
+    "src/adapters/output/tools.rs"
+  ],
+  "narrowed": {
+    "longSleepsTimedBounds": "the long-sleeps case runs 'sleep 24.5 && echo c08-short' and a 25 s background sleep, about 51 s per run. The integration test keeps the fixture's inputs for the blocked calls and the background start but shortens the two sleeps that only take time ('sleep 24.5' to 'sleep 0.5', the background 'sleep 25' to 'sleep 1'); 24.5 not being blocked is checked by a unit test. The fixture's 'run_in_background' case of bash-failures-print.json ('sleep 20; echo c08-bg-done') is shortened to 'sleep 1; echo c08-bg-done' the same way. The full-length cases are compared in the differential.",
+    "runningRows": "the running call's suffix '({seconds}s · 2 lines)', the '(ctrl+b to run in background)' row and the footer while a command runs (bash-process-control-120x40.json step 1, bash-failures-120x40.json step 4) are not built: Ryuzi's running rows stay those of P20. Unverified.",
+    "ctrlBAndTaskPanel": "ctrl+b moving a running command to the background ('Command was manually backgrounded by user with ID: …'), ↓ and Enter opening the task panel, its detail rows and 'x to stop' are not built. Unverified.",
+    "interactiveNotificationTurn": "in the interactive shell a background command returns the interactive started text and runs in its own job, which is ended at exit, but its end starts no notification turn: the ' · 1 shell still running' suffix, the '1 shell · ↓ to manage' footer, the '● Background command \"…\" completed (exit code 0)' row and the request sent on its own are not built. Unverified.",
+    "exitDialog": "the 'Background work is running' dialog on a double Ctrl+C while a background shell runs ('Exit and stop tasks', 'Move to background and exit', 'Stay') is not built: a double Ctrl+C exits at once and the job's close ends the background command. Unverified.",
+    "foldedSummaryRow": "'Read 1 file, ran 3 shell commands · 1 failed' (four calls of one reply folded into one row, the blocked sleep counted as failed and the head command as a read) is not built: each call collapses to its own row. Unverified.",
+    "timeoutAfterOutput": "the comparator moves a command that has printed something when its timeout passes to the background instead of ending it ('early\\nCommand did not complete within its 2s timeout and was moved to the background (ID: …). …', probe batch b0, o2-timeout-output). Ryuzi ends it and returns 'Exit code 143\\nCommand timed out after {d}\\n{output}'. A difference, unverified, queued for C08.",
+    "outputLimitVariable": "BASH_MAX_OUTPUT_LENGTH is not read: the fixture marks it unmeasured. The limit stays 30000.",
+    "persistedForms": "the 'Preview (start and end)' and 'Output exceeded the {limit} persist limit' forms of the persisted-output text, and the neutralizing of persisted-output tags inside a preview, did not occur in any fixture and are not built. Unverified.",
+    "streamJsonBackground": "with --output-format stream-json, and with stream-json input, a background command is started and ended at exit, but no notification turn is run or recorded: the records of a notification turn are not measured. Unverified.",
+    "interruptWhileWaiting": "Ctrl+C or Ctrl+Break while print mode waits for a background command (between turns) is not measured; Ryuzi then ends as the console's default handler ends it, and the job's close ends the command's tree, but the per-session task folder is not removed in that path. Unverified.",
+    "durationsOverAMinute": "a timeout of a minute or more is written as '{m}m {s}s' (and '{h}h {m}m {s}s'), Ryuzi's completion row's form; the comparator's text for it is not measured. Unverified.",
+    "notificationOrder": "two background commands that end together each start a notification turn, in the order they end; the comparator's batching of simultaneous ends is not measured. Unverified.",
+    "shellTemporaryDirectory": "delivery item 2: no fixture characterizes the comparator's CLAUDE_TMPDIR use for the shell tool, so Ryuzi offers no such setting and names none (ADR 0024). Unverified.",
+    "profileAndTemporaryEntries": "the comparator's session-env/, shell-snapshots/, .last-cleanup and claude/{hex16}/{sessionId}/{started,tasks}/ entries are its own layout. Ryuzi saves the persisted output under the profile's projects\\{projectKey}\\{sessionId}\\tool-results\\ as measured, keeps its background output files under ryuzi\\{hex16}\\{sessionId}\\tasks\\ while it runs and removes that tree at exit (ADR 0019's deliberate difference: the comparator leaves the tree, including the .output files, which ADR 0019's rationale did not foresee). Not claimed beyond that."
+  },
+  "registerNotes": {
+    "unprefixedTimeoutVariables": "BASH_DEFAULT_TIMEOUT_MS and BASH_MAX_TIMEOUT_MS are read with the comparator's names (ADR 0004's open class of product variables outside both prefixes, decided here for parity). The owner may rename them under RYUZI_ later; the tests name them once.",
+    "monitorInBlockText": "the sleep-block text names the comparator's Monitor tool, which Ryuzi does not offer. ADR 0025 keeps short tool results' wording, so the text is kept as measured; reported for the owner.",
+    "adr0019Premise": "ADR 0019 says the comparator's per-session temporary tree holds only empty directories; after a background command it also holds tasks/{taskId}.output (bash-failures-print.json, bash-process-control-120x40.json). Ryuzi still leaves at most an empty ryuzi\\ at exit."
+  },
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-12)"
+}

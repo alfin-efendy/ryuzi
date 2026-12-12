@@ -14,11 +14,11 @@ Requires gates: D0, M2
 
 Predecessors: P20, P13
 
-Clearance: pending
+Clearance: recorded
 
 Integrated: pending
 
-Blocked by: [Milestone entry](../../../plans/README.md); [P20: Approve or deny a particular Action](34-approve-or-deny-a-particular-action.md); [P13: Recover a Session without repeating an Action](27-recover-a-session-without-repeating-an-action.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md).
+Blocked by: [Milestone entry](../../../plans/README.md); [P20: Approve or deny a particular Action](34-approve-or-deny-a-particular-action.md); [P13: Recover a Session without repeating an Action](27-recover-a-session-without-repeating-an-action.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md). Wave 10 scope ([clearance](../clearances/P24.json)): the print fixture `bash-process-control-print.json`, the interactive `bash-process-control-120x40.json` and the cases of `bash-failures-print.json` and `bash-failures-120x40.json` that P20 leaves unclaimed. Narrowed as unverified there: the running rows' suffix and ctrl+b hint, ctrl+b and the task panel, the interactive notification turn and its rows, the exit dialog, the folded summary row, a timeout after output (the comparator moves the command to the background), `BASH_MAX_OUTPUT_LENGTH`, the other persisted-output forms, stream-json background turns, an interrupt while print mode waits, durations of a minute or more, simultaneous ends, and delivery item 2 (no fixture characterizes `CLAUDE_TMPDIR`).
 
 ## Delivery
 
