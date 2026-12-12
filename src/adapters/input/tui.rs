@@ -374,11 +374,22 @@ fn session<P: Profile>(
         })
     });
     // The instruction files and the rest of the context are read once the Workspace is open and
-    // trusted, and go with every prompt's request (ADR 0026, ADR 0044).
-    let (context, attachments) =
-        instructions::session("interactive", &workspace, &SystemOptions::default(), &[]);
-    chat.set_context(context);
+    // trusted, and go with every prompt's request (ADR 0026, ADR 0044). The environment names the
+    // working directories the Actions judge against: the settings' and the accepted `--add-dir`
+    // folders (read-outside-prompt-120x40.json, cases[1]).
     let actions = shell_actions(&workspace, &permissions);
+    let additional = actions
+        .lock()
+        .map(|shared| shared.places().working[1..].to_vec())
+        .unwrap_or_default();
+    let (context, attachments) = instructions::session(
+        "interactive",
+        &workspace,
+        &SystemOptions::default(),
+        &[],
+        &additional,
+    );
+    chat.set_context(context);
     if let (Some(attachments), Ok(mut shared)) = (attachments, actions.lock()) {
         shared.attach_with(Box::new(attachments));
     }

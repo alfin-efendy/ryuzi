@@ -246,3 +246,89 @@ fn the_shell_sends_the_context_and_draws_a_loaded_row_after_a_read() {
     );
     probe.assert_no_provider_request();
 }
+
+/// The shell's environment message names its additional working directories as print mode's
+/// does: the settings' `permissions.additionalDirectories`, then each `--add-dir` folder the
+/// add-directory dialog accepts (fixtures/authorization/read-outside-prompt-120x40.json, cases[1];
+/// lane TIP-tools, evidence a75c6c38-89e8-4545-ad7d-9918c8819caf, e13-adddir).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_shell_environment_names_the_settings_and_accepted_add_dir_folders() {
+    let probe = Probe::new();
+    let workspace = probe.dir(r"home\ws");
+    let (extra, outside) = (probe.dir(r"home\extraA"), probe.dir(r"home\outside"));
+    probe.seed_profile(&[&workspace]);
+    probe.write_settings(&format!(
+        "{{\"model\": \"claude-opus-5-5\", \"permissions\": {{\"additionalDirectories\": [{}]}}}}\n",
+        quote(&extra.display().to_string())
+    ));
+    let mock = MockProvider::start_with(&probe.dir("mock"), &[]);
+    let harness = probe.dir("harness");
+    let stub = harness.join("ssh-stub.sh");
+    let log = harness.join("ssh.log");
+    let line = format!("printf '%s\\n' \"$*\" >> '{}'", forward(&log));
+    fs::write(&stub, format!("#!/bin/sh\n{line}\nexit 255\n")).unwrap();
+    let extra_env = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("GIT_ALLOW_PROTOCOL", "file".to_owned()),
+        ("GIT_TERMINAL_PROMPT", "0".to_owned()),
+        ("GIT_SSH_COMMAND", format!("sh '{}'", forward(&stub))),
+    ];
+    let steps = [
+        wait_for("dialog", "Adding a new directory:"),
+        sleep("dialog shown", 1000),
+        keys("down", &["Down"]),
+        sleep("down shown", 500),
+        keys("yes", &["Enter"]),
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        sleep("idle", 1000),
+        text("prompt", "Reply with one line."),
+        keys("send", &["Enter"]),
+        wait_for("reply", "Mock reply."),
+        sleep("after reply", 1500),
+        keys("ctrl-c-1", &["Ctrl+C"]),
+        keys("ctrl-c-2", &["Ctrl+C"]),
+        wait_exit("exit"),
+    ];
+    let outside_arg = outside.display().to_string();
+    let capture = probe.launch_with(
+        &["--add-dir", &outside_arg],
+        &workspace,
+        SIZE,
+        &steps,
+        &extra_env,
+    );
+    assert_eq!(capture.exit_code(), 0);
+
+    let bodies: Vec<Json> = mock
+        .log()
+        .iter()
+        .filter(|record| record["type"].str() == "request")
+        .map(|record| Json::parse(record["bodyUtf8"].str()))
+        .collect();
+    assert_eq!(bodies.len(), 1);
+    assert_eq!(roles(&bodies[0]), ["user", "system"]);
+    let environment = bodies[0]["messages"].array()[1]["content"].array()[0]["text"]
+        .str()
+        .to_owned();
+    let lines: Vec<&str> = environment
+        .lines()
+        .filter(|line| line.contains("working director") || line.starts_with("  - "))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            format!(" - Primary working directory: {}", workspace.display()),
+            " - Additional working directories:".to_owned(),
+            format!("  - {}", extra.display()),
+            format!("  - {}", outside.display()),
+        ],
+        "{environment}"
+    );
+    assert_eq!(
+        fs::read_to_string(&log).unwrap_or_default(),
+        "",
+        "git tried ssh"
+    );
+    probe.assert_no_provider_request();
+}

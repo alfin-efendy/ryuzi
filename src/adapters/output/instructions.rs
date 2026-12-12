@@ -74,7 +74,8 @@ pub fn load(places: &Places<'_>) -> Loaded {
 }
 
 /// What a Session in `working` reads at its start (ADR 0026, ADR 0043, ADR 0044): its context in
-/// `mode` with the system prompt `options` and the `added` directories, and what its reads attach.
+/// `mode` with the system prompt `options`, the directories `--add-dir` `added` and every
+/// `additional` working directory, which the environment names, and what its reads attach.
 /// `RYUZI_DISABLE_AGENTS_MDS` leaves out every instruction file, and with it what a read would
 /// attach; `RYUZI_ADDITIONAL_DIRECTORIES_AGENTS_MD` reads the added directories' files too. The
 /// approval of imports from outside the working directory is the `projects` entry of the folder
@@ -84,6 +85,7 @@ pub fn session(
     working: &Path,
     options: &SystemOptions,
     added: &[PathBuf],
+    additional: &[PathBuf],
 ) -> (Context, Option<ReadAttachments>) {
     let home = profile::home_dir();
     let loaded = match truthy("RYUZI_DISABLE_AGENTS_MDS") {
@@ -107,7 +109,7 @@ pub fn session(
     let environment = Environment {
         working: working.to_path_buf(),
         repository: files::repository_root(working).is_some(),
-        additional: added.to_vec(),
+        additional: additional.to_vec(),
         platform: match env::consts::OS {
             "windows" => "win32",
             "macos" => "darwin",

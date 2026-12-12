@@ -135,7 +135,7 @@ fn main() -> ExitCode {
             // the OpenAI adapter sends neither yet.
             let mut actions = print_actions(&options.permissions);
             let (context, attachments) =
-                instructions::session("print", &workspace, &system, &added);
+                instructions::session("print", &workspace, &system, &added, &added);
             if let Some(attachments) = attachments {
                 actions.attach_with(Box::new(attachments));
             }

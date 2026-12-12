@@ -172,7 +172,7 @@ pub fn git_reminder(git: &GitStatus) -> String {
 pub struct Environment {
     pub working: PathBuf,
     pub repository: bool,
-    /// The directories added with `--add-dir`.
+    /// The working directories besides `working`: the settings' and `--add-dir`'s, in that order.
     pub additional: Vec<PathBuf>,
     pub platform: String,
 }
