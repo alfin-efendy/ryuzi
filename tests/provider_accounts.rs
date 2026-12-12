@@ -453,3 +453,205 @@ fn subscription_login_opens_first_party_oauth_and_respects_denial() {
     assert!(!out.status.success());
     assert!(mock.finish().is_empty());
 }
+
+/// Seeds one saved Antigravity plan account into an isolated profile,
+/// protecting its grant with DPAPI under the store's own entropy binding.
+fn seed_antigravity_account(profile: &std::path::Path, label: &str, id: &str) {
+    use std::ptr;
+    #[repr(C)]
+    struct Blob {
+        size: u32,
+        data: *mut u8,
+    }
+    #[link(name = "crypt32")]
+    extern "system" {
+        fn CryptProtectData(
+            data_in: *const Blob,
+            description: *const u16,
+            entropy: *const Blob,
+            reserved: *mut std::ffi::c_void,
+            prompt: *const std::ffi::c_void,
+            flags: u32,
+            data_out: *mut Blob,
+        ) -> i32;
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn LocalFree(memory: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
+    }
+    let grant = serde_json::json!({
+        "client_id": "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com",
+        "plan_provider": "antigravity",
+        "scope": "https://www.googleapis.com/auth/cloud-platform",
+        "expires_at": u64::MAX,
+        "access_token": "synthetic-access-token",
+        "refresh_token": "synthetic-refresh-token",
+        "project_id": "seeded-project",
+        "email": "seeded@example.com",
+    });
+    let bytes = serde_json::to_vec(&grant).unwrap();
+    let binding = format!("ryuzi credential: antigravity:{id}:plan");
+    let input = Blob {
+        size: bytes.len() as u32,
+        data: bytes.as_ptr().cast_mut(),
+    };
+    let entropy = Blob {
+        size: binding.len() as u32,
+        data: binding.as_ptr().cast_mut(),
+    };
+    let mut output = Blob {
+        size: 0,
+        data: ptr::null_mut(),
+    };
+    let done = unsafe {
+        CryptProtectData(
+            &input,
+            ptr::null(),
+            &entropy,
+            ptr::null_mut(),
+            ptr::null(),
+            0x1,
+            &mut output,
+        )
+    };
+    assert_ne!(done, 0, "CryptProtectData failed");
+    let blob = unsafe { std::slice::from_raw_parts(output.data, output.size as usize) }.to_vec();
+    unsafe { LocalFree(output.data.cast()) };
+    let hex: String = blob.iter().map(|byte| format!("{byte:02x}")).collect();
+    std::fs::create_dir_all(profile).unwrap();
+    let file = serde_json::json!({
+        "antigravity": {
+            "accounts": [{
+                "id": id,
+                "label": label,
+                "method": "plan",
+                "dpapi": hex,
+                "revision": "rev-seeded-1",
+            }],
+            "default": id,
+        }
+    });
+    std::fs::write(
+        profile.join("credentials.json"),
+        serde_json::to_string(&file).unwrap(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn antigravity_setup_reuses_saved_accounts_and_combo_accepts_it() {
+    use std::io::BufRead;
+    use std::time::{Duration, Instant};
+    let dirs = FreshDirs::new();
+    let profile = dirs.dir("config");
+    seed_antigravity_account(profile, "existing", "11111111-2222-4333-8444-555555555555");
+    let run = |args: &[&str], input: &str, success: bool| {
+        let mut child = dirs
+            .command(args)
+            .env("RYUZI_CONFIG_DIR", profile)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        let log = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(out.status.success(), success, "{args:?}: {log}");
+        log
+    };
+    // Repeat setup lists the saved account and selects it without signing in.
+    let out = run(&["auth", "setup"], "antigravity\nexisting\n", true);
+    assert!(out.contains("* existing"), "{out}");
+    assert!(
+        !out.contains("outside the official Antigravity runtime"),
+        "{out}"
+    );
+    // Adding with a label that already exists fails before any sign-in.
+    let out = run(&["auth", "setup"], "antigravity\n+\nexisting\n", false);
+    assert!(out.contains("Account already exists"), "{out}");
+    assert!(
+        !out.contains("outside the official Antigravity runtime"),
+        "{out}"
+    );
+    // Adding with a fresh label reaches the sign-in (its warning is printed
+    // before the browser launch); stop the waiting login there.
+    {
+        let mut child = dirs
+            .command(&["auth", "setup"])
+            .env("RYUZI_CONFIG_DIR", profile)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(b"antigravity\n+\nsecond\n")
+            .unwrap();
+        let stderr = child.stderr.take().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel::<String>();
+        std::thread::spawn(move || {
+            let reader = std::io::BufReader::new(stderr);
+            for line in reader.lines() {
+                let _ = tx.send(line.unwrap_or_default());
+            }
+        });
+        let mut saw_warning = false;
+        let until = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < until && !saw_warning {
+            match rx.recv_timeout(Duration::from_millis(200)) {
+                Ok(line) => {
+                    saw_warning = line.contains("outside the official Antigravity runtime");
+                }
+                Err(_) => {
+                    if child.try_wait().unwrap().is_some() {
+                        break;
+                    }
+                }
+            }
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(saw_warning, "setup add-account did not reach sign-in");
+    }
+    // Antigravity is an accepted Combo target under the routing strategies.
+    run(
+        &[
+            "combo",
+            "set",
+            "agpriority",
+            "priority",
+            "antigravity:existing:gemini-3.1-flash-lite",
+        ],
+        "",
+        true,
+    );
+    run(
+        &[
+            "combo",
+            "set",
+            "agweighted",
+            "weighted",
+            "antigravity:existing:gemini-3.1-flash-lite@2",
+        ],
+        "",
+        true,
+    );
+    let out = run(&["combo", "list"], "", true);
+    assert!(
+        out.contains("antigravity:existing:gemini-3.1-flash-lite"),
+        "{out}"
+    );
+}

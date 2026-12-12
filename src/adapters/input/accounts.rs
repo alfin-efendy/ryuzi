@@ -117,8 +117,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
         )?;
         match p.as_str() {
             "opencode-free" => return Ok("OpenCode Free uses public access. Requests may be refused. Run ryuzi auth models opencode-free to see available free models.\n".into()),
-            "antigravity" => return run(&["login".into(),p,"--method".into(),"oauth".into()]),
-            "anthropic"|"openai"=>{},
+            "anthropic"|"openai"|"antigravity"=>{},
             _=>return Err("Unknown provider.".into())
         }
         let rows = Protected::open().accounts(&p).map_err(|e| e.0)?;
@@ -144,6 +143,8 @@ pub fn run(args: &[String]) -> Result<String, String> {
                 "Sign-in method (oauth or codex for Codex subscription, api_key for API billing)",
                 false,
             )?
+        } else if p == "antigravity" {
+            "oauth".into()
         } else {
             "api_key".into()
         };

@@ -30,7 +30,7 @@ pub fn resolve(name: &str) -> Result<(Combo, Vec<Credential>), String> {
             keys.push(Credential::api_key("public"));
             continue;
         }
-        if !matches!(t.provider.as_str(), "anthropic" | "openai") {
+        if !matches!(t.provider.as_str(), "anthropic" | "openai" | "antigravity") {
             return Err(format!("Unavailable Combo provider: {}", t.provider));
         }
         let id = t
@@ -94,8 +94,8 @@ fn target(spec: &str) -> Result<serde_json::Value, String> {
     if provider == "opencode-free" && label == "public" {
         return Ok(json!({"provider":provider,"model":model,"weight":weight}));
     }
-    if !matches!(provider, "anthropic" | "openai") {
-        return Err("Choose anthropic, openai or opencode-free:public.".into());
+    if !matches!(provider, "anthropic" | "openai" | "antigravity") {
+        return Err("Choose anthropic, openai, antigravity or opencode-free:public.".into());
     }
     let account = Protected::open()
         .accounts(provider)
