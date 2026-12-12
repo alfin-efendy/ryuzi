@@ -14,11 +14,11 @@ Requires gates: D0, M2
 
 Predecessors: P20
 
-Clearance: pending
+Clearance: recorded
 
 Integrated: pending
 
-Blocked by: [Milestone entry](../../../plans/README.md); [P20: Approve or deny a particular Action](34-approve-or-deny-a-particular-action.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md).
+Blocked by: [Milestone entry](../../../plans/README.md); [P20: Approve or deny a particular Action](34-approve-or-deny-a-particular-action.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md). P20 is integrated on main (0337d40c77f0315127c6b93f08745a56d4a18186). Wave 10's clearances cover only the entries their files name, each with its narrowed and unverified parts: [P27.json](../clearances/P27.json) (the /permissions panel at 120x40), [P27-add-dir.json](../clearances/P27-add-dir.json) (/add-dir at 120x40 and in print mode) and [P27-settings-key-order-and-detailed-view.json](../clearances/P27-settings-key-order-and-detailed-view.json) (the key order of a file the panel rewrites, and the detailed view's keys). Every other P27 entry stays blocked on its own clearance.
 
 ## Delivery
 
@@ -30,3 +30,7 @@ Contract tracks: [C08](08-characterize-action-authorization.md), [C09](09-charac
 Additional prerequisites: [P20](34-approve-or-deny-a-particular-action.md).
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
+
+## Comments
+
+- 2026-12-12, wave 10 (workflow under owner delegation): clearances recorded for three entries. Two clearances rest on comparator observations outside their fixtures, evidence `1584c57c-c06a-4cd3-a62a-4ed1bdb9b278` (comparator 2.1.337, sha256 checked, a seeded profile with `disableAutoMode: "disable"`): the panel without auto mode has no 'Auto mode' tab and Allow reads 'Claude Code won't ask before using allowed tools.'; after `/add-dir` and Yes, the Session's first request lists the folder in its environment message, and a request after an earlier one carries `# Environment update` after the prompt with the cache marker, together with the command's local-command records. Both are queued as a C09 Measurement item in this commit.

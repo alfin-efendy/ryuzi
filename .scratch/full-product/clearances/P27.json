@@ -1,0 +1,56 @@
+{
+  "ticket": "P27",
+  "entry": "Interactive 120x40 (permissions-panel-120x40.json, permissions-panel-flows-120x40.json): the /permissions panel's tabs, the Allow, Ask and Deny add and delete flows, the Workspace tab and '/' search. The Auto mode tab follows ADRs 0025 and 0041. 'Recently blocked' with entries stays blocked with C09.",
+  "seam": "S2 (the shell through its own input step on the Ratatui test backend at 120x40, and on a pseudo console for the differential) and S4 (the settings files the panel writes)",
+  "conditions": "/permissions opens a panel in the composer's place, drawn upwards from the last row: a row of '▔', the tab row '  Permissions  Recently blocked   Allow   Ask   Deny   Workspace' with the active tab (' Allow ' at first) in inverse video, a blank row, the tab's description with Ryuzi's name, and below it the tab's body and, after a blank row, its footer. A Ryuzi session is always in the comparator's auto-mode-unavailable state (ADR 0025, ADR 0041), so the tab row has no 'Auto mode' tab and Allow's description is the comparator's for that state, 'Ryuzi won't ask before using allowed tools.' (comparator observation with auto mode disabled by settings, evidence 1584c57c-c06a-4cd3-a62a-4ed1bdb9b278, queued for C09 in this record commit). Allow, Ask and Deny list, after the search row '  ⌕ type to search' and a blank row, '  ❯ Add a new rule…' and the rules of that kind from --allowedTools/--disallowedTools and the user, project and local settings files, sorted by text, with no source; Recently blocked reads '  No recent blocks. Commands auto mode blocks will appear here.' with the footer '  ←/→ to switch · Esc to close'; Workspace reads '  Started in:  {workspace}', a blank row, '  ❯ Add directory…' and each further working directory. Tab and Right go to the next tab, Left to the previous one, both wrapping; a tab opens with focus in its search field ('  ↓ to navigate · ←/→ to switch · / to search · Esc to close'; on Workspace '  ↓ to navigate · ←/→ to switch · Esc to close'); Down moves focus into the list without moving the marker ('  ↑/↓ to navigate · ' only when the list has more than one item, then '←/→ to switch · / to search · Enter to select · Esc to close', Workspace without '/ to search'); Esc closes the panel. Typing in the search field filters the tab's rules to those containing the text, without 'Add a new rule…', the marker on the first result ('  ↓ to navigate · Esc to clear'); Esc with text clears it and keeps the focused rule ('  ↓ to navigate · Esc to go back'); '/' in the list returns to the field; Esc in the list closes the panel. Enter on 'Add a new rule…' opens '  Add {kind} permission rule', the explanation, '  Rule', '  > ' with the typed text and '  e.g., WebFetch or Bash(ls *)', footer '  Enter to continue · Esc to cancel'; a malformed rule ('Bash(') shows '  ✘ Malformed Tool(content) rule.' and the comparator's explanation wrapped two cells in; a valid one asks '  Where should this rule be saved?' with '1. Project settings (local)  Saved in .ryuzi\\settings.local.json', '2. Project settings          Checked in at .ryuzi\\settings.json' and '3. User settings             Saved in ~/.ryuzi/settings.json' (ADR 0004, ADR 0005), the rule and its description above it. Enter saves it in that file, with the key order of P27-settings-key-order-and-detailed-view.json, and in the Session's rules at once; a local file also lists itself in the global git ignore file; the list returns with focus on 'Add a new rule…'. Enter on a rule opens '  Delete {kind} rule?' with the rule, its description and its source ('From CLI argument', 'From project local settings', 'From shared project settings', 'From user settings'), '  Ryuzi stops applying this rule.', '    Yes, delete' and '  ❯ No, cancel'; Yes removes it from its file (a command-line rule only from the Session) and from the Session's rules, focus on the rule now in its place or the one above; Esc returns focus to 'Add a new rule…'. On Workspace, Enter on 'Add directory…' opens '  Add directory to workspace' with a path field (placeholder '../other-project'); Enter on a path asks the add-directory trust question in the panel's layout ('   ❯ No, leave it out', '     Yes, add it', '   Enter to confirm · Esc to cancel'); Yes adds the folder for this Session only; Enter on a listed folder asks '  Remove directory from workspace?' and Yes removes it from the Session, changing no file. When the panel closes after changes the transcript holds '❯ /permissions' and one result row per change: 'Added {kind} rule {rule}', 'Deleted {kind} rule {rule}', 'Added directory {folder} to workspace for this session', 'Removed directory {folder} from workspace', wrapped at the width less five; with no change nothing is added. No request is sent.",
+  "evidence": {
+    "F09": [
+      "fixtures/settings/permissions-panel-120x40.json",
+      "evidence ece5e518-d385-4df2-9c4b-edba9f35a6f3 (remeasured 40c32bac, 112b45a6, b98026b4)",
+      "fixtures/settings/permissions-panel-flows-120x40.json",
+      "evidence c7dc3caf-54c9-4431-8699-8640e9ab79ed (remeasured 5924bc9e-15dd-43c0-8ede-683ffb997309)",
+      "evidence 1584c57c-c06a-4cd3-a62a-4ed1bdb9b278 (off-fixture: the panel with auto mode disabled by settings; queued for C09)",
+      "docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md",
+      "docs/adr/0041-ask-and-approve-plans-without-the-hosted-check-or-auto-mode.md",
+      "docs/adr/0004-own-profile-and-environment-namespace.md",
+      "docs/adr/0005-project-settings-under-ryuzi-directory.md"
+    ],
+    "F08": [
+      "P20 at 0337d40 (the Session's Policy and Places that the panel changes)"
+    ]
+  },
+  "gates": ["D0"],
+  "predecessors": ["P20"],
+  "builtOn": "main at 83ec7f1, which contains P20's integration 0337d40c77f0315127c6b93f08745a56d4a18186. M2 is In progress and M4 Pending in plans/README.md; ADR 0029 clears a ticket on its own prerequisites.",
+  "testName": "the_permissions_panel_opens_on_allow_with_the_sorted_rules_and_no_auto_mode_tab; the_permissions_tabs_cycle_and_wrap; a_rule_added_in_the_panel_is_saved_where_chosen_and_applies_at_once; a_malformed_rule_is_refused_and_esc_returns_to_the_list; a_rule_deleted_in_the_panel_leaves_its_file_and_the_session; the_panel_search_filters_clears_and_returns; the_workspace_tab_adds_and_removes_a_folder_for_the_session",
+  "read": [
+    "fixtures/settings/permissions-panel-120x40.json",
+    "fixtures/settings/permissions-panel-flows-120x40.json"
+  ],
+  "tests": ["src/adapters/input/tui/tests.rs"],
+  "source": [
+    "src/adapters/input/tui/permissions.rs",
+    "src/adapters/input/tui/conversation.rs",
+    "src/adapters/input/tui/composer.rs",
+    "src/adapters/input/tui/view.rs",
+    "src/adapters/input/tui.rs",
+    "src/adapters/output/settings.rs",
+    "src/application/tools.rs",
+    "src/domain/permission.rs"
+  ],
+  "narrowed": {
+    "autoModeTab": "no 'Auto mode' tab, and Allow's description is the comparator's auto-mode-unavailable one (ADR 0025, ADR 0041; evidence 1584c57c-c06a-4cd3-a62a-4ed1bdb9b278). autoModeTab, autoModeKinds and the automode-add case's autoMode writes are comparator-only.",
+    "recentlyBlocked": "'Recently blocked' always shows its empty text: Ryuzi has no auto mode that blocks commands; the tab with entries stays blocked with C09.",
+    "powerShell": "the Deny tab's 'PowerShell' entry, which the comparator adds when --disallowedTools names a Bash rule, is not listed: Ryuzi offers no PowerShell tool.",
+    "footer": "the composer's footer row after the panel closes ('⏵⏵ auto mode on …', '⏸ manual mode on …', the agents suffix) is not drawn, as on P20 (P20-interactive-prompts.json, narrowed.footer).",
+    "identity": "'Claude Code' is 'Ryuzi' and '.claude' is '.ryuzi' in the descriptions, the destination labels and the dialogs (ADR 0001, ADR 0004, ADR 0005); the trust question's paragraph is re-wrapped (ADR 0003)."
+  },
+  "unverified": {
+    "warnings": "the '⚠ Warning: … is blocked' and '… is shadowed' rows that follow 'Added allow rule …' when a broader deny or ask rule covers the new rule (warningBlocked, warningShadowed) are not drawn in this delivery.",
+    "pathCompletion": "the Workspace form's completion list ('❯ extraA/   directory') and its footer '↑/↓ to navigate · Tab to complete · …' are not drawn; the footer stays '  Enter to add · Esc to cancel'.",
+    "otherRuleForms": "rule descriptions other than 'The Bash command {command}' and 'Any use of the {tool} tool', and malformed forms other than an unclosed parenthesis, follow the comparator's static reading and were not compared.",
+    "destinationEsc": "Esc at the destination list returns to the list (not measured)."
+  },
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-12)"
+}
