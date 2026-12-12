@@ -7,11 +7,13 @@
 mod common;
 
 use std::fs;
+use std::path::{Path, PathBuf};
 
 use common::json::{quote, Json};
 use common::mock::{tool_use_script, MockProvider};
 use common::shell::{
-    forward, keys, row, sleep, text, wait_exit, wait_for, Probe, PRODUCT, VERSION,
+    assert_screen, exit_by_ctrl_c_twice, forward, keys, row, sleep, text, wait_exit, wait_for,
+    Probe, PRODUCT, VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -331,4 +333,445 @@ fn the_shell_environment_names_the_settings_and_accepted_add_dir_folders() {
         "git tried ssh"
     );
     probe.assert_no_provider_request();
+}
+
+/// The title of the external imports dialog, with Ryuzi's file name (ADR 0043).
+const IMPORTS_TITLE: &str = "Allow external AGENTS.md file imports?";
+
+/// One case of fixtures/context/external-imports-dialog-120x40.json (evidence
+/// 5aa7fd02-34a6-476a-92d1-d81800d27dc4): its layout, whether the workspace is trusted and its
+/// project entry already says the warning was shown, the keys, the fixture's screen when the
+/// dialog shows, the approval written (none when no dialog shows) and the main request's sources,
+/// each a path with the placeholders `{home}`, `{ws}` and `{profile}` and its kind.
+struct ImportsCase {
+    name: &'static str,
+    layout: &'static str,
+    trusted: bool,
+    warning_shown: bool,
+    keys: &'static [&'static str],
+    screen: Option<&'static str>,
+    approved: Option<bool>,
+    sources: Vec<(String, &'static str)>,
+}
+
+impl ImportsCase {
+    fn shown(
+        name: &'static str,
+        layout: &'static str,
+        keys: &'static [&'static str],
+        screen: &'static str,
+        approved: bool,
+        sources: &[&str],
+    ) -> ImportsCase {
+        ImportsCase {
+            name,
+            layout,
+            trusted: true,
+            warning_shown: false,
+            keys,
+            screen: Some(screen),
+            approved: Some(approved),
+            sources: sources
+                .iter()
+                .map(|path| (path.to_string(), "project"))
+                .collect(),
+        }
+    }
+
+    fn not_shown(
+        name: &'static str,
+        layout: &'static str,
+        sources: &[(&str, &'static str)],
+    ) -> ImportsCase {
+        ImportsCase {
+            name,
+            layout,
+            trusted: true,
+            warning_shown: false,
+            keys: &[],
+            screen: None,
+            approved: None,
+            sources: sources
+                .iter()
+                .map(|(path, kind)| (path.to_string(), *kind))
+                .collect(),
+        }
+    }
+}
+
+/// The fixture's layouts with Ryuzi's names (ADR 0026): each file's path, with the placeholders,
+/// and its text. `home` is the home directory with forward slashes, for the absolute import.
+fn imports_layout(name: &str, home: &str) -> Vec<(String, String)> {
+    let ws = |text: &str| ("{ws}\\AGENTS.md".to_owned(), marker("ws-AGENTS.md") + text);
+    let file = |path: &str, tag: &str| (path.to_owned(), marker(tag));
+    match name {
+        "three" => vec![
+            ws(&format!(
+                "Parent-relative import: @../outside-rel.md\nAbsolute import outside: \
+                 @{home}/proj/outside-abs.md\nTilde import: @~/tilde.md\n"
+            )),
+            file("{home}\\proj\\outside-rel.md", "outside-rel.md"),
+            file("{home}\\proj\\outside-abs.md", "outside-abs.md"),
+            file("{home}\\tilde.md", "tilde.md"),
+        ],
+        "nine" => {
+            let imports: String = (1..=9)
+                .map(|n| format!("Import {n}: @../ext{n}.md\n"))
+                .collect();
+            let mut files = vec![ws(&imports)];
+            files.extend(
+                (1..=9).map(|n| file(&format!("{{home}}\\proj\\ext{n}.md"), &format!("ext{n}.md"))),
+            );
+            files
+        }
+        "rule" => vec![
+            ws(""),
+            (
+                "{ws}\\.ryuzi\\rules\\style.md".to_owned(),
+                marker("rule-style.md") + "Rule import outside: @../../../rule-outside.md\n",
+            ),
+            file("{home}\\proj\\rule-outside.md", "rule-outside.md"),
+        ],
+        "user" => vec![
+            (
+                "{profile}\\AGENTS.md".to_owned(),
+                marker("user-AGENTS.md") + "User tilde import: @~/tilde-user.md\n",
+            ),
+            file("{home}\\tilde-user.md", "tilde-user.md"),
+            ws(""),
+        ],
+        "inside" => vec![
+            ws("Inside import: @docs/inside.md\n"),
+            file("{ws}\\docs\\inside.md", "docs-inside.md"),
+        ],
+        other => panic!("no layout {other}"),
+    }
+}
+
+/// The rows of the fixture's dialog `screen`, whose keys count rows from 1, as indices from 0,
+/// with Ryuzi's names: AGENTS.md and .ryuzi/rules (ADR 0026) and Ryuzi for the comparator (ADR
+/// 0003). The security link row is left blank: what Ryuzi shows there is not decided (the
+/// fixture's ryuziDifference.open).
+fn imports_rows(screen: &str, home: &str) -> Vec<(usize, String)> {
+    let fixture = common::fixture("context/external-imports-dialog-120x40.json");
+    let dialog = &fixture["dialog"];
+    let mut rows: Vec<(usize, String)> = Vec::new();
+    let mut add = |rows_of: &Json, last: usize| {
+        let Json::Object(members) = rows_of else {
+            panic!("not an object")
+        };
+        for (key, text) in members {
+            let Some(number) = key.parse::<usize>().ok().filter(|row| *row <= last) else {
+                continue;
+            };
+            let text = text
+                .str()
+                .replace("{120 × '─'}", &"─".repeat(SIZE.0))
+                .replace("{home}", home)
+                .replace("CLAUDE.md", "AGENTS.md")
+                .replace(".claude/rules", ".ryuzi/rules")
+                .replace("Claude Code", PRODUCT);
+            let text = match text.trim() == "https://code.claude.com/docs/en/security" {
+                true => String::new(),
+                false => text,
+            };
+            rows.retain(|(row, _)| *row != number - 1);
+            rows.push((number - 1, text));
+        }
+    };
+    if screen != "screen.three" {
+        // Its rows 2 to 6 are as screen.three's.
+        add(&dialog["screen.three"], 6);
+    }
+    add(&dialog[screen], usize::MAX);
+    rows
+}
+
+/// The pointer's two rows, the No row and the Yes row below it.
+fn pointer(screen: &Json, name: &str) -> (String, String) {
+    let rows: Vec<String> = (0..SIZE.1).map(|index| row(screen, index)).collect();
+    let no = rows
+        .iter()
+        .position(|text| text.ends_with("No, disable external imports"))
+        .unwrap_or_else(|| panic!("{name}: no No row: {rows:#?}"));
+    (rows[no].clone(), rows[no + 1].clone())
+}
+
+/// Runs `case` in a fresh probe: the layout's files, the profile seeded as the case says, a
+/// launch at 120x40 that answers the dialog with the case's keys and sends one prompt; then
+/// checks the dialog's rows, the project entry's members and the main request's sources.
+fn run_imports_case(case: &ImportsCase) {
+    let name = case.name;
+    let probe = Probe::new();
+    let ws = probe.dir(r"home\proj\ws");
+    let home = probe.home.display().to_string();
+    let profile = probe.profile.display().to_string();
+    let ws_text = ws.display().to_string();
+    let place = |path: &str| {
+        path.replace("{ws}", &ws_text)
+            .replace("{home}", &home)
+            .replace("{profile}", &profile)
+    };
+    for (path, text) in imports_layout(case.layout, &forward(&probe.home)) {
+        let path = PathBuf::from(place(&path));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    let trusted: &[&Path] = if case.trusted { &[&ws] } else { &[] };
+    probe.seed_profile(trusted);
+    if case.warning_shown {
+        let key = forward(&ws);
+        probe.edit_global_state(|members| {
+            let projects = members
+                .iter_mut()
+                .find(|(name, _)| name == "projects")
+                .map(|(_, projects)| projects);
+            let Some(Json::Object(projects)) = projects else {
+                panic!("no projects object")
+            };
+            let entry = projects
+                .iter_mut()
+                .find(|(name, _)| *name == key)
+                .map(|(_, entry)| entry);
+            let Some(Json::Object(entry)) = entry else {
+                panic!("no project entry")
+            };
+            entry.push((
+                "hasAgentsMdExternalIncludesWarningShown".into(),
+                Json::Bool(true),
+            ));
+        });
+    }
+    probe.write_settings("{\"model\": \"claude-opus-5-5\"}\n");
+    let mock = MockProvider::start_with(&probe.dir("mock"), &[]);
+    let mut steps = Vec::new();
+    if !case.trusted {
+        steps.extend([
+            wait_for("trust-up", "Accessing workspace:"),
+            sleep("trust", 1200),
+            keys("trust-down", &["Down"]),
+            sleep("trust-down-shown", 1200),
+            keys("trust-yes", &["Enter"]),
+        ]);
+    }
+    if case.screen.is_some() {
+        steps.push(wait_for("dialog-up", IMPORTS_TITLE));
+        steps.push(sleep("dialog", 1200));
+    }
+    for (index, key) in case.keys.iter().enumerate() {
+        steps.push(keys(&format!("key-{index}"), &[key]));
+        steps.push(sleep(&format!("after-key-{index}"), 1200));
+    }
+    steps.extend([
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        sleep("idle", 1500),
+        text("prompt", "Reply with one line."),
+        keys("send", &["Enter"]),
+        wait_for("reply", "Mock reply."),
+        sleep("after reply", 1500),
+    ]);
+    steps.extend(exit_by_ctrl_c_twice());
+    let extra = [("ANTHROPIC_BASE_URL", mock.base_url())];
+    let capture = probe.launch_with(&[], &ws, SIZE, &steps, &extra);
+    assert_eq!(capture.exit_code(), 0, "{name}");
+
+    match case.screen {
+        Some(screen) => {
+            let dialog = capture.screen("dialog");
+            assert_screen(dialog, &imports_rows(screen, &home), name);
+            let no = (
+                "  ❯ No, disable external imports".to_owned(),
+                "    Yes, allow external imports".to_owned(),
+            );
+            let yes = (
+                "    No, disable external imports".to_owned(),
+                "  ❯ Yes, allow external imports".to_owned(),
+            );
+            assert_eq!(pointer(dialog, name), no, "{name}");
+            // Down moves the pointer to Yes, and Up back to No.
+            for (index, key) in case.keys.iter().enumerate() {
+                let wanted = match *key {
+                    "Down" => &yes,
+                    "Up" => &no,
+                    _ => break,
+                };
+                let after = capture.screen(&format!("after-key-{index}"));
+                assert_eq!(&pointer(after, name), wanted, "{name}: after {key}");
+            }
+        }
+        None => assert!(
+            capture.screens().all(|screen| !screen["rows"]
+                .strings()
+                .iter()
+                .any(|text| text.contains(IMPORTS_TITLE))),
+            "{name}: the dialog was shown"
+        ),
+    }
+    // The dialog is erased once answered.
+    assert!(
+        !capture
+            .transcript()
+            .iter()
+            .any(|text| text.contains(IMPORTS_TITLE)),
+        "{name}: the dialog was left on the main screen"
+    );
+
+    let state = probe.global_state();
+    let entry = &state["projects"][forward(&ws).as_str()];
+    assert_eq!(
+        entry.get("hasTrustDialogAccepted"),
+        Some(&Json::Bool(true)),
+        "{name}"
+    );
+    let warning = case.approved.is_some() || case.warning_shown;
+    assert_eq!(
+        entry.get("hasAgentsMdExternalIncludesWarningShown"),
+        warning.then_some(&Json::Bool(true)),
+        "{name}"
+    );
+    assert_eq!(
+        entry.get("hasAgentsMdExternalIncludesApproved"),
+        case.approved.map(Json::Bool).as_ref(),
+        "{name}"
+    );
+
+    let bodies: Vec<Json> = mock
+        .log()
+        .iter()
+        .filter(|record| record["type"].str() == "request")
+        .map(|record| Json::parse(record["bodyUtf8"].str()))
+        .collect();
+    assert_eq!(bodies.len(), 1, "{name}");
+    let found: Vec<(String, String)> = sources(&bodies[0])
+        .into_iter()
+        .map(|(path, kind, _)| (path, kind))
+        .collect();
+    let wanted: Vec<(String, String)> = case
+        .sources
+        .iter()
+        .map(|(path, kind)| (place(path), kind.to_string()))
+        .collect();
+    assert_eq!(found, wanted, "{name}");
+    probe.assert_no_provider_request();
+}
+
+/// The dialog of the 'three' layout and each way of answering it: Enter on the default No, Down
+/// and Enter for Yes, Esc, and Down, Up and Enter; and after the trust dialog's Yes in an
+/// untrusted workspace. No writes approval false and sends only the importing file; Yes writes
+/// true and sends the imports after it, in import order; each choice marks the warning shown.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_imports_dialog_asks_once_and_keeps_the_answer() {
+    let only = ["{ws}\\AGENTS.md"];
+    let all = [
+        "{ws}\\AGENTS.md",
+        "{home}\\proj\\outside-rel.md",
+        "{home}\\proj\\outside-abs.md",
+        "{home}\\tilde.md",
+    ];
+    let mut untrusted = ImportsCase::shown(
+        "untrusted workspace, trust Yes, then Enter",
+        "three",
+        &["Enter"],
+        "screen.three",
+        false,
+        &only,
+    );
+    untrusted.trusted = false;
+    let cases = [
+        ImportsCase::shown("Enter", "three", &["Enter"], "screen.three", false, &only),
+        ImportsCase::shown(
+            "Down, Enter",
+            "three",
+            &["Down", "Enter"],
+            "screen.three",
+            true,
+            &all,
+        ),
+        ImportsCase::shown("Esc", "three", &["Esc"], "screen.three", false, &only),
+        ImportsCase::shown(
+            "Down, Up, Enter",
+            "three",
+            &["Down", "Up", "Enter"],
+            "screen.three",
+            false,
+            &only,
+        ),
+        untrusted,
+    ];
+    for case in &cases {
+        run_imports_case(case);
+    }
+}
+
+/// Nine imports list the first six and two summary rows, and Yes sends all nine; a rules file's
+/// import is resolved from the rules file's folder and listed the same way.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_imports_dialog_lists_many_imports_and_a_rules_files() {
+    let mut nine = vec!["{ws}\\AGENTS.md".to_owned()];
+    nine.extend((1..=9).map(|n| format!("{{home}}\\proj\\ext{n}.md")));
+    let nine: Vec<&str> = nine.iter().map(String::as_str).collect();
+    let rule = [
+        "{ws}\\AGENTS.md",
+        "{ws}\\.ryuzi\\rules\\style.md",
+        "{home}\\proj\\rule-outside.md",
+    ];
+    let cases = [
+        ImportsCase::shown(
+            "nine imports",
+            "nine",
+            &["Down", "Enter"],
+            "screen.nine",
+            true,
+            &nine,
+        ),
+        ImportsCase::shown(
+            "rules file import",
+            "rule",
+            &["Down", "Enter"],
+            "screen.rule",
+            true,
+            &rule,
+        ),
+    ];
+    for case in &cases {
+        run_imports_case(case);
+    }
+}
+
+/// No dialog shows when the warning was shown before, when only the user's file imports from
+/// outside, or when the imports stay inside the workspace; the project entry gains no member.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_imports_dialog_is_not_shown_without_a_project_import_to_approve() {
+    let mut warned = ImportsCase::not_shown(
+        "warning already shown",
+        "three",
+        &[("{ws}\\AGENTS.md", "project")],
+    );
+    warned.warning_shown = true;
+    let cases = [
+        warned,
+        ImportsCase::not_shown(
+            "only the user file imports outside",
+            "user",
+            &[
+                ("{profile}\\AGENTS.md", "user"),
+                ("{home}\\tilde-user.md", "user"),
+                ("{ws}\\AGENTS.md", "project"),
+            ],
+        ),
+        ImportsCase::not_shown(
+            "an import inside the workspace",
+            "inside",
+            &[
+                ("{ws}\\AGENTS.md", "project"),
+                ("{ws}\\docs\\inside.md", "project"),
+            ],
+        ),
+    ];
+    for case in &cases {
+        run_imports_case(case);
+    }
 }

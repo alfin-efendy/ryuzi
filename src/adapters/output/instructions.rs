@@ -38,6 +38,8 @@ pub struct ScopedRule {
 pub struct Loaded {
     pub sources: Vec<Instruction>,
     pub scoped: Vec<ScopedRule>,
+    /// The files imported from outside the working directory.
+    pub external: Vec<PathBuf>,
 }
 
 /// Where the files are looked for, and whether imports may leave the working directory.
@@ -354,6 +356,7 @@ fn key(path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::profile::tests::Scratch;
     use super::*;
 
     #[test]
@@ -371,6 +374,77 @@ mod tests {
         assert_eq!(
             relative(Path::new(r"D:\h\ws"), Path::new(r"D:\h\ws\src\lib.rs")),
             "src/lib.rs"
+        );
+    }
+
+    /// The imports the external imports dialog lists (ADR 0043,
+    /// fixtures/context/external-imports-dialog-120x40.json): the files a project or rules file
+    /// brings in from outside the working directory, in import order, with what they import from
+    /// outside in turn; not the user file's, nor those that stay inside. Without the approval
+    /// none of them loads.
+    #[test]
+    fn imports_from_outside_are_listed_for_the_approval() {
+        let scratch = Scratch::new("external-imports");
+        let home = scratch.0.join("home");
+        let ws = home.join(r"proj\ws");
+        let profile = scratch.0.join("profile");
+        let files = [
+            (
+                ws.join("AGENTS.md"),
+                "ws\nParent: @../outside-rel.md\nTilde: @~/tilde.md\nInside: @docs/in.md\n",
+            ),
+            (
+                home.join(r"proj\outside-rel.md"),
+                "rel\nNext: @../next.md\n",
+            ),
+            (home.join("next.md"), "next\n"),
+            (home.join("tilde.md"), "tilde\n"),
+            (ws.join(r"docs\in.md"), "in\n"),
+            (
+                ws.join(r".ryuzi\rules\style.md"),
+                "rule\nRule: @../../../rule-outside.md\n",
+            ),
+            (home.join(r"proj\rule-outside.md"), "rule outside\n"),
+            (profile.join("AGENTS.md"), "user\nUser: @~/user-import.md\n"),
+            (home.join("user-import.md"), "user import\n"),
+        ];
+        for (path, text) in &files {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        let places = |approved| Places {
+            working: &ws,
+            user: Some(&profile),
+            home: Some(&home),
+            approved,
+            additional: &[],
+        };
+        let approved = load(&places(true));
+        assert_eq!(
+            approved.external,
+            [
+                home.join(r"proj\outside-rel.md"),
+                home.join("next.md"),
+                home.join("tilde.md"),
+                home.join(r"proj\rule-outside.md"),
+            ]
+        );
+        let unapproved = load(&places(false));
+        assert!(unapproved.external.is_empty());
+        let paths: Vec<&Path> = unapproved
+            .sources
+            .iter()
+            .map(|source| source.path.as_path())
+            .collect();
+        assert_eq!(
+            paths,
+            [
+                profile.join("AGENTS.md").as_path(),
+                &home.join("user-import.md"),
+                &ws.join("AGENTS.md"),
+                &ws.join(r"docs\in.md"),
+                &ws.join(r".ryuzi\rules\style.md"),
+            ]
         );
     }
 }

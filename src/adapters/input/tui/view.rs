@@ -133,6 +133,16 @@ pub fn add_directory_dialog(width: usize, folder: &Path, focus: usize, armed: bo
     rows
 }
 
+/// The external imports dialog's rows.
+pub fn external_imports_dialog(
+    _width: usize,
+    _imports: &[std::path::PathBuf],
+    _focus: usize,
+    _armed: bool,
+) -> Vec<String> {
+    Vec::new()
+}
+
 /// The line a launch leaves on the main screen once the add-directory dialog was declined, where
 /// the dialog was (P21 differential, read-outside-prompt-120x40's cases[2]: 'Starting without
 /// {folder}…' on the main screen's first row after the comparator ended).
@@ -1961,6 +1971,76 @@ mod tests {
         assert_eq!(rows[last], " Enter to confirm · Esc to exit");
         let yes = add_directory_dialog(120, Path::new(r"D:\p\outside"), 1, false);
         assert_eq!(yes[last - 2], " ❯ Yes, add it");
+    }
+
+    /// fixtures/context/external-imports-dialog-120x40.json, screen.three, with Ryuzi's names
+    /// (ADR 0043): the rows from the blank row above the rule to the footer, No first and
+    /// focused; the security link row is blank, as what Ryuzi shows there is not decided.
+    #[test]
+    fn the_external_imports_dialog_lists_the_imports() {
+        let imports: Vec<PathBuf> = ["proj\\outside-rel.md", "proj\\outside-abs.md", "tilde.md"]
+            .iter()
+            .map(|name| PathBuf::from(format!(r"D:\h\{name}")))
+            .collect();
+        let rows = external_imports_dialog(120, &imports, 0, false);
+        let wanted = [
+            String::new(),
+            rule(120),
+            "  Allow external AGENTS.md file imports?".into(),
+            String::new(),
+            "  This project's AGENTS.md or .ryuzi/rules imports files outside the current working \
+             directory. Never allow this for"
+                .into(),
+            "  third-party repositories.".into(),
+            String::new(),
+            "  External imports:".into(),
+            r"    D:\h\proj\outside-rel.md".into(),
+            r"    D:\h\proj\outside-abs.md".into(),
+            r"    D:\h\tilde.md".into(),
+            String::new(),
+            "  Important: Only use Ryuzi with files you trust. Accessing untrusted files may pose \
+             security risks"
+                .into(),
+            String::new(),
+            String::new(),
+            "  ❯ No, disable external imports".into(),
+            "    Yes, allow external imports".into(),
+            String::new(),
+            "  Enter to confirm · Esc to disable".into(),
+        ];
+        assert_eq!(rows, wanted);
+        let yes = external_imports_dialog(120, &imports, 1, false);
+        assert_eq!(yes[15], "    No, disable external imports");
+        assert_eq!(yes[16], "  ❯ Yes, allow external imports");
+        let armed = external_imports_dialog(120, &imports, 0, true);
+        assert_eq!(armed[18], format!("  {CTRL_C_HINT}"));
+    }
+
+    /// screen.nine: more than eight imports list the first six and two summary rows; up to
+    /// eight are all listed (static reading only).
+    #[test]
+    fn the_external_imports_dialog_summarizes_more_than_eight() {
+        let imports = |count: usize| -> Vec<PathBuf> {
+            (1..=count)
+                .map(|n| PathBuf::from(format!(r"D:\h\proj\ext{n}.md")))
+                .collect()
+        };
+        let rows = external_imports_dialog(120, &imports(9), 0, false);
+        assert_eq!(rows[7], "  External imports:");
+        assert_eq!(rows[8], r"    D:\h\proj\ext1.md");
+        assert_eq!(rows[13], r"    D:\h\proj\ext6.md");
+        assert_eq!(rows[14], "    … +3 imports not shown.");
+        assert_eq!(
+            rows[15],
+            "    Yes covers those too, plus any this project adds later."
+        );
+        assert_eq!(rows[16], "");
+        assert_eq!(rows[20], "  ❯ No, disable external imports");
+        assert_eq!(rows[23], "  Enter to confirm · Esc to disable");
+        assert_eq!(rows.len(), 24);
+        let eight = external_imports_dialog(120, &imports(8), 0, false);
+        assert_eq!(eight[15], r"    D:\h\proj\ext8.md");
+        assert_eq!(eight[16], "");
     }
 
     /// fixtures/authorization/read-outside-prompt-120x40.json, cases[2] and its outsideLength

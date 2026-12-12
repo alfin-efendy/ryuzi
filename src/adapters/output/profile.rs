@@ -396,6 +396,14 @@ fn trusts(state: &Map<String, Value>, workspace: &Path) -> bool {
         == Some(&Value::Bool(true))
 }
 
+/// Whether the `projects` entry of `folder` holds an answer to the external imports dialog.
+fn imports_answered(_state: &Map<String, Value>, _folder: &Path) -> bool {
+    false
+}
+
+/// Keeps an answer to the external imports dialog in the `projects` entry of `folder`.
+fn add_imports_answer(_state: &mut Map<String, Value>, _folder: &Path, _approved: bool) {}
+
 /// Marks this Workspace trusted and keeps every other key.
 fn add_trust(state: &mut Map<String, Value>, workspace: &Path) {
     let projects = state
@@ -461,6 +469,54 @@ pub(crate) mod tests {
         let mut state = object(r#"{"projects": []}"#);
         add_trust(&mut state, Path::new(r"D:\w\A"));
         assert!(trusts(&state, Path::new(r"D:\w\A")));
+    }
+
+    /// ADR 0043 and fixtures/context/external-imports-dialog-120x40.json's projectEntryAfter: an
+    /// answer to the external imports dialog keeps the choice and marks the warning shown, after
+    /// the entry's other members; an entry with either member true is not asked again.
+    #[test]
+    fn the_imports_answer_is_kept_in_the_projects_entry() {
+        let folder = Path::new(r"D:\w\A");
+        let mut state = object(r#"{"projects": {"D:/w/A": {"hasTrustDialogAccepted": true}}}"#);
+        assert!(!imports_answered(&state, folder));
+        add_imports_answer(&mut state, folder, false);
+        let entry = state["projects"]["D:/w/A"].as_object().unwrap();
+        let members: Vec<(&str, &Value)> = entry
+            .iter()
+            .map(|(key, value)| (key.as_str(), value))
+            .collect();
+        assert_eq!(
+            members,
+            [
+                ("hasTrustDialogAccepted", &Value::Bool(true)),
+                ("hasAgentsMdExternalIncludesApproved", &Value::Bool(false)),
+                (
+                    "hasAgentsMdExternalIncludesWarningShown",
+                    &Value::Bool(true)
+                ),
+            ]
+        );
+        assert!(imports_answered(&state, folder));
+        add_imports_answer(&mut state, folder, true);
+        assert_eq!(
+            state["projects"]["D:/w/A"]["hasAgentsMdExternalIncludesApproved"],
+            Value::Bool(true)
+        );
+        let approved =
+            object(r#"{"projects": {"D:/w/B": {"hasAgentsMdExternalIncludesApproved": true}}}"#);
+        assert!(imports_answered(&approved, Path::new(r"D:\w\B")));
+        let declined =
+            object(r#"{"projects": {"D:/w/B": {"hasAgentsMdExternalIncludesApproved": false}}}"#);
+        assert!(!imports_answered(&declined, Path::new(r"D:\w\B")));
+        let mut empty = object("{}");
+        add_imports_answer(&mut empty, Path::new(r"D:\w\C"), true);
+        assert_eq!(
+            Value::Object(empty),
+            json!({"projects": {"D:/w/C": {
+                "hasAgentsMdExternalIncludesApproved": true,
+                "hasAgentsMdExternalIncludesWarningShown": true
+            }}})
+        );
     }
 
     /// A directory of its own under the test root, removed with its contents when dropped.
