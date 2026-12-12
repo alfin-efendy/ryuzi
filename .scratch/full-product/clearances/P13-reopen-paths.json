@@ -1,0 +1,33 @@
+{
+  "ticket": "P13",
+  "entry": "Only the reopen paths these cases need: --continue and --resume <id> in the shapes of print-continue and print-resume. Names, titles, pickers and forks stay with P14 and P15; fork ancestry follows ADR 0027 where a fixture needs it.",
+  "seam": "S1 (piped streams, exit status, refusals), S3 (the requests) and S4 (the journals of two workspaces in one profile)",
+  "conditions": "Print mode accepts `-c`/`--continue` and `--resume <value>`/`-r <value>` (one of them, once) with the print options it already takes. print-continue.json: `-c -p` continues the newest Session of the working directory's project (the journal modified last), with the same session_id, records appended to the same file, the new prompt's parent at the previous leaf and the full history sent; in a workspace with no Session it silently starts a new one (exit 0, no notice); a later `-c` in the first workspace continues that workspace's Session, and the other journal stays unchanged byte for byte. print-resume.json: `--resume {S1} -p` behaves as `-c` for that Session, also from another workspace, where the original file is appended and no journal is written under the other workspace's key. A UUID (8-4-4-4-12 hexadecimal digits) that names no Session prints 'No conversation found with session ID: {id}' and LF on stderr; any other value prints 'Error: --resume requires a valid session ID or session title when used with --print. Usage: ryuzi -p --resume <session-id|title>. Provided value \"{value}\" is not a UUID and does not match any session title.' and LF ('claude' substituted, ADR 0001; no Session has a title until P14); each refusal exits 1 with empty stdout, also with --output-format json, sends no request and changes no file, the temporary directory's empty ryuzi/ folder aside (ADR 0019). The refusals come after the input checks and before the Model check (ADR 0020), whose order the fixtures do not measure. Interactive `--continue` and `--resume <id>` reopen the same way (P13-reopen-unknown-outcome.json, P13-esc-and-reopen.json); an interactive `--resume` of an unknown ID is refused with the same line on the main screen and exit 1.",
+  "evidence": {
+    "F06": [
+      "fixtures/sessions/print-continue.json", "evidence db244beb-e0a8-444e-9c2c-d1dffcad53f5",
+      "fixtures/sessions/print-resume.json", "evidence b98d523e-092b-4365-bab6-1c329e6d6901",
+      "docs/adr/0001-parity-contract.md", "docs/adr/0019-leave-at-most-an-empty-ryuzi-temporary-directory.md",
+      "docs/adr/0020-require-a-configured-model-in-print-mode.md", "docs/adr/0027-record-fork-ancestry-as-the-comparator-does.md (no fork is in scope)"
+    ]
+  },
+  "gates": ["D0"],
+  "predecessors": [],
+  "builtOn": "p20/w9-p20-tool-loop-approvals at f650096 (see P13.json)",
+  "testName": "print_continues_the_working_directorys_newest_session; print_resumes_a_session_by_id_from_any_workspace_and_refuses_unknown_values; print_session_options_parse_in_the_print_lists",
+  "read": ["fixtures/sessions/print-continue.json", "fixtures/sessions/print-resume.json"],
+  "tests": ["tests/sessions.rs", "src/adapters/input/cli.rs", "src/adapters/input/session.rs"],
+  "source": ["src/adapters/input/cli.rs", "src/adapters/input/session.rs", "src/adapters/input/print.rs", "src/adapters/output/journal.rs", "src/main.rs"],
+  "narrowed": {
+    "cost": "total_cost_usd stays 0 on every step (ADR 0020: no cost without a price list), where the comparator reports the Session's running total.",
+    "directoryChange": "print-resume.json step 7's system message about the changed working directory and its environment attachment are not sent or recorded: Ryuzi sends no environment context in print mode yet (the bundled wording is the comparator's, and the context family is P-tickets' of F07). Unverified.",
+    "comparatorRecords": "the comparator's mode, queue-operation, api-request and cost-state records and its empty memory/ folder per project are its private layout (ADR 0010).",
+    "titles": "a non-UUID value is never matched against titles (P14), the picker for a bare --resume is P14's, forks and --session-id are P15's.",
+    "streamJson": "-c and --resume with stream-json output or input stay unimplemented (the parser's stream-json lists are the fixtures' exact lists); not covered by the fixtures.",
+    "interactiveSessionsInPrint": "whether print `-c` continues an interactive Session is not covered by the fixtures; Ryuzi's print `-c` takes the newest journal of the project of either kind. Unverified; raised for C06.",
+    "freshProfile": "after a refusal in a fresh profile the comparator leaves its global configuration (.claude.json, backups/, an empty sessions/); Ryuzi leaves nothing in the profile, as its other print refusals do (P05)."
+  },
+  "differential": "evidence 3cc1f419-b4cc-491a-b920-69a12d728110 checked 1a50458 (batch print-b1) and 5fe7404 (batch print-b3, the final commit), with the same outcomes (batch print-b1, cases continue, resume, fresh_unknown and fresh_malformed, one run per side): every step's exit status, stderr bytes (with ADR 0001's command name), JSON result (result, num_turns, is_error, subtype), session naming (continue: S1, S1, S2, S1; resume: S1 from ws-a and from ws-b) and request messages match. The four refusals print the same line with exit 1, empty stdout and no request in text and JSON output; that they change no file is checked by print_resumes_a_session_by_id_from_any_workspace_and_refuses_unknown_values, not by this differential. The comparator's system message about the changed working directory (resume step 7) is left out of the comparison, as narrowed.directoryChange says.",
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-09)"
+}

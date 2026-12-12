@@ -683,6 +683,12 @@ impl Chat {
         self.session.fail();
     }
 
+    /// The Session reopened from its journal holds `history`, which the next prompt's request
+    /// carries before it.
+    pub fn restore(&mut self, history: Vec<Message>) {
+        self.session.restore(history);
+    }
+
     pub fn active(&self) -> Option<&ModelRef> {
         self.session.active()
     }

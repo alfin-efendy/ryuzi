@@ -29,15 +29,17 @@ pub enum Invocation {
         verbose: bool,
     },
     Help,
-    /// No arguments, only `--disable-slash-commands`, or only `--model` and its value: the
-    /// interactive shell, with or without its commands, and the Model the option names.
+    /// No arguments, only `--disable-slash-commands`, only `--model` and its value, or only
+    /// `--continue` or `--resume <id>`: the interactive shell, with or without its commands, the
+    /// Model the option names and the Session it opens.
     Interactive {
         slash_commands: bool,
         model: Option<String>,
         /// `--permission-mode`.
         permissions: Launch,
+        reopen: Reopen,
     },
-    /// One prompt, answered on stdout without a session.
+    /// One prompt, answered on stdout in a Session.
     Print(PrintOptions),
     /// A start-up check of an option failed, of one hidden from help or of print mode's input
     /// format: `message` on stderr, nothing on stdout, and `status`. With `set_up`, the comparator
@@ -90,6 +92,8 @@ pub struct PrintOptions {
     pub permissions: Launch,
     /// The system prompt options, their files not read yet.
     pub system: SystemPrompt,
+    /// `-c` or `--resume <value>`.
+    pub reopen: Reopen,
 }
 
 /// What the system prompt options give (fixtures/context/system-prompt-options-print.json): the
@@ -100,6 +104,18 @@ pub struct SystemPrompt {
     pub replace_file: Option<String>,
     pub append: Option<String>,
     pub append_file: Option<String>,
+}
+
+/// The Session a launch opens.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Reopen {
+    /// A new Session.
+    #[default]
+    New,
+    /// `-c`, `--continue`: the working directory's newest Session.
+    Continue,
+    /// `-r <value>`, `--resume <value>`: the Session the value names.
+    Resume(String),
 }
 
 /// The `--permission-mode` choices help and the parser error list (ADR 0025: no `auto`).
@@ -199,17 +215,26 @@ impl fmt::Display for UsageError {
 pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
     let args: Option<Vec<&str>> = args.iter().map(|arg| arg.to_str()).collect();
     let version = |verbose| Ok(Invocation::Version { verbose });
-    match args.as_deref() {
-        Some([]) => Ok(Invocation::Interactive {
+    let shell = |reopen| {
+        Ok(Invocation::Interactive {
             slash_commands: true,
             model: None,
             permissions: Launch::default(),
-        }),
+            reopen,
+        })
+    };
+    match args.as_deref() {
+        Some([]) => shell(Reopen::New),
         Some(["--disable-slash-commands"]) => Ok(Invocation::Interactive {
             slash_commands: false,
             model: None,
             permissions: Launch::default(),
+            reopen: Reopen::New,
         }),
+        Some(["--continue" | "-c"]) => shell(Reopen::Continue),
+        Some(["--resume" | "-r", id]) if !id.is_empty() && !id.starts_with('-') => {
+            shell(Reopen::Resume(id.to_string()))
+        }
         // The shell starts in the default mode only. Plan mode's start is characterized
         // (fixtures/authorization/plan-mode-120x40.json, ADR 0041) but its two-choice prompt,
         // plan file and dialog are not delivered, so it is refused until they are; a start in
@@ -223,6 +248,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
                     mode: Some(Mode::Default),
                     ..Launch::default()
                 },
+                reopen: Reopen::New,
             }),
             _ => Ok(Invocation::Unsupported),
         },
@@ -234,6 +260,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
                 slash_commands: true,
                 model: Some(model.to_string()),
                 permissions: Launch::default(),
+                reopen: Reopen::New,
             })
         }
         Some(["--version" | "-v" | "-V"]) => version(false),
@@ -301,8 +328,9 @@ const STREAM_JSON_INPUT: &str =
     "Error: --input-format=stream-json requires output-format=stream-json.";
 
 /// A print argument list, read as the comparator's parser reads it: `-p` once or more, or
-/// `--print` once, at most one prompt argument, `--model` with a value, and `--output-format` and
-/// `--input-format` with a value each, in any order. Each format value is checked against its
+/// `--print` once, at most one prompt argument, `--model` with a value, `-c` or `--resume` with a
+/// value once (fixtures/sessions/print-continue.json, print-resume.json), and `--output-format`
+/// and `--input-format` with a value each, in any order. Each format value is checked against its
 /// choices as it is read, so the first invalid one is reported before the rest of the list is
 /// looked at.
 ///
@@ -322,6 +350,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let mut verbose = false;
     let mut permissions = Launch::default();
     let mut system = SystemPrompt::default();
+    let mut reopens = vec![];
     let mut words = args.iter().copied().peekable();
     while let Some(word) = words.next() {
         let (values, option, choices) = match word {
@@ -329,6 +358,19 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                 flags.push(word);
                 continue;
             }
+            "-c" | "--continue" => {
+                reopens.push(Reopen::Continue);
+                continue;
+            }
+            // `--resume` without a value, which the comparator answers with its own refusal, is
+            // P14's (fixtures/sessions/print-resume-by-title.json).
+            "-r" | "--resume" => match words.next() {
+                Some(value) if !value.is_empty() && !value.starts_with('-') => {
+                    reopens.push(Reopen::Resume(value.to_owned()));
+                    continue;
+                }
+                _ => return Ok(Invocation::Unsupported),
+            },
             "--verbose" => {
                 verbose = true;
                 continue;
@@ -426,6 +468,12 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         [model] => Some(model.to_string()),
         _ => return Ok(Invocation::Unsupported),
     };
+    // Both, or one twice, are not measured.
+    let reopen = match reopens.as_slice() {
+        [] => Reopen::New,
+        [one] => one.clone(),
+        _ => return Ok(Invocation::Unsupported),
+    };
     let long = match flags.as_slice() {
         ["--print"] => true,
         _ if flags.iter().all(|flag| *flag == "-p") => false,
@@ -475,6 +523,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         verbose,
         permissions,
         system,
+        reopen,
     }))
 }
 
@@ -549,6 +598,7 @@ fn interactive_with_directories(args: &[&str]) -> Option<Result<Invocation, Usag
         slash_commands: true,
         model: None,
         permissions,
+        reopen: Reopen::New,
     }))
 }
 
@@ -859,5 +909,45 @@ mod tests {
             parsed(&["--add-dir", "x", "--permission-mode", "plan"]),
             Ok(Invocation::Unsupported)
         ));
+    }
+
+    fn reopen_of(args: &[&str]) -> Option<Reopen> {
+        match parsed(args).unwrap_or_else(|error| panic!("{args:?}: {error}")) {
+            Invocation::Print(options) => Some(options.reopen),
+            Invocation::Interactive { reopen, .. } => Some(reopen),
+            _ => None,
+        }
+    }
+
+    /// fixtures/sessions/print-continue.json and print-resume.json: `-c` and `--resume <value>`
+    /// join the print lists in any position, once; interactive `--continue` and `--resume <id>`
+    /// stand alone. A bare `--resume` (P14's picker and refusal), both options, or either twice,
+    /// are not implemented yet.
+    #[test]
+    fn print_session_options_parse_in_the_print_lists() {
+        let resume = |id: &str| Some(Reopen::Resume(id.to_owned()));
+        let cases: [(&[&str], Option<Reopen>); 12] = [
+            (&["-p", "x"], Some(Reopen::New)),
+            (
+                &["-c", "-p", "x", "--output-format", "json"],
+                Some(Reopen::Continue),
+            ),
+            (&["-p", "x", "--continue"], Some(Reopen::Continue)),
+            (&["--resume", "S1", "-p", "x"], resume("S1")),
+            (
+                &["-p", "x", "-r", "not-a-session", "--output-format", "json"],
+                resume("not-a-session"),
+            ),
+            (&["--resume", "-p", "x"], None),
+            (&["-c", "--resume", "S1", "-p", "x"], None),
+            (&["-c", "-c", "-p", "x"], None),
+            (&["--continue"], Some(Reopen::Continue)),
+            (&["-c"], Some(Reopen::Continue)),
+            (&["--resume", "S1"], resume("S1")),
+            (&["--resume"], None),
+        ];
+        for (args, expected) in cases {
+            assert_eq!(reopen_of(args), expected, "{args:?}");
+        }
     }
 }

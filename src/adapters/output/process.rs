@@ -1,6 +1,7 @@
-//! What the boot record needs to know about this machine: whether a process id still names a
-//! running process, the host name, the platform name and the time; the local time of day a
-//! finished Turn shows; and the console's control events, which interrupt print mode's Turn.
+//! What the boot record and the Session journal's lock need to know about this machine: whether
+//! a process id still names a running process and when that process started, the host name, the
+//! platform name and the time; the local time of day a finished Turn shows; and the console's
+//! control events, which interrupt print mode's Turn.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -11,13 +12,40 @@ pub fn now_ms() -> u64 {
         .map_or(0, |since| since.as_millis() as u64)
 }
 
+/// `ms` since the Unix epoch as `YYYY-MM-DDTHH:MM:SS.mmmZ`.
+pub fn iso_time(ms: u64) -> String {
+    let (days, of_day) = (ms / 86_400_000, ms % 86_400_000);
+    // Days to a civil date in the proleptic Gregorian calendar, by 400-year eras of 146097 days
+    // that start on 1 March.
+    let days = days as i64 + 719_468;
+    let era = days.div_euclid(146_097);
+    let of_era = days.rem_euclid(146_097);
+    let year_of_era = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
+    let of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let march_month = (5 * of_year + 2) / 153;
+    let day = of_year - (153 * march_month + 2) / 5 + 1;
+    let month = if march_month < 10 {
+        march_month + 3
+    } else {
+        march_month - 9
+    };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
+        of_day / 3_600_000,
+        of_day / 60_000 % 60,
+        of_day / 1000 % 60,
+        of_day % 1000
+    )
+}
+
 /// The platform a boot record names.
 pub fn platform() -> &'static str {
     std::env::consts::OS
 }
 
 #[cfg(windows)]
-pub use windows::{gone, host_name, interrupt_on_console_events, local_time};
+pub use windows::{gone, host_name, interrupt_on_console_events, local_time, started};
 
 #[cfg(windows)]
 mod windows {
@@ -37,6 +65,13 @@ mod windows {
     extern "system" {
         fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
         fn GetExitCodeProcess(process: *mut c_void, code: *mut u32) -> i32;
+        fn GetProcessTimes(
+            process: *mut c_void,
+            creation: *mut u64,
+            exit: *mut u64,
+            kernel: *mut u64,
+            user: *mut u64,
+        ) -> i32;
         fn CloseHandle(handle: *mut c_void) -> i32;
         fn GetLastError() -> u32;
         fn GetComputerNameExW(format: i32, buffer: *mut u16, size: *mut u32) -> i32;
@@ -71,6 +106,24 @@ mod windows {
             CTRL_BREAK_EVENT => std::process::exit(0),
             _ => 0,
         }
+    }
+
+    /// When the process `pid` names started, in 100-nanosecond intervals since 1601, which tells
+    /// a process from a later one given the same id; `None` when it cannot be opened.
+    pub fn started(pid: u32) -> Option<u64> {
+        // SAFETY: OpenProcess takes plain values and returns a handle or null.
+        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if process.is_null() {
+            return None;
+        }
+        let (mut creation, mut exit, mut kernel, mut user) = (0, 0, 0, 0);
+        // SAFETY: `process` is a valid handle opened above; each FILETIME is a u64 valid for
+        // writes.
+        let read =
+            unsafe { GetProcessTimes(process, &mut creation, &mut exit, &mut kernel, &mut user) };
+        // SAFETY: the handle was opened above and is closed once.
+        unsafe { CloseHandle(process) };
+        (read != 0).then_some(creation)
     }
 
     /// Whether `pid` no longer names a running process. A process this one may not open, such
@@ -122,6 +175,20 @@ pub fn gone(pid: u32) -> bool {
     !std::path::Path::new(&format!("/proc/{pid}")).exists()
 }
 
+/// When the process `pid` names started, in clock ticks since boot; `None` when it is not known.
+#[cfg(not(windows))]
+pub fn started(pid: u32) -> Option<u64> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // The fields after the command name, which ends with the last ')'; the start time is the
+    // 22nd field, the 20th after it.
+    stat.rsplit_once(')')?
+        .1
+        .split_whitespace()
+        .nth(19)?
+        .parse()
+        .ok()
+}
+
 #[cfg(not(windows))]
 pub fn host_name() -> String {
     std::env::var("HOSTNAME").unwrap_or_default()
@@ -160,6 +227,25 @@ mod tests {
         let pid = child.id();
         child.wait().unwrap();
         assert!(gone(pid));
+    }
+
+    /// A running process has a start time, the same each time it is read.
+    #[test]
+    fn a_running_process_keeps_its_start_time() {
+        let own = started(std::process::id());
+        assert!(own.is_some());
+        assert_eq!(started(std::process::id()), own);
+    }
+
+    #[test]
+    fn iso_times_are_utc_with_milliseconds() {
+        assert_eq!(iso_time(0), "1970-01-01T00:00:00.000Z");
+        assert_eq!(iso_time(1_733_616_000_123), "2024-12-08T00:00:00.123Z");
+        assert_eq!(
+            iso_time(951_782_400_000 + 3_723_004),
+            "2000-02-29T01:02:03.004Z"
+        );
+        assert_eq!(iso_time(4_102_444_799_999), "2099-12-31T23:59:59.999Z");
     }
 
     #[cfg(windows)]

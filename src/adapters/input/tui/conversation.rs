@@ -19,10 +19,13 @@ use crate::application::chat::{
     BareLogout, Chat, Credential, Delta, LoggedIn, LoginError, LogoutError, Outgoing,
 };
 use crate::application::retry::{Interrupt, Retrying};
+use crate::application::session::Recorder;
 use crate::application::tools::{
     self, run_turn, Actions, Answer, Cancel, Effects, Offer, Question, Report, Step, INTERRUPTED,
+    REJECTED,
 };
-use crate::domain::action::{Content, ToolUse};
+use crate::domain::action::{Content, Outcome, ToolUse};
+use crate::domain::journal::{Record, Reopened};
 use crate::domain::model::ModelRef;
 use crate::domain::permission::{self, Places, Rule};
 use crate::domain::session::{Choice, Consent, Denied, Login, Message};
@@ -30,6 +33,8 @@ use crate::domain::turn::{self, is_blank, Connection, TurnError};
 
 /// The Actions a Session's Turns run, shared with the thread that runs a Turn.
 pub type SharedActions = Arc<Mutex<Actions<Box<dyn Effects + Send>>>>;
+/// The Session's journal, shared with the thread that runs a Turn.
+type SharedRecorder = Arc<Mutex<Recorder>>;
 /// Saves a rule a prompt's second choice allows from now on, in the workspace's local settings.
 pub type SaveRule = Box<dyn FnMut(&Rule)>;
 
@@ -88,6 +93,9 @@ pub struct Conversation {
     /// The places the Actions judge calls against when the shell opened, which a call's rows
     /// name its file from.
     places: Option<Places>,
+    /// The Session's journal, which records each Turn as it runs (ADR 0010, part 4); none when
+    /// the Session is not kept.
+    journal: Option<SharedRecorder>,
 }
 
 /// A Turn whose thread is sending its request and reading the reply.
@@ -320,9 +328,7 @@ impl Running {
                 self.call = None;
             }
             Report::Denied | Report::Refused => {
-                let mut rows = vec!["  Did not run 1 call".to_owned()];
-                rows.extend(call.target().map(|target| format!("  ⎿ \u{a0}{target}")));
-                transcript.push(Entry::Rows(rows));
+                transcript.push(Entry::Rows(call.not_run()));
                 self.call = None;
             }
         }
@@ -334,11 +340,7 @@ impl Running {
     /// interactive-instruction-layouts-120x40.json: '⎿  Loaded child\CLAUDE.md', ADR 0026).
     fn collapse_call(&mut self, transcript: &mut Vec<Entry>) {
         if let Some(call) = self.call.take_if(|call| call.phase == Phase::Ran) {
-            let row = match call.tool.as_str() {
-                "Bash" => "  Ran 1 shell command".to_owned(),
-                "Read" => "  Read 1 file".to_owned(),
-                _ => format!("  Ran 1 {}", noun(&call.tool)),
-            };
+            let row = call.ran();
             match call.loaded.is_empty() {
                 true => transcript.push(Entry::Row(row)),
                 false => {
@@ -464,6 +466,112 @@ impl Call {
         rows.push(format!("  ⎿ \u{a0}{INTERRUPTION}"));
         rows
     }
+
+    /// The rows a denied or refused call leaves: 'Did not run 1 call' and its target.
+    fn not_run(&self) -> Vec<String> {
+        let mut rows = vec!["  Did not run 1 call".to_owned()];
+        rows.extend(self.target().map(|target| format!("  ⎿ \u{a0}{target}")));
+        rows
+    }
+
+    /// The one row a call that ran collapses to.
+    fn ran(&self) -> String {
+        match self.tool.as_str() {
+            "Bash" => "  Ran 1 shell command".to_owned(),
+            "Read" => "  Read 1 file".to_owned(),
+            _ => format!("  Ran 1 {}", noun(&self.tool)),
+        }
+    }
+}
+
+/// A finished Turn's completion row: how long it ran and the local time it finished.
+fn worked_row(elapsed: Duration, clock: &str) -> String {
+    format!("✻ Worked for {} · done {clock}", duration(elapsed))
+}
+
+/// The transcript of a reopened Session, drawn from the `records` its journal kept as it was
+/// shown live: each prompt; each reply's visible text; a call that ran, collapsed to its row; a
+/// denied or refused call; a call the user interrupted, or whose result the journal never got,
+/// with 'No result recorded for 1 call', its command and the interruption; and each finished
+/// Turn's completion row (fixtures/sessions/killed-action-continue-120x40.json,
+/// esc-interrupt-resume-120x40.json, resume-picker-and-continue-120x40.json). What the Session
+/// owed and wrote later, such as 'No response requested.', is not shown. A call's file is shown as
+/// `places` show it.
+fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
+    let mut entries = Vec::new();
+    let mut calls: Vec<(String, Call)> = Vec::new();
+    let unrecorded = |calls: &mut Vec<(String, Call)>, entries: &mut Vec<Entry>| {
+        for (_, call) in calls.drain(..) {
+            entries.push(Entry::Rows(call.stopped("No result recorded for 1 call")));
+        }
+    };
+    for record in records {
+        match record {
+            Record::Message(Message::User(prompt)) => {
+                unrecorded(&mut calls, &mut entries);
+                entries.push(Entry::Submitted {
+                    line: prompt.clone(),
+                    result: Vec::new(),
+                });
+            }
+            Record::Message(Message::Assistant(text)) if !is_blank(text) => {
+                entries.push(Entry::Reply(text.clone()));
+            }
+            Record::Message(Message::AssistantBlocks(blocks)) => {
+                for block in blocks {
+                    match block {
+                        Content::Text(text) if !is_blank(text) => {
+                            entries.push(Entry::Reply(text.clone()));
+                        }
+                        Content::ToolUse(call) => calls.push((
+                            call.id.clone(),
+                            Call {
+                                tool: call.name.clone(),
+                                command: call.text("command").map(str::to_owned),
+                                description: call.text("description").map(str::to_owned),
+                                file: call.text("file_path").map(|path| shown_file(path, places)),
+                                phase: Phase::Running,
+                                started: Instant::now(),
+                                loaded: Vec::new(),
+                            },
+                        )),
+                        _ => {}
+                    }
+                }
+            }
+            Record::Message(Message::UserBlocks(blocks)) => {
+                for block in blocks {
+                    let Content::ToolResult(result) = block else {
+                        continue;
+                    };
+                    let Some(at) = calls.iter().position(|(id, _)| *id == result.tool_use_id)
+                    else {
+                        continue;
+                    };
+                    let (_, call) = calls.remove(at);
+                    entries.push(match result.outcome {
+                        Outcome::Ran(_) => Entry::Row(call.ran()),
+                        Outcome::Unknown => {
+                            Entry::Rows(call.stopped("No result recorded for 1 call"))
+                        }
+                        Outcome::NotRun if result.content == REJECTED => {
+                            Entry::Rows(call.stopped("No result recorded for 1 call"))
+                        }
+                        Outcome::NotRun => Entry::Rows(call.not_run()),
+                    });
+                }
+            }
+            Record::TurnEnded { elapsed_ms, clock } => {
+                unrecorded(&mut calls, &mut entries);
+                let elapsed = Duration::from_millis(*elapsed_ms);
+                entries.push(Entry::Row(worked_row(elapsed, clock)));
+            }
+            Record::Message(Message::Assistant(_) | Message::System(_) | Message::Attached(_))
+            | Record::NoResponse => {}
+        }
+    }
+    unrecorded(&mut calls, &mut entries);
+    entries
 }
 
 /// What a tool's group row counts: shell commands for Bash, calls otherwise.
@@ -616,6 +724,30 @@ impl Conversation {
             placeholder: None,
             actions: None,
             places: None,
+            journal: None,
+        }
+    }
+
+    /// Records Turns in `recorder`, the Session's journal. A reopened Session's history, which
+    /// `reopened` read back, is restored for the next prompt, after the launch selected its Model,
+    /// and its transcript is returned, drawn as it was shown live with the places
+    /// [`Conversation::with_actions`] gave.
+    pub fn open_journal(&mut self, recorder: Recorder, reopened: &Reopened) -> Vec<Entry> {
+        if !reopened.history.is_empty() {
+            self.chat.restore(reopened.history.clone());
+        }
+        self.journal = Some(Arc::new(Mutex::new(recorder)));
+        transcript(&reopened.records, self.places.as_ref())
+    }
+
+    /// Writes to the journal what `record` writes once the Turn's thread has ended; a failure
+    /// leaves the journal as the thread left it, which a reopened Session reads as such.
+    fn record(&self, record: impl FnOnce(&mut Recorder) -> Result<(), String>) {
+        if let Some(journal) = &self.journal {
+            let mut journal = journal
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let _ = record(&mut journal);
         }
     }
 
@@ -1005,16 +1137,32 @@ impl Conversation {
         rows
     }
 
-    /// A submitted prompt: echoed, and sent on its own thread when the Session may send it, or
-    /// refused: with no Model after a launch whose configured Model named none, in that error's
-    /// words (ADR 0036).
+    /// A submitted prompt: echoed, and sent on its own thread when the Session may send it, once
+    /// the journal has recorded it (and, in a reopened Session, what the Session owed it first),
+    /// or refused: with no Model after a launch whose configured Model named none, in that
+    /// error's words (ADR 0036). A prompt the journal cannot record is not sent.
     pub fn submit(&mut self, prompt: String, now: Instant, transcript: &mut Vec<Entry>) {
         self.placeholder = None;
         let result = match (self.chat.submit(&prompt), &self.launch_error) {
             (Ok(outgoing), _) => {
-                let actions = self.actions.as_ref().map(|(actions, _)| actions.clone());
-                self.running = Some(start(outgoing, prompt.clone(), actions, now));
-                Vec::new()
+                let recorded = self.journal.as_ref().map_or(Ok(()), |journal| {
+                    let mut journal = journal
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    journal.prompt(&prompt)
+                });
+                match recorded {
+                    Ok(()) => {
+                        let actions = self.actions.as_ref().map(|(actions, _)| actions.clone());
+                        let journal = self.journal.clone();
+                        self.running = Some(start(outgoing, prompt.clone(), actions, journal, now));
+                        Vec::new()
+                    }
+                    Err(why) => {
+                        self.chat.fail();
+                        vec![format!("The Session could not be recorded: {why}")]
+                    }
+                }
             }
             (Err(Denied::NoModel), Some(error)) => vec![error.clone()],
             (Err(denied), _) => vec![selection::denied(&denied)],
@@ -1165,16 +1313,17 @@ impl Conversation {
         let reply = std::mem::take(&mut running.reply);
         let elapsed = now.saturating_duration_since(running.started);
         self.running = None;
-        let worked = || {
-            Entry::Row(format!(
-                "✻ Worked for {} · done {}",
-                duration(elapsed),
-                process::clock()
-            ))
+        // A finished Turn's completion row, which the journal keeps for a reopened transcript.
+        let worked = |conversation: &Conversation| {
+            let clock = process::clock();
+            let elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
+            conversation.record(|journal| journal.ended(elapsed_ms, &clock));
+            Entry::Row(worked_row(elapsed, &clock))
         };
         match ended {
             // The interruption follows the rejection in the history, and the next prompt joins
-            // them (fixtures/terminal/esc-during-tool-call-120x40.json).
+            // them (fixtures/terminal/esc-during-tool-call-120x40.json). No completion is
+            // recorded for an interrupted Turn (fixtures/sessions/esc-interrupt-resume-120x40.json).
             Ok(Some(turn)) if turn.stopped => {
                 let mut messages = turn.messages;
                 let results = messages.iter_mut().rev().find_map(|message| match message {
@@ -1183,6 +1332,11 @@ impl Conversation {
                 });
                 if let Some(blocks) = results {
                     blocks.push(Content::Text(format!("{INTERRUPTED}\n")));
+                    // The journal keeps the marker without its LF, which a reopened Session sends
+                    // as it is (P13 differential, evidence 3cc1f419-b4cc-491a-b920-69a12d728110;
+                    // fixtures/sessions/esc-interrupt-resume-120x40.json).
+                    let marker = Message::UserBlocks(vec![Content::Text(INTERRUPTED.to_owned())]);
+                    self.record(|journal| journal.message(&marker));
                 }
                 self.chat.finish_with(messages);
             }
@@ -1193,11 +1347,11 @@ impl Conversation {
                     .any(|m| matches!(m, Message::UserBlocks(_))) =>
             {
                 self.chat.finish_with(turn.messages);
-                transcript.push(worked());
+                transcript.push(worked(self));
             }
             Ok(_) => {
                 self.chat.finish(&reply);
-                transcript.push(worked());
+                transcript.push(worked(self));
             }
             // After its retries, a key the Provider refused is a result row under the prompt,
             // and the composer says to fix it (fixtures/terminal/error-401-120x40.json).
@@ -1548,11 +1702,13 @@ pub fn duration(elapsed: Duration) -> String {
 
 /// Sends a submitted `prompt`'s request on its own thread, whose events the shell polls. With the
 /// shell's `actions`, the thread runs the Turn's tool loop: it asks the shell about each call that
-/// needs approval and waits for the answer, and reports each call as it runs and ends.
+/// needs approval and waits for the answer, and reports each call as it runs and ends. The Turn's
+/// messages go to `journal` as they come (ADR 0010, part 4).
 fn start(
     outgoing: Outgoing,
     prompt: String,
     actions: Option<SharedActions>,
+    journal: Option<SharedRecorder>,
     now: Instant,
 ) -> Running {
     let (send, events) = mpsc::channel();
@@ -1565,8 +1721,22 @@ fn start(
         let mut delta = |delta| {
             let _ = parts.send(Event::Delta(delta));
         };
+        let mut record = |message: &Message| match &journal {
+            Some(journal) => journal
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .message(message),
+            None => Ok(()),
+        };
         let outcome = match actions {
-            None => outgoing.run(&mut delta, &ended).map(|_| None),
+            None => outgoing.run(&mut delta, &ended).and_then(|reply| {
+                if !reply.content.is_empty() {
+                    record(&Message::AssistantBlocks(reply.content.clone())).map_err(|why| {
+                        TurnError::Failed(format!("the Session could not be recorded: {why}"))
+                    })?;
+                }
+                Ok(None)
+            }),
             Some(actions) => {
                 let mut actions = actions
                     .lock()
@@ -1592,6 +1762,7 @@ fn start(
                         });
                     },
                     &stop,
+                    &mut record,
                 )
                 .map(Some)
             }

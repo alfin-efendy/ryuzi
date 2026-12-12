@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::{env, process::ExitCode};
 
-use adapters::input::cli::{self, Invocation, OutputFormat};
+use adapters::input::cli::{self, Invocation, OutputFormat, Reopen};
+use adapters::input::session::{self, Opener};
 use adapters::input::{print, selection, tui};
 use adapters::output::anthropic::Anthropic;
 use adapters::output::credentials::{Memory, Protected};
@@ -34,8 +35,22 @@ fn main() -> ExitCode {
             slash_commands,
             model,
             permissions,
+            reopen,
         }) => match open_workspace() {
             Some(opening) => {
+                // A `--resume` value that is not a UUID is a title or a picker's search term,
+                // P14's.
+                if matches!(&reopen, Reopen::Resume(value) if !session::is_uuid(value)) {
+                    return cli::unsupported();
+                }
+                // The Session is found, and its journal's lock taken, before the console opens:
+                // `--continue` with no shell Session in the project, an unknown ID and a Session
+                // another process writes end the launch with one line
+                // (fixtures/sessions/resume-picker-and-continue-120x40.json, launch 8).
+                let opened = match session::open(&reopen, Opener::Shell, opening.workspace()) {
+                    Ok(opened) => opened,
+                    Err(refusal) => return cli::refuse(&refusal, 1),
+                };
                 // The shell has the build's Providers even without a key, as the comparator
                 // shows a configured model before any login. Saved credentials are read at
                 // launch; the environment's Anthropic key only once the user approves it.
@@ -52,7 +67,15 @@ fn main() -> ExitCode {
                     option: model,
                     environment: env::var("ANTHROPIC_MODEL").ok(),
                 };
-                tui::run(opening, slash_commands, chat, models, key, permissions)
+                tui::run(
+                    opening,
+                    slash_commands,
+                    chat,
+                    models,
+                    key,
+                    permissions,
+                    opened,
+                )
             }
             None => cli::unsupported(),
         },

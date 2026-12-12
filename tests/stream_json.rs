@@ -87,11 +87,13 @@ impl Run {
             .collect()
     }
 
-    /// Workspace, home, profile and app data stay empty; the temporary directory holds `ryuzi/`.
+    /// Workspace, home and app data stay empty, and the profile holds only the run's Session
+    /// journal (P13); the temporary directory holds `ryuzi/`.
     fn assert_entries(&self) {
         assert_eq!(self.dirs.entries("temp"), ["ryuzi/"], "temporary directory");
         for name in ["workspace", "home", "config", "local", "roaming"] {
-            assert!(self.dirs.entries(name).is_empty(), "{name}");
+            let entries = self.dirs.entries_but_journal(name);
+            assert!(entries.is_empty(), "{name}: {entries:?}");
         }
     }
 }

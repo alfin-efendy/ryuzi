@@ -27,6 +27,7 @@ use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 use ratatui::{Terminal, TerminalOptions, Viewport};
 
+use super::session::Opened;
 use super::{cli, selection};
 use crate::adapters::output::{
     agents, commands, credentials, files, git_ignore, history, instructions, process, profile,
@@ -77,7 +78,8 @@ pub struct EnvironmentKey {
 
 /// Runs the shell in the console that stdin and stdout are attached to, offering its commands
 /// unless `slash_commands` is false, with `chat`'s Providers and the Model `models` or the
-/// settings files name, if any, and the environment's `key`, if the user approves it.
+/// settings files name, if any, the environment's `key`, if the user approves it, and the
+/// Session `opened`, new or reopened from its journal.
 pub fn run<P: Profile>(
     opening: Opening<P>,
     slash_commands: bool,
@@ -85,6 +87,7 @@ pub fn run<P: Profile>(
     models: Models,
     key: Option<EnvironmentKey>,
     permissions: permission::Launch,
+    opened: Opened,
 ) -> ExitCode {
     temporary::create_directory();
     let renderer = start_renderer();
@@ -95,6 +98,7 @@ pub fn run<P: Profile>(
         models,
         key,
         permissions,
+        opened,
     };
     let ended = Console::open().and_then(|mut console| {
         let ending = session(&mut console, opening, renderer, launch, &mut boot)?;
@@ -202,6 +206,7 @@ struct Launched {
     models: Models,
     key: Option<EnvironmentKey>,
     permissions: permission::Launch,
+    opened: Opened,
 }
 
 /// The shell's Actions in `workspace`: the rules of the user, project and local settings files of
@@ -377,18 +382,23 @@ fn session<P: Profile>(
     if let (Some(attachments), Ok(mut shared)) = (attachments, actions.lock()) {
         shared.attach_with(Box::new(attachments));
     }
+    let opened = launch.opened;
+    let mut conversation = conversation(chat, launch.models, &workspace, save)
+        .with_actions(actions, rule_saver(&workspace));
+    let mut transcript = conversation.open_journal(opened.recorder, &opened.reopened);
+    transcript.extend(
+        failures
+            .into_iter()
+            .map(|failure| Entry::Notice(conversation::login_failed(failure))),
+    );
     let mut shell = Shell {
         shown,
         composer: Composer::new(catalog, Some(Box::new(paths))).with_agents(agents),
-        conversation: conversation(chat, launch.models, &workspace, save)
-            .with_actions(actions, rule_saver(&workspace)),
+        conversation,
         housekeeping: Some(housekeeping(&workspace)),
         workspace,
-        session: history::new_session_id(),
-        transcript: failures
-            .into_iter()
-            .map(|failure| Entry::Notice(conversation::login_failed(failure)))
-            .collect(),
+        session: opened.id,
+        transcript,
         info: (!left_out.is_empty()).then(|| view::started_without(&left_out)),
         scroll: 0,
         boot,

@@ -648,7 +648,9 @@ fn request_body(request: &Outbound<'_>, follow_up: Option<&str>, streaming: Stre
 }
 
 /// A content block as the Messages API takes it. A tool_result's members follow the
-/// comparator's order: type, content, is_error, tool_use_id for a call that did not run;
+/// comparator's order: type, content, is_error, tool_use_id for a call that did not run or whose
+/// outcome is unknown (fixtures/sessions/print-killed-action.json, evidence
+/// ecb5d2b3-6730-4b17-8251-e077c08372ab);
 /// tool_use_id, type, content, then is_error when the tool's result says it, for one that ran
 /// (fixtures/authorization/bash-default-deny-print.json, bash-allowed-tools-print.json and
 /// write-default-and-accept-edits-print.json).
@@ -703,7 +705,7 @@ fn tool_result(result: &ToolResult) -> Value {
         None => Value::from(content.as_str()),
     };
     match outcome {
-        Outcome::NotRun => json!({
+        Outcome::NotRun | Outcome::Unknown => json!({
             "type": "tool_result",
             "content": content,
             "is_error": true,

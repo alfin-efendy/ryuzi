@@ -1,9 +1,12 @@
 //! Print mode: one prompt, from the prompt argument and piped stdin, answered on stdout as the
 //! reply's text, as one JSON result object or as stream-json records; or, with stream-json input,
-//! a Turn for the first user record on stdin and one for the records queued behind it.
+//! a Turn for the first user record on stdin and one for the records queued behind it. Every run
+//! answers in a Session recorded in Ryuzi's journal: a new one, or the one `-c` or `--resume`
+//! reopens (ADR 0010, part 4; fixtures/sessions/print-create.json).
 
 mod records;
 
+use std::env;
 use std::fmt::Write;
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, IsTerminal, Read};
@@ -12,9 +15,10 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use super::cli::{self, OutputFormat, PrintOptions};
+use super::cli::{self, OutputFormat, PrintOptions, Reopen};
 use super::failure::{self, connection_dropped};
 use super::selection;
+use super::session::{self, Opened, Opener};
 use crate::adapters::output::settings::PROJECT_FILE;
 use crate::adapters::output::temporary;
 use crate::application::chat::{Chat, Outgoing};
@@ -115,8 +119,13 @@ type Send<'a> = dyn FnMut(&[Message], &mut dyn FnMut(Event)) -> Result<Reply, Tu
 /// prompt's mentions name are attached before it as `attach` reads them, and the notices for those
 /// too large open the environment message (fixtures/context/file-mentions-print.json). The input
 /// errors, then the stream-json output check, then a missing or refused Model, are reported before
-/// anything is sent and leave nothing behind. A prompt the dispatch check refuses sends nothing.
-/// With stream-json input the prompts are the user records on stdin instead.
+/// anything is sent and leave nothing behind; the Session's refusals (an unknown `--resume` value,
+/// a Session another process writes) come before the Model's. A prompt the dispatch check refuses
+/// sends nothing. With stream-json input the prompts are the user records on stdin instead.
+///
+/// The Session's journal records the prompt before the request and the Turn as it runs; a
+/// reopened Session first writes what it owes, and its history comes before the prompt (ADR 0010,
+/// part 4).
 pub fn run<P: FnOnce(), E: Effects>(
     options: PrintOptions,
     notices: &[String],
@@ -138,20 +147,35 @@ pub fn run<P: FnOnce(), E: Effects>(
         temporary::create_directory();
         return cli::refuse(STREAM_JSON_NEEDS_VERBOSE, 1);
     }
+    let mut session = match open(&options.reopen) {
+        Ok(session) => session,
+        Err(refusal) => {
+            temporary::create_directory();
+            return cli::refuse(&refusal, 1);
+        }
+    };
     let Some(mut run) = set_up(configured, notices) else {
         return ExitCode::FAILURE;
     };
+    if !session.reopened.history.is_empty() {
+        run.chat.restore(session.reopened.history.clone());
+    }
     let (attached, oversized) = attach(&prompt);
     run.chat.set_context(context.with_notices(&oversized));
     let outgoing = match run.submit(&prompt) {
         Ok(outgoing) => outgoing,
         Err(denied) => return refused(&denied, options.output),
     };
+    if let Err(code) = record_prompt(&mut session, &prompt) {
+        return code;
+    }
+    let recorder = &mut session.recorder;
+    let record = &mut |message: &Message| recorder.message(message);
     if options.output == OutputFormat::StreamJson {
-        let mut records = Records::new(run.model.clone(), actions.mode());
+        let mut records = Records::new(run.model.clone(), actions.mode(), session.id.clone());
         records.init(&actions);
         return match run.send(outgoing, attached, |messages, send| {
-            records.turn(send, &mut actions, messages, started)
+            records.turn(send, &mut actions, messages, started, record)
         }) {
             Ok(_) => ExitCode::SUCCESS,
             Err(code) => code,
@@ -179,11 +203,14 @@ pub fn run<P: FnOnce(), E: Effects>(
             &mut |_, _| Answer::Unanswerable,
             &mut |_| {},
             &Cancel::default(),
+            record,
         )
     });
     match outcome {
         Ok(turn) => cli::answer(&match options.output {
-            OutputFormat::Json => json_line(&result(&turn, &run.model.provider, started)),
+            OutputFormat::Json => {
+                json_line(&result(&turn, &run.model.provider, started, &session.id))
+            }
             OutputFormat::Text | OutputFormat::StreamJson => format!("{}\n", turn.reply.text),
         }),
         // As the comparator does, the message is the turn's text result, and the run fails.
@@ -207,7 +234,7 @@ pub fn run<P: FnOnce(), E: Effects>(
             let _ = cli::answer(&match options.output {
                 OutputFormat::Json => {
                     let failure = Failure::new(&error, started);
-                    json_line(&object(&failure.result(&uuid_v4(), 0)))
+                    json_line(&object(&failure.result(&session.id, 0)))
                 }
                 OutputFormat::Text | OutputFormat::StreamJson => format!("{message}\n"),
             });
@@ -410,25 +437,53 @@ fn answer_records<P: FnOnce(), E: Effects>(
         temporary::create_directory();
         return ExitCode::SUCCESS;
     }
+    let mut session = match open(&Reopen::New) {
+        Ok(session) => session,
+        Err(refusal) => {
+            temporary::create_directory();
+            return cli::refuse(&refusal, 1);
+        }
+    };
     let Some(mut run) = set_up(configured, notices) else {
         return ExitCode::FAILURE;
     };
     run.chat.set_context(context.clone());
-    let mut records = Records::new(run.model.clone(), actions.mode());
+    let mut records = Records::new(run.model.clone(), actions.mode(), session.id.clone());
     for (index, prompt) in records::turns(prompts).into_iter().enumerate() {
         let started = if index == 0 { started } else { Instant::now() };
         let outgoing = match run.submit(&prompt) {
             Ok(outgoing) => outgoing,
             Err(denied) => return refused(&denied, OutputFormat::StreamJson),
         };
+        if let Err(code) = record_prompt(&mut session, &prompt) {
+            return code;
+        }
         records.init(&actions);
+        let recorder = &mut session.recorder;
+        let record = &mut |message: &Message| recorder.message(message);
         if let Err(code) = run.send(outgoing, Vec::new(), |messages, send| {
-            records.turn(send, &mut actions, messages, started)
+            records.turn(send, &mut actions, messages, started, record)
         }) {
             return code;
         }
     }
     ExitCode::SUCCESS
+}
+
+/// Opens the Session `reopen` names in the current directory, or the line that refuses it.
+fn open(reopen: &Reopen) -> Result<Opened, String> {
+    let cwd = env::current_dir().unwrap_or_default();
+    session::open(reopen, Opener::Print, &cwd)
+}
+
+/// Records a submitted prompt before its request; a Session that cannot record it fails the run
+/// before anything is sent.
+fn record_prompt(session: &mut Opened, prompt: &str) -> Result<(), ExitCode> {
+    session.recorder.prompt(prompt).map_err(|why| {
+        fail(&TurnError::Failed(format!(
+            "the Session could not be recorded: {why}"
+        )))
+    })
 }
 
 /// The configured Model, after setting up the temporary directory and writing `notices`; `None`
@@ -558,12 +613,12 @@ fn join_input(argument: &str, stdin: &str) -> String {
         .join("\n")
 }
 
-/// The compact JSON result of a Turn whose requests went to the Provider `provider`, its keys in
-/// the characterized order.
-fn result(turn: &tools::Turn, provider: &str, started: Instant) -> String {
+/// The compact JSON result of a Turn in Session `session` whose requests went to the Provider
+/// `provider`, its keys in the characterized order.
+fn result(turn: &tools::Turn, provider: &str, started: Instant, session: &str) -> String {
     let reply = &turn.reply;
     let result = Turn {
-        session: &uuid_v4(),
+        session,
         model: &reply.model,
         provider,
         usage: &reply.usage,

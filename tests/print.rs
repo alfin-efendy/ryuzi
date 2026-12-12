@@ -374,7 +374,7 @@ fn print_temporary_root_follows_ryuzi_tmpdir_then_temp_then_tmp() {
             let entries = common::entries_of(&root(&empty));
             assert!(entries.is_empty(), "{variables:?}: {empty} {entries:?}");
         }
-        dirs.assert_untouched();
+        dirs.assert_untouched_but_journal();
     }
     assert_eq!(count, 4, "the fixture's cases without CLAUDE_TMPDIR");
 }
@@ -473,7 +473,7 @@ fn temporary_root_case(fixture: &Json, case: &Json) {
             let entries = common::entries_of(&dir);
             assert!(entries.is_empty(), "{name}: {empty} {entries:?}");
         }
-        dirs.assert_untouched();
+        dirs.assert_untouched_but_journal();
     }
 }
 
@@ -1890,7 +1890,7 @@ impl TrustLayout {
         assert_eq!(common::entries_of(&self.cwd), settings, "{context}");
         assert_eq!(self.dirs.entries("temp"), ["ryuzi/"], "{context}");
         assert_eq!(
-            common::entries_of(&self.profile),
+            common::without_journal(&common::entries_of(&self.profile), ""),
             if keys.is_empty() {
                 vec![]
             } else {
@@ -2029,10 +2029,10 @@ impl Run {
                 .collect();
             expected.sort();
             expected.dedup();
-            assert_eq!(self.dirs.entries(name), expected, "{name}");
+            assert_eq!(self.dirs.entries_but_journal(name), expected, "{name}");
         }
         assert_eq!(self.dirs.entries("temp"), temp, "temporary directory");
-        assert_eq!(self.dirs.entries("home"), home, "home");
+        assert_eq!(self.dirs.entries_but_journal("home"), home, "home");
         for name in ["local", "roaming"] {
             assert!(self.dirs.entries(name).is_empty(), "{name}");
         }
@@ -2145,7 +2145,8 @@ impl Run {
     /// The fixture's effects with Ryuzi's names: workspace, home and app data stay empty; the
     /// temporary directory holds the comparator's entries except its transient file-watch probe
     /// (ADR 0015), with `claude/` named `ryuzi/`. The profile's layout is the comparator's own;
-    /// Ryuzi writes none, and with no profile override its profile would be in home.
+    /// Ryuzi's holds only the run's Session journal (P13), in home's `.ryuzi/` without a profile
+    /// override.
     fn assert_entries(&self, expected: &Json) {
         self.assert_effects(&expected["entriesAfterExit"]);
     }
@@ -2163,7 +2164,7 @@ impl Run {
         assert_eq!(self.dirs.entries("temp"), temp, "temporary directory");
         for name in ["workspace", "home", "config", "local", "roaming"] {
             assert!(
-                self.dirs.entries(name).is_empty(),
+                self.dirs.entries_but_journal(name).is_empty(),
                 "{name}: {:?}",
                 self.dirs.entries(name)
             );
