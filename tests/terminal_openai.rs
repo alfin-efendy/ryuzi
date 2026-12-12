@@ -400,11 +400,14 @@ fn three_openai_prompts_keep_the_newest_rows_and_page_up_at_120x40() {
     probe.assert_no_provider_request();
 }
 
-/// A terminal error from the OpenAI endpoint, one prompt each: 400, 401 and 500 before
-/// streaming show the API error notice under the prompt, as fixtures/terminal/error-400-120x40.json
-/// draws a 400 (the 401 retries are P10's, ADR 0040), and a stream reset after its first content
-/// chunk shows the dropped-connection row naming OPENAI_BASE_URL. Each Turn ends with one error
-/// display and no completion row, after one request: no retry and no reroute.
+/// A terminal error from the OpenAI endpoint, one prompt each, in P10's displays (ADR 0040): a
+/// 400 before streaming shows the API error notice under the prompt, as
+/// fixtures/terminal/error-400-120x40.json draws it; a 401 is the result row right under the
+/// prompt that fixtures/terminal/error-401-120x40.json draws; a 500 is the server-error notice,
+/// wrapped at 120 columns; and a stream reset after its first content chunk shows the
+/// dropped-connection row naming OPENAI_BASE_URL. Each Turn ends with one error display and no
+/// completion row, after one request: P10's retries are the Anthropic adapter's only, and there
+/// is no reroute.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn openai_errors_show_one_display_each_at_120x40() {
@@ -424,24 +427,32 @@ fn openai_errors_show_one_display_each_at_120x40() {
             "reset:2",
         ],
     );
-    let prompts = [
+    // The rows under each prompt's echo.
+    let prompts: [(&str, &[&str]); 4] = [
         (
             "Say hello.",
-            "∷ API Error: 400 mock-provider: invalid request".to_owned(),
+            &["", "∷ API Error: 400 mock-provider: invalid request"],
         ),
         (
             "Second.",
-            "∷ API Error: 401 Incorrect API key provided".to_owned(),
+            &["  ⎿ \u{a0}Invalid API key · Fix external API key"],
         ),
         (
             "Third.",
-            "∷ API Error: 500 The server had an error while processing your request".to_owned(),
+            &[
+                "",
+                "∷ API Error: 500 The server had an error while processing your request. This is a \
+                 server-side issue, usually",
+                "  temporary — try again in a moment.",
+            ],
         ),
         (
             "Fourth.",
-            "  ⎿ \u{a0}API Error: Connection dropped (ECONNRESET). Check the gateway set in \
-             OPENAI_BASE_URL, then try again."
-                .to_owned(),
+            &[
+                "",
+                "  ⎿ \u{a0}API Error: Connection dropped (ECONNRESET). Check the gateway set in \
+                 OPENAI_BASE_URL, then try again.",
+            ],
         ),
     ];
     let mut steps = vec![
@@ -449,7 +460,8 @@ fn openai_errors_show_one_display_each_at_120x40() {
         sleep("idle", 500),
     ];
     for (index, (prompt, shown)) in prompts.iter().enumerate() {
-        let wanted = shown.trim_start().trim_start_matches("⎿ \u{a0}");
+        let first = shown.iter().find(|text| !text.is_empty()).unwrap();
+        let wanted = first.trim_start().trim_start_matches("⎿ \u{a0}");
         steps.extend([
             text(&format!("type-{index}"), prompt),
             quick(keys(&format!("enter-{index}"), &["Enter"])),
@@ -465,7 +477,7 @@ fn openai_errors_show_one_display_each_at_120x40() {
     let screen = capture.screen("shown-0");
     assert_eq!(row(screen, 6), "❯ Say hello.");
     assert_eq!(row(screen, 7), "");
-    assert_eq!(row(screen, 8), prompts[0].1);
+    assert_eq!(row(screen, 8), prompts[0].1[1]);
     for index in 9..=34 {
         assert_eq!(row(screen, index), "", "row {index}");
     }
@@ -477,10 +489,12 @@ fn openai_errors_show_one_display_each_at_120x40() {
             .iter()
             .position(|text| *text == echo)
             .unwrap_or_else(|| panic!("no echo of {prompt:?}: {rows:#?}"));
-        assert_eq!(rows[at + 1], "", "{prompt}");
-        assert_eq!(&rows[at + 2], shown, "{prompt}");
+        for (offset, text) in shown.iter().enumerate() {
+            assert_eq!(rows[at + 1 + offset], *text, "{prompt}, row {offset}");
+        }
+        let first = shown.iter().find(|text| !text.is_empty()).unwrap();
         assert_eq!(
-            rows.iter().filter(|text| *text == shown).count(),
+            rows.iter().filter(|text| text.as_str() == *first).count(),
             1,
             "{prompt}"
         );
