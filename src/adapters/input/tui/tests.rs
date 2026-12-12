@@ -4266,9 +4266,8 @@ fn a_write_outside_asks_to_create_it_with_a_grant_for_its_folder() {
     let path = r"D:\p\outside\new.txt";
     let turns = vec![vec![write_call("toolu_c08_090354", path, "outside note\n")]];
     let (mut shell, record) = edit_shell(&mut boot, turns);
-    let grant = format!(
-        "{ACCEPT_EDITS}; Yes, and\nalways allow access to D:\\p\\outside for this session"
-    );
+    let grant =
+        format!("{ACCEPT_EDITS}; Yes, and\nalways allow access to D:\\p\\outside for this session");
     let prompt = |focus| {
         file_prompt(
             "Create file",
@@ -4356,7 +4355,13 @@ fn an_edit_that_changes_nothing_and_multi_edit_fail_without_a_prompt() {
     );
     let turns = vec![
         vec![read_call("toolu_c08_090356", path)],
-        vec![edit_call("toolu_c08_090357", path, "same line", "same line", None)],
+        vec![edit_call(
+            "toolu_c08_090357",
+            path,
+            "same line",
+            "same line",
+            None,
+        )],
         vec![multi],
         text("Edits done."),
     ];
@@ -4423,9 +4428,21 @@ fn yes_on_an_overwrite_and_a_replace_all_edit_draws_their_diffs() {
         vec![write_call("toolu_c08_081402", existing, "new line\n")],
         text("Write done."),
         vec![read_call("toolu_c08_081403", multi)],
-        vec![edit_call("toolu_c08_081404", multi, "absent text", "y = 2", None)],
+        vec![edit_call(
+            "toolu_c08_081404",
+            multi,
+            "absent text",
+            "y = 2",
+            None,
+        )],
         vec![edit_call("toolu_c08_081405", multi, "x = 1", "x = 2", None)],
-        vec![edit_call("toolu_c08_081406", multi, "x = 1", "x = 2", Some(true))],
+        vec![edit_call(
+            "toolu_c08_081406",
+            multi,
+            "x = 1",
+            "x = 2",
+            Some(true),
+        )],
         text("Edits done."),
     ];
     let (mut shell, record) = edit_shell(&mut boot, turns);
@@ -4534,26 +4551,32 @@ fn a_stale_preview_leaves_the_file_as_it_changed() {
     let stale = "<tool_use_error>File content has changed since it was last read. This commonly \
                  happens when a linter or formatter run via Bash rewrites the file. Call Read on \
                  this file to refresh, then retry the edit.</tool_use_error>";
-    for (call, path, question) in [
+    let existing = r"D:\p\ws\existing.txt";
+    for (calls, path, question) in [
         (
-            write_call("toolu_p22_000001", r"D:\p\ws\existing.txt", "new line\n"),
-            r"D:\p\ws\existing.txt",
+            vec![
+                read_call("toolu_p22_000000", existing),
+                write_call("toolu_p22_000001", existing, "new line\n"),
+            ],
+            existing,
             " Do you want to overwrite existing.txt?",
         ),
         (
-            edit_call(
+            vec![edit_call(
                 "toolu_p22_000001",
                 r"D:\p\ws\unread.txt",
                 "unread line",
                 "edited line",
                 None,
-            ),
+            )],
             r"D:\p\ws\unread.txt",
             " Do you want to make this edit to unread.txt?",
         ),
     ] {
         let mut boot = Boot::default();
-        let (mut shell, record) = edit_shell(&mut boot, vec![vec![call], text("Stopped.")]);
+        let mut turns: Vec<Vec<Content>> = calls.into_iter().map(|call| vec![call]).collect();
+        turns.push(text("Stopped."));
+        let (mut shell, record) = edit_shell(&mut boot, turns);
         shell.enter("Change it.");
         shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
         assert!(shell.screen().contains(&question.to_owned()), "{question}");
@@ -4563,7 +4586,7 @@ fn a_stale_preview_leaves_the_file_as_it_changed() {
         assert_eq!(record.file(path).as_deref(), Some("changed meanwhile\n"));
         let requests = record.provider.requests();
         assert_eq!(
-            requests[1].messages.last(),
+            requests.last().unwrap().messages.last(),
             Some(&Message::UserBlocks(vec![Content::ToolResult(
                 ToolResult::not_run("toolu_p22_000001", stale)
             )])),

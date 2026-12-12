@@ -21,12 +21,13 @@ use crate::application::chat::{
 use crate::application::retry::{Interrupt, Retrying};
 use crate::application::session::Recorder;
 use crate::application::tools::{
-    self, run_turn, Actions, Answer, Cancel, Effects, Offer, Question, Report, Step, INTERRUPTED,
-    REJECTED,
+    self, run_turn, Actions, Answer, Cancel, Change, Effects, Offer, Question, Report, Step,
+    INTERRUPTED, REJECTED,
 };
 use crate::domain::action::{Content, Outcome, ToolUse};
 use crate::domain::journal::{Record, Reopened};
 use crate::domain::model::ModelRef;
+use crate::domain::patch::{self, Hunk, Kind};
 use crate::domain::permission::{self, Places, Rule};
 use crate::domain::session::{Choice, Consent, Denied, Login, Message};
 use crate::domain::turn::{self, is_blank, Connection, TurnError};
@@ -119,7 +120,7 @@ struct Running {
     reply: String,
     /// The permission prompt of a call that asked while a panel the user opened during the Turn
     /// was open; it opens once that panel closes.
-    waiting: Option<Prompt>,
+    waiting: Option<Box<Prompt>>,
     /// The reply's thinking, until the text block after it stops.
     thinking: Option<Thinking>,
     /// When the block after a thinking block started, and how long the thinking took to then.
@@ -291,6 +292,7 @@ impl Running {
             phase,
             started: now,
             loaded: Vec::new(),
+            change: None,
         });
         shown.tool.clone_from(&call.name);
         shown.command = call.text("command").map(str::to_owned);
@@ -299,15 +301,68 @@ impl Running {
         shown.phase = phase;
     }
 
-    /// The call ended as `report`: one that ran stays until the reply after it ends; one the
-    /// user refused leaves 'Did not run 1 call', one interrupted while running 'No result
-    /// recorded for 1 call', each with its target and the interruption
+    /// The call ended as `report`, with the result `content`: one that ran stays until the reply
+    /// after it ends; one the user refused leaves 'Did not run 1 call', one interrupted while
+    /// running 'No result recorded for 1 call', each with its target and the interruption
     /// (fixtures/authorization/bash-prompt-deny-120x40.json,
-    /// fixtures/terminal/esc-during-tool-call-120x40.json).
-    fn answered(&mut self, report: &Report, transcript: &mut Vec<Entry>) {
+    /// fixtures/terminal/esc-during-tool-call-120x40.json). A file change leaves its own rows at
+    /// once (fixtures/authorization/edit-write-remaining-120x40.json,
+    /// write-over-and-edit-failures-120x40.json): its call, and what it changed, what the user
+    /// rejected or that it could not change the file. A tool Ryuzi does not have leaves its error
+    /// under the rows before it, with no blank row between.
+    fn answered(&mut self, report: &Report, content: &str, transcript: &mut Vec<Entry>) {
         let Some(call) = &mut self.call else {
             return;
         };
+        let header = call.header();
+        match (report, header) {
+            (Report::Ran { change, .. }, Some(header)) => {
+                let mut rows = vec![format!("● {header}")];
+                rows.extend(
+                    change
+                        .as_ref()
+                        .map_or_else(Vec::new, |change| call.done(change)),
+                );
+                transcript.push(Entry::Rows(rows));
+                self.call = None;
+                return;
+            }
+            (Report::Rejected, Some(header)) if call.phase == Phase::Asking => {
+                if let Some(change) = &call.change {
+                    let mut rows = vec![format!("● {header}")];
+                    rows.extend(call.rejected(change));
+                    transcript.push(Entry::Rows(rows));
+                    self.call = None;
+                    return;
+                }
+            }
+            (Report::Refused, Some(header)) => {
+                let failed = match call.tool.as_str() {
+                    "Write" => "Couldn't write file",
+                    _ => "Couldn't edit file",
+                };
+                transcript.push(Entry::Rows(vec![
+                    format!("● {header}"),
+                    format!("  ⎿ \u{a0}{failed}"),
+                ]));
+                self.call = None;
+                return;
+            }
+            (Report::Refused, None) if !tools::TOOLS.iter().any(|tool| tool.name == call.tool) => {
+                let error = content
+                    .strip_prefix("<tool_use_error>")
+                    .and_then(|text| text.strip_suffix("</tool_use_error>"))
+                    .unwrap_or(content);
+                let row = format!("  ⎿ \u{a0}{error}");
+                match transcript.last_mut() {
+                    Some(Entry::Rows(rows)) => rows.push(row),
+                    _ => transcript.push(Entry::Rows(vec![row])),
+                }
+                self.call = None;
+                return;
+            }
+            _ => {}
+        }
         match report {
             Report::Ran { .. } => call.phase = Phase::Ran,
             // A refused Read leaves its summary row and the interruption, without its file
@@ -378,6 +433,8 @@ struct Call {
     started: Instant,
     /// The files the call's read attached, named relative to the working directory.
     loaded: Vec<String>,
+    /// The change a Write or an Edit that asked proposed.
+    change: Option<Change>,
 }
 
 /// The interruption a call that did not end in a result leaves.
@@ -436,9 +493,14 @@ impl Call {
             .file
             .as_ref()
             .filter(|_| self.tool == "Read" && self.phase != Phase::Streaming);
-        let title = match (self.phase, &self.description, reading) {
-            (_, _, Some(file)) => format!("Reading {file}"),
-            (Phase::Asking | Phase::Running | Phase::Ran, Some(description), _) => {
+        // A file change names its file once its block stopped
+        // (fixtures/authorization/write-over-and-edit-failures-120x40.json: 'Write(existing.txt)',
+        // 'Update(multi.txt)').
+        let changing = self.header().filter(|_| self.phase != Phase::Streaming);
+        let title = match (self.phase, &self.description, reading, changing) {
+            (_, _, Some(file), _) => format!("Reading {file}"),
+            (_, _, _, Some(header)) => header,
+            (Phase::Asking | Phase::Running | Phase::Ran, Some(description), ..) => {
                 gerund(description)
             }
             _ => format!("Running 1 {}…", noun(&self.tool)),
@@ -472,6 +534,66 @@ impl Call {
         let mut rows = vec!["  Did not run 1 call".to_owned()];
         rows.extend(self.target().map(|target| format!("  ⎿ \u{a0}{target}")));
         rows
+    }
+
+    /// A file change's row: 'Write({file})', or 'Update({file})' for an Edit.
+    fn header(&self) -> Option<String> {
+        let verb = match self.tool.as_str() {
+            "Write" => "Write",
+            "Edit" => "Update",
+            _ => return None,
+        };
+        Some(format!(
+            "{verb}({})",
+            self.file.as_deref().unwrap_or_default()
+        ))
+    }
+
+    /// The rows under a file change's row once it was made: how many lines it added and removed
+    /// and its hunks, or for a new file how many lines it wrote and its lines
+    /// (fixtures/authorization/write-over-and-edit-failures-120x40.json: 'Added 1 line, removed 1
+    /// line'; settings/add-dir-120x40-and-print.json: 'Wrote 1 line to …').
+    fn done(&self, change: &Change) -> Vec<String> {
+        let after = String::from_utf8_lossy(&change.after);
+        let file = self.file.as_deref().unwrap_or_default();
+        match &change.before {
+            Some(before) => {
+                let hunks = patch::hunks(&String::from_utf8_lossy(before), &after);
+                let (added, removed) = patch::counts(&hunks);
+                let mut rows = vec![format!("  ⎿ \u{a0}{}", changed_lines(added, removed))];
+                rows.extend(diff_rows(&hunks, DIFF_INDENT, None));
+                rows
+            }
+            None => {
+                let count = after.split_inclusive('\n').count();
+                let lines = if count == 1 { "line" } else { "lines" };
+                let mut rows = vec![format!("  ⎿ \u{a0}Wrote {count} {lines} to {file}")];
+                rows.extend(content_rows(&after, DIFF_INDENT));
+                rows
+            }
+        }
+    }
+
+    /// The rows under a file change's row once the user rejected `change`: 'Rejected write to
+    /// {file}' and the content it would have written, or 'Rejected update to {file}' and its hunks
+    /// (fixtures/authorization/edit-write-remaining-120x40.json).
+    fn rejected(&self, change: &Change) -> Vec<String> {
+        let file = self.file.as_deref().unwrap_or_default();
+        let after = String::from_utf8_lossy(&change.after);
+        match self.tool.as_str() {
+            "Write" => {
+                let mut rows = vec![format!("  ⎿ \u{a0}Rejected write to {file}")];
+                rows.extend(content_rows(&after, DIFF_INDENT));
+                rows
+            }
+            _ => {
+                let before = change.before.as_deref().unwrap_or_default();
+                let hunks = patch::hunks(&String::from_utf8_lossy(before), &after);
+                let mut rows = vec![format!("  ⎿ \u{a0}Rejected update to {file}")];
+                rows.extend(diff_rows(&hunks, DIFF_INDENT, None));
+                rows
+            }
+        }
     }
 
     /// The one row a call that ran collapses to.
@@ -533,6 +655,7 @@ fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
                                 phase: Phase::Running,
                                 started: Instant::now(),
                                 loaded: Vec::new(),
+                                change: None,
                             },
                         )),
                         _ => {}
@@ -620,20 +743,25 @@ enum Event {
     Ask(ToolUse, Question, Sender<Answer>),
     /// The call is about to run.
     Running,
-    /// The call ran or was refused.
-    Answered(Report),
+    /// The call ran or was refused: how, and its result's text.
+    Answered(Report, String),
     /// The read that ran attached these files, named relative to the working directory.
     Loaded(Vec<String>),
     /// The Turn ended: with the shell's Actions, the Turn and the messages it added.
     End(Result<Option<tools::Turn>, TurnError>),
 }
 
-/// The permission prompt: the call, what it is asked with, the focused choice, how many Downs
-/// past the last choice have not been undone by an Up yet, whether a frame has shown it, and where
-/// the answer goes.
+/// A file change prompt's choice that switches the Session to acceptEdits.
+const ACCEPT_EDITS: &str = "Yes, and switch to accept edits (auto-approve file edits and common \
+                            file commands) for this session";
+
+/// The permission prompt: the call, what it is asked with, its file as the header names it, the
+/// focused choice, how many Downs past the last choice have not been undone by an Up yet, whether
+/// a frame has shown it, and where the answer goes.
 struct Prompt {
     call: ToolUse,
     question: Question,
+    file: String,
     focus: usize,
     past: usize,
     drawn: bool,
@@ -656,11 +784,12 @@ impl Prompt {
                 "Yes, and don\u{2019}t ask again for: {}",
                 rule.content.as_deref().unwrap_or_default()
             )),
-            Offer::AcceptEdits => Some(
-                "Yes, and switch to accept edits (auto-approve file edits and common file \
-                 commands) for this session"
-                    .to_owned(),
-            ),
+            Offer::AcceptEdits => Some(ACCEPT_EDITS.to_owned()),
+            // fixtures/authorization/edit-write-remaining-120x40.json, the outside Write.
+            Offer::AcceptEditsIn(dir) => Some(format!(
+                "{ACCEPT_EDITS}; Yes, and always allow access to {} for this session",
+                dir.display()
+            )),
             Offer::ReadFolder(dir) => Some(format!(
                 "Yes, allow reading from {} during this session",
                 permission::posix_path(dir)
@@ -690,7 +819,7 @@ impl Prompt {
 /// What stands in the composer's place.
 enum Panel {
     /// The permission prompt of a call that needs approval.
-    Permission(Prompt),
+    Permission(Box<Prompt>),
     Switch(Switch),
     /// Bare `/login`: the build's Providers, with the focused one.
     Providers {
@@ -1257,7 +1386,10 @@ impl Conversation {
                     running.wait = Some(Wait::new(&retrying, now));
                 }
                 Ok(Event::Delta(Delta::Resent)) => running.wait = None,
+                // A call that ran collapses before the next call's row: 'Read 1 file' stays above
+                // it (fixtures/authorization/edit-write-remaining-120x40.json, step 0).
                 Ok(Event::Delta(Delta::ToolStart(tool))) => {
+                    running.collapse_call(transcript);
                     running.call = Some(Call {
                         tool,
                         command: None,
@@ -1266,6 +1398,7 @@ impl Conversation {
                         phase: Phase::Streaming,
                         started: now,
                         loaded: Vec::new(),
+                        change: None,
                     });
                 }
                 Ok(Event::Delta(Delta::ToolInput(text))) => {
@@ -1276,14 +1409,22 @@ impl Conversation {
                 }
                 Ok(Event::Ask(call, question, reply)) => {
                     running.show(&call, Phase::Asking, now, self.places.as_ref());
-                    let prompt = Prompt {
+                    if let Some(shown) = &mut running.call {
+                        shown.change.clone_from(&question.change);
+                    }
+                    let file = from_root(
+                        call.text("file_path").unwrap_or_default(),
+                        self.places.as_ref(),
+                    );
+                    let prompt = Box::new(Prompt {
                         call,
                         question,
+                        file,
                         focus: 0,
                         past: 0,
                         drawn: false,
                         reply,
-                    };
+                    });
                     // A panel the user opened during the Turn, such as /login's, keeps what was
                     // typed into it and the keys meant for it; the prompt waits for it to close.
                     match self.panel.is_some() {
@@ -1296,7 +1437,9 @@ impl Conversation {
                         call.phase = Phase::Running;
                     }
                 }
-                Ok(Event::Answered(report)) => running.answered(&report, transcript),
+                Ok(Event::Answered(report, content)) => {
+                    running.answered(&report, &content, transcript)
+                }
                 Ok(Event::Loaded(files)) => {
                     if let Some(call) = &mut running.call {
                         call.loaded.extend(files);
@@ -1544,19 +1687,193 @@ impl Conversation {
 /// indented by.
 const CHOICE_INDENT: usize = 6;
 
+/// The cells a file change's lines are drawn in under its row in the transcript
+/// (fixtures/authorization/write-over-and-edit-failures-120x40.json: '      1 -old line').
+const DIFF_INDENT: usize = 5;
+
+/// How many lines a change added and removed, as its row under the call says it: 'Added 1 line,
+/// removed 1 line' (fixtures/authorization/write-over-and-edit-failures-120x40.json), or one of
+/// them alone when the other is none.
+fn changed_lines(added: usize, removed: usize) -> String {
+    let lines = |count: usize| if count == 1 { "line" } else { "lines" };
+    match (added, removed) {
+        (0, removed) if removed > 0 => format!("Removed {removed} {}", lines(removed)),
+        (added, 0) => format!("Added {added} {}", lines(added)),
+        (added, removed) => format!(
+            "Added {added} {}, removed {removed} {}",
+            lines(added),
+            lines(removed)
+        ),
+    }
+}
+
+/// A diff's gutter for `number` in a hunk whose widest number has `digits` digits: the number
+/// right-aligned in one more cell than that, and a space.
+fn gutter(number: Option<usize>, digits: usize) -> String {
+    match number {
+        Some(number) => format!("{number:>width$} ", width = digits + 1),
+        None => " ".repeat(digits + 2),
+    }
+}
+
+/// The rows of `hunks`, `indent` cells in, as the comparator's diff draws them
+/// (fixtures/authorization/write-over-and-edit-failures-120x40.json): each line's gutter, '-' for
+/// a removed line, '+' for an added one or a space, then the line. Within a run of changes the
+/// removed lines are numbered from the run's first old line and the added lines from the same
+/// line on. A line longer than `width` less the gutter and two cells wraps, its further rows with
+/// an empty gutter and the sign again; hunks are parted by a '...' row (static reading of the
+/// comparator's bundle).
+fn diff_rows(hunks: &[Hunk], indent: usize, width: Option<usize>) -> Vec<String> {
+    let mut rows = Vec::new();
+    for (index, hunk) in hunks.iter().enumerate() {
+        if index > 0 {
+            rows.push(format!("{}...", " ".repeat(indent)));
+        }
+        let mut numbered = Vec::new();
+        let mut number = hunk.old_start;
+        let mut at = 0;
+        while at < hunk.lines.len() {
+            let first = number;
+            while at < hunk.lines.len() && hunk.lines[at].kind == Kind::Removed {
+                numbered.push((number, &hunk.lines[at]));
+                number += 1;
+                at += 1;
+            }
+            if number != first {
+                number = first;
+                continue;
+            }
+            numbered.push((number, &hunk.lines[at]));
+            number += 1;
+            at += 1;
+        }
+        let digits = numbered
+            .iter()
+            .map(|(number, _)| number.to_string().len())
+            .max()
+            .unwrap_or(1);
+        for (number, line) in numbered {
+            let sign = match line.kind {
+                Kind::Removed => '-',
+                Kind::Added => '+',
+                Kind::Context => ' ',
+            };
+            let pieces = match width {
+                Some(width) => wrap::hard(&line.text, width.saturating_sub(digits + 4).max(1)),
+                None => vec![line.text.clone()],
+            };
+            for (at, piece) in pieces.iter().enumerate() {
+                let number = (at == 0).then_some(number);
+                rows.push(format!(
+                    "{}{}{sign}{piece}",
+                    " ".repeat(indent),
+                    gutter(number, digits)
+                ));
+            }
+        }
+    }
+    rows
+}
+
+/// The rows of a file's `text`, `indent` cells in, each line numbered with the diff's gutter and
+/// no sign (fixtures/authorization/edit-write-remaining-120x40.json: '  1 outside note'). How the
+/// comparator shortens a long file is not measured: every line is shown.
+fn content_rows(text: &str, indent: usize) -> Vec<String> {
+    let lines: Vec<&str> = text
+        .split_inclusive('\n')
+        .map(|line| line.trim_end_matches('\n').trim_end_matches('\r'))
+        .collect();
+    let digits = lines.len().max(1).to_string().len();
+    lines
+        .iter()
+        .enumerate()
+        .map(|(at, line)| {
+            format!(
+                "{}{}{line}",
+                " ".repeat(indent),
+                gutter(Some(at + 1), digits)
+            )
+        })
+        .collect()
+}
+
+/// A file as a file prompt's header names it: from the project root, with '..' for each folder
+/// it climbs out of (fixtures/authorization/edit-write-remaining-120x40.json:
+/// '..\outside\new.txt'), and in full on another drive.
+fn from_root(path: &str, places: Option<&Places>) -> String {
+    let Some((places, root)) = places.and_then(|places| Some((places, places.root()?))) else {
+        return path.to_owned();
+    };
+    let resolved = places.resolve(std::path::Path::new(path));
+    let key = |part: std::path::Component| part.as_os_str().to_string_lossy().to_lowercase();
+    let base: Vec<String> = root.components().map(key).collect();
+    let parts: Vec<std::path::Component> = resolved.components().collect();
+    let shared = base
+        .iter()
+        .zip(&parts)
+        .take_while(|(base, part)| **base == key(**part))
+        .count();
+    if shared == 0 {
+        return resolved.display().to_string();
+    }
+    let mut named: Vec<String> = vec!["..".to_owned(); base.len() - shared];
+    named.extend(
+        parts[shared..]
+            .iter()
+            .map(|part| part.as_os_str().to_string_lossy().into_owned()),
+    );
+    named.join(std::path::MAIN_SEPARATOR_STR)
+}
+
+/// A file prompt's title, preview and question for the change `change` of the Write or Edit
+/// `call`, its file named `file` (fixtures/authorization/write-over-and-edit-failures-120x40.json,
+/// edit-write-remaining-120x40.json): ' Overwrite file' and the line diff against the file on disk
+/// for a Write over an existing file, ' Create file' and its numbered lines for a new one, each
+/// one cell in; ' Edit file' and the Edit's diff at the left edge.
+fn change_rows(call: &ToolUse, change: &Change, width: usize) -> (String, Vec<String>, String) {
+    let name = std::path::Path::new(call.text("file_path").unwrap_or_default())
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let after = String::from_utf8_lossy(&change.after);
+    let diff = |before: &[u8], indent: usize, width: usize| {
+        let hunks = patch::hunks(&String::from_utf8_lossy(before), &after);
+        diff_rows(&hunks, indent, Some(width))
+    };
+    match (call.name.as_str(), &change.before) {
+        ("Write", Some(before)) => (
+            " Overwrite file".to_owned(),
+            diff(before, 1, width.saturating_sub(2)),
+            format!("Do you want to overwrite {name}?"),
+        ),
+        ("Write", None) => (
+            " Create file".to_owned(),
+            content_rows(&after, 1),
+            format!("Do you want to create {name}?"),
+        ),
+        _ => (
+            " Edit file".to_owned(),
+            diff(change.before.as_deref().unwrap_or_default(), 0, width),
+            format!("Do you want to make this edit to {name}?"),
+        ),
+    }
+}
+
 /// The permission prompt's rows, in the comparator's layout
 /// (fixtures/authorization/bash-prompt-deny-120x40.json, bash-repeat-approval-120x40.json): a
 /// rule, the tool's title and the call's description, the command between dashed rules, the
 /// question, the numbered choices with the focused one marked, and the key hint. Ryuzi has no
 /// auto-mode choice, so No is choice 3 (ADR 0025), and no amend input yet, so the hint names Esc
-/// only. A file change asks to make the edit to its file; its preview is P22's. A Read shows the
-/// call between dashed rules with no description row
+/// only. A file change shows its file from the project root, then its preview between dashed
+/// rules ([`change_rows`]). A Read shows the call between dashed rules with no description row
 /// (fixtures/authorization/read-outside-prompt-120x40.json). Two blank rows come first: the
 /// comparator's transcript keeps one blank row above its prompt's rule and scrolls up when it
 /// would reach it (P20 differential, evidence 61488211-c61f-4abc-af5f-506be06e21b6,
 /// bash-repeat-approval-120x40's third prompt), and the row of the auto-mode choice Ryuzi leaves
 /// out stays blank above the prompt, so the transcript keeps the comparator's rows (ADR 0025).
-/// The Read prompt has no auto-mode choice to leave out, so one blank row comes first. A choice
+/// The Read prompt and a file change's have no auto-mode choice to leave out, so one blank row
+/// comes first (fixtures/authorization/write-over-and-edit-failures-120x40.json: the Edit
+/// prompt's rule two rows under its call's row). A choice
 /// wider than its column breaks at words: its label starts six cells in, after ' ❯ 2. ', keeps
 /// its rows within the width less one column, and each further row is six spaces in
 /// (fixtures/background/bg-worktree-permission.json, choice2Wrap;
@@ -1571,7 +1888,7 @@ fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
             .map_or(path.to_owned(), |name| name.to_string_lossy().into_owned())
     };
     let mut rows = match call.name.as_str() {
-        "Read" => vec![String::new(), "─".repeat(width)],
+        "Read" | "Write" | "Edit" => vec![String::new(), "─".repeat(width)],
         _ => vec![String::new(), String::new(), "─".repeat(width)],
     };
     let mut margin = true;
@@ -1606,15 +1923,21 @@ fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
             ]);
             "Do you want to proceed?".to_owned()
         }
-        "Write" | "Edit" => {
-            let file = name(&text("file_path"));
-            let title = match call.name.as_str() {
-                "Write" => " Create file",
-                _ => " Edit file",
-            };
-            rows.extend([title.to_owned(), format!(" {file}")]);
-            format!("Do you want to make this edit to {file}?")
-        }
+        "Write" | "Edit" => match &prompt.question.change {
+            Some(change) => {
+                let (title, preview, question) = change_rows(call, change, width);
+                rows.extend([title, format!(" {}", prompt.file), String::new()]);
+                rows.push("╌".repeat(width));
+                rows.extend(preview);
+                rows.push("╌".repeat(width));
+                question
+            }
+            None => {
+                let file = name(&text("file_path"));
+                rows.extend([" Edit file".to_owned(), format!(" {file}")]);
+                format!("Do you want to make this edit to {file}?")
+            }
+        },
         tool => {
             rows.push(format!(" {tool}"));
             rows.extend(call.text("file_path").map(|path| format!(" {path}")));
@@ -1789,7 +2112,9 @@ fn start(
                     &mut |step| {
                         let _ = steps.send(match step {
                             Step::Running => Event::Running,
-                            Step::Answered(_, _, report) => Event::Answered(report.clone()),
+                            Step::Answered(_, result, report) => {
+                                Event::Answered(report.clone(), result.content.clone())
+                            }
                             Step::Loaded(files) => Event::Loaded(files.to_vec()),
                         });
                     },
