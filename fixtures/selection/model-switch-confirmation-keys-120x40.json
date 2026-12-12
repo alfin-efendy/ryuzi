@@ -8,7 +8,7 @@
   "conditions": [
     "directories, environment, proxy guard (refusing, 127.0.0.1:19170), git egress guard, endpoint sampling and credential-name comparison as in fixtures/access/no-key-configured-model-launch-120x40.json",
     "an approved dummy sk-ant-api03- key; ANTHROPIC_BASE_URL at the loopback mock, which streams 'Mock reply.'; no model from any source",
-    "a populated session as in model-picker-populated-120x40.json: 'Reply with one line.' is answered, then '/model', Down three times and Enter open the confirmation about 3 s after the reply"
+    "a populated session as in model-picker-populated-120x40.json: 'Reply with one line.' is answered, then '/model', Down three times and Enter open the confirmation. That Enter came 9323 to 9714 ms after the reply was drawn in the runs of evidenceId and 9302 to 9365 ms after it in evidence 2a5ff7b9-464e-4365-a40f-17d4e5d39f04"
   ],
   "size": { "columns": 120, "rows": 40 },
   "argv": [],
@@ -38,16 +38,23 @@
         { "input": { "keys": ["0"] }, "focus": 1, "note": "nothing changes" },
         {
           "input": { "keys": ["Ctrl+C"] },
-          "atMs": "220 to 230 after the press",
           "rows": { "39": "  Press Ctrl-C again to cancel" },
           "focus": 1,
+          "hintDrawnMs": "observed, not compared: the hint was drawn 2 to 209 ms after the press in evidenceId (confirm-keys run-1 to run-3 and pilot-confirm-ctrl-c), 29 to 204 ms in evidence 1d2278fb-c036-4c72-810b-b4b003817b75 (f4-keys and f4-keys-hint) and 2 to 3 ms in evidence 2a5ff7b9-464e-4365-a40f-17d4e5d39f04 (16 presses)",
+          "footerRedrawnMs": "observed, not compared: '  Enter to confirm · Esc to cancel' was drawn again 803 to 1097 ms after the press in evidenceId, 837 to 1023 ms in 1d2278fb and 803 to 836 ms in 2a5ff7b9",
           "note": "the hint replaces the confirmation's footer; rows 30 to 37 are unchanged"
         },
         { "input": { "sleepMs": 2500 }, "rows": { "39": "  Enter to confirm · Esc to cancel" }, "focus": 1, "note": "the hint lapsed and the confirmation stays open" },
-        { "input": { "keys": ["Ctrl+D"] }, "atMs": "about 230 after the press", "rows": { "39": "  Press Ctrl-D again to cancel" } },
+        {
+          "input": { "keys": ["Ctrl+D"] },
+          "rows": { "39": "  Press Ctrl-D again to cancel" },
+          "focus": 1,
+          "hintDrawnMs": "observed, not compared: the hint was drawn 2 to 64 ms after the press in evidenceId (confirm-keys run-1 to run-3 and pilot-confirm-ctrl-d), 157 to 488 ms in evidence 1d2278fb-c036-4c72-810b-b4b003817b75 (f4-keys and f4-keys-hint) and 1 to 54 ms in evidence 2a5ff7b9-464e-4365-a40f-17d4e5d39f04 (16 presses)",
+          "footerRedrawnMs": "observed, not compared: '  Enter to confirm · Esc to cancel' was drawn again 805 to 887 ms after the press in evidenceId, 983 to 1086 ms in 1d2278fb and 802 to 855 ms in 2a5ff7b9"
+        },
         { "input": { "sleepMs": 2500 }, "rows": { "39": "  Enter to confirm · Esc to cancel" }, "focus": 1 },
         {
-          "input": { "keys": ["Ctrl+D", "Ctrl+D"], "gapMs": "229 to 230" },
+          "input": { "keys": ["Ctrl+D", "Ctrl+D"], "gapMs": "229 to 230 in the compared runs of evidenceId, 218 to 237 in 2a5ff7b9" },
           "rows": {
             "26": "{overlineFullWidth}",
             "27": "  Select model",
@@ -61,7 +68,7 @@
         },
         { "input": { "keys": ["Down", "Down", "Down", "Enter"] }, "rows": "the confirmation again" },
         {
-          "input": { "keys": ["Ctrl+C", "Ctrl+C"], "gapMs": "230 to 344" },
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"], "gapMs": "230 to 344 in the compared runs of evidenceId, 219 to 233 in 2a5ff7b9" },
           "rows": "the picker again, as after Ctrl+D twice",
           "files": "none"
         },
@@ -118,7 +125,7 @@
     "workspace": "unchanged (empty)"
   },
   "negativePath": "Every way out except option 1 (Esc, Enter on 'No, go back', the digit 2, Ctrl+C or Ctrl+D twice) returns to the picker and writes nothing. A single Ctrl+C or Ctrl+D only shows the hint. Digits without an option are ignored.",
-  "staticOnly": "The confirmation is the bundle's two-option confirm list ('Yes, switch to <label>' and 'No, go back', confirm focused, indexes shown and digit keys enabled because the confirmation is not marked risky); the dialog frame turns a double Ctrl+C or Ctrl+D into its cancel, which here is the same handler as Esc. The window for the second press was not measured beyond the gaps above: 229 to 344 ms acted in every compared run, and in the composer a second Ctrl+C 1052 ms after the first did not exit (evidence 94980284-7888-483d-ad08-6acdd2bcf00c, nokey-model-arg run-1).",
+  "staticOnly": "The confirmation is the bundle's two-option confirm list ('Yes, switch to <label>' and 'No, go back', confirm focused, indexes shown and digit keys enabled because the confirmation is not marked risky); the dialog frame turns a double Ctrl+C or Ctrl+D into its cancel, which here is the same handler as Esc. The window for the second press was not measured beyond the gaps above: 229 to 344 ms acted in every compared run of evidenceId and 218 to 237 ms in every run of evidence 2a5ff7b9-464e-4365-a40f-17d4e5d39f04, and in the composer a second Ctrl+C 1052 ms after the first did not exit (evidence 94980284-7888-483d-ad08-6acdd2bcf00c, nokey-model-arg run-1).",
   "multiProvider": "ADR 0001: Ryuzi's consent step before history goes to another Provider is its own interaction; for a same-Provider change the reference keys recorded here apply (model-picker-populated-120x40.json).",
   "identity": {
     "substitute": ["{logo}", "{command}"],
@@ -134,7 +141,8 @@
   "normalizations": [
     "Placeholders and row conventions as in model-picker-populated-120x40.json; {verb}, {seconds} and {clock} in completion rows vary.",
     "'focus' names the option marked with '❯'. Rows not listed are as in the previous step.",
-    "The footer suffix ' · ← for agents' and .claude.json writes follow timedEffects in fixtures/discovery/slash-menu-120x40.json. Hint snapshots are taken when the screen settles after the press (at most 450 ms)."
+    "The footer suffix ' · ← for agents' and .claude.json writes follow timedEffects in fixtures/discovery/slash-menu-120x40.json. A hint's rows are compared in a snapshot taken while the hint is shown: in evidenceId when the screen settled after the press (150 ms quiet, at most 450 ms), in runs 3 and 4 of 2a5ff7b9 as soon as the hint text was visible. hintDrawnMs and footerRedrawnMs count from the press's input write to the arrival of the output chunk that draws the hint or the footer (capture/input.jsonl, capture/chunks.jsonl); they are observed, not compared."
   ],
-  "coverage": "Each case ran three times in separate fresh profiles, run-1 a pilot of the same scenario and run-2 and run-3 compared. The compared runs agreed on every settled screen, hint snapshot, cursor visibility, file changes over the run, settings bytes, request list, main-screen transcript and exit status. The only difference was the completion row's random verb. Single-key pilots (arrows, digits 1 and 2, Ctrl+C and Ctrl+D once) agree with them. No run sent a request line to the proxy guard, showed an endpoint beyond loopback, added or removed a credential target, or made the git stub log a line."
+  "coverage": "Each case ran three times in separate fresh profiles, run-1 a pilot of the same scenario and run-2 and run-3 compared. The compared runs agreed on every settled screen, hint snapshot, cursor visibility, file changes over the run, settings bytes, request list, main-screen transcript and exit status. The only difference was the completion row's random verb. Single-key pilots (arrows, digits 1 and 2, Ctrl+C and Ctrl+D once) agree with them. No run sent a request line to the proxy guard, showed an endpoint beyond loopback, added or removed a credential target, or made the git stub log a line. The first case was measured again in evidence 2a5ff7b9-464e-4365-a40f-17d4e5d39f04 (confirm-keys-hint, four runs), with a second scenario of three single Ctrl+C and three single Ctrl+D presses (confirm-hints, four runs), a refusing guard on 127.0.0.1:19171 and otherwise the same conditions, outside the serial lock. Runs 3 and 4 of each scenario agreed with each other apart from the random verb. Those of confirm-keys-hint matched every row, focus, file, settings byte, request and exit status this fixture lists for the first case, and every hint snapshot of confirm-hints showed the hint rows above with option 1 focused. Runs 1 and 2 agree too, except that their hint snapshots were taken after the hint had lapsed (that evidence's README). No run sent a request line to the guard, showed an endpoint beyond loopback, added or removed a credential target, or made the git stub log a line.",
+  "correction": "the first version gave the single Ctrl+C and Ctrl+D steps 'atMs' values ('220 to 230 after the press', 'about 230 after the press'). Those were the times of settled snapshots, not of the hint, and the verifier's evidence 1d2278fb-c036-4c72-810b-b4b003817b75 drew the Ctrl+D hint up to 488 ms after the press. Both steps now give hintDrawnMs and footerRedrawnMs as observed ranges per evidence; the rows are unchanged"
 }
