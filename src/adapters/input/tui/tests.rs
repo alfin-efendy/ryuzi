@@ -3843,3 +3843,127 @@ fn a_read_ask_rule_offers_accept_edits_then_asks_yes_or_no() {
         "nothing is sent at Esc"
     );
 }
+
+/// fixtures/background/bg-worktree-permission.json (choice2Wrap) and lane TIP-tools' repeat-path
+/// (evidence a6693316-76c5-4293-ba6b-86a1114ec59f): a choice wider than its column breaks at
+/// words, as many as keep its row within 119 columns at 120x40 starting after '   2. ', and each
+/// further row is six spaces in. The prompt grows upwards by those rows.
+#[test]
+fn a_choice_wider_than_the_row_wraps_its_words_six_cells_in() {
+    for (length, first, rest) in [
+        (65, "from this", "project"),
+        (68, "from this", "project"),
+        (71, "from this", "project"),
+        (72, "from", "this project"),
+    ] {
+        let ws = format!(r"D:\{}\ws", "p".repeat(length - 6));
+        let mut boot = Boot::default();
+        let call = bash_call(
+            "toolu_c08_000021",
+            "mkdir -p marker",
+            "Create a marker directory",
+        );
+        let places = Places {
+            working: vec![PathBuf::from(&ws)],
+            home: None,
+        };
+        let turns = vec![vec![call], text("Done.")];
+        let (mut shell, _) = tool_shell_in(
+            &mut boot,
+            turns,
+            Policy::default(),
+            None,
+            places,
+            Vec::new(),
+        );
+        shell.enter("Create the marker directory.");
+        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        let choice = |marker| format!(" {marker} 2. Yes, and always allow access to {ws} {first}");
+        let screen = shell.screen();
+        assert_eq!(screen[24], "", "{length}");
+        assert_eq!(screen[25], "─".repeat(WIDTH), "{length}");
+        assert_eq!(
+            screen[33..],
+            [
+                " Do you want to proceed?".to_owned(),
+                " ❯ 1. Yes".to_owned(),
+                choice(' '),
+                format!("      {rest}"),
+                "   3. No".to_owned(),
+                String::new(),
+                " Esc to cancel".to_owned(),
+            ],
+            "{length}"
+        );
+        shell.key(Key::Down);
+        let screen = shell.screen();
+        assert_eq!(screen[35..=36], [choice('❯'), format!("      {rest}")]);
+        shell.key(Key::Esc);
+        shell.wait(|shell| !shell.conversation.busy());
+    }
+}
+
+/// The outside Read's prompt from its rule to its hint, for a probe root `home` of the length
+/// settings/webfetch-read-ask-prompt-120x40.json's readOutsidePrompt.rootLength gives a layout
+/// for: choice 2 on `second`'s rows, and the blank rows around the dashed rules when `margins`.
+fn outside_prompt(home: &str, second: &[String], margins: bool) -> Vec<String> {
+    let mut rows = vec!["─".repeat(WIDTH), " Read file".to_owned()];
+    rows.extend(margins.then(String::new));
+    rows.extend([
+        "╌".repeat(WIDTH),
+        format!(r" Read({home}\outside\notes.txt)"),
+        "╌".repeat(WIDTH),
+    ]);
+    rows.extend(margins.then(String::new));
+    rows.extend([
+        " Do you want to proceed?".to_owned(),
+        " ❯ 1. Yes".to_owned(),
+    ]);
+    rows.extend(second.iter().cloned());
+    rows.extend([
+        "   3. No".to_owned(),
+        String::new(),
+        " Esc to cancel".to_owned(),
+    ]);
+    rows
+}
+
+/// settings/webfetch-read-ask-prompt-120x40.json, readOutsidePrompt.rootLength: the Read prompt
+/// at the probe-root lengths on both sides of each change its rule (1) measures. Choice 2's label
+/// is word-wrapped to 113 columns starting at column 6, each further row six spaces in, and each
+/// added row moves the rows above it up by one; one blank row stays above the prompt.
+#[test]
+fn the_read_prompts_choice_wraps_at_the_root_lengths_measured() {
+    for length in [48, 61, 62, 68] {
+        let home = format!(r"D:\{}", "p".repeat(length - 3));
+        let posix = format!("/d/{}/outside", "p".repeat(length - 3));
+        let second = match length {
+            ..=61 => vec![format!(
+                "   2. Yes, allow reading from {posix} during this session"
+            )],
+            _ => vec![
+                format!("   2. Yes, allow reading from {posix} during this"),
+                "      session".to_owned(),
+            ],
+        };
+        let outside = format!(r"{home}\outside\notes.txt");
+        let mut boot = Boot::default();
+        let turns = vec![vec![read_call("toolu_c09_000001", &outside)], text("Done.")];
+        let places = Places {
+            working: vec![PathBuf::from(format!(r"{home}\ws"))],
+            home: Some(PathBuf::from(&home)),
+        };
+        let files = vec![(PathBuf::from(&outside), b"outside line 1\n".to_vec())];
+        let (mut shell, _) =
+            tool_shell_in(&mut boot, turns, Policy::default(), None, places, files);
+        shell.enter("Read the note.");
+        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        let expected = outside_prompt(&home, &second, true);
+        let screen = shell.screen();
+        let top = screen.len() - expected.len();
+        assert_eq!(screen[top..], expected, "{length}");
+        assert_eq!(screen[top - 1], "", "{length}");
+        shell.key(Key::Esc);
+        shell.wait(|shell| !shell.conversation.busy());
+    }
+}

@@ -678,7 +678,12 @@ impl Prompt {
     /// 61488211-c61f-4abc-af5f-506be06e21b6, bash-repeat-approval-120x40). Editing those words is
     /// not offered yet.
     fn rule_focused(&self) -> bool {
-        self.focus == 1 && matches!(self.question.offer, Offer::Rule(_))
+        self.is_rule(self.focus)
+    }
+
+    /// Whether choice `index`, from 0, is the rule's input.
+    fn is_rule(&self, index: usize) -> bool {
+        index == 1 && matches!(self.question.offer, Offer::Rule(_))
     }
 }
 
@@ -1535,6 +1540,10 @@ impl Conversation {
     }
 }
 
+/// The cells before a permission prompt's choice label, ' ❯ 2. ', which its further rows are
+/// indented by.
+const CHOICE_INDENT: usize = 6;
+
 /// The permission prompt's rows, in the comparator's layout
 /// (fixtures/authorization/bash-prompt-deny-120x40.json, bash-repeat-approval-120x40.json): a
 /// rule, the tool's title and the call's description, the command between dashed rules, the
@@ -1547,7 +1556,12 @@ impl Conversation {
 /// would reach it (P20 differential, evidence 61488211-c61f-4abc-af5f-506be06e21b6,
 /// bash-repeat-approval-120x40's third prompt), and the row of the auto-mode choice Ryuzi leaves
 /// out stays blank above the prompt, so the transcript keeps the comparator's rows (ADR 0025).
-/// The Read prompt has no auto-mode choice to leave out, so one blank row comes first.
+/// The Read prompt has no auto-mode choice to leave out, so one blank row comes first. A choice
+/// wider than its column breaks at words: its label starts six cells in, after ' ❯ 2. ', keeps
+/// its rows within the width less one column, and each further row is six spaces in
+/// (fixtures/background/bg-worktree-permission.json, choice2Wrap;
+/// settings/webfetch-read-ask-prompt-120x40.json, readOutsidePrompt.rootLength). The rule's choice
+/// is an input in the comparator, whose wrapping is not measured, so it keeps one row.
 fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
     let call = &prompt.call;
     let text = |key: &str| call.text(key).unwrap_or_default().to_owned();
@@ -1603,7 +1617,17 @@ fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
     rows.extend([String::new(), format!(" {question}")]);
     for (index, (label, _)) in prompt.choices().iter().enumerate() {
         let marker = if index == prompt.focus { '❯' } else { ' ' };
-        rows.push(format!(" {marker} {}. {label}", index + 1));
+        let label_rows = match prompt.is_rule(index) {
+            true => vec![label.clone()],
+            false => wrap::hard(label, width.saturating_sub(CHOICE_INDENT + 1)),
+        };
+        for (at, row) in label_rows.iter().enumerate() {
+            let row = row.trim_end_matches(' ');
+            rows.push(match at {
+                0 => format!(" {marker} {}. {row}", index + 1),
+                _ => format!("{}{row}", " ".repeat(CHOICE_INDENT)),
+            });
+        }
     }
     rows.extend([String::new(), " Esc to cancel".to_owned()]);
     rows
