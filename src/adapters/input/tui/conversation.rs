@@ -1574,11 +1574,18 @@ fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
         "Read" => vec![String::new(), "─".repeat(width)],
         _ => vec![String::new(), String::new(), "─".repeat(width)],
     };
+    let mut margin = true;
     let question = match call.name.as_str() {
         "Read" => {
+            // The blank rows around the call are left out once the input's summary,
+            // 'file_path: "{path}"', is as long as the width less 20, counted as the comparator
+            // counts a string's length (settings/webfetch-read-ask-prompt-120x40.json,
+            // readOutsidePrompt.rootLength rule (2), and its static reading).
+            let summary = format!("file_path: \"{}\"", text("file_path"));
+            margin = summary.encode_utf16().count() < width.saturating_sub(20);
+            rows.push(" Read file".to_owned());
+            rows.extend(margin.then(String::new));
             rows.extend([
-                " Read file".to_owned(),
-                String::new(),
                 "╌".repeat(width),
                 format!(" Read({})", text("file_path")),
                 "╌".repeat(width),
@@ -1614,7 +1621,8 @@ fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
             "Do you want to proceed?".to_owned()
         }
     };
-    rows.extend([String::new(), format!(" {question}")]);
+    rows.extend(margin.then(String::new));
+    rows.push(format!(" {question}"));
     for (index, (label, _)) in prompt.choices().iter().enumerate() {
         let marker = if index == prompt.focus { '❯' } else { ' ' };
         let label_rows = match prompt.is_rule(index) {

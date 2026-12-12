@@ -3598,21 +3598,12 @@ fn outside_files() -> Vec<(PathBuf, Vec<u8>)> {
 /// input (P20).
 fn read_prompt(path: &str, choices: &[&str], focus: usize) -> Vec<String> {
     let marker = |index| if index == focus { '❯' } else { ' ' };
-    let mut rows = vec![
-        "─".repeat(WIDTH),
-        " Read file".to_owned(),
-        String::new(),
-        "╌".repeat(WIDTH),
-        format!(" Read({path})"),
-        "╌".repeat(WIDTH),
-        String::new(),
-        " Do you want to proceed?".to_owned(),
-    ];
-    for (index, label) in choices.iter().enumerate() {
-        rows.push(format!(" {} {}. {label}", marker(index), index + 1));
-    }
-    rows.extend([String::new(), " Esc to cancel".to_owned()]);
-    rows
+    let choices: Vec<String> = choices
+        .iter()
+        .enumerate()
+        .map(|(index, label)| format!(" {} {}. {label}", marker(index), index + 1))
+        .collect();
+    read_prompt_rows(path, &choices, true)
 }
 
 /// The outside Read's three choices: choice 2 names the file's folder in POSIX form.
@@ -3903,49 +3894,70 @@ fn a_choice_wider_than_the_row_wraps_its_words_six_cells_in() {
     }
 }
 
-/// The outside Read's prompt from its rule to its hint, for a probe root `home` of the length
-/// settings/webfetch-read-ask-prompt-120x40.json's readOutsidePrompt.rootLength gives a layout
-/// for: choice 2 on `second`'s rows, and the blank rows around the dashed rules when `margins`.
-fn outside_prompt(home: &str, second: &[String], margins: bool) -> Vec<String> {
+/// The Read prompt's rows from its rule to its hint for `path`, its choices drawn as `choices`,
+/// with the blank rows around the dashed rules when `margins`
+/// (settings/webfetch-read-ask-prompt-120x40.json, readOutsidePrompt.rootLength).
+fn read_prompt_rows(path: &str, choices: &[String], margins: bool) -> Vec<String> {
     let mut rows = vec!["─".repeat(WIDTH), " Read file".to_owned()];
     rows.extend(margins.then(String::new));
     rows.extend([
         "╌".repeat(WIDTH),
-        format!(r" Read({home}\outside\notes.txt)"),
+        format!(" Read({path})"),
         "╌".repeat(WIDTH),
     ]);
     rows.extend(margins.then(String::new));
-    rows.extend([
-        " Do you want to proceed?".to_owned(),
-        " ❯ 1. Yes".to_owned(),
-    ]);
-    rows.extend(second.iter().cloned());
-    rows.extend([
-        "   3. No".to_owned(),
-        String::new(),
-        " Esc to cancel".to_owned(),
-    ]);
+    rows.push(" Do you want to proceed?".to_owned());
+    rows.extend(choices.iter().cloned());
+    rows.extend([String::new(), " Esc to cancel".to_owned()]);
     rows
 }
 
-/// settings/webfetch-read-ask-prompt-120x40.json, readOutsidePrompt.rootLength: the Read prompt
-/// at the probe-root lengths on both sides of each change its rule (1) measures. Choice 2's label
-/// is word-wrapped to 113 columns starting at column 6, each further row six spaces in, and each
-/// added row moves the rows above it up by one; one blank row stays above the prompt.
+/// A probe root of `length` characters, as the fixtures' {home}, and its POSIX form.
+fn root_of(length: usize) -> (String, String) {
+    let name = "p".repeat(length - 3);
+    (format!(r"D:\{name}"), format!("/d/{name}"))
+}
+
+/// settings/webfetch-read-ask-prompt-120x40.json, readOutsidePrompt.rootLength: the outside
+/// Read's prompt at the probe-root lengths on both sides of each change its two rules measure,
+/// and at both ends of the measured range. (1) Choice 2's label is word-wrapped to 113 columns
+/// starting at column 6, each further row six spaces in, and each added row moves the rows above
+/// it up by one. (2) From 69 characters, where the call's summary reaches 100 characters, the
+/// blank rows around the dashed rules are left out. One blank row stays above the prompt.
 #[test]
-fn the_read_prompts_choice_wraps_at_the_root_lengths_measured() {
-    for length in [48, 61, 62, 68] {
-        let home = format!(r"D:\{}", "p".repeat(length - 3));
-        let posix = format!("/d/{}/outside", "p".repeat(length - 3));
+fn the_outside_read_prompt_follows_the_root_length_layouts() {
+    for length in [48, 61, 62, 68, 69, 70, 74, 75, 81, 82, 85, 86, 93] {
+        let (home, posix) = root_of(length);
+        let folder = format!("{posix}/outside");
         let second = match length {
             ..=61 => vec![format!(
-                "   2. Yes, allow reading from {posix} during this session"
+                "   2. Yes, allow reading from {folder} during this session"
             )],
+            62..=69 => vec![
+                format!("   2. Yes, allow reading from {folder} during this"),
+                "      session".to_owned(),
+            ],
+            70..=74 => vec![
+                format!("   2. Yes, allow reading from {folder} during"),
+                "      this session".to_owned(),
+            ],
+            75..=81 => vec![
+                format!("   2. Yes, allow reading from {folder}"),
+                "      during this session".to_owned(),
+            ],
+            82..=85 => vec![
+                "   2. Yes, allow reading from".to_owned(),
+                format!("      {folder} during this session"),
+            ],
             _ => vec![
-                format!("   2. Yes, allow reading from {posix} during this"),
+                "   2. Yes, allow reading from".to_owned(),
+                format!("      {folder} during this"),
                 "      session".to_owned(),
             ],
         };
+        let mut choices = vec![" ❯ 1. Yes".to_owned()];
+        choices.extend(second);
+        choices.push("   3. No".to_owned());
         let outside = format!(r"{home}\outside\notes.txt");
         let mut boot = Boot::default();
         let turns = vec![vec![read_call("toolu_c09_000001", &outside)], text("Done.")];
@@ -3958,11 +3970,78 @@ fn the_read_prompts_choice_wraps_at_the_root_lengths_measured() {
             tool_shell_in(&mut boot, turns, Policy::default(), None, places, files);
         shell.enter("Read the note.");
         shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
-        let expected = outside_prompt(&home, &second, true);
+        let expected = read_prompt_rows(&outside, &choices, length <= 68);
         let screen = shell.screen();
         let top = screen.len() - expected.len();
         assert_eq!(screen[top..], expected, "{length}");
         assert_eq!(screen[top - 1], "", "{length}");
+        shell.key(Key::Esc);
+        shell.wait(|shell| !shell.conversation.busy());
+    }
+}
+
+/// settings/webfetch-read-ask-prompt-120x40.json, readAskRulePrompt.rootLength and
+/// afterAcceptEdits.rootLength: a Read an ask rule matches keeps the blank rows around the call up
+/// to a probe root of 73 characters and leaves them out from 74, where the summary of
+/// '{workspace}\src\a.txt' reaches 100 characters, both before and after the switch to accept
+/// edits. Choice 2's label (99 characters) does not wrap.
+#[test]
+fn the_ask_rule_read_prompt_leaves_out_its_blank_rows_for_a_long_path() {
+    let accept = "   2. Yes, and switch to accept edits (auto-approve file edits and common file \
+                  commands) for this session";
+    for length in [73, 74] {
+        let (home, _) = root_of(length);
+        let source = format!(r"{home}\ws\src\a.txt");
+        let turns = vec![
+            vec![read_call("toolu_c09_000001", &source)],
+            text("Done."),
+            vec![read_call("toolu_c09_000003", &source)],
+            text("Done again."),
+        ];
+        let settings = permission::SourceSettings {
+            ask: vec![Rule::parse("Read(src/**)").unwrap()],
+            ..Default::default()
+        };
+        let policy = Policy::new(
+            &permission::Launch::default(),
+            &[(permission::Source::User, &settings)],
+            true,
+        );
+        let places = Places {
+            working: vec![PathBuf::from(format!(r"{home}\ws"))],
+            home: Some(PathBuf::from(&home)),
+        };
+        let files = vec![(PathBuf::from(&source), b"alpha\n".to_vec())];
+        let mut boot = Boot::default();
+        let (mut shell, _) = tool_shell_in(&mut boot, turns, policy, None, places, files);
+        let margins = length <= 73;
+        shell.enter("Read the source.");
+        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        let choices = [
+            " ❯ 1. Yes".to_owned(),
+            accept.to_owned(),
+            "   3. No".to_owned(),
+        ];
+        let expected = read_prompt_rows(&source, &choices, margins);
+        let screen = shell.screen();
+        assert_eq!(
+            screen[screen.len() - expected.len()..],
+            expected,
+            "{length}"
+        );
+        shell.key(Key::Char('2'));
+        shell.wait(|shell| !shell.conversation.busy());
+
+        shell.enter("Read it again.");
+        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        let choices = [" ❯ 1. Yes".to_owned(), "   2. No".to_owned()];
+        let expected = read_prompt_rows(&source, &choices, margins);
+        let screen = shell.screen();
+        assert_eq!(
+            screen[screen.len() - expected.len()..],
+            expected,
+            "{length}"
+        );
         shell.key(Key::Esc);
         shell.wait(|shell| !shell.conversation.busy());
     }
