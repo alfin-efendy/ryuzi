@@ -136,13 +136,15 @@ fn main() -> ExitCode {
             // OpenAI adapter sends neither yet.
             let mut actions = print_actions(&options.permissions);
             let additional = actions.places().working[1..].to_vec();
+            let offered = actions.offered();
+            let shell = offered.iter().any(|tool| tool.name == "Bash");
             let (context, attachments) =
-                instructions::session("print", &workspace, &system, &added, &additional);
+                instructions::session("print", &workspace, &system, &added, &additional, shell);
             if let Some(attachments) = attachments {
                 actions.attach_with(Box::new(attachments));
             }
             let mut chat = headless_chat(anthropic, openai);
-            chat.offer(actions.offered());
+            chat.offer(offered);
             let configured = match sources.pick() {
                 None => Err(print::Unconfigured::NoModel),
                 Some((selected, _)) => match chat.choose_headless(&selected) {

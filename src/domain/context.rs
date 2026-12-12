@@ -278,17 +278,22 @@ pub struct Context {
 
 impl Context {
     /// The context of a Session: the system field, the instructions reminder when a source
-    /// loads, the git context reminder in a repository, the attribution reminder, and the
-    /// environment message.
+    /// loads, the git context reminder in a repository, the attribution reminder when the Session
+    /// offers the Bash tool that makes commits (`shell`), as the comparator sends it only then
+    /// (lane TIP-tools, evidence a75c6c38-89e8-4545-ad7d-9918c8819caf), and the environment
+    /// message.
     pub fn new(
         system: Vec<SystemBlock>,
         instructions: &[Instruction],
         git: Option<&GitStatus>,
         environment: &Environment,
+        shell: bool,
     ) -> Context {
         let mut reminders: Vec<String> = instructions_reminder(instructions).into_iter().collect();
         reminders.extend(git.map(git_reminder));
-        reminders.push(attribution_reminder());
+        if shell {
+            reminders.push(attribution_reminder());
+        }
         Context {
             system,
             reminders,

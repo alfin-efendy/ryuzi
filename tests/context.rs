@@ -1387,6 +1387,31 @@ fn the_environment_names_the_repository_and_added_directories() {
     }
 }
 
+/// The attribution reminder goes with the Bash tool: with `--disallowedTools Bash` the comparator
+/// sends the first prompt alone, as a string, and the environment message after it (lane
+/// TIP-tools, evidence a75c6c38-89e8-4545-ad7d-9918c8819caf, P20's a07-disallowed-bash and
+/// a09-plan-disallowed).
+#[test]
+fn the_attribution_reminder_goes_only_with_the_bash_tool() {
+    let files = [("workspace/readme.txt", "plain workspace\n".to_owned())];
+    let run = crate::run(&Case::new(&files));
+    run.assert_answered(1, "Bash offered");
+    assert_eq!(
+        kinds(&run.bodies()[0]["messages"].array()[0]),
+        ["attribution", PROMPT]
+    );
+    let run = crate::run(&Case::new(&files).args(&["--disallowedTools", "Bash"]));
+    run.assert_answered(1, "Bash disallowed");
+    let body = &run.bodies()[0];
+    let messages = body["messages"].array();
+    assert_eq!(messages[0]["content"], Json::String(PROMPT.into()));
+    assert_eq!(messages[1]["role"].str(), "system");
+    assert_eq!(
+        environment_lines(body),
+        plain_environment(&run.path("workspace"))
+    );
+}
+
 /// The environment message names every additional working directory the Actions judge against
 /// (P21-workspace-boundary.json): the settings' `permissions.additionalDirectories` first, then
 /// `--add-dir`'s, each once; a missing folder and a file are not working directories and are not
