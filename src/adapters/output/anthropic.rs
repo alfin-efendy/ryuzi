@@ -489,10 +489,29 @@ fn line_break(value: &str) -> Option<String> {
 }
 
 /// A message's content on the wire: a string, as the environment message and a mention's Read
-/// call are, or content blocks.
+/// call are, a typed prompt alone in its message, or content blocks.
 enum Wire {
     Text(String),
+    /// A prompt, sent as a string as the comparator sends an earlier typed prompt (lane TIP-tools,
+    /// evidence a75c6c38-89e8-4545-ad7d-9918c8819caf); a user message next to it joins it as one
+    /// text block.
+    Prompt(String),
     Blocks(Vec<Value>),
+}
+
+impl Wire {
+    /// Whether a user message next to this one joins it: blocks and a prompt do.
+    fn joins(&self) -> bool {
+        matches!(self, Wire::Prompt(_) | Wire::Blocks(_))
+    }
+
+    /// This content as blocks, a prompt or a string as its one text block.
+    fn into_blocks(self) -> Vec<Value> {
+        match self {
+            Wire::Text(text) | Wire::Prompt(text) => vec![json!({"type": "text", "text": text})],
+            Wire::Blocks(blocks) => blocks,
+        }
+    }
 }
 
 /// The request: the Model ID unchanged, the messages, the system field, the tools offered with
@@ -510,10 +529,11 @@ enum Wire {
 /// message cache marker, `cache_control` ephemeral, as its last member: a tool_result or a prompt
 /// that ends the request carries it (fixtures/context/read-tool-results-print.json,
 /// fixtures/print/stream-json-input-batching.json), and a block it ended in an earlier request no
-/// longer does (ancestor-local-user-print.json); a string message is sent as a string unless it
-/// is last, when it becomes one text block carrying it (prompt-sources-print.json). Without an
-/// environment message, which takes the marker after the first prompt, a request of one message
-/// carries none on its blocks.
+/// longer does (ancestor-local-user-print.json); a string message, and a typed prompt alone in its
+/// message, is sent as a string unless it is last, when it becomes one text block carrying it
+/// (prompt-sources-print.json; lane TIP-tools, evidence a75c6c38-89e8-4545-ad7d-9918c8819caf).
+/// Without an environment message, which takes the marker after the first prompt, a request of
+/// one message carries none on its blocks.
 fn request_body(request: &Outbound<'_>, follow_up: Option<&str>, streaming: Streaming) -> String {
     let messages = request.messages;
     let context = request.context;
@@ -535,14 +555,19 @@ fn request_body(request: &Outbound<'_>, follow_up: Option<&str>, streaming: Stre
                         .collect(),
                     false => Vec::new(),
                 };
-                match follow_up.filter(|_| at == last) {
+                let content = match follow_up.filter(|_| at == last) {
                     Some(follow_up) => {
                         blocks.push(text(&format!("{prompt}\n")));
                         blocks.push(text(&reminder(follow_up)));
+                        Wire::Blocks(blocks)
                     }
-                    None => blocks.push(text(prompt)),
-                }
-                vec![("user", Wire::Blocks(blocks))]
+                    None if blocks.is_empty() => Wire::Prompt(prompt.clone()),
+                    None => {
+                        blocks.push(text(prompt));
+                        Wire::Blocks(blocks)
+                    }
+                };
+                vec![("user", content)]
             }
             Message::Assistant(reply) => vec![("assistant", Wire::Blocks(vec![text(reply)]))],
             Message::AssistantBlocks(content) => {
@@ -572,13 +597,16 @@ fn request_body(request: &Outbound<'_>, follow_up: Option<&str>, streaming: Stre
             }
         };
         for (role, content) in parts {
-            match (wire.last_mut(), content) {
-                (Some((previous, Wire::Blocks(joined))), Wire::Blocks(blocks))
-                    if *previous == role =>
+            match wire.last_mut() {
+                Some((previous, joined))
+                    if *previous == role && joined.joins() && content.joins() =>
                 {
-                    joined.extend(blocks)
+                    let mut blocks =
+                        std::mem::replace(joined, Wire::Blocks(Vec::new())).into_blocks();
+                    blocks.extend(content.into_blocks());
+                    *joined = Wire::Blocks(blocks);
                 }
-                (_, content) => wire.push((role, content)),
+                _ => wire.push((role, content)),
             }
         }
         if Some(at) == first_prompt {
@@ -596,8 +624,10 @@ fn request_body(request: &Outbound<'_>, follow_up: Option<&str>, streaming: Stre
         .enumerate()
         .map(|(at, (role, content))| {
             let content = match (content, marked && at + 1 == count) {
-                (Wire::Text(text), false) => Value::from(text),
-                (Wire::Text(text), true) => {
+                // A prompt alone in the request stays one text block, with no marker.
+                (Wire::Prompt(text), false) if !marked => json!([{"type": "text", "text": text}]),
+                (Wire::Text(text) | Wire::Prompt(text), false) => Value::from(text),
+                (Wire::Text(text) | Wire::Prompt(text), true) => {
                     json!([{"type": "text", "text": text, "cache_control": breakpoint()}])
                 }
                 (Wire::Blocks(blocks), false) => Value::from(blocks),
@@ -1211,7 +1241,11 @@ mod tests {
             .unwrap();
             let mut marks = Vec::new();
             for (at, message) in body["messages"].as_array().unwrap().iter().enumerate() {
-                for (place, block) in message["content"].as_array().unwrap().iter().enumerate() {
+                // A string carries no marker.
+                let Some(blocks) = message["content"].as_array() else {
+                    continue;
+                };
+                for (place, block) in blocks.iter().enumerate() {
                     if let Some(mark) = block.get("cache_control") {
                         assert_eq!(mark.to_string(), r#"{"type":"ephemeral"}"#);
                         let names: Vec<&String> = block.as_object().unwrap().keys().collect();
@@ -1249,6 +1283,72 @@ mod tests {
         ];
         assert_eq!(marked(&prompts, None), [(2, 0, 3)]);
         assert_eq!(marked(&prompts, Some("Answer.")), [(2, 1, 3)]);
+    }
+
+    /// The comparator sends a typed prompt that is not the request's last message as a string,
+    /// and the last one as one text block with the marker; the first prompt's message keeps the
+    /// reminders as blocks, and a prompt after an interrupted call joins the rejection's message
+    /// (lane TIP-tools, evidence a75c6c38-89e8-4545-ad7d-9918c8819caf, repeat-ping: requests 5,
+    /// 6 and 8; P16-system-field.json).
+    #[test]
+    fn an_earlier_typed_prompt_is_sent_as_a_string() {
+        let context = Context {
+            system: Vec::new(),
+            reminders: vec!["<system-reminder>\nr\n</system-reminder>".into()],
+            environment: Some("env".into()),
+        };
+        let call = ToolUse {
+            id: "t1".into(),
+            name: "Bash".into(),
+            input: serde_json::from_str(r#"{"command":"mkdir m"}"#).unwrap(),
+        };
+        let messages = [
+            Message::User("One.".into()),
+            Message::Assistant("Two.".into()),
+            Message::User("Again.".into()),
+            Message::AssistantBlocks(vec![Content::ToolUse(call)]),
+            Message::UserBlocks(vec![Content::ToolResult(ToolResult::not_run("t1", "No."))]),
+            Message::User("Once more.".into()),
+        ];
+        let contents = |messages: &[Message]| -> Vec<String> {
+            let request = Outbound {
+                model: "m",
+                messages,
+                tools: &[],
+                context: &context,
+            };
+            let body: Value =
+                serde_json::from_str(&request_body(&request, None, Streaming::On)).unwrap();
+            body["messages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|message| message["content"].to_string())
+                .collect()
+        };
+        let text = |text: &str| format!(r#"{{"type":"text","text":"{text}"}}"#);
+        let marked = |text: &str| {
+            format!(r#"{{"type":"text","text":"{text}","cache_control":{{"type":"ephemeral"}}}}"#)
+        };
+        let reminder = text(r"<system-reminder>\nr\n</system-reminder>");
+        assert_eq!(
+            contents(&messages[..3]),
+            [
+                format!("[{reminder},{}]", text("One.")),
+                r#""env""#.to_owned(),
+                format!("[{}]", text("Two.")),
+                format!("[{}]", marked("Again.")),
+            ]
+        );
+        let all = contents(&messages);
+        assert_eq!(all[3], r#""Again.""#);
+        assert_eq!(
+            all[5],
+            format!(
+                r#"[{{"type":"tool_result","content":"No.","is_error":true,"tool_use_id":"t1"}},{}]"#,
+                marked("Once more.")
+            )
+        );
     }
 
     fn events(wire: &'static str) -> Result<Reply, TurnError> {
@@ -1465,10 +1565,8 @@ mod tests {
         ))
         .unwrap();
         let text = |text: &str| serde_json::json!({"type": "text", "text": text});
-        assert_eq!(
-            body["messages"][0]["content"],
-            serde_json::json!([text("One.")])
-        );
+        // An earlier prompt with no reminders is a string, as the comparator sends it.
+        assert_eq!(body["messages"][0]["content"], serde_json::json!("One."));
         assert_eq!(
             body["messages"][1]["content"],
             serde_json::json!([text("Two.")])
