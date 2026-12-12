@@ -2647,7 +2647,7 @@ fn provider_setup_can_back_out_before_opening_a_browser() {
         .panel(WIDTH)
         .unwrap()
         .iter()
-        .any(|line| line.contains("OpenAI · API key")));
+        .any(|line| line.trim_start().starts_with("❯ OpenAI · API key")));
     for _ in 0..3 {
         shell.key(Key::Down);
     }
@@ -2656,14 +2656,36 @@ fn provider_setup_can_back_out_before_opening_a_browser() {
         .panel(WIDTH)
         .unwrap()
         .iter()
-        .any(|line| line.contains("Claude subscription")));
+        .any(|line| line.trim_start().starts_with("❯ Claude subscription")));
     shell.key(Key::Enter);
     shell.key(Key::Char('a'));
+    assert!(shell
+        .conversation
+        .panel(WIDTH)
+        .unwrap()
+        .iter()
+        .any(|line| line.contains("New account label  a▏")));
     shell.key(Key::Esc);
     assert!(shell.conversation.modal());
     shell.key(Key::Esc);
     assert!(!shell.conversation.modal());
     assert!(!shell.conversation.busy());
+}
+
+#[test]
+fn antigravity_rejects_key_entry_without_opening_a_prompt() {
+    let mut boot = Boot::default();
+    let mut shell = shell(
+        &mut boot,
+        talk(chat(&[anthropic().shared(), openai().shared()])).0,
+    );
+    shell.enter("/login antigravity trial");
+    assert!(!shell.conversation.modal());
+    assert!(!shell.conversation.busy());
+    assert!(shell
+        .screen()
+        .iter()
+        .any(|line| line.contains("does not accept API keys")));
 }
 
 #[test]

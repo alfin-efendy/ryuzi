@@ -68,13 +68,14 @@ fn status(logged_in: bool, data: &str, entries: &[String]) -> String {
 #[test]
 fn auth_status_without_a_credential_reports_each_provider_logged_out() {
     let (output, data) = run(&["auth", "status"], &[]);
-    let expected = format!(
-        "{{\n  \"loggedIn\": false,\n  \"analyticsDisabled\": true,\n  \"configDirectory\": \
-         \"{data}\",\n  \"providers\": [\n    {{\n      \"id\": \"anthropic\",\n      \"name\": \
-         \"Anthropic\",\n      \"loggedIn\": false,\n      \"authMethod\": \"none\",\n      \
-         \"loginExpiresAt\": null\n    }},\n    {{\n      \"id\": \"openai\",\n      \"name\": \
-         \"OpenAI\",\n      \"loggedIn\": false,\n      \"authMethod\": \"none\",\n      \
-         \"loginExpiresAt\": null\n    }}\n  ]\n}}\n"
+    let expected = status(
+        false,
+        &data,
+        &[
+            entry("anthropic", "Anthropic", None),
+            entry("openai", "OpenAI", None),
+            entry("antigravity", "Antigravity", None),
+        ],
     );
     assert_eq!(text(&output.stdout), expected);
     assert_eq!(text(&output.stderr), "");
@@ -87,13 +88,14 @@ fn auth_status_without_a_credential_reports_each_provider_logged_out() {
 #[test]
 fn auth_status_with_an_environment_key_names_its_source_and_never_the_key() {
     let (output, data) = run(&["auth", "status"], &[("ANTHROPIC_API_KEY", KEY)]);
-    let expected = format!(
-        "{{\n  \"loggedIn\": true,\n  \"analyticsDisabled\": true,\n  \"configDirectory\": \
-         \"{data}\",\n  \"providers\": [\n    {{\n      \"id\": \"anthropic\",\n      \"name\": \
-         \"Anthropic\",\n      \"loggedIn\": true,\n      \"authMethod\": \"api_key\",\n      \
-         \"loginExpiresAt\": null,\n      \"apiKeySource\": \"ANTHROPIC_API_KEY\"\n    }},\n    \
-         {{\n      \"id\": \"openai\",\n      \"name\": \"OpenAI\",\n      \"loggedIn\": false,\n      \
-         \"authMethod\": \"none\",\n      \"loginExpiresAt\": null\n    }}\n  ]\n}}\n"
+    let expected = status(
+        true,
+        &data,
+        &[
+            entry("anthropic", "Anthropic", Some("ANTHROPIC_API_KEY")),
+            entry("openai", "OpenAI", None),
+            entry("antigravity", "Antigravity", None),
+        ],
     );
     assert_eq!(text(&output.stdout), expected);
     assert_eq!(text(&output.stderr), "");
@@ -112,6 +114,7 @@ fn auth_status_reports_the_openai_providers_environment_key() {
         &[
             entry("anthropic", "Anthropic", None),
             entry("openai", "OpenAI", Some("OPENAI_API_KEY")),
+            entry("antigravity", "Antigravity", None),
         ],
     );
     assert_eq!(text(&output.stdout), expected);
@@ -127,6 +130,7 @@ fn auth_status_reports_the_openai_providers_environment_key() {
         &[
             entry("anthropic", "Anthropic", Some("ANTHROPIC_API_KEY")),
             entry("openai", "OpenAI", Some("OPENAI_API_KEY")),
+            entry("antigravity", "Antigravity", None),
         ],
     );
     assert_eq!(text(&output.stdout), expected);

@@ -56,6 +56,32 @@ fn prompt(label: &str, secret: bool) -> Result<String, String> {
     Ok(value.to_owned())
 }
 
+pub fn billing_warning(billing: crate::application::chat::Billing) -> Option<&'static str> {
+    use crate::adapters::output::enrollment;
+    use crate::application::chat::Billing;
+    match billing {
+        Billing::Claude => Some(enrollment::WARNING),
+        Billing::Antigravity => Some(enrollment::ANTIGRAVITY_WARNING),
+        Billing::Mixed => {
+            Some("This Combo can switch billing methods. API requests may incur charges.")
+        }
+        Billing::Public => {
+            Some("OpenCode Free uses public access. The service may refuse requests.")
+        }
+        Billing::ApiUsage | Billing::Codex => None,
+    }
+}
+
+#[test]
+fn billing_warnings_cover_subscription_risk_and_mixed_charges() {
+    use crate::application::chat::Billing;
+    assert!(billing_warning(Billing::Antigravity)
+        .unwrap()
+        .contains("Antigravity"));
+    assert!(billing_warning(Billing::Mixed).unwrap().contains("charges"));
+    assert_eq!(billing_warning(Billing::ApiUsage), None);
+}
+
 pub fn list(provider: &str) -> Result<String, String> {
     let rows = Protected::open().accounts(provider).map_err(|e| e.0)?;
     if rows.is_empty() {
@@ -77,6 +103,8 @@ pub fn list(provider: &str) -> Result<String, String> {
 }
 
 pub const CLAUDE_ACCESS:&str = "Claude subscription OAuth is unavailable without a Ryuzi registration. API keys use separate billing.";
+pub const ANTIGRAVITY_NO_KEY: &str =
+    "Antigravity does not accept API keys. No account was changed.";
 pub const ANTIGRAVITY_ACCESS: &str =
     "Antigravity sign-in uses the oauth method. Run ryuzi auth login antigravity --method oauth.";
 
@@ -113,7 +141,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
             )?
         } else if p == "openai" {
             prompt(
-                "Sign-in method (oauth for Claude or Codex subscription, codex for Codex, api_key for API billing)",
+                "Sign-in method (oauth or codex for Codex subscription, api_key for API billing)",
                 false,
             )?
         } else {
@@ -190,6 +218,9 @@ pub fn run(args: &[String]) -> Result<String, String> {
                     "--no-browser" if !manual => manual = true,
                     _ => return Err(USAGE.into()),
                 }
+            }
+            if *p == "antigravity" && matches!(method, None | Some("api_key")) {
+                return Err(ANTIGRAVITY_NO_KEY.into());
             }
             let label = label.unwrap_or("default");
             if manual && !matches!(method, Some("oauth" | "codex")) {

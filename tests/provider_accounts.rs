@@ -81,8 +81,13 @@ fn account_precedence_and_combo_identity_survive_relaunch() {
     )
     .contains("do not expose"));
     assert!(run(&["auth", "setup"], "opencode-free\n", "", true).contains("public access"));
-    // Antigravity setup starts its browser sign-in; that path is covered by
-    // subscription_login_opens_first_party_oauth_and_respects_denial below.
+    for args in [
+        &["auth", "login", "antigravity"][..],
+        &["auth", "login", "antigravity", "--method", "api_key"],
+    ] {
+        let error = run(args, "", "", false);
+        assert!(error.contains("does not accept API keys"), "{error}");
+    }
     let print = ["-p", "hello", "--model", "openai::example"];
     assert!(run(
         &["auth", "logout", "openai", "--account", "work", "--revoke"],

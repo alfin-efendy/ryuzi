@@ -799,8 +799,8 @@ pub fn auth_status(access: &[Access], config: Option<&Path>, text: bool) -> (Str
         let mut lines = String::new();
         for access in access {
             match (&access.source, source(access)) {
-                (Ok(Some(Source::OAuth("plan", _))), _) => {
-                    lines.push_str(&format!("{}: subscription (OAuth)\n", access.name))
+                (Ok(Some(Source::OAuth("oauth", _))), _) if access.id == "openai" => {
+                    lines.push_str("OpenAI: ChatGPT plan (OAuth)\n")
                 }
                 (Ok(Some(Source::OAuth(..))), _) => {
                     lines.push_str(&format!("{}: subscription (OAuth)\n", access.name))
@@ -1008,6 +1008,27 @@ fn is_option(spelling: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_chatgpt_status_distinguishes_plan_accounts() {
+        let mut access = Access {
+            id: "openai".into(),
+            name: "OpenAI".into(),
+            source: Ok(Some(Source::OAuth("oauth", None))),
+        };
+        assert_eq!(
+            auth_status(std::slice::from_ref(&access), None, true)
+                .0
+                .lines()
+                .next(),
+            Some("OpenAI: ChatGPT plan (OAuth)")
+        );
+        access.source = Ok(Some(Source::OAuth("plan", None)));
+        assert_eq!(
+            auth_status(&[access], None, true).0.lines().next(),
+            Some("OpenAI: subscription (OAuth)")
+        );
+    }
 
     /// `auth logout`'s answers: the measured line and its JSON form, and the refusal that lists
     /// several connected Providers with none active (ADR 0035 and its owner edit), each

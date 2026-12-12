@@ -1517,9 +1517,14 @@ impl Conversation {
             });
             return;
         }
-        if matches!(provider.split_whitespace().next(), Some("opencode-free")) {
-            let result =
-                "Public access. Run /models opencode-free. The service may refuse inference.";
+        let notice = match provider.split_whitespace().next() {
+            Some("antigravity") => Some(accounts::ANTIGRAVITY_NO_KEY),
+            Some("opencode-free") => {
+                Some("Public access. Run /models opencode-free. The service may refuse inference.")
+            }
+            _ => None,
+        };
+        if let Some(result) = notice {
             transcript.push(Entry::Submitted {
                 line,
                 result: vec![result.into()],
@@ -1736,26 +1741,12 @@ impl Conversation {
     /// or refused: with no Model after a launch whose configured Model named none, in that
     /// error's words (ADR 0036). A prompt the journal cannot record is not sent.
     pub fn submit(&mut self, prompt: String, now: Instant, transcript: &mut Vec<Entry>) {
-        use crate::application::chat::Billing;
         if let Some(billing) = self
             .chat
             .billing()
             .filter(|b| !self.warned_billing.contains(b))
         {
-            let warning = match billing {
-                Billing::Claude => Some(crate::adapters::output::enrollment::WARNING),
-                Billing::Antigravity => {
-                    Some(crate::adapters::output::enrollment::ANTIGRAVITY_WARNING)
-                }
-                Billing::Mixed => {
-                    Some("This Combo can switch billing methods. API requests may incur charges.")
-                }
-                Billing::Public => {
-                    Some("OpenCode Free uses public access. The service may refuse requests.")
-                }
-                _ => None,
-            };
-            if let Some(text) = warning {
+            if let Some(text) = accounts::billing_warning(billing) {
                 self.warned_billing.push(billing);
                 transcript.push(Entry::Notice(text.into()));
             }
