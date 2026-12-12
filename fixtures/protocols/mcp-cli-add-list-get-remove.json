@@ -1,0 +1,556 @@
+{
+  "case": "mcp-cli-add-list-get-remove",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "c86b6358-aced-4e8c-a987-8fa8c62e852e",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped (stdin closed at once); each step is a separate process in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run)",
+  "conditions": [
+    "as in mcp-http-client-lifecycle-print: one fresh run directory per run under a probe root with no marker files in any ancestor, the environment built from scratch with a dummy key, ANTHROPIC_BASE_URL at a loopback mock, telemetry, nonessential traffic and the autoupdater off, HTTPS_PROXY and HTTP_PROXY at the refusing logger on 127.0.0.1:19160, NO_PROXY=127.0.0.1,localhost, NO_COLOR=1, the git egress guard and a BROWSER stub",
+    "the profile's .claude.json is seeded with only the workspace's projects entry {\"hasTrustDialogAccepted\": true}; there is no settings file and no .mcp.json before the first step",
+    "the steps run in order in the same profile and workspace, each as a new comparator process started in the workspace",
+    "two HTTP peers run for the whole sequence: tools/mcp-peer --listen 127.0.0.1:0 --name peer-a (peerA) and --name peer-b (peerB), each with its own log; refusedPort is a free loopback port outside 19000-19999 with nothing listening"
+  ],
+  "steps": [
+    {
+      "step": "add-http-local",
+      "argv": [
+        "mcp",
+        "add",
+        "--transport",
+        "http",
+        "peer-http",
+        "http://127.0.0.1:{peerA}/mcp"
+      ],
+      "stdoutUtf8": "Added HTTP MCP server peer-http with URL: http://127.0.0.1:{peerA}/mcp to local config\nFile modified: {profile}\\.claude.json [project: {wsForward}]\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "profileClaudeJsonAfter": {
+        "mcpServers": null,
+        "projects[{wsForward}].mcpServers": {
+          "peer-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:{peerA}/mcp"
+          }
+        }
+      },
+      "workspaceMcpJsonAfter": null
+    },
+    {
+      "step": "add-sse-project",
+      "argv": [
+        "mcp",
+        "add",
+        "--transport",
+        "sse",
+        "--scope",
+        "project",
+        "peer-sse",
+        "http://127.0.0.1:{peerA}/sse"
+      ],
+      "stdoutUtf8": "Added SSE MCP server peer-sse with URL: http://127.0.0.1:{peerA}/sse to project config\nFile modified: {ws}\\.mcp.json\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "workspaceMcpJsonAfter": "{\n  \"mcpServers\": {\n    \"peer-sse\": {\n      \"type\": \"sse\",\n      \"url\": \"http://127.0.0.1:{peerA}/sse\"\n    }\n  }\n}"
+    },
+    {
+      "step": "add-header-before-name",
+      "argv": [
+        "mcp",
+        "add",
+        "--transport",
+        "http",
+        "--scope",
+        "user",
+        "--header",
+        "X-Test: one",
+        "peer-user",
+        "http://127.0.0.1:{peerB}/mcp"
+      ],
+      "stdoutUtf8": "",
+      "stderrUtf8": "error: missing required argument 'name'\n",
+      "exitCode": 1
+    },
+    {
+      "step": "add-http-user-header",
+      "argv": [
+        "mcp",
+        "add",
+        "--transport",
+        "http",
+        "--scope",
+        "user",
+        "peer-user",
+        "http://127.0.0.1:{peerB}/mcp",
+        "--header",
+        "X-Test: one"
+      ],
+      "stdoutUtf8": "Added HTTP MCP server peer-user with URL: http://127.0.0.1:{peerB}/mcp to user config\nHeaders: {\n  \"X-Test\": \"one\"\n}\nFile modified: {profile}\\.claude.json\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "profileClaudeJsonAfter": {
+        "mcpServers": {
+          "peer-user": {
+            "type": "http",
+            "url": "http://127.0.0.1:{peerB}/mcp",
+            "headers": {
+              "X-Test": "one"
+            }
+          }
+        },
+        "projects[{wsForward}].mcpServers": {
+          "peer-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:{peerA}/mcp"
+          }
+        }
+      }
+    },
+    {
+      "step": "add-sse-user",
+      "argv": [
+        "mcp",
+        "add",
+        "--transport",
+        "sse",
+        "--scope",
+        "user",
+        "peer-sse-user",
+        "http://127.0.0.1:{peerB}/sse"
+      ],
+      "stdoutUtf8": "Added SSE MCP server peer-sse-user with URL: http://127.0.0.1:{peerB}/sse to user config\nFile modified: {profile}\\.claude.json\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "profileClaudeJsonAfter": {
+        "mcpServers": {
+          "peer-user": {
+            "type": "http",
+            "url": "http://127.0.0.1:{peerB}/mcp",
+            "headers": {
+              "X-Test": "one"
+            }
+          },
+          "peer-sse-user": {
+            "type": "sse",
+            "url": "http://127.0.0.1:{peerB}/sse"
+          }
+        },
+        "projects[{wsForward}].mcpServers": {
+          "peer-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:{peerA}/mcp"
+          }
+        }
+      }
+    },
+    {
+      "step": "add-http-down",
+      "argv": [
+        "mcp",
+        "add",
+        "--transport",
+        "http",
+        "peer-down",
+        "http://127.0.0.1:{refusedPort}/mcp"
+      ],
+      "stdoutUtf8": "Added HTTP MCP server peer-down with URL: http://127.0.0.1:{refusedPort}/mcp to local config\nFile modified: {profile}\\.claude.json [project: {wsForward}]\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "profileClaudeJsonAfter": {
+        "mcpServers": {
+          "peer-user": {
+            "type": "http",
+            "url": "http://127.0.0.1:{peerB}/mcp",
+            "headers": {
+              "X-Test": "one"
+            }
+          },
+          "peer-sse-user": {
+            "type": "sse",
+            "url": "http://127.0.0.1:{peerB}/sse"
+          }
+        },
+        "projects[{wsForward}].mcpServers": {
+          "peer-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:{peerA}/mcp"
+          },
+          "peer-down": {
+            "type": "http",
+            "url": "http://127.0.0.1:{refusedPort}/mcp"
+          }
+        }
+      }
+    },
+    {
+      "step": "add-duplicate",
+      "argv": [
+        "mcp",
+        "add",
+        "--transport",
+        "http",
+        "peer-http",
+        "http://127.0.0.1:{peerA}/mcp"
+      ],
+      "stdoutUtf8": "",
+      "stderrUtf8": "MCP server peer-http already exists in local config\n",
+      "exitCode": 1
+    },
+    {
+      "step": "add-invalid-url",
+      "argv": [
+        "mcp",
+        "add",
+        "--transport",
+        "http",
+        "peer-bad",
+        "not a url"
+      ],
+      "stdoutUtf8": "Added HTTP MCP server peer-bad with URL: not a url to local config\nFile modified: {profile}\\.claude.json [project: {wsForward}]\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "profileClaudeJsonAfter": {
+        "mcpServers": {
+          "peer-user": {
+            "type": "http",
+            "url": "http://127.0.0.1:{peerB}/mcp",
+            "headers": {
+              "X-Test": "one"
+            }
+          },
+          "peer-sse-user": {
+            "type": "sse",
+            "url": "http://127.0.0.1:{peerB}/sse"
+          }
+        },
+        "projects[{wsForward}].mcpServers": {
+          "peer-http": {
+            "type": "http",
+            "url": "http://127.0.0.1:{peerA}/mcp"
+          },
+          "peer-down": {
+            "type": "http",
+            "url": "http://127.0.0.1:{refusedPort}/mcp"
+          },
+          "peer-bad": {
+            "type": "http",
+            "url": "not a url"
+          }
+        }
+      }
+    },
+    {
+      "step": "list",
+      "argv": [
+        "mcp",
+        "list"
+      ],
+      "stdoutUtf8": "Checking MCP server health…\n\npeer-user: http://127.0.0.1:{peerB}/mcp (HTTP) - √ Connected\npeer-sse-user: http://127.0.0.1:{peerB}/sse (SSE) - √ Connected\npeer-sse: http://127.0.0.1:{peerA}/sse (SSE) - ⏸ Pending approval (run `claude` to approve)\npeer-http: http://127.0.0.1:{peerA}/mcp (HTTP) - √ Connected\npeer-down: http://127.0.0.1:{refusedPort}/mcp (HTTP) - × Failed to connect — ECONNREFUSED: Unable to connect. Is the computer able to access the url?\npeer-bad: not a url (HTTP) - × Failed to connect — 'url' is not a valid URL. Update the server's config and reconnect.\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "peerRequests": {
+        "peerA": [
+          "GET /mcp -> 200",
+          "POST /mcp initialize -> 200",
+          "POST /mcp notifications/initialized -> 202",
+          "POST /mcp server/discover -> 200",
+          "POST /mcp tools/list -> 200"
+        ],
+        "peerB": [
+          "GET /mcp -> 200",
+          "GET /sse -> 200",
+          "POST /mcp initialize -> 200",
+          "POST /mcp notifications/initialized -> 202",
+          "POST /mcp server/discover -> 200",
+          "POST /mcp tools/list -> 200",
+          "POST /messages?sessionId=legacy-1 initialize -> 202",
+          "POST /messages?sessionId=legacy-1 notifications/initialized -> 202",
+          "POST /messages?sessionId=legacy-1 tools/list -> 202"
+        ]
+      }
+    },
+    {
+      "step": "get-http",
+      "argv": [
+        "mcp",
+        "get",
+        "peer-http"
+      ],
+      "stdoutUtf8": "peer-http:\n  Scope: Local config (private to you in this project)\n  Status: √ Connected\n  Type: http\n  URL: http://127.0.0.1:{peerA}/mcp\n\nTo remove this server, run: claude mcp remove peer-http -s local\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "peerRequests": {
+        "peerA": [
+          "GET /mcp -> 200",
+          "POST /mcp initialize -> 200",
+          "POST /mcp notifications/initialized -> 202",
+          "POST /mcp server/discover -> 200",
+          "POST /mcp tools/list -> 200"
+        ]
+      }
+    },
+    {
+      "step": "get-sse-project",
+      "argv": [
+        "mcp",
+        "get",
+        "peer-sse"
+      ],
+      "stdoutUtf8": "peer-sse:\n  Scope: Project config (shared via .mcp.json)\n  Status: ⏸ Pending approval (run `claude` to approve)\n  Type: sse\n  URL: http://127.0.0.1:{peerA}/sse\n\nTo remove this server, run: claude mcp remove peer-sse -s project\n",
+      "stderrUtf8": "",
+      "exitCode": 0
+    },
+    {
+      "step": "get-user",
+      "argv": [
+        "mcp",
+        "get",
+        "peer-user"
+      ],
+      "stdoutUtf8": "peer-user:\n  Scope: User config (available in all your projects)\n  Status: √ Connected\n  Type: http\n  URL: http://127.0.0.1:{peerB}/mcp\n  Headers:\n    X-Test: one\n\nTo remove this server, run: claude mcp remove peer-user -s user\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "peerRequests": {
+        "peerB": [
+          "GET /mcp -> 200",
+          "POST /mcp initialize -> 200",
+          "POST /mcp notifications/initialized -> 202",
+          "POST /mcp server/discover -> 200",
+          "POST /mcp tools/list -> 200"
+        ]
+      }
+    },
+    {
+      "step": "get-sse-user",
+      "argv": [
+        "mcp",
+        "get",
+        "peer-sse-user"
+      ],
+      "stdoutUtf8": "peer-sse-user:\n  Scope: User config (available in all your projects)\n  Status: √ Connected\n  Type: sse\n  URL: http://127.0.0.1:{peerB}/sse\n\nTo remove this server, run: claude mcp remove peer-sse-user -s user\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "peerRequests": {
+        "peerB": [
+          "GET /sse -> 200",
+          "POST /messages?sessionId=legacy-4 initialize -> 202",
+          "POST /messages?sessionId=legacy-4 notifications/initialized -> 202",
+          "POST /messages?sessionId=legacy-4 tools/list -> 202"
+        ]
+      }
+    },
+    {
+      "step": "get-down",
+      "argv": [
+        "mcp",
+        "get",
+        "peer-down"
+      ],
+      "stdoutUtf8": "peer-down:\n  Scope: Local config (private to you in this project)\n  Status: × Failed to connect\n  Issue: ECONNREFUSED: Unable to connect. Is the computer able to access the url?\n  Type: http\n  URL: http://127.0.0.1:{refusedPort}/mcp\n\nTo remove this server, run: claude mcp remove peer-down -s local\n",
+      "stderrUtf8": "",
+      "exitCode": 0
+    },
+    {
+      "step": "get-missing",
+      "argv": [
+        "mcp",
+        "get",
+        "nope"
+      ],
+      "stdoutUtf8": "",
+      "stderrUtf8": "No MCP server named \"nope\". Configured servers: peer-bad, peer-down, peer-http, peer-sse-user, peer-user (.mcp.json servers are awaiting approval — run `claude` in this directory to review them.)\n",
+      "exitCode": 1
+    },
+    {
+      "step": "remove-http",
+      "argv": [
+        "mcp",
+        "remove",
+        "peer-http"
+      ],
+      "stdoutUtf8": "Removed MCP server \"peer-http\" from local config\nFile modified: {profile}\\.claude.json [project: {wsForward}]\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "profileClaudeJsonAfter": {
+        "mcpServers": {
+          "peer-user": {
+            "type": "http",
+            "url": "http://127.0.0.1:{peerB}/mcp",
+            "headers": {
+              "X-Test": "one"
+            }
+          },
+          "peer-sse-user": {
+            "type": "sse",
+            "url": "http://127.0.0.1:{peerB}/sse"
+          }
+        },
+        "projects[{wsForward}].mcpServers": {
+          "peer-down": {
+            "type": "http",
+            "url": "http://127.0.0.1:{refusedPort}/mcp"
+          },
+          "peer-bad": {
+            "type": "http",
+            "url": "not a url"
+          }
+        }
+      }
+    },
+    {
+      "step": "remove-sse-project",
+      "argv": [
+        "mcp",
+        "remove",
+        "peer-sse"
+      ],
+      "stdoutUtf8": "Removed MCP server \"peer-sse\" from project config\nFile modified: {ws}\\.mcp.json\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "workspaceMcpJsonAfter": "{\n  \"mcpServers\": {}\n}"
+    },
+    {
+      "step": "remove-user",
+      "argv": [
+        "mcp",
+        "remove",
+        "peer-user"
+      ],
+      "stdoutUtf8": "Removed MCP server \"peer-user\" from user config\nFile modified: {profile}\\.claude.json\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "profileClaudeJsonAfter": {
+        "mcpServers": {
+          "peer-sse-user": {
+            "type": "sse",
+            "url": "http://127.0.0.1:{peerB}/sse"
+          }
+        },
+        "projects[{wsForward}].mcpServers": {
+          "peer-down": {
+            "type": "http",
+            "url": "http://127.0.0.1:{refusedPort}/mcp"
+          },
+          "peer-bad": {
+            "type": "http",
+            "url": "not a url"
+          }
+        }
+      }
+    },
+    {
+      "step": "remove-sse-user",
+      "argv": [
+        "mcp",
+        "remove",
+        "peer-sse-user"
+      ],
+      "stdoutUtf8": "Removed MCP server \"peer-sse-user\" from user config\nFile modified: {profile}\\.claude.json\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "profileClaudeJsonAfter": {
+        "mcpServers": {},
+        "projects[{wsForward}].mcpServers": {
+          "peer-down": {
+            "type": "http",
+            "url": "http://127.0.0.1:{refusedPort}/mcp"
+          },
+          "peer-bad": {
+            "type": "http",
+            "url": "not a url"
+          }
+        }
+      }
+    },
+    {
+      "step": "remove-down",
+      "argv": [
+        "mcp",
+        "remove",
+        "peer-down"
+      ],
+      "stdoutUtf8": "Removed MCP server \"peer-down\" from local config\nFile modified: {profile}\\.claude.json [project: {wsForward}]\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "profileClaudeJsonAfter": {
+        "mcpServers": {},
+        "projects[{wsForward}].mcpServers": {
+          "peer-bad": {
+            "type": "http",
+            "url": "not a url"
+          }
+        }
+      }
+    },
+    {
+      "step": "remove-invalid",
+      "argv": [
+        "mcp",
+        "remove",
+        "peer-bad"
+      ],
+      "stdoutUtf8": "Removed MCP server \"peer-bad\" from local config\nFile modified: {profile}\\.claude.json [project: {wsForward}]\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "profileClaudeJsonAfter": {
+        "mcpServers": {},
+        "projects[{wsForward}].mcpServers": {}
+      }
+    },
+    {
+      "step": "remove-missing",
+      "argv": [
+        "mcp",
+        "remove",
+        "nope"
+      ],
+      "stdoutUtf8": "",
+      "stderrUtf8": "No MCP server named \"nope\". Run `claude mcp add` to add one.\n",
+      "exitCode": 1
+    },
+    {
+      "step": "list-empty",
+      "argv": [
+        "mcp",
+        "list"
+      ],
+      "stdoutUtf8": "No MCP servers configured. Use `claude mcp add` to add a server.\n",
+      "stderrUtf8": "",
+      "exitCode": 0
+    }
+  ],
+  "expected": {
+    "scopes": "--scope defaults to local. local writes the server under the workspace's entry in the profile's .claude.json (projects[<workspace path with forward slashes>].mcpServers); user writes the top-level mcpServers of the same file; project writes {ws}\\.mcp.json, two-space indented with no final newline. A server is stored as {\"type\": \"http\"|\"sse\", \"url\": ...}, plus \"headers\" when --header is given",
+    "addOutput": "'Added HTTP|SSE MCP server <name> with URL: <url> to <scope> config', then 'Headers: ' and the headers as two-space JSON when given, then 'File modified: <path>', with ' [project: <workspace path with forward slashes>]' for the local scope; exit 0. Adding does not connect to the server and does not check the URL: 'not a url' is stored",
+    "headerOption": "--header (-H) takes several values: given before the name it swallows the name and the URL, and the parser fails with 'error: missing required argument 'name'' (exit 1)",
+    "duplicate": "a name already in the target scope fails with 'MCP server <name> already exists in local config' on stderr, exit 1, and no file changes",
+    "list": "prints 'Checking MCP server health…' and a blank line, then one line per server in the order user, project, local (insertion order within a scope): '<name>: <url> (HTTP|SSE) - <status>'. Statuses: '√ Connected'; '× Failed to connect — <issue>'; '⏸ Pending approval (run `claude` to approve)' for a .mcp.json server not yet approved, which is not contacted. Exit 0 even when a server fails. With no server: 'No MCP servers configured. Use `claude mcp add` to add a server.', exit 0",
+    "healthCheck": "each approved HTTP server gets a full connection: server/discover, initialize, notifications/initialized, the GET stream and tools/list, with the configured headers on every request (x-test: one), and no DELETE; an SSE server gets GET /sse and initialize, notifications/initialized and tools/list on the message URL. No tools/call. The modules check the servers through a map limited to the MCP connection batch size, so checks of different servers may overlap; the order across servers is not compared",
+    "get": "prints '<name>:', '  Scope: <scope description>', '  Status: <status>', '  Issue: <issue>' when failed, '  Type: http|sse', '  URL: <url>', '  Headers:' with '    <name>: <value>' unredacted when present, a blank line and 'To remove this server, run: claude mcp remove <name> -s <scope>'; exit 0. It runs the same health check for that server only. A pending project server is not contacted. Scope descriptions: 'Local config (private to you in this project)', 'Project config (shared via .mcp.json)', 'User config (available in all your projects)'",
+    "getMissing": "'No MCP server named \"<name>\". Configured servers: <approved names, sorted>' plus ' (.mcp.json servers are awaiting approval — run `claude` in this directory to review them.)' when a project server is pending; stderr, exit 1",
+    "remove": "without --scope, a name in exactly one scope is removed from it: 'Removed MCP server \"<name>\" from <scope> config' and 'File modified: <path>' as for add; exit 0. Removing the last project server leaves {ws}\\.mcp.json as {\"mcpServers\": {}}; the local scope leaves an empty mcpServers under the workspace's entry and the user scope an empty top-level mcpServers",
+    "removeMissing": "'No MCP server named \"<name>\". Configured servers: <names>' or, with none left, 'No MCP server named \"<name>\". Run `claude mcp add` to add one.'; stderr, exit 1",
+    "profileWrites": "the first write backs the seeded .claude.json up to {profile}\\backups\\.claude.json.backup.<epoch ms> (once per run) and adds firstStartTime, firstStartVersion, hasResetAutoModeOptInForDefaultOffer, machineID, migrationVersion, opusProMigrationComplete and seenNotifications; the first `mcp list` adds userID. No other file is written in the profile or the workspace, TEMP stays empty, and each contacted or failed server gets an MCP log file per process under {local}\\claude-cli-nodejs\\Cache\\{projectKey}\\mcp-logs-<name>\\",
+    "network": "the mock received no request; nothing reached the proxy logger; every socket of the comparator went to the peers on loopback",
+    "credentialManager": "no target added or removed"
+  },
+  "identity": {
+    "settled": {
+      "clientInfo": "ADR 0037 as in mcp-http-client-lifecycle-print, for the client info the health check sends",
+      "projectFile": "ADR 0037 (owner edit 2026-12-09): .mcp.json is parity, so the project scope's file, its location and its shape are compared as recorded",
+      "userAndLocalScopes": "ADR 0037 (owner edit 2026-12-09): user and local scopes live in Ryuzi's profile state (ADR 0004). The keys under which servers are stored (top-level mcpServers, and mcpServers under the workspace's projects entry) are recorded here; the file that holds them is Ryuzi's profile state, and the 'File modified' path names it"
+    },
+    "undecided": {
+      "userAgent": "as in mcp-http-client-lifecycle-print",
+      "commandTexts": "'run `claude` to approve', 'run `claude` in this directory', 'Use `claude mcp add`', 'Run `claude mcp add`' and the remove hint 'claude mcp remove ...' name the comparator's command; Ryuzi's command name in these texts is not decided",
+      "profileHousekeeping": "the backup and the first-start keys the comparator adds to its profile file are its own housekeeping; whether Ryuzi's profile state does the same is not decided"
+    }
+  },
+  "normalizations": [
+    "{ws} is the workspace with backslashes and {wsForward} the same path with forward slashes; {profile} is the profile directory; {peerA}, {peerB} and {refusedPort} are the ports; {local} and {projectKey} as in mcp-http-client-lifecycle-print.",
+    "peerRequests lists each step's distinct requests to each peer as '<method> <target> <JSON-RPC method> -> <status>'; the evidence holds every request with its headers. Session numbers and the legacy session id in the message URL count across the sequence.",
+    "Step durations are not compared (observed 0.22-0.43 s per step, both runs)."
+  ],
+  "coverage": "Two runs in separate fresh profiles agreed on every step's stdout, stderr, exit status, profile and project file contents, listings and peer requests (as a multiset per step). Not covered: stdio servers (`mcp add` with a command, add-json, add-from-claude-desktop), --scope with remove, a name in several scopes, managed and enterprise servers, approving a project server, `mcp list` with a server that needs authentication, `mcp serve`, `mcp reset-project-choices`, and interactive output."
+}

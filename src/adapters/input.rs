@@ -4,4 +4,5 @@ pub mod cli;
 pub mod failure;
 pub mod print;
 pub mod selection;
+pub mod session;
 pub mod tui;

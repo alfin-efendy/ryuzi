@@ -189,29 +189,40 @@ fn print_joins_the_argument_and_stdin() {
 /// The input and value errors C01 measured: `-p ""` and a whitespace argument with JSON get the
 /// input messages, a format option without its value the missing-value message, and the two
 /// stream-json formats their requirement errors, each with its measured effects and no request.
-/// The fixture's missing-key and non-`http` cases stay pinned boundaries, and its stderr case is
-/// `print_no_input_with_stderr_closed`.
+/// The missing-key case is the measured single-Provider case of ADR 0036: the Session's Model has
+/// no Provider with access, so the dispatch check refuses the prompt, and the comparator's turn
+/// result goes to stdout with no request, after print mode's set-up. The fixture's non-`http` case
+/// stays a pinned boundary, and its stderr case is `print_no_input_with_stderr_closed`.
 #[test]
 fn print_input_and_value_errors_as_measured() {
     let fixture = common::fixture("print/input-and-value-errors.json");
     let model = fixture["comparatorEnvironment"]["ANTHROPIC_MODEL"].str();
     let initialized = &fixture["expected"]["entriesInitialized"];
-    let cases = fixture["cases"]
-        .array()
-        .iter()
-        .filter(|case| case.get("environment").is_none() && case.get("stderr").is_none());
+    let answered = &common::fixture("print/stdin-text.json")["expected"]["entriesAfterExit"];
+    let cases = fixture["cases"].array().iter().filter(|case| {
+        case.get("stderr").is_none()
+            && case
+                .get("environment")
+                .is_none_or(|environment| environment.str().starts_with("ANTHROPIC_API_KEY unset"))
+    });
     let mut count = 0;
     for case in cases {
         count += 1;
         let argv = case["argv"].strings();
         let expect = &case["expect"];
-        let run = Run::with(&argv, case["stdinUtf8"].str(), Some(model));
+        let env: &[(&str, Option<&str>)] = match case.get("environment") {
+            Some(_) => &[("ANTHROPIC_API_KEY", None)],
+            None => &[],
+        };
+        let run = Run::with_env(&argv, case["stdinUtf8"].str(), Some(model), env);
 
         run.assert_streams(expect);
         assert_eq!(run.stdout(), expect["stdoutUtf8"].str(), "{argv:?}");
         run.assert_no_request();
         match &expect["entries"] {
             Json::String(entries) if entries == "initialized" => run.assert_effects(initialized),
+            // Ryuzi keeps no profile or session file; the temporary directory is stdin-text's.
+            Json::String(entries) if entries == "answered" => run.assert_effects(answered),
             Json::String(entries) if entries == "none" => run.dirs.assert_untouched(),
             // Only the comparator's global configuration: Ryuzi writes no profile.
             Json::Object(_) => {
@@ -221,7 +232,84 @@ fn print_input_and_value_errors_as_measured() {
             other => panic!("{argv:?}: entries {other:?}"),
         }
     }
-    assert_eq!(count, 7, "the fixture's argument-list cases");
+    assert_eq!(
+        count, 8,
+        "the fixture's argument-list cases and its missing-key case"
+    );
+}
+
+/// ADR 0036 and P06-print-submit.json: a configured Model that names no Model is reported with
+/// the resolver's reason on stderr, exit 1, before any request and before print mode's set-up,
+/// as ADR 0020's line is. Without a key in JSON or stream-json output, which the fixture did not
+/// measure, the dispatch check's refusal goes to stderr after the set-up, with no record. A
+/// Provider print mode does not have is either one this build lacks or the OpenAI Provider without
+/// OPENAI_API_KEY (P09-openai-adapter.json: print mode has it only with a key).
+#[test]
+fn print_reports_a_selection_that_names_no_model_before_any_request() {
+    let line = "Reply with one line.\n";
+    let openai = "Error: Not logged in to provider: openai\n";
+    let nowhere = "Error: Not logged in to provider: nowhere\n";
+    let empty = "Error: A model is named as <provider>::<model> or <model>\n";
+    let cases: [(&[&str], &str); 4] = [
+        (&["-p", "--model", "openai::gpt-5"], openai),
+        (&["-p", "--model", "nowhere::gpt-5"], nowhere),
+        (&["-p", "--model", "::claude-sonnet-4-6"], empty),
+        (&["-p", "--model", "anthropic::"], empty),
+    ];
+    for (argv, stderr) in cases {
+        let argv = strings(argv);
+        let run = Run::with(&argv, line, None);
+        assert_eq!(run.stderr(), stderr, "{argv:?}");
+        assert_eq!(run.output.status.code(), Some(1), "{argv:?}");
+        assert_eq!(run.stdout(), "", "{argv:?}");
+        run.assert_no_request();
+        run.dirs.assert_untouched();
+    }
+    for (provider, stderr) in [("openai", openai), ("nowhere", nowhere)] {
+        let settings = [(
+            "project".to_owned(),
+            format!("{{\"model\": \"{provider}::gpt-5\"}}\n"),
+        )];
+        for trusted in [true, false] {
+            let run = Run::launch(
+                &strings(&["-p"]),
+                line,
+                None,
+                &[],
+                StderrReader::Piped,
+                &settings,
+                trusted,
+            );
+            assert_eq!(run.stderr(), stderr, "{provider} {trusted}");
+            assert_eq!(run.output.status.code(), Some(1), "{provider} {trusted}");
+            assert_eq!(run.stdout(), "", "{provider} {trusted}");
+            run.assert_no_request();
+            run.assert_settings_untouched(&settings, trusted, &[], &[]);
+        }
+    }
+    let formats: [&[&str]; 2] = [
+        &["-p", "--output-format", "json"],
+        &["-p", "--output-format", "stream-json", "--verbose"],
+    ];
+    for argv in formats.map(strings) {
+        for key in [None, Some("")] {
+            let run = Run::with_env(
+                &argv,
+                line,
+                Some("claude-opus-5-5"),
+                &[("ANTHROPIC_API_KEY", key)],
+            );
+            assert_eq!(
+                run.stderr(),
+                "Error: Not logged in · Please run /login\n",
+                "{argv:?} {key:?}"
+            );
+            assert_eq!(run.output.status.code(), Some(1), "{argv:?} {key:?}");
+            assert_eq!(run.stdout(), "", "{argv:?} {key:?}");
+            run.assert_no_request();
+            assert_eq!(run.dirs.entries("temp"), ["ryuzi/"], "{argv:?} {key:?}");
+        }
+    }
 }
 
 /// ADR 0019: `ryuzi/` goes where the comparator's `claude/` goes, under `RYUZI_TMPDIR` (ADR 0004's
@@ -291,7 +379,7 @@ fn print_temporary_root_follows_ryuzi_tmpdir_then_temp_then_tmp() {
             let entries = common::entries_of(&root(&empty));
             assert!(entries.is_empty(), "{variables:?}: {empty} {entries:?}");
         }
-        dirs.assert_untouched();
+        dirs.assert_untouched_but_journal();
     }
     assert_eq!(count, 4, "the fixture's cases without CLAUDE_TMPDIR");
 }
@@ -302,15 +390,30 @@ fn print_temporary_root_follows_ryuzi_tmpdir_then_temp_then_tmp() {
 /// directory, which ADR 0031 leaves to an owner edit: Ryuzi makes no `ryuzi/`. `SystemRoot` and
 /// `windir` name empty directories beside the observed ones, or are unset, as the fixture states.
 /// Stdout, stderr and the exit status are not compared: under these variables neither side's
-/// socket layer can open a connection, and ADR 0031 decides only where `ryuzi/` goes.
+/// socket layer can open a connection, and ADR 0031 decides only where `ryuzi/` goes. Each such
+/// request is retried as the comparator retries it (P10, ADR 0040), so the cases run side by side.
 #[cfg(windows)]
 #[test]
 fn print_temporary_root_without_temp_or_tmp_is_temp_in_systemroot_then_windir() {
     let fixture = common::fixture("print/temporary-root-without-temp-or-tmp.json");
+    let cases = fixture["cases"].array();
+    assert_eq!(cases.len(), 5, "the fixture's cases");
+    std::thread::scope(|scope| {
+        let runs: Vec<_> = cases
+            .iter()
+            .map(|case| scope.spawn(|| temporary_root_case(&fixture, case)))
+            .collect();
+        for run in runs {
+            run.join().unwrap();
+        }
+    });
+}
+
+/// One case of `print_temporary_root_without_temp_or_tmp_is_temp_in_systemroot_then_windir`.
+#[cfg(windows)]
+fn temporary_root_case(fixture: &Json, case: &Json) {
     let model = fixture["comparatorEnvironment"]["ANTHROPIC_MODEL"].str();
-    let mut count = 0;
-    for case in fixture["cases"].array() {
-        count += 1;
+    {
         let name = case["name"].str();
         let dirs = FreshDirs::new();
         let placed = |placeholder: &str| match placeholder {
@@ -375,9 +478,8 @@ fn print_temporary_root_without_temp_or_tmp_is_temp_in_systemroot_then_windir() 
             let entries = common::entries_of(&dir);
             assert!(entries.is_empty(), "{name}: {empty} {entries:?}");
         }
-        dirs.assert_untouched();
+        dirs.assert_untouched_but_journal();
     }
-    assert_eq!(count, 5, "the fixture's cases");
 }
 
 /// Test infrastructure (`P05-test-root-drive-root.json`): the root every test's fresh directories
@@ -598,17 +700,19 @@ fn print_invalid_formats_are_rejected_while_parsing() {
 /// the forms the fixtures leave out (`--print` repeated or with `-p`, the long name with JSON, two
 /// different output formats, a repeated input format, `--option=value`, the `--` separator, two
 /// prompt arguments, a prompt spelled like a command); a format value that starts with `-`; the
-/// `--model` forms this cycle leaves out and a Model on a Provider print mode cannot reach, from
-/// `--model` or a settings file; and Provider settings this build cannot use (no key, an empty key,
-/// no base URL, a base URL that is not `http://`). Each must fail with `ryuzi: unsupported
-/// invocation` and exit 1, with no request, nothing on stdout and no entry in any observed
-/// directory. None of them is a parity claim.
+/// `--model` forms this cycle leaves out; and, with a key, Provider settings this build cannot
+/// use (no base URL, which is https://api.anthropic.com, or one that is not `http://`). Each must
+/// fail with `ryuzi: unsupported invocation` and exit 1, with no request, nothing on stdout and no
+/// entry in any observed directory. None of them is a parity claim. A Model on a Provider print
+/// mode cannot reach and a missing key are reported since ADR 0036
+/// (`print_reports_a_selection_that_names_no_model_before_any_request`,
+/// `print_input_and_value_errors_as_measured`).
 #[test]
 fn print_boundaries_stay_non_successful_without_a_request() {
     let prompt = "Reply with one line.";
     let line = "Reply with one line.\n";
     let (output, input) = ("--output-format", "--input-format");
-    let models: [&[&str]; 7] = [
+    let models: [&[&str]; 4] = [
         &["-p", "--model=claude-sonnet-4-6"],
         &[
             "-p",
@@ -619,9 +723,6 @@ fn print_boundaries_stay_non_successful_without_a_request() {
         ],
         &["-p", "--model", "-x"],
         &["-p", "--model", ""],
-        &["-p", "--model", "openai::gpt-5"],
-        &["-p", "--model", "::claude-sonnet-4-6"],
-        &["-p", "--model", "anthropic::"],
     ];
     for argv in models.map(strings) {
         let run = Run::with(&argv, line, None);
@@ -630,27 +731,6 @@ fn print_boundaries_stay_non_successful_without_a_request() {
         assert_eq!(run.stdout(), "", "{argv:?}");
         run.assert_no_request();
         run.dirs.assert_untouched();
-    }
-    let settings = [(
-        "project".to_owned(),
-        "{\"model\": \"openai::gpt-5\"}\n".to_owned(),
-    )];
-    let argv = strings(&["-p"]);
-    for trusted in [true, false] {
-        let run = Run::launch(
-            &argv,
-            line,
-            None,
-            &[],
-            StderrReader::Piped,
-            &settings,
-            trusted,
-        );
-        assert_eq!(run.stderr(), "ryuzi: unsupported invocation\n", "{trusted}");
-        assert_eq!(run.output.status.code(), Some(1), "{trusted}");
-        assert_eq!(run.stdout(), "", "{trusted}");
-        run.assert_no_request();
-        run.assert_settings_untouched(&settings, trusted, &[], &[]);
     }
 
     // P08 delivers -p [prompt] --output-format stream-json --verbose and
@@ -676,9 +756,7 @@ fn print_boundaries_stay_non_successful_without_a_request() {
         (&["-p", output, "-p"], line),
         (&["-p", "--", prompt], ""),
     ];
-    let settings: [(&str, Option<&str>); 5] = [
-        ("ANTHROPIC_API_KEY", None),
-        ("ANTHROPIC_API_KEY", Some("")),
+    let settings: [(&str, Option<&str>); 3] = [
         ("ANTHROPIC_BASE_URL", None),
         ("ANTHROPIC_BASE_URL", Some("ftp://127.0.0.1:{mockPort}")),
         ("ANTHROPIC_BASE_URL", Some("https://127.0.0.1:{mockPort}")),
@@ -1817,7 +1895,7 @@ impl TrustLayout {
         assert_eq!(common::entries_of(&self.cwd), settings, "{context}");
         assert_eq!(self.dirs.entries("temp"), ["ryuzi/"], "{context}");
         assert_eq!(
-            common::entries_of(&self.profile),
+            common::without_journal(&common::entries_of(&self.profile), ""),
             if keys.is_empty() {
                 vec![]
             } else {
@@ -1956,10 +2034,10 @@ impl Run {
                 .collect();
             expected.sort();
             expected.dedup();
-            assert_eq!(self.dirs.entries(name), expected, "{name}");
+            assert_eq!(self.dirs.entries_but_journal(name), expected, "{name}");
         }
         assert_eq!(self.dirs.entries("temp"), temp, "temporary directory");
-        assert_eq!(self.dirs.entries("home"), home, "home");
+        assert_eq!(self.dirs.entries_but_journal("home"), home, "home");
         for name in ["local", "roaming"] {
             assert!(self.dirs.entries(name).is_empty(), "{name}");
         }
@@ -2072,7 +2150,8 @@ impl Run {
     /// The fixture's effects with Ryuzi's names: workspace, home and app data stay empty; the
     /// temporary directory holds the comparator's entries except its transient file-watch probe
     /// (ADR 0015), with `claude/` named `ryuzi/`. The profile's layout is the comparator's own;
-    /// Ryuzi writes none, and with no profile override its profile would be in home.
+    /// Ryuzi's holds only the run's Session journal (P13), in home's `.ryuzi/` without a profile
+    /// override.
     fn assert_entries(&self, expected: &Json) {
         self.assert_effects(&expected["entriesAfterExit"]);
     }
@@ -2090,7 +2169,7 @@ impl Run {
         assert_eq!(self.dirs.entries("temp"), temp, "temporary directory");
         for name in ["workspace", "home", "config", "local", "roaming"] {
             assert!(
-                self.dirs.entries(name).is_empty(),
+                self.dirs.entries_but_journal(name).is_empty(),
                 "{name}: {:?}",
                 self.dirs.entries(name)
             );

@@ -24,6 +24,7 @@ Blocked by: [Milestone entry](../../../plans/README.md); accepted M0 contracts f
 
 - [ ] Per lifecycle operation, validate provenance/compatibility, discover without execution, enable and remove in an isolated registry. Invalid manifests and failed updates leave unrelated commands usable.
 - [ ] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
+- [ ] In print mode, run nothing that only an untrusted Workspace's own files enable ([ADR 0052](../../../docs/adr/0052-do-not-run-untrusted-hooks-or-project-servers-in-print-mode.md), D54). A plugin that those files enable contributes no hook and starts no server there, with a stderr notice in the ADR's form.
 
 Contract tracks: [C10](10-characterize-extension-lifecycle.md). A track being open or partially measured is not clearance for this slice.
 
@@ -34,3 +35,7 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
 ## Comments
 
 - 2026-12-09, owner rulings under delegation: [ADR 0046](../../../docs/adr/0046-keep-the-comparators-extension-vocabulary-under-ryuzis-names.md) (D44) fixes the plugin and marketplace vocabulary. Manifests and marketplace files keep the comparator's schema and naming under `.ryuzi-plugin/` and Ryuzi's profile. `/plugin` contacts no vendor-hosted marketplace and installs no official one, and a marketplace the user adds is fetched when the comparator would fetch it.
+- 2026-12-12, owner rulings under delegation: D54 stays open with the owner ([delivery map](../../../plans/README.md)). It concerns an untrusted project's hooks and `.mcp.json` servers in print mode.
+  - [ADR 0037](../../../docs/adr/0037-keep-protocol-keys-and-substitute-product-values.md) rules the `.mcp.json` half, and the owner has been asked whether it stands together with the hooks half.
+  - Until the owner answers, nothing delivers an untrusted Workspace's project or local hooks, or its `.mcp.json` servers, in print mode. A project-owned plugin's hooks and servers delivered before then run only where the Workspace is trusted, and the clearance lists the untrusted print case as not delivered, pending D54.
+- 2026-12-12, owner ruling given by the owner in person: D54 is settled by [ADR 0052](../../../docs/adr/0052-do-not-run-untrusted-hooks-or-project-servers-in-print-mode.md). In print mode Ryuzi runs nothing that an untrusted Workspace's own files declare. The comment above that calls D54 open is superseded, and the last Delivery item carries the plugin case.

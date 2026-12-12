@@ -1,0 +1,41 @@
+{
+  "ticket": "P06",
+  "entry": "Regression parity of P06's eight integrated entries on the merged code: cf36ea9b's cases (origin display, /model with a prompt, two prompts, chunk streams, the no-key launch and prompt), interactive at 120x40.",
+  "seam": "S2 on the pseudo console (tools/conpty-capture, inbox conhost) at 120x40, with the loopback mock and the refusing proxy at the node's assigned port; S3 for the entries the comparator has no counterpart for",
+  "conditions": "The cases of evidence cf36ea9b-91af-4e49-8525-f345a1740034, run again on both targets with this branch's code: b-origin-project, b-origin-env, b-origin-flag, b-origin-user, x-origin-project-no-key (P06-model-origin-display.json); a-project-haiku, b-model-arg, b-two-prompts (P06.json); b-stream-one-line, b-stream-two-lines (P06-chunk-stream.json, under the serial lock); x-model-no-key and x-no-key-prompt (P06-cli-resolution.json). The comparison keeps the clearances' rows and narrowings: header row 2, the origin notice on row 5 and the Ctrl+O view; the /model echo, result and pin rows; the prompt echoes, replies and completion rows and the second request's history; the stream's order (the token count before any reply text, the reply at its block's end, then the completion row), with time-dependent cells compared by their rule; the no-key launch's row 2 and exit 0, and the refused prompt's rows 6 and 7 with no request. Expected differences are those the clearances narrow or name as deliberate (the model shown as its ID, Ryuzi's own spinner verbs, no validation or title request, the mode footer, the effort row, row 35's login notice, the placeholder after a refused prompt, the resume hint after exit, the key order of a rewritten settings file). b-origin-project-opus, x-model-https-url, x-model-unknown-provider, x-no-model-prompt and x-stream-minute are not re-run: their rows are covered by the other cases or, for x-model-unknown-provider, change with P06-single-resolver.json and are compared there. Result: evidence e7879162-819e-4801-ace6-489df85bf935 (the eleven cases without timed cells) and baaeb9b4-4128-40f9-a984-0c5c2a81c740 (the two stream cases, under the serial lock), Ryuzi's release build of 66e0548 (code 424e491): every case gave the same differing row pairs as cf36ea9b's runs (idriver/regress.py), apart from the comparator's random tokens (the session ID in its resume hint, its random spinner and completion verbs) and the timer cells, which are compared by their rule; the streams kept their order on both targets (logs/streamcheck-batch2.txt). Entries 2, 3, 5 and 8 (consent, selection states, dispatch rule, offline tests) have no comparator counterpart (ADR 0001) and are checked by this branch's S3 and Ratatui tests and the offline run of cargo test.",
+  "evidence": {
+    "F04": [
+      ".scratch/full-product/clearances/P06.json",
+      ".scratch/full-product/clearances/P06-cli-resolution.json",
+      "evidence cf36ea9b-91af-4e49-8525-f345a1740034",
+      "evidence e7879162-819e-4801-ace6-489df85bf935",
+      "evidence baaeb9b4-4128-40f9-a984-0c5c2a81c740"
+    ],
+    "F05": [
+      ".scratch/full-product/clearances/P06-chunk-stream.json",
+      "fixtures/terminal/stream-two-chunks-120x40.json"
+    ],
+    "F09": [
+      ".scratch/full-product/clearances/P06-model-origin-display.json",
+      "fixtures/terminal/model-origin-display.json"
+    ]
+  },
+  "gates": [
+    "D0",
+    "M1"
+  ],
+  "predecessors": [],
+  "builtOn": "p08/w9-p08-merge-main-and-verify at e92eb24 (integration pending with the owner), carrying main at c6633a9, which integrates P06's wave 7 branch as 219958a",
+  "testName": "the pseudo-console lane (terminal_model, terminal_shell) and the differential of this cycle",
+  "read": [
+    ".scratch/multi-provider-chat/issues/01-offline-provider-routing.md"
+  ],
+  "tests": [
+    "tests/terminal_model.rs",
+    "src/adapters/input/tui/tests.rs",
+    "src/application/chat/tests.rs"
+  ],
+  "source": [],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-09)"
+}

@@ -1,0 +1,197 @@
+{
+  "case": "logs-piped",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "84768e7b-f228-4a37-bd27-e5a576bb8a64",
+  "platform": "Windows",
+  "host": "piped: stdin a pipe closed at once, stdout and stderr pipes, the process in a hidden console of its own",
+  "conditions": [
+    "the conditions of bg-launch-piped.json; one session started with `--bg \"Say hello.\"`, whose claude-opus-5-5 stream is held until the driver releases its 9 events",
+    "'during the Turn' is 1.5 s after the held request arrived; 'after the Turn' is 3 s after the session reported idle",
+    "in the re-measurement (bea29665-78fd-4a57-b699-55dc46a91286) these replays ran 2.68 to 3.11 s (during the Turn) and 7.15 to 7.56 s (after it) after the session's startedAt (sessions/{pid}.json), and the crashed session died 2.71 and 3.33 s after its startedAt: all within the session's start window (expected.startWindow)"
+  ],
+  "argv": ["logs", "{short}"],
+  "stdinUtf8": "",
+  "summary": "`logs` writes the session's current terminal screen as a VT replay of the worker's 200x50 pseudo terminal, in truecolor even with NO_COLOR=1, and exits 0. An id, a unique id prefix or the session's name selects the session; a name match is announced on stderr. Without the service or the session it fails with exit 1.",
+  "expected": {
+    "duringTurn": {
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "stdout": "begins with ESC[2J ESC[m ESC[H ESC[2J ESC[K and draws the whole screen with 24-bit SGR colors (ESC[38;2;r;g;bm); the byte count grows with the session's age (6791 to 49761 bytes from 0.2 to 14.6 s after startedAt in a2840096-4cb0-4275-864e-5b61416ad32d), observed, not compared",
+      "renderedAt": { "columns": 200, "rows": 50 },
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Say hello.",
+        "44": "{spinnerGlyph} {spinnerVerb}…",
+        "46": "{rule200}",
+        "47": "❯",
+        "48": "{rule200}"
+      },
+      "timedRows": {
+        "45": "'{pad180}◐ medium · /effort' within the session's start window (expected.startWindow); blank after it",
+        "49": "'  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents · esc to interrupt' within the session's start window; '  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt' after it"
+      },
+      "cursor": { "row": 47, "col": 2 },
+      "otherRows": "blank",
+      "remeasuredIn": ["bea29665-78fd-4a57-b699-55dc46a91286", "a2840096-4cb0-4275-864e-5b61416ad32d"]
+    },
+    "byPrefix": { "argv": ["logs", "{first 4 characters of short}"], "exitCode": 0, "stderrUtf8": "", "stdout": "the same screen as by id" },
+    "afterTurn": {
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "stdout": "the same prefix; the byte count grows with the session's age (34132 to 34200 bytes at 7.15 to 7.56 s, 60717 to 62990 at 15.4 to 16.7 s after startedAt), observed, not compared",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Say hello.",
+        "8": "● Hello from the mock.",
+        "10": "✻ {verb} for {n}s · done {clock}",
+        "46": "{rule179} c12 probe greeting ─",
+        "47": "❯",
+        "48": "{rule200}"
+      },
+      "timedRows": {
+        "45": "'{pad180}◐ medium · /effort' within the session's start window (expected.startWindow); blank after it",
+        "49": "'  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents' within the session's start window; '  ⏵⏵ auto mode on (shift+tab to cycle)' after it"
+      },
+      "cursor": { "row": 47, "col": 2 },
+      "otherRows": "blank",
+      "remeasuredIn": ["bea29665-78fd-4a57-b699-55dc46a91286", "a2840096-4cb0-4275-864e-5b61416ad32d"]
+    },
+    "startWindow": {
+      "evidenceId": "a2840096-4cb0-4275-864e-5b61416ad32d",
+      "condition": "footer runs: `--bg \"Say hello.\"`, then `logs {short}` about every 0.45 s from the session's startedAt (sessions/{pid}.json) to 14.6 s: twice with the claude-opus-5-5 stream held for the whole series and released afterwards (two more replays at 15.4 to 16.7 s), twice with a mock that answers at once",
+      "observed": "in every replay of the four series the effort notice (row 45, '{pad180}◐ medium · /effort', 198 columns) is present exactly when row 49 contains ' · ← for agents', and both are gone in the same replay: last seen in replays that ran 9.35 to 9.54, 9.36 to 9.56, 9.53 to 9.72 and 9.39 to 9.58 s after startedAt, absent from the next ones (9.80 to 10.00, 9.82 to 10.02, 9.98 to 10.17 and 9.84 to 10.04 s) and from every later one up to 16.7 s. No other row changes in that replay. The earlier effort runs (bea29665-78fd-4a57-b699-55dc46a91286: last seen 9.34 to 9.62 and 9.64 to 9.86 s, gone 9.88 to 10.16 and 10.12 to 10.33 s; row 49 changes in the same replay, effort run-1 logs-19 and run-2 logs-21) and the verifier's crash-1 (f6bbb23c-857d-49fc-9be4-2b04aa63921f: last seen 9.52 to 9.67 s, gone 10.02 to 10.16 s) agree",
+      "rule": "for about the first 10 s after the session starts, its screen shows the effort notice (row 45 of a 200x50 screen that has not scrolled; row 43 in the crashed replay, whose screen scrolled two rows) and the footer hint ' · ← for agents' after '(shift+tab to cycle)' in row 49 (row 47 in the crashed replay); afterwards neither. A replay is compared against the window only when it ran at least 0.5 s clear of the observed end (9.3 to 10.4 s after startedAt); rows of a replay inside that span are not compared. A client attaching or leaving opens the footer hint's window again, but not the effort notice's (attach-120x40.json footer, 1a7f71d3-2e2c-45e2-a8ab-07bb9a385afe); the replays of this fixture ran with no client attached before them",
+      "static": "the effort notice is set with a 10 s timeout (timeoutMs 1e4, key 'effort-level'); the footer renders the hint only while the composer is empty and the app state's agentsHintExpired is not true, which a hook sets from a 10000 ms timer (S0n=1e4) keyed on whether a client is attached; both in chunk-7efwbsvy.js"
+    },
+    "byName": {
+      "argv": ["logs", "greeting"],
+      "afterTurn": { "exitCode": 0, "stdout": "the same screen as by id", "stderrUtf8": "Session {short} · c12 probe greeting\n" },
+      "duringTurn": { "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "No session matching 'greeting'. Run 'claude agents' to list running sessions.\n", "note": "the session is still named 'Say hello.' until the label request" }
+    },
+    "wordOfThePrompt": {
+      "argv": ["logs", "hello"],
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "beforeLabel": {
+        "when": "the session is still named after its prompt ('Say hello.'), during the held Turn",
+        "stderrUtf8": "No session name matches 'hello'.\nThe task text of 1 session has it:\n  {short}  Say hello.\nUse the id, or a session name.\n"
+      },
+      "afterLabel": {
+        "when": "after the label request has named the session 'c12 probe greeting'",
+        "stderrUtf8": "No session name matches 'hello'.\nThe task text of 1 session has it:\n  {short}  c12 probe greeting\nUse the id, or a session name.\n",
+        "remeasuredIn": "bea29665-78fd-4a57-b699-55dc46a91286"
+      },
+      "note": "the prompt (the job's task text) still matches the word; the listed line shows the session's current name. afterLabel was seen in both lifecycle and both effort runs of the re-measurement"
+    },
+    "twoWords": {
+      "argv": ["logs", "probe", "greeting"],
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "warning: extra arguments ignored: greeting\nNo session matching 'probe'. Run 'claude agents' to list running sessions.\nA name must be the only argument. Put a name with spaces in quotes.\n"
+    },
+    "afterStop": {
+      "serviceRunning": { "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "Couldn't read logs for {short} — session not found — it may have already ended\n" },
+      "serviceExited": { "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "Couldn't read logs for {short} — connect ENOENT \\\\.\\pipe\\cc-daemon-*-control\n", "note": "the comparator prints '*' in place of the pipe nonce" }
+    },
+    "afterSessionProcessDied": {
+      "exitCode": 0,
+      "stderrUtf8": "",
+      "rows": {
+        "0": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "1": " ▝▝   ▝▝   ~\\ws",
+        "4": "❯ Fourth task.",
+        "45": "❯",
+        "46": "[session crashed (exit 222)]{rule172}",
+        "48": "[restarting this session in 10 seconds — anything typed before then is lost]"
+      },
+      "conditionalRows": {
+        "rule": "the replay is the session's screen as it was when its process died, so these rows depend on what that screen had drawn: the Turn still running (its spinner) or the Turn's end (the reply and the done row), the label or not, and whether the session was still in its start window (expected.startWindow). Rows are compared only for the deaths in comparedWhen",
+        "6": "'● Fourth reply from the mock.' if the screen had drawn the end of the Turn; blank if it still showed the Turn running",
+        "8": "'✻ {verb} for {n}s · done {clock}' if the screen had drawn the end of the Turn; blank if it still showed the Turn running",
+        "42": "blank if the screen had drawn the end of the Turn; '{spinnerGlyph} {spinnerVerb}…' if it still showed the Turn running",
+        "43": "'{pad180}◐ medium · /effort' if the session died within its start window; blank if it died after it. A death 9.3 to 10.4 s after startedAt is not compared on rows 43 and 47",
+        "44": "'{rule179} c12 probe greeting ─' if the screen had drawn the label; '{rule200}' if it had not (always so while the screen still showed the Turn running)",
+        "47": "'  ⏵⏵ auto mode on (shift+tab to cycle)', followed by ' · ← for agents' if the session died within its start window, then by ' · esc to interrupt' if the screen still showed the Turn running: '… · ← for agents · esc to interrupt', '… · esc to interrupt', '… · ← for agents' or the bare label"
+      },
+      "comparedWhen": [
+        {
+          "termination": "during the Turn, while its stream is held, at least 1.5 s after the held request arrived, within the start window",
+          "screen": "the Turn running, no label: rows 6 and 8 blank, 42 '{spinnerGlyph} {spinnerVerb}…', 43 the effort notice, 44 '{rule200}', 47 '  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents · esc to interrupt'",
+          "measured": "terminated 1.5 s after the held request (1.632 and 1.636 s after startedAt): 2 of 2 (35875b16-dae5-4abc-a0ac-93321f40cf67)"
+        },
+        {
+          "termination": "during the Turn, while its stream is held, after the start window",
+          "screen": "the Turn running, no label: rows 6 and 8 blank, 42 '{spinnerGlyph} {spinnerVerb}…', 43 blank, 44 '{rule200}', 47 '  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt'; no tip row",
+          "measured": "terminated 12.5 s after startedAt: 2 of 2 (35875b16-dae5-4abc-a0ac-93321f40cf67). The live screen of a held first Turn shows the same rows from 1.5 s to 15 s after startedAt (expected.duringTurn, a2840096-4cb0-4275-864e-5b61416ad32d and e711ea12-2be2-45f5-a239-4a7aacb1567d)"
+        },
+        {
+          "termination": "at least 1.5 s after the label reached sessions/{pid}.json, within the start window",
+          "screen": "the Turn's end and the label drawn: rows 6 and 8 the reply and the done row, 42 blank, 43 the effort notice, 44 '{rule179} c12 probe greeting ─', 47 '  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents'",
+          "measured": "1.5 s after the label: 2 of 2 in 35875b16-dae5-4abc-a0ac-93321f40cf67, 2 of 2 in a2840096-4cb0-4275-864e-5b61416ad32d, the verifier's 2 in e711ea12-2be2-45f5-a239-4a7aacb1567d; about 2 s after the label (2.71 and 3.33 s after startedAt) in the original lifecycle runs (84768e7b-f228-4a37-bd27-e5a576bb8a64, bea29665-78fd-4a57-b699-55dc46a91286)"
+        },
+        {
+          "termination": "after the start window, the Turn and its label done",
+          "screen": "as the previous, with row 43 blank and row 47 '  ⏵⏵ auto mode on (shift+tab to cycle)'",
+          "measured": "terminated 12.5 s after startedAt: 2 of 2 in 35875b16-dae5-4abc-a0ac-93321f40cf67, 2 of 2 in a2840096-4cb0-4275-864e-5b61416ad32d, the verifier's 2 in e711ea12-2be2-45f5-a239-4a7aacb1567d"
+        }
+      ],
+      "race": {
+        "span": "from the release of the Turn's stream until 1.5 s after the label reached sessions/{pid}.json",
+        "rule": "a death in this span is not compared: the screen at the death depends on how far the session had redrawn, and the session file runs ahead of the screen. The file also shows status 'idle' before the Turn starts: written 6.5 to 10.6 ms after startedAt, 'idle' from 43.7 to 232.8 ms after it, 'busy' only 24.0 to 50.1 ms after the Turn's request reached the mock, then 'idle' again at the Turn's end and the label 15.4 to 31.9 ms after that (35875b16-dae5-4abc-a0ac-93321f40cf67). So 'status idle, no label yet' does not mean the Turn has ended",
+        "observed": [
+          "at the first 'idle' seen after the release, while the file still held its initial 'idle' (0.148 to 0.313 s after startedAt): the Turn running with '… · ← for agents · esc to interrupt' (2 in 35875b16-dae5-4abc-a0ac-93321f40cf67, the verifier's 4 in e711ea12-2be2-45f5-a239-4a7aacb1567d), and once the Turn running with '… · ← for agents' (35875b16-dae5-4abc-a0ac-93321f40cf67 run-2 #2, 0.280 s)",
+          "at the 'idle' that follows 'busy', before the label: the Turn's end drawn with '{rule200}' (5 of 5 in 35875b16-dae5-4abc-a0ac-93321f40cf67, 6 of 6 in a2840096-4cb0-4275-864e-5b61416ad32d)",
+          "as soon as the label reached the file: the Turn's end drawn, with the named rule in 2 of 4 (35875b16-dae5-4abc-a0ac-93321f40cf67, '{rule200}' in both of run-1), 10 of 10 (a2840096-4cb0-4275-864e-5b61416ad32d) and 5 of 6 (e711ea12-2be2-45f5-a239-4a7aacb1567d, '{rule200}' in run-2 #3, 0.409 s after startedAt); the round 1 verifier's lifecycle-1 (f6bbb23c-857d-49fc-9be4-2b04aa63921f), about 12 ms after the label, '{rule200}'"
+        ]
+      },
+      "conditionsMeasured": "the replays ran 4.50 s after the termination in 35875b16-dae5-4abc-a0ac-93321f40cf67 (20 sessions in two runs) and 4.48 to 4.55 s after it in a2840096-4cb0-4275-864e-5b61416ad32d (18 sessions)",
+      "cursor": { "row": 49, "col": 0 },
+      "otherRows": "blank",
+      "note": "about 4.5 s after the session process was terminated with code 0xC0DE (222 is its low byte), before the service's restart 10 s after the death; the service writes the two notices into the replay. Two rows have scrolled out.",
+      "remeasuredIn": ["bea29665-78fd-4a57-b699-55dc46a91286", "a2840096-4cb0-4275-864e-5b61416ad32d", "35875b16-dae5-4abc-a0ac-93321f40cf67"]
+    },
+    "afterRm": { "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "No session matching '{short}'. Run 'claude agents' to list running sessions.\n" }
+  },
+  "negativePaths": [
+    { "argv": ["logs"], "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "Usage: claude logs <id|name>\n" },
+    { "argv": ["logs", "abc12345"], "when": "no such session", "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "No session matching 'abc12345'. Run 'claude agents' to list running sessions.\n" },
+    { "argv": ["logs", "--bogus", "abc12345"], "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "warning: extra arguments ignored: abc12345\nunknown option '--bogus'\nUsage: claude logs <id|name>\n" },
+    { "argv": ["logs", "abc12345"], "environment": "CLAUDE_CODE_DISABLE_AGENT_VIEW=1", "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "'logs' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n" }
+  ],
+  "static": "The logs handler, the name and prefix resolution and their messages ('No session name matches', 'The task text of', 'A name must be the only argument', 'Couldn't read logs for') are in chunk-06334fgv.js; 'session not found — it may have already ended' in chunk-1wrt1neb.js; the crash and restart notices in chunk-dmyq58fg.js.",
+  "normalizations": [
+    "The replay is rendered with a VT screen model at 200x50 (driver/vt.py in the evidence); rows are 0-based and trailing blanks are trimmed.",
+    "{rule200} is 200 '─'; {rule179} is 179 '─'; {rule172} is 172 '─'; {pad180} is 180 spaces. {spinnerGlyph} {spinnerVerb} (an animated glyph and a random gerund), {verb}, {n} and {clock} vary. Byte counts are observations.",
+    "A timed or conditional row holds the text its condition selects; 'otherRows': 'blank' covers every row not listed in rows, timedRows or conditionalRows. A replay that ran within 9.3 to 10.4 s of the session's startedAt is not compared on its timed rows (expected.startWindow). A crashed session's replay is compared only for the deaths in expected.afterSessionProcessDied.comparedWhen.",
+    "{short} and its prefix are substituted; the prompt text and the mock's replies are the fixture's own."
+  ],
+  "remeasure": [
+    {
+      "evidenceId": "bea29665-78fd-4a57-b699-55dc46a91286",
+      "cases": ["the lifecycle scenario with `logs hello` added after the label", "the effort scenario (a replay about every 0.5 s for 25 s)"],
+      "conditions": ["the conditions of this fixture, in fresh probe roots, two runs of each scenario, after an independent verification of commit 3dc956215c45cf94858f0e96236f39533e089f8c rejected 'otherRows: blank' and the unconditioned wordOfThePrompt"],
+      "observed": "the two lifecycle runs agreed with each other and with the original run-1 on every command's exit status, stdout and stderr (46 shared commands), and on every rendered row; both show row 45 (row 43 in the crashed replay) with the effort hint, as the verifier saw. The two effort runs place the hint's end between 9.34 and 10.33 s after the session's startedAt",
+      "correction": "the earlier version said every row other than those listed was blank during the Turn, and gave the wordOfThePrompt stderr without saying that it holds only before the label; it now gives the effort hint as a timed row in all three replays and both forms of the wordOfThePrompt message"
+    },
+    {
+      "evidenceId": "a2840096-4cb0-4275-864e-5b61416ad32d",
+      "cases": ["footer series with the Turn held and with an immediate reply (expected.startWindow)", "crashed-session replays after a termination before the label, at the label, 1.5 s after it and 12.5 s after the session's start (expected.afterSessionProcessDied)"],
+      "conditions": ["the conditions of this fixture, in fresh probe roots on the runner's assigned port 19171, two runs of each scenario, after an independent verification of commit e19cb716e47d04de8da2821c14fc2f6b0d8c8b7d (f6bbb23c-857d-49fc-9be4-2b04aa63921f) found row 49 and the crashed replay's row 44 stated as fixed values"],
+      "observed": "both footer series of each kind place the end of the effort notice and of the footer hint in the same replay, 9.35 to 10.17 s after startedAt, as the verifier and the earlier effort runs saw; 18 crashed-session replays agree with each other within each termination condition and differ only in rows 43, 44 and 47 as conditionalRows says",
+      "correction": "the earlier version gave row 49 of both replays as fixed text, said the effort notice's end changes no other row, and gave the crashed replay's rows 44 and 47 as fixed text; row 49 is now a timed row in both replays, expected.startWindow replaces expected.effortHint, and rows 43, 44 and 47 of the crashed replay are conditional rows"
+    },
+    {
+      "evidenceId": "35875b16-dae5-4abc-a0ac-93321f40cf67",
+      "cases": ["crashed-session replays after a termination during the held Turn (1.5 s after the held request and 12.5 s after startedAt), at the first 'idle' in the session file after the Turn's release, at the 'idle' that follows 'busy', as soon as the label reached the file, 1.5 s after it and 12.5 s after startedAt (expected.afterSessionProcessDied), with every change of the session file's status and name recorded every 2 ms"],
+      "conditions": ["the conditions of this fixture, in fresh probe roots on the runner's assigned port 19171, two runs of ten sessions each, after an independent verification of commit 08d8e3720f0ebf734c0ad40ef1a79268c0bbac30 (e711ea12-2be2-45f5-a239-4a7aacb1567d) found that four terminations 'at idle, before the label' replayed a screen without the reply, with a spinner row and the busy footer"],
+      "observed": "the two runs agree on every termination during the held Turn, 1.5 s after the label and 12.5 s after startedAt, and with the round 2 runs and the verifier where they share a condition. The verifier's observation was reproduced: the session file holds an 'idle' before the Turn starts, and a termination at that first 'idle' replays the Turn still running (3 of 3; in one of them row 47 already lacked ' · esc to interrupt', an intermediate screen). A termination at the 'idle' after 'busy' replays the Turn's end with the plain rule (5 of 5), and one as soon as the label reached the file gave the plain rule in one run and the named rule in the other",
+      "correction": "the earlier version gave rows 6 and 8 as fixed, row 42 as blank and row 47 in two forms, and compared a death 'at idle, before the label'; rows 6, 8 and 42 are now conditional on whether the screen had drawn the end of the Turn, row 47 has the two busy forms, the compared deaths are listed in comparedWhen (during a held Turn, at least 1.5 s after the label, each within and after the start window), and every death between the Turn's release and 1.5 s after the label is a race that is not compared"
+    }
+  ],
+  "coverage": "Two lifecycle runs agreed on every exit status, stderr and rendered row after the normalizations; the timed rows were measured in a2840096-4cb0-4275-864e-5b61416ad32d and the crashed replay in 35875b16-dae5-4abc-a0ac-93321f40cf67, two runs per scenario. Not covered: logs on a terminal (stdout a console), a session whose screen has scrolled more than its buffer, an ambiguous prefix or name, names with spaces, and the replay of a session that died between the release of its Turn and 1.5 s after its label (a race, expected.afterSessionProcessDied.race). Logs of a session waiting on a permission prompt are in bg-worktree-permission.json."
+}

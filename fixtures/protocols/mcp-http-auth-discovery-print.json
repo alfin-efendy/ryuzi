@@ -1,0 +1,175 @@
+{
+  "case": "mcp-http-auth-discovery-print",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "fb44532d-bc66-4d9a-8f97-7cee8be228a6",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run)",
+  "conditions": [
+    "as in mcp-http-client-lifecycle-print: fresh directories under a probe root with no marker files in any ancestor, the environment built from scratch with a dummy key and ANTHROPIC_BASE_URL at the loopback mock, telemetry, nonessential traffic and the autoupdater off, HTTPS_PROXY and HTTP_PROXY at the refusing logger on 127.0.0.1:19160, NO_PROXY=127.0.0.1,localhost, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and the git egress guard",
+    "BROWSER names a per-run copy of a logging stub that records its arguments, working directory and environment names and exits 0 without opening anything",
+    "the peer is tools/mcp-peer --listen 127.0.0.1:0 --name peer-server --auth, started by the driver: every MCP request without 'Authorization: Bearer mcp-peer-token' gets 401 with WWW-Authenticate: Bearer error=\"invalid_token\", resource_metadata=\"http://127.0.0.1:{peerPort}/.well-known/oauth-protected-resource/mcp\"; it serves the protected-resource and authorization-server metadata, answers POST /register with 201 and client_id mcp-peer-client, and never issues a token (/authorize is 404, /token 400)",
+    "the server entry, passed with --mcp-config, is {\"type\": \"http\", \"url\": \"http://127.0.0.1:{peerPort}/mcp\"}",
+    "the mock answers the first request with entry 7's tool_use of mcp__peer__echo (id toolu_c11_000001); argv adds --allowedTools mcp__peer__echo; stdin is closed at once"
+  ],
+  "argv": [
+    "-p",
+    "Use the peer.",
+    "--mcp-config",
+    "{root}\\mcp\\config.json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--allowedTools",
+    "mcp__peer__echo"
+  ],
+  "stdinUtf8": "",
+  "expected": {
+    "peerExchange": [
+      {
+        "request": "POST /mcp",
+        "headers": [
+          "Accept: application/json, text/event-stream",
+          "Accept-Encoding: identity",
+          "Content-Type: application/json",
+          "User-Agent: claude-code/2.1.337 (sdk-cli)",
+          "mcp-method: server/discover",
+          "mcp-protocol-version: 2026-07-28",
+          "Connection: keep-alive",
+          "Host: 127.0.0.1:{peerPort}"
+        ],
+        "body": "the server/discover probe of mcp-http-client-lifecycle-print",
+        "response": {
+          "status": 401,
+          "headers": [
+            "www-authenticate: Bearer error=\"invalid_token\", resource_metadata=\"http://127.0.0.1:{peerPort}/.well-known/oauth-protected-resource/mcp\""
+          ]
+        }
+      },
+      {
+        "request": "GET /.well-known/oauth-protected-resource/mcp",
+        "headers": [
+          "Accept-Encoding: identity",
+          "MCP-Protocol-Version: 2025-11-25",
+          "User-Agent: claude-code/2.1.337 (sdk-cli)",
+          "Connection: keep-alive",
+          "Accept: */*",
+          "Host: 127.0.0.1:{peerPort}"
+        ],
+        "response": {
+          "status": 200,
+          "bodyUtf8": "{\"resource\":\"http://127.0.0.1:{peerPort}/mcp\",\"authorization_servers\":[\"http://127.0.0.1:{peerPort}\"],\"bearer_methods_supported\":[\"header\"],\"resource_name\":\"mcp-peer\"}"
+        }
+      },
+      {
+        "request": "GET /.well-known/oauth-authorization-server",
+        "headers": [
+          "Accept: application/json",
+          "Accept-Encoding: identity",
+          "MCP-Protocol-Version: 2025-11-25",
+          "User-Agent: claude-code/2.1.337 (sdk-cli)",
+          "Connection: keep-alive",
+          "Host: 127.0.0.1:{peerPort}"
+        ],
+        "response": {
+          "status": 200,
+          "bodyUtf8": "{\"issuer\":\"http://127.0.0.1:{peerPort}\",\"authorization_endpoint\":\"http://127.0.0.1:{peerPort}/authorize\",\"token_endpoint\":\"http://127.0.0.1:{peerPort}/token\",\"registration_endpoint\":\"http://127.0.0.1:{peerPort}/register\",\"response_types_supported\":[\"code\"],\"grant_types_supported\":[\"authorization_code\",\"refresh_token\"],\"code_challenge_methods_supported\":[\"S256\"],\"token_endpoint_auth_methods_supported\":[\"none\"]}"
+        }
+      }
+    ],
+    "peerExchangeNotes": "all three requests on one connection, before the first Provider request; no initialize, no POST /register, no /authorize and no /token. The connection is reset at exit. The tool_use does not reconnect",
+    "browser": "the BROWSER stub is not started: with stdout not a terminal the comparator counts as headless and never opens a browser",
+    "records": [
+      "system/init",
+      "assistant",
+      "user",
+      "assistant",
+      "result/success"
+    ],
+    "init": {
+      "mcp_servers": [
+        {
+          "name": "peer",
+          "status": "needs-auth",
+          "source": "dynamic"
+        }
+      ],
+      "mcpTools": "none listed"
+    },
+    "firstRequest": {
+      "system": "the system text after the deferred-tool list adds 'The following MCP servers require authentication before their tools can be used:\npeer\n\nThis session is non-interactive, so Claude cannot run the OAuth flow here. If the user's request depends on one of these servers (even if they didn't name it explicitly), or they ask about it, tell them that it needs to be authorized — for claude.ai connectors, via their claude.ai connector settings; for other servers, via `claude mcp` or /mcp in an interactive session — and that the capability is unavailable until they do. Otherwise carry on with the request and do not mention these servers. Do not ask the user for authorization codes, tokens, or callback URLs.'",
+      "mcpToolsOffered": "none"
+    },
+    "toolResult": {
+      "type": "tool_result",
+      "content": "<tool_use_error>Error: No such tool available: mcp__peer__echo</tool_use_error>",
+      "is_error": true,
+      "tool_use_id": "toolu_c11_000001"
+    },
+    "toolUseResult": "Error: No such tool available: mcp__peer__echo",
+    "result": {
+      "subtype": "success",
+      "is_error": false,
+      "result": "Mock reply.",
+      "num_turns": 2,
+      "stop_reason": "end_turn",
+      "terminal_reason": "completed",
+      "permission_denials": []
+    },
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "profileFilesAdded": {
+      ".credentials.json": {
+        "mcpOAuth": {
+          "peer|{hex16}": {
+            "serverName": "peer",
+            "serverUrl": "http://127.0.0.1:{peerPort}/mcp",
+            "accessToken": "",
+            "discoveryState": {
+              "authorizationServerUrl": "http://127.0.0.1:{peerPort}",
+              "oauthMetadataFound": true,
+              "authServerMetadataUrl": null,
+              "resourceMetadataUrl": "http://127.0.0.1:{peerPort}/.well-known/oauth-protected-resource/mcp",
+              "tokenlessRejectedAt": "{epochMs}"
+            }
+          }
+        }
+      },
+      "mcp-needs-auth-cache.json": "{\"peer\":{\"timestamp\":{epochMs}}}",
+      "note": "the profile's plaintext .credentials.json holds the discovery state with an empty access token; no Credential Manager target is added or removed. {hex16} is 16 lowercase hex digits"
+    },
+    "mcpLog": [
+      "Initializing HTTP transport to http://127.0.0.1:{peerPort}/mcp",
+      "Node version: {nodeVersion}, Platform: win32",
+      "Environment: {\"NODE_OPTIONS\":\"not set\",\"UV_THREADPOOL_SIZE\":\"default\",\"HTTP_PROXY\":\"http://127.0.0.1:19160\",\"HTTPS_PROXY\":\"http://127.0.0.1:19160\",\"NO_PROXY\":\"127.0.0.1,localhost\"}",
+      "HTTP transport options: {\"url\":\"http://127.0.0.1:{peerPort}/mcp\",\"headers\":{\"User-Agent\":\"claude-code/2.1.337 (sdk-cli)\",\"Accept-Encoding\":\"identity\"},\"hasAuthProvider\":true,\"timeoutMs\":60000}",
+      "HTTP transport created successfully",
+      "Starting connection with timeout of 30000ms",
+      "Testing basic HTTP connectivity to http://127.0.0.1:{peerPort}/mcp",
+      "Parsed URL: host=127.0.0.1, port={peerPort}, protocol=http:",
+      "Using loopback address: 127.0.0.1",
+      "No token data found",
+      "Saving discovery state (authServer: http://127.0.0.1:{peerPort}/)",
+      "No client info found; deferring client registration to authentication time",
+      "HTTP Connection failed after {n}ms: Authentication required; client registration is deferred until the user authenticates (code: none, errno: none)",
+      "(error) McpClientRegistrationDeferredError: Authentication required; client registration is deferred until the user authenticates, with its stack",
+      "Authentication required for HTTP server"
+    ],
+    "network": "every socket of the comparator went to the peer or the mock on loopback; nothing reached the proxy logger",
+    "credentialManager": "no target added or removed"
+  },
+  "identity": {
+    "settled": "ADR 0037 as in mcp-http-client-lifecycle-print (the server/discover probe is parity)",
+    "undecided": {
+      "userAgent": "as in mcp-http-client-lifecycle-print",
+      "authSystemText": "the system text names the comparator's assistant, its command and claude.ai connectors; Ryuzi's wording is not decided",
+      "credentialStore": "the comparator keeps MCP discovery state in its profile's plaintext .credentials.json on Windows; where Ryuzi keeps MCP sign-in state is not decided here (ADR 0004 places user state in Ryuzi's profile)"
+    }
+  },
+  "normalizations": [
+    "{root}, {peerPort} and {mockPort} as in mcp-http-client-lifecycle-print; {epochMs} is a 13-digit time; {nodeVersion} is the runtime's version string.",
+    "Usage, cost, timing, uuid and session_id fields are not compared. MCP log lines are compared between the runs with digits normalized: equal in order."
+  ],
+  "coverage": "Two runs in separate fresh profiles agreed on stdout records, stderr, exit status, the Provider requests, every peer log record and the directory listings. Not covered: a server with scopes_supported, metadata at the root well-known path only, a 401 without resource_metadata, an authorization server on another origin, a stored token, a refresh, and `claude mcp login`."
+}

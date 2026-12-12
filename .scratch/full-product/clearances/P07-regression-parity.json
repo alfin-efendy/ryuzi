@@ -1,0 +1,47 @@
+{
+  "ticket": "P07",
+  "entry": "Regression parity of P07's seven integrated entries on the merged code: the cases of parity check ef56fdbc-bde5-4dec-a319-ab6e33825edc run again, the comparator beside Ryuzi built from this branch.",
+  "seam": "S1 (auth status and auth logout piped) and S2 (tools/conpty-capture with the loopback mock), as each entry's clearance names it",
+  "conditions": "Eligibility as in P07-bare-logout-active-provider.json. This entry changes no product behavior: it checks that the seven entries integrated at 219958a (P07.json, P07-dpapi-failure.json, P07-environment-key-approval.json, P07-disconnect-one-provider.json, P07-login-menu-cancel.json, P07-access-loss-keeps-history.json, P07-saved-model-relaunch.json) still hold on this branch, whose base joins them with P06's wave 9 resolver, print path and launch errors, P08's wave 9 code and main at c6633a9. Each case of ef56fdbc that has a comparator path runs on both products under the probe discipline (scrubbed environment, fresh directories per run under the probe root, the refusing logger on the node's assigned port, the loopback mock for prompts, dummy keys), and the Ryuzi-only cases run on Ryuzi. Each entry is judged by its own clearance: its stated deliberate differences and narrowed parts stay as they were, with one exception: P07-disconnect-one-provider.json's 'Logged out of <Name>' row and its every-Provider `auth logout` are replaced by ADR 0035's line and active Provider (P07-bare-logout-active-provider.json), so its cases expect the new line. The comparator's '⎿' wrap cases of ef56fdbc (effort-wrap-*, effort-full-*) are an observation for P07-dpapi-failure.json, not one of its cases, and are not rerun. The pseudo-console tests of the seven entries (tests/terminal_access.rs) and their S3 and Ratatui tests run in the same lane.",
+  "evidence": {
+    "F04": [
+      "evidence ef56fdbc-bde5-4dec-a319-ab6e33825edc",
+      ".scratch/full-product/clearances/P07.json",
+      ".scratch/full-product/clearances/P07-dpapi-failure.json",
+      ".scratch/full-product/clearances/P07-environment-key-approval.json",
+      ".scratch/full-product/clearances/P07-disconnect-one-provider.json",
+      ".scratch/full-product/clearances/P07-login-menu-cancel.json",
+      ".scratch/full-product/clearances/P07-access-loss-keeps-history.json",
+      ".scratch/full-product/clearances/P07-saved-model-relaunch.json"
+    ]
+  },
+  "testName": "the tests each of the seven clearances names",
+  "read": [
+    "fixtures/access/auth-status-no-key.json",
+    "fixtures/access/auth-status-env-key.json",
+    "fixtures/access/auth-status-text.json",
+    "fixtures/access/auth-logout-no-credential.json",
+    "fixtures/access/api-key-approval-relaunch-120x40.json",
+    "fixtures/access/login-menu-cancel-120x40.json",
+    "fixtures/selection/relaunch-after-model-effort-save-120x40.json"
+  ],
+  "tests": [
+    "src/adapters/output/credentials.rs",
+    "src/application/chat/tests.rs",
+    "src/adapters/input/tui/tests.rs",
+    "src/adapters/input/tui/view.rs",
+    "tests/cli_auth.rs",
+    "tests/terminal_access.rs"
+  ],
+  "source": [],
+  "gates": [
+    "D0",
+    "M1"
+  ],
+  "predecessors": [
+    "P06"
+  ],
+  "builtOn": "p06/w9-p06-single-resolver-print-submit at 7ddb044 (P06's wave 9 delivery verified on that branch; integration pending with the owner)",
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-09)"
+}

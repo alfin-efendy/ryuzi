@@ -1,43 +1,52 @@
-//! A controlled stdio MCP server for characterization and offline checks.
+//! A controlled MCP server for characterization and offline checks.
 //!
 //! It reads newline-delimited JSON-RPC 2.0 on stdin, answers on stdout, and
-//! appends every line it receives or sends to a JSON Lines log. Scripted
+//! appends every line it receives or sends to a JSON Lines log. With
+//! `--listen` it serves the same answers over loopback HTTP instead. Scripted
 //! faults replace the answer to a chosen `tools/call`.
 
+mod http;
 mod peer;
 
 use std::env;
 use std::fs::OpenOptions;
 use std::io::{self, BufRead, ErrorKind, Write};
+use std::net::SocketAddr;
 use std::process::{self, ExitCode};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use http::{HttpOptions, PostResponse};
 use peer::{Action, Decision, Fault, Options, Peer, Received, Tool};
 use serde_json::{json, Value};
 
 const USAGE: &str = "usage: mcp-peer [--log FILE] [--name NAME] [--server-version V] \
 [--protocol-version V] [--tools echo,approve] [--decision allow|deny|invalid] [--fault N=KIND]... \
-[--faults-once FILE]";
+[--faults-once FILE] [--declare-list-changed] [--listen 127.0.0.1:0 [--path /mcp] [--post-response json|sse] \
+[--no-session] [--no-get-stream] [--auth] [--list-changed-at N] [--tools-after-change LIST]]";
 
 struct Args {
     options: Options,
     log: Option<String>,
     /// Faults apply only in the process that creates this file.
     faults_once: Option<String>,
+    /// Serve over loopback HTTP instead of stdio.
+    http: Option<HttpOptions>,
 }
 
-struct Log {
-    out: Box<dyn Write>,
+pub(crate) struct Log {
+    out: Box<dyn Write + Send>,
     started: Instant,
 }
 
 impl Log {
-    fn record(&mut self, kind: &str, fields: Value) {
+    pub(crate) fn record(&mut self, kind: &str, fields: Value) {
         let mut entry = json!({"type": kind, "tMs": self.started.elapsed().as_millis() as u64});
         if let (Some(entry), Value::Object(fields)) = (entry.as_object_mut(), fields) {
             entry.extend(fields);
         }
-        let _ = writeln!(self.out, "{entry}");
+        // One write per record, so a killed process leaves whole lines.
+        let _ = self.out.write_all(format!("{entry}\n").as_bytes());
         let _ = self.out.flush();
     }
 }
@@ -53,6 +62,7 @@ fn main() -> ExitCode {
         mut options,
         log: log_path,
         faults_once,
+        http,
     } = match parse_args(&args) {
         Ok(parsed) => parsed,
         Err(message) => {
@@ -70,7 +80,7 @@ fn main() -> ExitCode {
             }
         }
     }
-    let out: Box<dyn Write> = match &log_path {
+    let out: Box<dyn Write + Send> = match &log_path {
         Some(path) => match OpenOptions::new().create(true).append(true).open(path) {
             Ok(file) => Box::new(file),
             Err(error) => {
@@ -97,7 +107,14 @@ fn main() -> ExitCode {
         }),
     );
 
-    let mut peer = Peer::new(options);
+    let peer = Peer::new(options);
+    match http {
+        Some(http) => http::serve(http, peer, log),
+        None => serve_stdio(peer, log),
+    }
+}
+
+fn serve_stdio(mut peer: Peer, mut log: Log) -> ExitCode {
     let mut stdin = io::stdin().lock();
     let mut stdout = io::stdout().lock();
     let mut buf = Vec::new();
@@ -147,6 +164,9 @@ fn main() -> ExitCode {
                     log.record("exit", json!({"code": code}));
                     process::exit(code);
                 }
+                Action::Delay(ms) => thread::sleep(Duration::from_millis(ms)),
+                // parse_args refuses the HTTP-only faults without --listen.
+                Action::Status(_) | Action::Expire | Action::Drop => {}
             }
         }
     }
@@ -156,6 +176,8 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
     let mut options = Options::default();
     let mut log = None;
     let mut faults_once = None;
+    let mut listen: Option<SocketAddr> = None;
+    let mut http_args: Vec<(String, Option<String>)> = Vec::new();
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         let mut value = || {
@@ -168,13 +190,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             "--name" => options.name = value()?,
             "--server-version" => options.server_version = value()?,
             "--protocol-version" => options.protocol_version = Some(value()?),
-            "--tools" => {
-                options.tools = value()?
-                    .split(',')
-                    .filter(|s| !s.is_empty())
-                    .map(Tool::parse)
-                    .collect::<Result<_, _>>()?
-            }
+            "--tools" => options.tools = parse_tools(&value()?)?,
             "--decision" => options.decision = Decision::parse(&value()?)?,
             "--fault" => {
                 let spec = value()?;
@@ -188,14 +204,70 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
                 options.faults.push((n, Fault::parse(kind)?));
             }
             "--faults-once" => faults_once = Some(value()?),
+            "--declare-list-changed" => options.list_changed = true,
+            "--listen" => {
+                let addr = value()?;
+                let addr: SocketAddr = addr
+                    .parse()
+                    .map_err(|_| format!("--listen expects IP:PORT, got '{addr}'"))?;
+                if !addr.ip().is_loopback() {
+                    return Err(format!("--listen must be a loopback address, got '{addr}'"));
+                }
+                listen = Some(addr);
+            }
+            "--path" | "--post-response" | "--list-changed-at" | "--tools-after-change" => {
+                http_args.push((arg.clone(), Some(value()?)))
+            }
+            "--no-session" | "--no-get-stream" | "--auth" => http_args.push((arg.clone(), None)),
             _ => return Err(format!("unknown argument '{arg}'")),
+        }
+    }
+    let Some(addr) = listen else {
+        if let Some((arg, _)) = http_args.first() {
+            return Err(format!("{arg} needs --listen"));
+        }
+        if let Some((_, fault)) = options.faults.iter().find(|(_, f)| f.http_only()) {
+            return Err(format!("the fault {fault:?} needs --listen"));
+        }
+        return Ok(Args {
+            options,
+            log,
+            faults_once,
+            http: None,
+        });
+    };
+    let mut http = HttpOptions::new(addr);
+    for (arg, value) in http_args {
+        let value = value.unwrap_or_default();
+        match arg.as_str() {
+            "--path" if value.starts_with('/') => http.path = value,
+            "--path" => return Err(format!("--path must start with '/', got '{value}'")),
+            "--post-response" => http.post_response = PostResponse::parse(&value)?,
+            "--list-changed-at" => {
+                http.list_changed_at =
+                    Some(value.parse().ok().filter(|n| *n > 0).ok_or_else(|| {
+                        format!("--list-changed-at needs a call number, got '{value}'")
+                    })?)
+            }
+            "--tools-after-change" => http.tools_after_change = Some(parse_tools(&value)?),
+            "--no-session" => http.sessions = false,
+            "--no-get-stream" => http.get_stream = false,
+            _ => http.auth = true,
         }
     }
     Ok(Args {
         options,
         log,
         faults_once,
+        http: Some(http),
     })
+}
+
+fn parse_tools(list: &str) -> Result<Vec<Tool>, String> {
+    list.split(',')
+        .filter(|s| !s.is_empty())
+        .map(Tool::parse)
+        .collect()
 }
 
 #[cfg(test)]
@@ -212,6 +284,7 @@ mod tests {
             options,
             log,
             faults_once,
+            http,
         } = parse_args(&args(&[
             "--log",
             "peer.jsonl",
@@ -231,6 +304,7 @@ mod tests {
             "2=exit",
             "--fault",
             "1=malformed",
+            "--declare-list-changed",
         ]))
         .unwrap();
         assert_eq!(log.as_deref(), Some("peer.jsonl"));
@@ -241,6 +315,46 @@ mod tests {
         assert_eq!(options.tools, [Tool::Echo, Tool::Approve]);
         assert_eq!(options.decision, Decision::Deny);
         assert_eq!(options.faults, [(2, Fault::Exit), (1, Fault::Malformed)]);
+        assert!(options.list_changed);
+        assert!(http.is_none());
+    }
+
+    #[test]
+    fn listen_options_set_the_http_transport() {
+        let Args { options, http, .. } = parse_args(&args(&[
+            "--listen",
+            "127.0.0.1:0",
+            "--path",
+            "/rpc",
+            "--post-response",
+            "sse",
+            "--no-session",
+            "--no-get-stream",
+            "--auth",
+            "--list-changed-at",
+            "1",
+            "--tools-after-change",
+            "echo,approve",
+            "--fault",
+            "1=status:500",
+        ]))
+        .unwrap();
+        let http = http.unwrap();
+        assert_eq!(http.addr, "127.0.0.1:0".parse().unwrap());
+        assert_eq!(http.path, "/rpc");
+        assert_eq!(http.post_response, PostResponse::Sse);
+        assert!(!http.sessions && !http.get_stream && http.auth);
+        assert_eq!(http.list_changed_at, Some(1));
+        assert_eq!(
+            http.tools_after_change,
+            Some(vec![Tool::Echo, Tool::Approve])
+        );
+        assert_eq!(options.faults, [(1, Fault::Status(500))]);
+        let defaults = parse_args(&args(&["--listen", "[::1]:0"]))
+            .unwrap()
+            .http
+            .unwrap();
+        assert_eq!(defaults, HttpOptions::new("[::1]:0".parse().unwrap()));
     }
 
     #[test]
@@ -251,5 +365,23 @@ mod tests {
         assert!(parse_args(&args(&["--fault", "1=crash"])).is_err());
         assert!(parse_args(&args(&["--tools", "echo,bash"])).is_err());
         assert!(parse_args(&args(&["--verbose"])).is_err());
+    }
+
+    #[test]
+    fn http_options_need_a_loopback_listener() {
+        assert!(parse_args(&args(&["--auth"])).is_err());
+        assert!(parse_args(&args(&["--fault", "1=status:500"])).is_err());
+        assert!(parse_args(&args(&["--fault", "1=expire"])).is_err());
+        assert!(parse_args(&args(&["--fault", "1=slow:10"])).is_ok());
+        assert!(parse_args(&args(&["--listen", "0.0.0.0:0"])).is_err());
+        assert!(parse_args(&args(&["--listen", "localhost:0"])).is_err());
+        assert!(parse_args(&args(&["--listen", "127.0.0.1:0", "--path", "mcp"])).is_err());
+        assert!(parse_args(&args(&[
+            "--listen",
+            "127.0.0.1:0",
+            "--list-changed-at",
+            "0"
+        ]))
+        .is_err());
     }
 }

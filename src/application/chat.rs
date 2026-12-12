@@ -6,12 +6,13 @@
 use std::fmt;
 use std::sync::Arc;
 
+use super::retry::{Interrupt, Retrying};
 use super::tools::ToolSpec;
 use crate::domain::action::ToolUse;
 use crate::domain::context::Context;
-use crate::domain::model::{ModelRef, Offer, SelectedModel, Unresolved};
-use crate::domain::session::{Choice, Denied, Intent, Login, Message, Session};
-use crate::domain::turn::{Reply, TurnError};
+use crate::domain::model::{ModelRef, Offer, SelectedModel, Unconnected, Unresolved};
+use crate::domain::session::{Choice, Denied, Login, Message, Session};
+use crate::domain::turn::{Event, Reply, TurnError};
 
 /// A Provider's API. Connecting reads its catalog and carries no Session content.
 pub trait Provider: Send + Sync {
@@ -21,13 +22,21 @@ pub trait Provider: Send + Sync {
     fn name(&self) -> &str;
     /// Logs in with `credential` and reads the Provider's catalog.
     fn connect(&self, credential: &Credential) -> Result<Catalog, String>;
-    /// Sends `request`, reports each part of the streamed reply as it arrives, and returns the
-    /// complete reply.
+    /// The Model IDs the Provider lists before a login reads its catalog, `None` when it does not
+    /// list them: by default any Model ID, as a Provider that takes any ID it is given does.
+    fn unread(&self) -> Option<&[String]> {
+        None
+    }
+    /// Sends `request`, with the retries ADR 0009 allows before response content, reports each
+    /// part of the streamed reply, and each wait before a retry, to `delta` and the stream's
+    /// events to `event` as they arrive, and returns the complete reply; `interrupt` ends it.
     fn stream(
         &self,
         request: &Request,
         credential: &Credential,
         delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
     ) -> Result<Reply, TurnError>;
 }
 
@@ -60,6 +69,10 @@ pub enum Delta {
     Thinking(String),
     /// The text or thinking block is complete.
     BlockEnd,
+    /// The request failed before any response content and is sent again after this wait.
+    Retry(Retrying),
+    /// The wait is over and the request is being sent again.
+    Resent,
     /// A tool use block of the named tool started.
     ToolStart(String),
     /// A part of the tool use's input JSON.
@@ -173,6 +186,16 @@ pub enum LogoutError {
     NotRemoved { name: String, reason: String },
 }
 
+/// What a logout that names no Provider did (ADR 0035).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BareLogout {
+    /// It logged out of the active Provider, which has this name.
+    LoggedOut(String),
+    /// Several Providers are connected and none is active, so it logged out of none; holds each
+    /// connected Provider's ID and name, in the chat's order.
+    Unnamed(Vec<(String, String)>),
+}
+
 /// A login: the Provider's name and what it did to the selection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoggedIn {
@@ -197,7 +220,6 @@ pub enum Refused {
 pub struct Outgoing {
     provider: Arc<dyn Provider>,
     credential: Credential,
-    pub intent: Intent,
     pub request: Request,
 }
 
@@ -206,24 +228,44 @@ impl Outgoing {
         self.provider.id()
     }
 
-    /// Sends the request, reports the reply's parts as they arrive and returns the reply.
-    pub fn run(&self, delta: &mut dyn FnMut(Delta)) -> Result<Reply, TurnError> {
-        self.provider.stream(&self.request, &self.credential, delta)
+    /// The messages the request carries: the history and the prompt.
+    pub fn messages(&self) -> &[Message] {
+        &self.request.messages
+    }
+
+    /// Sends the request, reports the reply's parts as they arrive, as the shell draws them, and
+    /// returns the reply; `interrupt` ends it.
+    pub fn run(
+        &self,
+        delta: &mut dyn FnMut(Delta),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        self.provider.stream(
+            &self.request,
+            &self.credential,
+            delta,
+            &mut |_| {},
+            interrupt,
+        )
     }
 
     /// Sends `messages` in place of the request's, to the same recipient and Model with the same
-    /// tools: a later request of the same Turn, such as one carrying tool results, which the
-    /// Turn's dispatch check already covers.
+    /// tools: a request of the same Turn, such as one carrying tool results, which the Turn's
+    /// dispatch check already covers. Reports the reply's parts to `delta` and the stream's events
+    /// to `event` as they arrive, and returns the reply; `interrupt` ends it.
     pub fn continue_with(
         &self,
         messages: &[Message],
         delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
         let request = Request {
             messages: messages.to_vec(),
             ..self.request.clone()
         };
-        self.provider.stream(&request, &self.credential, delta)
+        self.provider
+            .stream(&request, &self.credential, delta, event, interrupt)
     }
 }
 
@@ -231,7 +273,6 @@ impl fmt::Debug for Outgoing {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Outgoing")
             .field("recipient", &self.recipient())
-            .field("intent", &self.intent)
             .field("request", &self.request)
             .finish()
     }
@@ -357,10 +398,13 @@ impl Chat {
                 name: name.clone(),
                 reason,
             })?;
-        let default = catalog.default.clone();
+        let login = self.session.login(
+            provider,
+            catalog.models.as_deref(),
+            catalog.default.as_deref(),
+        );
         self.access.retain(|(id, _)| id != provider);
         self.access.push((provider.to_owned(), catalog));
-        let login = self.session.login(provider, default.as_deref());
         Ok(LoggedIn { name, login })
     }
 
@@ -420,6 +464,43 @@ impl Chat {
         Ok(())
     }
 
+    /// A logout that names no Provider (ADR 0035): of the active Provider, the Active Model's, as
+    /// naming it would, or with no Active Model the Provider of the launch's configured Model
+    /// when it alone lists that Model, with or without access. With neither, several connected
+    /// Providers are listed and nothing is logged out (ADR 0035's owner edit); one connected
+    /// Provider counts as active, and with none connected the first Provider does, as the single
+    /// Provider of a one-Provider build does, so that the measured logout keeps its line (both
+    /// proposed for Decide).
+    pub fn logout_active(&mut self) -> Result<BareLogout, LogoutError> {
+        let provider = match self.session.recipient() {
+            Ok(provider) => provider,
+            Err(Denied::NotLoggedIn(model)) if model.providers.len() == 1 => {
+                model.providers[0].clone()
+            }
+            Err(_) => {
+                let named = |provider: &Arc<dyn Provider>| {
+                    (provider.id().to_owned(), provider.name().to_owned())
+                };
+                let mut connected: Vec<(String, String)> = self
+                    .providers
+                    .iter()
+                    .filter(|provider| self.has_access(provider.id()))
+                    .map(named)
+                    .collect();
+                if connected.is_empty() {
+                    connected.extend(self.providers.first().map(named));
+                }
+                match connected.len() {
+                    1 => connected.remove(0).0,
+                    _ => return Ok(BareLogout::Unnamed(connected)),
+                }
+            }
+        };
+        self.logout(&provider)?;
+        let name = self.name(&provider).unwrap_or_default().to_owned();
+        Ok(BareLogout::LoggedOut(name))
+    }
+
     /// `model` is no longer offered.
     #[cfg_attr(
         not(test),
@@ -442,13 +523,22 @@ impl Chat {
         self.session.remove_model(model);
     }
 
-    /// The Providers the user has access to, with their catalogs, as a selection is resolved.
+    /// Every Provider of the chat as a selection is resolved against it, in the chat's order: with
+    /// access, the IDs its catalog lists; without, none read yet, so what it lists before its
+    /// catalog is read: every ID, or for a Provider that lists only its catalog's, none.
     fn offers(&self) -> Vec<Offer<'_>> {
-        self.access
+        self.providers
             .iter()
-            .map(|(provider, catalog)| Offer {
-                provider,
-                models: catalog.models.as_deref(),
+            .map(|provider| {
+                let catalog = self.access.iter().find(|(id, _)| id == provider.id());
+                Offer {
+                    provider: provider.id(),
+                    models: match catalog {
+                        Some((_, catalog)) => catalog.models.as_deref(),
+                        None => provider.unread(),
+                    },
+                    connected: catalog.is_some(),
+                }
             })
             .collect()
     }
@@ -457,30 +547,10 @@ impl Chat {
         self.access.iter().any(|(id, _)| id == provider)
     }
 
-    /// The Model `selected` names among the Providers the user has access to.
+    /// The Model `selected` names, by the one resolver every caller uses (ADR 0036).
     pub fn resolve(&self, selected: &str) -> Result<ModelRef, Unresolved> {
-        SelectedModel::parse(selected).resolve(&self.offers())
-    }
-
-    /// The Model a launch's configuration names (`--model`, `ANTHROPIC_MODEL` or a settings
-    /// file): among the Providers the user has access to, and otherwise among the chat's other
-    /// Providers, as the comparator shows the model its configuration names before any login
-    /// (evidence 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa, x-model-no-key).
-    pub fn resolve_configured(&self, selected: &str) -> Result<ModelRef, Unresolved> {
-        let unread: Vec<&str> = self
-            .providers
-            .iter()
-            .map(|provider| provider.id())
-            .filter(|id| !self.has_access(id))
-            .collect();
-        SelectedModel::parse(selected).resolve_configured(&self.offers(), &unread)
-    }
-
-    /// The launch's configured Model, selected in the empty Session, where it needs no consent.
-    /// Until a login gives access to its Provider, nothing is sent to it.
-    pub fn configure(&mut self, selected: &str) -> Result<Choice, Unresolved> {
-        let model = self.resolve_configured(selected)?;
-        Ok(self.session.choose(model))
+        let active = self.session.active().map(|model| model.provider.as_str());
+        SelectedModel::parse(selected).resolve(active, &self.offers())
     }
 
     /// An explicit selection from the shell, which can ask for consent.
@@ -489,12 +559,24 @@ impl Chat {
         Ok(self.session.choose(model))
     }
 
-    /// A selection in a run that cannot ask for consent: one that would need it is refused and
-    /// changes nothing.
-    pub fn choose_headless(&mut self, selected: &str) -> Result<ModelRef, Refused> {
-        let model = self.resolve(selected).map_err(Refused::Unresolved)?;
+    /// A selection that cannot ask for consent: the launch's configured Model, in the shell or in
+    /// print mode, resolved by the one resolver with no Provider active yet (ADR 0036). One that
+    /// would need consent is refused and changes nothing. In an empty Session, a Model that only
+    /// Providers without access list is kept as the launch's configured Model until a login gives
+    /// access. Returns the ID of the Model selected.
+    pub fn choose_headless(&mut self, selected: &str) -> Result<String, Refused> {
+        let selection = SelectedModel::parse(selected);
+        let model = match selection.resolve(None, &self.offers()) {
+            Ok(model) => model,
+            Err(Unresolved::NotConnected(model)) if self.session.is_empty() => {
+                let id = model.id.clone();
+                self.session.configure(model, selection.is_qualified());
+                return Ok(id);
+            }
+            Err(unresolved) => return Err(Refused::Unresolved(unresolved)),
+        };
         let target = match self.session.choose(model) {
-            Choice::Selected(model) => return Ok(model),
+            Choice::Selected(model) => return Ok(model.id),
             Choice::Confirm(consent) => {
                 self.session.cancel();
                 consent.target
@@ -519,11 +601,7 @@ impl Chat {
     /// The request for a submitted `prompt`, which starts its Turn: the history and the prompt,
     /// to the Active Model.
     pub fn submit(&mut self, prompt: &str) -> Result<Outgoing, Denied> {
-        let recipient = self
-            .session
-            .active()
-            .map(|model| model.provider.clone())
-            .ok_or(Denied::NoModel)?;
+        let recipient = self.session.recipient()?;
         let (provider, credential) = self.route(&recipient)?;
         let mut messages = self.session.history().to_vec();
         let model = self.session.submit(prompt, &recipient)?;
@@ -531,7 +609,6 @@ impl Chat {
         Ok(Outgoing {
             provider,
             credential,
-            intent: Intent::Prompt,
             request: Request {
                 model: model.id,
                 messages,
@@ -541,18 +618,21 @@ impl Chat {
         })
     }
 
-    /// The request for a helper with `intent` to `recipient`, carrying the history.
+    /// The request of a helper (compaction, a suggestion, a fallback, a delegated task) to
+    /// `recipient`, carrying the history. Every helper passes the same check.
     #[cfg_attr(
         not(test),
-        expect(dead_code, reason = "the helpers that send history are later tickets'")
+        expect(
+            dead_code,
+            reason = "the helpers that send history are later tickets'; each adds its request here"
+        )
     )]
-    pub fn helper(&self, intent: Intent, recipient: &str) -> Result<Outgoing, Denied> {
+    pub fn helper(&self, recipient: &str) -> Result<Outgoing, Denied> {
         let (provider, credential) = self.route(recipient)?;
-        let model = self.session.dispatch(intent, recipient)?;
+        let model = self.session.dispatch(recipient)?;
         Ok(Outgoing {
             provider,
             credential,
-            intent,
             request: Request {
                 model: model.id,
                 messages: self.session.history().to_vec(),
@@ -571,12 +651,18 @@ impl Chat {
                 Ok((provider, credential))
             }
             _ => Err(match self.session.active() {
+                None => match self.session.recipient() {
+                    Err(denied) => denied,
+                    Ok(_) => Denied::NoModel,
+                },
                 Some(active) if active.provider != recipient => Denied::OtherProvider {
                     recipient: recipient.to_owned(),
                     active: active.provider.clone(),
                 },
-                Some(_) => Denied::NotLoggedIn(recipient.to_owned()),
-                None => Denied::NoModel,
+                Some(active) => Denied::NotLoggedIn(Unconnected {
+                    id: active.id.clone(),
+                    providers: vec![recipient.to_owned()],
+                }),
             }),
         }
     }
@@ -597,8 +683,19 @@ impl Chat {
         self.session.fail();
     }
 
+    /// The Session reopened from its journal holds `history`, which the next prompt's request
+    /// carries before it.
+    pub fn restore(&mut self, history: Vec<Message>) {
+        self.session.restore(history);
+    }
+
     pub fn active(&self) -> Option<&ModelRef> {
         self.session.active()
+    }
+
+    /// The ID of the Session's Model: the Active Model's, or the launch's configured one's.
+    pub fn model_id(&self) -> Option<&str> {
+        self.session.model_id()
     }
 
     #[cfg(test)]
@@ -611,15 +708,16 @@ impl Chat {
         self.session.history()
     }
 
-    /// How requests to the Active Model are billed: as its credential is, or by API usage while
+    /// How requests to the Session's Model are billed: as its credential is, or by API usage while
     /// it has none, as the comparator labels its model without a key (evidence
     /// 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa, x-model-no-key).
     pub fn billing(&self) -> Option<Billing> {
-        let active = self.session.active()?;
-        Some(match self.credential(&active.provider) {
-            Ok(Some((credential, _))) => credential.billing(),
-            _ => Billing::ApiUsage,
-        })
+        self.session.model_id()?;
+        let credential = match self.session.active() {
+            Some(active) => self.credential(&active.provider).ok().flatten(),
+            None => None,
+        };
+        Some(credential.map_or(Billing::ApiUsage, |(credential, _)| credential.billing()))
     }
 }
 

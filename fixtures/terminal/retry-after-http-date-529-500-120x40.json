@@ -1,0 +1,938 @@
+{
+  "case": "retry-after-http-date-529-500-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "b219baf6-1208-4fd8-b434-833d9f7d9449",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root of its own, on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor (checked before each run); the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on",
+    "the environment is built from scratch: SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS, a minimal PATH (system32, Windows, Wbem, WindowsPowerShell; no git), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w9AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19100, WT_SESSION and NODE_EXTRA_CA_CERTS at a copy of the probe CA in the run's directories and NO_COLOR=1; ProgramFiles is not set",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND at a probe stub that logs its arguments and exits 255 are set in every run; the stub logged nothing",
+    "127.0.0.1:19100 is owned by the probe for the whole session: during the first launches it answers the two reachability checks under a probe CA (NODE_EXTRA_CA_CERTS) and refuses every other CONNECT; during every measured relaunch it refuses every connection, and it logged none",
+    "conpty-capture (main's sources, last changed in 295f295) at 120x40 with 2000 lines of scrollback; a first launch completes onboarding (theme, custom key, security notes, trust) and exits by two Ctrl+C; the relaunch in the same directories is measured. 'Say hello.' is typed 12.5 s after the composer's first frame and Enter follows; snapshots every 100 ms for 8 s, then once after 2.5 s more, then two Ctrl+C.",
+    "times are ms from the composer's first frame of the relaunch on the capture clock; mock times are aligned by a sync tick",
+    "the loopback mock is tools/mock-provider as on main (last changed in 00c547b), built outside the repository; the first main request is answered 529 or 500 with retry-after an HTTP-date (IMF-fixdate, GMT) 3600 s after the mock's start, {httpDate+3600s}; the next gets 'Hello world.'; the session-title request to claude-haiku-5-5 gets the default stream"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": "the variant's providerArgs, with {script:NAME} for the path of the script NAME below"
+  },
+  "variants": [
+    {
+      "variant": "529-retry-after-http-date",
+      "runs": [
+        "tty-d529-1",
+        "tty-d529-2"
+      ],
+      "providerArgs": [
+        "--reply",
+        "Hello world.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--respond",
+        "status:529;retry-after={httpDate+3600s}",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "steps": [
+        {
+          "labels": [
+            "sync"
+          ],
+          "rows": {},
+          "title": "",
+          "buffer": "main",
+          "observedMs": {
+            "tty-d529-1": [
+              -436,
+              -436
+            ],
+            "tty-d529-2": [
+              -471,
+              -471
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ready"
+          ],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\workspace",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-d529-1": [
+              502,
+              502
+            ],
+            "tty-d529-2": [
+              525,
+              525
+            ]
+          }
+        },
+        {
+          "labels": [
+            "idle-wait",
+            "idle"
+          ],
+          "rows": {
+            "35": "",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-d529-1": [
+              13026,
+              13438
+            ],
+            "tty-d529-2": [
+              13052,
+              13467
+            ]
+          }
+        },
+        {
+          "labels": [
+            "submit-typed",
+            "submit-enter"
+          ],
+          "rows": {
+            "37": "❯ Say hello."
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 12
+          },
+          "observedMs": {
+            "tty-d529-1": [
+              13864,
+              13940
+            ],
+            "tty-d529-2": [
+              13884,
+              13961
+            ]
+          }
+        },
+        {
+          "labels": [
+            "w-gap0",
+            "w-4"
+          ],
+          "rows": {
+            "6": "❯ Say hello.",
+            "34": "✻ API error · retrying in {n}s · attempt 1/10",
+            "37": "❯",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-d529-1": [
+              14047,
+              14512
+            ],
+            "tty-d529-2": [
+              14067,
+              14514
+            ]
+          }
+        },
+        {
+          "labels": [
+            "w-gap5",
+            "w-5"
+          ],
+          "rows": {
+            "34": "✻ API error · retrying… · attempt 1/10"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "notSeenIn": [
+            "tty-d529-1"
+          ],
+          "observedMs": {
+            "tty-d529-2": [
+              14619,
+              14623
+            ]
+          }
+        },
+        {
+          "labels": [
+            "w-gap5",
+            "settled"
+          ],
+          "rows": {
+            "8": "● Hello world.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "34": "",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-d529-1": [
+              14617,
+              25480
+            ],
+            "tty-d529-2": [
+              14740,
+              25535
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ctrl-c-1"
+          ],
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-d529-1": [
+              25963,
+              25963
+            ],
+            "tty-d529-2": [
+              26019,
+              26019
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ctrl-c-2",
+            "after-console-close"
+          ],
+          "rows": {
+            "1": "Resume this session with:",
+            "2": "claude --resume {sessionId}",
+            "3": "",
+            "6": "",
+            "8": "",
+            "10": "",
+            "36": "",
+            "37": "",
+            "38": "",
+            "39": ""
+          },
+          "title": "",
+          "buffer": "main",
+          "observedMs": {
+            "tty-d529-1": [
+              26452,
+              27374
+            ],
+            "tty-d529-2": [
+              26507,
+              27433
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "model": "claude-haiku-5-5",
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello."
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 529,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello."
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "file-history-snapshot",
+            "user",
+            "attachment:environment",
+            "attachment:model",
+            "attachment:deferred_tools_delta",
+            "attachment:agent_listing_delta",
+            "attachment:skill_listing",
+            "attachment:auto_mode",
+            "attachment:session_context",
+            "attachment:date",
+            "attachment:remote_session_change",
+            "attachment:prompt_snapshot",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "api-request",
+            "assistant",
+            "attachment:prompt_snapshot",
+            "system:turn_duration"
+          ],
+          "metadataTypes": [
+            "api-request-route",
+            "atis-latch",
+            "cost-state",
+            "last-prompt",
+            "mode",
+            "permission-mode"
+          ],
+          "conversation": [
+            {
+              "parentUuid": null,
+              "promptId": "{uuid1}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say hello."
+              },
+              "uuid": "{uuid2}",
+              "origin": {
+                "kind": "human"
+              },
+              "turnPromptId": "{uuid1}"
+            },
+            {
+              "parentUuid": "{uuid3}",
+              "message": {
+                "id": "msg_mock_000003",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 5,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "stop_details": null
+              },
+              "serverClassifierRequest": "{uuid4}",
+              "apiBlockIndex": 0,
+              "requestId": "req_mock_000003",
+              "requestRef": "{uuid5}",
+              "requestedModel": "claude-opus-5-5",
+              "promptCacheRequested": "5m",
+              "type": "assistant",
+              "uuid": "{uuid6}",
+              "effort": "medium",
+              "perTurnEffort": "medium",
+              "madeBy": "model",
+              "session_id": "{sessionId}"
+            },
+            {
+              "parentUuid": "{uuid7}",
+              "type": "system",
+              "subtype": "turn_duration",
+              "durationMs": "{ms}",
+              "messageCount": 13,
+              "uuid": "{uuid8}",
+              "isMeta": false
+            }
+          ]
+        },
+        "mainScreenAfterExit": [
+          "Resume this session with:",
+          "claude --resume {sessionId}"
+        ],
+        "exitCode": 0,
+        "observedEnterMs": [
+          13940,
+          13961
+        ],
+        "observedRequestMs": [
+          [
+            13972,
+            13972,
+            14517
+          ],
+          [
+            14006,
+            14007,
+            14579
+          ]
+        ],
+        "observedRetryRows": {
+          "tty-d529-1": [
+            [
+              14047,
+              14512,
+              "✻ API error · retrying in 1s · attempt 1/10"
+            ]
+          ],
+          "tty-d529-2": [
+            [
+              14067,
+              14514,
+              "✻ API error · retrying in 1s · attempt 1/10"
+            ],
+            [
+              14619,
+              14623,
+              "✻ API error · retrying… · attempt 1/10"
+            ]
+          ]
+        },
+        "observedRetryAfterValues": [
+          [
+            "Wed, 09 Dec 2026 01:58:34 GMT"
+          ],
+          [
+            "Wed, 09 Dec 2026 01:58:35 GMT"
+          ]
+        ]
+      }
+    },
+    {
+      "variant": "500-retry-after-http-date",
+      "runs": [
+        "tty-d500-1",
+        "tty-d500-2"
+      ],
+      "providerArgs": [
+        "--reply",
+        "Hello world.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--respond",
+        "status:500;retry-after={httpDate+3600s}",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "steps": [
+        {
+          "labels": [
+            "sync"
+          ],
+          "rows": {},
+          "title": "",
+          "buffer": "main",
+          "observedMs": {
+            "tty-d500-1": [
+              -560,
+              -560
+            ],
+            "tty-d500-2": [
+              -539,
+              -539
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ready"
+          ],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\workspace",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-d500-1": [
+              526,
+              526
+            ],
+            "tty-d500-2": [
+              526,
+              526
+            ]
+          }
+        },
+        {
+          "labels": [
+            "idle-wait",
+            "idle"
+          ],
+          "rows": {
+            "35": "",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-d500-1": [
+              13055,
+              13468
+            ],
+            "tty-d500-2": [
+              13044,
+              13454
+            ]
+          }
+        },
+        {
+          "labels": [
+            "submit-typed",
+            "submit-enter"
+          ],
+          "rows": {
+            "37": "❯ Say hello."
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 12
+          },
+          "observedMs": {
+            "tty-d500-1": [
+              13895,
+              13971
+            ],
+            "tty-d500-2": [
+              13878,
+              13954
+            ]
+          }
+        },
+        {
+          "labels": [
+            "w-gap0",
+            "w-4"
+          ],
+          "rows": {
+            "6": "❯ Say hello.",
+            "34": "✻ API error · retrying in {n}s · attempt 1/10",
+            "37": "❯",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-d500-1": [
+              14092,
+              14564
+            ],
+            "tty-d500-2": [
+              14060,
+              14537
+            ]
+          }
+        },
+        {
+          "labels": [
+            "w-gap5",
+            "settled"
+          ],
+          "rows": {
+            "8": "● Hello world.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "34": "",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-d500-1": [
+              14669,
+              25394
+            ],
+            "tty-d500-2": [
+              14642,
+              25489
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ctrl-c-1"
+          ],
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-d500-1": [
+              25881,
+              25881
+            ],
+            "tty-d500-2": [
+              25974,
+              25974
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ctrl-c-2",
+            "after-console-close"
+          ],
+          "rows": {
+            "1": "Resume this session with:",
+            "2": "claude --resume {sessionId}",
+            "3": "",
+            "6": "",
+            "8": "",
+            "10": "",
+            "36": "",
+            "37": "",
+            "38": "",
+            "39": ""
+          },
+          "title": "",
+          "buffer": "main",
+          "observedMs": {
+            "tty-d500-1": [
+              26369,
+              27291
+            ],
+            "tty-d500-2": [
+              26462,
+              27386
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "model": "claude-haiku-5-5",
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello."
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 500,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello."
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "file-history-snapshot",
+            "user",
+            "attachment:environment",
+            "attachment:model",
+            "attachment:deferred_tools_delta",
+            "attachment:agent_listing_delta",
+            "attachment:skill_listing",
+            "attachment:auto_mode",
+            "attachment:session_context",
+            "attachment:date",
+            "attachment:remote_session_change",
+            "attachment:prompt_snapshot",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "api-request",
+            "assistant",
+            "attachment:prompt_snapshot",
+            "system:turn_duration"
+          ],
+          "metadataTypes": [
+            "api-request-route",
+            "atis-latch",
+            "cost-state",
+            "last-prompt",
+            "mode",
+            "permission-mode"
+          ],
+          "conversation": [
+            {
+              "parentUuid": null,
+              "promptId": "{uuid1}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say hello."
+              },
+              "uuid": "{uuid2}",
+              "origin": {
+                "kind": "human"
+              },
+              "turnPromptId": "{uuid1}"
+            },
+            {
+              "parentUuid": "{uuid3}",
+              "message": {
+                "id": "msg_mock_000003",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 5,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "stop_details": null
+              },
+              "serverClassifierRequest": "{uuid4}",
+              "apiBlockIndex": 0,
+              "requestId": "req_mock_000003",
+              "requestRef": "{uuid5}",
+              "requestedModel": "claude-opus-5-5",
+              "promptCacheRequested": "5m",
+              "type": "assistant",
+              "uuid": "{uuid6}",
+              "effort": "medium",
+              "perTurnEffort": "medium",
+              "madeBy": "model",
+              "session_id": "{sessionId}"
+            },
+            {
+              "parentUuid": "{uuid7}",
+              "type": "system",
+              "subtype": "turn_duration",
+              "durationMs": "{ms}",
+              "messageCount": 13,
+              "uuid": "{uuid8}",
+              "isMeta": false
+            }
+          ]
+        },
+        "mainScreenAfterExit": [
+          "Resume this session with:",
+          "claude --resume {sessionId}"
+        ],
+        "exitCode": 0,
+        "observedEnterMs": [
+          13971,
+          13954
+        ],
+        "observedRequestMs": [
+          [
+            13994,
+            13994,
+            14599
+          ],
+          [
+            14003,
+            14003,
+            14540
+          ]
+        ],
+        "observedRetryRows": {
+          "tty-d500-1": [
+            [
+              14092,
+              14564,
+              "✻ API error · retrying in 1s · attempt 1/10"
+            ]
+          ],
+          "tty-d500-2": [
+            [
+              14060,
+              14537,
+              "✻ API error · retrying in 1s · attempt 1/10"
+            ]
+          ]
+        },
+        "observedRetryAfterValues": [
+          [
+            "Wed, 09 Dec 2026 01:58:36 GMT"
+          ],
+          [
+            "Wed, 09 Dec 2026 01:58:37 GMT"
+          ]
+        ]
+      }
+    }
+  ],
+  "expected": {
+    "summary": "An HTTP-date retry-after an hour ahead on a 529 or a 500 is ignored, as in print mode (print/retry-after-http-date-529-500.json): the row '✻ API error · retrying in {n}s · attempt 1/10' shows the first backoff wait (1s), the request is re-sent unchanged after that wait (500-625 ms by the rule of print/retry-before-stream.json) and its reply '● Hello world.' is drawn with the completion row. The row does not show the date or a long wait.",
+    "staticRule": "chunk-0efmjznq.js: retry-after is read with parseInt, so a date gives NaN and the backoff applies."
+  },
+  "normalizations": [
+    "Placeholders as in terminal/stream-two-chunks-120x40.json: {spinner}, {titleSpinner}, {verb}, {pastVerb}, {seconds}, {minutes}, {tokens}, {clock} and {sessionId}; '  ⎿  {tip}' is a spinner tip row; 'retrying in {n}s' stands for the retry countdown's value.",
+    "A step lists the rows that changed since the previous step; the first step lists its non-blank rows. Trailing spaces are ignored. labels give the first and last driver step at which the state was seen in the first run. drawnCursor is the one inverse cell (NO_COLOR leaves no other attribute); the terminal's own cursor is hidden and not compared.",
+    "observedMs gives, per run, the first and last capture times at which the step's state was seen; observedEnterMs and observedRequestMs (mock arrival of each request, in order) are per run; observed values are not compared.",
+    "requests lists every request of the relaunch in order; for claude-opus-5-5 the messages are given as in print/no-content-block-follow-up.json ({attributionReminder}, {environmentMessage}) with the mock's response (status, events written, completed); the session-title request to claude-haiku-5-5 and the first main request are sent together (within 50 ms) and the title request is listed first whatever their arrival order.",
+    "Session-file records are normalized as in print/no-content-block-follow-up.json, and mode and permission-mode records are left out of sessionFile.recordTypes and listed in sessionFile.metadataTypes as well: the comparator writes them only in its session-metadata batch, together with last-prompt and atis-latch, and appends that batch again asynchronously once enough bytes have been written since the last one (chunk-apeq4vjx.js), so records written meanwhile can come before it; their number and position vary with timing and are not compared. See terminal/queued-input-during-529-wait-120x40.json for a run in which the batch moved.",
+    "A step with notSeenIn was caught only by the snapshots of the other run; each such state was seen in one snapshot only, shorter than the snapshot interval, so missing it is a sampling gap and not a difference. Steps are in the order of their first capture time, and each lists the rows changed since the step before it.",
+    "observedRetryRows are raw rows, not normalized, and are not compared; observedRetryAfterValues gives the dates per run."
+  ],
+  "coverage": "Each variant ran twice: a first launch for onboarding, then the measured relaunch; both runs agreed on every distinct screen state in order (rows, title, buffer, drawn cursor), apart from states shorter than the snapshot interval that only one run's snapshots caught (notSeenIn), and on the requests and their histories, the session file, the main screen after exit and exit status 0. Not covered: a date in the past or a few seconds ahead, 80x24, color and the classic renderer."
+}

@@ -4,6 +4,9 @@
 //! to the same destination. The short results keep the comparator's wording, with Ryuzi's name in
 //! their identity spans; tool descriptions are Ryuzi's own.
 
+mod read;
+pub mod search;
+
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,13 +14,15 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value};
 
-use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
+use crate::domain::action::{Content, ToolResult, ToolUse};
 use crate::domain::context::nested_reminder;
 use crate::domain::permission::{
     self, Ask, Call, Decision, Denial, Grant, Mode, Places, Policy, Rule, Source,
 };
 use crate::domain::session::Message;
 use crate::domain::turn::{Reply, TurnError};
+use read::Reading;
+use search::{FileHits, FileQuery, Found, LineQuery, Paging, Printing};
 
 /// A tool as the request offers it: the comparator's name and input schema (ADR 0025), with
 /// Ryuzi's own description.
@@ -30,7 +35,7 @@ pub struct ToolSpec {
 }
 
 /// The tools Ryuzi runs, in the comparator's order (fixtures/authorization/bash-default-deny-print.json).
-pub const TOOLS: [ToolSpec; 4] = [
+pub const TOOLS: [ToolSpec; 6] = [
     ToolSpec {
         name: "Bash",
         description: "Runs a shell command in the workspace with Git Bash and returns what it \
@@ -44,9 +49,24 @@ pub const TOOLS: [ToolSpec; 4] = [
         schema: r#"{"type":"object","properties":{"file_path":{"type":"string","description":"The absolute path of the file"},"old_string":{"type":"string","description":"The text to replace"},"new_string":{"type":"string","description":"The text to put in its place"},"replace_all":{"type":"boolean","default":false,"description":"Replace every occurrence of old_string"}},"required":["file_path","old_string","new_string"],"additionalProperties":false}"#,
     },
     ToolSpec {
+        name: "Glob",
+        description: "Lists the files whose paths match a glob pattern, such as **/*.rs, least \
+                      recently modified first, at most 100 of them. Searches the working \
+                      directory unless a folder is given.",
+        schema: r#"{"type":"object","properties":{"pattern":{"type":"string","description":"The glob pattern the paths must match"},"path":{"type":"string","description":"The folder to search; the working directory when left out"}},"required":["pattern"],"additionalProperties":false}"#,
+    },
+    ToolSpec {
+        name: "Grep",
+        description: "Searches the contents of files for a regular expression, as ripgrep \
+                      does, and lists the files that match (the default), the matching lines \
+                      with their numbers, or the number of matches in each file.",
+        schema: r#"{"type":"object","properties":{"pattern":{"type":"string","description":"The regular expression to search for"},"path":{"type":"string","description":"The file or folder to search; the working directory when left out"},"glob":{"type":"string","description":"Only files whose paths match this glob, such as *.rs or *.{ts,tsx}"},"output_mode":{"type":"string","enum":["content","files_with_matches","count"],"description":"files_with_matches lists the files, content the matching lines, count the matches in each file"},"-B":{"type":"number","description":"Lines of context before each match, in content mode"},"-A":{"type":"number","description":"Lines of context after each match, in content mode"},"-C":{"type":"number","description":"Lines of context before and after each match, in content mode"},"context":{"type":"number","description":"The same as -C"},"-n":{"type":"boolean","description":"Show line numbers in content mode; on unless false"},"-i":{"type":"boolean","description":"Ignore case"},"-o":{"type":"boolean","description":"Show only the matched parts of lines, in content mode"},"type":{"type":"string","description":"Only files of this type, such as rust, py or js"},"head_limit":{"type":"number","description":"Return at most this many entries; 250 when left out, all with 0"},"offset":{"type":"number","description":"Skip this many entries first"},"multiline":{"type":"boolean","description":"Let matches span lines, with . matching line ends"}},"required":["pattern"],"additionalProperties":false}"#,
+    },
+    ToolSpec {
         name: "Read",
-        description: "Reads a file and returns its lines, each numbered from 1.",
-        schema: r#"{"type":"object","properties":{"file_path":{"type":"string","description":"The absolute path of the file"}},"required":["file_path"],"additionalProperties":false}"#,
+        description: "Reads a file and returns its lines, each numbered from 1, or a picture as \
+                      an image. Give offset and limit to read part of a long file.",
+        schema: r#"{"type":"object","properties":{"file_path":{"type":"string","description":"The absolute path of the file"},"offset":{"type":"integer","minimum":0,"description":"The first line to read, counted from 1"},"limit":{"type":"integer","exclusiveMinimum":0,"description":"How many lines to read"}},"required":["file_path"],"additionalProperties":false}"#,
     },
     ToolSpec {
         name: "Write",
@@ -55,12 +75,12 @@ pub const TOOLS: [ToolSpec; 4] = [
     },
 ];
 
-/// `call` as the comparator's input parsing leaves it, before its records, its decision and its
-/// next request see it: the members its tool's schema names in the schema's order, a default the
-/// schema gives for a missing member added in its place, then any other member as streamed
-/// (P20 differential, evidence in the clearance: a streamed `{description, command}` is reported
-/// as `{command, description}`, and an Edit gains `replace_all: false`). A tool Ryuzi does not
-/// run is left as streamed.
+/// `call` as the comparator's input parsing leaves it, before its decision and its denial records
+/// see it: the members its tool's schema names in the schema's order, a default the schema gives
+/// for a missing member added in its place, then any other member as streamed (P20 differential,
+/// evidence in the clearance: a streamed `{description, command}` is reported as
+/// `{command, description}`, and an Edit gains `replace_all: false`). A tool Ryuzi does not run is
+/// left as streamed. What the next request sends back is [`kept`].
 pub fn conform(call: &ToolUse, tools: &[ToolSpec]) -> ToolUse {
     let Some(tool) = tools.iter().find(|tool| tool.name == call.name) else {
         return call.clone();
@@ -91,6 +111,22 @@ pub fn conform(call: &ToolUse, tools: &[ToolSpec]) -> ToolUse {
     ToolUse {
         input,
         ..call.clone()
+    }
+}
+
+/// The tools whose input the comparator rebuilds from its schema before its conversation keeps
+/// the call. It keeps any other tool's input as streamed (P21 differential, evidence
+/// aba0b5a6-2fb3-4334-aa0b-e947ca7ce4c7: a Read, Grep or Glob input streamed out of the schema's
+/// order is sent back in the model's order, a Bash input in the schema's).
+const REBUILT: [&str; 3] = ["Bash", "Edit", "Write"];
+
+/// `call` as the conversation keeps it, in the reply's records and in the next request: conformed
+/// for a tool whose input the comparator rebuilds, as streamed for any other. The decision and the
+/// denial records take it conformed ([`run_turn`]).
+pub fn kept(call: &ToolUse, tools: &[ToolSpec]) -> ToolUse {
+    match REBUILT.contains(&call.name.as_str()) {
+        true => conform(call, tools),
+        false => call.clone(),
     }
 }
 
@@ -159,6 +195,12 @@ pub trait Effects {
     fn exists(&self, path: &Path) -> bool;
     /// Whether `path` is an existing directory.
     fn is_dir(&self, path: &Path) -> bool;
+    /// The place an existing `path` leads to through links and junctions, when it differs.
+    fn resolved(&self, path: &Path) -> Option<PathBuf>;
+    /// The files a Glob listing finds, or the search program's message when it refuses.
+    fn find_files(&mut self, query: &FileQuery) -> Result<Vec<Found>, String>;
+    /// What a Grep search finds, or the search program's message when it refuses.
+    fn search(&mut self, query: &LineQuery) -> Result<Vec<FileHits>, String>;
 }
 
 /// The files a tool's read attaches after its result, behind a port: a child folder's instruction
@@ -217,8 +259,13 @@ pub enum Offer {
     /// announces: for a command that changes a path in a working directory, the path when it is
     /// an existing directory, and otherwise the folder that holds it.
     Directory(PathBuf),
-    /// Switches the Session to acceptEdits: for a file change.
+    /// Switches the Session to acceptEdits: for a file change, and for a read an ask rule matches
+    /// (fixtures/settings/webfetch-read-ask-prompt-120x40.json, read-user-ask-accept-edits).
     AcceptEdits,
+    /// Lets the Session read anything in this folder, saving nothing: for a read outside the
+    /// working directories (fixtures/authorization/read-outside-prompt-120x40.json,
+    /// webfetch-read-ask-prompt-120x40.json, read-outside-session).
+    ReadFolder(PathBuf),
     /// Nothing: the prompt has no second choice.
     Nothing,
 }
@@ -259,6 +306,18 @@ impl Effects for Box<dyn Effects + Send> {
 
     fn is_dir(&self, path: &Path) -> bool {
         (**self).is_dir(path)
+    }
+
+    fn resolved(&self, path: &Path) -> Option<PathBuf> {
+        (**self).resolved(path)
+    }
+
+    fn find_files(&mut self, query: &FileQuery) -> Result<Vec<Found>, String> {
+        (**self).find_files(query)
+    }
+
+    fn search(&mut self, query: &LineQuery) -> Result<Vec<FileHits>, String> {
+        (**self).search(query)
     }
 }
 
@@ -355,17 +414,21 @@ impl<E: Effects> Actions<E> {
     /// choice offers. A command that changes a path outside the working directories is offered
     /// nothing lasting: its prompt is not measured.
     fn question(&self, call: &ToolUse, ask: Ask) -> Question {
+        let folder = |path: &PathBuf| match self.effects.is_dir(path) {
+            true => path.clone(),
+            false => path
+                .parent()
+                .map_or_else(|| path.clone(), Path::to_path_buf),
+        };
+        let reading = matches!(call.name.as_str(), "Read" | "Glob" | "Grep");
         let offer = match (&ask, call.name.as_str()) {
-            (Ask::ShellPath { path, .. }, _) => {
-                let dir = match self.effects.is_dir(path) {
-                    true => path.clone(),
-                    false => path
-                        .parent()
-                        .map_or_else(|| path.clone(), Path::to_path_buf),
-                };
-                Offer::Directory(dir)
-            }
+            (Ask::ShellPath { path, .. }, _) => Offer::Directory(folder(path)),
             (Ask::Command(part), _) => lasting_rule(part).map_or(Offer::Nothing, Offer::Rule),
+            (Ask::Read(path), _) => Offer::ReadFolder(folder(path)),
+            // In acceptEdits, a read an ask rule matches asks with Yes and No only
+            // (webfetch-read-ask-prompt-120x40.json, readAskRulePrompt.afterAcceptEdits).
+            (Ask::Rule, _) if reading && self.policy.mode == Mode::AcceptEdits => Offer::Nothing,
+            (Ask::Rule, _) if reading => Offer::AcceptEdits,
             (_, "Write" | "Edit") => Offer::AcceptEdits,
             _ => Offer::Nothing,
         };
@@ -389,12 +452,22 @@ impl<E: Effects> Actions<E> {
                 self.set_mode(Mode::AcceptEdits);
                 (Grant::Mode, None)
             }
+            Offer::ReadFolder(dir) => {
+                self.policy
+                    .allow(permission::read_folder_rule(dir), Source::Session);
+                (Grant::Rule(Source::Session), None)
+            }
             Offer::Nothing => (Grant::Rule(Source::Session), None),
         }
     }
 
     pub fn mode(&self) -> Mode {
         self.policy.mode
+    }
+
+    /// The places calls are judged against.
+    pub fn places(&self) -> &Places {
+        &self.places
     }
 
     pub fn set_mode(&mut self, mode: Mode) {
@@ -429,6 +502,25 @@ impl<E: Effects> Actions<E> {
             };
             return Check::Refuse(ToolResult::not_run(&call.id, text), Report::Refused);
         }
+        let invalid = || {
+            let text = format!(
+                "<tool_use_error>InputValidationError: {name} failed due to missing or invalid \
+                 input</tool_use_error>"
+            );
+            Check::Refuse(ToolResult::not_run(&call.id, text), Report::Refused)
+        };
+        if let Err(text) = valid_numbers(call) {
+            return match text {
+                Some(text) => Check::Refuse(
+                    ToolResult::not_run(
+                        &call.id,
+                        format!("<tool_use_error>{text}</tool_use_error>"),
+                    ),
+                    Report::Refused,
+                ),
+                None => invalid(),
+            };
+        }
         let path = call
             .text("file_path")
             .map(|path| self.places.resolve(Path::new(path)));
@@ -437,14 +529,14 @@ impl<E: Effects> Actions<E> {
             ("Write" | "Edit", _, Some(path)) => self
                 .policy
                 .decide(Call::Edit { tool: name, path }, &self.places),
-            ("Read", _, Some(path)) => self.policy.decide(Call::Read(path), &self.places),
-            _ => {
-                let text = format!(
-                    "<tool_use_error>InputValidationError: {name} failed due to missing or \
-                     invalid input</tool_use_error>"
-                );
-                return Check::Refuse(ToolResult::not_run(&call.id, text), Report::Refused);
+            ("Read", _, Some(path)) => self.read_decision(path),
+            ("Glob", ..) if call.text("pattern").is_some() => {
+                self.read_decision(&self.glob_target(call).0)
             }
+            ("Grep", ..) if call.text("pattern").is_some() => {
+                self.read_decision(&self.search_target(call))
+            }
+            _ => return invalid(),
         };
         match decision {
             Decision::Allow(grant) => Check::Run(grant),
@@ -458,11 +550,8 @@ impl<E: Effects> Actions<E> {
 
     /// Runs `call`, which was allowed under `grant`, until it ends or `cancel` is set.
     pub fn run(&mut self, call: &ToolUse, grant: Grant, cancel: &Cancel) -> (ToolResult, Report) {
-        let ran = |content: String, is_error: Option<bool>| ToolResult {
-            tool_use_id: call.id.clone(),
-            content,
-            outcome: Outcome::Ran(is_error),
-        };
+        let ran =
+            |content: String, is_error: Option<bool>| ToolResult::ran(&call.id, content, is_error);
         let failed = |text: String| {
             (
                 ToolResult::not_run(&call.id, format!("<tool_use_error>{text}</tool_use_error>")),
@@ -527,17 +616,9 @@ impl<E: Effects> Actions<E> {
                     Err(error) => failed(error.to_string()),
                 }
             }
-            ("Read", Some(path)) => match self.effects.read(&path) {
-                Ok(bytes) => {
-                    self.read.push(path);
-                    let text = String::from_utf8_lossy(&bytes);
-                    (
-                        ran(numbered(&text), None),
-                        Report::Ran { grant, shell: None },
-                    )
-                }
-                Err(_) => failed(format!("File does not exist. {}", path.display())),
-            },
+            ("Read", Some(path)) => self.run_read(call, &path, grant),
+            ("Glob", _) => self.run_glob(call, grant),
+            ("Grep", _) => self.run_grep(call, grant),
             ("Edit", Some(path)) => {
                 if !self.was_read(&path) {
                     return failed(
@@ -589,6 +670,277 @@ impl<E: Effects> Actions<E> {
             )),
         }
     }
+
+    /// The working directory: the project root, which relative paths start from and results are
+    /// shown from.
+    fn cwd(&self) -> PathBuf {
+        self.places
+            .root()
+            .map(Path::to_path_buf)
+            .unwrap_or_default()
+    }
+
+    /// The decision for a read of `path`, a file or a folder. A path inside a working directory
+    /// that leads elsewhere through a link or a junction is judged by where it leads as well,
+    /// against the working directories' own places, so that it widens nothing; the question still
+    /// names the path asked for.
+    fn read_decision(&self, path: &Path) -> Decision {
+        let decision = self.policy.decide(Call::Read(path), &self.places);
+        if decision != Decision::Allow(Grant::Workspace) {
+            return decision;
+        }
+        let Some(resolved) = self.effects.resolved(path) else {
+            return decision;
+        };
+        let places = Places {
+            working: self
+                .places
+                .working
+                .iter()
+                .map(|dir| self.effects.resolved(dir).unwrap_or_else(|| dir.clone()))
+                .collect(),
+            home: self.places.home.clone(),
+        };
+        match self.policy.decide(Call::Read(&resolved), &places) {
+            Decision::Ask(Ask::Read(_)) => Decision::Ask(Ask::Read(path.to_path_buf())),
+            decision => decision,
+        }
+    }
+
+    /// The folder a Glob call lists and the pattern it matches there: an absolute pattern's
+    /// folder before its first wildcard and the rest of it, else the `path` given, resolved, or
+    /// the working directory, with the pattern as given (static reading of the comparator's
+    /// bundle, chunk-apeq4vjx.js).
+    fn glob_target(&self, call: &ToolUse) -> (PathBuf, String) {
+        let pattern = call.text("pattern").unwrap_or_default();
+        if Path::new(pattern).is_absolute() {
+            let wildcard = pattern.find(['*', '?', '[', '{']).unwrap_or(pattern.len());
+            if let Some(at) = pattern[..wildcard].rfind(['/', '\\']) {
+                let folder = match &pattern[..at] {
+                    "" => "/".to_owned(),
+                    drive if drive.len() == 2 && drive.ends_with(':') => format!("{drive}\\"),
+                    folder => folder.to_owned(),
+                };
+                let rest = &pattern[at + 1..];
+                return (self.places.resolve(Path::new(&folder)), rest.to_owned());
+            }
+        }
+        (self.search_target(call), pattern.to_owned())
+    }
+
+    /// The file or folder a Grep call searches, or a Glob call lists: the `path` given, resolved
+    /// against the working directory, or the working directory.
+    fn search_target(&self, call: &ToolUse) -> PathBuf {
+        match call.text("path").filter(|path| !path.is_empty()) {
+            Some(path) => self.places.resolve(Path::new(path)),
+            None => self.cwd(),
+        }
+    }
+
+    /// The folder a search's `--glob` patterns are relative to, as the comparator's ripgrep runs in
+    /// it: the working directory when `target` lies in it, else `target` when it is a folder.
+    fn search_base(&self, target: &Path) -> PathBuf {
+        let cwd = self.cwd();
+        match target.starts_with(&cwd) || !self.effects.is_dir(target) {
+            true => cwd,
+            false => target.to_path_buf(),
+        }
+    }
+
+    /// Whether a Read deny rule refuses `path`, which a search then leaves out of its results.
+    fn read_denied(&self, path: &Path) -> bool {
+        matches!(
+            self.policy.decide(Call::Read(path), &self.places),
+            Decision::Deny(Denial::Path)
+        )
+    }
+
+    /// Runs a Read of the file at `path`: its lines from `offset` for `limit`, or the picture it
+    /// holds; a folder or a missing file gives the comparator's error texts
+    /// (fixtures/context/read-tool-results-print.json).
+    fn run_read(&mut self, call: &ToolUse, path: &Path, grant: Grant) -> (ToolResult, Report) {
+        let failed = |text: String| (ToolResult::not_run(&call.id, text), Report::Refused);
+        if self.effects.is_dir(path) {
+            return failed(format!(
+                "EISDIR: illegal operation on a directory, read '{}'",
+                path.display()
+            ));
+        }
+        let bytes = match self.effects.read(path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return failed(format!(
+                    "File does not exist. Note: your current working directory is {}.",
+                    self.cwd().display()
+                ))
+            }
+            Err(error) => return failed(error.to_string()),
+        };
+        self.read.push(path.to_path_buf());
+        let number = |key| search::number(&call.input, key).and_then(Result::ok);
+        let result = match read::read(path, &bytes, number("offset"), number("limit")) {
+            Reading::Text(text) => ToolResult::ran(&call.id, text, None),
+            Reading::Image(image) => ToolResult {
+                image: Some(image),
+                ..ToolResult::ran(&call.id, "", None)
+            },
+        };
+        (result, Report::Ran { grant, shell: None })
+    }
+
+    /// Runs a Glob listing: the files its pattern matches, least recently modified first, at most
+    /// 100 (fixtures/context/glob-tool-results-print.json). A folder given that is missing or not
+    /// a folder is refused with the comparator's texts (static reading, chunk-apeq4vjx.js).
+    fn run_glob(&mut self, call: &ToolUse, grant: Grant) -> (ToolResult, Report) {
+        let failed = |text: String| (ToolResult::not_run(&call.id, text), Report::Refused);
+        let (target, pattern) = self.glob_target(call);
+        let cwd = self.cwd();
+        if let Some(given) = call.text("path").filter(|path| !path.is_empty()) {
+            if !self.effects.exists(&target) {
+                return failed(format!(
+                    "Directory does not exist: {given}. Note: your current working directory is \
+                     {}.",
+                    cwd.display()
+                ));
+            }
+            if !self.effects.is_dir(&target) {
+                return failed(format!("Path is not a directory: {given}"));
+            }
+        }
+        let query = FileQuery {
+            base: self.search_base(&target),
+            pattern: search::anchored(&pattern),
+            target,
+        };
+        match self.effects.find_files(&query) {
+            Ok(mut found) => {
+                found.retain(|file| !self.read_denied(&file.path));
+                let text = search::glob_text(found, &cwd);
+                (
+                    ToolResult::ran(&call.id, text, None),
+                    Report::Ran { grant, shell: None },
+                )
+            }
+            Err(message) => failed(search::rejected(&message)),
+        }
+    }
+
+    /// Runs a Grep search and shapes its result for its mode
+    /// (fixtures/context/grep-tool-results-print.json). A path given that is missing is refused
+    /// with the comparator's text (static reading, chunk-apeq4vjx.js).
+    fn run_grep(&mut self, call: &ToolUse, grant: Grant) -> (ToolResult, Report) {
+        let failed = |text: String| (ToolResult::not_run(&call.id, text), Report::Refused);
+        let target = self.search_target(call);
+        let cwd = self.cwd();
+        if let Some(given) = call.text("path").filter(|path| !path.is_empty()) {
+            if !self.effects.exists(&target) {
+                return failed(format!(
+                    "Path does not exist: {given}. Note: your current working directory is {}.",
+                    cwd.display()
+                ));
+            }
+        }
+        let input = &call.input;
+        let number = |key| {
+            search::number(input, key)
+                .and_then(Result::ok)
+                .map(|value| usize::try_from(value).unwrap_or(usize::MAX))
+        };
+        let mode = match call.text("output_mode") {
+            Some("content") => search::Mode::Content,
+            Some("count") => search::Mode::Count,
+            _ => search::Mode::Files,
+        };
+        // Context belongs to content mode: context, else -C, else -B and -A, as the comparator
+        // hands them to ripgrep (static reading, chunk-apeq4vjx.js).
+        let around = number("context")
+            .filter(|lines| *lines > 0)
+            .or(number("-C").or(number("context")));
+        let (before, after) = match (mode, around) {
+            (search::Mode::Content, Some(lines)) if lines > 0 => (lines, lines),
+            (search::Mode::Content, around) => (
+                number("-B").or(around).unwrap_or(0),
+                number("-A").or(around).unwrap_or(0),
+            ),
+            _ => (0, 0),
+        };
+        let glob = call.text("glob").unwrap_or_default();
+        let query = LineQuery {
+            base: self.search_base(&target),
+            pattern: call.text("pattern").unwrap_or_default().to_owned(),
+            globs: search::glob_patterns(glob)
+                .iter()
+                .map(|pattern| search::anchored(pattern))
+                .collect(),
+            file_type: call
+                .text("type")
+                .filter(|kind| !kind.is_empty())
+                .map(str::to_owned),
+            case_insensitive: search::switch(input, "-i").unwrap_or(false),
+            multiline: search::switch(input, "multiline").unwrap_or(false),
+            only_matching: mode == search::Mode::Content
+                && search::switch(input, "-o").unwrap_or(false),
+            before,
+            after,
+            mode,
+            target: target.clone(),
+        };
+        match self.effects.search(&query) {
+            Ok(mut hits) => {
+                hits.retain(|hit| !self.read_denied(&hit.path));
+                let paging = Paging {
+                    head_limit: number("head_limit"),
+                    offset: number("offset").unwrap_or(0),
+                };
+                let printing = Printing {
+                    numbers: search::switch(input, "-n").unwrap_or(true),
+                    single_file: !self.effects.is_dir(&target),
+                    context: before > 0 || after > 0,
+                    cwd: &cwd,
+                };
+                let text = search::grep_text(mode, &hits, paging, printing);
+                (
+                    ToolResult::ran(&call.id, text, None),
+                    Report::Ran { grant, shell: None },
+                )
+            }
+            Err(message) => failed(search::rejected(&message)),
+        }
+    }
+}
+
+/// Checks a call's number inputs as the comparator's schema and checks do: Read's offset (0 or
+/// more) and limit (1 or more), and Grep's context counts, as integers, a schema error when not;
+/// Grep's head_limit and offset as whole numbers of 0 or more, with the comparator's message when
+/// not (static reading, chunk-apeq4vjx.js).
+fn valid_numbers(call: &ToolUse) -> Result<(), Option<String>> {
+    let input = &call.input;
+    let keys: &[(&str, u64)] = match call.name.as_str() {
+        "Read" => &[("offset", 0), ("limit", 1)],
+        "Grep" => &[("-B", 0), ("-A", 0), ("-C", 0), ("context", 0)],
+        _ => &[],
+    };
+    for (key, least) in keys {
+        if let Some(value) = search::number(input, key) {
+            if value.is_err() || value.is_ok_and(|value| value < *least) {
+                return Err(None);
+            }
+        }
+    }
+    if call.name == "Grep" {
+        for key in ["head_limit", "offset"] {
+            if let Some(Err(value)) = search::number(input, key) {
+                let unlimited = match key {
+                    "head_limit" => " Pass 0 for unlimited.",
+                    _ => "",
+                };
+                return Err(Some(format!(
+                    "{key} must be a whole number of 0 or more, got {value}.{unlimited}"
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The text a denial gives the Model.
@@ -746,13 +1098,20 @@ pub struct Turn {
 }
 
 /// Runs a Turn from `messages`, the history and the prompt: sends them, and while a reply stops
-/// for tool use, decides each of its calls before any effect, runs or refuses it, reports it to
-/// `observe`, and sends the results with the next request, followed by a system message naming
-/// any working directory an answer added. A call that needs approval is put to `ask`. A call the
-/// user refuses, or one interrupted by `cancel`, gets the rejection, each later call of the same
-/// reply gets the cancellation without running, and the Turn stops there without another request.
+/// for tool use, decides each of its calls, conformed to its tool's schema, before any effect,
+/// runs or refuses it, reports it to `observe`, and sends the results with the next request,
+/// followed by a system message naming any working directory an answer added. The history keeps
+/// each call as the reply gives it ([`kept`]). A call that needs approval is put to `ask`. A call
+/// the user refuses, or one interrupted by `cancel`, gets the rejection, each later call of the
+/// same reply gets the cancellation without running, and the Turn stops there without another
+/// request.
 /// Every tool use the Turn adds to the history has its result: a reply that holds tool uses but
 /// stopped for another reason ends the Turn with [`MISSING`] for each.
+///
+/// Each message the Turn adds goes to `record` as soon as it is complete (ADR 0010, part 4): a
+/// reply's blocks before any of its calls runs, which records each call's start, and each call's
+/// result as soon as it has one. A message that cannot be recorded ends the Turn there, before
+/// any further call or request.
 pub fn run_turn<E: Effects>(
     actions: &mut Actions<E>,
     messages: &[Message],
@@ -760,7 +1119,14 @@ pub fn run_turn<E: Effects>(
     ask: &mut dyn FnMut(&ToolUse, &Question) -> Answer,
     observe: &mut dyn FnMut(Step<'_>),
     cancel: &Cancel,
+    record: &mut dyn FnMut(&Message) -> Result<(), String>,
 ) -> Result<Turn, TurnError> {
+    let mut record = |message: &Message| {
+        record(message)
+            .map_err(|why| TurnError::Failed(format!("the Session could not be recorded: {why}")))
+    };
+    let result =
+        |result: &ToolResult| Message::UserBlocks(vec![Content::ToolResult(result.clone())]);
     let mut wire = messages.to_vec();
     let mut added = Vec::new();
     let mut denials = Vec::new();
@@ -771,7 +1137,7 @@ pub fn run_turn<E: Effects>(
             .content
             .iter()
             .filter_map(|block| match block {
-                Content::ToolUse(call) => Some(call.clone()),
+                Content::ToolUse(call) => Some(conform(call, &TOOLS)),
                 _ => None,
             })
             .collect();
@@ -782,6 +1148,9 @@ pub fn run_turn<E: Effects>(
             Some(total) => total.followed_by(reply),
             None => reply,
         };
+        if let Some(blocks) = &blocks {
+            record(blocks)?;
+        }
         added.extend(blocks.clone());
         if calls.is_empty() || !tool_use {
             if !calls.is_empty() {
@@ -789,7 +1158,9 @@ pub fn run_turn<E: Effects>(
                     .iter()
                     .map(|call| Content::ToolResult(ToolResult::not_run(&call.id, MISSING)))
                     .collect();
-                added.push(Message::UserBlocks(missing));
+                let missing = Message::UserBlocks(missing);
+                record(&missing)?;
+                added.push(missing);
             }
             return Ok(Turn {
                 reply: turn,
@@ -805,16 +1176,16 @@ pub fn run_turn<E: Effects>(
         let mut stopped = false;
         for call in &calls {
             if stopped {
-                results.push(Content::ToolResult(ToolResult::not_run(
-                    &call.id, CANCELLED,
-                )));
+                let cancelled = ToolResult::not_run(&call.id, CANCELLED);
+                record(&result(&cancelled))?;
+                results.push(Content::ToolResult(cancelled));
                 continue;
             }
             let mut run = |actions: &mut Actions<E>, grant| {
                 observe(Step::Running);
                 actions.run(call, grant, cancel)
             };
-            let (result, report) = match actions.check(call) {
+            let (answered, report) = match actions.check(call) {
                 Check::Run(grant) => run(actions, grant),
                 Check::Refuse(result, report) => (result, report),
                 Check::Ask(question) => match ask(call, &question) {
@@ -831,12 +1202,14 @@ pub fn run_turn<E: Effects>(
                     Answer::No => (ToolResult::not_run(&call.id, REJECTED), Report::Rejected),
                 },
             };
+            record(&result(&answered))?;
             if report == Report::Denied {
                 denials.push(call.clone());
             }
-            observe(Step::Answered(call, &result, &report));
-            results.push(Content::ToolResult(result));
-            // A read that ran attaches what it finds after its result, in the same message.
+            observe(Step::Answered(call, &answered, &report));
+            results.push(Content::ToolResult(answered));
+            // A read that ran attaches what it finds after its result, in the same message, which
+            // is recorded with it.
             if call.name == "Read" && matches!(report, Report::Ran { .. }) {
                 let attached = actions.after_read(call);
                 if !attached.is_empty() {
@@ -844,9 +1217,12 @@ pub fn run_turn<E: Effects>(
                         .iter()
                         .map(|(path, _)| actions.shown(path))
                         .collect();
-                    for (path, text) in &attached {
-                        results.push(Content::Text(nested_reminder(path, text)));
-                    }
+                    let reminders: Vec<Content> = attached
+                        .iter()
+                        .map(|(path, text)| Content::Text(nested_reminder(path, text)))
+                        .collect();
+                    record(&Message::UserBlocks(reminders.clone()))?;
+                    results.extend(reminders);
                     observe(Step::Loaded(&shown));
                 }
             }
@@ -854,7 +1230,9 @@ pub fn run_turn<E: Effects>(
         }
         let mut messages = vec![Message::UserBlocks(results)];
         if !directories.is_empty() {
-            messages.push(Message::System(directories_added(&directories)));
+            let update = Message::System(directories_added(&directories));
+            record(&update)?;
+            messages.push(update);
         }
         added.extend(messages.iter().cloned());
         if stopped {
@@ -872,17 +1250,20 @@ pub fn run_turn<E: Effects>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::action::Outcome;
     use crate::domain::permission::Launch;
     use crate::domain::turn::{Timeline, Usage};
     use std::collections::HashMap;
     use std::time::Instant;
 
-    /// Effects in memory: files, folders, and a shell whose commands print nothing.
+    /// Effects in memory: files, folders, links (a path and where it leads), and a shell whose
+    /// commands print nothing.
     #[derive(Default)]
     struct Memory {
         files: HashMap<PathBuf, Vec<u8>>,
         folders: Vec<PathBuf>,
         commands: Vec<String>,
+        links: Vec<(PathBuf, PathBuf)>,
     }
 
     impl Effects for &mut Memory {
@@ -919,6 +1300,22 @@ mod tests {
 
         fn is_dir(&self, path: &Path) -> bool {
             self.folders.iter().any(|folder| folder == path)
+        }
+
+        /// The path under a link, with the link's part replaced by where it leads.
+        fn resolved(&self, path: &Path) -> Option<PathBuf> {
+            self.links.iter().find_map(|(link, target)| {
+                let rest = path.strip_prefix(link).ok()?;
+                Some(target.join(rest))
+            })
+        }
+
+        fn find_files(&mut self, _: &FileQuery) -> Result<Vec<Found>, String> {
+            Ok(Vec::new())
+        }
+
+        fn search(&mut self, _: &LineQuery) -> Result<Vec<FileHits>, String> {
+            Ok(Vec::new())
         }
     }
 
@@ -969,6 +1366,93 @@ mod tests {
         }
     }
 
+    /// ADR 0010, part 4: the reply that asks for a call is recorded before the call runs, and the
+    /// call's result as soon as it has one, before it is reported and before the next request; a
+    /// reply that cannot be recorded ends the Turn before its call runs.
+    #[test]
+    fn a_reply_is_recorded_before_its_actions_and_each_result_as_it_comes() {
+        let launch = Launch {
+            allow: vec![Rule::parse("Bash(mkdir marker)").unwrap()],
+            ..Launch::default()
+        };
+        let bash = call("t1", "Bash", r#"{"command": "mkdir marker"}"#);
+        let replies = || {
+            vec![
+                reply(vec![Content::Text("Done.".into())], "end_turn"),
+                reply(vec![Content::ToolUse(bash.clone())], "tool_use"),
+            ]
+        };
+        let log = std::cell::RefCell::new(Vec::new());
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::new(&launch, &[], true), places(), &mut memory);
+        let mut pending = replies();
+        let turn = run_turn(
+            &mut actions,
+            &[Message::User("Make it.".into())],
+            &mut |_| {
+                log.borrow_mut().push("send".to_owned());
+                Ok(pending.pop().unwrap())
+            },
+            &mut |_, _| panic!("nothing is asked"),
+            &mut |step| {
+                log.borrow_mut().push(match step {
+                    Step::Running => "run".to_owned(),
+                    Step::Answered(..) => "answered".to_owned(),
+                    Step::Loaded(..) => "loaded".to_owned(),
+                })
+            },
+            &Cancel::default(),
+            &mut |message| {
+                log.borrow_mut().push(match message {
+                    Message::AssistantBlocks(blocks) => format!("record reply of {}", blocks.len()),
+                    Message::UserBlocks(blocks) => format!("record results of {}", blocks.len()),
+                    other => format!("record {other:?}"),
+                });
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert!(!turn.stopped);
+        assert_eq!(memory.commands, ["mkdir marker"]);
+        assert_eq!(
+            log.into_inner(),
+            [
+                "send",
+                "record reply of 1",
+                "run",
+                "record results of 1",
+                "answered",
+                "send",
+                "record reply of 1",
+            ]
+        );
+
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::new(&launch, &[], true), places(), &mut memory);
+        let mut pending = replies();
+        let mut sent = 0;
+        let failed = run_turn(
+            &mut actions,
+            &[Message::User("Make it.".into())],
+            &mut |_| {
+                sent += 1;
+                Ok(pending.pop().unwrap())
+            },
+            &mut |_, _| panic!("nothing is asked"),
+            &mut |_| {},
+            &Cancel::default(),
+            &mut |_| Err("this process no longer owns the Session".into()),
+        );
+        assert_eq!(
+            failed.unwrap_err(),
+            TurnError::Failed(
+                "the Session could not be recorded: this process no longer owns the Session".into()
+            )
+        );
+        assert_eq!(sent, 1);
+        assert!(memory.commands.is_empty(), "the call did not run");
+    }
+
     /// A Bash call that needs approval in print mode: denied with the needs-approval text, the
     /// next request carries the tool_use and its result, and the Turn's reply is the second's.
     #[test]
@@ -991,6 +1475,7 @@ mod tests {
             &mut |_, _| Answer::Unanswerable,
             &mut |_| {},
             &Cancel::default(),
+            &mut |_| Ok(()),
         )
         .unwrap();
         assert_eq!(turn.reply.text, "Done.");
@@ -1059,9 +1544,9 @@ mod tests {
         let (result, report) = actions.run(&bash, Grant::Mode, &cancel);
         assert_eq!(result, ToolResult::not_run("t1", REJECTED));
         assert_eq!(report, Report::Rejected);
-        let glob = call("t2", "Glob", r#"{"pattern": "*"}"#);
+        let agent = call("t2", "Agent", r#"{"prompt": "*"}"#);
         assert!(matches!(
-            actions.check(&glob),
+            actions.check(&agent),
             Check::Refuse(_, Report::Refused)
         ));
     }
@@ -1091,6 +1576,90 @@ mod tests {
         );
         let glob = call("t3", "Glob", r#"{"pattern": "*", "path": "."}"#);
         assert_eq!(conform(&glob, &TOOLS), glob);
+    }
+
+    /// The history keeps a Bash, Edit or Write input conformed, and a Read, Grep or Glob input as
+    /// streamed (P21 differential, evidence aba0b5a6-2fb3-4334-aa0b-e947ca7ce4c7: zx1, rx7, g2,
+    /// g5 and lx8).
+    #[test]
+    fn the_history_keeps_only_a_rebuilt_input_conformed() {
+        let input = |call: &ToolUse| serde_json::Value::Object(call.input.clone()).to_string();
+        let bash = call("t1", "Bash", r#"{"description": "d", "command": "c"}"#);
+        assert_eq!(
+            input(&kept(&bash, &TOOLS)),
+            r#"{"command":"c","description":"d"}"#
+        );
+        let edit = call(
+            "t2",
+            "Edit",
+            r#"{"new_string": "b", "file_path": "f", "old_string": "a"}"#,
+        );
+        assert_eq!(kept(&edit, &TOOLS), conform(&edit, &TOOLS));
+        let write = call("t3", "Write", r#"{"content": "x", "file_path": "f"}"#);
+        assert_eq!(
+            input(&kept(&write, &TOOLS)),
+            r#"{"file_path":"f","content":"x"}"#
+        );
+        for streamed in [
+            call(
+                "t4",
+                "Read",
+                r#"{"limit": 2, "offset": 3, "file_path": "f"}"#,
+            ),
+            call(
+                "t5",
+                "Grep",
+                r#"{"pattern": "p", "output_mode": "content", "-n": true, "-C": 1}"#,
+            ),
+            call(
+                "t6",
+                "Grep",
+                r#"{"pattern": "p", "type": "rust", "output_mode": "content"}"#,
+            ),
+            call("t7", "Glob", r#"{"path": "g", "pattern": "*.txt"}"#),
+        ] {
+            assert_eq!(kept(&streamed, &TOOLS), streamed);
+            assert_ne!(input(&conform(&streamed, &TOOLS)), input(&streamed));
+        }
+    }
+
+    /// A Turn decides and records a call conformed, while the next request sends the reply's call
+    /// back as the history keeps it: a Grep denied outside the workspace is listed in schema
+    /// order and echoed in the model's.
+    #[test]
+    fn a_turn_records_the_call_conformed_and_echoes_it_as_kept() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let grep = call(
+            "t1",
+            "Grep",
+            r#"{"path": "D:\\p\\elsewhere", "output_mode": "count", "pattern": "x"}"#,
+        );
+        let mut replies = vec![
+            reply(vec![Content::Text("Done.".into())], "end_turn"),
+            reply(vec![Content::ToolUse(grep.clone())], "tool_use"),
+        ];
+        let mut sent = Vec::new();
+        let turn = run_turn(
+            &mut actions,
+            &[Message::User("Count.".into())],
+            &mut |messages| {
+                sent.push(messages.to_vec());
+                Ok(replies.pop().unwrap())
+            },
+            &mut |_, _| Answer::Unanswerable,
+            &mut |_| {},
+            &Cancel::default(),
+            &mut |_| Ok(()),
+        )
+        .unwrap();
+        let names = |call: &ToolUse| call.input.keys().cloned().collect::<Vec<_>>();
+        assert_eq!(turn.denials.len(), 1);
+        assert_eq!(names(&turn.denials[0]), ["pattern", "path", "output_mode"]);
+        assert_eq!(
+            sent[1][1],
+            Message::AssistantBlocks(vec![Content::ToolUse(grep)])
+        );
     }
 
     /// A call that needs approval runs once the user says yes; a no rejects it and stops the Turn
@@ -1123,6 +1692,7 @@ mod tests {
                 },
                 &mut |_| {},
                 &Cancel::default(),
+                &mut |_| Ok(()),
             )
             .unwrap();
             assert_eq!(sent, requests, "{answer:?}");
@@ -1279,6 +1849,7 @@ mod tests {
             },
             &mut |_| {},
             &Cancel::default(),
+            &mut |_| Ok(()),
         )
         .unwrap();
         assert!(turn.stopped);
@@ -1308,6 +1879,7 @@ mod tests {
             &mut |_, _| panic!("nothing is asked"),
             &mut |_| {},
             &Cancel::default(),
+            &mut |_| Ok(()),
         )
         .unwrap();
         assert!(!turn.stopped);
@@ -1361,6 +1933,7 @@ mod tests {
             &mut |_, _| Answer::Always,
             &mut |_| {},
             &Cancel::default(),
+            &mut |_| Ok(()),
         )
         .unwrap();
         let update = r"# Environment update
@@ -1372,6 +1945,177 @@ mod tests {
         assert_eq!(
             actions.accept(&Offer::Directory(marker)),
             (Grant::Rule(Source::Session), None)
+        );
+    }
+
+    /// A path inside the workspace that leads outside through a link or a junction is judged by
+    /// where it leads too, so it asks as an outside read does, naming the path asked for; a link
+    /// that stays inside, or a workspace reached through a link, does not ask. Glob and Grep judge
+    /// the folder they search the same way.
+    #[test]
+    fn an_indirect_path_does_not_widen_the_working_directories() {
+        let mut memory = Memory {
+            links: vec![
+                (PathBuf::from(r"D:\p\ws\out"), PathBuf::from(r"D:\q\secret")),
+                (PathBuf::from(r"D:\p\ws\in"), PathBuf::from(r"D:\p\ws\src")),
+            ],
+            ..Memory::default()
+        };
+        let actions = Actions::new(Policy::default(), places(), &mut memory);
+        let read = |path: &str| call("t1", "Read", &format!(r#"{{"file_path": {path:?}}}"#));
+        let Check::Ask(question) = actions.check(&read(r"D:\p\ws\out\key.txt")) else {
+            panic!("a read through the link asks")
+        };
+        assert_eq!(
+            question.ask,
+            Ask::Read(PathBuf::from(r"D:\p\ws\out\key.txt"))
+        );
+        assert_eq!(
+            question.offer,
+            Offer::ReadFolder(PathBuf::from(r"D:\p\ws\out"))
+        );
+        assert_eq!(
+            actions.check(&read(r"D:\p\ws\in\a.txt")),
+            Check::Run(Grant::Workspace)
+        );
+        let glob = call(
+            "t2",
+            "Glob",
+            r#"{"pattern": "*", "path": "D:\\p\\ws\\out"}"#,
+        );
+        assert!(matches!(actions.check(&glob), Check::Ask(_)));
+        let grep = call("t3", "Grep", r#"{"pattern": "x", "path": "..\\other"}"#);
+        let Check::Ask(question) = actions.check(&grep) else {
+            panic!("a search outside asks")
+        };
+        assert_eq!(question.ask, Ask::Read(PathBuf::from(r"D:\p\other")));
+        let inside = call("t4", "Grep", r#"{"pattern": "x"}"#);
+        assert_eq!(actions.check(&inside), Check::Run(Grant::Workspace));
+    }
+
+    /// The read prompt's second choice lets the Session read the folder without asking again;
+    /// a read an ask rule matches offers acceptEdits, then Yes and No only once it is on.
+    #[test]
+    fn the_read_prompts_choices_grant_the_folder_or_accept_edits() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let outside = call("t1", "Read", r#"{"file_path": "D:\\p\\notes\\a.txt"}"#);
+        let Check::Ask(question) = actions.check(&outside) else {
+            panic!("an outside read asks")
+        };
+        assert_eq!(
+            actions.accept(&question.offer).0,
+            Grant::Rule(Source::Session)
+        );
+        assert_eq!(
+            actions.check(&outside),
+            Check::Run(Grant::Rule(Source::Session))
+        );
+        let elsewhere = call("t2", "Read", r#"{"file_path": "D:\\p\\other\\a.txt"}"#);
+        assert!(matches!(actions.check(&elsewhere), Check::Ask(_)));
+
+        let settings = permission::SourceSettings {
+            ask: vec![Rule::parse("Read(src/**)").unwrap()],
+            ..Default::default()
+        };
+        let policy = Policy::new(&Launch::default(), &[(Source::User, &settings)], true);
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(policy, places(), &mut memory);
+        let source = call("t3", "Read", r#"{"file_path": "D:\\p\\ws\\src\\a.txt"}"#);
+        let Check::Ask(question) = actions.check(&source) else {
+            panic!("an ask rule asks")
+        };
+        assert_eq!(question.offer, Offer::AcceptEdits);
+        actions.accept(&question.offer);
+        assert_eq!(actions.mode(), Mode::AcceptEdits);
+        let Check::Ask(question) = actions.check(&source) else {
+            panic!("the ask rule still asks")
+        };
+        assert_eq!(question.offer, Offer::Nothing);
+    }
+
+    /// Grep's paging inputs must be whole numbers of 0 or more, with the comparator's message;
+    /// Read's offset and limit fail the schema when they are not.
+    #[test]
+    fn number_inputs_are_checked_before_the_call() {
+        let mut memory = Memory::default();
+        let actions = Actions::new(Policy::default(), places(), &mut memory);
+        let grep = call("t1", "Grep", r#"{"pattern": "x", "head_limit": -1}"#);
+        assert_eq!(
+            actions.check(&grep),
+            Check::Refuse(
+                ToolResult::not_run(
+                    "t1",
+                    "<tool_use_error>head_limit must be a whole number of 0 or more, got -1. \
+                     Pass 0 for unlimited.</tool_use_error>"
+                ),
+                Report::Refused
+            )
+        );
+        let paged = call(
+            "t2",
+            "Grep",
+            r#"{"pattern": "x", "offset": "2", "head_limit": 0}"#,
+        );
+        assert_eq!(actions.check(&paged), Check::Run(Grant::Workspace));
+        let read = call(
+            "t3",
+            "Read",
+            r#"{"file_path": "D:\\p\\ws\\a.txt", "limit": 0}"#,
+        );
+        assert!(matches!(
+            actions.check(&read),
+            Check::Refuse(result, Report::Refused) if result.content.contains("InputValidationError")
+        ));
+    }
+
+    /// A Read of a folder or of a missing file gives the comparator's texts as error results,
+    /// a picture an image, and the offset and limit select lines.
+    #[test]
+    fn a_read_returns_lines_an_image_or_the_measured_errors() {
+        let mut memory = Memory::default();
+        memory.files.insert(
+            PathBuf::from(r"D:\p\ws\a.txt"),
+            b"one\ntwo\nthree\n".to_vec(),
+        );
+        memory.files.insert(
+            PathBuf::from(r"D:\p\ws\p.png"),
+            b"\x89PNG\r\n\x1a\n".to_vec(),
+        );
+        memory.folders.push(PathBuf::from(r"D:\p\ws\adir"));
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let read = |input: &str| call("t1", "Read", input);
+        let run = |actions: &mut Actions<&mut Memory>, input: &str| {
+            actions
+                .run(&read(input), Grant::Workspace, &Cancel::default())
+                .0
+        };
+        let lines = run(
+            &mut actions,
+            r#"{"file_path": "D:\\p\\ws\\a.txt", "offset": 2, "limit": 1}"#,
+        );
+        assert_eq!(lines, ToolResult::ran("t1", "2\ttwo", None));
+        let folder = run(&mut actions, r#"{"file_path": "D:\\p\\ws\\adir"}"#);
+        assert_eq!(
+            folder,
+            ToolResult::not_run(
+                "t1",
+                r"EISDIR: illegal operation on a directory, read 'D:\p\ws\adir'"
+            )
+        );
+        let missing = run(&mut actions, r#"{"file_path": "D:\\p\\ws\\no.txt"}"#);
+        assert_eq!(
+            missing,
+            ToolResult::not_run(
+                "t1",
+                r"File does not exist. Note: your current working directory is D:\p\ws."
+            )
+        );
+        let picture = run(&mut actions, r#"{"file_path": "D:\\p\\ws\\p.png"}"#);
+        assert_eq!(picture.content, "");
+        assert_eq!(
+            picture.image.map(|image| image.media_type),
+            Some("image/png".to_owned())
         );
     }
 

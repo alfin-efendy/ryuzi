@@ -1,0 +1,125 @@
+{
+  "case": "mcp-http-proxy-print",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "1d55e271-69d1-4d4c-aa6b-141addcd2390",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "as in mcp-http-client-lifecycle-print, except NO_PROXY, which each case sets: fresh directories under a probe root with no marker files in any ancestor, the environment built from scratch with a dummy key and the loopback mock, telemetry, nonessential traffic and the autoupdater off, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19160, NO_COLOR=1, the git egress guard and a BROWSER stub; a trusted workspace; stdin closed at once",
+    "127.0.0.1:19160 is held by a logger that records each request line and its headers and answers every request 403 with no body; it forwards nothing",
+    "the peer is tools/mcp-peer in HTTP mode on 127.0.0.1, started by the driver before the comparator; the server entry is {\"type\": \"http\", \"url\": \"http://127.0.0.1:{peerPort}/mcp\"} or {\"type\": \"sse\", \"url\": \"http://127.0.0.1:{peerPort}/sse\"}",
+    "the mock listens on 127.0.0.1 and answers the first request with entry 7's tool_use of mcp__peer__echo; argv adds --allowedTools mcp__peer__echo"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--queue-events", "queue-1.sse"]
+  },
+  "argv": ["-p", "Use the peer.", "--mcp-config", "{root}\\mcp\\config.json", "--output-format", "stream-json", "--verbose", "--allowedTools", "mcp__peer__echo"],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "NO_PROXY includes 127.0.0.1",
+      "environment": { "NO_PROXY": "127.0.0.1,localhost", "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}" },
+      "server": "type http",
+      "expect": {
+        "proxy": "nothing reaches the proxy logger",
+        "peer": "entry 7's exchange, direct",
+        "toolResult": [{ "type": "text", "text": "echo: hello 1" }],
+        "mcpLog": "Environment: {\"NODE_OPTIONS\":\"not set\",\"UV_THREADPOOL_SIZE\":\"default\",\"HTTP_PROXY\":\"http://127.0.0.1:19160\",\"HTTPS_PROXY\":\"http://127.0.0.1:19160\",\"NO_PROXY\":\"127.0.0.1,localhost\"}",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "NO_PROXY without 127.0.0.1, provider exempt (type http)",
+      "environment": { "NO_PROXY": "localhost", "ANTHROPIC_BASE_URL": "http://localhost:{mockPort}" },
+      "server": "type http",
+      "purpose": "the mock is named as localhost, which NO_PROXY exempts, so only the MCP server on 127.0.0.1 goes through the proxy",
+      "expect": {
+        "peer": "no request reaches the peer",
+        "proxy": [
+          "POST http://127.0.0.1:{peerPort}/mcp HTTP/1.1 with headers Proxy-Connection: Keep-Alive, Accept: application/json, text/event-stream, Accept-Encoding: identity, Content-Type: application/json, User-Agent: claude-code/2.1.337 (sdk-cli), mcp-method: server/discover, mcp-protocol-version: 2026-07-28, Connection: keep-alive, Host: 127.0.0.1:{peerPort}, Content-Length: 458; answered 403",
+          "POST http://127.0.0.1:{peerPort}/mcp HTTP/1.1, the initialize (Content-Length: 341, no MCP header); answered 403",
+          "the same two requests twice more: once when the tool_use arrives and once after 'Reconnect returned 'needs-auth'; retrying once after cache clear'; six requests in all, no discovery request"
+        ],
+        "init": { "mcp_servers": [{ "name": "peer", "status": "needs-auth", "source": "dynamic" }], "toolsTail": "Write: no MCP tool is listed" },
+        "firstRequest": "the system-role message after the deferred-tool list adds 'The following MCP servers require authentication before their tools can be used:\\npeer\\n\\nThis session is non-interactive, so Claude cannot run the OAuth flow here. ...', ending 'For peer, a sign-in may still be good: calling one of a server's tools by name (mcp__<server>__<tool>), or a ToolSearch query that contains the server's name, connects to it again, with the sign-in already held. Try that first, and tell the user only if it is refused.'",
+        "toolResult": { "type": "tool_result", "content": "<tool_use_error>Error: No such tool available: mcp__peer__echo. Claude Code connected to MCP server \"peer\" again, and it asks for a sign-in. The user needs to sign in. Continue without this server, and tell them if the task depends on it.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_c11_000001" },
+        "records": ["system/init", "assistant", "user", "assistant", "result/success"],
+        "result": { "subtype": "success", "is_error": false, "result": "Mock reply.", "num_turns": 2, "permission_denials": [] },
+        "mcpLog": "per attempt: the transport lines with NO_PROXY \"localhost\", 'HTTP Connection failed after {n}ms: Error POSTing to endpoint:  (code: CLIENT_HTTP_NOT_IMPLEMENTED, errno: none)', an error entry 'SdkHttpError: Error POSTing to endpoint: ' with its stack, and 'Authentication required for HTTP server'. The second and third attempts log hasAuthProvider false",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "NO_PROXY without 127.0.0.1, provider exempt (type sse)",
+      "environment": { "NO_PROXY": "localhost", "ANTHROPIC_BASE_URL": "http://localhost:{mockPort}" },
+      "server": "type sse",
+      "expect": {
+        "peer": "no request reaches the peer",
+        "proxy": ["GET http://127.0.0.1:{peerPort}/sse HTTP/1.1 with headers Proxy-Connection: Keep-Alive, Accept: text/event-stream, Accept-Encoding: identity, User-Agent: claude-code/2.1.337 (sdk-cli), Connection: keep-alive, Host: 127.0.0.1:{peerPort}; answered 403; three in all, as for type http"],
+        "init": { "mcp_servers": [{ "name": "peer", "status": "needs-auth", "source": "dynamic" }] },
+        "toolResult": "the type http case's",
+        "mcpLog": "per attempt: 'SSE transport initialized, awaiting connection', 'SSE Connection failed after {n}ms: {\"url\":...,\"error\":\"SSE error: Non-200 status code (403)\",...}', the error entry, 'Authentication required for SSE server'; and the retry line",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "no NO_PROXY (type http)",
+      "environment": { "NO_PROXY": "(unset)", "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}" },
+      "server": "type http",
+      "expect": {
+        "peer": "no request reaches the peer",
+        "mock": "no request reaches the mock",
+        "proxy": [
+          "the server/discover and initialize POSTs of the type http case above, answered 403 (one attempt)",
+          "POST http://127.0.0.1:{mockPort}/v1/messages?beta=true HTTP/1.1, the provider request with all its headers, the dummy x-api-key included; answered 403"
+        ],
+        "init": { "mcp_servers": [{ "name": "peer", "status": "needs-auth", "source": "dynamic" }] },
+        "records": ["system/init", "assistant", "result/success"],
+        "assistant": { "model": "<synthetic>", "content": [{ "type": "text", "text": "Failed to authenticate. API Error: 403 status code (no body)" }], "error": "authentication_failed" },
+        "result": { "subtype": "success", "is_error": true, "result": "Failed to authenticate. API Error: 403 status code (no body)", "num_turns": 1, "api_error_status": 403, "terminal_reason": "api_error", "stop_reason": "stop_sequence" },
+        "mcpLog": "Environment: {..., \"NO_PROXY\":\"not set\"}, then the needs-auth lines of the type http case, once",
+        "stderrUtf8": "",
+        "exitCode": 1
+      }
+    },
+    {
+      "name": "no NO_PROXY (type sse)",
+      "environment": { "NO_PROXY": "(unset)", "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}" },
+      "server": "type sse",
+      "expect": {
+        "proxy": ["GET http://127.0.0.1:{peerPort}/sse HTTP/1.1 (one attempt), then the provider POST; both answered 403"],
+        "init": { "mcp_servers": [{ "name": "peer", "status": "needs-auth", "source": "dynamic" }] },
+        "records": ["system/init", "assistant", "result/success"],
+        "result": "the type http case's",
+        "stderrUtf8": "",
+        "exitCode": 1
+      }
+    }
+  ],
+  "expected": {
+    "rule": "MCP HTTP and SSE connections follow HTTP_PROXY and NO_PROXY like the provider's requests: a loopback server whose host is in NO_PROXY is reached directly, and one whose host is not goes through the proxy as an absolute-form request with Proxy-Connection: Keep-Alive. Loopback gets no exemption of its own. A 403 from the proxy marks the server needs-auth, without any discovery request; a call to its tool tries to connect twice more before failing with a sign-in message, and the run continues.",
+    "credentialManager": "no target added or removed",
+    "network": "every socket of the comparator went to the peer, the mock or the proxy logger, all on loopback",
+    "entriesAfterExit": "as in mcp-http-client-lifecycle-print"
+  },
+  "identity": {
+    "settled": "as in mcp-http-client-lifecycle-print (ADR 0037 and its owner edit)",
+    "undecided": {
+      "userAgent": "as in mcp-http-client-lifecycle-print",
+      "messages": "the needs-auth system-role message, the sign-in tool_result and the 403 result text name the comparator or its flows; Ryuzi's wording is not decided",
+      "proxyAs403": "treating a 403 from a proxy as needs-auth is the comparator's behavior; whether Ryuzi reports it as a proxy or connection failure instead is not decided"
+    }
+  },
+  "normalizations": [
+    "As in mcp-http-client-lifecycle-print: {root}, {peerPort}, {dummyKey}, {mockPort}; usage, cost, timing, uuid and session_id fields are not compared.",
+    "Proxy entries are compared in order without the logger's connection counter, times and process IDs.",
+    "MCP log lines are compared between the runs with digits normalized: equal in order in every case."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout records (volatile fields removed), stderr, exit status, every provider request's model, tool names, roles and tool_results, every peer log record, every proxy entry and every directory entry except the transient file-watch probe. Not covered: an https MCP URL (CONNECT through the proxy), a proxy that forwards, proxy authentication, NO_PROXY with ports, wildcards or CIDR, lowercase variable names, and a proxy answering 407."
+}

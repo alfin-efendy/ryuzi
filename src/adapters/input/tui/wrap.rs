@@ -1,5 +1,5 @@
-//! Breaking text into rows: at words, for a dialog, a reply or a notice, or by character, for a
-//! path in a dialog. Words are measured in the cells of their whole graphemes as the comparator
+//! Breaking text into rows: at words, for a dialog's sentences, a reply or a notice, or by
+//! grapheme, for a path. Words are measured in the cells of their whole graphemes as the comparator
 //! counts them ([`draft::grapheme_cells`]), which is one per character for a dialog's text
 //! (fixtures/terminal/emoji-sequences-draft-transcript-header-120x40.json).
 
@@ -38,10 +38,12 @@ pub fn words(text: &str, width: usize) -> Vec<String> {
 }
 
 /// Breaks `text` into rows at most `width` cells wide as the comparator wraps a notice or the
-/// no-match row (evidence 72a1d676, long80 and long120): each line at single spaces, filling
-/// rows greedily, the space at a break ending the row it follows; after a row that is exactly
-/// full, the space is dropped. A word wider than a row is broken by grapheme, from the row it
-/// follows unless that takes more rows than starting a new one.
+/// no-match row (evidence 72a1d676, long80 and long120) and a reply's lines (evidence
+/// 0a59ade9-9b6a-470f-883a-bb7feeb07bcf, zwj-fullrow-m, zwj-fullrow-80-m and zwj-words-120-m):
+/// each line at single spaces, filling rows greedily, the space at a break ending the row it
+/// follows. After a row that is exactly full, the space starts the next row, which is drawn
+/// without it but holds one cell less. A word wider than a row is broken by grapheme, from the row
+/// it follows unless that takes more rows than starting a new one.
 pub fn hard(text: &str, width: usize) -> Vec<String> {
     let width = width.max(1);
     text.split('\n')
@@ -54,10 +56,11 @@ fn hard_line(line: &str, width: usize) -> Vec<String> {
     for (index, word) in line.split(' ').enumerate() {
         let length = cells(word);
         let mut used = rows.last().map_or(0, |row| cells(row));
-        if index > 0 && used >= width {
-            rows.push(String::new());
-            used = 0;
-        } else if index > 0 {
+        if index > 0 {
+            if used >= width {
+                rows.push(String::new());
+                used = 0;
+            }
             push(&mut rows, " ");
             used += 1;
         }
@@ -75,7 +78,19 @@ fn hard_line(line: &str, width: usize) -> Vec<String> {
         }
         push(&mut rows, word);
     }
+    for row in rows.iter_mut().skip(1) {
+        *row = unseen_space(std::mem::take(row));
+    }
     rows
+}
+
+/// A row after a line's first as the comparator draws it: without the lone space a break after a
+/// full row started it with, unless nothing would be left to see.
+fn unseen_space(row: String) -> String {
+    match row.graphemes(true).next() {
+        Some(" ") if cells(&row[1..]) > 0 => row[1..].to_owned(),
+        _ => row,
+    }
 }
 
 /// Adds `word` to the last row and the ones after it, grapheme by grapheme, starting a row at
@@ -109,7 +124,9 @@ pub fn cells(text: &str) -> usize {
     text.graphemes(true).map(draft::grapheme_cells).sum()
 }
 
-/// `text` broken into rows of at most `width` cells, by whole graphemes.
+/// `text` broken into rows of at most `width` cells, by whole graphemes, a grapheme that does not
+/// fit starting the next row: a path in a dialog (the comparator's trust dialog at 120x40,
+/// evidence 694b6f36-cf78-48de-b5e2-598987e0358d, case trust-cjk) or in the header.
 pub fn graphemes(text: &str, width: usize) -> Vec<String> {
     let mut rows = vec![String::new()];
     let mut used = 0;
@@ -123,19 +140,6 @@ pub fn graphemes(text: &str, width: usize) -> Vec<String> {
         used += length;
     }
     rows
-}
-
-/// Breaks `text` into rows of exactly `width` characters, the last one shorter, without regard
-/// to spaces or separators.
-pub fn characters(text: &str, width: usize) -> Vec<String> {
-    let chars: Vec<char> = text.chars().collect();
-    if chars.is_empty() {
-        return vec![String::new()];
-    }
-    chars
-        .chunks(width.max(1))
-        .map(|chunk| chunk.iter().collect())
-        .collect()
 }
 
 #[cfg(test)]
@@ -231,12 +235,94 @@ mod tests {
     }
 
     #[test]
-    fn a_path_breaks_by_character() {
+    fn after_a_full_row_the_space_starts_the_next_row_and_takes_one_of_its_cells() {
+        // The comparator's reply at 120x40 (evidence 0a59ade9-9b6a-470f-883a-bb7feeb07bcf,
+        // zwj-fullrow-m): the next row is drawn without the space but holds 117 cells, so its
+        // last word goes on to a third row; after a first row one cell short, the space ends that
+        // row and the next holds 118.
+        let full = format!("{} {}", "x".repeat(58), "y".repeat(59));
+        let short = format!("{} {}", "x".repeat(58), "y".repeat(58));
+        let z = "z".repeat(113);
+        assert_eq!(
+            hard(&format!("{full} {z} dddd"), 118),
+            [full.clone(), format!("{z} "), "dddd".to_owned()]
+        );
+        assert_eq!(
+            hard(&format!("{short} {z} dddd"), 118),
+            [format!("{short} "), format!("{z} dddd")]
+        );
+        // With a cell to spare the rows are the same either way.
+        let m = "m".repeat(118);
+        let n = "n".repeat(112);
+        assert_eq!(
+            hard(&format!("{m} {n} ooo"), 118),
+            [m.clone(), format!("{n} ooo")]
+        );
+        // The same at 80x24 (zwj-fullrow-80-m), in a 78-cell column.
+        let full = format!("{} {}", "x".repeat(38), "y".repeat(39));
+        let z = "z".repeat(73);
+        assert_eq!(
+            hard(&format!("{full} {z} dddd"), 78),
+            [full, format!("{z} "), "dddd".to_owned()]
+        );
+    }
+
+    #[test]
+    fn prose_after_a_full_row() {
+        // zwj-words-120-m (evidence 0a59ade9, runs r01 and r02): the first row ends exactly at
+        // 118 cells, so the second holds 117 and 'down' starts the third.
+        const SENTENCE: &str = "The quick brown fox jumps over the lazy dog and keeps running \
+                                across the open field until the sun goes down behind the far hills, ";
+        let rows = hard(SENTENCE.repeat(3).trim_end(), 118);
+        assert_eq!(
+            rows,
+            [
+                "The quick brown fox jumps over the lazy dog and keeps running across the open \
+                 field until the sun goes down behind the",
+                "far hills, The quick brown fox jumps over the lazy dog and keeps running across \
+                 the open field until the sun goes ",
+                "down behind the far hills, The quick brown fox jumps over the lazy dog and keeps \
+                 running across the open field until ",
+                "the sun goes down behind the far hills,",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_full_row_costs_the_next_one_a_cell_however_it_was_filled() {
+        // The comparator's reply at 120x40 and 80x24 (evidence
+        // 99f99725-7a2f-4d31-a752-88a6b76a2ca4, zwj-fr2-m, zwj-fr2a-80-m and zwj-fr2b-80-m), here
+        // in five cells. A word exactly as wide as the row after a full row starts a row of its
+        // own, leaving the row between blank but for the space.
+        assert_eq!(hard("abcde fghij", 5), ["abcde", " ", "fghij"]);
+        // A word wider than the row is broken from the row the space starts.
+        assert_eq!(hard("abcde fghijkl", 5), ["abcde", "fghi", "jkl"]);
+        // A row that the space and the next word fill is full in its turn.
+        assert_eq!(
+            hard("abcde fghi jkl mn", 5),
+            ["abcde", "fghi", "jkl ", "mn"]
+        );
+        // A word broken to fill its last row exactly.
+        assert_eq!(
+            hard("abcdefghij klm no", 5),
+            ["abcde", "fghij", "klm ", "no"]
+        );
+        // Spaces after a full row: the first starts the next row and is not drawn.
+        assert_eq!(hard("abcde  fg", 5), ["abcde", " fg"]);
+        // Only a lone space is left out: a row starting with a space that a mark joins keeps it
+        // (a reading of the comparator, not run).
+        assert_eq!(hard("abcde \u{301}fg", 5), ["abcde", " \u{301}fg"]);
+    }
+
+    #[test]
+    fn a_path_breaks_by_cells_without_regard_to_separators() {
         let path = format!(r"D:\{}", "x".repeat(99));
-        let rows = characters(&path, 78);
+        let rows = graphemes(&path, 78);
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].chars().count(), 78);
         assert_eq!(rows[1].chars().count(), 24);
-        assert_eq!(characters("", 5), [""]);
+        assert_eq!(graphemes("", 5), [""]);
+        // A wide character that does not fit starts the next row.
+        assert_eq!(graphemes("ab漢字", 3), ["ab", "漢", "字"]);
     }
 }

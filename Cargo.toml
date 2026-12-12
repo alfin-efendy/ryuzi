@@ -6,7 +6,12 @@ publish = false
 
 [dependencies]
 crossterm = "0.28.1"
+# Ripgrep's own walker, for the Grep and Glob tools: its ignore files, hidden files, file types
+# and --glob overrides, with ripgrep's error texts (fixtures/context/grep-tool-results-print.json).
+ignore = "0.4.25"
 ratatui = "0.29.0"
+# Ripgrep's regular expressions, for the Grep tool: its syntax and its parse errors.
+regex = "1.13.2"
 # preserve_order keeps the keys of a rewritten .ryuzi.json in their place.
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 # The cells a character takes, for wrapping and placing the drafted text.

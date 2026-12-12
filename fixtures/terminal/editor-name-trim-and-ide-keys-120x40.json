@@ -1,0 +1,57 @@
+{
+  "case": "editor-name-trim-and-ide-keys-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "9d3eeddd-9462-49d9-bec3-8b14b2929def",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the probe directories, environment and seeded onboarding of fixtures/terminal/editor-ide-name-hint-120x40.json: trusted workspace, default fullscreen renderer, no arguments, the loopback logger as proxy and base URL (it logged no connection), the git egress variables set with a stub that logged nothing. The scrubbed environment has neither VISUAL nor EDITOR unless a case below sets it",
+    "each case sets only the variables named, two runs each in fresh profiles (r01 and r02 of evidenceId). The five cases with U+0085, U+FEFF or U+00A0 ran a third time (h01) with the comparator started under a shim that hooks its console writes (Frida on kernelbase WriteConsoleW, WriteConsoleA and WriteFile, recording only writes to console handles, changing nothing); every h01 snapshot equals r01's. None of the named programs is started: the hint only names the editor",
+    "steps as in fixtures/terminal/editor-ide-name-hint-120x40.json: the composer idles 2.5 s after its first frame; 'a' typed, Ctrl+J, 0.4 s, snapshot ('hint'); Ctrl+C, 1.2 s, snapshot ('cleared'); Ctrl+C twice to exit"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "cases": [
+    { "name": "trim-vscode-trail", "env": { "VISUAL": "vscode " }, "hint": "ctrl+g to edit in VS Code", "cells": [93, 117], "note": "trimmed to 'vscode', an IDE-table key" },
+    { "name": "trim-intellij-lead", "env": { "VISUAL": " intellij" }, "hint": "ctrl+g to edit in IntelliJ IDEA", "cells": [87, 117] },
+    { "name": "trim-blank-visual", "env": { "VISUAL": "   ", "EDITOR": "intellij" }, "hint": "ctrl+g to edit in IntelliJ IDEA", "cells": [87, 117], "note": "VISUAL trims to empty and counts as unset, so EDITOR is used" },
+    { "name": "trim-editor-trail", "env": { "EDITOR": "androidstudio  " }, "hint": "ctrl+g to edit in Android Studio", "cells": [86, 117] },
+    { "name": "ide-code", "env": { "VISUAL": "code" }, "hint": "ctrl+g to edit in VS Code", "cells": [93, 117], "note": "'code' is not an IDE-table key; the name table maps it to VS Code" },
+    { "name": "trim-bom-lead", "env": { "VISUAL": "﻿vscode" }, "hint": "ctrl+g to edit in VS Code", "cells": [93, 117], "note": "U+FEFF is trimmed; the comparator's own hint bytes hold no U+FEFF" },
+    { "name": "trim-nbsp-trail", "env": { "VISUAL": "vscode " }, "hint": "ctrl+g to edit in VS Code", "cells": [93, 117], "note": "U+00A0 is trimmed" },
+    { "name": "trim-nel-lead", "env": { "VISUAL": "\u0085vscode" }, "hint": "ctrl+g to edit in vscode", "cells": [94, 117], "note": "U+0085 is not trimmed, so neither table matches; capitalizing changes only the first UTF-16 unit, here U+0085, so 'vscode' stays lowercase. The hint is laid out with no cell for U+0085 and the comparator does not write it: its own bytes are ESC[94C ESC[34B 'ctrl+g' ESC[102G 'to' ESC[105G 'edit' ESC[110G 'in' ESC[113G 'vscode'" },
+    { "name": "trim-nel-trail", "env": { "VISUAL": "vscode\u0085" }, "hint": "ctrl+g to edit in Vscode", "cells": [94, 117], "note": "not trimmed: the capitalized base name, U+0085 again laid out with no cell and not written (… ESC[113G 'Vscode')" },
+    { "name": "trim-nel-only", "env": { "VISUAL": "\u0085", "EDITOR": "intellij" }, "hint": "ctrl+g to edit in", "cells": [100, 116], "note": "VISUAL is not empty after trimming, so it wins over EDITOR and the editor name is U+0085 alone. The hint 'ctrl+g to edit in ' is laid out as 18 cells ending at cell 117, and the comparator writes it only up to 'in' (ESC[100C ESC[34B 'ctrl+g' … ESC[116G 'in'), so the text ends at cell 116" }
+  ],
+  "ideKeys": [
+    { "env": { "VISUAL": "cursor" }, "hint": "ctrl+g to edit in Cursor", "cells": [94, 117] },
+    { "env": { "VISUAL": "windsurf" }, "hint": "ctrl+g to edit in Devin Desktop", "cells": [87, 117] },
+    { "env": { "VISUAL": "pycharm" }, "hint": "ctrl+g to edit in PyCharm", "cells": [93, 117] },
+    { "env": { "VISUAL": "webstorm" }, "hint": "ctrl+g to edit in WebStorm", "cells": [92, 117] },
+    { "env": { "VISUAL": "phpstorm" }, "hint": "ctrl+g to edit in PhpStorm", "cells": [92, 117] },
+    { "env": { "VISUAL": "rubymine" }, "hint": "ctrl+g to edit in RubyMine", "cells": [92, 117] },
+    { "env": { "VISUAL": "clion" }, "hint": "ctrl+g to edit in CLion", "cells": [95, 117] },
+    { "env": { "VISUAL": "goland" }, "hint": "ctrl+g to edit in GoLand", "cells": [94, 117] },
+    { "env": { "VISUAL": "rider" }, "hint": "ctrl+g to edit in Rider", "cells": [95, 117] },
+    { "env": { "VISUAL": "datagrip" }, "hint": "ctrl+g to edit in DataGrip", "cells": [92, 117] },
+    { "env": { "VISUAL": "appcode" }, "hint": "ctrl+g to edit in AppCode", "cells": [93, 117] },
+    { "env": { "VISUAL": "dataspell" }, "hint": "ctrl+g to edit in DataSpell", "cells": [91, 117] },
+    { "env": { "VISUAL": "aqua" }, "hint": "ctrl+g to edit in Aqua", "cells": [96, 117] },
+    { "env": { "VISUAL": "gateway" }, "hint": "ctrl+g to edit in Gateway", "cells": [93, 117] },
+    { "env": { "VISUAL": "fleet" }, "hint": "ctrl+g to edit in Fleet", "cells": [95, 117] }
+  ],
+  "expected": {
+    "hintRow": "row 34 shows the hint, right-aligned so that its text ends at cell 117 (the 'cell 118' of fixtures/terminal/editor-ide-name-hint-120x40.json, which counts from 1), except in trim-nel-only. The draft is '❯ a' on row 36 and an empty row 37 with the drawn cursor at row 37, cell 2; after Ctrl+C the hint is gone. Rows other than the hint row are the same in every case",
+    "trim": "VISUAL and EDITOR are each trimmed when read, and a value that trims to empty counts as unset. The trim removes spaces at either end (trim-vscode-trail, trim-intellij-lead, trim-editor-trail, trim-blank-visual), U+FEFF and U+00A0, but not U+0085 (NEXT LINE). The trimmed command is then looked up exactly, letter case kept, in the IDE table, then in the name table, as fixtures/terminal/editor-ide-name-hint-120x40.json describes",
+    "ideKeys": "each of the fifteen IDE-table keys that fixtures/terminal/editor-ide-name-hint-120x40.json read statically gives that table's display name, so with its three measured keys all eighteen keys are now measured. 'cursor' and 'windsurf' are also name-table keys with the same names",
+    "u0085": "a command holding U+0085 keeps it: the name is the capitalized command with U+0085 in it. The hint is laid out with no cell for U+0085, and the comparator's own console writes hold no U+0085 (h01), so conhost receives the name without it",
+    "negativePath": "U+0085 is not trimmed, unlike U+FEFF and U+00A0, so 'vscode' with U+0085 around it misses the IDE table ('vscode' or 'Vscode' instead of 'VS Code'), and a VISUAL of U+0085 alone hides EDITOR and names no editor. A trim by Unicode's White_Space property would differ from the comparator on both U+0085 (White_Space) and U+FEFF (not White_Space)"
+  },
+  "staticReading": "VISUAL and EDITOR are read through a helper that applies JavaScript's String.prototype.trim and returns nothing for an empty result; VISUAL is used if set, else EDITOR. That trim removes ECMAScript white space (tab, vertical tab, form feed, space, U+00A0, U+FEFF and every other space separator) and line terminators (LF, CR, U+2028, U+2029). U+0085 is neither. The display-name function then capitalizes with charAt(0).toUpperCase() + slice(1), one UTF-16 unit",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/composer-editing-120x40.json; 'cells' are the 0-based first and last cell of the hint's text on row 34; trailing spaces are ignored. Only the hint row's text and cells are compared per case. The comparator's own bytes are quoted from the h01 shim's record of its console writes, escape sequences written ESC[…"
+  ],
+  "coverage": "Two runs per case agreed on every snapshot, and the five h01 runs agreed with r01. Not covered: other control or format characters (U+200B, U+2028, U+180E), trimming of a command with arguments, an editor reported by an attached client, Ctrl+G itself (no editor was started), the classic renderer."
+}

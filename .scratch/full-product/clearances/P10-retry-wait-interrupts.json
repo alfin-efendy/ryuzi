@@ -1,0 +1,46 @@
+{
+  "ticket": "P10",
+  "entry": "Interrupts during a retry wait: esc-during-retry-wait-120x40, interrupt-during-retry-wait (print, console control event), esc-during-401-retry-120x40, esc-during-first-and-second-401-wait-120x40 and draft-during-retry-wait-120x40. The interrupt before the reply's first event and the console interrupts during a held stream belong to the stream-interrupt entry and are cleared separately (P10-interrupt-before-first-event-and-held-stream.json).",
+  "seam": "S2 through the shell's own input step and frame on TestBackend at 120x40 with a scripted recording Provider (S3), and on the Windows pseudo console through tools/conpty-capture for esc-during-retry-wait-120x40; S1 for print mode, the packaged binary on a hidden console of its own with piped streams, the console control event raised by a helper process attached to that console, against tools/mock-provider with --manual-ticks and --respond plans (S3)",
+  "conditions": "Interactive: Esc while a Turn waits before a retry (the first, second or a later wait) withdraws the Turn (ADR 0009, D7): the Turn's thread is interrupted, which ends its wait, so no further request is sent; the retry row and the prompt row leave the screen, the prompt leaves the Session and comes back to the composer as its draft with the drawn cursor at its end, no interruption row is drawn, and Enter sends it again as a request identical to the ones before. A draft typed during a wait goes to the composer while the countdown and the retries go on; the footer's '  esc to interrupt' shows only while the draft is empty; after the reply the draft stays, neither sent nor cleared. Print: Ctrl+C (CTRL_C_EVENT) on the console during a wait cancels the pending retry and sends nothing more; stream-json writes, after system/init and the api_retry records, the user record {type, message {role user, content [text '[Request interrupted by user]']}, parent_tool_use_id, session_id, uuid, timestamp} and result/error_during_execution with the fixtures' keys in order (duration_api_ms, stop_reason null, session_id, total_cost_usd 0, the all-zero usage, modelUsage {}, permission_denials, terminal_reason aborted_streaming, fast_mode_state, fast_mode_disabled_reason, subagent_stats, safety_stops, is_error true, num_turns 2, subtype error_during_execution, errors ['[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null'], type, duration_ms, uuid, queued_turn_count, result_index, model_usage_since_last_result {}, written_at); exit 0 with an empty stderr. Unverified, with reasons: (1) Enter during a wait queues the draft ('❯ Draft text' with '⎿  Queued · ctrl+x ctrl+s to send now' and the placeholder 'Press up to edit queued messages', run as the next Turn): the queued-prompt entry is not delivered in this cycle (see the ticket); (2) Esc with a draft during a wait is unmeasured; Ryuzi keeps the draft and drops the prompt; (3) text and json output's Ctrl+C during a wait are unmeasured; Ryuzi writes 'Execution error' with no line feed and exits 0, as text output does before the first event (interrupt-text-output.json), and json output does the same, a choice queued in C05 for measurement and left for the Decide phase to confirm; (4) the S2 pseudo-console runs cover esc-during-retry-wait-120x40 (tests/terminal_retry.rs: Esc in the second 529 wait, the withdrawn frame's rows and drawn cursor, the resubmitted request and its reply); esc-during-401-retry-120x40, esc-during-first-and-second-401-wait-120x40 and draft-during-retry-wait-120x40 are compared on TestBackend, and on the pseudo console only by the independent differential of evidence dd4be1f8-a44c-4481-a7e1-944e525bc3af at 710ca9f, which matched them on the withdrawal, the cursor, the draft and the resubmitted request; (5) in the resubmitted Turn the comparator may add a tip row under the spinner ('  ⎿  Tip: …'), and it animates the window title while a Turn runs; both were set aside before P10 (P06-chunk-stream.json) and are not compared here.",
+  "evidence": {
+    "F05": [
+      "fixtures/terminal/esc-during-retry-wait-120x40.json",
+      "evidence d6407e41-aa8f-49d6-a3cf-2fe6d7abc973",
+      "fixtures/print/interrupt-during-retry-wait.json",
+      "evidence 87f6fad0-50d9-421f-a2ba-3e730f466a17",
+      "fixtures/terminal/esc-during-401-retry-120x40.json",
+      "evidence c9c42bc0-e589-4151-bfc3-d0577c07a017",
+      "fixtures/terminal/esc-during-first-and-second-401-wait-120x40.json",
+      "evidence 694b91d0-ea05-43dc-811f-408890afe199",
+      "fixtures/terminal/draft-during-retry-wait-120x40.json",
+      "evidence 36de7fbc-56ff-44aa-9bb8-747f13438027",
+      "docs/adr/0009-retry-only-before-response-content.md",
+      "docs/adr/0040-build-the-retry-engine-in-p10.md"
+    ]
+  },
+  "gates": ["D0", "M1"],
+  "predecessors": [
+    "P06 (verified on p06/w7-p06-offline-routing-and-consent at bda50d0, code e413f0f, evidence cf36ea9b-91af-4e49-8525-f345a1740034; carried by main at 36a5cc9)"
+  ],
+  "builtOn": "p08/w9-p08-merge-main-and-verify at e92eb24, which carries main at c6633a9 (P08's wave 9 cycle; its integration is still pending with the owner), and this branch's print engine at 2189bef.",
+  "testName": [
+    "esc_during_a_retry_wait_withdraws_the_turn_and_gives_back_the_prompt",
+    "a_draft_typed_during_a_retry_wait_stays_in_the_composer",
+    "esc_during_a_retry_wait_withdraws_the_turn_on_the_pseudo_console",
+    "ctrl_c_during_a_retry_wait_cancels_the_retry",
+    "an_interrupt_ends_a_wait_and_sends_nothing_more"
+  ],
+  "read": [
+    "fixtures/terminal/esc-during-retry-wait-120x40.json",
+    "fixtures/print/interrupt-during-retry-wait.json",
+    "fixtures/terminal/esc-during-401-retry-120x40.json",
+    "fixtures/terminal/esc-during-first-and-second-401-wait-120x40.json",
+    "fixtures/terminal/draft-during-retry-wait-120x40.json",
+    "fixtures/print/interrupt-before-first-event.json"
+  ],
+  "tests": ["src/adapters/input/tui/tests.rs", "tests/terminal_retry.rs", "tests/print_interrupt.rs", "src/application/retry.rs"],
+  "source": ["src/adapters/input/tui/conversation.rs", "src/adapters/input/tui.rs", "src/adapters/input/tui/composer.rs", "src/application/retry.rs", "src/adapters/output/anthropic.rs", "src/adapters/output/http.rs", "src/adapters/output/process.rs", "src/adapters/input/print.rs", "src/adapters/input/print/records.rs", "src/main.rs"],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-09)"
+}
