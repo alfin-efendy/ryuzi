@@ -1166,7 +1166,10 @@ fn the_system_field_has_three_blocks_and_the_options_join_as_measured() {
 /// fixtures/context/prompt-sources-print.json: whatever the prompt's source, argument, stdin,
 /// both, or stream-json user records, the instructions and attribution reminders are the first
 /// two blocks of the first user message only; a later request keeps that message, sends the
-/// environment message as a plain string and puts cache_control on its last block.
+/// environment message as a plain string and puts cache_control on its last block. The
+/// stream-json output is system/init, assistant and result/success for each user record, and no
+/// record names an instruction file or carries its text: init's memory_paths holds only the
+/// auto-memory entry.
 #[test]
 fn the_prompt_source_does_not_move_the_reminders() {
     let layout = [
@@ -1263,6 +1266,31 @@ fn the_prompt_source_does_not_move_the_reminders() {
                 "ephemeral",
                 "{name}"
             );
+        }
+        if argv == stream {
+            let stdout = run.stdout();
+            let records: Vec<Json> = stdout.lines().map(Json::parse).collect();
+            let kinds: Vec<String> = records
+                .iter()
+                .map(|record| match record.get("subtype") {
+                    Some(subtype) => format!("{}/{}", record["type"].str(), subtype.str()),
+                    None => record["type"].str().to_owned(),
+                })
+                .collect();
+            let turn = ["system/init", "assistant", "result/success"];
+            assert_eq!(kinds, turn.repeat(prompts.len()), "{name}");
+            for init in records
+                .iter()
+                .filter(|record| record["type"].str() == "system")
+            {
+                let Json::Object(members) = &init["memory_paths"] else {
+                    panic!("{name}: memory_paths is not an object");
+                };
+                let keys: Vec<&str> = members.iter().map(|(key, _)| key.as_str()).collect();
+                assert_eq!(keys, ["auto"], "{name}");
+            }
+            assert!(!stdout.contains("AGENTS.md"), "{name}: {stdout}");
+            assert!(!stdout.contains("P16 probe marker"), "{name}: {stdout}");
         }
     }
 }
