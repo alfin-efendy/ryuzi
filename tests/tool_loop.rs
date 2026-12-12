@@ -14,6 +14,7 @@ mod common;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use common::json::{quote, Json};
@@ -261,8 +262,24 @@ fn conversation(body: &Json) -> Vec<Json> {
         .cloned()
         .collect()
 }
-/// Starts `command` with piped streams and stdin closed at once, and waits for its output.
+
+/// Held while a run of the packaged binary lasts, so that one test's Bash calls never overlap
+/// another's. Git Bash's runtime (MSYS2) keeps one mount table per user while any of its processes
+/// runs, with `/tmp` at the TEMP of the process that built it; a Bash call started while another
+/// test's Git Bash ran would get that test's temporary directory as `/tmp`, and once that test
+/// removed it, bash would put 'warning: could not find /tmp, please create!' in the call's result.
+/// With the runs one at a time, each run's Bash calls build the table from the run's own TEMP.
+static GIT_BASH_RUNS: Mutex<()> = Mutex::new(());
+
+/// The turn of one run of the packaged binary (see [`GIT_BASH_RUNS`]).
+fn git_bash_turn() -> MutexGuard<'static, ()> {
+    GIT_BASH_RUNS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Starts `command` with piped streams and stdin closed at once, and waits for its output, in
+/// the run's own turn.
 fn feed(command: &mut Command) -> Output {
+    let _turn = git_bash_turn();
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -1769,6 +1786,7 @@ fn console_event_during_ping(event: u32) -> Interrupted {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    let _turn = git_bash_turn();
     let mut child = command.spawn().expect("launch the packaged binary");
     drop(child.stdin.take());
     let (lines, received) = mpsc::channel();
