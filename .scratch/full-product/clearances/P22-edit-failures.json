@@ -1,0 +1,50 @@
+{
+  "ticket": "P22",
+  "entry": "The Edit failures and previews of write-over-and-edit-failures-print (default mode and acceptEdits) and of its 120x40 variant that P20.json leaves to P22: Edit's input checks before the permission check (old_string missing, old_string not unique without replace_all), replace_all and its result text, the Overwrite prompt and Yes on it, and the replace_all Edit's prompt and Yes. The Write over an unread file (the fixtures' first call, toolu_c08_080601) is P20's node this wave and is excluded: the acceptEdits print run leaves it out.",
+  "seam": "S1, S3 (tools/mock-provider with queued tool_uses) and S4 (the shell's screen at 120x40, the requests and the files after each answer)",
+  "conditions": "As P22.json for the input checks and the result texts; as P22-interactive-previews.json for the prompts and rows. A Write that ran over an existing file draws '● Write({file})', '  ⎿ \\u00a0Added {n} line(s), removed {m} line(s)' (or 'Added …' or 'Removed …' alone) and its hunks five cells in, as an Edit that ran draws '● Update({file})' with the same summary; a new file that was written draws 'Wrote {n} line(s) to {file}' and its first ten lines. In the requests that follow an Edit, its tool_use carries replace_all first (P20's conform and echo, unchanged).",
+  "evidence": {
+    "F08": [
+      "fixtures/authorization/write-over-and-edit-failures-print.json",
+      "evidence 5150200f-dd63-4e4c-ae4a-ebdb1788d502",
+      "fixtures/authorization/write-over-and-edit-failures-120x40.json",
+      "evidence e51a419e-51ba-492a-a088-847a16c20416",
+      "fixtures/settings/add-dir-120x40-and-print.json ('Wrote 1 line to …')",
+      "docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md",
+      "docs/adr/0003-substitute-identity-in-root-help.md"
+    ]
+  },
+  "gates": [
+    "D0"
+  ],
+  "predecessors": [
+    "P21",
+    "P13"
+  ],
+  "builtOn": "main at 83ec7f1, which holds P20, P21 and P13 integrated at 0337d40c77f0315127c6b93f08745a56d4a18186 (each ticket's Integrated line). ADR 0029 rules out the M2 gate's Status as a prerequisite, as for P21.",
+  "clearedBy": "workflow under owner delegation (2026-12-12)",
+  "testName": "print_edit_input_checks_come_before_the_permission_check; yes_on_an_overwrite_and_a_replace_all_edit_draws_their_diffs",
+  "read": [
+    "fixtures/authorization/write-over-and-edit-failures-print.json",
+    "fixtures/authorization/write-over-and-edit-failures-120x40.json"
+  ],
+  "tests": [
+    "tests/tool_loop.rs",
+    "src/adapters/input/tui/tests.rs"
+  ],
+  "source": [
+    "src/application/tools.rs",
+    "src/domain/patch.rs",
+    "src/adapters/input/tui/conversation.rs"
+  ],
+  "narrowed": {
+    "unreadWrite": "the fixtures' Write over unread.txt (toolu_c08_080601): Write's read-first guard is P20's node this wave and is not changed here. The acceptEdits print run leaves the call out, so it has 7 requests and num_turns 7 where the fixture has 8; the default-mode run keeps it (denied either way).",
+    "nudge": "as P22.json: no keep-the-user-updated system message after five silent calls.",
+    "fileHistory": "the interactive backups under file-history/ belong to P26."
+  },
+  "unverified": {
+    "interactiveAcceptEdits": "the Edit failures in acceptEdits interactively, and Esc or No on the replace_all prompt (not covered by the fixture).",
+    "createRows": "'Wrote {n} line(s) to {file}' with its first ten lines and '… +{n} lines' after a new file is written interactively: the summary row is add-dir-120x40-and-print's, the content rows a static reading."
+  },
+  "bootstrap": false
+}

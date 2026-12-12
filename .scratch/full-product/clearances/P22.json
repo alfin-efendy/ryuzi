@@ -1,0 +1,45 @@
+{
+  "ticket": "P22",
+  "entry": "Print mode: the remaining Edit and Write cases of edit-write-remaining-print in the default mode and acceptEdits, piped with stdin at EOF against tools/mock-provider with five queued tool_uses: a Write of a new file in a folder outside the workspace, an Edit of a workspace file the Session never read, an Edit whose old_string equals its new_string, and MultiEdit. Compare the proposed target, each tool_result, the requests and the files after exit. bypassPermissions has no fixture case and stays unverified.",
+  "seam": "S1, S3 (tools/mock-provider with queued tool_uses; the requests' tool_results compared as JSON in their recorded member order) and S4 (the workspace files and the outside folder after exit)",
+  "conditions": "Edit's input checks run in check(), before the permission decision, after the unknown-tool and schema checks: old_string equal to new_string fails with '<tool_use_error>No changes to make: old_string and new_string are exactly the same.</tool_use_error>' before the file is read; then, for a file that can be read, an old_string not in it fails with 'String to replace not found in file.\\nString: {old}' and one found n > 1 times without replace_all with 'Found {n} matches of the string to replace, but replace_all is false. … \\nString: {old}', each a tool_use_error with is_error true, Report::Refused (not listed in permission_denials), in every mode, changing nothing. An Edit of a file the Session never read is no read-first error: it is decided as any write (the default mode denies it in print with 'Ryuzi requested permissions to write to {path}, but you haven't granted it yet.'; acceptEdits runs it) and its result is 'The file {path} has been updated successfully.' without the ' (file state is current in your context — no need to Read it back)' note, which an Edit of a file read or written in the Session carries; replace_all says 'The file {path} has been updated. All occurrences were successfully replaced.' with the same rule for the note. An Edit that ran counts as read. A Write of a new file outside the working directories is denied in both modes with the write text and listed in permission_denials, and makes nothing. MultiEdit is no tool of this build: '<tool_use_error>Error: No such tool available: MultiEdit</tool_use_error>', refused before any check, never offered. Write's read-first guard over an existing unread file is not changed (P20's node takes it this wave). Each run exits 0 with 6 requests offering Ryuzi's six tools.",
+  "evidence": {
+    "F08": [
+      "fixtures/authorization/edit-write-remaining-print.json",
+      "evidence 65b6130e-7ed0-44f0-bcf3-408bebd79c0d",
+      "fixtures/authorization/write-over-and-edit-failures-print.json (the note an Edit after a Read carries)",
+      "evidence 5150200f-dd63-4e4c-ae4a-ebdb1788d502",
+      "docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md",
+      "docs/adr/0003-substitute-identity-in-root-help.md"
+    ]
+  },
+  "gates": [
+    "D0"
+  ],
+  "predecessors": [
+    "P21",
+    "P13"
+  ],
+  "builtOn": "main at 83ec7f1, which holds P20, P21 and P13 integrated at 0337d40c77f0315127c6b93f08745a56d4a18186 (each ticket's Integrated line). ADR 0029 rules out the M2 gate's Status as a prerequisite, as for P21.",
+  "clearedBy": "workflow under owner delegation (2026-12-12)",
+  "testName": "print_edit_and_write_remaining_cases_decide_as_measured",
+  "read": [
+    "fixtures/authorization/edit-write-remaining-print.json",
+    "fixtures/authorization/write-over-and-edit-failures-print.json"
+  ],
+  "tests": [
+    "tests/tool_loop.rs"
+  ],
+  "source": [
+    "src/application/tools.rs"
+  ],
+  "narrowed": {
+    "nudge": "the comparator's sixth request adds a system message after the fifth tool_result that nudges the model to keep the user updated (the fixture's expected.nudge: bundled prose, not recorded; by static reading gated by a server flag). It is a Turn-level behaviour after five silent calls of any tool, not a file change's: Ryuzi sends no such message, and the test compares the requests without it. Reported as an observation for P20 or C05.",
+    "fileHistory": "print mode keeps no file-history backup, as measured; the interactive backups belong to P26 and their place is undecided (identity.undecided.fileHistory)."
+  },
+  "unverified": {
+    "bypassPermissions": "the entry names bypassPermissions, but neither print fixture has a bypassPermissions case (edit-write-remaining-print's coverage: 'Not covered: … a Write outside the workspace in bypassPermissions'). Ryuzi's policy decides an Edit or Write in bypassPermissions as before this cycle; queued as a C08 measurement.",
+    "editOutside": "an Edit of a file outside the workspace (not covered by the fixture)."
+  },
+  "bootstrap": false
+}

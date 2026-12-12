@@ -1,0 +1,52 @@
+{
+  "ticket": "P22",
+  "entry": "Interactive 120x40, edit-write-remaining-120x40: the Overwrite prompt of a Write over a file that was read, with its line diff, rejected by Esc and by No; a Write of a new file outside the workspace (the Create prompt, its numbered preview, choice 2 with the folder grant, Esc); an Edit of a file never read (the Edit prompt with its diff, Esc); and an Edit with old_string equal to new_string and MultiEdit, which fail without a prompt. Compare the rows of each prompt and of the transcript after each answer, the requests and the files after each.",
+  "seam": "S4 (the shell's screen at 120x40 through its test harness, the requests the recording Provider received and the files of the in-memory effects)",
+  "conditions": "A Write or Edit that needs approval carries its proposed change (the file's bytes before, none for a new file, and after) in its question. The prompt: two blank rows, the rule, ' Overwrite file' for a Write over an existing file, ' Create file' for a new one, ' Edit file' for an Edit; the file named from the project root ('..\\outside\\new.txt' outside it, the full path on another drive); a blank row; a dashed rule; the preview; a dashed rule; a blank row; ' Do you want to overwrite {name}?', ' Do you want to create {name}?' or ' Do you want to make this edit to {name}?'; the choices; a blank row; ' Esc to cancel'. The preview of an existing file is the line diff of its text before and after, in hunks with three lines of context (src/domain/patch.rs), each row a gutter of the line number right-aligned in one more cell than the hunk's widest number, a space and '-', '+' or a space, then the line; within a run of changes the removed lines come first, numbered from the run's first old line, then the added lines numbered from the same line; a new file's preview numbers its lines with the same gutter and no sign. The Write preview is one cell in, the Edit preview none. The call's group row is '{blink}Write({file})' or '{blink}Update({file})' once its block stopped, its file named as the Read rows name it ('~\\…' under the home). A Read that ran collapses to 'Read 1 file' when the next tool block starts. Rejected (Esc or No): '● Write({file})' or '● Update({file})', '  ⎿ \\u00a0Rejected write to {file}' or 'Rejected update to {file}', and the content's first ten lines numbered (Write) or the hunks (Edit), five cells in; the file unchanged; nothing sent until the next prompt, which carries the rejection, '[Request interrupted by user for tool use]\\n' and the prompt. A Write of a new file outside the working directories offers as choice 2 'Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session; Yes, and always allow access to {folder} for this session', which switches to acceptEdits and adds the folder for the Session. An Edit that fails its input check draws '● Update({file})' and '  ⎿ \\u00a0Couldn't edit file'; an unknown tool's refusal draws '  ⎿ \\u00a0{error}' with no row of its own, joined to the rows before it with no blank row.",
+  "evidence": {
+    "F08": [
+      "fixtures/authorization/edit-write-remaining-120x40.json",
+      "evidence b8fe8784-28b5-4b13-abf6-81ead79bac70 (w9-e3-edits; its raw step screens have a no-break space after each committed '⎿ ', which the fixture writes as a space)",
+      "fixtures/authorization/write-over-and-edit-failures-120x40.json (the Overwrite prompt and the diff gutter)",
+      "docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md",
+      "docs/adr/0003-substitute-identity-in-root-help.md"
+    ]
+  },
+  "gates": [
+    "D0"
+  ],
+  "predecessors": [
+    "P21",
+    "P13"
+  ],
+  "builtOn": "main at 83ec7f1, which holds P20, P21 and P13 integrated at 0337d40c77f0315127c6b93f08745a56d4a18186 (each ticket's Integrated line). ADR 0029 rules out the M2 gate's Status as a prerequisite, as for P21.",
+  "clearedBy": "workflow under owner delegation (2026-12-12)",
+  "testName": "an_overwrite_asks_with_its_diff_and_esc_or_no_reject_it; a_write_outside_asks_to_create_it_with_a_grant_for_its_folder; an_edit_of_an_unread_file_asks_with_its_diff; an_edit_that_changes_nothing_and_multi_edit_fail_without_a_prompt",
+  "read": [
+    "fixtures/authorization/edit-write-remaining-120x40.json",
+    "fixtures/authorization/write-over-and-edit-failures-120x40.json"
+  ],
+  "tests": [
+    "src/adapters/input/tui/tests.rs",
+    "src/domain/patch.rs"
+  ],
+  "source": [
+    "src/domain.rs",
+    "src/domain/patch.rs",
+    "src/application/tools.rs",
+    "src/adapters/input/tui/conversation.rs",
+    "src/adapters/input/print/records.rs"
+  ],
+  "narrowed": {
+    "shiftTab": "choice 2 leaves out ' (shift+tab)' and the hint ' · Tab to amend', as P20's prompts do (neither key is offered yet).",
+    "modeFooter": "the footer '  ⏸ manual mode on · ? for shortcuts' is not drawn (P20, ADR 0025).",
+    "styles": "the diff's colours (the removed and added rows' backgrounds and their fill to the row's end) and the dimmed rows of a rejection are not drawn: Ryuzi's transcript rows carry no styles yet. The rows' text is compared.",
+    "fileHistory": "file-history backups belong to P26; their place is undecided."
+  },
+  "unverified": {
+    "outsideGrant": "Yes on choice 2 of the outside Write (the fixture's coverage leaves it out): Ryuzi switches to acceptEdits and adds the folder, as its label says, unmeasured.",
+    "longPreview": "a preview taller than the screen, a line wider than the row (wrapped at the width less the gutter by static reading), more than one hunk (separated by a '...' row by static reading) and a new file of more than ten lines.",
+    "reopenedRows": "a reopened Session draws a Write or Edit that ran as 'Ran 1 call', as before: the journal does not keep the change."
+  },
+  "bootstrap": false
+}

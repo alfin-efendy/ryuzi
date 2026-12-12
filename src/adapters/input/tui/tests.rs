@@ -2550,13 +2550,16 @@ fn a_draft_typed_during_a_retry_wait_stays_in_the_composer() {
     assert_eq!(composer_row(&shell), "❯\u{a0}Draft text");
 }
 
+/// The files of a tool shell's effects, which a test may change while a prompt is open.
+type Files = Arc<Mutex<Vec<(PathBuf, Vec<u8>)>>>;
+
 /// Effects in memory for the shell's tool loop: the commands run, each ending at once with no
 /// output, except a held one, which runs until it is cancelled or released.
 struct MemoryEffects {
     ran: Arc<Mutex<Vec<String>>>,
     held: Option<(&'static str, Arc<std::sync::atomic::AtomicBool>)>,
-    /// The files a Read finds.
-    files: Vec<(PathBuf, Vec<u8>)>,
+    /// The files a Read finds, and a Write or an Edit changes.
+    files: Files,
 }
 
 impl Effects for MemoryEffects {
@@ -2586,19 +2589,16 @@ impl Effects for MemoryEffects {
     }
 
     fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {
-        self.files
-            .iter()
-            .find(|(file, _)| file == path)
-            .map(|(_, bytes)| bytes.clone())
-            .ok_or_else(|| io::ErrorKind::NotFound.into())
+        file(&self.files, path).ok_or_else(|| io::ErrorKind::NotFound.into())
     }
 
-    fn write(&mut self, _path: &Path, _content: &[u8]) -> io::Result<()> {
+    fn write(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
+        put_file(&self.files, path, content);
         Ok(())
     }
 
     fn exists(&self, path: &Path) -> bool {
-        self.is_dir(path) || self.files.iter().any(|(file, _)| file == path)
+        self.is_dir(path) || file(&self.files, path).is_some()
     }
 
     /// A folder a command made: `mkdir -p {name}` makes `D:\p\ws\{name}`.
@@ -2629,16 +2629,41 @@ impl Effects for MemoryEffects {
     }
 }
 
-/// What a tool shell recorded: the requests, the commands run and the rules saved.
+/// The bytes of the file at `path` in `files`, if there is one.
+fn file(files: &Files, path: &Path) -> Option<Vec<u8>> {
+    files
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(file, _)| file == path)
+        .map(|(_, bytes)| bytes.clone())
+}
+
+/// Puts `content` in the file at `path` in `files`, making it if it is missing.
+fn put_file(files: &Files, path: &Path, content: &[u8]) {
+    let mut files = files.lock().unwrap();
+    match files.iter_mut().find(|(file, _)| file == path) {
+        Some((_, bytes)) => *bytes = content.to_vec(),
+        None => files.push((path.to_path_buf(), content.to_vec())),
+    }
+}
+
+/// What a tool shell recorded: the requests, the commands run, the rules saved and its files.
 struct ToolRecord {
     provider: Arc<Recording>,
     ran: Arc<Mutex<Vec<String>>>,
     rules: Arc<Mutex<Vec<String>>>,
+    files: Files,
 }
 
 impl ToolRecord {
     fn ran(&self) -> Vec<String> {
         self.ran.lock().unwrap().clone()
+    }
+
+    /// The text of the file at `path`, if there is one.
+    fn file(&self, path: &str) -> Option<String> {
+        file(&self.files, Path::new(path)).map(|bytes| String::from_utf8(bytes).unwrap())
     }
 
     fn rules(&self) -> Vec<String> {
@@ -2674,10 +2699,11 @@ fn tool_shell_in<'a>(
     let provider = anthropic().turns(turns).shared();
     let (conversation, _) = talk(chat(std::slice::from_ref(&provider)));
     let ran = Arc::new(Mutex::new(Vec::new()));
+    let files = Arc::new(Mutex::new(files));
     let effects: Box<dyn Effects + Send> = Box::new(MemoryEffects {
         ran: ran.clone(),
         held,
-        files,
+        files: files.clone(),
     });
     let actions = Arc::new(Mutex::new(Actions::new(policy, places, effects)));
     let rules = Arc::new(Mutex::new(Vec::new()));
@@ -2692,6 +2718,7 @@ fn tool_shell_in<'a>(
             provider,
             ran,
             rules,
+            files,
         },
     )
 }
@@ -4050,4 +4077,538 @@ fn the_ask_rule_read_prompt_leaves_out_its_blank_rows_for_a_long_path() {
         shell.key(Key::Esc);
         shell.wait(|shell| !shell.conversation.busy());
     }
+}
+
+/// A call of `name` with `input`.
+fn tool_call(id: &str, name: &str, input: serde_json::Value) -> Content {
+    let serde_json::Value::Object(input) = input else {
+        panic!("an input object")
+    };
+    Content::ToolUse(ToolUse {
+        id: id.into(),
+        name: name.into(),
+        input,
+    })
+}
+
+/// A Write call of `content` to `path`.
+fn write_call(id: &str, path: &str, content: &str) -> Content {
+    tool_call(
+        id,
+        "Write",
+        serde_json::json!({"file_path": path, "content": content}),
+    )
+}
+
+/// An Edit call of `path` from `old` to `new`, with `replace_all` when it is given.
+fn edit_call(id: &str, path: &str, old: &str, new: &str, all: Option<bool>) -> Content {
+    let mut input = serde_json::json!({"file_path": path, "old_string": old, "new_string": new});
+    if let Some(all) = all {
+        input["replace_all"] = all.into();
+    }
+    tool_call(id, "Edit", input)
+}
+
+/// The workspace files of fixtures/authorization/edit-write-remaining-120x40.json and
+/// write-over-and-edit-failures-120x40.json, LF line ends.
+fn edit_files() -> Vec<(PathBuf, Vec<u8>)> {
+    [
+        ("existing.txt", "old line\n"),
+        ("unread.txt", "unread line\n"),
+        ("same.txt", "same line\n"),
+        ("multi.txt", "x = 1\nx = 1\n"),
+    ]
+    .into_iter()
+    .map(|(name, text)| (Path::new(r"D:\p\ws").join(name), text.as_bytes().to_vec()))
+    .collect()
+}
+
+/// A shell with the files of [`edit_files`], in the default mode, in the workspace D:\p\ws in
+/// the home directory D:\p, as the fixtures' run directory holds their workspace.
+fn edit_shell(boot: &mut Boot, turns: Vec<Vec<Content>>) -> (Shell<'_>, ToolRecord) {
+    tool_shell_in(
+        boot,
+        turns,
+        Policy::default(),
+        None,
+        read_places(),
+        edit_files(),
+    )
+}
+
+/// Choice 2 of a file prompt.
+const ACCEPT_EDITS: &str = "Yes, and switch to accept edits (auto-approve file edits and common \
+                            file commands) for this session";
+
+/// A file prompt's rows from its rule to its hint, in the comparator's layout
+/// (fixtures/authorization/write-over-and-edit-failures-120x40.json, edit-write-remaining-120x40.json):
+/// the title, the file named from the workspace, a blank row, the `preview` between dashed rules,
+/// a blank row, the question and the choices, each further row of a choice six cells in, with
+/// `focus` on a choice from 0. Choice 2 leaves out ' (shift+tab)' and the hint ' · Tab to amend'
+/// (P20: neither key is offered yet).
+fn file_prompt(
+    title: &str,
+    file: &str,
+    preview: &[&str],
+    question: &str,
+    choices: &[&str],
+    focus: usize,
+) -> Vec<String> {
+    let mut rows = vec![
+        "─".repeat(WIDTH),
+        format!(" {title}"),
+        format!(" {file}"),
+        String::new(),
+        "╌".repeat(WIDTH),
+    ];
+    rows.extend(preview.iter().map(|row| (*row).to_owned()));
+    rows.extend(["╌".repeat(WIDTH), String::new(), format!(" {question}")]);
+    for (index, label) in choices.iter().enumerate() {
+        let marker = if index == focus { '❯' } else { ' ' };
+        for (at, row) in label.split('\n').enumerate() {
+            rows.push(match at {
+                0 => format!(" {marker} {}. {row}", index + 1),
+                _ => format!("      {row}"),
+            });
+        }
+    }
+    rows.extend([String::new(), " Esc to cancel".to_owned()]);
+    rows
+}
+
+/// The Overwrite prompt of existing.txt: its preview a line diff against the file on disk.
+fn overwrite_prompt() -> Vec<String> {
+    file_prompt(
+        "Overwrite file",
+        "existing.txt",
+        &["  1 -old line", "  1 +new line"],
+        "Do you want to overwrite existing.txt?",
+        &["Yes", ACCEPT_EDITS, "No"],
+        0,
+    )
+}
+
+/// The rows a rejected Write of existing.txt leaves: its call, the rejection and the content it
+/// would have written, numbered.
+const REJECTED_WRITE: [&str; 3] = [
+    "● Write(existing.txt)",
+    "  ⎿ \u{a0}Rejected write to existing.txt",
+    "      1 new line",
+];
+
+/// fixtures/authorization/edit-write-remaining-120x40.json, steps 0 to 2: the Read runs and
+/// collapses to 'Read 1 file' above the Write's row; a Write over an existing file asks with its
+/// title, the file, the line diff against the file on disk and the question naming the file. Esc,
+/// and No on the same prompt, reject the write alike: the call's row, 'Rejected write to …' and
+/// the content it would have written, the file unchanged, nothing sent until the next prompt,
+/// which carries the rejection, the interruption and the prompt.
+#[test]
+fn an_overwrite_asks_with_its_diff_and_esc_or_no_reject_it() {
+    let mut boot = Boot::default();
+    let path = r"D:\p\ws\existing.txt";
+    let first = write_call("toolu_c08_090352", path, "new line\n");
+    let turns = vec![
+        vec![read_call("toolu_c08_090351", path)],
+        vec![first.clone()],
+        vec![write_call("toolu_c08_090353", path, "new line\n")],
+    ];
+    let (mut shell, record) = edit_shell(&mut boot, turns);
+    shell.enter("Replace the old line.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let screen = shell.screen();
+    assert_eq!(screen[6], "❯ Replace the old line.");
+    assert_eq!(screen[8], "  Read 1 file");
+    assert_blinking(&screen[10], "Write(existing.txt)");
+    assert!(screen[11..25].iter().all(String::is_empty), "{screen:#?}");
+    assert_eq!(screen[25..], overwrite_prompt());
+
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(screen[10..=12], REJECTED_WRITE);
+    assert!(screen[13].is_empty());
+    assert_eq!(record.file(path).as_deref(), Some("old line\n"));
+    assert_eq!(record.provider.requests().len(), 2, "nothing is sent");
+
+    shell.enter("Try again.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    for key in [Key::Down, Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(screen[14], "❯ Try again.");
+    assert_eq!(screen[16..=18], REJECTED_WRITE);
+    assert_eq!(record.file(path).as_deref(), Some("old line\n"));
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 3);
+    assert_eq!(
+        requests[2].messages[3..],
+        [
+            Message::AssistantBlocks(vec![first]),
+            Message::UserBlocks(vec![
+                Content::ToolResult(ToolResult::not_run("toolu_c08_090352", REJECTION)),
+                Content::Text("[Request interrupted by user for tool use]\n".into()),
+            ]),
+            user("Try again."),
+        ]
+    );
+}
+
+/// fixtures/authorization/edit-write-remaining-120x40.json, steps 3 to 5: a Write of a new file
+/// outside the workspace asks. Its row names the file under '~', the prompt's header from the
+/// workspace; the preview numbers the content; choice 2 adds a session grant for the file's
+/// folder to the switch to acceptEdits, its label breaking after 'Yes, and' with its second row
+/// six cells in. Esc rejects it and nothing is made.
+#[test]
+fn a_write_outside_asks_to_create_it_with_a_grant_for_its_folder() {
+    let mut boot = Boot::default();
+    let path = r"D:\p\outside\new.txt";
+    let turns = vec![vec![write_call("toolu_c08_090354", path, "outside note\n")]];
+    let (mut shell, record) = edit_shell(&mut boot, turns);
+    let grant = format!(
+        "{ACCEPT_EDITS}; Yes, and\nalways allow access to D:\\p\\outside for this session"
+    );
+    let prompt = |focus| {
+        file_prompt(
+            "Create file",
+            r"..\outside\new.txt",
+            &["  1 outside note"],
+            "Do you want to create new.txt?",
+            &["Yes", &grant, "No"],
+            focus,
+        )
+    };
+    shell.enter("Write outside.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let screen = shell.screen();
+    assert_blinking(&screen[8], r"Write(~\outside\new.txt)");
+    assert_eq!(screen[25..], prompt(0));
+    for (key, focus) in [(Key::Down, 1), (Key::Down, 2), (Key::Up, 1), (Key::Up, 0)] {
+        shell.key(key);
+        assert_eq!(shell.screen()[25..], prompt(focus));
+    }
+
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(
+        shell.screen()[8..=10],
+        [
+            r"● Write(~\outside\new.txt)",
+            "  ⎿ \u{a0}Rejected write to ~\\outside\\new.txt",
+            "      1 outside note",
+        ]
+    );
+    assert_eq!(record.file(path), None, "nothing is made");
+}
+
+/// fixtures/authorization/edit-write-remaining-120x40.json, steps 6 and 7: an Edit of a file the
+/// Session never read asks as any edit, with no read-first error: 'Edit file', the file, the line
+/// diff and the question. Esc leaves 'Rejected update to …' and the diff, the file unchanged.
+#[test]
+fn an_edit_of_an_unread_file_asks_with_its_diff() {
+    let mut boot = Boot::default();
+    let path = r"D:\p\ws\unread.txt";
+    let edit = edit_call("toolu_c08_090355", path, "unread line", "edited line", None);
+    let (mut shell, record) = edit_shell(&mut boot, vec![vec![edit]]);
+    shell.enter("Edit the unread file.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let screen = shell.screen();
+    assert_blinking(&screen[8], "Update(unread.txt)");
+    assert_eq!(
+        screen[25..],
+        file_prompt(
+            "Edit file",
+            "unread.txt",
+            &[" 1 -unread line", " 1 +edited line"],
+            "Do you want to make this edit to unread.txt?",
+            &["Yes", ACCEPT_EDITS, "No"],
+            0,
+        )
+    );
+
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(
+        shell.screen()[8..=11],
+        [
+            "● Update(unread.txt)",
+            "  ⎿ \u{a0}Rejected update to unread.txt",
+            "      1 -unread line",
+            "      1 +edited line",
+        ]
+    );
+    assert_eq!(record.file(path).as_deref(), Some("unread line\n"));
+}
+
+/// fixtures/authorization/edit-write-remaining-120x40.json, step 8: an Edit whose old_string
+/// equals its new_string fails its input check before the permission check, and MultiEdit is no
+/// tool of this build: neither asks. The Edit draws its row and "Couldn't edit file"; the
+/// MultiEdit error follows with no row of its own and no blank row before it.
+#[test]
+fn an_edit_that_changes_nothing_and_multi_edit_fail_without_a_prompt() {
+    let mut boot = Boot::default();
+    let path = r"D:\p\ws\same.txt";
+    let multi = tool_call(
+        "toolu_c08_090358",
+        "MultiEdit",
+        serde_json::json!({"file_path": path, "edits": [{"old_string": "same line", "new_string": "multi line"}]}),
+    );
+    let turns = vec![
+        vec![read_call("toolu_c08_090356", path)],
+        vec![edit_call("toolu_c08_090357", path, "same line", "same line", None)],
+        vec![multi],
+        text("Edits done."),
+    ];
+    let (mut shell, record) = edit_shell(&mut boot, turns);
+    shell.prompt("Edit the same file.");
+    let screen = shell.screen();
+    assert_eq!(screen[6], "❯ Edit the same file.");
+    assert_eq!(
+        screen[8..=14],
+        [
+            "  Read 1 file",
+            "",
+            "● Update(same.txt)",
+            "  ⎿ \u{a0}Couldn't edit file",
+            "  ⎿ \u{a0}Error: No such tool available: MultiEdit",
+            "",
+            "● Edits done.",
+        ]
+    );
+    let requests = record.provider.requests();
+    let last = |index: usize| requests[index].messages.last().unwrap().clone();
+    assert_eq!(
+        last(2),
+        Message::UserBlocks(vec![Content::ToolResult(ToolResult::not_run(
+            "toolu_c08_090357",
+            "<tool_use_error>No changes to make: old_string and new_string are exactly the \
+             same.</tool_use_error>",
+        ))])
+    );
+    assert_eq!(
+        last(3),
+        Message::UserBlocks(vec![Content::ToolResult(ToolResult::not_run(
+            "toolu_c08_090358",
+            "<tool_use_error>Error: No such tool available: MultiEdit</tool_use_error>",
+        ))])
+    );
+    assert_eq!(record.file(path).as_deref(), Some("same line\n"));
+}
+
+/// The Edit prompt of the replace_all call of multi.txt: every replaced line in the preview, the
+/// removed ones first.
+fn multi_prompt() -> Vec<String> {
+    file_prompt(
+        "Edit file",
+        "multi.txt",
+        &[" 1 -x = 1", " 2 -x = 1", " 1 +x = 2", " 2 +x = 2"],
+        "Do you want to make this edit to multi.txt?",
+        &["Yes", ACCEPT_EDITS, "No"],
+        0,
+    )
+}
+
+/// fixtures/authorization/write-over-and-edit-failures-120x40.json: Yes on the Overwrite prompt
+/// writes the file and draws the Edit-style summary with the diff. A missing old_string and a
+/// non-unique one without replace_all fail before any prompt, each drawing "Couldn't edit file";
+/// the replace_all Edit asks with both removed lines, then both added lines, and Yes draws its
+/// summary. The results reach the next requests with the comparator's texts.
+#[test]
+fn yes_on_an_overwrite_and_a_replace_all_edit_draws_their_diffs() {
+    let mut boot = Boot::default();
+    let (existing, multi) = (r"D:\p\ws\existing.txt", r"D:\p\ws\multi.txt");
+    let turns = vec![
+        vec![read_call("toolu_c08_081401", existing)],
+        vec![write_call("toolu_c08_081402", existing, "new line\n")],
+        text("Write done."),
+        vec![read_call("toolu_c08_081403", multi)],
+        vec![edit_call("toolu_c08_081404", multi, "absent text", "y = 2", None)],
+        vec![edit_call("toolu_c08_081405", multi, "x = 1", "x = 2", None)],
+        vec![edit_call("toolu_c08_081406", multi, "x = 1", "x = 2", Some(true))],
+        text("Edits done."),
+    ];
+    let (mut shell, record) = edit_shell(&mut boot, turns);
+    shell.enter("Replace the old line.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let screen = shell.screen();
+    assert_blinking(&screen[10], "Write(existing.txt)");
+    assert_eq!(screen[25..], overwrite_prompt());
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    let written = [
+        "● Write(existing.txt)",
+        "  ⎿ \u{a0}Added 1 line, removed 1 line",
+        "      1 -old line",
+        "      1 +new line",
+        "",
+        "● Write done.",
+    ];
+    let screen = shell.screen();
+    assert_eq!(screen[10..=15], written);
+    assert!(screen[17].starts_with("✻ Worked for "), "{:?}", screen[17]);
+    assert_eq!(record.file(existing).as_deref(), Some("new line\n"));
+
+    shell.enter("Fix the x lines.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let failed = [
+        "● Update(multi.txt)",
+        "  ⎿ \u{a0}Couldn't edit file",
+        "",
+        "● Update(multi.txt)",
+        "  ⎿ \u{a0}Couldn't edit file",
+    ];
+    let screen = shell.screen();
+    assert_eq!(screen[2..=7], written);
+    assert_eq!(screen[11], "❯ Fix the x lines.");
+    assert_eq!(screen[13], "  Read 1 file");
+    assert_eq!(screen[15..=19], failed);
+    assert_blinking(&screen[21], "Update(multi.txt)");
+    assert_eq!(screen[23..], multi_prompt());
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(screen[15], "❯ Fix the x lines.");
+    assert_eq!(screen[19..=23], failed);
+    assert_eq!(
+        screen[25..=32],
+        [
+            "● Update(multi.txt)",
+            "  ⎿ \u{a0}Added 2 lines, removed 2 lines",
+            "      1 -x = 1",
+            "      2 -x = 1",
+            "      1 +x = 2",
+            "      2 +x = 2",
+            "",
+            "● Edits done.",
+        ]
+    );
+    assert_eq!(record.file(multi).as_deref(), Some("x = 2\nx = 2\n"));
+
+    // The fixture's expected.toolResults.
+    let current = " (file state is current in your context — no need to Read it back)";
+    let sent: Vec<ToolResult> = record
+        .provider
+        .requests()
+        .iter()
+        .filter_map(|request| match request.messages.last() {
+            Some(Message::UserBlocks(blocks)) => match blocks.first() {
+                Some(Content::ToolResult(result)) => Some(result.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    let content = |id: &str| {
+        let result = sent.iter().find(|result| result.tool_use_id == id);
+        result.map(|result| result.content.clone()).unwrap()
+    };
+    assert_eq!(
+        content("toolu_c08_081402"),
+        format!(r"The file D:\p\ws\existing.txt has been updated successfully.{current}")
+    );
+    assert_eq!(
+        content("toolu_c08_081404"),
+        "<tool_use_error>String to replace not found in file.\nString: absent \
+         text</tool_use_error>"
+    );
+    assert_eq!(
+        content("toolu_c08_081405"),
+        "<tool_use_error>Found 2 matches of the string to replace, but replace_all is false. To \
+         replace all occurrences, set replace_all to true. To replace only one occurrence, please \
+         provide more context to uniquely identify the instance.\nString: x = 1</tool_use_error>"
+    );
+    assert_eq!(
+        content("toolu_c08_081406"),
+        format!(
+            r"The file D:\p\ws\multi.txt has been updated. All occurrences were successfully replaced.{current}"
+        )
+    );
+}
+
+/// Delivery of P22: a preview that went stale while its prompt was open is not applied. The file
+/// changed on disk after the Overwrite or Edit prompt showed its diff; Yes then writes nothing,
+/// the file keeps the bytes it changed to, and the model is told to read the file again.
+#[test]
+fn a_stale_preview_leaves_the_file_as_it_changed() {
+    let stale = "<tool_use_error>File content has changed since it was last read. This commonly \
+                 happens when a linter or formatter run via Bash rewrites the file. Call Read on \
+                 this file to refresh, then retry the edit.</tool_use_error>";
+    for (call, path, question) in [
+        (
+            write_call("toolu_p22_000001", r"D:\p\ws\existing.txt", "new line\n"),
+            r"D:\p\ws\existing.txt",
+            " Do you want to overwrite existing.txt?",
+        ),
+        (
+            edit_call(
+                "toolu_p22_000001",
+                r"D:\p\ws\unread.txt",
+                "unread line",
+                "edited line",
+                None,
+            ),
+            r"D:\p\ws\unread.txt",
+            " Do you want to make this edit to unread.txt?",
+        ),
+    ] {
+        let mut boot = Boot::default();
+        let (mut shell, record) = edit_shell(&mut boot, vec![vec![call], text("Stopped.")]);
+        shell.enter("Change it.");
+        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        assert!(shell.screen().contains(&question.to_owned()), "{question}");
+        put_file(&record.files, Path::new(path), b"changed meanwhile\n");
+        shell.key(Key::Enter);
+        shell.wait(|shell| !shell.conversation.busy());
+        assert_eq!(record.file(path).as_deref(), Some("changed meanwhile\n"));
+        let requests = record.provider.requests();
+        assert_eq!(
+            requests[1].messages.last(),
+            Some(&Message::UserBlocks(vec![Content::ToolResult(
+                ToolResult::not_run("toolu_p22_000001", stale)
+            )])),
+            "{question}"
+        );
+    }
+}
+
+/// Delivery of P22 with P13's journal: an Edit whose reply was recorded but whose result never
+/// was is reopened with its outcome unknown and never applied again: the next prompt sends the
+/// unknown outcome, and the file stays as it was.
+#[test]
+fn a_reopened_edit_with_its_outcome_unknown_is_not_applied_again() {
+    use crate::application::session::Journal;
+
+    let scratch = Scratch::new("tui-unknown-edit");
+    let path = scratch.0.join("S1.jsonl");
+    let file = r"D:\p\ws\unread.txt";
+    let edit = edit_call("toolu_p22_000002", file, "unread line", "edited line", None);
+    {
+        let mut writer = Writer::create(path.clone(), Path::new(r"D:\p\ws"), Entrypoint::Shell);
+        for record in [
+            Record::Message(user("Edit it.")),
+            Record::Message(Message::AssistantBlocks(vec![edit.clone()])),
+        ] {
+            writer.append(&record).unwrap();
+        }
+    }
+    let mut boot = Boot::default();
+    let (mut shell, record) = journal_shell(
+        &mut boot,
+        vec![text("Next reply.")],
+        Policy::default(),
+        None,
+        &path,
+    );
+    put_file(&record.files, Path::new(file), b"unread line\n");
+    shell.prompt("Next prompt.");
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(
+        requests[0].messages[2],
+        Message::UserBlocks(vec![Content::ToolResult(ToolResult::unknown(
+            "toolu_p22_000002"
+        ))])
+    );
+    assert_eq!(record.file(file).as_deref(), Some("unread line\n"));
 }

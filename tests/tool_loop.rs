@@ -2709,3 +2709,243 @@ fn print_read_rule_forms_decide_as_measured() {
         );
     }
 }
+
+/// The mock's queued turns for `calls`, one call each: its ID, its tool and its input as JSON
+/// text, with `{ws}` the workspace and `{root}` the probe root, the workspace's parent.
+fn queued(calls: &[(&str, &str, &str)], ws: &Path) -> Vec<String> {
+    let root = ws.parent().unwrap();
+    calls
+        .iter()
+        .map(|(id, tool, input)| {
+            let input = input
+                .replace("{ws}", &ws.to_string_lossy().replace('\\', "\\\\"))
+                .replace("{root}", &root.to_string_lossy().replace('\\', "\\\\"));
+            tool_use_script(&format!("msg_{id}"), id, tool, &input)
+        })
+        .collect()
+}
+
+/// A fixture's tool_result with Ryuzi's identity and the run's paths, its members in the recorded
+/// order.
+fn rooted_result(result: &Json, run: &ToolRun) -> Json {
+    let Json::Object(members) = result else {
+        panic!("a tool_result object: {result:?}")
+    };
+    Json::Object(
+        members
+            .iter()
+            .map(|(name, value)| match value {
+                Json::String(text) => (name.clone(), Json::String(rooted_text(text, run))),
+                other => (name.clone(), other.clone()),
+            })
+            .collect(),
+    )
+}
+
+/// A fixture's permission denials with the run's paths.
+fn rooted_denials(denials: &Json, run: &ToolRun) -> Json {
+    let ws = &run.dirs.workspace;
+    let paths = [("{ws}", ws.as_path()), ("{root}", run.dirs.harness())];
+    Json::Array(
+        denials
+            .array()
+            .iter()
+            .map(|denied| {
+                denial(
+                    denied["tool_name"].str(),
+                    denied["tool_use_id"].str(),
+                    &input_text(&denied["tool_input"], &paths),
+                    ws,
+                )
+            })
+            .collect(),
+    )
+}
+
+/// Checks a run of a P22 print case against its `expect`: stderr, the exit status, `requests`
+/// requests offering Ryuzi's tools, the tool_result each of requests 2 on carries last, members in
+/// order (`results` of the fixture's, from `from`), the result object and its denials, and the
+/// workspace files the fixture names.
+fn assert_p22_case(run: &ToolRun, expect: &Json, from: usize, requests: usize, name: &str) {
+    assert_eq!(run.stderr(), expect["stderrUtf8"].str(), "{name}");
+    assert_eq!(run.code(), Some(0), "{name}");
+    assert_eq!(run.requests.len(), requests, "{name}");
+    assert!(
+        run.offered().iter().all(|offered| offered == &OFFERED),
+        "{name}: {:?}",
+        run.offered()
+    );
+    for (index, recorded) in expect["toolResults"].array()[from..].iter().enumerate() {
+        let results = run.tool_results(index + 1);
+        assert_eq!(
+            results,
+            [rooted_result(recorded, run)],
+            "{name}: request {}",
+            index + 2
+        );
+        assert_eq!(names(&results[0]), names(recorded), "{name}");
+    }
+    let result = run.result();
+    assert_success(&result, requests as i64, name);
+    let denials = &expect["stdoutJson"]["permission_denials"];
+    assert_eq!(
+        result["permission_denials"],
+        rooted_denials(denials, run),
+        "{name}"
+    );
+}
+
+/// authorization/edit-write-remaining-print.json: a Write of a new file outside the workspace is
+/// denied in both modes, acceptEdits accepting writes inside the workspace only, and makes
+/// nothing. An Edit of a file the Session never read is no read-first error: the default mode
+/// denies it as any write, and acceptEdits runs it, its result without the 'file state is
+/// current' note that an Edit after a Read carries. An Edit whose old_string equals its
+/// new_string fails its input check before the permission check in both modes, unlisted, and
+/// MultiEdit is no tool of this build. The files keep their bytes but for the Edit that ran.
+/// Ryuzi adds no reminder to keep the user updated after five silent calls (P22 clearance).
+#[test]
+fn print_edit_and_write_remaining_cases_decide_as_measured() {
+    let fixture = common::fixture("authorization/edit-write-remaining-print.json");
+    let calls = [
+        (
+            "toolu_c08_090301",
+            "Write",
+            r#"{"file_path": "{root}\\outside\\new.txt", "content": "outside note\n"}"#,
+        ),
+        (
+            "toolu_c08_090302",
+            "Edit",
+            r#"{"file_path": "{ws}\\existing.txt", "old_string": "old line", "new_string": "edited line"}"#,
+        ),
+        (
+            "toolu_c08_090303",
+            "Read",
+            r#"{"file_path": "{ws}\\same.txt"}"#,
+        ),
+        (
+            "toolu_c08_090304",
+            "Edit",
+            r#"{"file_path": "{ws}\\same.txt", "old_string": "same line", "new_string": "same line"}"#,
+        ),
+        (
+            "toolu_c08_090305",
+            "MultiEdit",
+            r#"{"file_path": "{ws}\\same.txt", "edits": [{"old_string": "same line", "new_string": "multi line"}]}"#,
+        ),
+    ];
+    let setup = Setup {
+        trusted: true,
+        files: vec![
+            ("ws/existing.txt", "old line\n"),
+            ("ws/same.txt", "same line\n"),
+        ],
+        folders: vec!["root/outside"],
+        ..Setup::default()
+    };
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let expect = &case["expect"];
+        let argv = case["argv"].strings();
+        let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let run = ToolRun::new(&argv, &setup, |ws| queued(&calls, ws));
+        assert_p22_case(&run, expect, 0, 6, name);
+        let files = &expect["filesAfterExit"];
+        for file in ["existing.txt", "same.txt"] {
+            assert_eq!(
+                fs::read_to_string(run.dirs.workspace.join(file)).unwrap(),
+                files[file].str(),
+                "{name}: {file}"
+            );
+        }
+        let outside = fs::read_dir(run.dirs.harness().join("outside")).unwrap();
+        assert_eq!(outside.count(), 0, "{name}: nothing is made outside");
+    }
+}
+
+/// authorization/write-over-and-edit-failures-print.json: Edit's input checks come before the
+/// permission check. A missing old_string and a non-unique one without replace_all fail alike in
+/// both modes, unlisted and changing nothing; the calls that pass them are denied in the default
+/// mode and run in acceptEdits, where replace_all replaces every occurrence and says so. Each
+/// echoed Edit input carries replace_all first. The fixture's first call, a Write over a file the
+/// Session never read, is P20's (P22 clearance) and is left out of the acceptEdits run, whose
+/// requests and turns are one fewer.
+#[test]
+fn print_edit_input_checks_come_before_the_permission_check() {
+    let fixture = common::fixture("authorization/write-over-and-edit-failures-print.json");
+    let calls = [
+        (
+            "toolu_c08_080601",
+            "Write",
+            r#"{"file_path": "{ws}\\unread.txt", "content": "unread replaced\n"}"#,
+        ),
+        (
+            "toolu_c08_080602",
+            "Read",
+            r#"{"file_path": "{ws}\\existing.txt"}"#,
+        ),
+        (
+            "toolu_c08_080603",
+            "Write",
+            r#"{"file_path": "{ws}\\existing.txt", "content": "new line\n"}"#,
+        ),
+        (
+            "toolu_c08_080604",
+            "Read",
+            r#"{"file_path": "{ws}\\multi.txt"}"#,
+        ),
+        (
+            "toolu_c08_080605",
+            "Edit",
+            r#"{"file_path": "{ws}\\multi.txt", "old_string": "absent text", "new_string": "y = 2"}"#,
+        ),
+        (
+            "toolu_c08_080606",
+            "Edit",
+            r#"{"file_path": "{ws}\\multi.txt", "old_string": "x = 1", "new_string": "x = 2"}"#,
+        ),
+        (
+            "toolu_c08_080607",
+            "Edit",
+            r#"{"file_path": "{ws}\\multi.txt", "old_string": "x = 1", "new_string": "x = 2", "replace_all": true}"#,
+        ),
+    ];
+    let setup = Setup {
+        trusted: true,
+        files: vec![
+            ("ws/unread.txt", "unread original\n"),
+            ("ws/existing.txt", "old line\n"),
+            ("ws/multi.txt", "x = 1\nx = 1\n"),
+        ],
+        ..Setup::default()
+    };
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let expect = &case["expect"];
+        let argv = case["argv"].strings();
+        let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let from = usize::from(argv.contains(&"acceptEdits"));
+        let run = ToolRun::new(&argv, &setup, |ws| queued(&calls[from..], ws));
+        assert_p22_case(&run, expect, from, 8 - from, name);
+        let files = &expect["filesAfterExit"];
+        for file in ["existing.txt", "multi.txt"] {
+            assert_eq!(
+                fs::read_to_string(run.dirs.workspace.join(file)).unwrap(),
+                files[file].str(),
+                "{name}: {file}"
+            );
+        }
+        let last = run.bodies().pop().unwrap();
+        let edits: Vec<Json> = last["messages"]
+            .array()
+            .iter()
+            .filter(|message| message["role"].str() == "assistant")
+            .flat_map(|message| message["content"].array())
+            .filter(|block| block.get("name").map(Json::str) == Some("Edit"))
+            .cloned()
+            .collect();
+        assert_eq!(edits.len(), 3, "{name}");
+        for edit in &edits {
+            assert_eq!(names(&edit["input"])[0], "replace_all", "{name}");
+        }
+    }
+}
