@@ -18,11 +18,15 @@ Clearance: recorded
 
 Integrated: pending
 
-Blocked by: [Milestone entry](../../../plans/README.md); [P21: Read or search permitted files](35-read-or-search-permitted-files.md); [P13: Recover a Session without repeating an Action](27-recover-a-session-without-repeating-an-action.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md). P21 and P13 are integrated at 0337d40c77f0315127c6b93f08745a56d4a18186, on `main` at 83ec7f1, which this cycle builds on. Wave 10's clearances cover only the entries their files name, each with its narrowed and unverified parts: [P22.json](../clearances/P22.json) (the remaining Edit and Write cases in print mode), [P22-interactive-previews.json](../clearances/P22-interactive-previews.json) (the interactive Edit and Write prompts, their previews and the rows after Yes and No), [P22-edit-failures.json](../clearances/P22-edit-failures.json) (the Edit failures and previews of write-over-and-edit-failures, without its Write over an unread file, which is P20's) and [P22-stale-and-unknown.json](../clearances/P22-stale-and-unknown.json) (Delivery box 1: a stale preview, a denial and an unknown outcome). Every other P22 entry stays blocked on its own clearance.
+Blocked by: [Milestone entry](../../../plans/README.md); [P21: Read or search permitted files](35-read-or-search-permitted-files.md); [P13: Recover a Session without repeating an Action](27-recover-a-session-without-repeating-an-action.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md). P21 and P13 are integrated at 0337d40c77f0315127c6b93f08745a56d4a18186, on `main` at 83ec7f1, which this cycle builds on. Wave 10's clearances cover only the entries their files name, each with its narrowed and unverified parts: [P22.json](../clearances/P22.json) (the remaining Edit and Write cases in print mode), [P22-interactive-previews.json](../clearances/P22-interactive-previews.json) (the interactive Edit and Write prompts, their previews and the rows after Yes and No), [P22-edit-failures.json](../clearances/P22-edit-failures.json) (the Edit failures and previews of write-over-and-edit-failures, with its Write over an unread file since fix round 2) and [P22-stale-and-unknown.json](../clearances/P22-stale-and-unknown.json) (Delivery box 1: a stale preview, a denial and an unknown outcome). Every other P22 entry stays blocked on its own clearance.
 
 ## Delivery
 
-- [ ] Per edit/write operation, compare proposed target/diff and final disk bytes. A denial, a deny rule's refusal included, leaves the file untouched. A stale preview leaves it untouched, except where the comparator makes an Edit again on the changed file because its old_string is there once (measured, evidence `ff0687ae-07e4-4d0a-95fc-ca48abef8fc2`). An unknown outcome is not replayed. (Restated on 2026-12-13 from "A stale preview or denial leaves the file untouched; an unknown outcome is not replayed.", which the measurement refines.)
+- [ ] Per edit/write operation, compare proposed target/diff and final disk bytes. A denial, a deny rule's refusal included, leaves the file untouched. A stale preview leaves it untouched, except where the comparator makes the change on the changed file:
+  - an Edit whose old_string is there once is made again on it (measured, evidence `ff0687ae-07e4-4d0a-95fc-ca48abef8fc2`);
+  - a Write of a file the Session never read writes its content over what the file holds now, also over a file made while its Create prompt was open, where the Session may read that file without asking (measured, evidence `d9f504d6-edd5-4b44-b7e2-e21ae4159e55` and `8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc`, case stale-write-new).
+
+  An unknown outcome is not replayed. (Restated on 2026-12-13 from "A stale preview or denial leaves the file untouched; an unknown outcome is not replayed.", which the measurements refine; the Write exception added in fix round 2.)
 - [ ] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
 
 Contract tracks: [C06](06-characterize-session-lifecycle.md), [C08](08-characterize-action-authorization.md). A track being open or partially measured is not clearance for this slice.
@@ -114,3 +118,67 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
     - [C08](08-characterize-action-authorization.md), Measurement: the checks before a file is read, a file changed after its Read, stale-edit-many and stale-write-new, Yes on the folder grant and plain Yes.
   - Outside this branch: the main checkout holds an untracked, empty src/domain/patch.rs (seen by both reviews). It is not touched here; the Integrate phase must remove it before it merges this branch.
   - Checks at `0a1d16e`, with `RYUZI_TEST_ROOT`, `TEMP` and `TMP` under the probe folder: `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` are clean; `cargo test --locked` passes (674 passed, 111 ignored, 0 failed; 516 in the binary and 29 in tool_loop). The ignored terminal lanes were not run.
+- 2026-12-13, wave 10 fix round 2 (workflow under owner delegation), on p22/w10-p22-edit-write-remainder.
+  - Independent checks so far:
+    - the parity check, evidence `d9f504d6-edd5-4b44-b7e2-e21ae4159e55`, checked `602ca8a`;
+    - the spec review checked `5fa430a`;
+    - `0a1d16e` has had no independent parity check: evidence `1fc9bdc6-16e6-4afd-8bdd-a50e6742b6a4` was the implementer's own run, on the uncommitted tree that became `0a1d16e`;
+    - nor have this round's commits: `8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc` below is the implementer's own run.
+  - The spec review of `5fa430a` asked for changes.
+    - Blocking: the records of a file made during a Create prompt (stale-write-new) were wrong. P22-stale-and-unknown.json stated the Write's stale rule generally. Its `unverified.fileNew` said no file change is made in either program, which is false, and blamed P20's guard alone. Delivery box 1 named only the Edit's exception, and ticket 34's routed item would have misled P20.
+    - Minor:
+      - screen comparisons at 120x40 labelled S4, not S2, and the reopened rows called outside S3 and S4;
+      - strings from static reading only;
+      - "in every mode" claims beyond what was measured, the no-change order among them, which check()'s doc comment called measured;
+      - no independent check of `0a1d16e`.
+  - Code. This round makes the Write write as measured instead of restating the records around P20's guard.
+    - `a26ce73`:
+      - A Write is judged against the Session's read of its file, not its proposal. Over a file made while its Create prompt was open, an unread Write writes its content and reports the update.
+      - The read-first refusal of a Write and of an Edit follows the comparator's rule, by static reading of `chunk-apeq4vjx.js`. The refusal comes at the check and again at the run, before the permission decision, and only where the Session may not read the file without asking: outside the working directories in the default mode and acceptEdits, and under a Read ask rule. P20's run-time guard is gone, so the Write over unread.txt in write-over-and-edit-failures-print runs in acceptEdits.
+      - check()'s doc comment now separates what was measured from the static reading.
+      - Tests first:
+        - the shell test's new stale-write-new case and three print tests failed before the change: the fixture's acceptEdits run with all eight calls, bypassPermissions with the unread Write, and add-dir-120x40-and-print's print-accept-edits-not-added;
+        - two unit tests were added.
+    - `dc8a72a`: an Edit refused for a file the Session never read draws 'File must be read first', as the differential measured. A shell test failed before the change.
+    - `b51c2ba`: a shell test pins Yes on an unread Write's Overwrite prompt. Doc comments cite the differential.
+  - Differential, evidence `8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc`, Ryuzi built from clean trees: `a26ce73` for every case, and `dc8a72a` for refusal-rows runs 3-4. Conditions:
+    - the comparator's sha256 checked before the first run, before the second refusal-rows batch and after the last
+    - two runs per side, three for stale-write-new
+    - a refusing logger on the node's assigned port, which logged no connection
+    - the git egress guard, with no stub line
+    - no credential added or removed, and no non-loopback connection
+    - every process ended; the probe folder removed
+  - Results:
+    - Print:
+      - failures-bypassPermissions with all seven calls; outside-default, outside-acceptEdits and outside-bypassPermissions, an unread Edit then Write of a file outside; askrule-acceptEdits, an unread Write then Edit under 'Read(ask/**)'.
+      - Every tool_result, the result object, the exit status, stderr and the files matched.
+      - The comparator refuses the unread calls with the read-first text except in bypassPermissions, where they run.
+    - Interactive, 120x40:
+      - stale-write-new, unread-overwrite and refusal-rows.
+      - Every tool_result and file matched, and every row but the blinking dot, the turn summary and the narrowed effort notice. At `a26ce73` there was one exception, 'File must be read first', which `dc8a72a` fixed and runs 3-4 matched.
+    - The turn summary after a prompt, untimed, ranged 0-1 s on the comparator and 3-9 s on Ryuzi. This is already open in ticket 34.
+  - Records, in this commit:
+    - [P22-stale-and-unknown.json](../clearances/P22-stale-and-unknown.json):
+      - the Write's stale rule restated;
+      - stale-write-new moved to `outsideFixture.fileNew` as matched;
+      - a file made outside during the prompt is unverified (static reading);
+      - the seams are now S2, S3 and S4, with the reopened rows S2, measured and not claimed.
+    - [P22-interactive-previews.json](../clearances/P22-interactive-previews.json):
+      - seam S2;
+      - the unread Overwrite and the three refusal rows measured;
+      - unverified: the static rows that remain, and the rows of a deny rule's refusal.
+    - [P22-edit-failures.json](../clearances/P22-edit-failures.json):
+      - seam S2;
+      - the unread Write is included, and `narrowed.unreadWrite` is removed.
+    - [P22.json](../clearances/P22.json):
+      - condition (4), the read-first rule;
+      - modes stated as measured;
+      - unverified: plan mode and dontAsk, the no-change order, the interactive deny rows, .ipynb and the comparator's server-side model list;
+      - `outsideFixture.unreadRefused`.
+    - Delivery box 1 restated, above, with the Write's exception.
+  - Routed:
+    - [P20](34-approve-or-deny-a-particular-action.md), Delivery: the unread-Write item restated as a correction of P20.json's `writeOverExisting`, which still says Ryuzi refuses that Write. P22 does not edit P20's clearance.
+    - [C08](08-characterize-action-authorization.md), Measurement: the unread Write and Edit as a fixture, the modes and rules left unmeasured, and the stale-write-new and bypassPermissions items updated.
+  - Outside this branch: the main checkout holds an untracked, empty src/domain/patch.rs and uncommitted edits to src/adapters/input/tui/conversation.rs and src/application/tools.rs. None of this was written by this node, and none of it is touched here; the Integrate phase must resolve them before it merges this branch.
+  - Checks at `b51c2ba`, with `RYUZI_TEST_ROOT`, `TEMP` and `TMP` under the probe folder: `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` are clean; `cargo test --locked` passes (679 passed, 111 ignored, 0 failed; 520 in the binary and 30 in tool_loop). The ignored terminal lanes were not run.
+    - One earlier full run, at `a26ce73`'s tree, had five Bash-running tests of tool_loop fail with Git Bash's 'could not find /tmp' warning. Its tool_loop binary passed alone right after.
