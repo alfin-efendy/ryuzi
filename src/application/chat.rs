@@ -3,6 +3,8 @@
 //! print mode and tests drive the same use cases; only the Provider adapters and the credential
 //! store differ.
 
+mod routing;
+use routing::{Attempts, ComboRun};
 use std::fmt;
 use std::sync::Arc;
 
@@ -81,10 +83,13 @@ pub enum Delta {
     ToolUse(ToolUse),
 }
 
-/// A secret that gives access to a Provider. Only API keys exist so far.
+/// A key or a Ryuzi-owned authorization. Neither appears in Debug output.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Credential {
     secret: String,
+    pub authorization: Option<Arc<serde_json::Value>>,
+    pub account_id: Option<String>,
+    pub revision: Option<String>,
 }
 
 /// How the use of a credential is billed.
@@ -92,21 +97,53 @@ pub struct Credential {
 pub enum Billing {
     /// By API usage, as an API key is.
     ApiUsage,
+    ChatGpt,
+    Public,
+    Mixed,
 }
 
 impl Credential {
     pub fn api_key(secret: impl Into<String>) -> Credential {
         Credential {
             secret: secret.into(),
+            authorization: None,
+            account_id: None,
+            revision: None,
+        }
+    }
+
+    pub fn chatgpt(data: serde_json::Value, id: Option<String>) -> Result<Self, StoreError> {
+        if !data["access_token"]
+            .as_str()
+            .is_some_and(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_graphic()))
+        {
+            return Err(StoreError("Invalid ChatGPT authorization.".into()));
+        }
+        Ok(Self {
+            secret: String::new(),
+            authorization: Some(Arc::new(data)),
+            account_id: id,
+            revision: None,
+        })
+    }
+
+    pub fn method(&self) -> &'static str {
+        if self.authorization.is_some() {
+            "oauth"
+        } else {
+            "api_key"
+        }
+    }
+
+    fn saved_source(&self) -> Source {
+        match &self.authorization {
+            Some(data) => Source::ChatGpt(data["expires_at"].as_u64()),
+            None => Source::Saved,
         }
     }
 
     pub fn secret(&self) -> &str {
         &self.secret
-    }
-
-    pub fn billing(&self) -> Billing {
-        Billing::ApiUsage
     }
 }
 
@@ -119,6 +156,15 @@ impl fmt::Debug for Credential {
 /// Where saved credentials are kept, one per Provider (ADR 0002). A credential that cannot be
 /// protected, read or removed is an error, never a fallback.
 pub trait CredentialStore: Send {
+    /// A fresh rate-limit reading for this saved revision and Model, when known.
+    fn quota(
+        &self,
+        _provider: &str,
+        _key: &Credential,
+        _model: &str,
+    ) -> Option<crate::application::combo::QuotaSnapshot> {
+        None
+    }
     /// The credential saved for `provider`, if there is one.
     fn load(&self, provider: &str) -> Result<Option<Credential>, StoreError>;
     /// Saves `credential` for `provider` in place of any it had; the others stay.
@@ -145,6 +191,7 @@ pub enum Source {
     Environment(String),
     /// The credential store.
     Saved,
+    ChatGpt(Option<u64>),
 }
 
 /// A Provider's access as `auth status` reports it: its credential's source, if it has one, or
@@ -218,6 +265,7 @@ pub enum Refused {
 /// A request that passed the check, ready to be sent on any thread: a submitted prompt's, or a
 /// helper's.
 pub struct Outgoing {
+    attempts: Option<Attempts>,
     provider: Arc<dyn Provider>,
     credential: Credential,
     pub request: Request,
@@ -240,13 +288,7 @@ impl Outgoing {
         delta: &mut dyn FnMut(Delta),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
-        self.provider.stream(
-            &self.request,
-            &self.credential,
-            delta,
-            &mut |_| {},
-            interrupt,
-        )
+        self.continue_with(&self.request.messages, delta, &mut |_| {}, interrupt)
     }
 
     /// Sends `messages` in place of the request's, to the same recipient and Model with the same
@@ -264,6 +306,9 @@ impl Outgoing {
             messages: messages.to_vec(),
             ..self.request.clone()
         };
+        if let Some(attempts) = &self.attempts {
+            return attempts.send(request, delta, event, interrupt);
+        }
         self.provider
             .stream(&request, &self.credential, delta, event, interrupt)
     }
@@ -281,6 +326,11 @@ impl fmt::Debug for Outgoing {
 /// The chat's Providers, its credentials, the Providers the user has access to with their
 /// catalogs, and the Session.
 pub struct Chat {
+    subscription: bool,
+    selected_accounts: Vec<(String, String, Credential)>,
+    /// A change to the default in another terminal applies to a future Session.
+    defaults: Vec<(String, Credential)>,
+    combo: Option<ComboRun>,
     providers: Vec<Arc<dyn Provider>>,
     store: Box<dyn CredentialStore>,
     /// Credentials from the environment, for this process only, each with its variable: they
@@ -297,6 +347,10 @@ pub struct Chat {
 impl Chat {
     pub fn new(providers: Vec<Arc<dyn Provider>>, store: Box<dyn CredentialStore>) -> Chat {
         Chat {
+            subscription: false,
+            selected_accounts: Vec::new(),
+            defaults: Vec::new(),
+            combo: None,
             providers,
             store,
             environment: Vec::new(),
@@ -310,6 +364,15 @@ impl Chat {
     /// Offers `tools` with every submitted prompt from now on.
     pub fn offer(&mut self, tools: Vec<ToolSpec>) {
         self.tools = tools;
+    }
+
+    pub fn register_public(&mut self, provider: Arc<dyn Provider>) {
+        let id = provider.id().to_owned();
+        if self.provider(&id).is_none() {
+            self.providers.push(provider);
+        }
+        self.use_environment(&id, "public", Credential::api_key("public"));
+        let _ = self.login(&id);
     }
 
     /// Sends `context` with every submitted prompt from now on.
@@ -345,6 +408,13 @@ impl Chat {
     /// The credential `provider` uses and where it comes from: the environment's before a saved
     /// one (ADR 0010).
     fn credential(&self, provider: &str) -> Result<Option<(Credential, Source)>, StoreError> {
+        if let Some((_, _, key)) = self
+            .selected_accounts
+            .iter()
+            .find(|(p, _, _)| p == provider)
+        {
+            return Ok(Some((key.clone(), key.saved_source())));
+        }
         let environment = self.environment.iter().find(|(id, _, _)| id == provider);
         if let Some((_, variable, credential)) = environment {
             return Ok(Some((
@@ -352,10 +422,13 @@ impl Chat {
                 Source::Environment(variable.clone()),
             )));
         }
-        Ok(self
-            .store
-            .load(provider)?
-            .map(|credential| (credential, Source::Saved)))
+        if let Some((_, key)) = self.defaults.iter().find(|(p, _)| p == provider) {
+            return Ok(Some((key.clone(), key.saved_source())));
+        }
+        Ok(self.store.load(provider)?.map(|credential| {
+            let source = credential.saved_source();
+            (credential, source)
+        }))
     }
 
     /// Whether `provider` has a credential to log in with, from the environment or saved.
@@ -375,6 +448,11 @@ impl Chat {
                     .map(|found| found.map(|(_, source)| source)),
             })
             .collect()
+    }
+
+    /// A catalog operation must observe the same account and environment approval as a Turn.
+    pub fn catalog_credential(&self, provider: &str) -> Result<Option<Credential>, StoreError> {
+        Ok(self.credential(provider)?.map(|(key, _)| key))
     }
 
     /// Logs in to `provider` with its credential and reads its catalog; no Session content is
@@ -403,6 +481,15 @@ impl Chat {
             catalog.models.as_deref(),
             catalog.default.as_deref(),
         );
+        if provider == "openai" {
+            self.subscription = credential.authorization.is_some();
+        }
+        if credential.account_id.is_some()
+            && !self.selected_accounts.iter().any(|(p, _, _)| p == provider)
+        {
+            self.defaults.retain(|(p, _)| p != provider);
+            self.defaults.push((provider.to_owned(), credential));
+        }
         self.access.retain(|(id, _)| id != provider);
         self.access.push((provider.to_owned(), catalog));
         Ok(LoggedIn { name, login })
@@ -441,6 +528,7 @@ impl Chat {
                 name,
                 reason: error.0,
             })?;
+        self.defaults.retain(|(p, _)| p != provider);
         self.login(provider)
     }
 
@@ -448,6 +536,21 @@ impl Chat {
     /// no longer used in this process, and its access goes, with an Active Model there; the
     /// history stays. A saved credential that cannot be removed changes nothing.
     pub fn logout(&mut self, provider: &str) -> Result<(), LogoutError> {
+        let changed = self.defaults.iter().any(|(p, old)| {
+            p == provider && !matches!(
+                self.store.load(provider),
+                Ok(Some(current)) if current.account_id == old.account_id && current.revision == old.revision
+            )
+        });
+        if changed
+            || self.combo.is_some()
+            || self.selected_accounts.iter().any(|(p, _, _)| p == provider)
+        {
+            return Err(LogoutError::NotRemoved {
+                name: provider.to_owned(),
+                reason: "Specify the saved account with /logout PROVIDER LABEL.".into(),
+            });
+        }
         let name = self
             .name(provider)
             .ok_or_else(|| LogoutError::UnknownProvider(provider.to_owned()))?
@@ -459,9 +562,51 @@ impl Chat {
                 reason: error.0,
             })?;
         self.environment.retain(|(id, _, _)| id != provider);
+        self.defaults.retain(|(p, _)| p != provider);
         self.access.retain(|(id, _)| id != provider);
         self.session.lose(provider);
         Ok(())
+    }
+
+    pub fn account_removed(&mut self, provider: &str, id: &str) {
+        let selected = self
+            .selected_accounts
+            .iter()
+            .find(|(p, _, _)| p == provider);
+        let current = selected.map(|(_, _, key)| key).or_else(|| {
+            self.defaults
+                .iter()
+                .find(|(p, _)| p == provider)
+                .map(|(_, key)| key)
+        });
+        let active = current.and_then(|key| key.account_id.as_deref()) == Some(id);
+        self.defaults
+            .retain(|(p, key)| p != provider || key.account_id.as_deref() != Some(id));
+        if active || self.combo.is_some() {
+            self.combo = None;
+            self.selected_accounts.retain(|(p, _, _)| p != provider);
+            self.access.retain(|(p, _)| p != provider);
+            self.session.lose(provider);
+        }
+    }
+
+    pub fn select_account(
+        &mut self,
+        provider: &str,
+        label: &str,
+        key: Credential,
+    ) -> Result<LoggedIn, LoginError> {
+        let prior = self.selected_accounts.clone();
+        self.selected_accounts.retain(|(p, _, _)| p != provider);
+        self.selected_accounts
+            .push((provider.into(), label.into(), key));
+        let result = self.login(provider);
+        if result.is_err() {
+            self.selected_accounts = prior;
+        } else {
+            self.combo = None;
+        }
+        result
     }
 
     /// A logout that names no Provider (ADR 0035): of the active Provider, the Active Model's, as
@@ -556,6 +701,7 @@ impl Chat {
     /// An explicit selection from the shell, which can ask for consent.
     pub fn choose(&mut self, selected: &str) -> Result<Choice, Unresolved> {
         let model = self.resolve(selected)?;
+        self.combo = None;
         Ok(self.session.choose(model))
     }
 
@@ -602,15 +748,27 @@ impl Chat {
     /// to the Active Model.
     pub fn submit(&mut self, prompt: &str) -> Result<Outgoing, Denied> {
         let recipient = self.session.recipient()?;
-        let (provider, credential) = self.route(&recipient)?;
+        let attempts = self
+            .combo
+            .as_mut()
+            .map(|c| c.attempts(self.session.is_empty(), self.store.as_ref()))
+            .transpose()?;
+        let (provider, credential, model_id) = if let Some(a) = &attempts {
+            let (p, c, id) = a.first();
+            (p, c, Some(id))
+        } else {
+            let (p, c) = self.route(&recipient)?;
+            (p, c, None)
+        };
         let mut messages = self.session.history().to_vec();
         let model = self.session.submit(prompt, &recipient)?;
         messages.push(Message::User(prompt.to_owned()));
         Ok(Outgoing {
+            attempts,
             provider,
             credential,
             request: Request {
-                model: model.id,
+                model: model_id.unwrap_or(model.id),
                 messages,
                 tools: self.tools.clone(),
                 context: self.context.clone(),
@@ -631,6 +789,7 @@ impl Chat {
         let (provider, credential) = self.route(recipient)?;
         let model = self.session.dispatch(recipient)?;
         Ok(Outgoing {
+            attempts: None,
             provider,
             credential,
             request: Request {
@@ -670,12 +829,14 @@ impl Chat {
     /// The running Turn's reply completed as `reply`.
     pub fn finish(&mut self, reply: &str) {
         self.session.complete(reply);
+        self.sync_combo();
     }
 
     /// The running Turn completed, adding `messages` after its prompt: its replies' blocks and
     /// the results that answered their tool uses.
     pub fn finish_with(&mut self, messages: Vec<Message>) {
         self.session.complete_with(messages);
+        self.sync_combo();
     }
 
     /// The running Turn ended without a reply.
@@ -703,7 +864,6 @@ impl Chat {
         self.session.pending()
     }
 
-    #[cfg(test)]
     pub fn history(&self) -> &[Message] {
         self.session.history()
     }
@@ -713,11 +873,16 @@ impl Chat {
     /// 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa, x-model-no-key).
     pub fn billing(&self) -> Option<Billing> {
         self.session.model_id()?;
-        let credential = match self.session.active() {
-            Some(active) => self.credential(&active.provider).ok().flatten(),
-            None => None,
-        };
-        Some(credential.map_or(Billing::ApiUsage, |(credential, _)| credential.billing()))
+        if let Some(combo) = &self.combo {
+            return Some(combo.billing());
+        }
+        if self.active().is_some_and(|m| m.provider == "opencode-free") {
+            return Some(Billing::Public);
+        }
+        if self.subscription && self.active().is_some_and(|m| m.provider == "openai") {
+            return Some(Billing::ChatGpt);
+        }
+        Some(Billing::ApiUsage)
     }
 }
 

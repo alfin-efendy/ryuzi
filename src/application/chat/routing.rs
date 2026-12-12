@@ -1,0 +1,307 @@
+//! A Turn has a bounded list of destinations. Pin the first responder for tools.
+use super::*;
+use crate::application::combo::{Combo, SelectionState, Strategy, TargetStatus};
+use std::collections::HashMap;
+use std::hash::{BuildHasher, Hasher, RandomState};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, SystemTime};
+
+#[derive(Default)]
+struct Runtime {
+    state: SelectionState,
+    slots: HashMap<String, usize>,
+    limited_until: HashMap<String, SystemTime>,
+}
+
+fn account(provider: &str, id: Option<&str>) -> String {
+    format!("{provider}:{}", id.unwrap_or("public"))
+}
+
+#[derive(Clone)]
+struct Destination {
+    account: String,
+    provider: Arc<dyn Provider>,
+    model: String,
+    key: Credential,
+}
+
+pub(super) struct ComboRun {
+    combo: Combo,
+    destinations: Vec<Destination>,
+    runtime: Arc<Mutex<Runtime>>,
+    pending: Option<Attempts>,
+    approved: Option<Attempts>,
+    last: Arc<AtomicUsize>,
+}
+
+pub(super) struct Attempts {
+    runtime: Arc<Mutex<Runtime>>,
+    next: Mutex<Option<SelectionState>>,
+    routes: Vec<(usize, Destination)>,
+    current: AtomicUsize,
+    last: Arc<AtomicUsize>,
+}
+
+impl Chat {
+    pub fn pending_combo(&self) -> Option<String> {
+        let run = self.combo.as_ref()?;
+        let t = run
+            .combo
+            .targets
+            .get(run.pending.as_ref()?.routes.first()?.0)?;
+        Some(format!(
+            "{}::{} ({})",
+            t.provider,
+            t.model,
+            t.account.as_deref().unwrap_or("public")
+        ))
+    }
+
+    pub fn answer_combo(&mut self, accept: bool) {
+        if let Some(run) = &mut self.combo {
+            run.approved = run.pending.take().filter(|_| accept);
+        }
+    }
+    pub(super) fn sync_combo(&mut self) {
+        if let Some(model) = self.combo_model() {
+            self.session.record_responder(model);
+        }
+    }
+    pub fn select_combo(
+        &mut self,
+        combo: Combo,
+        keys: Vec<Credential>,
+    ) -> Result<ModelRef, String> {
+        if !self.session.is_empty() {
+            return Err(
+                "Start a new Session before selecting a Combo with different recipients.".into(),
+            );
+        }
+        if combo.targets.len() != keys.len() || keys.is_empty() {
+            return Err("Missing Combo accounts.".into());
+        }
+        let destinations = combo
+            .targets
+            .iter()
+            .zip(keys)
+            .map(|(t, key)| {
+                let provider = self
+                    .provider(&t.provider)
+                    .cloned()
+                    .ok_or_else(|| format!("Unknown provider: {}", t.provider))?;
+                Ok(Destination {
+                    account: account(&t.provider, t.account.as_deref()),
+                    provider,
+                    model: t.model.clone(),
+                    key,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let first = &destinations[0];
+        let model = ModelRef {
+            provider: first.provider.id().to_owned(),
+            id: first.model.clone(),
+        };
+        let catalog = first.provider.connect(&first.key)?;
+        self.access.retain(|(p, _)| *p != model.provider);
+        self.access.push((model.provider.clone(), catalog));
+        self.session.choose(model.clone());
+        self.combo = Some(ComboRun {
+            combo,
+            destinations,
+            runtime: Arc::default(),
+            pending: None,
+            approved: None,
+            last: Arc::new(AtomicUsize::new(usize::MAX)),
+        });
+        Ok(model)
+    }
+
+    pub fn combo_model(&self) -> Option<ModelRef> {
+        let run = self.combo.as_ref()?;
+        let d = run.destinations.get(run.last.load(Ordering::Acquire))?;
+        Some(ModelRef {
+            provider: d.provider.id().into(),
+            id: d.model.clone(),
+        })
+    }
+}
+
+impl ComboRun {
+    pub(super) fn billing(&self) -> Billing {
+        let billing = |d: &Destination| {
+            if d.provider.id() == "opencode-free" {
+                Billing::Public
+            } else if d.key.authorization.is_some() {
+                Billing::ChatGpt
+            } else {
+                Billing::ApiUsage
+            }
+        };
+        let first = billing(&self.destinations[0]);
+        if self.destinations.iter().all(|d| billing(d) == first) {
+            first
+        } else {
+            Billing::Mixed
+        }
+    }
+
+    pub(super) fn attempts(
+        &mut self,
+        empty: bool,
+        store: &dyn CredentialStore,
+    ) -> Result<Attempts, Denied> {
+        if let Some(plan) = self.approved.take() {
+            return Ok(plan);
+        }
+        let runtime = self.runtime.lock().unwrap();
+        let now = SystemTime::now();
+        let selection = runtime.state.select(
+            &self.combo,
+            now,
+            |t| {
+                let key = account(&t.provider, t.account.as_deref());
+                if runtime
+                    .limited_until
+                    .get(&key)
+                    .is_some_and(|until| *until > now)
+                {
+                    return None;
+                }
+                Some(TargetStatus {
+                    quota: match self.combo.strategy {
+                        Strategy::QuotaShare | Strategy::ResetAware | Strategy::QuotaWeighted => {
+                            self.destinations
+                                .iter()
+                                .find(|d| d.account == key && d.model == t.model)
+                                .and_then(|d| store.quota(&t.provider, &d.key, &t.model))
+                        }
+                        _ => None,
+                    },
+                    in_flight: runtime.slots.get(&key).copied().unwrap_or_default(),
+                })
+            },
+            || {
+                let mut h = RandomState::new().build_hasher();
+                h.write_u8(1);
+                (h.finish() >> 11) as f64 / ((1u64 << 53) as f64)
+            },
+        );
+        let first = *selection.order.first().ok_or(Denied::NoModel)?;
+        let previous = self.last.load(Ordering::Acquire);
+        let mut next = runtime.state.clone();
+        next.record_dispatch(&selection, first);
+        let plan = Attempts {
+            routes: selection
+                .order
+                .iter()
+                .copied()
+                .take_while(|&i| empty || self.same_account(first, i))
+                .map(|i| (i, self.destinations[i].clone()))
+                .collect(),
+            current: AtomicUsize::new(0),
+            last: self.last.clone(),
+            runtime: self.runtime.clone(),
+            next: Mutex::new(Some(next)),
+        };
+        if !empty && !self.same_account(previous, first) {
+            self.pending = Some(plan);
+            return Err(Denied::OtherProvider {
+                recipient: self.combo.targets[first].provider.clone(),
+                active: self
+                    .combo
+                    .targets
+                    .get(previous)
+                    .map(|t| t.provider.clone())
+                    .unwrap_or_default(),
+            });
+        }
+        Ok(plan)
+    }
+    fn same_account(&self, i: usize, j: usize) -> bool {
+        self.combo.targets.get(i).is_some_and(|a| {
+            let b = &self.combo.targets[j];
+            a.provider == b.provider && a.account == b.account
+        })
+    }
+}
+
+impl Attempts {
+    pub(super) fn first(&self) -> (Arc<dyn Provider>, Credential, String) {
+        let d = &self.routes[0].1;
+        (d.provider.clone(), d.key.clone(), d.model.clone())
+    }
+    pub(super) fn send(
+        &self,
+        mut request: Request,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        let pinned = self.current.load(Ordering::Acquire);
+        for (slot, (index, d)) in self
+            .routes
+            .iter()
+            .enumerate()
+            .skip(pinned.saturating_sub(1))
+        {
+            if interrupt.is_set() {
+                return Err(TurnError::Interrupted);
+            }
+            request.model.clone_from(&d.model);
+            {
+                let mut runtime = self.runtime.lock().unwrap();
+                if let Some(next) = self.next.lock().unwrap().take() {
+                    runtime.state = next;
+                }
+                *runtime.slots.entry(d.account.clone()).or_default() += 1;
+            }
+            let content = std::cell::Cell::new(false);
+            let result = d.provider.stream(
+                &request,
+                &d.key,
+                &mut |part| {
+                    if !matches!(part, Delta::Retry(_) | Delta::Resent) {
+                        content.set(true);
+                    }
+                    delta(part)
+                },
+                &mut |e| {
+                    if !matches!(e, Event::Retry(_)) {
+                        content.set(true);
+                    }
+                    event(e)
+                },
+                interrupt,
+            );
+            {
+                let mut runtime = self.runtime.lock().unwrap();
+                *runtime.slots.get_mut(&d.account).unwrap() -= 1;
+                if let Err(TurnError::Answered(a)) = &result {
+                    if a.status == 429 {
+                        let reset = a.limit.as_ref().and_then(|l| l.reset).and_then(|s| {
+                            SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(s))
+                        });
+                        let after = a
+                            .retry_after
+                            .as_deref()
+                            .and_then(|s| s.parse().ok())
+                            .and_then(|s| SystemTime::now().checked_add(Duration::from_secs(s)));
+                        if let Some(until) = reset.or(after) {
+                            runtime.limited_until.insert(d.account.clone(), until);
+                        }
+                    }
+                }
+            }
+            let retry = matches!(&result,Err(TurnError::Answered(a)|TurnError::Overloaded(a)) if matches!(a.status,429|500..=599) && a.kind.as_deref()!=Some("FreeUsageLimitError"));
+            if pinned == 0 && retry && !content.get() && slot + 1 < self.routes.len() {
+                continue;
+            }
+            self.current.store(slot + 1, Ordering::Release);
+            self.last.store(*index, Ordering::Release);
+            return result;
+        }
+        Err(TurnError::Invalid("No eligible Combo destination.".into()))
+    }
+}

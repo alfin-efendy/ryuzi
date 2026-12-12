@@ -74,6 +74,11 @@ pub enum Effect {
     Transcript(Entry),
     /// Submits this prompt.
     Submit(String),
+    Effort {
+        level: String,
+        line: String,
+    },
+    AccountCommand(String),
     /// `/login <provider>`, typed as `line`.
     Login {
         provider: String,
@@ -246,8 +251,6 @@ pub struct Composer {
     history: Vec<String>,
     /// The history entry shown in place of the draft.
     browsing: Option<Browse>,
-    /// A Turn is running: Enter keeps a prompt in the draft.
-    busy: bool,
     /// More characters typed in the same write follow the next key.
     typing: bool,
     /// The draft's text before the characters of the write being typed, whose list is made
@@ -287,11 +290,6 @@ impl Composer {
         &self.draft
     }
 
-    /// Whether a Turn is running.
-    pub fn set_busy(&mut self, busy: bool) {
-        self.busy = busy;
-    }
-
     /// A withdrawn Turn's `prompt` comes back as the draft, the cursor at its end; a draft typed
     /// meanwhile stays instead.
     pub fn restore(&mut self, prompt: &str) {
@@ -322,6 +320,7 @@ impl Composer {
         let before = self.draft.text();
         let held = std::mem::take(&mut self.typing) && matches!(input, Input::Key(Key::Char(_)));
         let (effects, refresh) = match input {
+            Input::Key(Key::Enter) if before == "/setup" => (self.enter(), true),
             Input::Key(key) => match self.list_key(key) {
                 Some(taken) => taken,
                 None => (self.key(key, now, width), true),
@@ -750,8 +749,7 @@ impl Composer {
     /// another with its arguments; on a lone '/' the form of a command. Both clear the draft and
     /// keep its line in the history as typed, without its trailing spaces, unless the text after
     /// '/' holds secret-like text (fixtures/discovery/history-line-as-typed-120x40.json,
-    /// slash-args-row-120x40.json). Enter on other text submits it as a prompt, unless a Turn is
-    /// running.
+    /// slash-args-row-120x40.json). The shell queues prompts while a Turn runs.
     fn enter(&mut self) -> Vec<Effect> {
         if self.draft.before_cursor() == Some('\\') {
             self.draft.backspace();
@@ -761,7 +759,7 @@ impl Composer {
         let typed = self.draft.text();
         let text = typed.trim();
         let Some(line) = text.strip_prefix('/') else {
-            if text.is_empty() || self.busy {
+            if text.is_empty() {
                 return Vec::new();
             }
             let prompt = text.to_owned();
@@ -783,6 +781,15 @@ impl Composer {
         };
         if name.is_empty() {
             return Vec::new();
+        }
+        if matches!(
+            name,
+            "setup" | "account" | "quota" | "combo" | "models" | "test" | "reset-credit"
+        ) {
+            let action = Effect::AccountCommand(text.to_owned());
+            self.draft.clear();
+            self.list = None;
+            return history.into_iter().chain([action]).collect();
         }
         match self.catalog.find(name).cloned() {
             Some(command) => self.run(&command, name, args, history).unwrap_or_default(),
@@ -858,6 +865,10 @@ impl Composer {
             },
             ("logout", provider) => Effect::Logout {
                 provider: provider.to_owned(),
+                line: line.clone(),
+            },
+            ("effort", level) => Effect::Effort {
+                level: level.to_owned(),
                 line: line.clone(),
             },
             ("model", selector) if !selector.is_empty() => Effect::Model {
@@ -1289,14 +1300,10 @@ mod tests {
     }
 
     #[test]
-    fn enter_submits_a_prompt_unless_a_turn_runs() {
+    fn enter_submits_a_nonempty_prompt_to_the_shell() {
         let start = Instant::now();
         let mut composer = fresh();
-        composer.set_busy(true);
         typed(&mut composer, "  Say hello. ", start);
-        assert!(press(&mut composer, Key::Enter, start).is_empty());
-        assert_eq!(composer.draft().text(), "  Say hello. ");
-        composer.set_busy(false);
         assert_eq!(
             press(&mut composer, Key::Enter, start),
             [

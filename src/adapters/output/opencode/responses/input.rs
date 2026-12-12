@@ -1,0 +1,142 @@
+//! Encode a complete Turn without relying on a server-side response or conversation ID.
+
+use serde_json::{json, Value};
+
+use super::Access;
+use crate::application::chat::Request;
+use crate::domain::{
+    action::{Content, ToolResult},
+    session::Message,
+    turn::{reminder, TurnError},
+};
+
+pub(super) fn body(
+    request: &Request,
+    follow_up: Option<&str>,
+    streaming: bool,
+    access: Access<'_>,
+) -> Result<String, TurnError> {
+    let context = &request.context;
+    let chatgpt = matches!(access, Access::ChatGpt(..));
+    let instruction_role = if chatgpt { "developer" } else { "system" };
+    let mut input = Vec::new();
+    let mut first_prompt = true;
+    for message in &request.messages {
+        match message {
+            Message::User(prompt) => {
+                let first = std::mem::take(&mut first_prompt);
+                let text = if first && !context.reminders.is_empty() {
+                    format!("{}\n\n{prompt}", context.reminders.join("\n\n"))
+                } else {
+                    prompt.clone()
+                };
+                input.push(text_item("user", &text));
+                if let Some(environment) = context.environment.as_ref().filter(|_| first) {
+                    input.push(text_item(instruction_role, environment));
+                }
+            }
+            Message::Assistant(text) => input.push(text_item("assistant", text)),
+            Message::System(text) => input.push(text_item(instruction_role, text)),
+            Message::Attached(files) => {
+                let text = files
+                    .iter()
+                    .map(|file| file.result())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                input.push(text_item("user", &text));
+            }
+            Message::AssistantBlocks(blocks) => {
+                input.extend(blocks.iter().filter_map(|block| match block {
+                    Content::Text(text) => Some(text_item("assistant", text)),
+                    Content::ToolUse(call) => Some(json!({
+                        "type": "function_call",
+                        "call_id": call.id,
+                        "name": call.name,
+                        "arguments": json!(call.input).to_string(),
+                    })),
+                    _ => None,
+                }))
+            }
+            Message::UserBlocks(blocks) => {
+                // Send the full batch of call outputs before any follow-up context.
+                input.extend(blocks.iter().filter_map(|block| match block {
+                    Content::ToolResult(result) => Some(tool_output(result)),
+                    _ => None,
+                }));
+                input.extend(blocks.iter().filter_map(|block| match block {
+                    Content::Text(text) => Some(text_item("user", text)),
+                    _ => None,
+                }));
+            }
+        }
+    }
+    if let Some(follow_up) = follow_up {
+        input.push(text_item("user", &reminder(follow_up)));
+    }
+    let mut body = json!({
+        "model": request.model,
+        "stream": streaming,
+        "store": false,
+    });
+    if let Access::ChatGpt(_, Some(effort)) = access {
+        body["reasoning"] = json!({"effort":effort});
+    }
+    if !context.system.is_empty() {
+        body["instructions"] = json!(context
+            .system
+            .iter()
+            .map(|block| block.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n\n"));
+    }
+    if !request.tools.is_empty() {
+        let tools = request
+            .tools
+            .iter()
+            .map(|tool| {
+                let parameters: Value = serde_json::from_str(tool.schema).map_err(|_| {
+                    TurnError::Invalid(format!("Invalid schema for tool {}.", tool.name))
+                })?;
+                Ok(json!({
+                    "type": "function",
+                    "name": tool.name,
+                    "description": tool.description,
+                    "parameters": parameters,
+                    "strict": false,
+                }))
+            })
+            .collect::<Result<Vec<_>, TurnError>>()?;
+        if chatgpt {
+            input.insert(
+                0,
+                json!({ "type": "additional_tools", "role": "developer", "tools": tools }),
+            );
+        } else {
+            body["tools"] = json!(tools);
+        }
+    }
+    body["input"] = json!(input);
+    Ok(body.to_string())
+}
+
+fn text_item(role: &str, text: &str) -> Value {
+    json!({ "role": role, "content": text })
+}
+
+fn tool_output(result: &ToolResult) -> Value {
+    let output = if let Some(image) = &result.image {
+        let mut parts = Vec::new();
+        if !result.content.is_empty() {
+            parts.push(json!({ "type": "input_text", "text": result.content }));
+        }
+        parts.push(json!({
+            "type": "input_image",
+            "image_url": format!("data:{};base64,{}", image.media_type, image.data),
+            "detail": "auto",
+        }));
+        json!(parts)
+    } else {
+        json!(result.content)
+    };
+    json!({ "type": "function_call_output", "call_id": result.tool_use_id, "output": output })
+}

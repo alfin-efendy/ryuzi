@@ -437,3 +437,43 @@ fn ctrl_break_ends_the_process_with_no_final_record() {
     }
     let _ = std::io::stdout().flush();
 }
+
+/// The open text block is reported once, before the interrupt marker (interrupt-held-stream.json).
+#[test]
+fn ctrl_c_marks_only_the_received_stream_json_text_aborted() {
+    let mock = ["--manual-ticks", "--respond", "reply:Hello world."];
+    let argv = [
+        "-p",
+        "Say hello.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+    ];
+    let running = Running::start(&argv, &mock);
+    running.wait_for_requests(1);
+    running.mock.tick(3);
+    running.wait_for_events(3);
+    thread::sleep(Duration::from_millis(500));
+    raise(&running.child, CTRL_C_EVENT);
+    let (stdout, stderr, code, log) = running.finish();
+    assert_eq!((stderr.as_str(), code), ("", Some(0)), "{stdout}");
+    let records = records(&stdout);
+    assert_eq!(
+        kinds(&records),
+        [
+            "system/init",
+            "assistant",
+            "user",
+            "result/error_during_execution"
+        ]
+    );
+    assert!(records[1]["aborted"].bool());
+    assert_eq!(
+        records[1]["message"]["content"].array()[0]["text"].str(),
+        "Hello "
+    );
+    assert_eq!(
+        log.iter().filter(|r| r["type"].str() == "request").count(),
+        1
+    );
+}

@@ -5,8 +5,11 @@
 //! process only, as tests seed them. The fingerprint names an environment key the user answered
 //! about without keeping any part of it (ADR 0010).
 
+use std::borrow::Cow;
+use std::collections::hash_map::DefaultHasher;
 use std::fmt;
 use std::fs;
+use std::hash::{Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -30,6 +33,14 @@ impl Memory {
 }
 
 impl CredentialStore for Memory {
+    fn quota(
+        &self,
+        provider: &str,
+        key: &Credential,
+        model: &str,
+    ) -> Option<crate::application::combo::QuotaSnapshot> {
+        super::quota::snapshot(provider, key, model)
+    }
     fn load(&self, provider: &str) -> Result<Option<Credential>, StoreError> {
         Ok(self
             .credentials
@@ -83,6 +94,14 @@ pub struct Protected<P: Protect = Dpapi> {
 }
 
 impl Protected<Dpapi> {
+    /// Use the current token for this saved revision, refreshing it under the account lock.
+    pub fn chatgpt_key(&self, credential: &Credential) -> Result<Credential, String> {
+        let mut key = self.chatgpt_key_with(credential, super::chatgpt::refresh)?;
+        key.account_id.clone_from(&credential.account_id);
+        key.revision.clone_from(&credential.revision);
+        Ok(key)
+    }
+
     /// The store in the global data directory, protected with DPAPI. Without a data directory
     /// nothing is saved and a save fails.
     pub fn open() -> Protected<Dpapi> {
@@ -92,6 +111,7 @@ impl Protected<Dpapi> {
 
 /// The method of every credential saved here: an API key.
 const API_KEY: &str = "api_key";
+const LEGACY_ID: &str = "default";
 
 impl<P: Protect> Protected<P> {
     pub fn at(file: Option<PathBuf>, protector: P) -> Protected<P> {
@@ -109,73 +129,535 @@ fn scope(provider: &str) -> String {
     format!("ryuzi credential: {provider}")
 }
 
-impl<P: Protect> CredentialStore for Protected<P> {
-    fn load(&self, provider: &str) -> Result<Option<Credential>, StoreError> {
+#[derive(Clone, Debug)]
+pub struct Account {
+    pub method: &'static str,
+    pub id: String,
+    pub label: String,
+    pub default: bool,
+}
+pub enum Change<'a> {
+    Add(&'a str, &'a Credential, bool),
+    Use(&'a str),
+    Delete(&'a str),
+    DeleteMatching(&'a str, &'a Credential),
+    Rename(&'a str, &'a str),
+    Move(&'a str, bool),
+    Save(&'a Credential),
+    Remove,
+}
+pub(crate) fn label_ok(label: &str) -> Result<(), StoreError> {
+    if label.is_empty()
+        || label.starts_with('-')
+        || label.len() > 64
+        || !label
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    {
+        return Err(StoreError(
+            "Choose a label with 1–64 letters, digits, dots, underscores or hyphens.".into(),
+        ));
+    }
+    Ok(())
+}
+fn invalid() -> StoreError {
+    StoreError("Invalid saved account data".into())
+}
+
+/// Legacy files have no revision. Derive one from the protected value and carry it
+/// across migration so changing the label or default does not invalidate the pin.
+fn revision(entry: &Value) -> Result<Cow<'_, str>, StoreError> {
+    if entry.get("id").is_some() {
+        return entry["revision"]
+            .as_str()
+            .filter(|revision| !revision.is_empty())
+            .map(Cow::Borrowed)
+            .ok_or_else(invalid);
+    }
+    let blob = entry["dpapi"].as_str().ok_or_else(invalid)?;
+    let mut hash = DefaultHasher::new();
+    blob.hash(&mut hash);
+    Ok(Cow::Owned(format!("legacy-{:016x}", hash.finish())))
+}
+
+fn entry_by_id<'a>(data: &'a Value, id: &str) -> Result<Option<&'a Value>, StoreError> {
+    match data.get("accounts") {
+        Some(rows) => Ok(rows
+            .as_array()
+            .ok_or_else(invalid)?
+            .iter()
+            .find(|row| row["id"] == id)),
+        None => Ok((id == LEGACY_ID).then_some(data)),
+    }
+}
+
+impl<P: Protect> Protected<P> {
+    fn read(&self, provider: &str) -> Result<Option<Value>, StoreError> {
         let Some(path) = &self.file else {
             return Ok(None);
         };
         let bytes = match fs::read(path) {
-            Ok(bytes) => bytes,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(Self::failed(path, error)),
+            Ok(b) => b,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(Self::failed(path, e)),
         };
-        let saved: Map<String, Value> =
-            serde_json::from_slice(&bytes).map_err(|error| Self::failed(path, error))?;
-        let Some(entry) = saved.get(provider) else {
-            return Ok(None);
-        };
-        let unreadable = |why: &str| Self::failed(path, format!("the {provider} key {why}"));
-        if entry.get("method").and_then(Value::as_str) != Some(API_KEY) {
-            return Err(unreadable("has an unknown method"));
-        }
-        let blob = entry
-            .get("dpapi")
-            .and_then(Value::as_str)
-            .and_then(from_hex)
-            .ok_or_else(|| unreadable("is not a protected value"))?;
-        let secret = self
-            .protector
-            .unprotect(&blob, &scope(provider))
-            .map_err(|why| unreadable(&format!("cannot be unprotected: {why}")))?;
-        let secret = String::from_utf8(secret).map_err(|_| unreadable("is not text"))?;
-        Ok(Some(Credential::api_key(secret)))
+        let mut data: Map<String, Value> =
+            serde_json::from_slice(&bytes).map_err(|e| Self::failed(path, e))?;
+        Ok(data.remove(provider))
     }
 
-    fn save(&mut self, provider: &str, credential: &Credential) -> Result<(), StoreError> {
+    pub fn accounts(&self, provider: &str) -> Result<Vec<Account>, StoreError> {
+        let Some(data) = self.read(provider)? else {
+            return Ok(vec![]);
+        };
+        if data.get("accounts").is_none() {
+            return Ok(vec![Account {
+                method: API_KEY,
+                id: LEGACY_ID.into(),
+                label: "default".into(),
+                default: true,
+            }]);
+        }
+        data["accounts"]
+            .as_array()
+            .ok_or_else(invalid)?
+            .iter()
+            .map(|a| {
+                let label = a["label"].as_str().ok_or_else(invalid)?;
+                label_ok(label)?;
+                let id = a["id"].as_str().ok_or_else(invalid)?;
+                label_ok(id)?;
+                Ok(Account {
+                    method: match a["method"].as_str() {
+                        Some("oauth") if provider == "openai" => "oauth",
+                        Some(API_KEY) => API_KEY,
+                        _ => return Err(invalid()),
+                    },
+                    id: id.to_owned(),
+                    label: label.to_owned(),
+                    default: data["default"] == id,
+                })
+            })
+            .collect()
+    }
+
+    fn decode(&self, provider: &str, entry: &Value) -> Result<Credential, StoreError> {
+        let fail = |why: &str| {
+            Self::failed(
+                self.file.as_deref().unwrap_or(Path::new(FILE)),
+                format!("the {provider} key {why}"),
+            )
+        };
+        let oauth = provider == "openai" && entry["method"] == "oauth";
+        if !oauth && entry["method"] != API_KEY {
+            return Err(fail("has an unknown method"));
+        }
+        let blob = entry["dpapi"]
+            .as_str()
+            .and_then(from_hex)
+            .ok_or_else(|| fail("is not a protected value"))?;
+        let id = match entry.get("id") {
+            Some(value) => value.as_str().ok_or_else(invalid)?,
+            None => LEGACY_ID,
+        };
+        let mut binding = scope(provider);
+        if entry.get("id").is_some() {
+            binding.push_str(&format!(":{id}"));
+        }
+        if oauth {
+            binding.push_str(":oauth");
+        }
+        let secret = self
+            .protector
+            .unprotect(&blob, &binding)
+            .map_err(|why| fail(&format!("cannot be unprotected: {why}")))?;
+        let mut credential = if oauth {
+            let data = serde_json::from_slice(&secret).map_err(|_| invalid())?;
+            Credential::chatgpt(data, None)?
+        } else {
+            Credential::api_key(String::from_utf8(secret).map_err(|_| fail("is not text"))?)
+        };
+        credential.account_id = Some(id.to_owned());
+        credential.revision = Some(revision(entry)?.into_owned());
+        Ok(credential)
+    }
+
+    fn protect_account(
+        &self,
+        provider: &str,
+        id: &str,
+        key: &Credential,
+    ) -> Result<String, StoreError> {
+        let mut binding = scope(&format!("{provider}:{id}"));
+        let data;
+        let bytes = if let Some(auth) = &key.authorization {
+            if provider != "openai" {
+                return Err(invalid());
+            }
+            binding.push_str(":oauth");
+            data = serde_json::to_vec(auth.as_ref()).map_err(|_| invalid())?;
+            data.as_slice()
+        } else {
+            key.secret().as_bytes()
+        };
+        self.protector
+            .protect(bytes, &binding)
+            .map(|blob| to_hex(&blob))
+            .map_err(StoreError)
+    }
+
+    fn encode(
+        &self,
+        provider: &str,
+        id: &str,
+        label: &str,
+        revision: &str,
+        key: &Credential,
+    ) -> Result<Value, StoreError> {
+        Ok(json!({
+            "id": id,
+            "label": label,
+            "method": key.method(),
+            "dpapi": self.protect_account(provider, id, key)?,
+            "revision": revision,
+        }))
+    }
+
+    pub fn named(&self, provider: &str, label: &str) -> Result<Credential, StoreError> {
+        let missing = || StoreError(format!("No saved account named {label} for {provider}."));
+        let data = self.read(provider)?.ok_or_else(missing)?;
+        if let Some(rows) = data["accounts"].as_array() {
+            return self.decode(
+                provider,
+                rows.iter()
+                    .find(|a| a["label"] == label)
+                    .ok_or_else(missing)?,
+            );
+        }
+        if label != "default" {
+            return Err(missing());
+        }
+        self.decode(provider, &data)
+    }
+
+    pub fn by_id(&self, provider: &str, id: &str) -> Result<Credential, StoreError> {
+        let missing = || {
+            StoreError(format!(
+                "Missing account for {provider}. Edit the Combo to select a saved account."
+            ))
+        };
+        let data = self.read(provider)?.ok_or_else(missing)?;
+        let entry = entry_by_id(&data, id)?.ok_or_else(missing)?;
+        self.decode(provider, entry)
+    }
+
+    /// Recheck the protected account before dispatch. Process-only credentials have no pin.
+    pub(crate) fn validate(
+        &self,
+        provider: &str,
+        credential: &Credential,
+    ) -> Result<(), StoreError> {
+        self.current(provider, credential).map(|_| ())
+    }
+
+    fn current(
+        &self,
+        provider: &str,
+        credential: &Credential,
+    ) -> Result<Option<Credential>, StoreError> {
+        let changed = || {
+            StoreError(format!(
+                "The saved {provider} account changed or was removed. Select the account again."
+            ))
+        };
+        match (&credential.account_id, &credential.revision) {
+            (Some(id), Some(expected)) => {
+                let data = self.read(provider)?.ok_or_else(changed)?;
+                let entry = entry_by_id(&data, id)?.ok_or_else(changed)?;
+                if revision(entry)?.as_ref() != expected {
+                    return Err(changed());
+                }
+                self.decode(provider, entry).map(Some)
+            }
+            (None, None) => Ok(None),
+            _ => Err(changed()),
+        }
+    }
+
+    fn chatgpt_key_with(
+        &self,
+        credential: &Credential,
+        refresh: impl FnOnce(&Value) -> Result<Value, String>,
+    ) -> Result<Credential, String> {
+        let id = credential
+            .account_id
+            .as_deref()
+            .ok_or("No saved ChatGPT account.")?;
+        label_ok(id).map_err(|error| error.0)?;
+        let path = self.file.as_deref().ok_or("No profile folder.")?;
+        let expected = credential
+            .authorization
+            .as_deref()
+            .ok_or("Expected ChatGPT sign-in.")?;
+        let guard = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path.with_file_name(format!("refresh-{id}.lock")))
+            .map_err(|error| error.to_string())?;
+        guard.lock().map_err(|error| error.to_string())?;
+
+        let saved = self
+            .current("openai", credential)
+            .map_err(|error| error.0)?
+            .ok_or("No saved ChatGPT account.")?;
+        let auth = saved
+            .authorization
+            .as_deref()
+            .ok_or("The account changed. Sign in again.")?;
+        if expected["client_id"] != auth["client_id"]
+            || auth["client_id"].as_str().is_none_or(str::is_empty)
+        {
+            return Err("The ChatGPT account changed. Select it again.".into());
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|error| error.to_string())?
+            .as_secs();
+        if auth["expires_at"].as_u64().unwrap_or(0) > now + 60 {
+            return auth["access_token"]
+                .as_str()
+                .map(Credential::api_key)
+                .ok_or_else(|| "Missing ChatGPT authorization.".into());
+        }
+
+        let updated = refresh(auth)?;
+        let renewed = Credential::chatgpt(updated, None).map_err(|error| error.0)?;
+        let protected = self
+            .protect_account("openai", id, &renewed)
+            .map_err(|error| error.0)?;
+        let mut stored = false;
+        profile::update_object(path, |data| {
+            let row = data
+                .get_mut("openai")
+                .and_then(|provider| provider.get_mut("accounts"))
+                .and_then(Value::as_array_mut)
+                .and_then(|rows| rows.iter_mut().find(|row| row["id"] == id));
+            if let Some(row) = row {
+                // A rename can commit while the refresh runs. A changed credential cannot.
+                if self.decode("openai", row).as_ref() == Ok(&saved) {
+                    row["dpapi"] = json!(protected);
+                    stored = true;
+                }
+            }
+        })
+        .map_err(|error| error.to_string())?;
+        if !stored {
+            return Err("The saved ChatGPT account changed or was removed during refresh. Select the account again.".into());
+        }
+
+        renewed
+            .authorization
+            .as_deref()
+            .and_then(|auth| auth["access_token"].as_str())
+            .map(Credential::api_key)
+            .ok_or_else(|| "Missing ChatGPT authorization.".into())
+    }
+
+    pub fn change(&mut self, provider: &str, change: Change<'_>) -> Result<bool, StoreError> {
         let path = self
             .file
             .as_ref()
             .ok_or_else(|| StoreError("no profile folder to save it in".into()))?;
-        // Protected first: a secret that cannot be protected leaves the file as it was.
-        let blob = self
-            .protector
-            .protect(credential.secret().as_bytes(), &scope(provider))
-            .map_err(StoreError)?;
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir).map_err(|error| Self::failed(path, error))?;
+        if matches!(change, Change::Remove) && !path.exists() {
+            return Ok(false);
         }
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir).map_err(|e| Self::failed(path, e))?;
+        }
+        let mut result = Ok(false);
         profile::update_object(path, |saved| {
-            let entry = json!({ "method": API_KEY, "dpapi": to_hex(&blob) });
-            saved.insert(provider.to_owned(), entry);
+            result = self.mutate(provider, saved, change);
         })
-        .map_err(|error| StoreError(error.to_string()))?;
-        Ok(())
+        .map_err(|e| StoreError(e.to_string()))?;
+        result
     }
 
-    fn remove(&mut self, provider: &str) -> Result<bool, StoreError> {
-        let Some(path) = &self.file else {
-            return Ok(false);
+    fn mutate(
+        &self,
+        provider: &str,
+        saved: &mut Map<String, Value>,
+        change: Change<'_>,
+    ) -> Result<bool, StoreError> {
+        let (mut rows, mut default) = match saved.get(provider) {
+            None => (vec![], Value::Null),
+            Some(data) if data.get("accounts").is_some() => (
+                data["accounts"].as_array().ok_or_else(invalid)?.clone(),
+                data["default"].clone(),
+            ),
+            Some(_) if matches!(change, Change::Remove) => {
+                saved.remove(provider);
+                return Ok(true);
+            }
+            Some(data) => {
+                let key = self.decode(provider, data)?;
+                let revision = key.revision.as_deref().ok_or_else(invalid)?;
+                (
+                    vec![self.encode(provider, LEGACY_ID, "default", revision, &key)?],
+                    json!(LEGACY_ID),
+                )
+            }
         };
-        if !path.exists() {
-            return Ok(false);
+        let find = |label: &str| {
+            rows.iter()
+                .position(|a| a["label"] == label)
+                .ok_or_else(|| StoreError(format!("Unknown account: {label}")))
+        };
+        let active = rows.iter().position(|a| a["id"] == default);
+        let conflict =
+            || StoreError("Account already exists. Choose another label or use --replace.".into());
+        match change {
+            Change::Add(label, key, replace) => {
+                label_ok(label)?;
+                if let Ok(i) = find(label) {
+                    if !replace {
+                        return Err(conflict());
+                    }
+                    rows[i] = self.encode(
+                        provider,
+                        rows[i]["id"].as_str().ok_or_else(invalid)?,
+                        label,
+                        &super::history::new_session_id(),
+                        key,
+                    )?;
+                } else {
+                    let id = super::history::new_session_id();
+                    if rows.is_empty() {
+                        default = json!(id);
+                    }
+                    rows.push(self.encode(
+                        provider,
+                        &id,
+                        label,
+                        &super::history::new_session_id(),
+                        key,
+                    )?);
+                }
+            }
+            Change::Save(key) => {
+                if let Some(i) = active {
+                    rows[i] = self.encode(
+                        provider,
+                        rows[i]["id"].as_str().ok_or_else(invalid)?,
+                        rows[i]["label"].as_str().ok_or_else(invalid)?,
+                        &super::history::new_session_id(),
+                        key,
+                    )?;
+                } else {
+                    if !rows.is_empty() {
+                        return Err(StoreError(
+                            "Choose a default account with ryuzi auth use.".into(),
+                        ));
+                    }
+                    let id = super::history::new_session_id();
+                    default = json!(id);
+                    rows.push(self.encode(
+                        provider,
+                        &id,
+                        "default",
+                        &super::history::new_session_id(),
+                        key,
+                    )?);
+                }
+            }
+            Change::Use(label) => default = rows[find(label)?]["id"].clone(),
+            Change::Rename(label, new) => {
+                label_ok(new)?;
+                let i = find(label)?;
+                if find(new).is_ok() {
+                    return Err(conflict());
+                }
+                rows[i]["label"] = json!(new);
+            }
+            Change::Move(label, up) => {
+                let i = find(label)?;
+                let j = if up {
+                    i.saturating_sub(1)
+                } else {
+                    (i + 1).min(rows.len() - 1)
+                };
+                rows.swap(i, j);
+            }
+            Change::Delete(_) | Change::DeleteMatching(..) | Change::Remove => {
+                let i = match change {
+                    Change::Delete(label) => find(label)?,
+                    Change::DeleteMatching(label, expected) => {
+                        let index = find(label)?;
+                        if self.decode(provider, &rows[index])?.ne(expected) {
+                            return Err(StoreError(
+                                "Account changed during sign-out. Select it again.".into(),
+                            ));
+                        }
+                        index
+                    }
+                    _ => match active {
+                        Some(i) => i,
+                        None if rows.is_empty() => return Ok(false),
+                        None => return Err(StoreError("Name the account with --account.".into())),
+                    },
+                };
+                if Some(i) == active {
+                    default = Value::Null;
+                }
+                rows.remove(i);
+            }
         }
-        let mut removed = false;
-        profile::update_object(path, |saved| removed = saved.remove(provider).is_some())
-            .map_err(|error| StoreError(error.to_string()))?;
-        Ok(removed)
+        if rows.is_empty() {
+            saved.remove(provider);
+        } else {
+            saved.insert(provider.into(), json!({"default":default,"accounts":rows}));
+        }
+        Ok(true)
     }
 }
 
+impl<P: Protect> CredentialStore for Protected<P> {
+    fn quota(
+        &self,
+        provider: &str,
+        key: &Credential,
+        model: &str,
+    ) -> Option<crate::application::combo::QuotaSnapshot> {
+        super::quota::snapshot(provider, key, model)
+    }
+    fn load(&self, provider: &str) -> Result<Option<Credential>, StoreError> {
+        let Some(data) = self.read(provider)? else {
+            return Ok(None);
+        };
+        if let Some(accounts) = data.get("accounts") {
+            if data["default"].is_null() {
+                return Ok(None);
+            }
+            let entry = accounts
+                .as_array()
+                .ok_or_else(invalid)?
+                .iter()
+                .find(|v| v["id"] == data["default"])
+                .ok_or_else(invalid)?;
+            return self.decode(provider, entry).map(Some);
+        }
+        self.decode(provider, &data).map(Some)
+    }
+    fn save(&mut self, provider: &str, credential: &Credential) -> Result<(), StoreError> {
+        self.change(provider, Change::Save(credential)).map(|_| ())
+    }
+    fn remove(&mut self, provider: &str) -> Result<bool, StoreError> {
+        if self.file.is_none() {
+            return Ok(false);
+        }
+        self.change(provider, Change::Remove)
+    }
+}
 fn to_hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
@@ -378,6 +860,262 @@ pub(crate) mod tests {
     use super::*;
     use crate::adapters::output::profile::tests::Scratch;
 
+    #[test]
+    fn named_accounts_survive_restart_and_rename() {
+        let scratch = Scratch::new("named-accounts");
+        let file = scratch.0.join(FILE);
+        let mut store = Protected::at(Some(file.clone()), Scrambling);
+        let blob = Scrambling
+            .protect(KEY.as_bytes(), &scope("openai"))
+            .unwrap();
+        fs::write(
+            &file,
+            json!({"openai":{"method":"api_key","dpapi":to_hex(&blob)}}).to_string(),
+        )
+        .unwrap();
+        store
+            .change(
+                "openai",
+                Change::Add("work", &Credential::api_key(OTHER), false),
+            )
+            .unwrap();
+        assert_eq!(store.load("openai").unwrap().unwrap().secret(), KEY);
+        assert!(store
+            .change(
+                "openai",
+                Change::Add("work", &Credential::api_key(KEY), false)
+            )
+            .is_err());
+        store.change("openai", Change::Use("work")).unwrap();
+        let id = store.accounts("openai").unwrap()[1].id.clone();
+        store
+            .change("openai", Change::Rename("work", "office"))
+            .unwrap();
+        let mut store = Protected::at(Some(file.clone()), Scrambling);
+        assert_eq!(store.accounts("openai").unwrap()[1].id, id);
+        assert_eq!(store.load("openai").unwrap().unwrap().secret(), OTHER);
+        store.change("openai", Change::Delete("office")).unwrap();
+        assert_eq!(store.load("openai").unwrap(), None);
+        assert_eq!(store.named("openai", "default").unwrap().secret(), KEY);
+        assert!(!fs::read_to_string(file).unwrap().contains(OTHER));
+    }
+
+    #[test]
+    fn a_pin_survives_rename_and_default_changes_but_not_replacement_or_logout() {
+        let scratch = Scratch::new("credential-pin");
+        let file = scratch.0.join(FILE);
+        let mut store = Protected::at(Some(file.clone()), Scrambling);
+        let key = Credential::api_key(KEY);
+        store.save("openai", &key).unwrap();
+        let pinned = store.load("openai").unwrap().unwrap();
+        let id = store.accounts("openai").unwrap().remove(0).id;
+        assert_eq!(pinned.account_id.as_deref(), Some(id.as_str()));
+        assert!(pinned.revision.is_some());
+        assert_eq!(store.named("openai", "default").unwrap(), pinned);
+        assert_eq!(store.by_id("openai", &id).unwrap(), pinned);
+
+        let mut writer = Protected::at(Some(file), Scrambling);
+        writer
+            .change("openai", Change::Rename("default", "office"))
+            .unwrap();
+        writer
+            .change(
+                "openai",
+                Change::Add("personal", &Credential::api_key(OTHER), false),
+            )
+            .unwrap();
+        writer.change("openai", Change::Use("personal")).unwrap();
+        store.validate("openai", &pinned).unwrap();
+        assert_eq!(writer.named("openai", "office").unwrap(), pinned);
+
+        // Replacement changes the revision even when the API key stays the same.
+        writer
+            .change("openai", Change::Add("office", &key, true))
+            .unwrap();
+        let replacement = writer.named("openai", "office").unwrap();
+        assert_eq!(replacement.account_id, pinned.account_id);
+        assert_ne!(replacement.revision, pinned.revision);
+        assert!(store.validate("openai", &pinned).is_err());
+        store.validate("openai", &replacement).unwrap();
+
+        writer.change("openai", Change::Delete("office")).unwrap();
+        assert!(store.validate("openai", &replacement).is_err());
+        writer
+            .change("openai", Change::Add("office", &key, false))
+            .unwrap();
+        assert_ne!(
+            writer.named("openai", "office").unwrap().account_id,
+            replacement.account_id
+        );
+        assert!(store.validate("openai", &replacement).is_err());
+        store.validate("openai", &key).unwrap();
+        assert_eq!(store.load("openai").unwrap().unwrap().secret(), OTHER);
+    }
+
+    #[test]
+    fn a_legacy_pin_survives_migration_and_rename() {
+        let scratch = Scratch::new("credential-pin-legacy");
+        let file = scratch.0.join(FILE);
+        let blob = Scrambling
+            .protect(KEY.as_bytes(), &scope("anthropic"))
+            .unwrap();
+        fs::write(
+            &file,
+            json!({"anthropic":{"method":"api_key","dpapi":to_hex(&blob)}}).to_string(),
+        )
+        .unwrap();
+        let store = Protected::at(Some(file.clone()), Scrambling);
+        let pinned = store.by_id("anthropic", LEGACY_ID).unwrap();
+        assert_eq!(store.load("anthropic").unwrap(), Some(pinned.clone()));
+        store.validate("anthropic", &pinned).unwrap();
+
+        let mut writer = Protected::at(Some(file), Scrambling);
+        writer
+            .change("anthropic", Change::Rename("default", "office"))
+            .unwrap();
+        assert_eq!(writer.named("anthropic", "office").unwrap(), pinned);
+        store.validate("anthropic", &pinned).unwrap();
+        writer.remove("anthropic").unwrap();
+        assert!(store.validate("anthropic", &pinned).is_err());
+    }
+
+    #[test]
+    fn both_provider_streams_reject_an_incomplete_pin_before_sending() {
+        use crate::adapters::output::{anthropic::Anthropic, openai::OpenAi};
+        use crate::application::{
+            chat::{Provider, Request},
+            retry::Interrupt,
+        };
+        use crate::domain::turn::TurnError;
+
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let anthropic = Anthropic::new(|name| (name == "ANTHROPIC_BASE_URL").then(|| url.clone()));
+        let openai = OpenAi::new(|name| (name == "OPENAI_BASE_URL").then(|| url.clone()));
+        let mut key = Credential::api_key(KEY);
+        key.account_id = Some("removed-account".into());
+        let request = Request {
+            model: "fixture-model".into(),
+            messages: vec![],
+            tools: vec![],
+            context: Default::default(),
+        };
+        for provider in [&anthropic as &dyn Provider, &openai] {
+            let result = provider.stream(
+                &request,
+                &key,
+                &mut |_| {},
+                &mut |_| {},
+                &Interrupt::default(),
+            );
+            assert!(
+                matches!(result, Err(TurnError::Invalid(message)) if message.contains("changed or was removed"))
+            );
+        }
+        assert!(
+            matches!(listener.accept(), Err(error) if error.kind() == io::ErrorKind::WouldBlock)
+        );
+    }
+
+    fn authorization(access: &str, refresh: &str, expires_at: u64) -> Value {
+        json!({
+            "access_token": access,
+            "refresh_token": refresh,
+            "expires_at": expires_at,
+            "client_id": "fixture-client",
+        })
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn chatgpt_tokens_round_trip_through_dpapi_and_refresh_keeps_the_revision() {
+        let scratch = Scratch::new("credential-chatgpt-dpapi");
+        let file = scratch.0.join(FILE);
+        let initial = authorization(KEY, OTHER, 0);
+        let rotated = authorization(OTHER, KEY, u64::MAX);
+        let mut writer = Protected::at(Some(file.clone()), Dpapi);
+        writer
+            .change(
+                "openai",
+                Change::Add(
+                    "work",
+                    &Credential::chatgpt(initial.clone(), None).unwrap(),
+                    false,
+                ),
+            )
+            .unwrap();
+
+        let reopened = Protected::at(Some(file.clone()), Dpapi);
+        let pinned = reopened.named("openai", "work").unwrap();
+        assert_eq!(pinned.authorization.as_deref(), Some(&initial));
+        assert!(pinned.revision.is_some());
+        assert_eq!(format!("{pinned:?}"), "Credential(..)");
+        let before = fs::read_to_string(&file).unwrap();
+        assert!(holds_no_part_of(&before, KEY));
+        assert!(holds_no_part_of(&before, OTHER));
+
+        let key = reopened
+            .chatgpt_key_with(&pinned, |auth| {
+                assert_eq!(auth["refresh_token"], OTHER);
+                writer
+                    .change("openai", Change::Rename("work", "office"))
+                    .unwrap();
+                Ok(rotated.clone())
+            })
+            .unwrap();
+        assert_eq!(key.secret(), OTHER);
+        assert_eq!(format!("{key:?}"), "Credential(..)");
+        let current = reopened.named("openai", "office").unwrap();
+        assert_eq!(current.authorization.as_deref(), Some(&rotated));
+        assert_eq!(current.account_id, pinned.account_id);
+        assert_eq!(current.revision, pinned.revision);
+        assert_eq!(format!("{current:?}"), "Credential(..)");
+        assert_eq!(reopened.chatgpt_key(&pinned).unwrap().secret(), OTHER);
+        let after = fs::read_to_string(&file).unwrap();
+        assert!(holds_no_part_of(&after, KEY));
+        assert!(holds_no_part_of(&after, OTHER));
+    }
+
+    #[test]
+    fn chatgpt_refresh_never_overwrites_or_uses_a_replacement() {
+        let scratch = Scratch::new("credential-chatgpt-replaced");
+        let file = scratch.0.join(FILE);
+        let mut writer = Protected::at(Some(file.clone()), Scrambling);
+        let expired = Credential::chatgpt(authorization(KEY, OTHER, 0), None).unwrap();
+        writer
+            .change("openai", Change::Add("work", &expired, false))
+            .unwrap();
+        let reader = Protected::at(Some(file), Scrambling);
+        let pinned = reader.named("openai", "work").unwrap();
+
+        let saved = authorization(OTHER, KEY, u64::MAX);
+        let result = reader.chatgpt_key_with(&pinned, |_| {
+            let replacement = Credential::chatgpt(saved.clone(), None).unwrap();
+            writer
+                .change("openai", Change::Add("work", &replacement, true))
+                .unwrap();
+            Ok(authorization("discarded", "discarded-refresh", u64::MAX))
+        });
+        assert!(result
+            .unwrap_err()
+            .contains("changed or was removed during refresh"));
+        let replacement = reader.named("openai", "work").unwrap();
+        assert_eq!(replacement.account_id, pinned.account_id);
+        assert_ne!(replacement.revision, pinned.revision);
+        assert_eq!(replacement.authorization.as_deref(), Some(&saved));
+        assert!(reader
+            .chatgpt_key_with(&pinned, |_| panic!("stale account attempted refresh"))
+            .is_err());
+
+        writer.change("openai", Change::Delete("work")).unwrap();
+        assert!(reader
+            .chatgpt_key_with(&replacement, |_| panic!(
+                "deleted account attempted refresh"
+            ))
+            .is_err());
+    }
+
     const KEY: &str = "sk-ant-api03-p07-unit-key-NOT-REAL-0123456789abcdefghijklmnopqrstuvwxyz";
     const OTHER: &str = "sk-p07-unit-openai-key-NOT-REAL-9876543210zyxwvutsrqponmlkjihgfedcba";
 
@@ -446,14 +1184,12 @@ pub(crate) mod tests {
 
         // A restart opens the file afresh.
         let reopened = Protected::at(Some(file.clone()), Dpapi);
-        assert_eq!(
-            reopened.load("anthropic"),
-            Ok(Some(Credential::api_key(KEY)))
-        );
-        assert_eq!(
-            reopened.load("openai"),
-            Ok(Some(Credential::api_key(OTHER)))
-        );
+        let credential = reopened.load("anthropic").unwrap().unwrap();
+        assert_eq!(credential.secret(), KEY);
+        assert!(credential.revision.is_some());
+        let credential = reopened.load("openai").unwrap().unwrap();
+        assert_eq!(credential.secret(), OTHER);
+        assert!(credential.revision.is_some());
         assert_eq!(reopened.load("nowhere"), Ok(None));
     }
 
@@ -539,10 +1275,9 @@ pub(crate) mod tests {
         assert_eq!(store.remove("anthropic"), Ok(false));
         let reopened = Protected::at(Some(file.clone()), Scrambling);
         assert_eq!(reopened.load("anthropic"), Ok(None));
-        assert_eq!(
-            reopened.load("openai"),
-            Ok(Some(Credential::api_key(OTHER)))
-        );
+        let credential = reopened.load("openai").unwrap().unwrap();
+        assert_eq!(credential.secret(), OTHER);
+        assert!(credential.revision.is_some());
     }
 
     /// An empty secret protects and unprotects to an empty secret, whether or not DPAPI's empty

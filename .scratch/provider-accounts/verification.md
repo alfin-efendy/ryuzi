@@ -1,0 +1,81 @@
+# Provider accounts verification
+
+Branch `feat/provider-accounts` in the separate `ryuzi-provider-accounts` worktree, based on `83ec7f1`. Integration is pending. The [handover](../full-product/provider-handover.md) remains the source of truth for ownership.
+
+## Try it in a terminal
+
+Use `ryuzi auth setup` or `/setup` in the TUI. The examples below use invented labels. A model test sends a fixed sample and may count toward usage. Use `auth test` for a connection check with no inference.
+
+```text
+ryuzi auth login openai --account personal --method oauth
+ryuzi auth login openai --account work --method api_key
+ryuzi auth accounts openai
+ryuzi auth use openai personal
+ryuzi auth move openai personal up
+ryuzi auth test openai --account personal
+ryuzi auth models openai --account personal
+ryuzi auth quota openai --account personal
+ryuzi auth models opencode-free
+ryuzi combo set daily weighted openai:personal:MODEL_A@3 openai:work:MODEL_B@1
+ryuzi combo list
+ryuzi -p "Hello" --model combo::daily
+```
+
+For manual browser launch append `--no-browser` to OAuth login. Open the displayed URL on the same machine within five minutes. Keep callback URLs and login material private. Credentials are stored using Windows DPAPI. Removing an account disconnects it locally. For ChatGPT, `ryuzi auth logout openai --account personal --revoke` also requests remote revocation. If the remote operation fails, the local disconnect still stands. Manage app permissions, usage limits and credit access in [ChatGPT settings](https://chatgpt.com/settings/usage).
+
+In print mode an explicit `--account` selects that saved account. Otherwise a process API key precedes a saved default. A Combo uses only its explicit targets. Mixing a plan account and API key can change billing. A deleted target must be edited even if its old label is reused.
+
+In the TUI use `/account openai`, `/account openai personal`, `/account openai move personal up`, `/account openai rename personal home`, `/account openai default home`, `/models openai`, `/test openai --account home` and `/quota openai home`. Select a Combo with `/model combo::daily`. Model tests use `/models PROVIDER --test MODEL` or `--test-all`. Esc discards late results. A provider may still charge for a request already sent.
+
+## Rate limits and Codex resets
+
+`auth quota PROVIDER --account LABEL` and `/quota PROVIDER LABEL` show per-Model limits observed on native inference responses. The profile file `rate-limits.json` associates counters with the saved account ID and credential revision. The CLI reports observation age. Each window expires at its reported reset or after five minutes, whichever comes first. [Anthropic](https://platform.claude.com/docs/en/api/rate-limits) reports absolute times and [OpenAI](https://developers.openai.com/api/docs/guides/rate-limits) reports durations. The three quota strategies use the most constrained fresh window. A missing observation cannot establish a subscription balance.
+
+For ChatGPT use `ryuzi auth reset-credit openai --account personal --open` or `/reset-credit openai personal --open`. Check the signed-in account and workspace in your browser. [OpenAI's reset instructions](https://help.openai.com/en/articles/20001498-how-resets-work-in-codex) explain how to review coverage and confirm a banked reset. This opens the usage page only. Ryuzi cannot confirm that a reset took place.
+
+Local Codex source at `640a5d9e24` gates redemption on `uses_codex_backend()` in `codex-rs/app-server/src/request_processors/account_processor/rate_limit_resets.rs`. Its separate backend client takes a redemption request ID and optionally a specific credit ID. The operation distinguishes success, nothing to reset, no credit and previously redeemed. The Ryuzi grant targets `https://api.openai.com/v1` for [direct inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference). No Codex backend grant was established. No CLI delegation or token import is involved.
+
+## Budget and effort
+
+Example global `settings.json` entries follow. Replace the sample Model and rates with the exact ID and applicable billing terms. Project files cannot set these prices.
+
+```json
+{
+  "modelSettings": {
+    "openai::example": {
+      "effortLevels": ["low", "medium", "high"],
+      "defaultEffort": "medium",
+      "effortCaps": {"xhigh": "high"}
+    }
+  },
+  "modelPricing": {
+    "openai::example": {
+      "inputUsdPerMillion": 1,
+      "outputUsdPerMillion": 4,
+      "cacheReadUsdPerMillion": 0.1
+    }
+  }
+}
+```
+
+Use `/models openai` to load available levels, `/effort` to choose one and `/effort auto` to clear the session override. Print accepts `--effort med`. Unknown argument values produce a warning and leave the default in effect. A recognized level that the Model cannot use requires an explicit cap or another choice.
+
+`--max-budget-usd 0.25` checks reported usage after each reply. A single request may exceed the budget. Missing base pricing for a billable target prevents dispatch. Missing charges for recorded usage stop further dispatch. Optional rates are `cacheWriteUsdPerMillion`, `cacheWrite1hUsdPerMillion`, `cacheWrite5mUsdPerMillion`, `webSearchUsdPerRequest` and `webFetchUsdPerRequest`. These estimates depend on user-supplied rates.
+
+## Evidence and open work
+
+The D52 record edits clarify the origin notice, temporary root evidence, helper check, launch errors and login rule. They leave behavior unchanged. Owner review and integration remain pending. D45, D46 and D49 through D51 still need owner decisions as described in the handover.
+
+| Scope | Evidence and remaining work |
+| --- | --- |
+| P06, P07 | Account precedence and identity checked through the packaged binary in `tests/provider_accounts.rs`. DPAPI, migration and stale revision checks in `credentials.rs`. |
+| P08, P10 | Scripted interruption after the first delta, deferred account changes, queued input and tool permission precedence tested in the shell. Partial text marked aborted in Anthropic stream output. `--max-turns` preserves tool results. Three consecutive 529 responses trigger configured fallback and usage follows the responding Model. `--max-budget-usd` checks trusted rates and `/effort` reads model-specific choices. Automatic empty-reply continuations without a usage checkpoint, fallback-specific parameters, journal fallback events and some comparator checks remain open. |
+| P09 | Loopback OpenAI request, stream, tools, retries, history, JSON records and six pseudo-console checks. |
+| P11 | The ignored live test in `tests/terminal_live.rs` exercised three local Ollama prompts, including history consent before the provider switch. First draw timing remains unverified. |
+| P12 | ChatGPT registration, callback and model listing succeeded in an isolated Windows profile. Two individually authorized minimal requests to gpt-6.2-sol. The first ended in an unclassified stream error. The second returned text and response.completed. No API key or alternate recipient. Refresh tested offline. No remote revocation attempted. |
+| OpenCode Free | A live catalog check returned ten eligible zero-price models. Protocol selection and refusal handling tested locally. No live generation proof. |
+| Combo | Six strategies tested with deterministic state. Loopback checks cover exhausted-account avoidance and replacement of credentials. Unreported quota stays unknown. No reset credit operation was attempted. |
+
+[OpenAI registration](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) is the ChatGPT plan path, like OmniRoute's `src/lib/oauth/chatgptProtocol.ts` and `open-sse/executors/chatgpt.ts`. It is separate from OmniRoute's `src/lib/oauth/providers/codex.ts` and 9router's `src/lib/oauth/services/codex.js`. OpenAI directs users to [usage settings](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions) for app limits. Ryuzi has no supported live quota or reset-credit operation on that grant.
+
+Claude uses API keys here. A Ryuzi subscription grant is unverified. See [Anthropic's third-party guidance](https://support.claude.com/en/articles/13189465-log-in-to-your-claude-account). [Google's Antigravity FAQ](https://antigravity.google/docs/faq/) excludes direct use of its OAuth credentials outside the official runtime. The requested native Antigravity integration remains unavailable.

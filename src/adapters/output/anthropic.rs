@@ -54,6 +54,8 @@ const DEFAULT_BASE_URL: &str = "https://api.anthropic.com";
 /// base URL, with the environment's key, if any, and the user's custom headers, or the message
 /// that refuses them.
 pub struct Anthropic {
+    pub effort: super::catalog::Effort,
+    pub betas: Option<String>,
     endpoint: Result<Endpoint, String>,
     /// The `host:port` of the base URL when it is not the Anthropic API's own, which the
     /// comparator names in its messages for server errors.
@@ -68,15 +70,15 @@ impl Anthropic {
 
     /// The adapter as `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and `ANTHROPIC_CUSTOM_HEADERS`
     /// configure it, looked up by `var`; an empty value counts as unset. The shell's Provider
-    /// even without a key, which gives no access, or with a base URL this build cannot reach yet,
-    /// one that is not a plain `http://` URL: a request to it then fails before anything is sent.
+    /// even without a key. Invalid endpoint URLs fail before anything is sent.
     pub fn new(var: impl Fn(&str) -> Option<String>) -> Anthropic {
         let var = |name| var(name).filter(|value: &String| !value.is_empty());
         let base_url = var("ANTHROPIC_BASE_URL").unwrap_or_else(|| DEFAULT_BASE_URL.to_owned());
-        let endpoint = Endpoint::parse(&base_url).ok_or_else(|| {
-            format!("{base_url} is not a plain http:// URL, which this build cannot reach yet")
-        });
+        let endpoint = Endpoint::parse(&base_url)
+            .ok_or_else(|| "Invalid Anthropic base URL. Use HTTP or HTTPS.".to_owned());
         Anthropic {
+            effort: Default::default(),
+            betas: None,
             gateway: endpoint.as_ref().ok().map(Endpoint::host_header),
             endpoint,
             api_key: var("ANTHROPIC_API_KEY"),
@@ -84,8 +86,7 @@ impl Anthropic {
         }
     }
 
-    /// Whether this build can reach the base URL: a plain `http://` URL. An unset base URL is
-    /// `https://api.anthropic.com`, which it cannot reach yet.
+    /// Whether the configured HTTP or HTTPS endpoint parsed successfully.
     pub fn reachable(&self) -> bool {
         self.endpoint.is_ok()
     }
@@ -103,15 +104,20 @@ impl Anthropic {
     fn send(
         &self,
         request: &Outbound<'_>,
-        api_key: &str,
+        credential: &Credential,
         delta: &mut dyn FnMut(Delta),
         event: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
+        let effort = self
+            .effort
+            .level(Self::PROVIDER, request.model)
+            .map_err(TurnError::Invalid)?;
         let mut exchange = Exchange {
+            effort: effort.as_deref(),
             request,
             follow_up: None,
-            api_key,
+            credential,
             streaming: Streaming::On,
         };
         let reply = self.attempts(&exchange, delta, event, interrupt)?;
@@ -172,9 +178,10 @@ impl Anthropic {
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
         let Exchange {
+            effort,
             request,
             follow_up,
-            api_key,
+            credential,
             streaming,
         } = *exchange;
         let model = request.model;
@@ -186,14 +193,22 @@ impl Anthropic {
             .endpoint
             .as_ref()
             .map_err(|why| failed(format!("cannot reach the Provider: {why}")))?;
-        let body = request_body(request, follow_up, streaming);
+        let mut body = request_body(request, follow_up, streaming);
+        if let Some(effort) = effort {
+            let mut json: Value = serde_json::from_str(&body).map_err(|e| failed(e.to_string()))?;
+            json["output_config"] = json!({"effort":effort});
+            body = json.to_string();
+        }
         let mut headers = vec![
             ("Accept", "application/json"),
             ("Content-Type", "application/json"),
             ("User-Agent", USER_AGENT),
             ("anthropic-version", API_VERSION),
-            ("x-api-key", api_key),
+            ("x-api-key", credential.secret()),
         ];
+        if let Some(betas) = self.betas.as_deref() {
+            headers.push(("anthropic-beta", betas));
+        }
         headers.extend(
             custom_headers
                 .iter()
@@ -211,6 +226,7 @@ impl Anthropic {
         let outcome = http::post(endpoint, &target, &headers, body.as_bytes(), &mut connected)
             .map_err(unreached)
             .and_then(|response| {
+                super::quota::observe(Self::PROVIDER, credential, model, &response);
                 let request_id = request_id(|name| response.header(name));
                 if response.status != 200 {
                     return Err(self.answer(response, request_id));
@@ -219,7 +235,19 @@ impl Anthropic {
                     Streaming::On => {
                         let mut stream = Stream::new(sent, model, request_id);
                         stream.tools = request.tools.to_vec();
-                        read_events(response.body(), |data| stream.apply(data, delta, event))?;
+                        let result = read_events(response.body(), |data| {
+                            if interrupt.is_set() {
+                                return Err(TurnError::Interrupted);
+                            }
+                            stream.apply(data, delta, event)
+                        });
+                        if interrupt.is_set() {
+                            if let Some(part) = stream.interrupted_text() {
+                                event(Event::Aborted(Box::new(part)));
+                            }
+                            return Err(TurnError::Interrupted);
+                        }
+                        result?;
                         stream.finish(model)
                     }
                     Streaming::Off => {
@@ -301,9 +329,10 @@ fn answered<'a>(
 /// whether it is streamed.
 #[derive(Clone, Copy)]
 struct Exchange<'a> {
+    effort: Option<&'a str>,
     request: &'a Outbound<'a>,
     follow_up: Option<&'static str>,
-    api_key: &'a str,
+    credential: &'a Credential,
     streaming: Streaming,
 }
 
@@ -311,6 +340,9 @@ struct Exchange<'a> {
 /// before the status line. A response that is not HTTP is not one the retry rules know.
 fn unreached(failure: http::Failure) -> TurnError {
     match failure {
+        http::Failure::Connect(error) if error.raw_os_error() == Some(10106) => failed(format!(
+            "cannot initialize Winsock: {error}. Check that SystemRoot is set"
+        )),
         http::Failure::Connect(error) if error.kind() == io::ErrorKind::ConnectionRefused => {
             TurnError::Unreachable(Connection::Refused)
         }
@@ -398,13 +430,16 @@ impl Provider for Anthropic {
         event: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
+        super::credentials::Protected::open()
+            .validate(Self::PROVIDER, credential)
+            .map_err(|error| TurnError::Invalid(error.0))?;
         let outbound = Outbound {
             model: &request.model,
             messages: &request.messages,
             tools: &request.tools,
             context: &request.context,
         };
-        self.send(&outbound, credential.secret(), delta, event, interrupt)
+        self.send(&outbound, credential, delta, event, interrupt)
     }
 }
 
@@ -824,6 +859,21 @@ enum Kind {
 }
 
 impl Stream {
+    fn interrupted_text(&self) -> Option<Part> {
+        let open = self.block.as_ref()?;
+        if open.kind != Kind::Text || open.text.is_empty() {
+            return None;
+        }
+        Some(Part {
+            message_id: self.message_id.clone(),
+            model: self.model.clone(),
+            request_id: self.request_id.clone(),
+            started_usage: self.started_usage.clone(),
+            usage: self.usage.clone(),
+            block: Block::Text(open.text.clone()),
+        })
+    }
+
     fn new(sent: Instant, model: &str, request_id: Option<String>) -> Stream {
         Stream {
             sent,
@@ -1374,6 +1424,28 @@ mod tests {
         assert_eq!(body["max_tokens"], MAX_OUTPUT_TOKENS);
         assert_eq!(body["thinking"]["type"], "disabled");
         assert_eq!(body["stream"], true);
+    }
+
+    #[test]
+    fn interruption_reports_the_open_text_once_without_tool_fragments() {
+        let mut stream = Stream::new(Instant::now(), "example", Some("req-test".into()));
+        for data in [
+            r#"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#,
+            r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello "}}"#,
+        ] {
+            stream.apply(data, &mut |_| {}, &mut |_| {}).unwrap();
+        }
+        let part = stream.interrupted_text().unwrap();
+        assert_eq!(part.block, Block::Text("Hello ".into()));
+        assert_eq!(part.request_id.as_deref(), Some("req-test"));
+        stream
+            .apply(
+                r#"{"type":"content_block_stop","index":0}"#,
+                &mut |_| {},
+                &mut |_| {},
+            )
+            .unwrap();
+        assert!(stream.interrupted_text().is_none());
     }
 
     #[test]
@@ -2064,6 +2136,8 @@ mod tests {
             message("3 of 4", "2 (4 characters on 3 lines)")
         );
         let refused = Anthropic {
+            effort: Default::default(),
+            betas: None,
             endpoint: Ok(Endpoint::parse("http://127.0.0.1:9").unwrap()),
             gateway: None,
             api_key: Some("k".to_owned()),
@@ -2092,7 +2166,7 @@ mod tests {
     /// reached. Print mode with a key refuses a base URL it cannot reach (ADR 0036's restatement of
     /// P06-cli-resolution.json).
     #[test]
-    fn the_provider_exists_without_a_key_and_reaches_only_a_plain_http_url() {
+    fn the_provider_exists_without_a_key_and_accepts_http_and_https() {
         let vars = |pairs: &'static [(&'static str, &'static str)]| {
             move |name: &str| {
                 pairs
@@ -2126,14 +2200,15 @@ mod tests {
             assert_eq!(anthropic.credential(), None, "{pairs:?}");
         }
         for pairs in &unconfigured[2..] {
-            assert!(!Anthropic::new(vars(pairs)).reachable(), "{pairs:?}");
+            assert!(Anthropic::new(vars(pairs)).reachable(), "{pairs:?}");
         }
         // A request to a base URL this build cannot reach fails before anything is sent.
-        for (pairs, url) in [
-            (unconfigured[2], "https://api.anthropic.com"),
-            (unconfigured[3], "https://127.0.0.1:9/"),
-        ] {
-            let anthropic = Anthropic::new(vars(pairs));
+        for url in ["file:///example", "https://"] {
+            let anthropic = Anthropic::new(|name| match name {
+                "ANTHROPIC_API_KEY" => Some("k".into()),
+                "ANTHROPIC_BASE_URL" => Some(url.into()),
+                _ => None,
+            });
             assert_eq!(anthropic.credential(), Some(Credential::api_key("k")));
             let request = Request {
                 model: "m".into(),
@@ -2152,10 +2227,10 @@ mod tests {
                         &Interrupt::default()
                     )
                     .err(),
-                Some(TurnError::Failed(format!(
-                    "cannot reach the Provider: {url} is not a plain http:// URL, which this \
-                     build cannot reach yet"
-                )))
+                Some(TurnError::Failed(
+                    "cannot reach the Provider: Invalid Anthropic base URL. Use HTTP or HTTPS."
+                        .into()
+                ))
             );
         }
     }

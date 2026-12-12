@@ -193,7 +193,11 @@ pub fn api_key_dialog(
         rule(width),
         "  Detected a custom API key in your environment".into(),
         String::new(),
-        format!("  {variable}: sk-ant-...{tail}"),
+        if variable == "OPENAI_API_KEY" {
+            format!("  {variable}: ...{tail}")
+        } else {
+            format!("  {variable}: sk-ant-...{tail}")
+        },
         String::new(),
         "  Do you want to use this API key?".into(),
         String::new(),
@@ -291,6 +295,9 @@ pub fn model_label(id: &str, billing: &str) -> String {
 pub fn billing(billing: Billing) -> &'static str {
     match billing {
         Billing::ApiUsage => "API Usage Billing",
+        Billing::ChatGpt => "ChatGPT plan",
+        Billing::Public => "Public access",
+        Billing::Mixed => "Mixed billing",
     }
 }
 

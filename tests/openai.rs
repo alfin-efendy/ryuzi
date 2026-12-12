@@ -3,13 +3,14 @@
 //! print/json-result.json record for the comparator's own path. The reply comes from Ryuzi's
 //! native OpenAI adapter, configured from `OPENAI_API_KEY` and `OPENAI_BASE_URL` (ADR 0004) and
 //! run against the Chat Completions route of `tools/mock-provider`. The Model is named
-//! `openai::<id>` and its ID is sent unchanged (ADR 0001). Also its terminal errors, ended once
-//! with no retry and no reroute (ADR 0009, ADR 0040), and the live lane against the local Ollama
+//! `openai::<id>` and its ID is sent unchanged (ADR 0001). The cases also cover bounded retries
+//! at the same destination (ADR 0009, ADR 0040) and the live lane against the local Ollama
 //! server's `/v1/chat/completions` (ADR 0017).
 
 mod common;
 
 use std::io::Write;
+use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
 use common::json::{quote, Json};
@@ -30,6 +31,7 @@ const DROPPED: &str = "API Error: Connection dropped (ECONNRESET). Check the gat
 struct Run {
     output: Output,
     requests: Vec<Json>,
+    mock_port: u16,
     dirs: FreshDirs,
 }
 
@@ -59,13 +61,15 @@ impl Run {
         command
             .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
             .env("OPENAI_API_KEY", KEY)
-            .env("OPENAI_BASE_URL", provider.openai_base_url());
+            .env("OPENAI_BASE_URL", provider.openai_base_url())
+            .env("ANTHROPIC_BASE_URL", provider.base_url());
         for (name, value) in extra {
             command.env(name, value.replace("{mockUrl}", &provider.base_url()));
         }
         let output = feed(&mut command, stdin);
         Run {
             output,
+            mock_port: provider.port(),
             requests: provider.finish(),
             dirs,
         }
@@ -139,30 +143,71 @@ fn refs(argv: &[String]) -> Vec<&str> {
     argv.iter().map(String::as_str).collect()
 }
 
-/// One streamed Chat Completions request for `model` carrying `messages` (role and content) in
-/// order: thinking off as `reasoning_effort` "none" (ADR 0017), a stream with its usage, and only
-/// the headers the API defines with Ryuzi's User-Agent (ADR 0037), the key as a bearer token.
-fn assert_chat_request(request: &Json, model: &str, messages: &[(&str, &str)]) {
+/// Checks the Chat Completions request, including the Session context, function tools and key.
+fn assert_chat_request(request: &Json, model: &str, workspace: &Path, prompt: &str) {
     assert_eq!(request["method"].str(), "POST");
     assert_eq!(request["target"].str(), "/v1/chat/completions");
     let body = request["bodyUtf8"].str();
-    let messages: Vec<String> = messages
-        .iter()
-        .map(|(role, content)| {
-            format!(
-                "{{\"role\":{},\"content\":{}}}",
-                quote(role),
-                quote(content)
-            )
-        })
-        .collect();
-    let expected = format!(
-        "{{\"model\":{},\"messages\":[{}],\"reasoning_effort\":\"none\",\"stream\":true,\
-         \"stream_options\":{{\"include_usage\":true}}}}",
-        quote(model),
-        messages.join(",")
+    let parsed = Json::parse(body);
+    assert_eq!(
+        parsed,
+        Json::Object(vec![
+            ("model".into(), Json::String(model.into())),
+            ("messages".into(), parsed["messages"].clone()),
+            ("reasoning_effort".into(), Json::String("none".into())),
+            ("stream".into(), Json::Bool(true)),
+            (
+                "stream_options".into(),
+                Json::parse(r#"{"include_usage":true}"#)
+            ),
+            ("tools".into(), parsed["tools"].clone()),
+        ])
     );
-    assert_eq!(Json::parse(body), Json::parse(&expected), "{body}");
+    let messages = parsed["messages"].array();
+    let roles: Vec<_> = messages
+        .iter()
+        .map(|message| message["role"].str())
+        .collect();
+    assert_eq!(roles, ["system", "system", "system", "user", "system"]);
+    assert_eq!(
+        messages[0]["content"].str(),
+        format!("Ryuzi {}, print mode.", env!("CARGO_PKG_VERSION"))
+    );
+    assert_eq!(
+        messages[1]["content"].str(),
+        "You are Ryuzi, a coding agent that works in the user's terminal."
+    );
+    assert!(messages[2]["content"]
+        .str()
+        .starts_with("You help the user with software engineering work"));
+    let reminder = messages[3]["content"]
+        .str()
+        .strip_suffix(&format!("\n</system-reminder>\n\n{prompt}"))
+        .expect("the user message ends with the exact prompt");
+    assert!(reminder.starts_with("<system-reminder>\nCommit and pull request attribution:"));
+    let platform = match std::env::consts::OS {
+        "windows" => "win32",
+        "macos" => "darwin",
+        os => os,
+    };
+    assert_eq!(
+        messages[4]["content"].str(),
+        format!("# Environment\nRyuzi runs in this environment:\n - Primary working directory: {}\n - Is a git repository: false\n - Platform: {platform}", workspace.display())
+    );
+    let mut names = Vec::new();
+    for tool in parsed["tools"].array() {
+        assert_eq!(tool["type"].str(), "function");
+        let function = &tool["function"];
+        names.push(function["name"].str());
+        assert!(!function["description"].str().is_empty());
+        let schema = &function["parameters"];
+        assert_eq!(schema["type"].str(), "object");
+        assert_eq!(schema["additionalProperties"], Json::Bool(false));
+        for required in schema["required"].array() {
+            assert!(schema["properties"].get(required.str()).is_some());
+        }
+    }
+    assert_eq!(names, ["Bash", "Edit", "Glob", "Grep", "Read", "Write"]);
     let headers: Vec<(&str, &str)> = request["headers"]
         .array()
         .iter()
@@ -190,8 +235,8 @@ fn assert_chat_request(request: &Json, model: &str, messages: &[(&str, &str)]) {
 }
 
 /// `-p` with the prompt on stdin and an OpenAI Model: the reply and LF on stdout, stderr empty,
-/// exit 0, from one streamed request whose one user message is the prompt, trailing LF
-/// included, and the fixture's file effects.
+/// exit 0, from one streamed request with the Session context and the prompt's trailing LF.
+/// The fixture's file effects are checked too.
 #[test]
 fn print_stdin_text_from_an_openai_model() {
     let fixture = common::fixture("print/stdin-text.json");
@@ -216,7 +261,7 @@ fn print_stdin_text_from_an_openai_model() {
         expected["providerRequests"].integer()
     );
     let prompt = expected["request"]["promptBlockUtf8"].str();
-    assert_chat_request(&run.requests[0], MODEL, &[("user", prompt)]);
+    assert_chat_request(&run.requests[0], MODEL, &run.dirs.workspace, prompt);
     run.assert_entries(expected);
 }
 
@@ -245,7 +290,7 @@ fn print_json_result_from_an_openai_model() {
     );
     assert_json_result(run.stdout(), &expected["stdoutJsonTemplate"], MODEL);
     let prompt = expected["request"]["promptBlockUtf8"].str();
-    assert_chat_request(&run.requests[0], MODEL, &[("user", prompt)]);
+    assert_chat_request(&run.requests[0], MODEL, &run.dirs.workspace, prompt);
     assert_eq!(run.requests.len(), 1);
     run.assert_entries(expected);
 }
@@ -270,7 +315,12 @@ fn an_openai_model_id_is_sent_unchanged_from_the_option_or_the_settings() {
         &[],
     );
     assert_eq!(run.code(), Some(0), "{}", run.stderr());
-    assert_chat_request(&run.requests[0], id, &[("user", "Reply with one line.")]);
+    assert_chat_request(
+        &run.requests[0],
+        id,
+        &run.dirs.workspace,
+        "Reply with one line.",
+    );
     let result = Json::parse(run.stdout().trim_end());
     let usage = &result["modelUsage"][id];
     assert_eq!(usage["canonicalModel"].str(), id);
@@ -289,7 +339,8 @@ fn an_openai_model_id_is_sent_unchanged_from_the_option_or_the_settings() {
     assert_chat_request(
         &run.requests[0],
         MODEL,
-        &[("user", "Reply with one line.\n")],
+        &run.dirs.workspace,
+        "Reply with one line.\n",
     );
 }
 
@@ -322,38 +373,64 @@ fn a_bare_model_id_never_resolves_to_the_openai_provider() {
     assert_eq!(run.paths(), ["/v1/chat/completions"]);
 }
 
-/// A 400, 401 or 500 before streaming ends the Turn at once with the message P10's display
-/// (ADR 0040) gives the status and the error body's message, as the Turn's text result on stdout,
-/// stderr empty and exit 1. One request is sent: P10's retry engine is the Anthropic adapter's
-/// only, and there is no reroute to the Anthropic Provider configured beside it.
+/// A 400 ends at once. A 401 or 500 retries the same request and ends when the Provider
+/// sends x-should-retry: false. Each final error uses P10's text display (ADR 0040).
 #[test]
-fn an_openai_error_status_before_streaming_ends_the_run_once() {
+fn openai_describes_terminal_errors_and_retries_only_eligible_statuses() {
     let anthropic = [
         ("ANTHROPIC_API_KEY", "sk-ant-p09-mock-not-a-real-key"),
         ("ANTHROPIC_BASE_URL", "{mockUrl}"),
     ];
     let selector = format!("openai::{MODEL}");
     let cases = [
-        (400, "API Error: 400 mock-provider: invalid request"),
-        (401, "Invalid API key · Fix external API key"),
+        (400, 1, "API Error: 400 mock-provider: invalid request"),
+        (401, 2, "Invalid API key · Fix external API key"),
         (
             500,
+            2,
             "API Error: 500 The server had an error while processing your request. This is a \
              server-side issue, usually temporary — try again in a moment.",
         ),
     ];
-    for (status, message) in cases {
+    for (status, attempts, message) in cases {
         let plan = format!("status:{status}");
+        let terminal = format!("status:{status};x-should-retry=false");
+        let mut script = vec!["--respond", &plan];
+        if attempts > 1 {
+            script.extend(["--respond", &terminal]);
+        }
         let run = Run::launch(
             &["-p", "--model", &selector],
             "Reply with one line.\n",
-            &["--respond", &plan],
+            &script,
             &anthropic,
         );
-        assert_eq!(run.stdout(), format!("{message}\n"), "{status}");
+        let gateway = if status == 500 {
+            format!(
+                " If it persists, check your inference gateway (127.0.0.1:{}).",
+                run.mock_port
+            )
+        } else {
+            String::new()
+        };
+        assert_eq!(run.stdout(), format!("{message}{gateway}\n"), "{status}");
         assert_eq!(run.stderr(), "", "{status}");
         assert_eq!(run.code(), Some(1), "{status}");
-        assert_eq!(run.paths(), ["/v1/chat/completions"], "{status}");
+        assert_eq!(
+            run.paths(),
+            vec!["/v1/chat/completions"; attempts],
+            "{status}"
+        );
+        assert_chat_request(
+            &run.requests[0],
+            MODEL,
+            &run.dirs.workspace,
+            "Reply with one line.\n",
+        );
+        for retried in &run.requests[1..] {
+            assert_eq!(retried["bodyUtf8"], run.requests[0]["bodyUtf8"]);
+            assert_eq!(retried["headers"], run.requests[0]["headers"]);
+        }
         assert_eq!(run.dirs.entries("temp"), ["ryuzi/"], "{status}");
     }
 }
@@ -391,42 +468,6 @@ fn a_dropped_openai_stream_ends_the_run_once() {
         assert_eq!(run.stderr(), "", "{plan}");
         assert_eq!(run.code(), Some(0), "{plan}");
         assert_eq!(run.requests.len(), 1, "{plan}");
-    }
-}
-
-/// The stream-json formats with an OpenAI Model are not delivered by this entry, which covers the
-/// text and JSON results: they are refused as an unsupported invocation, with nothing sent and
-/// nothing left behind, rather than answered with records of the Anthropic path's shape.
-#[test]
-fn the_stream_json_formats_with_an_openai_model_are_not_supported_yet() {
-    let selector = format!("openai::{MODEL}");
-    let record = "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Hi.\"}}\n";
-    let cases: [(&[&str], &str); 2] = [
-        (
-            &["-p", "--output-format", "stream-json", "--verbose"],
-            "Hi.\n",
-        ),
-        (
-            &[
-                "-p",
-                "--input-format",
-                "stream-json",
-                "--output-format",
-                "stream-json",
-                "--verbose",
-            ],
-            record,
-        ),
-    ];
-    for (argv, stdin) in cases {
-        let mut argv = argv.to_vec();
-        argv.extend(["--model", &selector]);
-        let run = Run::launch(&argv, stdin, &[], &[]);
-        assert_eq!(run.stdout(), "", "{argv:?}");
-        assert_eq!(run.stderr(), "ryuzi: unsupported invocation\n", "{argv:?}");
-        assert_eq!(run.code(), Some(1), "{argv:?}");
-        assert!(run.requests.is_empty(), "{argv:?}");
-        run.dirs.assert_untouched();
     }
 }
 

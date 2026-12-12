@@ -107,6 +107,9 @@ impl Retries {
 /// response started, are not.
 fn retried(error: &TurnError) -> bool {
     match error {
+        TurnError::Answered(answer) if answer.kind.as_deref() == Some("FreeUsageLimitError") => {
+            false
+        }
         TurnError::Answered(answer) => match answer.should_retry.as_deref() {
             Some("false") => false,
             Some("true") => true,

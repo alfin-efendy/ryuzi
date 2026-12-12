@@ -13,7 +13,9 @@ use std::time::{Duration, Instant};
 use super::keys::Key;
 use super::view::{self, Entry};
 use super::wrap;
-use crate::adapters::input::{failure, selection};
+use crate::adapters::input::{accounts, combos, failure, selection};
+use crate::adapters::output::catalog::{Effort, Levels};
+use crate::adapters::output::credentials::{Change, Protected};
 use crate::adapters::output::process;
 use crate::application::chat::{
     BareLogout, Chat, Credential, Delta, LoggedIn, LoginError, LogoutError, Outgoing,
@@ -74,6 +76,9 @@ pub type Save = Box<dyn FnMut(&str) -> Result<(), String>>;
 
 pub struct Conversation {
     chat: Chat,
+    effort: Effort,
+    operation: Option<AccountOperation>,
+    warned_billing: Vec<crate::application::chat::Billing>,
     running: Option<Running>,
     panel: Option<Panel>,
     /// The notice under the header naming the file the Session's Model came from, while that
@@ -96,6 +101,24 @@ pub struct Conversation {
     /// The Session's journal, which records each Turn as it runs (ADR 0010, part 4); none when
     /// the Session is not kept.
     journal: Option<SharedRecorder>,
+}
+
+/// Background provider work that can be dismissed without saving a late result.
+struct AccountOperation {
+    line: String,
+    status: String,
+    interrupt: Interrupt,
+    result: Receiver<Result<AccountResult, String>>,
+}
+
+enum AccountResult {
+    Report(String),
+    Models {
+        provider: String,
+        options: Vec<String>,
+        effort: std::collections::BTreeMap<String, Levels>,
+    },
+    Login(String, Credential),
 }
 
 /// A Turn whose thread is sending its request and reading the reply.
@@ -688,7 +711,40 @@ impl Prompt {
 }
 
 /// What stands in the composer's place.
+const SETUP_METHODS: [(&str, &str); 6] = [
+    ("openai", "ChatGPT plan · browser sign-in"),
+    ("openai", "OpenAI · API key"),
+    ("anthropic", "Anthropic · API key"),
+    ("opencode-free", "OpenCode Free · public models"),
+    ("claude", "Claude subscription · unavailable"),
+    ("antigravity", "Antigravity · unavailable"),
+];
 enum Panel {
+    Effort {
+        choices: Vec<String>,
+        focus: usize,
+    },
+    Setup {
+        focus: usize,
+        label: Option<String>,
+        saved: Vec<String>,
+    },
+    Models {
+        options: Vec<String>,
+        focus: usize,
+    },
+    Transfer {
+        prompt: String,
+        destination: String,
+        confirm: bool,
+    },
+    Account {
+        line: String,
+        provider: String,
+        label: String,
+        key: Credential,
+        confirm: bool,
+    },
     /// The permission prompt of a call that needs approval.
     Permission(Prompt),
     Switch(Switch),
@@ -698,6 +754,7 @@ enum Panel {
     },
     /// The key being entered for a Provider without a credential, after the command `line`.
     Key {
+        label: Option<String>,
         line: String,
         provider: String,
         name: String,
@@ -716,9 +773,199 @@ struct Switch {
 }
 
 impl Conversation {
+    fn start_operation(
+        &mut self,
+        line: String,
+        status: String,
+        work: impl FnOnce(Interrupt) -> Result<AccountResult, String> + Send + 'static,
+    ) {
+        let (tx, result) = mpsc::channel();
+        let interrupt = Interrupt::default();
+        let cancel = interrupt.clone();
+        thread::spawn(move || {
+            let _ = tx.send(work(cancel));
+        });
+        self.operation = Some(AccountOperation {
+            line,
+            status,
+            interrupt,
+            result,
+        });
+    }
+
+    fn poll_operation(&mut self, transcript: &mut Vec<Entry>) {
+        let Some(op) = self.operation.as_ref() else {
+            return;
+        };
+        let result = match op.result.try_recv() {
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => "Account operation stopped.".into(),
+            Ok(Err(error)) => error,
+            Ok(Ok(AccountResult::Report(text))) => text,
+            Ok(Ok(AccountResult::Models {
+                provider,
+                options,
+                effort,
+            })) => {
+                self.effort.refresh(&provider, effort);
+                self.effort.switch(self.chat.active());
+                if options.is_empty() {
+                    "No eligible models listed.".into()
+                } else {
+                    self.panel = Some(Panel::Models { options, focus: 0 });
+                    self.operation = None;
+                    return;
+                }
+            }
+            Ok(Ok(AccountResult::Login(label, key))) => {
+                match Protected::open().change("openai", Change::Add(&label, &key, false)) {
+                    Ok(_) => format!(
+                        "Saved ChatGPT account {label}. Use /account openai {label} to select it."
+                    ),
+                    Err(e) => e.0,
+                }
+            }
+        };
+        let line = self.operation.take().unwrap().line;
+        transcript.push(Entry::Submitted {
+            line,
+            result: result.lines().map(str::to_owned).collect(),
+        });
+    }
+
+    fn activate_account(&mut self, p: &str, label: &str, key: Credential) -> String {
+        match self.chat.select_account(p, label, key) {
+            Ok(_) => {
+                self.effort.refresh(p, Default::default());
+                self.effort.clear();
+                self.settle();
+                format!("Using {p} account {label} for this Session.")
+            }
+            Err(e) => login_failed(e),
+        }
+    }
+
+    pub fn account_command(&mut self, line: String, transcript: &mut Vec<Entry>) {
+        let args: Vec<_> = line.split_whitespace().collect();
+        let result = match args.as_slice() {
+            ["/setup"] => {
+                self.panel = Some(Panel::Setup {
+                    focus: 0,
+                    label: None,
+                    saved: Vec::new(),
+                });
+                return;
+            }
+            ["/combo", words @ ..] => {
+                combos::run(&words.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+            }
+            ["/account", provider] => accounts::list(provider),
+            ["/account", p, "move", label, dir] => accounts::run(&[
+                "move".into(),
+                p.to_string(),
+                label.to_string(),
+                dir.to_string(),
+            ]),
+            ["/account", p, "rename", old, new] => accounts::run(&[
+                "rename".into(),
+                p.to_string(),
+                old.to_string(),
+                new.to_string(),
+            ]),
+            ["/account", p, "default", label] => {
+                accounts::run(&["use".into(), p.to_string(), label.to_string()])
+            }
+            [op @ ("/reset-credit" | "/quota"), p, label, "--open"] => accounts::run(&[
+                op[1..].into(),
+                p.to_string(),
+                "--account".into(),
+                label.to_string(),
+                "--open".into(),
+            ]),
+            ["/reset-credit", p, label] => accounts::run(&[
+                "reset-credit".into(),
+                p.to_string(),
+                "--account".into(),
+                label.to_string(),
+            ]),
+            [cmd @ ("/models" | "/test"), p, rest @ ..] => {
+                let provider = p.to_string();
+                let mut args: Vec<_> = rest.iter().map(|s| s.to_string()).collect();
+                if *cmd == "/test" {
+                    args.insert(0, "--connection".into());
+                }
+                let test = args.iter().any(|s| s == "--test" || s == "--test-all");
+                let status = if test {
+                    format!("Testing {p} · sample prompts may incur charges")
+                } else {
+                    format!("Checking {p}…")
+                };
+                let selected = self.chat.catalog_credential(&provider);
+                self.start_operation(line.clone(), status, move |stop| {
+                    let args: Vec<_> = args.iter().map(String::as_str).collect();
+                    let mut effort = Default::default();
+                    crate::adapters::output::catalog::interactive(
+                        &provider,
+                        &args,
+                        selected,
+                        &|| stop.is_set(),
+                        &mut effort,
+                    )
+                    .map(|text| {
+                        if args.is_empty() || args == ["--refresh"] {
+                            let prefix = format!("{provider}::");
+                            AccountResult::Models {
+                                provider,
+                                effort,
+                                options: text
+                                    .lines()
+                                    .filter_map(|s| s.split_whitespace().next())
+                                    .filter(|id| id.starts_with(&prefix))
+                                    .map(str::to_owned)
+                                    .collect(),
+                            }
+                        } else {
+                            AccountResult::Report(text)
+                        }
+                    })
+                });
+                return;
+            }
+            ["/quota", provider, label] => accounts::run(&[
+                "quota".into(),
+                provider.to_string(),
+                "--account".into(),
+                label.to_string(),
+            ]),
+            ["/account", provider, label] => match Protected::open().named(provider, label) {
+                Ok(key) if !self.chat.history().is_empty() => {
+                    self.panel = Some(Panel::Account {
+                        line: line.clone(),
+                        provider: provider.to_string(),
+                        label: label.to_string(),
+                        key,
+                        confirm: false,
+                    });
+                    return;
+                }
+                Ok(key) => Ok(self.activate_account(provider, label, key)),
+                Err(e) => Err(e.0),
+            },
+            _ => Err("Use /account PROVIDER [LABEL], /quota PROVIDER LABEL or /combo list.".into()),
+        };
+        let result = result
+            .unwrap_or_else(|e| e)
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        transcript.push(Entry::Submitted { line, result });
+    }
     pub fn new(chat: Chat, pin: Option<Pin>, save: Save) -> Conversation {
         Conversation {
             chat,
+            effort: Effort::default(),
+            operation: None,
+            warned_billing: Vec::new(),
             running: None,
             panel: None,
             origin: None,
@@ -731,6 +978,11 @@ impl Conversation {
             places: None,
             journal: None,
         }
+    }
+
+    pub fn with_effort(mut self, effort: Effort) -> Self {
+        self.effort = effort;
+        self
     }
 
     /// Records Turns in `recorder`, the Session's journal. A reopened Session's history, which
@@ -786,6 +1038,7 @@ impl Conversation {
     /// After a selection or an access change: the origin notice stays only while its Model is the
     /// Session's, and the launch error only while there is no Model.
     fn settle(&mut self) {
+        self.effort.switch(self.chat.active());
         let model = self.chat.model_id();
         if self
             .origin
@@ -801,7 +1054,7 @@ impl Conversation {
 
     /// Whether a Turn is running.
     pub fn busy(&self) -> bool {
-        self.running.is_some()
+        self.running.is_some() || self.operation.is_some()
     }
 
     /// Whether the consent panel or the detailed transcript stands in the composer's place, so
@@ -822,6 +1075,91 @@ impl Conversation {
     /// or the detailed transcript is shown, and Ctrl+O, which toggles that transcript.
     pub fn key(&mut self, key: Key, transcript: &mut Vec<Entry>) -> bool {
         match &mut self.panel {
+            Some(Panel::Setup {
+                focus,
+                label,
+                saved,
+            }) => {
+                let (provider, _) = SETUP_METHODS[*focus];
+                match (key, label.as_mut()) {
+                    (Key::Up, None) => {
+                        *focus = (*focus + SETUP_METHODS.len() - 1) % SETUP_METHODS.len()
+                    }
+                    (Key::Down, None) => *focus = (*focus + 1) % SETUP_METHODS.len(),
+                    (Key::Enter, None) if matches!(provider, "claude" | "antigravity") => {
+                        self.panel = None;
+                        let message = if provider == "claude" {
+                            accounts::CLAUDE_ACCESS
+                        } else {
+                            accounts::ANTIGRAVITY_ACCESS
+                        };
+                        transcript.push(Entry::Submitted {
+                            line: "/setup".into(),
+                            result: vec![message.into()],
+                        });
+                    }
+                    (Key::Enter, None) if provider == "opencode-free" => {
+                        self.panel = None;
+                        self.account_command("/models opencode-free".into(), transcript);
+                    }
+                    (Key::Enter, None) => {
+                        *saved = Protected::open()
+                            .accounts(provider)
+                            .unwrap_or_default()
+                            .into_iter()
+                            .map(|row| row.label)
+                            .collect();
+                        *label = Some(String::new());
+                    }
+                    (Key::Char(c), Some(s))
+                        if s.len() < 64 && (c.is_ascii_alphanumeric() || "._-".contains(c)) =>
+                    {
+                        s.push(c)
+                    }
+                    (Key::Backspace, Some(s)) => {
+                        s.pop();
+                    }
+                    (Key::Esc, Some(_)) => *label = None,
+                    (Key::Esc, None) => self.panel = None,
+                    (Key::Enter, Some(s))
+                        if crate::adapters::output::credentials::label_ok(s).is_ok() =>
+                    {
+                        let auth = if *focus == 0 { " oauth" } else { "" };
+                        let route = format!("{provider} {s}{auth}");
+                        self.panel = None;
+                        self.login(&route, "/setup".into(), transcript);
+                    }
+                    _ => {}
+                }
+            }
+            Some(Panel::Effort { choices, focus }) => match key {
+                Key::Left | Key::Up => *focus = focus.saturating_sub(1),
+                Key::Right | Key::Down => *focus = (*focus + 1).min(choices.len() - 1),
+                Key::Esc | Key::CtrlC => {
+                    self.panel = None;
+                    transcript.push(Entry::Submitted {
+                        line: "/effort".into(),
+                        result: vec!["Cancelled".into()],
+                    });
+                }
+                Key::Enter | Key::Char('s') => {
+                    let level = choices[*focus].clone();
+                    self.panel = None;
+                    self.effort(&level, "/effort".into(), transcript);
+                }
+                _ => {}
+            },
+            Some(Panel::Models { options, focus }) => match key {
+                Key::Up => *focus = (*focus + options.len() - 1) % options.len(),
+                Key::Down => *focus = (*focus + 1) % options.len(),
+                Key::Esc => self.panel = None,
+                Key::Enter => {
+                    let selector = options[*focus].clone();
+                    self.panel = None;
+                    self.model(&selector, format!("/model {selector}"), transcript);
+                }
+                _ => {}
+            },
             // A permission prompt opens when the Turn asks, not when a key opens it, so a key read
             // before a frame showed it was meant for what the screen showed then: it is dropped,
             // and never answers a prompt the user has not seen.
@@ -852,6 +1190,49 @@ impl Conversation {
                     _ => {}
                 }
             }
+            Some(Panel::Transfer { confirm, .. }) => match key {
+                Key::Up | Key::Down => *confirm = !*confirm,
+                Key::Enter | Key::Esc => {
+                    let accept = *confirm && key == Key::Enter;
+                    self.chat.answer_combo(accept);
+                    if let Some(Panel::Transfer { prompt, .. }) = self.panel.take() {
+                        if accept {
+                            self.submit(prompt, Instant::now(), transcript);
+                        } else {
+                            transcript.push(Entry::Submitted {
+                                line: prompt,
+                                result: vec!["Transfer cancelled. No request sent.".into()],
+                            });
+                        }
+                    }
+                }
+                _ => {}
+            },
+            Some(Panel::Account { confirm, .. }) => match key {
+                Key::Up | Key::Down => *confirm = !*confirm,
+                Key::Enter | Key::Esc => {
+                    let accepted = *confirm && key == Key::Enter;
+                    if let Some(Panel::Account {
+                        line,
+                        provider,
+                        label,
+                        key,
+                        ..
+                    }) = self.panel.take()
+                    {
+                        let result = if accepted {
+                            self.activate_account(&provider, &label, key)
+                        } else {
+                            "Account unchanged.".into()
+                        };
+                        transcript.push(Entry::Submitted {
+                            line,
+                            result: vec![result],
+                        });
+                    }
+                }
+                _ => {}
+            },
             Some(Panel::Switch(switch)) => match key {
                 Key::Up | Key::Down => switch.focus = 1 - switch.focus,
                 Key::Enter if switch.focus == 0 => self.accept(transcript),
@@ -969,6 +1350,7 @@ impl Conversation {
     /// cannot be saved changes nothing, and its row says so with no word of saving it (ADR 0002).
     fn save_key(&mut self, transcript: &mut Vec<Entry>) {
         let Some(Panel::Key {
+            label,
             line,
             provider,
             name,
@@ -980,6 +1362,7 @@ impl Conversation {
         let key = secret.trim();
         if key.is_empty() {
             self.panel = Some(Panel::Key {
+                label,
                 line,
                 provider,
                 name,
@@ -987,11 +1370,29 @@ impl Conversation {
             });
             return;
         }
+        if let Some(label) = label {
+            let key = Credential::api_key(key);
+            let result = match Protected::open().change(&provider, Change::Add(&label, &key, false))
+            {
+                Ok(_) => format!(
+                    "Saved {name} account {label}. Use /account {provider} {label} to select it."
+                ),
+                Err(e) => e.0,
+            };
+            transcript.push(Entry::Submitted {
+                line,
+                result: vec![result],
+            });
+            return;
+        }
         let result = match self.chat.save_login(&provider, &Credential::api_key(key)) {
-            Ok(logged) => vec![
-                logged_in(&logged),
-                format!("Your {name} key is saved for this Windows account"),
-            ],
+            Ok(logged) => {
+                self.effort.refresh(&provider, Default::default());
+                vec![
+                    logged_in(&logged),
+                    format!("Your {name} key is saved for this Windows account"),
+                ]
+            }
             Err(error) => vec![login_failed(error)],
         };
         self.settle();
@@ -1039,6 +1440,63 @@ impl Conversation {
     /// `/login <provider>`, typed as `line`: logs in with the Provider's credential, or asks for
     /// a key when it has none. Bare `/login` lists the Providers.
     pub fn login(&mut self, provider: &str, line: String, transcript: &mut Vec<Entry>) {
+        if let ["anthropic", _, "oauth"] =
+            provider.split_whitespace().collect::<Vec<_>>().as_slice()
+        {
+            transcript.push(Entry::Submitted {
+                line,
+                result: vec![accounts::CLAUDE_ACCESS.into()],
+            });
+            return;
+        }
+        if let ["openai", label, "oauth"] =
+            provider.split_whitespace().collect::<Vec<_>>().as_slice()
+        {
+            let label = label.to_string();
+            let status = "Continue with ChatGPT in your browser · Esc cancels";
+            self.start_operation(line, status.into(), move |stop| {
+                crate::adapters::output::credentials::label_ok(&label).map_err(|e| e.0)?;
+                let rows = Protected::open().accounts("openai").map_err(|e| e.0)?;
+                if rows.iter().any(|a| a.label == label) {
+                    return Err(
+                        "Account already exists. Choose another label or use auth login --replace."
+                            .into(),
+                    );
+                }
+                let data =
+                    crate::adapters::output::chatgpt::login_until(None, false, &|| stop.is_set())?;
+                let key = Credential::chatgpt(data, None).map_err(|e| e.0)?;
+                Ok(AccountResult::Login(label, key))
+            });
+            return;
+        }
+        if matches!(
+            provider.split_whitespace().next(),
+            Some("opencode-free" | "antigravity")
+        ) {
+            let result = if provider.starts_with("opencode-free") {
+                "Public access. Run /models opencode-free. The service may refuse inference."
+            } else {
+                accounts::ANTIGRAVITY_ACCESS
+            };
+            transcript.push(Entry::Submitted {
+                line,
+                result: vec![result.into()],
+            });
+            return;
+        }
+        if let Some((id, label)) = provider.split_once(' ') {
+            if let Some(name) = self.chat.name(id) {
+                self.panel = Some(Panel::Key {
+                    label: Some(label.trim().into()),
+                    line,
+                    provider: id.into(),
+                    name: format!("{name} ({label})"),
+                    secret: String::new(),
+                });
+                return;
+            }
+        }
         if provider.is_empty() {
             self.panel = Some(Panel::Providers { focus: 0 });
             return;
@@ -1046,6 +1504,7 @@ impl Conversation {
         if let Some(name) = self.chat.name(provider) {
             if !self.chat.has_credential(provider) {
                 self.panel = Some(Panel::Key {
+                    label: None,
                     line,
                     provider: provider.to_owned(),
                     name: name.to_owned(),
@@ -1070,6 +1529,33 @@ impl Conversation {
     /// with `provider` empty, does so for the active Provider (ADR 0035), or names the connected
     /// Providers when none is active.
     pub fn logout(&mut self, provider: &str, line: String, transcript: &mut Vec<Entry>) {
+        if let Some((p, label)) = provider.split_once(' ') {
+            let label = label.trim();
+            let mut store = Protected::open();
+            let result = store
+                .accounts(p)
+                .and_then(|rows| {
+                    let id = rows.iter().find(|a| a.label == label).map(|a| a.id.clone());
+                    store.change(p, Change::Delete(label))?;
+                    if let Some(id) = id {
+                        self.chat.account_removed(p, &id);
+                        self.effort.refresh(p, Default::default());
+                    }
+                    self.settle();
+                    Ok(format!("Disconnected {p} account {label} locally."))
+                })
+                .unwrap_or_else(|e| e.0);
+            transcript.push(Entry::Submitted {
+                line,
+                result: vec![result],
+            });
+            return;
+        }
+        let removed = if provider.is_empty() {
+            self.chat.active().map(|model| model.provider.clone())
+        } else {
+            Some(provider.to_owned())
+        };
         let outcome = match provider {
             "" => self.chat.logout_active(),
             _ => self.chat.logout(provider).map(|()| {
@@ -1078,6 +1564,9 @@ impl Conversation {
         };
         let result = match outcome {
             Ok(BareLogout::LoggedOut(name)) => {
+                if let Some(provider) = removed {
+                    self.effort.refresh(&provider, Default::default());
+                }
                 self.settle();
                 vec![selection::logged_out(&name)]
             }
@@ -1090,9 +1579,68 @@ impl Conversation {
         transcript.push(Entry::Submitted { line, result });
     }
 
+    pub fn effort(&mut self, level: &str, line: String, transcript: &mut Vec<Entry>) {
+        let message = match self.chat.active() {
+            _ if self.chat.combo_model().is_some() => "Effort not supported for a Combo".into(),
+            None => "Choose a model with /model before setting effort.".into(),
+            Some(model) => {
+                let (provider, id) = (&model.provider, &model.id);
+                let choices = self.effort.levels(provider, id).choices;
+                if !matches!(provider.as_str(), "anthropic" | "openai") || choices.is_empty() {
+                    format!("Effort not supported for {id}")
+                } else if level.is_empty() {
+                    let current = self.effort.level(provider, id).ok().flatten();
+                    let focus = choices
+                        .iter()
+                        .position(|v| Some(v) == current.as_ref())
+                        .unwrap_or(0);
+                    self.panel = Some(Panel::Effort { choices, focus });
+                    return;
+                } else if level == "auto" {
+                    self.effort.clear();
+                    match self.effort.level(provider, id) {
+                        Ok(_) => "Using the model's default effort (this session only)".into(),
+                        Err(message) => message,
+                    }
+                } else {
+                    match self.effort.select(provider, id, level) {
+                        Ok(level) => format!("Set effort level to {level} (this session only)"),
+                        Err(message) => message,
+                    }
+                }
+            }
+        };
+        transcript.push(Entry::Submitted {
+            line,
+            result: vec![message],
+        });
+    }
+
     /// `/model <selector>`, typed as `line`: sets the Model, or opens the consent panel when the
     /// history would go to a new destination.
     pub fn model(&mut self, selector: &str, line: String, transcript: &mut Vec<Entry>) {
+        if selector.starts_with("opencode-free::") || selector.starts_with("combo::") {
+            self.chat
+                .register_public(Arc::new(crate::adapters::output::opencode::OpenCode));
+        }
+        if let Some(name) = selector.strip_prefix("combo::") {
+            let result = match combos::resolve(name)
+                .and_then(|(combo, keys)| self.chat.select_combo(combo, keys))
+            {
+                Ok(_) => {
+                    self.effort.clear();
+                    self.settle();
+                    let billing = self.chat.billing().map(view::billing).unwrap_or_default();
+                    format!("Using {selector} for this Session · {billing}. Quota strategies use recent rate-limit headers when available.")
+                }
+                Err(e) => e,
+            };
+            transcript.push(Entry::Submitted {
+                line,
+                result: vec![result],
+            });
+            return;
+        }
         let result = match self.chat.choose(selector) {
             Ok(Choice::Selected(model)) => self.set(&model, selector),
             Ok(Choice::Confirm(consent)) => {
@@ -1147,6 +1695,26 @@ impl Conversation {
     /// or refused: with no Model after a launch whose configured Model named none, in that
     /// error's words (ADR 0036). A prompt the journal cannot record is not sent.
     pub fn submit(&mut self, prompt: String, now: Instant, transcript: &mut Vec<Entry>) {
+        use crate::application::chat::Billing;
+        if let Some(billing) = self
+            .chat
+            .billing()
+            .filter(|b| !self.warned_billing.contains(b))
+        {
+            let warning = match billing {
+                Billing::Mixed => {
+                    Some("This Combo can switch billing methods. API requests may incur charges.")
+                }
+                Billing::Public => {
+                    Some("OpenCode Free uses public access. The service may refuse requests.")
+                }
+                _ => None,
+            };
+            if let Some(text) = warning {
+                self.warned_billing.push(billing);
+                transcript.push(Entry::Notice(text.into()));
+            }
+        }
         self.placeholder = None;
         let result = match (self.chat.submit(&prompt), &self.launch_error) {
             (Ok(outgoing), _) => {
@@ -1170,6 +1738,14 @@ impl Conversation {
                 }
             }
             (Err(Denied::NoModel), Some(error)) => vec![error.clone()],
+            (Err(Denied::OtherProvider { .. }), _) if self.chat.pending_combo().is_some() => {
+                self.panel = Some(Panel::Transfer {
+                    prompt,
+                    destination: self.chat.pending_combo().unwrap(),
+                    confirm: false,
+                });
+                return;
+            }
             (Err(denied), _) => vec![selection::denied(&denied)],
         };
         transcript.push(Entry::Submitted {
@@ -1186,12 +1762,33 @@ impl Conversation {
     /// esc-during-first-and-second-401-wait-120x40.json; ADR 0009). `None` once reply content has
     /// arrived, or with no Turn running.
     pub fn withdraw(&mut self, transcript: &mut Vec<Entry>) -> Option<String> {
-        let running = self.running.as_ref()?;
-        if running.received > 0 || !running.block.is_empty() || !running.reply.is_empty() {
+        if let Some(op) = self.operation.take() {
+            op.interrupt.set();
+            transcript.push(Entry::Submitted {
+                line: op.line,
+                result: vec!["Operation cancelled.".into()],
+            });
             return None;
         }
-        let running = self.running.take()?;
+        let mut running = self.running.take()?;
         running.interrupt.set();
+        running.cancel.cancel();
+        if running.received > 0 || !running.block.is_empty() || !running.reply.is_empty() {
+            running.end_block(transcript);
+            let mut messages = Vec::new();
+            if !running.reply.is_empty() {
+                messages.push(Message::AssistantBlocks(vec![Content::Text(running.reply)]));
+            }
+            messages.push(Message::UserBlocks(vec![Content::Text(format!(
+                "{INTERRUPTED}\n"
+            ))]));
+            for message in &messages {
+                self.record(|journal| journal.message(message));
+            }
+            self.chat.finish_with(messages);
+            transcript.push(Entry::Row(format!("∷ {INTERRUPTION}")));
+            return None;
+        }
         self.chat.fail();
         if let Some(at) = transcript
             .iter()
@@ -1213,6 +1810,7 @@ impl Conversation {
     /// fixtures/terminal/no-content-block-120x40.json). A permission prompt that waited for a
     /// panel opens once no panel is open.
     pub fn poll(&mut self, now: Instant, transcript: &mut Vec<Entry>) {
+        self.poll_operation(transcript);
         let Some(running) = &mut self.running else {
             return;
         };
@@ -1401,7 +1999,7 @@ impl Conversation {
 
     /// When the shell next looks for a running Turn's events.
     pub fn deadline(&self, now: Instant) -> Option<Instant> {
-        self.running.as_ref().map(|_| now + POLL)
+        self.busy().then_some(now + POLL)
     }
 
     /// Whether each Provider has a credential, saved or from the environment.
@@ -1418,6 +2016,16 @@ impl Conversation {
     pub fn model_label(&self) -> Option<String> {
         let id = self.chat.model_id()?;
         let billing = self.chat.billing().map(view::billing).unwrap_or_default();
+        if let Some(level) = self
+            .chat
+            .active()
+            .and_then(|model| self.effort.selected(&model.provider, id))
+        {
+            return Some(view::model_label(
+                &format!("{id} with {level} effort"),
+                billing,
+            ));
+        }
         Some(view::model_label(id, billing))
     }
 
@@ -1434,6 +2042,9 @@ impl Conversation {
     /// text on the elapsed time and the received text's length divided by four and rounded.
     /// Before any reply text, the elapsed time alone once [`TIMER`] has passed.
     pub fn spinner(&self, now: Instant) -> Option<String> {
+        if let Some(op) = &self.operation {
+            return Some(op.status.clone());
+        }
         let running = self.running.as_ref()?;
         // During a wait before a retry, the retry row takes the spinner's place.
         if let Some(wait) = &running.wait {
@@ -1496,6 +2107,86 @@ impl Conversation {
     /// The open panel's rows on a screen `width` columns wide, from the overline down.
     pub fn panel(&self, width: usize) -> Option<Vec<String>> {
         match self.panel.as_ref()? {
+            Panel::Setup {
+                focus,
+                label,
+                saved,
+            } => {
+                let mut rows = vec!["─".repeat(width), " Set up a provider".into()];
+                if let Some(label) = label {
+                    let (_, name) = SETUP_METHODS[*focus];
+                    rows.push(format!(" {name}"));
+                    if !saved.is_empty() {
+                        rows.push(format!(" Saved accounts · {}", saved.join(", ")));
+                    }
+                    rows.push(format!(" New account label  {label}▏"));
+                    rows.push(" Enter to continue · Esc to go back".into());
+                } else {
+                    for (i, (_, name)) in SETUP_METHODS.iter().enumerate() {
+                        rows.push(format!(" {} {name}", if i == *focus { "❯" } else { " " }));
+                    }
+                    rows.push(" ↑↓ to move · Enter to select · Esc to cancel".into());
+                }
+                Some(rows)
+            }
+            Panel::Effort { choices, focus } => Some(vec![
+                "─".repeat(width),
+                format!(" Effort · {}", choices[*focus]),
+                format!(
+                    " {}",
+                    choices
+                        .iter()
+                        .enumerate()
+                        .map(|(i, level)| {
+                            if i == *focus {
+                                format!("[{level}]")
+                            } else {
+                                level.clone()
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join("  ")
+                ),
+                " ←→ to move · Enter for this session · Esc to cancel".into(),
+            ]),
+            Panel::Models { options, focus } => {
+                let first = focus.saturating_sub(4).min(options.len().saturating_sub(9));
+                let mut rows = vec![
+                    "─".repeat(width),
+                    format!(" Select a model  {}/{}", focus + 1, options.len()),
+                ];
+                for (index, name) in options.iter().enumerate().skip(first).take(9) {
+                    rows.push(format!(
+                        " {} {name}",
+                        if index == *focus { "❯" } else { " " }
+                    ));
+                }
+                rows.push(" ↑↓ to move · Enter to select · Esc to cancel".into());
+                Some(rows)
+            }
+            Panel::Transfer {
+                destination,
+                confirm,
+                ..
+            } => Some(vec![
+                "─".repeat(width),
+                format!(" Send conversation history to {destination}?"),
+                format!(" {} Yes", if *confirm { "❯" } else { " " }),
+                format!(" {} No", if *confirm { " " } else { "❯" }),
+                " Enter to select · Esc to cancel".into(),
+            ]),
+            Panel::Account {
+                provider,
+                label,
+                confirm,
+                ..
+            } => Some(vec![
+                "─".repeat(width),
+                format!(" Send conversation history to {provider} account {label}?"),
+                format!(" {} Yes", if *confirm { "❯" } else { " " }),
+                format!(" {} No", if *confirm { " " } else { "❯" }),
+                " Enter to select · Esc to cancel".into(),
+            ]),
             Panel::Permission(prompt) => Some(permission_rows(prompt, width)),
             Panel::Switch(switch) => Some(switch_rows(switch, width)),
             Panel::Providers { focus } => Some(self.provider_rows(*focus, width)),
@@ -1533,7 +2224,12 @@ impl Conversation {
         rows.extend([String::new(), "  Select a provider:".into(), String::new()]);
         for (index, (_, name)) in self.chat.providers().iter().enumerate() {
             let marker = if index == focus { '❯' } else { ' ' };
-            rows.push(format!("  {marker} {}. {name} · API key", index + 1));
+            let access = if name == "OpenCode Free" {
+                "Public"
+            } else {
+                "API key"
+            };
+            rows.push(format!("  {marker} {}. {name} · {access}", index + 1));
         }
         rows.extend([String::new(), "  Esc to cancel".into()]);
         rows

@@ -6,6 +6,8 @@
 
 pub mod agents;
 pub mod anthropic;
+pub mod catalog;
+pub mod chatgpt;
 pub mod commands;
 pub mod credentials;
 pub mod files;
@@ -17,8 +19,10 @@ mod http;
 pub mod instructions;
 pub mod journal;
 pub mod openai;
+pub mod opencode;
 pub mod process;
 pub mod profile;
+pub mod quota;
 #[cfg(test)]
 pub mod recording;
 pub mod repository;

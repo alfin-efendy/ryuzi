@@ -1,0 +1,353 @@
+//! Named accounts and Combos through the packaged binary and loopback mock.
+#![cfg(windows)]
+mod common;
+use common::{mock::MockProvider, FreshDirs};
+use std::io::Write;
+use std::process::Stdio;
+
+#[test]
+fn manual_login_opens_only_a_loopback_callback_and_respects_denial() {
+    use std::io::{BufRead, BufReader, Read};
+    use std::net::TcpStream;
+    use std::time::Duration;
+    let dirs = FreshDirs::new();
+    let mut child = dirs
+        .command(&[
+            "auth",
+            "login",
+            "openai",
+            "--method",
+            "oauth",
+            "--account",
+            "trial",
+            "--no-browser",
+        ])
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config").join("fresh"))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let query = line
+        .trim()
+        .strip_prefix("https://auth.openai.com/api/accounts/authorize?")
+        .expect("expected a manual sign-in URL");
+    let fields: std::collections::HashMap<_, _> =
+        form_urlencoded::parse(query.as_bytes()).collect();
+    assert_eq!(fields["agent_name_hint"], "Ryuzi");
+    assert_eq!(fields["code_challenge_method"], "S256");
+    assert!(!fields.contains_key("code_verifier"));
+    let addr = fields["redirect_uri"]
+        .strip_prefix("http://")
+        .unwrap()
+        .strip_suffix("/auth/callback")
+        .unwrap();
+    assert!(addr.starts_with("127.0.0.1:"));
+    let mut stream = TcpStream::connect(addr).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    write!(
+        stream,
+        "GET /auth/callback?state={}&error=access_denied HTTP/1.1\r\nHost: {addr}\r\n\r\n",
+        fields["state"]
+    )
+    .unwrap();
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply).unwrap();
+    assert!(reply.starts_with("HTTP/1.1 400"));
+    let out = child.wait_with_output().unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("cancelled or refused"));
+    assert!(!dirs.dir("config").join("fresh/credentials.json").exists());
+}
+
+#[test]
+fn account_precedence_and_combo_identity_survive_relaunch() {
+    let dirs = FreshDirs::new();
+    let mock = MockProvider::start(dirs.harness(), "accepted");
+    let run = |args: &[&str], input: &str, env: &str, success: bool| {
+        let mut child = dirs
+            .command(args)
+            .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+            .env("OPENAI_BASE_URL", mock.openai_base_url())
+            .env("ANTHROPIC_BASE_URL", mock.base_url())
+            .env("OPENAI_API_KEY", env)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        let log = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(!log.contains("dummy-provider-"));
+        assert_eq!(out.status.success(), success, "{args:?}: {log}");
+        log
+    };
+    let work = "dummy-provider-work";
+    let personal = "dummy-provider-personal";
+    let env = "dummy-provider-env";
+    run(
+        &["auth", "setup"],
+        &format!("openai\napi_key\nwork\n{work}\n"),
+        "",
+        true,
+    );
+    run(
+        &["auth", "setup"],
+        &format!("openai\n+\napi_key\npersonal\n{personal}\n"),
+        "",
+        true,
+    );
+    assert!(run(&["auth", "setup"], "openai\nwork\n", "", true).contains("* work"));
+    let status = run(&["auth", "status"], "", "", true);
+    let status: serde_json::Value = serde_json::from_str(&status).unwrap();
+    let rows = &status["providers"][1]["accounts"];
+    assert_eq!(rows[0]["default"], true);
+    assert_eq!(rows[1]["label"], "personal");
+    assert!(run(
+        &[
+            "auth",
+            "login",
+            "openai",
+            "--method",
+            "oauth",
+            "--account",
+            "../bad"
+        ],
+        "",
+        "",
+        false
+    )
+    .contains("label"));
+    assert!(run(
+        &["auth", "reset-credit", "openai", "--account", "work"],
+        "",
+        "",
+        false
+    )
+    .contains("do not expose"));
+    assert!(run(&["auth", "setup"], "opencode-free\n", "", true).contains("public access"));
+    assert!(run(&["auth", "setup"], "antigravity\n", "", false).contains("unavailable"));
+    let print = ["-p", "hello", "--model", "openai::example"];
+    assert!(run(
+        &["auth", "logout", "openai", "--account", "work", "--revoke"],
+        "",
+        "",
+        false
+    )
+    .contains("No account was changed"));
+    run(&print, "", "", true);
+    run(&print, "", env, true);
+    run(
+        &[
+            "-p",
+            "hello",
+            "--model",
+            "openai::example",
+            "--account",
+            "personal",
+        ],
+        "",
+        env,
+        true,
+    );
+    run(&["auth", "use", "openai", "personal"], "", "", true);
+    run(&print, "", "", true);
+    run(
+        &[
+            "combo",
+            "set",
+            "team",
+            "priority",
+            "openai:work:example",
+            "openai:personal:example",
+        ],
+        "",
+        "",
+        true,
+    );
+    run(
+        &["auth", "rename", "openai", "work", "office"],
+        "",
+        "",
+        true,
+    );
+    let combo = ["-p", "hello", "--model", "combo::team"];
+    assert!(run(&["combo", "list"], "", "", true).contains("openai:office:"));
+    run(&combo, "", env, true);
+    run(
+        &["auth", "logout", "openai", "--account", "office"],
+        "",
+        "",
+        true,
+    );
+    run(
+        &["auth", "login", "openai", "--account", "office"],
+        work,
+        "",
+        true,
+    );
+    assert!(run(&["combo", "list"], "", "", true).contains("[missing account]"));
+    run(&combo, "", env, false);
+    run(
+        &[
+            "-p",
+            "hello",
+            "--model",
+            "openai::example",
+            "--account",
+            "missing",
+        ],
+        "",
+        env,
+        false,
+    );
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 5);
+    for (request, key) in requests.iter().zip([work, env, personal, personal, work]) {
+        assert!(request["headers"]
+            .array()
+            .iter()
+            .any(|h| h[0].str().eq_ignore_ascii_case("authorization")
+                && h[1].str() == format!("Bearer {key}")));
+    }
+}
+
+#[test]
+fn quota_is_scoped_to_saved_account_revision_and_model_and_drives_combo() {
+    use std::io::{BufRead, BufReader, Read};
+    let dirs = FreshDirs::new();
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/v1", server.local_addr().unwrap());
+    let run = |args: &[&str], input: &str| {
+        let mut child = dirs
+            .command(args)
+            .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+            .env("OPENAI_BASE_URL", &url)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(!text.contains("dummy-provider-"));
+        assert!(out.status.success(), "{args:?}: {text}");
+        text
+    };
+    let worker = std::thread::spawn(move || {
+        for (name, left) in [("first", 0), ("second", 8)] {
+            let (mut sock, _) = server.accept().unwrap();
+            let mut reader = BufReader::new(&sock);
+            let mut length = 0;
+            let mut matched = false;
+            loop {
+                let mut line = String::new();
+                assert!(reader.read_line(&mut line).unwrap() > 0);
+                if line == "\r\n" {
+                    break;
+                }
+                if let Some(len) = line.to_lowercase().strip_prefix("content-length: ") {
+                    length = len.trim().parse().unwrap();
+                }
+                matched |= line.contains(&format!("Bearer dummy-provider-{name}"));
+            }
+            reader.read_exact(&mut vec![0; length]).unwrap();
+            let body = "data: {\"id\":\"mock\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+            write!(sock, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nX-RateLimit-Limit-Requests: 10\r\nX-RateLimit-Remaining-Requests: {left}\r\nX-RateLimit-Reset-Requests: 1m30s\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            assert!(matched, "Expected request for {name}");
+        }
+    });
+    for name in ["first", "second"] {
+        run(
+            &["auth", "login", "openai", "--account", name],
+            &format!("dummy-provider-{name}\n"),
+        );
+    }
+    run(
+        &["-p", "hi", "--model", "openai::alpha", "--account", "first"],
+        "",
+    );
+    let quota = ["auth", "quota", "openai", "--account", "first"];
+    let status = run(&quota, "");
+    assert!(
+        status.contains("alpha") && status.contains("0/10 requests") && status.contains("reset"),
+        "{status}"
+    );
+    run(
+        &[
+            "combo",
+            "set",
+            "smart",
+            "quota-weighted",
+            "openai:first:alpha",
+            "openai:second:alpha",
+        ],
+        "",
+    );
+    run(&["-p", "hi", "--model", "combo::smart"], "");
+    worker.join().unwrap();
+    assert!(run(&["auth", "quota", "openai", "--account", "second"], "").contains("8/10 requests"));
+    run(
+        &["auth", "login", "openai", "--account", "first", "--replace"],
+        "dummy-provider-new\n",
+    );
+    assert!(!run(&quota, "").contains("0/10 requests"));
+}
+
+#[test]
+fn print_effort_normalizes_aliases_and_warns_before_using_the_model_default() {
+    for (value, expected, warning) in [
+        (" MeD ", "medium", false),
+        ("nope", "low", true),
+        ("xhigh", "high", false),
+    ] {
+        let dirs = FreshDirs::new();
+        let mock = MockProvider::start(dirs.harness(), "accepted");
+        let settings = r#"{"modelSettings":{"openai::alpha":{"effortLevels":["low","medium","high"],"defaultEffort":"low","effortCaps":{"xhigh":"high"}}}}"#;
+        let path = dirs.dir("config").join("settings.json");
+        std::fs::write(&path, settings).unwrap();
+        let output = dirs
+            .command(&["-p", "hi", "--model", "openai::alpha", "--effort", value])
+            .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+            .env("OPENAI_BASE_URL", mock.openai_base_url())
+            .env("OPENAI_API_KEY", "mock-openai")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr)
+                .contains("Warning: Unknown --effort value 'nope'"),
+            warning
+        );
+        let requests = mock.finish();
+        assert_eq!(requests.len(), 1);
+        let body: serde_json::Value = serde_json::from_str(requests[0]["bodyUtf8"].str()).unwrap();
+        assert_eq!(body["reasoning_effort"], expected);
+        assert_eq!(std::fs::read_to_string(path).unwrap(), settings);
+    }
+}

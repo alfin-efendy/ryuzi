@@ -1,21 +1,26 @@
-//! The OpenAI Chat Completions API (ADR 0014): one streamed request per prompt, carrying the
-//! history before it, configured from the Provider's own environment variables,
+//! The OpenAI Chat Completions API (ADR 0014) streams replies to prompts with their history.
+//! The adapter reads the Provider's own environment variables,
 //! `OPENAI_API_KEY` and `OPENAI_BASE_URL` (ADR 0004). Ryuzi identifies itself with its own
 //! User-Agent and sends only the headers the API defines (ADR 0017, ADR 0037).
 
-use std::io::Read;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashSet};
+use std::io::{self, Read};
 use std::net::{Shutdown, TcpStream};
 use std::time::Instant;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::http::{self, Endpoint};
 use super::sse::read_events;
 use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
-use crate::application::retry::Interrupt;
-use crate::domain::action::Content;
+use crate::application::retry::{self, Interrupt, Streaming};
+use crate::application::tools::{kept, ToolSpec};
+use crate::domain::action::{Content, ToolUse};
 use crate::domain::session::Message;
-use crate::domain::turn::{Answer, Event, Reply, Timeline, TurnError, Usage};
+use crate::domain::turn::{
+    reminder, Answer, Block, Connection, Event, Part, Reply, Timeline, TurnError, Usage,
+};
 
 /// Ryuzi's own User-Agent.
 const USER_AGENT: &str = concat!("ryuzi/", env!("CARGO_PKG_VERSION"));
@@ -28,6 +33,7 @@ const DEFAULT_BASE_URL: &str = "https://api.openai.com/v1";
 /// The Chat Completions endpoint of one OpenAI-compatible server, or why this build cannot reach
 /// its base URL, with the environment's key, if any.
 pub struct OpenAi {
+    pub effort: super::catalog::Effort,
     endpoint: Result<Endpoint, String>,
     api_key: Option<String>,
 }
@@ -39,21 +45,19 @@ impl OpenAi {
 
     /// The adapter as `OPENAI_API_KEY` and `OPENAI_BASE_URL` configure it, looked up by `var`;
     /// an empty value counts as unset. The shell's Provider even without a key, which gives no
-    /// access, or with a base URL this build cannot reach yet, one that is not a plain `http://`
-    /// URL: a request to it then fails before anything is sent.
+    /// access. An invalid base URL fails before anything is sent.
     pub fn new(var: impl Fn(&str) -> Option<String>) -> OpenAi {
         let var = |name| var(name).filter(|value: &String| !value.is_empty());
         let base_url = var(BASE_URL).unwrap_or_else(|| DEFAULT_BASE_URL.to_owned());
         OpenAi {
-            endpoint: Endpoint::parse(&base_url).ok_or_else(|| {
-                format!("{base_url} is not a plain http:// URL, which this build cannot reach yet")
-            }),
+            effort: Default::default(),
+            endpoint: Endpoint::parse(&base_url)
+                .ok_or_else(|| format!("{BASE_URL} is not a valid HTTP or HTTPS base URL")),
             api_key: var("OPENAI_API_KEY"),
         }
     }
 
-    /// Whether this build can reach the base URL: a plain `http://` URL. An unset base URL is
-    /// `https://api.openai.com/v1`, which it cannot reach yet.
+    /// Whether the configured base URL is valid.
     pub fn reachable(&self) -> bool {
         self.endpoint.is_ok()
     }
@@ -63,23 +67,96 @@ impl OpenAi {
         self.api_key.clone().map(Credential::api_key)
     }
 
-    /// Sends `messages` to `model` with `api_key`, reports each part of the reply to `delta` as it
-    /// arrives, and reads the reply to its end: one request, never re-sent (ADR 0009). A base URL
-    /// this build cannot reach refuses the Turn before any request. `interrupt` closes the
-    /// connection and ends the Turn.
+    /// Runs the request and, after a completed empty reply, sends one follow-up (ADR 0039).
     fn send(
         &self,
-        model: &str,
-        messages: &[Message],
-        api_key: &str,
+        mut exchange: Exchange<'_>,
         delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
+        let reply = self.attempts(exchange, delta, event, interrupt)?;
+        if reply
+            .content
+            .iter()
+            .any(|block| matches!(block, Content::ToolUse(_)))
+        {
+            return Ok(reply);
+        }
+        let Some(follow_up) = reply.follow_up() else {
+            return Ok(reply);
+        };
+        event(Event::FollowUp(follow_up));
+        exchange.follow_up = Some(follow_up);
+        let next = self.attempts(exchange, delta, event, interrupt)?;
+        Ok(reply.followed_by(next))
+    }
+
+    /// Retries the same request with ADR 0009's shared policy.
+    fn attempts(
+        &self,
+        exchange: Exchange<'_>,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        let sinks = RefCell::new((delta, event));
+        let mut first = true;
+        let mut attempted_unstreamed = false;
+        let result = retry::send(
+            interrupt,
+            &mut |streaming| {
+                attempted_unstreamed = streaming == Streaming::Off;
+                let mut sinks = sinks.borrow_mut();
+                let (delta, event) = &mut *sinks;
+                if !std::mem::take(&mut first) {
+                    delta(Delta::Resent);
+                }
+                self.exchange(exchange, streaming, *delta, *event, interrupt)
+            },
+            &mut |retrying| {
+                let mut sinks = sinks.borrow_mut();
+                (sinks.0)(Delta::Retry(retrying.clone()));
+                (sinks.1)(Event::Retry(retrying.clone()));
+            },
+        );
+        match result {
+            Err(TurnError::Answered(answer))
+                if !attempted_unstreamed
+                    && answer.status == 404
+                    && answer.kind.as_deref() == Some("model_not_found") =>
+            {
+                let (delta, event) = sinks.into_inner();
+                delta(Delta::Resent);
+                self.exchange(exchange, Streaming::Off, delta, event, interrupt)
+            }
+            result => result,
+        }
+    }
+
+    fn exchange(
+        &self,
+        exchange: Exchange<'_>,
+        streaming: Streaming,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        if interrupt.is_set() {
+            return Err(TurnError::Interrupted);
+        }
+        let Exchange {
+            effort,
+            request,
+            follow_up,
+            credential,
+        } = exchange;
+        let api_key = credential.secret();
         let endpoint = self
             .endpoint
             .as_ref()
             .map_err(|why| failed(format!("cannot reach the Provider: {why}")))?;
-        let body = request_body(model, messages);
+        let body = request_body(request, follow_up, streaming, effort);
         let authorization = format!("Bearer {api_key}");
         let headers = [
             ("Accept", "application/json"),
@@ -97,31 +174,106 @@ impl OpenAi {
             }
         };
         let outcome = http::post(endpoint, &target, &headers, body.as_bytes(), &mut connected)
-            .map_err(|failure| {
-                let (http::Failure::Connect(error) | http::Failure::Exchange(error)) = failure;
-                failed(format!("cannot reach the Provider: {error}"))
-            })
+            .map_err(unreached)
             .and_then(|response| {
-                let status = response.status;
-                let mut body = response.body();
-                if status != 200 {
-                    let mut text = String::new();
-                    let _ = body.read_to_string(&mut text);
-                    return Err(TurnError::Answered(Box::new(Answer {
-                        status,
-                        message: error_message(&text).unwrap_or(text),
-                        ..Answer::default()
-                    })));
+                super::quota::observe(Self::PROVIDER, credential, &request.model, &response);
+                let request_id = ["x-request-id", "request-id"]
+                    .into_iter()
+                    .find_map(|name| response.header(name).filter(|id| !id.is_empty()))
+                    .map(str::to_owned);
+                if response.status != 200 {
+                    return Err(answered(
+                        response,
+                        request_id,
+                        endpoint.host_header(),
+                        api_key,
+                    ));
                 }
-                let mut stream = Stream::new(sent);
-                read_events(body, |data| stream.apply(data, delta))?;
-                stream.finish(model)
+                let mut stream = Stream::new(sent, &request.model, &request.tools, request_id);
+                match streaming {
+                    Streaming::On => {
+                        read_events(response.body(), |data| stream.apply(data, delta, event))?;
+                    }
+                    Streaming::Off => {
+                        let message = serde_json::from_reader(response.body())
+                            .map_err(|error| failed(format!("unreadable reply: {error}")))?;
+                        stream.apply_chunk(&message, "message", delta, event)?;
+                        stream.complete(delta, event)?;
+                    }
+                }
+                stream.finish(&request.model)
             });
         interrupt.clear_close();
-        outcome.map_err(|error| match interrupt.is_set() {
-            true => TurnError::Interrupted,
-            false => error,
-        })
+        match outcome {
+            _ if interrupt.is_set() => Err(TurnError::Interrupted),
+            Err(TurnError::Failed(reason)) => Err(failed(redact(reason, api_key))),
+            result => result,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Exchange<'a> {
+    effort: Option<&'a str>,
+    request: &'a Request,
+    credential: &'a Credential,
+    follow_up: Option<&'static str>,
+}
+
+fn unreached(failure: http::Failure) -> TurnError {
+    match failure {
+        http::Failure::Connect(error) if error.raw_os_error() == Some(10106) => failed(format!(
+            "cannot initialize Winsock: {error}. Check that SystemRoot is set"
+        )),
+        http::Failure::Connect(error) if error.kind() == io::ErrorKind::ConnectionRefused => {
+            TurnError::Unreachable(Connection::Refused)
+        }
+        http::Failure::Connect(error) => {
+            TurnError::Unreachable(Connection::Other(error.to_string()))
+        }
+        http::Failure::Exchange(error) if error.kind() == io::ErrorKind::InvalidData => {
+            failed(format!("cannot reach the Provider: {error}"))
+        }
+        http::Failure::Exchange(_) => TurnError::Unreachable(Connection::Dropped),
+    }
+}
+
+fn answered(
+    response: http::Response,
+    request_id: Option<String>,
+    gateway: String,
+    api_key: &str,
+) -> TurnError {
+    let mut answer = Answer {
+        status: response.status,
+        request_id,
+        retry_after: response.header("retry-after").map(str::to_owned),
+        should_retry: response.header("x-should-retry").map(str::to_owned),
+        gateway: (gateway != "api.openai.com").then_some(gateway),
+        ..Answer::default()
+    };
+    let mut body = String::new();
+    let _ = response.body().read_to_string(&mut body);
+    let parsed: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+    let error = &parsed["error"];
+    // OpenAI identifies an unknown Model by code even when the type is invalid_request_error.
+    answer.kind = if error["code"].as_str() == Some("model_not_found") {
+        Some("model_not_found".to_owned())
+    } else {
+        error["type"].as_str().map(str::to_owned)
+    };
+    answer.message = redact(
+        error["message"].as_str().unwrap_or(&body).to_owned(),
+        api_key,
+    );
+    TurnError::Answered(Box::new(answer))
+}
+
+fn redact(message: String, api_key: &str) -> String {
+    if !api_key.is_empty() && message.contains(api_key) {
+        message.replace(api_key, "[redacted]")
+    } else {
+        message
     }
 }
 
@@ -148,21 +300,42 @@ impl Provider for OpenAi {
         Some(&[])
     }
 
-    /// The stream reports no events: print mode's stream-json formats are not supported with this
-    /// Provider yet.
     fn stream(
         &self,
         request: &Request,
         credential: &Credential,
         delta: &mut dyn FnMut(Delta),
-        _event: &mut dyn FnMut(Event),
+        event: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
+        let effort = self
+            .effort
+            .level(Self::PROVIDER, &request.model)
+            .map_err(TurnError::Invalid)?;
+        let store = super::credentials::Protected::open();
+        if credential.authorization.is_some() {
+            let key = store.chatgpt_key(credential).map_err(TurnError::Invalid)?;
+            return super::opencode::responses(
+                request,
+                &key,
+                effort.as_deref(),
+                delta,
+                event,
+                interrupt,
+            );
+        }
+        store
+            .validate(Self::PROVIDER, credential)
+            .map_err(|error| TurnError::Invalid(error.0))?;
         self.send(
-            &request.model,
-            &request.messages,
-            credential.secret(),
+            Exchange {
+                effort: effort.as_deref(),
+                request,
+                credential,
+                follow_up: None,
+            },
             delta,
+            event,
             interrupt,
         )
     }
@@ -172,52 +345,136 @@ fn failed(reason: String) -> TurnError {
     TurnError::Failed(reason)
 }
 
-/// The request: the Model ID unchanged, each message's text as its content, thinking off, and a
-/// streamed reply with its usage. This adapter offers no tools yet: of the content blocks of a
-/// Turn answered by another Provider, only the text is sent.
-fn request_body(model: &str, messages: &[Message]) -> String {
-    let text_of = |content: &[Content]| -> String {
-        content
-            .iter()
-            .filter_map(|block| match block {
-                Content::Text(text) => Some(text.as_str()),
-                _ => None,
-            })
-            .collect()
-    };
-    let messages: Vec<Value> = messages
+/// Translates context and Conversation History into Chat Completions messages and functions.
+fn request_body(
+    request: &Request,
+    follow_up: Option<&str>,
+    streaming: Streaming,
+    effort: Option<&str>,
+) -> String {
+    let context = &request.context;
+    let mut messages: Vec<Value> = context
+        .system
         .iter()
-        .map(|message| {
-            let (role, text) = match message {
-                Message::User(text) => ("user", text.clone()),
-                Message::Assistant(text) => ("assistant", text.clone()),
-                Message::AssistantBlocks(content) => ("assistant", text_of(content)),
-                Message::UserBlocks(content) => ("user", text_of(content)),
-                Message::System(text) => ("system", text.clone()),
-                // A mention's files, as the Read results the Anthropic adapter sends.
-                Message::Attached(files) => (
-                    "user",
-                    files
-                        .iter()
-                        .map(|file| file.result())
-                        .collect::<Vec<_>>()
-                        .join("\n"),
-                ),
-            };
-            serde_json::json!({"role": role, "content": text})
-        })
+        .map(|block| json!({"role": "system", "content": block.text}))
         .collect();
-    format!(
-        r#"{{"model":{},"messages":{},"reasoning_effort":"none","stream":true,"stream_options":{{"include_usage":true}}}}"#,
-        Value::from(model),
-        Value::from(messages)
-    )
+    let mut first_prompt = true;
+    let mut user_parts = Vec::new();
+    for message in &request.messages {
+        if !matches!(message, Message::UserBlocks(_)) {
+            push_user_parts(&mut messages, &mut user_parts);
+        }
+        match message {
+            Message::User(prompt) => {
+                let first = std::mem::take(&mut first_prompt);
+                let content = if first && !context.reminders.is_empty() {
+                    format!("{}\n\n{prompt}", context.reminders.join("\n\n"))
+                } else {
+                    prompt.clone()
+                };
+                messages.push(json!({"role": "user", "content": content}));
+                if let Some(environment) = context.environment.as_ref().filter(|_| first) {
+                    messages.push(json!({"role": "system", "content": environment}));
+                }
+            }
+            Message::Assistant(text) => {
+                messages.push(json!({"role": "assistant", "content": text}))
+            }
+            Message::AssistantBlocks(blocks) => {
+                let mut text = String::new();
+                let mut calls = Vec::new();
+                for block in blocks {
+                    match block {
+                        Content::Text(part) => text.push_str(part),
+                        Content::ToolUse(call) => calls.push(json!({
+                            "id": call.id,
+                            "type": "function",
+                            "function": {
+                                "name": call.name,
+                                "arguments": json!(call.input).to_string()
+                            }
+                        })),
+                        _ => {}
+                    }
+                }
+                if !calls.is_empty() {
+                    let content = (!text.is_empty()).then_some(text);
+                    messages.push(
+                        json!({"role": "assistant", "content": content, "tool_calls": calls}),
+                    );
+                } else if !text.is_empty() {
+                    messages.push(json!({"role": "assistant", "content": text}));
+                }
+            }
+            Message::UserBlocks(blocks) => {
+                for block in blocks {
+                    match block {
+                        Content::ToolResult(result) => {
+                            messages.push(json!({
+                                "role": "tool",
+                                "tool_call_id": result.tool_use_id,
+                                "content": result.content
+                            }));
+                            if let Some(image) = &result.image {
+                                user_parts.push(json!({
+                                    "type": "text",
+                                    "text": format!("Image from tool call {}", result.tool_use_id)
+                                }));
+                                user_parts.push(json!({
+                                    "type": "image_url",
+                                    "image_url": {
+                                        "url": format!("data:{};base64,{}", image.media_type, image.data)
+                                    }
+                                }));
+                            }
+                        }
+                        Content::Text(text) => {
+                            user_parts.push(json!({"type": "text", "text": text}))
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Message::System(text) => messages.push(json!({"role": "system", "content": text})),
+            Message::Attached(files) => messages.push(json!({
+                "role": "user",
+                "content": files.iter().map(|file| file.result()).collect::<Vec<_>>().join("\n")
+            })),
+        }
+    }
+    push_user_parts(&mut messages, &mut user_parts);
+    if let Some(text) = follow_up {
+        messages.push(json!({"role": "user", "content": reminder(text)}));
+    }
+    let mut body = json!({
+        "model": request.model,
+        "messages": messages,
+        "reasoning_effort": effort.unwrap_or("none"),
+        "stream": streaming == Streaming::On,
+    });
+    if streaming == Streaming::On {
+        body["stream_options"] = json!({"include_usage": true});
+    }
+    if !request.tools.is_empty() {
+        body["tools"] = json!(request.tools.iter().map(|tool| {
+            json!({
+                "type": "function",
+                "function": {
+                    "name": tool.name,
+                    "description": tool.description,
+                    "parameters": serde_json::from_str::<Value>(tool.schema).unwrap_or(Value::Null)
+                }
+            })
+        }).collect::<Vec<_>>());
+    }
+    body.to_string()
 }
 
-/// The `error.message` of an API error body.
-fn error_message(body: &str) -> Option<String> {
-    let body: Value = serde_json::from_str(body).ok()?;
-    body["error"]["message"].as_str().map(str::to_owned)
+/// Images and reminders follow the entire batch of role: tool messages so each call can be paired.
+fn push_user_parts(messages: &mut Vec<Value>, parts: &mut Vec<Value>) {
+    if !parts.is_empty() {
+        messages.push(json!({"role": "user", "content": std::mem::take(parts)}));
+    }
 }
 
 /// The stop reason a finish reason means, in the words the comparator's results use, so that a
@@ -232,111 +489,336 @@ fn stop_reason(finish_reason: &str) -> &str {
     }
 }
 
-/// A reply being assembled from its stream's chunks.
-struct Stream {
+/// A reply being assembled from its chunks.
+struct Stream<'a> {
     sent: Instant,
     first_event: Option<Instant>,
     first_text: Option<Instant>,
+    message_id: String,
+    model: String,
+    request_id: Option<String>,
     text: String,
-    /// Whether the reply's text block has started and not ended.
-    in_block: bool,
+    block: Option<TextBlock>,
+    content: Vec<Content>,
+    calls: BTreeMap<u64, PendingCall>,
+    tools: &'a [ToolSpec],
     stop_reason: Option<String>,
     usage: Usage,
-    /// Whether `data: [DONE]` arrived.
+    started: bool,
     done: bool,
 }
 
-impl Stream {
-    fn new(sent: Instant) -> Stream {
-        Stream {
+struct TextBlock {
+    thinking: bool,
+    text: String,
+    started: Instant,
+}
+
+#[derive(Default)]
+struct PendingCall {
+    id: String,
+    name: String,
+    arguments: String,
+}
+
+impl<'a> Stream<'a> {
+    fn new(sent: Instant, model: &str, tools: &'a [ToolSpec], request_id: Option<String>) -> Self {
+        Self {
             sent,
             first_event: None,
             first_text: None,
+            message_id: String::new(),
+            model: model.to_owned(),
+            request_id,
             text: String::new(),
-            in_block: false,
+            block: None,
+            content: Vec::new(),
+            calls: BTreeMap::new(),
+            tools,
             stop_reason: None,
             usage: Usage::default(),
+            started: false,
             done: false,
         }
     }
 
-    /// Applies one event's data and reports the text block's start, each text part and the
-    /// block's end to `delta`: the block starts at the first delta that holds content and ends at
-    /// the finish reason. `Ok(true)` once `[DONE]` arrived.
-    fn apply(&mut self, data: &str, delta: &mut dyn FnMut(Delta)) -> Result<bool, TurnError> {
-        let now = Instant::now();
-        self.first_event.get_or_insert(now);
+    fn apply(
+        &mut self,
+        data: &str,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+    ) -> Result<bool, TurnError> {
         if data.trim() == "[DONE]" {
-            self.end_block(delta);
-            self.done = true;
+            self.complete(delta, event)?;
             return Ok(true);
         }
-        let chunk: Value = serde_json::from_str(data)
+        let chunk = serde_json::from_str(data)
             .map_err(|error| failed(format!("unreadable reply event: {error}")))?;
+        self.apply_chunk(&chunk, "delta", delta, event)?;
+        Ok(false)
+    }
+
+    /// A streamed chunk and a non-streaming reply differ in where they put the assistant fields.
+    fn apply_chunk(
+        &mut self,
+        chunk: &Value,
+        assistant_field: &str,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+    ) -> Result<(), TurnError> {
+        let now = Instant::now();
+        self.first_event.get_or_insert(now);
         if chunk["error"].is_object() {
             let message = chunk["error"]["message"]
                 .as_str()
                 .unwrap_or("unknown error");
             return Err(failed(format!("the Provider reported an error: {message}")));
         }
-        // One choice is asked for; another one's chunks are not the reply.
-        let choices = chunk["choices"].as_array().into_iter().flatten();
-        for choice in choices.filter(|choice| choice["index"].as_u64().unwrap_or(0) == 0) {
-            if let Some(content) = choice["delta"]["content"].as_str() {
-                if !self.in_block && self.stop_reason.is_none() {
-                    self.in_block = true;
-                    delta(Delta::BlockStart { thinking: false });
-                }
-                if !content.is_empty() {
-                    self.first_text.get_or_insert(now);
-                    self.text.push_str(content);
-                    delta(Delta::Text(content.to_owned()));
-                }
-            }
-            if let Some(reason) = choice["finish_reason"].as_str() {
-                self.end_block(delta);
-                self.stop_reason = Some(stop_reason(reason).to_owned());
-            }
+        if let Some(id) = chunk["id"].as_str() {
+            self.message_id = id.to_owned();
+        }
+        if let Some(model) = chunk["model"].as_str() {
+            self.model = model.to_owned();
         }
         if chunk["usage"].is_object() {
+            self.started = true;
             self.count(&chunk["usage"]);
         }
-        Ok(false)
+        if let Some(tier) = chunk["service_tier"].as_str() {
+            self.usage.service_tier = Some(tier.to_owned());
+        }
+        let choices = chunk["choices"].as_array().into_iter().flatten();
+        if let Some(choice) = choices
+            .into_iter()
+            .find(|choice| choice["index"].as_u64().unwrap_or(0) == 0)
+        {
+            if self.stop_reason.is_some() {
+                return Ok(());
+            }
+            self.started = true;
+            let assistant = &choice[assistant_field];
+            if let Some(text) = ["reasoning_content", "reasoning"]
+                .into_iter()
+                .find_map(|name| assistant[name].as_str().filter(|text| !text.is_empty()))
+            {
+                self.push_text(text, true, now, delta, event);
+            }
+            for name in ["content", "refusal"] {
+                if let Some(text) = assistant[name].as_str().filter(|text| !text.is_empty()) {
+                    self.push_text(text, false, now, delta, event);
+                }
+            }
+            if let Some(calls) = assistant["tool_calls"]
+                .as_array()
+                .filter(|calls| !calls.is_empty())
+            {
+                self.end_block(now, delta, event);
+                for (index, call) in calls.iter().enumerate() {
+                    let index = call["index"].as_u64().unwrap_or(index as u64);
+                    self.push_call(index, call["id"].as_str(), &call["function"], delta, event);
+                }
+            } else if assistant["function_call"].is_object() {
+                self.end_block(now, delta, event);
+                let id = format!("{}-function", self.message_id);
+                let id = (!self.calls.contains_key(&0)).then_some(id.as_str());
+                self.push_call(0, id, &assistant["function_call"], delta, event);
+            }
+            if let Some(reason) = choice["finish_reason"].as_str() {
+                self.stop_reason = Some(stop_reason(reason).to_owned());
+                self.end_block(now, delta, event);
+                self.end_calls(delta, event)?;
+            }
+        }
+        Ok(())
     }
 
-    fn end_block(&mut self, delta: &mut dyn FnMut(Delta)) {
-        if std::mem::take(&mut self.in_block) {
-            delta(Delta::BlockEnd);
+    fn push_text(
+        &mut self,
+        text: &str,
+        thinking: bool,
+        now: Instant,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+    ) {
+        if self
+            .block
+            .as_ref()
+            .is_some_and(|block| block.thinking != thinking)
+        {
+            self.end_block(now, delta, event);
+        }
+        let block = self.block.get_or_insert_with(|| {
+            event(Event::BlockStart);
+            delta(Delta::BlockStart { thinking });
+            TextBlock {
+                thinking,
+                text: String::new(),
+                started: now,
+            }
+        });
+        block.text.push_str(text);
+        if thinking {
+            delta(Delta::Thinking(text.to_owned()));
+            event(Event::Thinking {
+                text: text.to_owned(),
+                estimated_tokens: None,
+            });
+        } else {
+            self.first_text.get_or_insert(now);
+            self.text.push_str(text);
+            delta(Delta::Text(text.to_owned()));
         }
     }
 
-    /// Takes the usage chunk's counts: the prompt tokens less those read from the cache as the
-    /// input, the cached ones as cache reads, the completion tokens as the output and their
-    /// reasoning tokens as thinking.
-    fn count(&mut self, usage: &Value) {
-        let count = |value: &Value| value.as_u64().unwrap_or(0);
-        let cached = count(&usage["prompt_tokens_details"]["cached_tokens"]);
-        self.usage.input_tokens = count(&usage["prompt_tokens"]).saturating_sub(cached);
-        self.usage.cache_read_input_tokens = cached;
-        self.usage.output_tokens = count(&usage["completion_tokens"]);
-        self.usage.thinking_tokens = count(&usage["completion_tokens_details"]["reasoning_tokens"]);
+    fn end_block(
+        &mut self,
+        now: Instant,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+    ) {
+        let Some(block) = self.block.take() else {
+            return;
+        };
+        delta(Delta::BlockEnd);
+        let part = if block.thinking {
+            self.content.push(Content::Thinking {
+                thinking: block.text.clone(),
+                signature: String::new(),
+            });
+            Block::Thinking {
+                thinking: block.text,
+                signature: String::new(),
+                duration: now.saturating_duration_since(block.started),
+            }
+        } else {
+            self.content.push(Content::Text(block.text.clone()));
+            Block::Text(block.text)
+        };
+        self.report(part, event);
     }
 
-    /// The complete reply to a request for `model`: complete once `[DONE]` arrived, or once a
-    /// finish reason did, as the Anthropic adapter completes a stream that ends after its stop
-    /// reason. A stream that ended before then dropped the Turn, with the usage reported until
-    /// then.
+    /// Arguments can be interleaved across tool calls, so accumulate them by protocol index.
+    fn push_call(
+        &mut self,
+        index: u64,
+        id: Option<&str>,
+        function: &Value,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+    ) {
+        let call = self.calls.entry(index).or_default();
+        if let Some(id) = id {
+            call.id.push_str(id);
+        }
+        if let Some(name) = function["name"].as_str().filter(|name| !name.is_empty()) {
+            if call.name.is_empty() {
+                event(Event::BlockStart);
+                delta(Delta::ToolStart(name.to_owned()));
+            }
+            call.name.push_str(name);
+        }
+        if let Some(arguments) = function["arguments"]
+            .as_str()
+            .filter(|args| !args.is_empty())
+        {
+            call.arguments.push_str(arguments);
+            delta(Delta::ToolInput(arguments.to_owned()));
+        }
+    }
+
+    fn end_calls(
+        &mut self,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+    ) -> Result<(), TurnError> {
+        let mut ids = HashSet::new();
+        let mut completed = Vec::new();
+        for call in std::mem::take(&mut self.calls).into_values() {
+            if call.id.is_empty() || call.name.is_empty() || !ids.insert(call.id.clone()) {
+                return Err(failed(
+                    "the Provider returned a tool call without a unique ID and name".to_owned(),
+                ));
+            }
+            let input = if call.arguments.trim().is_empty() {
+                Default::default()
+            } else {
+                serde_json::from_str(&call.arguments)
+                    .map_err(|error| failed(format!("unreadable tool arguments: {error}")))?
+            };
+            completed.push(kept(
+                &ToolUse {
+                    id: call.id,
+                    name: call.name,
+                    input,
+                },
+                self.tools,
+            ));
+        }
+        for call in completed {
+            delta(Delta::ToolUse(call.clone()));
+            self.content.push(Content::ToolUse(call.clone()));
+            self.report(Block::ToolUse(call), event);
+        }
+        Ok(())
+    }
+
+    fn report(&self, block: Block, event: &mut dyn FnMut(Event)) {
+        event(Event::Block(Box::new(Part {
+            message_id: self.message_id.clone(),
+            model: self.model.clone(),
+            request_id: self.request_id.clone(),
+            usage: self.usage.clone(),
+            started_usage: None,
+            block,
+        })));
+    }
+
+    fn complete(
+        &mut self,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+    ) -> Result<(), TurnError> {
+        let now = Instant::now();
+        self.first_event.get_or_insert(now);
+        self.end_block(now, delta, event);
+        self.end_calls(delta, event)?;
+        self.done = true;
+        Ok(())
+    }
+
+    fn count(&mut self, usage: &Value) {
+        let reported = &mut self.usage;
+        let old_prompt = reported
+            .input_tokens
+            .saturating_add(reported.cache_read_input_tokens);
+        let total_prompt = usage["prompt_tokens"].as_u64().unwrap_or(old_prompt);
+        if let Some(cached) = usage["prompt_tokens_details"]["cached_tokens"].as_u64() {
+            reported.cache_read_input_tokens = cached;
+        }
+        reported.input_tokens = total_prompt.saturating_sub(reported.cache_read_input_tokens);
+        if let Some(output) = usage["completion_tokens"].as_u64() {
+            reported.output_tokens = output;
+        }
+        if let Some(thinking) = usage["completion_tokens_details"]["reasoning_tokens"].as_u64() {
+            reported.thinking_tokens = thinking;
+        }
+    }
+
     fn finish(self, model: &str) -> Result<Reply, TurnError> {
         let complete = self.done || self.stop_reason.is_some();
         let (true, Some(first_event)) = (complete, self.first_event) else {
-            return Err(TurnError::Dropped {
-                usage: Box::new(self.usage),
-                gateway: BASE_URL,
+            return Err(if self.started {
+                TurnError::Dropped {
+                    usage: Box::new(self.usage),
+                    gateway: BASE_URL,
+                }
+            } else {
+                TurnError::Cut
             });
         };
         Ok(Reply {
             model: model.to_owned(),
-            content: vec![Content::Text(self.text.clone())],
+            content: self.content,
             text: self.text,
             stop_reason: self.stop_reason,
             usage: self.usage,
@@ -381,9 +863,9 @@ mod tests {
     }
 
     fn read(wire: String, delta: &mut dyn FnMut(Delta)) -> Result<Reply, TurnError> {
-        let mut stream = Stream::new(Instant::now());
+        let mut stream = Stream::new(Instant::now(), "m", &[], None);
         read_events(Box::new(std::io::Cursor::new(wire)), |data| {
-            stream.apply(data, delta)
+            stream.apply(data, delta, &mut |_| {})
         })?;
         stream.finish("m")
     }
@@ -396,7 +878,17 @@ mod tests {
             Message::User("Second.\n".into()),
         ];
         assert_eq!(
-            request_body("org/gpt-mock::v1", &messages),
+            request_body(
+                &Request {
+                    model: "org/gpt-mock::v1".into(),
+                    messages: messages.into(),
+                    tools: Vec::new(),
+                    context: Default::default()
+                },
+                None,
+                Streaming::On,
+                None
+            ),
             r#"{"model":"org/gpt-mock::v1","messages":[{"role":"user","content":"First."},{"role":"assistant","content":"Reply \"one\"."},{"role":"user","content":"Second.\n"}],"reasoning_effort":"none","stream":true,"stream_options":{"include_usage":true}}"#
         );
     }
@@ -421,16 +913,17 @@ mod tests {
         assert_eq!(reply.requests, 1);
     }
 
-    /// The block starts at the role chunk's empty content, each content chunk is a part as it
-    /// arrives, and the block ends at the finish reason, before the usage chunk and the end.
+    /// Nonempty content starts the block and the finish reason ends it before the usage chunk.
     #[test]
     fn parts_are_reported_as_they_arrive_and_the_block_ends_at_the_finish_reason() {
-        let mut stream = Stream::new(Instant::now());
+        let mut stream = Stream::new(Instant::now(), "m", &[], None);
         let mut seen = Vec::new();
         let mut steps = Vec::new();
         for event in hello() {
             let data = event.strip_prefix("data: ").unwrap();
-            let done = stream.apply(data, &mut |delta| seen.push(delta)).unwrap();
+            let done = stream
+                .apply(data, &mut |delta| seen.push(delta), &mut |_| {})
+                .unwrap();
             steps.push((seen.len(), done));
         }
         assert_eq!(
@@ -445,7 +938,7 @@ mod tests {
         assert_eq!(
             steps,
             [
-                (1, false),
+                (0, false),
                 (2, false),
                 (3, false),
                 (4, false),
@@ -499,7 +992,11 @@ mod tests {
             usage: Box::new(usage),
             gateway: "OPENAI_BASE_URL",
         };
-        for end in 0..=3 {
+        assert_eq!(
+            read(String::new(), &mut |_| {}).unwrap_err(),
+            TurnError::Cut
+        );
+        for end in 1..=3 {
             let result = read(wire(&events[..end]), &mut |_| {});
             assert_eq!(result.unwrap_err(), dropped(Usage::default()), "{end}");
         }
@@ -514,7 +1011,7 @@ mod tests {
     }
 
     #[test]
-    fn an_error_chunk_or_status_fails_the_turn_with_its_message() {
+    fn an_error_chunk_fails_the_turn_with_its_message() {
         let events = [
             chunk(r#""content":"Hi""#, "null"),
             r#"data: {"error":{"message":"boom","type":"server_error"}}"#.to_owned(),
@@ -523,18 +1020,12 @@ mod tests {
             read(wire(&events), &mut |_| {}).unwrap_err(),
             TurnError::Failed("the Provider reported an error: boom".into())
         );
-        let body = r#"{"error":{"message":"Incorrect API key provided","type":"invalid_request_error","param":null,"code":"invalid_api_key"}}"#;
-        assert_eq!(
-            error_message(body).as_deref(),
-            Some("Incorrect API key provided")
-        );
-        assert_eq!(error_message("not json"), None);
     }
 
     /// The shell's Provider exists without a key or a reachable base URL; print mode needs both.
     /// It lists no Model before or after a login, which sends nothing.
     #[test]
-    fn the_shell_has_the_provider_without_a_key_and_print_mode_needs_one_and_an_http_url() {
+    fn the_shell_has_the_provider_without_a_key_and_invalid_urls_fail_before_sending() {
         let vars = |pairs: &'static [(&'static str, &'static str)]| {
             move |name: &str| {
                 pairs
@@ -557,16 +1048,15 @@ mod tests {
                 .target("/chat/completions"),
             "/v1/chat/completions"
         );
-        let unconfigured: [&'static [(&str, &str)]; 4] = [
+        let unconfigured: [&'static [(&str, &str)]; 3] = [
             &[("OPENAI_BASE_URL", "http://127.0.0.1:9/v1")],
             &[
                 ("OPENAI_API_KEY", ""),
                 ("OPENAI_BASE_URL", "http://127.0.0.1:9/v1"),
             ],
-            &[("OPENAI_API_KEY", "k")],
             &[
                 ("OPENAI_API_KEY", "k"),
-                ("OPENAI_BASE_URL", "https://127.0.0.1:9/v1"),
+                ("OPENAI_BASE_URL", "file:///invalid-base"),
             ],
         ];
         for pairs in unconfigured {
@@ -586,11 +1076,8 @@ mod tests {
         assert_eq!(keyless.connect(&Credential::api_key("k")), Ok(listing));
         assert_eq!((keyless.id(), keyless.name()), ("openai", "OpenAI"));
         // A request to a base URL this build cannot reach fails before anything is sent.
-        for (pairs, url) in [
-            (unconfigured[2], "https://api.openai.com/v1"),
-            (unconfigured[3], "https://127.0.0.1:9/v1"),
-        ] {
-            let openai = OpenAi::new(vars(pairs));
+        {
+            let openai = OpenAi::new(vars(unconfigured[2]));
             assert_eq!(openai.credential(), Some(Credential::api_key("k")));
             let request = Request {
                 model: "m".into(),
@@ -609,10 +1096,12 @@ mod tests {
                     )
                     .err(),
                 Some(TurnError::Failed(format!(
-                    "cannot reach the Provider: {url} is not a plain http:// URL, which this \
-                     build cannot reach yet"
+                    "cannot reach the Provider: {BASE_URL} is not a valid HTTP or HTTPS base URL"
                 )))
             );
         }
     }
 }
+
+#[cfg(test)]
+mod provider_tests;

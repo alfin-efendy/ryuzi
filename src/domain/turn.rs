@@ -180,6 +180,8 @@ pub enum Event {
     Signature(String),
     /// A text or thinking block completed.
     Block(Box<Part>),
+    /// Only the visible text received before the user interrupted an open block.
+    Aborted(Box<Part>),
     /// A reply with no visible output is followed up with this text (ADR 0039).
     FollowUp(&'static str),
     /// A request failed before any response content and is sent again after this wait (ADR

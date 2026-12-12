@@ -12,6 +12,70 @@ use crate::adapters::output::recording::Recording;
 const ANTHROPIC_KEY: &str = "test-anthropic-key-p06";
 const OPENAI_KEY: &str = "test-openai-key-p06";
 
+#[test]
+fn changing_the_saved_default_cannot_move_an_open_conversation() {
+    use credentials::Change;
+    let scratch = Scratch::new("account-default");
+    let file = scratch.0.join("accounts.json");
+    let mut store = Protected::at(Some(file.clone()), Scrambling);
+    for label in ["first", "second"] {
+        store
+            .change(
+                "openai",
+                Change::Add(label, &Credential::api_key(label), false),
+            )
+            .unwrap();
+    }
+    let mock = fixture().openai;
+    let mut chat = Chat::new(vec![mock.clone()], Box::new(store));
+    chat.login("openai").unwrap();
+    exchange(&mut chat, "first prompt").unwrap();
+    let mut other = Protected::at(Some(file), Scrambling);
+    other.change("openai", Change::Use("second")).unwrap();
+    exchange(&mut chat, "next prompt").unwrap();
+    assert_eq!(mock.keys(), ["first", "first"]);
+    assert!(chat.logout("openai").is_err());
+    assert_eq!(other.accounts("openai").unwrap().len(), 2);
+}
+
+#[test]
+fn rotating_an_account_requires_consent_and_only_dispatch_advances_the_cursor() {
+    use crate::application::combo::parse_combos;
+    let mut f = fixture();
+    let settings = serde_json::json!({"combos":{"team":{"strategy":"round-robin","targets":[
+        {"provider":"openai","model":"org/model","account":"work"},
+        {"provider":"openai","model":"org/model","account":"other"}
+    ]}}});
+    let combo = parse_combos(&settings).unwrap().remove("team").unwrap();
+    f.chat
+        .select_combo(
+            combo,
+            vec![Credential::api_key("work"), Credential::api_key("other")],
+        )
+        .unwrap();
+    let _ = f.chat.submit("cancelled before dispatch").unwrap();
+    f.chat.fail();
+    let sent = f.chat.submit("first").unwrap();
+    let reply = sent.run(&mut |_| {}, &Interrupt::default()).unwrap();
+    f.chat.finish(&reply.text);
+    assert_eq!(f.openai.keys(), ["work"]);
+    assert!(matches!(
+        f.chat.submit("second"),
+        Err(Denied::OtherProvider { .. })
+    ));
+    f.chat.answer_combo(false);
+    assert!(matches!(
+        f.chat.submit("second"),
+        Err(Denied::OtherProvider { .. })
+    ));
+    assert_eq!(f.openai.keys(), ["work"]);
+    f.chat.answer_combo(true);
+    let sent = f.chat.submit("second").unwrap();
+    sent.run(&mut |_| {}, &Interrupt::default()).unwrap();
+    assert_eq!(f.openai.keys(), ["work", "other"]);
+    assert_eq!(f.openai.requests()[1].messages.len(), 3);
+}
+
 struct Fixture {
     chat: Chat,
     anthropic: Arc<Recording>,
@@ -790,10 +854,9 @@ fn logging_out_of_one_provider_keeps_the_other_and_the_history() {
     ));
     let store = Protected::at(Some(file.clone()), Scrambling);
     assert_eq!(store.load("anthropic"), Ok(None));
-    assert_eq!(
-        store.load("openai"),
-        Ok(Some(Credential::api_key(OPENAI_KEY)))
-    );
+    let credential = store.load("openai").unwrap().unwrap();
+    assert_eq!(credential.secret(), OPENAI_KEY);
+    assert!(credential.revision.is_some());
     assert_eq!(anthropic.requests().len(), 1);
     assert_eq!(openai.requests(), []);
 
@@ -1092,4 +1155,64 @@ fn auth_logout_finds_the_active_provider_as_a_launch_would() {
     );
     assert_eq!(anthropic.requests(), []);
     assert_eq!(openai.requests(), []);
+}
+
+#[test]
+fn combo_fallback_is_bounded_by_the_first_delta_and_pins_tool_followups() {
+    use crate::application::combo::parse_combos;
+    use crate::domain::turn::Answer;
+    for partial in [false, true] {
+        let failure = TurnError::Answered(Box::new(Answer {
+            status: 429,
+            retry_after: Some("120".into()),
+            ..Default::default()
+        }));
+        let (first, gate) = Recording::new("openai", "OpenAI", &["one"], Some("one")).scripted(
+            if partial {
+                vec![Delta::Text("partial".into())]
+            } else {
+                vec![]
+            },
+            Some(failure),
+        );
+        drop(gate);
+        let first = first.shared();
+        let second = fixture().anthropic;
+        let mut chat = Chat::new(
+            vec![first.clone(), second.clone()],
+            Box::new(Memory::default()),
+        );
+        let settings = serde_json::json!({"combos":{"test":{"strategy":"priority","targets":[
+            {"provider":"openai","account":"a","model":"one"},
+            {"provider":"anthropic","account":"b","model":"anthropic-default"}
+        ]}}});
+        let combo = parse_combos(&settings).unwrap().remove("test").unwrap();
+        chat.select_combo(
+            combo,
+            vec![Credential::api_key("a"), Credential::api_key("b")],
+        )
+        .unwrap();
+        let outgoing = chat.submit("prompt").unwrap();
+        let reply = outgoing.run(&mut |_| {}, &Interrupt::default());
+        assert_eq!(first.keys(), ["a"]);
+        if partial {
+            assert!(reply.is_err());
+            assert!(second.keys().is_empty());
+            continue;
+        }
+        assert_eq!(reply.unwrap().model, "anthropic-default");
+        outgoing
+            .continue_with(
+                outgoing.messages(),
+                &mut |_| {},
+                &mut |_| {},
+                &Interrupt::default(),
+            )
+            .unwrap();
+        assert_eq!(second.keys(), ["b", "b"]);
+        chat.finish("done");
+        assert_eq!(chat.active().unwrap().provider, "anthropic");
+        let _ = chat.submit("next").unwrap();
+        assert_eq!(first.keys(), ["a"]);
+    }
 }

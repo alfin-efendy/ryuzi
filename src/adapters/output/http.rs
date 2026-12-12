@@ -1,65 +1,205 @@
-//! A minimal HTTP/1.1 client over plain TCP, for `http://` endpoints such as a loopback server.
-//! TLS, proxies and redirects are not supported yet.
+//! A streaming HTTP/1.1 client for Provider endpoints, with platform-verified TLS.
 
+use std::env;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
+use std::net::{IpAddr, Ipv6Addr, TcpStream};
 
-/// Where an `http://` base URL points.
+use native_tls::{HandshakeError, TlsConnector};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Scheme {
+    Http,
+    Https,
+}
+
+impl Scheme {
+    fn default_port(self) -> u16 {
+        match self {
+            Self::Http => 80,
+            Self::Https => 443,
+        }
+    }
+}
+
+/// Where an HTTP or HTTPS base URL points.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Endpoint {
+    scheme: Scheme,
     /// The host as written in the URL, IPv6 brackets included.
     host: String,
     port: u16,
-    /// The base path without a trailing `/`; empty for the root.
+    /// The base path without a trailing slash, or empty for the root.
     path: String,
 }
 
 impl Endpoint {
-    /// Parses `http://host[:port][/path]`. `None` for any other scheme, a user name or an
-    /// unreadable port.
+    /// Parses an HTTP or HTTPS base URL with an optional port and path.
     pub fn parse(url: &str) -> Option<Endpoint> {
-        let rest = url.strip_prefix("http://")?;
-        let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
-        if authority.is_empty() || authority.contains('@') {
+        if url.contains(['?', '#', '\\'])
+            || url.chars().any(|ch| ch.is_control() || ch.is_whitespace())
+        {
             return None;
         }
-        // A bracketed IPv6 host may itself hold colons.
-        let port_at = authority
-            .rfind(':')
-            .filter(|&colon| !authority[colon..].contains(']'));
-        let (host, port) = match port_at {
-            Some(colon) => (&authority[..colon], authority[colon + 1..].parse().ok()?),
-            None => (authority, 80),
+        let (scheme, rest) = url.split_once("://")?;
+        let scheme = if scheme.eq_ignore_ascii_case("https") {
+            Scheme::Https
+        } else if scheme.eq_ignore_ascii_case("http") {
+            Scheme::Http
+        } else {
+            return None;
         };
-        if host.is_empty() {
+        let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+        let (host, port) = host_port(authority)?;
+        if !host.starts_with('[')
+            && (host.is_empty()
+                || !host
+                    .bytes()
+                    .all(|ch| ch.is_ascii_alphanumeric() || b"-._".contains(&ch)))
+        {
             return None;
         }
         Some(Endpoint {
+            scheme,
             host: host.to_owned(),
-            port,
+            port: port.unwrap_or_else(|| scheme.default_port()),
             path: path.trim_end_matches('/').to_owned(),
         })
     }
 
-    /// The request target for `path` below the base path.
+    /// The request target for a path below the base path.
     pub fn target(&self, path: &str) -> String {
         format!("{}{path}", self.path)
     }
 
-    /// The `Host` header value: the host, and the port unless it is HTTP's default.
+    /// The Host header value, omitting the default port for the scheme.
     pub fn host_header(&self) -> String {
-        match self.port {
-            80 => self.host.clone(),
-            port => format!("{}:{port}", self.host),
+        if self.port == self.scheme.default_port() {
+            self.host.clone()
+        } else {
+            self.authority()
         }
     }
+
+    fn authority(&self) -> String {
+        format!("{}:{}", self.host, self.port)
+    }
+
+    fn hostname(&self) -> &str {
+        self.host.trim_start_matches('[').trim_end_matches(']')
+    }
+
+    fn bypasses_proxy(&self, entries: &str) -> bool {
+        let hostname = self.hostname().trim_end_matches('.').to_ascii_lowercase();
+        let address = hostname.parse::<IpAddr>();
+        entries.split(',').map(str::trim).any(|entry| {
+            if entry == "*" {
+                return true;
+            }
+            if let Ok(address) = address {
+                // A bare IPv6 address may contain colons without specifying a port.
+                if matches_ip(entry, address) {
+                    return true;
+                }
+            }
+            let Some((host, port)) = host_port(entry) else {
+                return false;
+            };
+            if port.is_some_and(|port| port != self.port) {
+                return false;
+            }
+            if let Ok(address) = address {
+                return matches_ip(host.trim_start_matches('[').trim_end_matches(']'), address);
+            }
+            let domain = host
+                .trim_start_matches("*.")
+                .trim_start_matches('.')
+                .trim_end_matches('.')
+                .to_ascii_lowercase();
+            !domain.is_empty()
+                && (hostname == domain
+                    || hostname
+                        .strip_suffix(&domain)
+                        .is_some_and(|prefix| prefix.ends_with('.')))
+        })
+    }
 }
+
+fn host_port(authority: &str) -> Option<(&str, Option<u16>)> {
+    if let Some(rest) = authority.strip_prefix('[') {
+        let (address, tail) = rest.split_once(']')?;
+        address.parse::<Ipv6Addr>().ok()?;
+        let host = &authority[..address.len() + 2];
+        let port = if tail.is_empty() {
+            None
+        } else {
+            Some(tail.strip_prefix(':')?.parse().ok()?)
+        };
+        Some((host, port))
+    } else if let Some((host, port)) = authority.split_once(':') {
+        Some((host, Some(port.parse().ok()?)))
+    } else {
+        Some((authority, None))
+    }
+}
+
+/// Matches an IP literal or a CIDR range without resolving DNS names.
+fn matches_ip(entry: &str, ip: IpAddr) -> bool {
+    let Some((network, prefix)) = entry.split_once('/') else {
+        return entry.parse() == Ok(ip);
+    };
+    let (Ok(network), Ok(prefix)) = (network.parse::<IpAddr>(), prefix.parse::<u32>()) else {
+        return false;
+    };
+    match (network, ip) {
+        (IpAddr::V4(network), IpAddr::V4(ip)) => {
+            (u32::from(network) ^ u32::from(ip)).leading_zeros() >= prefix
+        }
+        (IpAddr::V6(network), IpAddr::V6(ip)) => {
+            (u128::from(network) ^ u128::from(ip)).leading_zeros() >= prefix
+        }
+        _ => false,
+    }
+}
+
+fn proxy_for(
+    endpoint: &Endpoint,
+    var: impl Fn(&str) -> Option<String>,
+) -> io::Result<Option<Endpoint>> {
+    let setting = |upper, lower| var(lower).or_else(|| var(upper));
+    if setting("NO_PROXY", "no_proxy").is_some_and(|entries| endpoint.bypasses_proxy(&entries)) {
+        return Ok(None);
+    }
+    let (upper, lower) = match endpoint.scheme {
+        Scheme::Http => ("HTTP_PROXY", "http_proxy"),
+        Scheme::Https => ("HTTPS_PROXY", "https_proxy"),
+    };
+    let Some(value) = setting(upper, lower) else {
+        return Ok(None);
+    };
+    let value = value.trim();
+    if value.is_empty() {
+        return Ok(None);
+    }
+    let proxy = if value.contains("://") {
+        Endpoint::parse(value)
+    } else {
+        Endpoint::parse(&format!("http://{value}"))
+    };
+    proxy
+        .filter(|proxy| proxy.path.is_empty())
+        .map(Some)
+        .ok_or_else(|| invalid(format!("invalid {upper} proxy URL")))
+}
+
+// A proxy can wrap the socket in TLS before the Provider's own TLS handshake.
+trait Wire: Read + Write + Send + Sync {}
+impl<T: Read + Write + Send + Sync> Wire for T {}
 
 /// A response whose head has been read; the body is read on demand.
 pub struct Response {
     pub status: u16,
     headers: Vec<(String, String)>,
-    reader: BufReader<TcpStream>,
+    reader: BufReader<Box<dyn Wire>>,
 }
 
 impl Response {
@@ -113,43 +253,153 @@ pub fn post(
     body: &[u8],
     connected: &mut dyn FnMut(&TcpStream),
 ) -> Result<Response, Failure> {
-    let host = endpoint.host.trim_start_matches('[').trim_end_matches(']');
-    let stream = TcpStream::connect((host, endpoint.port)).map_err(Failure::Connect)?;
-    connected(&stream);
-    exchange(stream, endpoint, target, headers, body).map_err(Failure::Exchange)
+    request(endpoint, target, headers, Some(body), connected)
 }
 
-/// Sends the request over `stream` and reads the response head.
-fn exchange(
-    mut stream: TcpStream,
+/// Sends a GET to a path below the base URL, for example /models.
+#[allow(dead_code, reason = "Entry point for the provider model catalog")]
+pub fn get(endpoint: &Endpoint, path: &str, headers: &[(&str, &str)]) -> Result<Response, Failure> {
+    request(endpoint, &endpoint.target(path), headers, None, &mut |_| {})
+}
+
+fn request(
     endpoint: &Endpoint,
     target: &str,
     headers: &[(&str, &str)],
-    body: &[u8],
-) -> io::Result<Response> {
-    let mut head = format!("POST {target} HTTP/1.1\r\n");
-    for (name, value) in headers {
-        head.push_str(&format!("{name}: {value}\r\n"));
+    body: Option<&[u8]>,
+    connected: &mut dyn FnMut(&TcpStream),
+) -> Result<Response, Failure> {
+    let proxy = proxy_for(endpoint, |name| env::var(name).ok()).map_err(Failure::Connect)?;
+    request_via(endpoint, target, headers, body, connected, proxy.as_ref())
+}
+
+fn request_via(
+    endpoint: &Endpoint,
+    target: &str,
+    headers: &[(&str, &str)],
+    body: Option<&[u8]>,
+    connected: &mut dyn FnMut(&TcpStream),
+    proxy: Option<&Endpoint>,
+) -> Result<Response, Failure> {
+    if !target.starts_with('/')
+        || target.contains(['#', '\\'])
+        || target
+            .chars()
+            .any(|ch| ch.is_control() || ch.is_whitespace())
+    {
+        return Err(Failure::Exchange(invalid("invalid HTTP request target")));
     }
-    head.push_str(&format!(
-        "Host: {}\r\nContent-Length: {}\r\n\r\n",
-        endpoint.host_header(),
-        body.len()
-    ));
-    stream.write_all(head.as_bytes())?;
-    stream.write_all(body)?;
+
+    let peer = proxy.unwrap_or(endpoint);
+    let socket = TcpStream::connect((peer.hostname(), peer.port)).map_err(Failure::Connect)?;
+    // Closing this socket also interrupts proxy negotiation, TLS and response reads.
+    connected(&socket);
+    let mut stream: Box<dyn Wire> = Box::new(socket);
+    if proxy.is_some_and(|proxy| proxy.scheme == Scheme::Https) {
+        stream = tls(peer, stream).map_err(Failure::Exchange)?;
+    }
+    if endpoint.scheme == Scheme::Https {
+        if proxy.is_some() {
+            tunnel(&mut stream, endpoint).map_err(Failure::Exchange)?;
+        }
+        stream = tls(endpoint, stream).map_err(Failure::Exchange)?;
+    }
+
+    let absolute;
+    let target = if proxy.is_some() && endpoint.scheme == Scheme::Http {
+        absolute = format!("http://{}{target}", endpoint.host_header());
+        &absolute
+    } else {
+        target
+    };
+    exchange(stream, endpoint, target, headers, body).map_err(Failure::Exchange)
+}
+
+fn tls(endpoint: &Endpoint, stream: Box<dyn Wire>) -> io::Result<Box<dyn Wire>> {
+    let connector =
+        TlsConnector::new().map_err(|error| invalid(format!("TLS setup failed: {error}")))?;
+    let stream = connector
+        .connect(endpoint.hostname(), stream)
+        .map_err(|error| match error {
+            HandshakeError::Failure(error) => invalid(format!("TLS handshake failed: {error}")),
+            HandshakeError::WouldBlock(_) => io::ErrorKind::WouldBlock.into(),
+        })?;
+    Ok(Box::new(stream))
+}
+
+fn tunnel(stream: &mut dyn Wire, endpoint: &Endpoint) -> io::Result<()> {
+    let authority = endpoint.authority();
+    write!(
+        stream,
+        "CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n\r\n"
+    )?;
     stream.flush()?;
 
     let mut reader = BufReader::new(stream);
-    let status_line = read_line(&mut reader)?;
-    let status = status_line
-        .split(' ')
-        .nth(1)
-        .and_then(|code| code.parse().ok())
-        .ok_or_else(|| invalid(format!("not an HTTP status line: {status_line:?}")))?;
+    let (status, _) = read_head(&mut reader)?;
+    if !(200..300).contains(&status) {
+        return Err(invalid(format!("proxy refused CONNECT with HTTP {status}")));
+    }
+    // The origin's TLS handshake starts with our ClientHello.
+    if !reader.buffer().is_empty() {
+        return Err(invalid("unexpected data after proxy CONNECT response"));
+    }
+    Ok(())
+}
+
+/// Sends the request over the stream and reads the response head.
+fn exchange(
+    mut stream: Box<dyn Wire>,
+    endpoint: &Endpoint,
+    target: &str,
+    headers: &[(&str, &str)],
+    body: Option<&[u8]>,
+) -> io::Result<Response> {
+    let method = if body.is_some() { "POST" } else { "GET" };
+    let mut head = format!("{method} {target} HTTP/1.1\r\n");
+    for (name, value) in headers {
+        head.push_str(&format!("{name}: {value}\r\n"));
+    }
+    head.push_str(&format!("Host: {}\r\n", endpoint.host_header()));
+    if let Some(body) = body {
+        head.push_str(&format!("Content-Length: {}\r\n", body.len()));
+    } else {
+        head.push_str("Connection: close\r\n");
+    }
+    head.push_str("\r\n");
+    stream.write_all(head.as_bytes())?;
+    if let Some(body) = body {
+        stream.write_all(body)?;
+    }
+    stream.flush()?;
+
+    let mut reader = BufReader::new(stream);
+    let (status, headers) = read_head(&mut reader)?;
+    if (300..400).contains(&status) && status != 304 {
+        return Err(invalid(format!(
+            "HTTP redirects are not supported (HTTP {status})"
+        )));
+    }
+    Ok(Response {
+        status,
+        headers,
+        reader,
+    })
+}
+
+type Headers = Vec<(String, String)>;
+
+fn read_head(reader: &mut impl BufRead) -> io::Result<(u16, Headers)> {
+    let status_line = read_line(reader)?;
+    let mut parts = status_line.split_whitespace();
+    let status = match (parts.next(), parts.next()) {
+        (Some("HTTP/1.0" | "HTTP/1.1"), Some(code)) if code.len() == 3 => code.parse().ok(),
+        _ => None,
+    }
+    .ok_or_else(|| invalid("invalid HTTP status line"))?;
     let mut headers = Vec::new();
     loop {
-        let line = read_line(&mut reader)?;
+        let line = read_line(reader)?;
         if line.is_empty() {
             break;
         }
@@ -157,11 +407,7 @@ fn exchange(
             headers.push((name.trim().to_owned(), value.trim().to_owned()));
         }
     }
-    Ok(Response {
-        status,
-        headers,
-        reader,
-    })
+    Ok((status, headers))
 }
 
 /// One line without its CRLF or LF; an error at the end of the stream.
@@ -175,8 +421,8 @@ fn read_line(reader: &mut impl BufRead) -> io::Result<String> {
     Ok(line)
 }
 
-fn invalid(message: String) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, message)
+fn invalid(message: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message.into())
 }
 
 /// A body sent with the chunked transfer coding, read as the bytes it carries.
@@ -243,8 +489,12 @@ mod tests {
         let endpoint = Endpoint::parse("http://[::1]").unwrap();
         assert_eq!(endpoint.port, 80);
 
+        let endpoint = Endpoint::parse("https://provider.example/api/").unwrap();
+        assert_eq!(endpoint.port, 443);
+        assert_eq!(endpoint.host_header(), "provider.example");
+        assert_eq!(endpoint.target("/models"), "/api/models");
+
         for url in [
-            "https://api.anthropic.com",
             "http://",
             "http://user@host",
             "http://host:port",
@@ -252,6 +502,290 @@ mod tests {
         ] {
             assert_eq!(Endpoint::parse(url), None, "{url}");
         }
+    }
+
+    #[test]
+    fn proxy_selection_uses_the_destination_scheme_and_no_proxy() {
+        let http = Endpoint::parse("http://localhost:11434").unwrap();
+        let https = Endpoint::parse("https://api.provider.example").unwrap();
+        let var = |name: &str| match name {
+            "HTTP_PROXY" => Some("127.0.0.1:8080".into()),
+            "HTTPS_PROXY" => Some("https://127.0.0.1:8443/".into()),
+            _ => None,
+        };
+
+        assert_eq!(
+            proxy_for(&http, var).unwrap(),
+            Endpoint::parse("http://127.0.0.1:8080")
+        );
+        assert_eq!(
+            proxy_for(&https, var).unwrap(),
+            Endpoint::parse("https://127.0.0.1:8443")
+        );
+        assert_eq!(
+            proxy_for(&http, |name| {
+                if name == "NO_PROXY" {
+                    Some("other.example, localhost:11434".into())
+                } else {
+                    var(name)
+                }
+            })
+            .unwrap(),
+            None
+        );
+        let failure =
+            proxy_for(&https, |_| Some("http://name:secret@localhost".into())).unwrap_err();
+        assert_eq!(failure.to_string(), "invalid HTTPS_PROXY proxy URL");
+    }
+
+    #[test]
+    fn no_proxy_entries_match_domains_addresses_and_optional_ports() {
+        for (url, entries, bypass) in [
+            ("https://api.example.com", ".EXAMPLE.COM", true),
+            ("https://api.example.com", "*.example.com:443", true),
+            ("https://api.example.com:8443", "example.com:443", false),
+            ("https://notexample.com", "example.com", false),
+            ("https://example.com.", "example.com", true),
+            ("https://example.com", "*", true),
+            ("http://127.0.0.1:9", "127.0.0.1:9", true),
+            ("http://127.0.0.1:9", "127.0.0.0/8", true),
+            ("http://127.0.0.1:9", "127.0.0.0/33", false),
+            ("http://[::1]:9", "::1", true),
+            ("http://[::1]:9", "[::1]:80", false),
+            ("http://[::1]:9", "[::1]:9", true),
+            ("http://[2001:db8::1]", "2001:db8::/32", true),
+        ] {
+            let endpoint = Endpoint::parse(url).unwrap();
+            assert_eq!(endpoint.bypasses_proxy(entries), bypass, "{url}, {entries}");
+        }
+    }
+
+    const TEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+    fn listener() -> (std::net::TcpListener, Endpoint) {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let endpoint =
+            Endpoint::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        (listener, endpoint)
+    }
+
+    fn accept(listener: &std::net::TcpListener) -> TcpStream {
+        let (stream, _) = listener.accept().unwrap();
+        stream.set_read_timeout(Some(TEST_TIMEOUT)).unwrap();
+        stream.set_write_timeout(Some(TEST_TIMEOUT)).unwrap();
+        stream
+    }
+
+    fn request_head(reader: &mut impl BufRead) -> String {
+        let mut head = String::new();
+        loop {
+            assert_ne!(reader.read_line(&mut head).unwrap(), 0);
+            if head.ends_with("\r\n\r\n") {
+                return head;
+            }
+        }
+    }
+
+    #[test]
+    fn model_listing_uses_get_and_reads_the_loopback_reply() {
+        let (listener, mut endpoint) = listener();
+        endpoint.path = "/v1".into();
+        let peer = std::thread::spawn(move || {
+            let mut reader = BufReader::new(accept(&listener));
+            let head = request_head(&mut reader);
+            assert!(head.starts_with("GET /v1/models?free=true HTTP/1.1\r\n"));
+            assert!(head.contains("\r\nAuthorization: Bearer example\r\n"));
+            assert!(!head.contains("Content-Length"));
+            reader
+                .get_mut()
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nX-Request-Id: listing\r\nContent-Length: 2\r\n\r\n{}",
+                )
+                .unwrap();
+        });
+
+        let response = request_via(
+            &endpoint,
+            &endpoint.target("/models?free=true"),
+            &[("Authorization", "Bearer example")],
+            None,
+            &mut |_| {},
+            None,
+        )
+        .unwrap();
+        assert_eq!(response.status, 200);
+        assert_eq!(response.header("x-request-id"), Some("listing"));
+        let mut body = String::new();
+        response.body().read_to_string(&mut body).unwrap();
+        assert_eq!(body, "{}");
+        peer.join().unwrap();
+    }
+
+    #[test]
+    fn http_proxy_receives_an_absolute_target_and_redirects_are_rejected() {
+        let (listener, proxy) = listener();
+        let endpoint = Endpoint::parse("http://provider.test:8081/api").unwrap();
+        let peer = std::thread::spawn(move || {
+            let mut reader = BufReader::new(accept(&listener));
+            assert_eq!(
+                request_head(&mut reader),
+                "POST http://provider.test:8081/api/messages HTTP/1.1\r\nHost: provider.test:8081\r\nContent-Length: 2\r\n\r\n"
+            );
+            let mut body = [0; 2];
+            reader.read_exact(&mut body).unwrap();
+            assert_eq!(&body, b"{}");
+            reader.get_mut().write_all(
+                b"HTTP/1.1 307 Temporary Redirect\r\nLocation: /again\r\nContent-Length: 0\r\n\r\n",
+            ).unwrap();
+        });
+
+        let response = request_via(
+            &endpoint,
+            &endpoint.target("/messages"),
+            &[],
+            Some(b"{}"),
+            &mut |_| {},
+            Some(&proxy),
+        );
+        assert!(matches!(response, Err(Failure::Exchange(error))
+            if error.kind() == io::ErrorKind::InvalidData && error.to_string().contains("307")));
+        peer.join().unwrap();
+    }
+
+    #[test]
+    fn closing_the_socket_interrupts_tls_after_proxy_connect() {
+        let (listener, proxy) = listener();
+        let (connected, socket) = std::sync::mpsc::channel();
+        let (finished, result) = std::sync::mpsc::channel();
+        let client = std::thread::spawn(move || {
+            let endpoint = Endpoint::parse("https://provider.test/api").unwrap();
+            let response = request_via(
+                &endpoint,
+                &endpoint.target("/messages"),
+                &[("Authorization", "Bearer example")],
+                Some(b"{}"),
+                &mut |stream| {
+                    stream.set_read_timeout(Some(TEST_TIMEOUT)).unwrap();
+                    connected.send(stream.try_clone().unwrap()).unwrap();
+                },
+                Some(&proxy),
+            );
+            finished
+                .send(matches!(response, Err(Failure::Exchange(_))))
+                .unwrap();
+        });
+
+        let mut proxy = BufReader::new(accept(&listener));
+        assert_eq!(
+            request_head(&mut proxy),
+            "CONNECT provider.test:443 HTTP/1.1\r\nHost: provider.test:443\r\n\r\n"
+        );
+        proxy
+            .get_mut()
+            .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
+            .unwrap();
+        let mut first_byte = [0; 1];
+        proxy.read_exact(&mut first_byte).unwrap();
+        assert_eq!(first_byte, [0x16]); // TLS handshake record
+        socket
+            .recv_timeout(TEST_TIMEOUT)
+            .unwrap()
+            .shutdown(std::net::Shutdown::Both)
+            .unwrap();
+        assert!(result
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap());
+        client.join().unwrap();
+    }
+
+    #[test]
+    fn https_requires_a_trusted_server_certificate() {
+        // An isolated localhost identity generated for this test.
+        const CERT: &[u8] = b"-----BEGIN CERTIFICATE-----
+MIIC1TCCAb2gAwIBAgIIJkUSU0NamEUwDQYJKoZIhvcNAQELBQAwFDESMBAGA1UE
+AxMJbG9jYWxob3N0MCAXDTIwMDEwMTAwMDAwMFoYDzIxMjAwMTAxMDAwMDAwWjAU
+MRIwEAYDVQQDEwlsb2NhbGhvc3QwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEK
+AoIBAQDPI9jCI2254GLib3GaLD+GhoDUBr1qLgjL421Rfgt49cVvyPceRv7X7WpU
+0EZEGgo62lITfsCWvnxYCcRBCpsFPG5gYObN82cqgc93B6MB6LeDkGEKwY6CsFyU
+/CMmD452sDOAIgXNt7pV48nKi3RbrbhDtOk7cqV8aQHGvPVORWd25ZSoT152NX4n
+CMIRMQcpUNVrrK9Ms0sVLeAsdxRnxaauDBYKiWKhpo155BzSWyDw/Mia9H6DZf9o
+l9SswLyhAb9sxjgZwESHFNMzIl82tkmIsJwwU5+iwk5Kul5e5zhip2ikp1IhaJhJ
+OCs7r6TXPpevC5h5yrDkLMnHTvRZAgMBAAGjKTAnMBQGA1UdEQQNMAuCCWxvY2Fs
+aG9zdDAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQDO7KBJBRoS
+jTIHyjjiFIQ6/7ht++pbucDbH8Lk+oRvUq9Bwoxd2OA+jCFAGMYyCTSjslF82BAt
+PEUzuhstzqTBi9ASOKFvwzSsgELJs95lNXx4rpKJjF3cxrnQRmBE+olLeZ/MwIQZ
+jEUaan1nt5Q7vZ9yNPTCXLbFg++/fS899tR/QFmnSEcSSGA46fBs1XP++FMBttfW
+QPitX19Y9RPkYFI9nSGP0amuyysjAVzAezACV7q+jyFuSYZJXJ68H5+O7bGZce0t
+ylEixUj21Ucd3kOOQ88uB55wq0TBcen3cFEKh9mwvlll3tdAchT+AmsoKxebyeR3
+StmP1//pAHLe
+-----END CERTIFICATE-----";
+        const KEY: &[u8] = b"-----BEGIN PRIVATE KEY-----
+MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQDPI9jCI2254GLi
+b3GaLD+GhoDUBr1qLgjL421Rfgt49cVvyPceRv7X7WpU0EZEGgo62lITfsCWvnxY
+CcRBCpsFPG5gYObN82cqgc93B6MB6LeDkGEKwY6CsFyU/CMmD452sDOAIgXNt7pV
+48nKi3RbrbhDtOk7cqV8aQHGvPVORWd25ZSoT152NX4nCMIRMQcpUNVrrK9Ms0sV
+LeAsdxRnxaauDBYKiWKhpo155BzSWyDw/Mia9H6DZf9ol9SswLyhAb9sxjgZwESH
+FNMzIl82tkmIsJwwU5+iwk5Kul5e5zhip2ikp1IhaJhJOCs7r6TXPpevC5h5yrDk
+LMnHTvRZAgMBAAECggEAZKxbcR+e+LQh20OmxvOyfENq4aHU9YIiLFYAj5bfJI7u
+woG9+S0wNungwA/p1reBOVFaircUCy/RZ0h35dStu0G/s3/lLTubbIFiv8sqYock
+igDl6UBhbwsgNBjHTHxLFUxV+3SNtYoSOiRXsuVMTDKGWAHZSVdTLsAqaNj1sHAT
+GR/6pORSLMFa3yyRjOZn9d5Xa7OG5cmKGnbVKo5k5HCfG4vYLbXyveFRVbLAHbz5
+0y/EkIrYnUdNyxT+G2ZGVPlaC2qzUGHWKI7htLcVqpxEdMpxji265HoTutI5u05D
+MLkUqvyVh4/ayL1gl6Y5T29BPhGaONl4tp6UH6BZMQKBgQDjTGaicjQzjOlDl1oZ
+W6UuRPVVG0yTVMyEIKTuef5wujZrKDGy++od1Va5/4Op+mRLo5Ko9vfkznv16oOD
+S2WimEZ67k6L+HnQElsSSrd7jox9rpCHuu4//2ftEmfzc3PZr7vq03W/Pny44zht
+O/7UV2+ORZHseFIlkSuvrJx3uwKBgQDpS88w7StIF/s/zBgZ1B66SMV8LrllvTHH
+623o+UQlHjJDG82P0+bLwnlN4EFYo3TkSEpEKLOEZCAN6OtRmijW4axj/llVj5mq
+3UwDCn0hbtvX3f3ziIe7X2pCck1uH055rgf2ysk3CVPzhMvPtFf6257v19nbwk0Z
+SsepkO+w+wKBgG1Kly8U6rS+1IqDg/cdcddFoRFDBxbwd0YwzB0+23EomHH96ae+
+KVwe8IyOp6hblU4pYKON3LRP9JrSIFpJLp13yqvhWjNDTo8VxGSPOJpYeIUWIrig
+0V5EWJxNdV5B7TqGnTzUYJGMYjwkRUWAy48eW611Fi01zYnyu6bEwJdxAoGAbLVA
+hGHfSyaxkpa9nDt1XgRO0YDMLxYrviZ7/pU4JbueXBr2fFCXONcTwy/+AxmXfFAb
+GwuEKuqk7RZdoJae9RIPTEDWy8GwLygTJU+b4xpPIpV0oig6Zxsc3n14ixnXbWek
+mmD/xb94+P4mIlC8tk3kD4qbH4W4e1KXGvJIXkUCgYEAt7mPtYAThLE1kqq3lWDr
+HMnXpgp7OGjY190XUkpK2hMee4eiSfYamkzMTDI/gxd4jAUpwfbuG2nhBtGfDS0t
+kLdILTrbBraKApYRvuavvLs/zqJb2XEN/WyS+eLMHKGyf8XoBcTddKdJ4FT/Mi0M
+4eWzbgjai2in0tDnhPH6uOI=
+-----END PRIVATE KEY-----";
+
+        let (listener, address) = listener();
+        let identity = native_tls::Identity::from_pkcs8(CERT, KEY).unwrap();
+        let acceptor = native_tls::TlsAcceptor::new(identity).unwrap();
+        let peer = std::thread::spawn(move || {
+            let _ = acceptor.accept(accept(&listener));
+            let mut reader = BufReader::new(acceptor.accept(accept(&listener)).unwrap());
+            assert!(request_head(&mut reader).starts_with("GET /models HTTP/1.1\r\n"));
+            reader
+                .get_mut()
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+                .unwrap();
+        });
+
+        let endpoint = Endpoint::parse(&format!("https://localhost:{}", address.port)).unwrap();
+        let response = request_via(
+            &endpoint,
+            "/models",
+            &[],
+            None,
+            &mut |socket| socket.set_read_timeout(Some(TEST_TIMEOUT)).unwrap(),
+            None,
+        );
+        assert!(matches!(response, Err(Failure::Exchange(error))
+            if error.to_string().starts_with("TLS handshake failed:")));
+
+        // Trust this root in a test-only connector and confirm the same server can answer.
+        let socket = TcpStream::connect(("127.0.0.1", address.port)).unwrap();
+        socket.set_read_timeout(Some(TEST_TIMEOUT)).unwrap();
+        let connector = TlsConnector::builder()
+            .add_root_certificate(native_tls::Certificate::from_pem(CERT).unwrap())
+            .build()
+            .unwrap();
+        let stream = connector.connect(endpoint.hostname(), socket).unwrap();
+        let response = exchange(Box::new(stream), &endpoint, "/models", &[], None).unwrap();
+        let mut body = String::new();
+        response.body().read_to_string(&mut body).unwrap();
+        assert_eq!(body, "{}");
+        peer.join().unwrap();
     }
 
     #[test]

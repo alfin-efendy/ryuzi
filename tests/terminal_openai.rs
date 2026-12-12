@@ -124,17 +124,57 @@ fn assert_fixture_rows(screen: &Json, rows: &Json, context: &str) {
 
 /// The one request a prompt sent: to the Chat Completions route, for the Model ID as named,
 /// with the history and the prompt, and the saved key as a bearer token.
-fn assert_chat_request(request: &Json, messages: &[(&str, &str)]) {
+fn assert_chat_request(probe: &Probe, request: &Json, messages: &[(&str, &str)]) {
+    assert_eq!(request["method"].str(), "POST");
     assert_eq!(request["path"].str(), "/v1/chat/completions");
     let body = Json::parse(request["bodyUtf8"].str());
     assert_eq!(body["model"].str(), MODEL);
     assert!(body["stream"].bool());
+    assert_eq!(body["reasoning_effort"].str(), "none");
+    assert_eq!(
+        body["stream_options"],
+        Json::parse(r#"{"include_usage":true}"#)
+    );
     let sent: Vec<(&str, &str)> = body["messages"]
         .array()
         .iter()
         .map(|message| (message["role"].str(), message["content"].str()))
         .collect();
-    assert_eq!(sent, messages);
+    assert_eq!(sent.len(), messages.len() + 4);
+    let identity = format!("Ryuzi {VERSION}, interactive mode.");
+    assert_eq!(sent[0], ("system", identity.as_str()));
+    assert_eq!(
+        sent[1],
+        (
+            "system",
+            "You are Ryuzi, a coding agent that works in the user's terminal."
+        )
+    );
+    assert_eq!(sent[2].0, "system");
+    assert!(sent[2]
+        .1
+        .starts_with("You help the user with software engineering work"));
+    assert_eq!(sent[3].0, messages[0].0);
+    let reminder = sent[3]
+        .1
+        .strip_suffix(&format!("\n</system-reminder>\n\n{}", messages[0].1))
+        .expect("the exact initial prompt follows the reminder");
+    assert!(reminder.starts_with("<system-reminder>\nCommit and pull request attribution:"));
+    let environment = format!(
+        "# Environment\nRyuzi runs in this environment:\n - Primary working directory: {}\n - Is a git repository: false\n - Platform: win32",
+        probe.dir("ws").display()
+    );
+    assert_eq!(sent[4], ("system", environment.as_str()));
+    assert_eq!(&sent[5..], &messages[1..]);
+    let tools: Vec<_> = body["tools"]
+        .array()
+        .iter()
+        .map(|tool| {
+            assert_eq!(tool["type"].str(), "function");
+            tool["function"]["name"].str()
+        })
+        .collect();
+    assert_eq!(tools, ["Bash", "Edit", "Glob", "Grep", "Read", "Write"]);
     let bearer = format!("Bearer {KEY}");
     let authorization = request["headers"]
         .array()
@@ -244,7 +284,7 @@ fn an_openai_reply_streams_as_the_two_chunk_fixture_at_120x40() {
         }
         let requests = mock.finish();
         assert_eq!(requests.len(), 1, "{context}: {requests:?}");
-        assert_chat_request(&requests[0], &[("user", "Say hello.")]);
+        assert_chat_request(&probe, &requests[0], &[("user", "Say hello.")]);
         probe.assert_no_provider_request();
     }
 }
@@ -304,7 +344,7 @@ fn an_openai_markdown_reply_is_drawn_rendered_and_pages_at_120x40() {
     );
     let requests = mock.finish();
     assert_eq!(requests.len(), 1, "{requests:?}");
-    assert_chat_request(&requests[0], &[("user", "Show the release notes.")]);
+    assert_chat_request(&probe, &requests[0], &[("user", "Show the release notes.")]);
     probe.assert_no_provider_request();
 }
 
@@ -378,8 +418,9 @@ fn three_openai_prompts_keep_the_newest_rows_and_page_up_at_120x40() {
     }
     let requests = mock.finish();
     assert_eq!(requests.len(), 3, "{requests:?}");
-    assert_chat_request(&requests[0], &[("user", "First prompt.")]);
+    assert_chat_request(&probe, &requests[0], &[("user", "First prompt.")]);
     assert_chat_request(
+        &probe,
         &requests[1],
         &[
             ("user", "First prompt."),
@@ -388,6 +429,7 @@ fn three_openai_prompts_keep_the_newest_rows_and_page_up_at_120x40() {
         ],
     );
     assert_chat_request(
+        &probe,
         &requests[2],
         &[
             ("user", "First prompt."),
@@ -405,9 +447,9 @@ fn three_openai_prompts_keep_the_newest_rows_and_page_up_at_120x40() {
 /// fixtures/terminal/error-400-120x40.json draws it; a 401 is the result row right under the
 /// prompt that fixtures/terminal/error-401-120x40.json draws; a 500 is the server-error notice,
 /// wrapped at 120 columns; and a stream reset after its first content chunk shows the
-/// dropped-connection row naming OPENAI_BASE_URL. Each Turn ends with one error display and no
-/// completion row, after one request: P10's retries are the Anthropic adapter's only, and there
-/// is no reroute.
+/// dropped-connection row naming OPENAI_BASE_URL. The 401 and 500 each get one retry before
+/// the mock refuses further attempts. Each Turn ends with one error display and no completion
+/// row or reroute.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn openai_errors_show_one_display_each_at_120x40() {
@@ -422,10 +464,18 @@ fn openai_errors_show_one_display_each_at_120x40() {
             "--respond",
             "status:401",
             "--respond",
+            "status:401;x-should-retry=false",
+            "--respond",
             "status:500",
+            "--respond",
+            "status:500;x-should-retry=false",
             "--respond",
             "reset:2",
         ],
+    );
+    let gateway = format!(
+        "  temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:{}).",
+        mock.port()
     );
     // The rows under each prompt's echo.
     let prompts: [(&str, &[&str]); 4] = [
@@ -443,7 +493,7 @@ fn openai_errors_show_one_display_each_at_120x40() {
                 "",
                 "∷ API Error: 500 The server had an error while processing your request. This is a \
                  server-side issue, usually",
-                "  temporary — try again in a moment.",
+                &gateway,
             ],
         ),
         (
@@ -508,8 +558,12 @@ fn openai_errors_show_one_display_each_at_120x40() {
         .iter()
         .map(|request| request["path"].str())
         .collect();
-    assert_eq!(paths, ["/v1/chat/completions"; 4]);
-    assert_chat_request(&requests[0], &[("user", "Say hello.")]);
+    assert_eq!(paths, ["/v1/chat/completions"; 6]);
+    for (first, retry) in [(1, 2), (3, 4)] {
+        assert_eq!(requests[first]["bodyUtf8"], requests[retry]["bodyUtf8"]);
+        assert_eq!(requests[first]["headers"], requests[retry]["headers"]);
+    }
+    assert_chat_request(&probe, &requests[0], &[("user", "Say hello.")]);
     probe.assert_no_provider_request();
 }
 

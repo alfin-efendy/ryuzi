@@ -14,7 +14,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use common::json::Json;
+use common::json::{quote, Json};
 use common::mock::MockProvider;
 use common::FreshDirs;
 
@@ -42,6 +42,20 @@ impl Run {
     /// Runs `argv` with `stdin` written at once and closed, against the mock started with `mock`
     /// (`{dir}` stands for the harness directory, where each of `files` is written first).
     fn new<S: AsRef<str>>(argv: &[S], stdin: &str, mock: &[&str], files: &[(&str, &str)]) -> Run {
+        Self::launch(argv, stdin, mock, files, None)
+    }
+
+    fn openai(argv: &[&str], stdin: &str, mock: &[&str], key: &str) -> Run {
+        Self::launch(argv, stdin, mock, &[], Some(key))
+    }
+
+    fn launch<S: AsRef<str>>(
+        argv: &[S],
+        stdin: &str,
+        mock: &[&str],
+        files: &[(&str, &str)],
+        openai_key: Option<&str>,
+    ) -> Run {
         let dirs = FreshDirs::new();
         for (name, content) in files {
             fs::write(dirs.harness().join(name), content).unwrap();
@@ -56,6 +70,12 @@ impl Run {
         let argv: Vec<&str> = argv.iter().map(AsRef::as_ref).collect();
         let mut command = command(&dirs, &argv);
         command.env("ANTHROPIC_BASE_URL", provider.base_url());
+        if let Some(key) = openai_key {
+            command
+                .env("OPENAI_API_KEY", key)
+                .env("OPENAI_BASE_URL", provider.openai_base_url())
+                .env("ANTHROPIC_MODEL", format!("openai::{OPENAI_MODEL}"));
+        }
         let output = feed(&mut command, stdin);
         let port = provider.port();
         let log = provider.finish_log();
@@ -402,6 +422,181 @@ fn stream_json_writes_init_one_assistant_record_per_block_and_the_result() {
     assert_eq!(run.requests.len(), 1);
     assert_body(&run.bodies()[0], &[("user", "Say hello.")]);
     run.assert_entries();
+}
+
+const OPENAI_MODEL: &str = "gpt-mock";
+const OPENAI_KEY: &str = "sk-p09-stream-json-not-a-real-key";
+
+#[test]
+fn openai_stream_json_output_reports_a_retry_and_the_assistant_request_id() {
+    let run = Run::openai(
+        &[
+            "-p",
+            "Say hello.",
+            "--model",
+            "openai::gpt-mock",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+        ],
+        "",
+        &["--respond", "status:500", "--respond", "reply:Hello world."],
+        OPENAI_KEY,
+    );
+    assert_eq!(run.stderr, "");
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    assert!(!run.stdout.contains(OPENAI_KEY));
+    let records = run.records();
+    assert_eq!(
+        kinds(&records),
+        [
+            "system/init",
+            "system/api_retry",
+            "assistant",
+            "result/success"
+        ]
+    );
+    assert_one_session(&records);
+    assert_eq!(records[0]["model"].str(), OPENAI_MODEL);
+    assert_eq!(records[0]["apiKeySource"].str(), "OPENAI_API_KEY");
+    let retry = &records[1];
+    assert_eq!(retry["error_status"].integer(), 500);
+    assert_eq!(retry["error"].str(), "server_error");
+    assert_eq!(retry["attempt"].integer(), 1);
+    assert_eq!(retry["max_retries"].integer(), 10);
+    assert_eq!(records[2]["request_id"].str(), "req_mock_000002");
+    assert_openai_result(&records[2], &records[3], 2, 0, "Hello world.");
+
+    assert_eq!(run.requests.len(), 2);
+    assert_eq!(run.bodies()[0], run.bodies()[1]);
+    assert_eq!(run.requests[0]["headers"], run.requests[1]["headers"]);
+    for request in &run.requests {
+        assert_eq!(request["target"].str(), "/v1/chat/completions");
+        let authorization = request["headers"]
+            .array()
+            .iter()
+            .find(|pair| pair[0].str().eq_ignore_ascii_case("authorization"))
+            .unwrap();
+        assert_eq!(authorization[1].str(), format!("Bearer {OPENAI_KEY}"));
+    }
+    run.assert_entries();
+}
+
+#[test]
+fn openai_stream_json_input_runs_two_turns_with_history() {
+    let user = |text: &str| {
+        format!(
+            "{{\"type\":\"user\",\"message\":{{\"role\":\"user\",\"content\":{}}}}}\n",
+            quote(text),
+        )
+    };
+    let stdin = user("Say hello.") + &user("Say goodbye.");
+    let run = Run::openai(
+        &[
+            "-p",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+        ],
+        &stdin,
+        &[
+            "--no-request-id",
+            "--respond",
+            "reply:Hello world.",
+            "--respond",
+            "reply:Goodbye.",
+        ],
+        OPENAI_KEY,
+    );
+    assert_eq!(run.stderr, "");
+    assert_eq!(run.code, Some(0), "{}", run.stdout);
+    assert!(!run.stdout.contains(OPENAI_KEY));
+    let records = run.records();
+    assert_eq!(
+        kinds(&records),
+        [
+            "system/init",
+            "assistant",
+            "result/success",
+            "system/init",
+            "assistant",
+            "result/success"
+        ]
+    );
+    assert_one_session(&records);
+    assert_eq!(records[0]["model"].str(), OPENAI_MODEL);
+    assert_eq!(records[3]["model"].str(), OPENAI_MODEL);
+    assert_openai_result(&records[1], &records[2], 1, 0, "Hello world.");
+    assert_openai_result(&records[4], &records[5], 2, 1, "Goodbye.");
+    assert!(records[1].get("request_id").is_none());
+    assert!(records[4].get("request_id").is_none());
+
+    assert_eq!(run.requests.len(), 2);
+    for request in &run.requests {
+        assert_eq!(request["target"].str(), "/v1/chat/completions");
+    }
+    let bodies = run.bodies();
+    let first = bodies[0]["messages"].array();
+    let second = bodies[1]["messages"].array();
+    assert_eq!(first.len(), 5);
+    assert_eq!(&second[..5], first);
+    assert_eq!(
+        &second[5..],
+        [
+            Json::parse(r#"{"role":"assistant","content":"Hello world."}"#),
+            Json::parse(r#"{"role":"user","content":"Say goodbye."}"#),
+        ]
+    );
+    run.assert_entries();
+}
+
+#[test]
+fn openai_missing_key_keeps_machine_output_empty_and_sends_nothing() {
+    for format in ["json", "stream-json"] {
+        let mut argv = vec!["-p", "Say hello.", "--output-format", format];
+        if format == "stream-json" {
+            argv.push("--verbose");
+        }
+        let run = Run::openai(&argv, "", &[], "");
+        assert_eq!(run.stdout, "", "{format}");
+        assert_eq!(
+            run.stderr, "Error: Not logged in to provider: openai\n",
+            "{format}"
+        );
+        assert_eq!(run.code, Some(1), "{format}");
+        assert!(run.requests.is_empty(), "{format}");
+        run.dirs.assert_untouched();
+    }
+}
+
+fn assert_openai_result(assistant: &Json, result: &Json, seq: usize, index: i64, reply: &str) {
+    let message = &assistant["message"];
+    assert_eq!(message["id"].str(), format!("chatcmpl-mock-{seq:06}"));
+    assert_eq!(message["model"].str(), OPENAI_MODEL);
+    assert_eq!(message["role"].str(), "assistant");
+    assert_eq!(
+        message["content"],
+        Json::parse(&format!(
+            "[{{\"type\":\"text\",\"text\":{}}}]",
+            quote(reply)
+        ))
+    );
+    assert_eq!(result["result"].str(), reply);
+    assert!(!result["is_error"].bool());
+    assert_eq!(result["result_index"].integer(), index);
+    assert_eq!(result["stop_reason"].str(), "end_turn");
+    assert_eq!(result["terminal_reason"].str(), "completed");
+    assert_eq!(result["usage"]["input_tokens"].integer(), 12);
+    assert_eq!(result["usage"]["output_tokens"].integer(), 5);
+    let models = &result["modelUsage"];
+    assert_eq!(names(models), [OPENAI_MODEL]);
+    let usage = &models[OPENAI_MODEL];
+    assert_eq!(usage["provider"].str(), "openai");
+    assert_eq!(usage["canonicalModel"].str(), OPENAI_MODEL);
+    assert_eq!(usage["inputTokens"].integer(), 12 * (index + 1));
+    assert_eq!(usage["outputTokens"].integer(), 5 * (index + 1));
 }
 
 /// The same run with the mock holding each event until a tick releases it: system/init comes

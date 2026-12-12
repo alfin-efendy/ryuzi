@@ -4,7 +4,11 @@
 //! answers in a Session recorded in Ryuzi's journal: a new one, or the one `-c` or `--resume`
 //! reopens (ADR 0010, part 4; fixtures/sessions/print-create.json).
 
+mod pricing;
 mod records;
+
+use pricing::Spending;
+pub use pricing::Usd;
 
 use std::env;
 use std::fmt::Write;
@@ -21,9 +25,9 @@ use super::selection;
 use super::session::{self, Opened, Opener};
 use crate::adapters::output::settings::PROJECT_FILE;
 use crate::adapters::output::temporary;
-use crate::application::chat::{Chat, Outgoing};
+use crate::application::chat::{Chat, Delta, Outgoing, Refused};
 use crate::application::retry::{Interrupt, Retrying};
-use crate::application::tools::{self, run_turn, Actions, Answer, Cancel, Effects};
+use crate::application::tools::{run_turn, Actions, Answer, Cancel, Effects, Report, Step};
 use crate::domain::action::ToolUse;
 use crate::domain::context::{Attachment, Context};
 use crate::domain::model::ModelRef;
@@ -60,10 +64,32 @@ pub enum Unconfigured {
     Unsupported,
 }
 
+/// Resolve the explicit fallback against the Active Model (ADR 0036). A different Provider
+/// would need consent, which a headless run cannot give (ADR 0010).
+pub fn fallback(chat: &Chat, selector: Option<&str>) -> Result<Option<String>, String> {
+    let Some(selector) = selector else {
+        return Ok(None);
+    };
+    let model = chat
+        .resolve(selector)
+        .map_err(|why| selection::unresolved(&why))?;
+    match chat.active() {
+        Some(active) if active == &model => Ok(None),
+        Some(active) if active.provider == model.provider => Ok(Some(model.id)),
+        _ => {
+            let name = chat.name(&model.provider).unwrap_or_default().to_owned();
+            Err(selection::refused(&Refused::Consent { model, name }))
+        }
+    }
+}
+
 /// What print mode answers with: the chat whose Session holds the configured Model, that Model's
 /// ID as requests name it with the registry ID of the Provider they go to, the housekeeping to do
 /// once, before the run's first request, and what interrupts the running Turn.
 pub struct Configured<P> {
+    pub key_source: &'static str,
+    pub max_turns: Option<usize>,
+    pub fallback: Option<String>,
     pub chat: Chat,
     pub model: ModelRef,
     pub prepare: Option<P>,
@@ -74,44 +100,219 @@ impl<P: FnOnce()> Configured<P> {
     /// Submits `prompt` through the chat's dispatch check, which starts its Turn and builds the
     /// request from the Session's history and the prompt; the housekeeping runs before the first
     /// request.
-    fn submit(&mut self, prompt: &str) -> Result<Outgoing, Denied> {
-        let outgoing = self.chat.submit(prompt)?;
+    fn submit(&mut self, prompt: &str, attached: Vec<Attachment>) -> Result<Outgoing, Denied> {
+        let mut outgoing = self.chat.submit(prompt)?;
+        if !attached.is_empty() {
+            let messages = &mut outgoing.request.messages;
+            messages.insert(
+                messages.len().saturating_sub(1),
+                Message::Attached(attached),
+            );
+        }
         if let Some(prepare) = self.prepare.take() {
             prepare();
         }
         Ok(outgoing)
     }
 
-    /// Runs the checked request's Turn with `turn`, which is given the request's messages, with
-    /// the files `attached` by the prompt's mentions just before the prompt, and the function that
-    /// sends each request of the Turn with the messages it carries, reporting the stream's events;
-    /// and records how the Turn ended: the messages it added join the Session's history, or the
-    /// prompt is dropped.
-    fn send<R>(
+    /// Both output paths use the same tool loop. A round ends with a reply, regardless of
+    /// retries or a fallback before that reply. The next send happens only after the journal
+    /// has recorded all of the round's tool results (fixtures/print/max-turns.json).
+    fn send<E: Effects>(
         &mut self,
-        outgoing: Outgoing,
-        attached: Vec<Attachment>,
-        turn: impl FnOnce(&[Message], &mut Send<'_>) -> Result<tools::Turn, R>,
-    ) -> Result<tools::Turn, R> {
-        let interrupt = &self.interrupt;
-        let mut messages = outgoing.messages().to_vec();
-        if !attached.is_empty() {
-            let prompt = messages.len().saturating_sub(1);
-            messages.insert(prompt, Message::Attached(attached));
+        mut outgoing: Outgoing,
+        spending: &mut Spending,
+        actions: &mut Actions<E>,
+        record: &mut dyn FnMut(&Message) -> Result<(), String>,
+        event: &mut dyn FnMut(Event),
+        observe: &mut dyn FnMut(Step<'_>),
+    ) -> Result<Printed, TurnError> {
+        let messages = std::mem::take(&mut outgoing.request.messages);
+        let mut fallback = self.fallback.as_deref();
+        let mut rounds = 0;
+        let mut partial: Option<Reply> = None;
+        let mut denials = Vec::new();
+        let mut reached = None;
+        let bounded = self.max_turns.is_some() || spending.limit.is_some();
+        let reminders = outgoing.request.context.reminders.len();
+        let outcome = run_turn(
+            actions,
+            &messages,
+            &mut |wire| {
+                if self.max_turns == Some(rounds) {
+                    // The tool loop has appended its completed exchanges to the original
+                    // messages. Keep those exchanges in the Session even though sending stops.
+                    reached = partial.take().map(|reply| {
+                        (
+                            reply,
+                            wire[messages.len()..].to_vec(),
+                            End::MaxTurns(rounds),
+                        )
+                    });
+                    return Err(TurnError::Invalid(format!(
+                        "Error: Reached max turns ({rounds})"
+                    )));
+                }
+                if let Some(reminder) = spending.reminder() {
+                    let context = std::sync::Arc::make_mut(&mut outgoing.request.context);
+                    context.reminders.truncate(reminders);
+                    context.reminders.push(reminder);
+                }
+                // Native adapters announce an empty reply's follow-up before exposing
+                // the first request's usage. Stop there if we cannot price that request.
+                let metered = spending.limit.is_some()
+                    && (self.key_source == "combo" || outgoing.recipient() != "opencode-free");
+                let mut unmetered = false;
+                let reply = dispatch(
+                    &mut outgoing,
+                    wire,
+                    fallback.take(),
+                    &mut |part| {
+                        if metered && matches!(part, Event::FollowUp(_)) {
+                            unmetered = true;
+                            self.interrupt.set();
+                        } else {
+                            event(part);
+                        }
+                    },
+                    &self.interrupt,
+                );
+                if unmetered {
+                    return Err(TurnError::Invalid(
+                        "Cannot enforce --max-budget-usd before an automatic follow-up without usage.".into()
+                    ));
+                }
+                let reply = reply?;
+                rounds += 1;
+                let responder = self.chat.combo_model();
+                let provider = responder
+                    .as_ref()
+                    .map_or(self.model.provider.as_str(), |m| &m.provider);
+                if let Some(limit) = spending.charge(provider, &reply.model, &reply.usage)? {
+                    // Preserve the assistant blocks, but never run or record a tool result
+                    // for an exhausted round (fixtures/print/max-budget-usd.json).
+                    let reply = match partial.take() {
+                        Some(previous) => previous.followed_by(reply),
+                        None => reply,
+                    };
+                    let message = format!("Error: Exceeded USD budget ({limit})");
+                    reached = Some((reply, wire[messages.len()..].to_vec(), End::Budget(limit)));
+                    return Err(TurnError::Invalid(message));
+                }
+                // run_turn returns no partial result on a refused send. Retain the usage
+                // and timing of preceding tool replies only when a limit can stop the loop.
+                if bounded && reply.stop_reason.as_deref() == Some("tool_use") {
+                    partial = Some(match partial.take() {
+                        Some(previous) => previous.followed_by(reply.clone()),
+                        None => reply.clone(),
+                    });
+                }
+                Ok(reply)
+            },
+            &mut |_, _| Answer::Unanswerable,
+            &mut |step| {
+                if bounded {
+                    if let Step::Answered(call, _, Report::Denied) = step {
+                        denials.push(call.clone());
+                    }
+                }
+                observe(step);
+            },
+            &Cancel::default(),
+            record,
+        );
+        if let Some(model) = self.chat.combo_model() {
+            self.model = model;
+        } else {
+            self.model.id = outgoing.request.model;
         }
-        let outcome = turn(&messages, &mut |messages, event| {
-            outgoing.continue_with(messages, &mut |_| {}, event, interrupt)
-        });
-        match &outcome {
-            Ok(turn) => self.chat.finish_with(turn.messages.clone()),
-            Err(_) => self.chat.fail(),
+        match outcome {
+            Ok(turn) => {
+                self.chat.finish_with(turn.messages);
+                Ok(Printed {
+                    reply: turn.reply,
+                    denials: turn.denials,
+                    end: if turn.stopped {
+                        End::Interrupted
+                    } else {
+                        End::Completed
+                    },
+                })
+            }
+            Err(error) => {
+                let Some((reply, mut added, end)) = reached else {
+                    self.chat.fail();
+                    return Err(error);
+                };
+                if matches!(end, End::Budget(_)) && !reply.content.is_empty() {
+                    let blocks = Message::AssistantBlocks(reply.content.clone());
+                    if let Err(why) = record(&blocks) {
+                        self.chat.fail();
+                        return Err(TurnError::Failed(format!(
+                            "the Session could not be recorded: {why}"
+                        )));
+                    }
+                    added.push(blocks);
+                }
+                self.chat.finish_with(added);
+                Ok(Printed {
+                    reply,
+                    denials,
+                    end,
+                })
+            }
         }
-        outcome
     }
 }
 
-/// Sends one request of a Turn with the messages it carries, reporting the stream's events.
-type Send<'a> = dyn FnMut(&[Message], &mut dyn FnMut(Event)) -> Result<Reply, TurnError> + 'a;
+/// Only the first request can change Models, and only before any response content (ADR 0034).
+/// The same Provider rebuilds the request with the same account and the resolved fallback ID.
+fn dispatch(
+    outgoing: &mut Outgoing,
+    messages: &[Message],
+    fallback: Option<&str>,
+    event: &mut dyn FnMut(Event),
+    interrupt: &Interrupt,
+) -> Result<Reply, TurnError> {
+    let Some(model) = fallback else {
+        return outgoing.continue_with(messages, &mut |_| {}, event, interrupt);
+    };
+    let started = std::cell::Cell::new(false);
+    let result = outgoing.continue_with(
+        messages,
+        &mut |delta| {
+            if !matches!(delta, Delta::Retry(_) | Delta::Resent) {
+                started.set(true);
+            }
+        },
+        &mut |e| {
+            if !matches!(e, Event::Retry(_)) {
+                started.set(true);
+            }
+            event(e)
+        },
+        interrupt,
+    );
+    if !started.get() && !interrupt.is_set() && matches!(result, Err(TurnError::Overloaded(_))) {
+        model.clone_into(&mut outgoing.request.model);
+        return outgoing.continue_with(messages, &mut |_| {}, event, interrupt);
+    }
+    result
+}
+
+struct Printed {
+    reply: Reply,
+    denials: Vec<ToolUse>,
+    end: End,
+}
+
+#[derive(Clone, Copy)]
+enum End {
+    Completed,
+    Interrupted,
+    MaxTurns(usize),
+    Budget(Usd),
+}
 
 /// Reads the prompt from the prompt argument and stdin and answers it on stdout through the
 /// chat's use cases with the `configured` Model and the Session's `context`, after writing
@@ -136,7 +337,14 @@ pub fn run<P: FnOnce(), E: Effects>(
 ) -> ExitCode {
     let started = Instant::now();
     if options.records {
-        return answer_records(notices, configured, actions, &context, started);
+        return answer_records(
+            notices,
+            configured,
+            actions,
+            &context,
+            started,
+            &options.limits,
+        );
     }
     let prompt = read_input(options.prompt.as_deref());
     if let Some(message) = input_error(&prompt) {
@@ -147,6 +355,10 @@ pub fn run<P: FnOnce(), E: Effects>(
         temporary::create_directory();
         return cli::refuse(STREAM_JSON_NEEDS_VERBOSE, 1);
     }
+    let mut spending = match Spending::load(&options.limits, configured.as_ref().ok()) {
+        Ok(spending) => spending,
+        Err(reason) => return cli::refuse(reason, 1),
+    };
     let mut session = match open(&options.reopen) {
         Ok(session) => session,
         Err(refusal) => {
@@ -162,7 +374,7 @@ pub fn run<P: FnOnce(), E: Effects>(
     }
     let (attached, oversized) = attach(&prompt);
     run.chat.set_context(context.with_notices(&oversized));
-    let outgoing = match run.submit(&prompt) {
+    let outgoing = match run.submit(&prompt, attached) {
         Ok(outgoing) => outgoing,
         Err(denied) => return refused(&denied, options.output),
     };
@@ -173,11 +385,16 @@ pub fn run<P: FnOnce(), E: Effects>(
     let record = &mut |message: &Message| recorder.message(message);
     if options.output == OutputFormat::StreamJson {
         let mut records = Records::new(run.model.clone(), actions.mode(), session.id.clone());
-        records.init(&actions);
-        return match run.send(outgoing, attached, |messages, send| {
-            records.turn(send, &mut actions, messages, started, record)
-        }) {
-            Ok(_) => ExitCode::SUCCESS,
+        records.init(&actions, run.key_source);
+        return match records.turn(
+            &mut run,
+            outgoing,
+            &mut spending,
+            &mut actions,
+            started,
+            record,
+        ) {
+            Ok(()) => ExitCode::SUCCESS,
             Err(code) => code,
         };
     }
@@ -187,36 +404,43 @@ pub fn run<P: FnOnce(), E: Effects>(
         io::stdout().is_terminal(),
     );
     let mut notices = Notices::new(started);
-    let outcome = run.send(outgoing, attached, |messages, send| {
-        run_turn(
-            &mut actions,
-            messages,
-            &mut |wire| {
-                send(wire, &mut |event| {
-                    if let (true, Event::Retry(retrying)) = (console, event) {
-                        if let Some(notice) = notices.notice(&retrying, Instant::now()) {
-                            cli::report(notice);
-                        }
-                    }
-                })
-            },
-            &mut |_, _| Answer::Unanswerable,
-            &mut |_| {},
-            &Cancel::default(),
-            record,
-        )
-    });
-    match outcome {
-        Ok(turn) => cli::answer(&match options.output {
-            OutputFormat::Json => {
-                json_line(&result(&turn, &run.model.provider, started, &session.id))
+    let outcome = run.send(
+        outgoing,
+        &mut spending,
+        &mut actions,
+        record,
+        &mut |event| {
+            if let (true, Event::Retry(retrying)) = (console, event) {
+                if let Some(notice) = notices.notice(&retrying, Instant::now()) {
+                    cli::report(notice);
+                }
             }
-            OutputFormat::Text | OutputFormat::StreamJson => format!("{}\n", turn.reply.text),
-        }),
+        },
+        &mut |_| {},
+    );
+    match outcome {
+        Ok(turn) => {
+            let cost = spending.cost(&run.model.provider, &turn.reply.model, &turn.reply.usage);
+            let text = match (options.output, turn.end) {
+                (OutputFormat::Json, _) => json_line(&result(
+                    &turn,
+                    &run.model.provider,
+                    cost,
+                    started,
+                    &session.id,
+                )),
+                (_, End::Budget(limit)) => format!("Error: Exceeded USD budget ({limit})"),
+                (_, End::MaxTurns(limit)) => format!("Error: Reached max turns ({limit})"),
+                _ => format!("{}\n", turn.reply.text),
+            };
+            cli::answer_with(
+                &text,
+                u8::from(matches!(turn.end, End::MaxTurns(_) | End::Budget(_))),
+            )
+        }
         // As the comparator does, the message is the turn's text result, and the run fails.
         Err(TurnError::Invalid(message)) if options.output == OutputFormat::Text => {
-            let _ = cli::answer(&format!("{message}\n"));
-            ExitCode::FAILURE
+            cli::answer_with(&format!("{message}\n"), 1)
         }
         Err(TurnError::Dropped { gateway, .. }) if options.output == OutputFormat::Text => {
             let _ = cli::answer(&format!("{}\n", connection_dropped(gateway)));
@@ -424,6 +648,7 @@ fn answer_records<P: FnOnce(), E: Effects>(
     mut actions: Actions<E>,
     context: &Context,
     started: Instant,
+    limits: &cli::TurnOptions,
 ) -> ExitCode {
     let prompts = match records::read_prompts(&read_stdin()) {
         Ok(prompts) => prompts,
@@ -437,6 +662,10 @@ fn answer_records<P: FnOnce(), E: Effects>(
         temporary::create_directory();
         return ExitCode::SUCCESS;
     }
+    let mut spending = match Spending::load(limits, configured.as_ref().ok()) {
+        Ok(spending) => spending,
+        Err(reason) => return cli::refuse(reason, 1),
+    };
     let mut session = match open(&Reopen::New) {
         Ok(session) => session,
         Err(refusal) => {
@@ -451,19 +680,24 @@ fn answer_records<P: FnOnce(), E: Effects>(
     let mut records = Records::new(run.model.clone(), actions.mode(), session.id.clone());
     for (index, prompt) in records::turns(prompts).into_iter().enumerate() {
         let started = if index == 0 { started } else { Instant::now() };
-        let outgoing = match run.submit(&prompt) {
+        let outgoing = match run.submit(&prompt, Vec::new()) {
             Ok(outgoing) => outgoing,
             Err(denied) => return refused(&denied, OutputFormat::StreamJson),
         };
         if let Err(code) = record_prompt(&mut session, &prompt) {
             return code;
         }
-        records.init(&actions);
+        records.init(&actions, run.key_source);
         let recorder = &mut session.recorder;
         let record = &mut |message: &Message| recorder.message(message);
-        if let Err(code) = run.send(outgoing, Vec::new(), |messages, send| {
-            records.turn(send, &mut actions, messages, started, record)
-        }) {
+        if let Err(code) = records.turn(
+            &mut run,
+            outgoing,
+            &mut spending,
+            &mut actions,
+            started,
+            record,
+        ) {
             return code;
         }
     }
@@ -615,30 +849,32 @@ fn join_input(argument: &str, stdin: &str) -> String {
 
 /// The compact JSON result of a Turn in Session `session` whose requests went to the Provider
 /// `provider`, its keys in the characterized order.
-fn result(turn: &tools::Turn, provider: &str, started: Instant, session: &str) -> String {
+fn result(
+    turn: &Printed,
+    provider: &str,
+    cost: Option<Usd>,
+    started: Instant,
+    session: &str,
+) -> String {
     let reply = &turn.reply;
     let result = Turn {
         session,
-        model: &reply.model,
-        provider,
         usage: &reply.usage,
-        total: &reply.usage,
+        model_usage: model_usage(&reply.model, provider, &reply.usage, cost),
+        total: cost.unwrap_or_default(),
         index: 0,
         started,
         denials: &turn.denials,
     };
-    object(&result.result(Ok(reply), turn.stopped))
+    object(&result.result(Ok(reply), turn.end))
 }
 
-/// A Turn as its result reports it: the run's session ID, the Model ID as sent and its
-/// Provider's registry ID, the Turn's usage and the run's so far, the results before it, when it
-/// started, and the calls it denied.
+/// A result reports this Turn's usage and the run's totals by Model so far.
 struct Turn<'a> {
     session: &'a str,
-    model: &'a str,
-    provider: &'a str,
     usage: &'a Usage,
-    total: &'a Usage,
+    model_usage: String,
+    total: Usd,
     index: usize,
     started: Instant,
     denials: &'a [ToolUse],
@@ -653,9 +889,8 @@ impl Turn<'_> {
     /// The result's members, in the characterized order: of `reply`, or with the message of a
     /// Turn whose connection dropped after the response started
     /// (fixtures/print/connection-reset-after-response-start.json), which has no first-content
-    /// timings. A Turn `stopped` by an interrupted tool call ends as an error during execution,
-    /// with the comparator's diagnostic and no result text.
-    fn result(&self, reply: Result<&Reply, &str>, stopped: bool) -> Vec<(&'static str, String)> {
+    /// timings. Interrupted tools and a turn limit both end with errors and no result text.
+    fn result(self, reply: Result<&Reply, &str>, end: End) -> Vec<(&'static str, String)> {
         let finished = Instant::now();
         let zero = || "0".to_owned();
         let null = || "null".to_owned();
@@ -666,36 +901,62 @@ impl Turn<'_> {
             Ok(reply) => reply.stop_reason.as_deref().map_or(null(), string),
             Err(_) => string("stop_sequence"),
         };
-        let terminal = match (reply, stopped) {
-            (Err(_), _) => "api_error",
-            (Ok(_), true) => "aborted_tools",
-            (Ok(_), false) => "completed",
+        // A limit counts the round it prevented. An interrupted call counts both its
+        // result and the interruption (fixtures/print/max-turns.json, interrupt-during-tool-call.json).
+        let (terminal, turns, error) = match end {
+            End::Budget(limit) => (
+                "budget_exhausted",
+                reply.map_or(1, |r| r.requests),
+                Some((
+                    "error_max_budget_usd",
+                    format!("Reached maximum budget (${limit})"),
+                )),
+            ),
+            End::MaxTurns(limit) => (
+                "max_turns",
+                limit as u64 + 1,
+                Some((
+                    "error_max_turns",
+                    format!("Reached maximum number of turns ({limit})"),
+                )),
+            ),
+            End::Interrupted => (
+                "aborted_tools",
+                reply.map_or(1, |r| r.requests + 2),
+                Some(("error_during_execution", INTERRUPTED_DIAGNOSTIC.to_owned())),
+            ),
+            End::Completed => match reply {
+                Ok(r) => ("completed", r.requests, None),
+                Err(_) => ("api_error", 1, None),
+            },
         };
-        // The interrupted call's result and the interruption count as turns of their own.
-        let turns = reply.map_or(1, |reply| reply.requests + if stopped { 2 } else { 0 });
         let mut members = vec![
             ("duration_api_ms", api_ms),
             ("stop_reason", stop_reason),
             ("session_id", string(self.session)),
-            ("total_cost_usd", zero()),
-            ("usage", usage_object(self.usage)),
+            ("total_cost_usd", self.total.to_string()),
             (
-                "modelUsage",
-                model_usage(self.model, self.provider, self.total),
+                "usage",
+                if matches!(end, End::Budget(_)) {
+                    failure_usage()
+                } else {
+                    usage_object(self.usage)
+                },
             ),
+            ("modelUsage", self.model_usage),
             ("permission_denials", denials(self.denials)),
             ("terminal_reason", string(terminal)),
             ("fast_mode_state", string("off")),
             ("fast_mode_disabled_reason", string("sdk_opt_in_required")),
             ("subagent_stats", subagent_stats()),
             ("safety_stops", zero()),
-            ("is_error", (reply.is_err() || stopped).to_string()),
+            ("is_error", (reply.is_err() || error.is_some()).to_string()),
             ("num_turns", turns.to_string()),
         ];
-        if stopped {
+        if let Some((subtype, message)) = error {
             members.extend([
-                ("subtype", string("error_during_execution")),
-                ("errors", format!("[{}]", string(INTERRUPTED_DIAGNOSTIC))),
+                ("subtype", string(subtype)),
+                ("errors", format!("[{}]", string(&message))),
                 ("type", string("result")),
                 ("duration_ms", ms(self.started, finished)),
                 ("uuid", string(&uuid_v4())),
@@ -809,44 +1070,46 @@ fn usage_object(usage: &Usage) -> String {
     ])
 }
 
-/// A result's model usage of `usage` for `model` of the Provider `provider`. ADR 0020: no cost,
-/// and no context window or output limit without a model listing, which no Provider reads yet;
-/// the Provider's registry ID; the Model ID as sent; and the comparator's own cost basis for a
-/// model with no known price. The cache writes by duration are the counted ones, each request's
+/// ADR 0020 keeps unknown costs and limits at zero. Keys use the ID sent to the
+/// responding Provider. The cache writes by duration are the counted ones, each request's
 /// capped by its own cache-creation count as the comparator counts them (chunk-48dbct1s.js, IKn).
-fn model_usage(model: &str, provider: &str, usage: &Usage) -> String {
+fn model_usage(model: &str, provider: &str, usage: &Usage, cost: Option<Usd>) -> String {
+    object(&[(model, model_counts(model, provider, usage, cost))])
+}
+
+fn model_counts(model: &str, provider: &str, usage: &Usage, cost: Option<Usd>) -> String {
     let zero = || "0".to_owned();
-    object(&[(
-        model,
-        object(&[
-            ("inputTokens", usage.input_tokens.to_string()),
-            ("outputTokens", usage.output_tokens.to_string()),
-            (
-                "cacheReadInputTokens",
-                usage.cache_read_input_tokens.to_string(),
-            ),
-            (
-                "cacheCreationInputTokens",
-                usage.cache_creation_input_tokens.to_string(),
-            ),
-            ("webSearchRequests", usage.web_search_requests.to_string()),
-            ("costUSD", zero()),
-            ("contextWindow", zero()),
-            ("maxOutputTokens", zero()),
-            ("thinkingTokens", usage.thinking_tokens.to_string()),
-            (
-                "cacheCreationEphemeral5mInputTokens",
-                usage.counted_5m_tokens.to_string(),
-            ),
-            (
-                "cacheCreationEphemeral1hInputTokens",
-                usage.counted_1h_tokens.to_string(),
-            ),
-            ("canonicalModel", string(model)),
-            ("provider", string(provider)),
-            ("costBasis", string("unknown")),
-        ]),
-    )])
+    object(&[
+        ("inputTokens", usage.input_tokens.to_string()),
+        ("outputTokens", usage.output_tokens.to_string()),
+        (
+            "cacheReadInputTokens",
+            usage.cache_read_input_tokens.to_string(),
+        ),
+        (
+            "cacheCreationInputTokens",
+            usage.cache_creation_input_tokens.to_string(),
+        ),
+        ("webSearchRequests", usage.web_search_requests.to_string()),
+        ("costUSD", cost.unwrap_or_default().to_string()),
+        ("contextWindow", zero()),
+        ("maxOutputTokens", zero()),
+        ("thinkingTokens", usage.thinking_tokens.to_string()),
+        (
+            "cacheCreationEphemeral5mInputTokens",
+            usage.counted_5m_tokens.to_string(),
+        ),
+        (
+            "cacheCreationEphemeral1hInputTokens",
+            usage.counted_1h_tokens.to_string(),
+        ),
+        ("canonicalModel", string(model)),
+        ("provider", string(provider)),
+        (
+            "costBasis",
+            string(if cost.is_some() { "list" } else { "unknown" }),
+        ),
+    ])
 }
 
 /// A result's subagent statistics: none.
@@ -1193,7 +1456,7 @@ mod tests {
             r#"{"input_tokens":21,"cache_creation_input_tokens":3,"cache_read_input_tokens":5,"output_tokens":9,"output_tokens_details":{"thinking_tokens":4},"server_tool_use":{"web_search_requests":1,"web_fetch_requests":2},"service_tier":"priority","cache_creation":{"ephemeral_1h_input_tokens":2,"ephemeral_5m_input_tokens":1},"inference_geo":"us","iterations":[],"speed":"fast","fallback_credit":null}"#
         );
         assert_eq!(
-            model_usage("m", "anthropic", &rich),
+            model_usage("m", "anthropic", &rich, None),
             r#"{"m":{"inputTokens":21,"outputTokens":9,"cacheReadInputTokens":5,"cacheCreationInputTokens":3,"webSearchRequests":1,"costUSD":0,"contextWindow":0,"maxOutputTokens":0,"thinkingTokens":4,"cacheCreationEphemeral5mInputTokens":1,"cacheCreationEphemeral1hInputTokens":2,"canonicalModel":"m","provider":"anthropic","costBasis":"unknown"}}"#
         );
         // Two requests, the second with more one-hour writes than its cache-creation count: the
@@ -1215,7 +1478,7 @@ mod tests {
             ),
             (Some(6), Some(2))
         );
-        let model: Value = serde_json::from_str(&model_usage("m", "openai", &turn)).unwrap();
+        let model: Value = serde_json::from_str(&model_usage("m", "openai", &turn, None)).unwrap();
         assert_eq!(
             (
                 model["m"]["cacheCreationInputTokens"].as_u64(),

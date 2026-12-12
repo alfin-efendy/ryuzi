@@ -127,6 +127,12 @@ impl Session {
         self.active.as_ref()
     }
 
+    /// Record the destination that actually received the completed Turn. The
+    /// Combo already checked the recipient before sending the first message.
+    pub(crate) fn record_responder(&mut self, model: ModelRef) {
+        self.active = Some(model);
+    }
+
     /// The ID of the Session's Model: the Active Model's, or the launch's configured one's.
     pub fn model_id(&self) -> Option<&str> {
         match (&self.active, &self.configured) {

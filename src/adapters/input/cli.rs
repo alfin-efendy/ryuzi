@@ -24,6 +24,8 @@ const BUILD_COMMIT: &str = env!("RYUZI_BUILD_COMMIT");
 
 /// A root request.
 pub enum Invocation {
+    Accounts(Vec<String>),
+    Combo(Vec<String>),
     /// The version line, followed with `verbose` by the build commit line.
     Version {
         verbose: bool,
@@ -77,8 +79,20 @@ pub const CLOUD_NEEDS_TERMINAL: &str = hidden::CLOUD_NEEDS_TERMINAL;
 /// `--rc` alone with stdout not on a terminal, in a Workspace no trust record trusts.
 pub const REMOTE_CONTROL_UNTRUSTED: &str = hidden::REMOTE_CONTROL_UNTRUSTED;
 
+#[derive(Default)]
+pub struct TurnOptions {
+    pub max_turns: Option<usize>,
+    pub max_budget: Option<print::Usd>,
+    pub combo_targets: Vec<crate::application::combo::Target>,
+    pub fallback: Option<String>,
+    pub effort: Option<String>,
+    pub betas: Option<String>,
+}
+
 /// What `-p` was given besides stdin.
 pub struct PrintOptions {
+    pub limits: Box<TurnOptions>,
+    pub account: Option<String>,
     /// The prompt argument, if there is one.
     pub prompt: Option<String>,
     /// The `--model` value, if there is one.
@@ -271,10 +285,37 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
         Some(["--version", "--help"] | ["--help", "--version"]) => version(false),
         Some(["--version", operand]) if !operand.starts_with('-') => version(false),
         Some(["--help" | "-h"]) => Ok(Invocation::Help),
+        Some(["combo", rest @ ..]) => Ok(Invocation::Combo(
+            rest.iter().map(|arg| arg.to_string()).collect(),
+        )),
         Some(["auth", "status"] | ["auth", "status", "--json"]) => {
             Ok(Invocation::AuthStatus { text: false })
         }
         Some(["auth", "status", "--text"]) => Ok(Invocation::AuthStatus { text: true }),
+        Some(
+            ["auth", words @ ("login" | "use" | "rename" | "move" | "accounts" | "setup" | "quota"
+            | "reset-credit" | "models" | "test"), rest @ ..],
+        ) => Ok(Invocation::Accounts(
+            std::iter::once(*words)
+                .chain(rest.iter().copied())
+                .map(str::to_owned)
+                .collect(),
+        )),
+        Some(["auth", "logout", "openai", "--account", label, "--revoke"]) => {
+            Ok(Invocation::Accounts(vec![
+                "logout".into(),
+                "openai".into(),
+                "--account".into(),
+                label.to_string(),
+                "--revoke".into(),
+            ]))
+        }
+        Some(["auth", "logout", p, "--account", label]) => Ok(Invocation::Accounts(vec![
+            "logout".into(),
+            p.to_string(),
+            "--account".into(),
+            label.to_string(),
+        ])),
         Some(["auth", "logout", rest @ ..]) => Ok(auth_logout(rest)),
         // An unknown option does not stop the parser: a version option after it still answers,
         // and help is looked for among the unknown arguments before any of them is reported.
@@ -345,8 +386,15 @@ const STREAM_JSON_INPUT: &str =
 /// and a prompt spelled like a command name, which the comparator's parser may hand to that
 /// command.
 fn print(args: &[&str]) -> Result<Invocation, UsageError> {
+    let mut limits = TurnOptions::default();
+    let refuse_option = |message: String| Invocation::Refused {
+        message,
+        status: 1,
+        set_up: false,
+    };
     let (mut flags, mut prompts, mut outputs, mut inputs) = (vec![], vec![], vec![], vec![]);
     let mut models = vec![];
+    let mut account = None;
     let mut verbose = false;
     let mut permissions = Launch::default();
     let mut system = SystemPrompt::default();
@@ -354,6 +402,77 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let mut words = args.iter().copied().peekable();
     while let Some(word) = words.next() {
         let (values, option, choices) = match word {
+            "--max-turns" if limits.max_turns.is_none() => {
+                const OPTION: &str = "--max-turns <turns>";
+                let value = words.next().ok_or(UsageError::MissingValue(OPTION))?;
+                if value.chars().any(char::is_control) {
+                    return Ok(Invocation::Unsupported);
+                }
+                let Ok(limit) = value.parse::<usize>() else {
+                    return Ok(refuse_option(format!(
+                        "error: option '{OPTION}' argument '{value}' is invalid. must be a number"
+                    )));
+                };
+                limits.max_turns = Some(limit);
+                continue;
+            }
+            "--max-budget-usd" if limits.max_budget.is_none() => {
+                const OPTION: &str = "--max-budget-usd <amount>";
+                let value = words.next().ok_or(UsageError::MissingValue(OPTION))?;
+                if value.chars().any(char::is_control) {
+                    return Ok(Invocation::Unsupported);
+                }
+                let Some(limit) = print::Usd::budget(value) else {
+                    return Ok(refuse_option(format!(
+                        "error: option '{OPTION}' argument '{value}' is invalid. --max-budget-usd must be a number greater than 0"
+                    )));
+                };
+                limits.max_budget = Some(limit);
+                continue;
+            }
+            "--fallback-model" if limits.fallback.is_none() => {
+                let value = words
+                    .next()
+                    .ok_or(UsageError::MissingValue("--fallback-model <model>"))?;
+                // ADR 0034 covers a single selector. Never send a list as a literal Model ID.
+                if value.trim().is_empty()
+                    || value.starts_with('-')
+                    || value.contains(',')
+                    || value.chars().any(char::is_control)
+                {
+                    return Ok(refuse_option(
+                        "Error: --fallback-model requires one model.".into(),
+                    ));
+                }
+                limits.fallback = Some(value.into());
+                continue;
+            }
+            "--effort" | "--betas" => {
+                let Some(value) = words.next().filter(|s| {
+                    !s.is_empty() && !s.starts_with('-') && !s.chars().any(char::is_control)
+                }) else {
+                    return Ok(Invocation::Unsupported);
+                };
+                match word {
+                    "--effort" if limits.effort.is_none() => {
+                        match value.trim().to_ascii_lowercase().as_str() {
+                            "med" => limits.effort = Some("medium".into()),
+                            level @ ("low" | "medium" | "high" | "xhigh" | "max") => limits.effort = Some(level.into()),
+                            _ => report(format!("Warning: Unknown --effort value '{value}' — ignoring it and using the default effort. Valid values: low, medium, high, xhigh, max.")),
+                        }
+                    }
+                    "--betas"
+                        if limits.betas.is_none()
+                            && value
+                                .bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || b"-_,.".contains(&b)) =>
+                    {
+                        limits.betas = Some(value.into())
+                    }
+                    _ => return Ok(Invocation::Unsupported),
+                }
+                continue;
+            }
             "-p" | "--print" => {
                 flags.push(word);
                 continue;
@@ -425,6 +544,16 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                 };
                 let value = words.next().ok_or(UsageError::MissingValue(signature))?;
                 *slot = Some(value.to_owned());
+                continue;
+            }
+            "--account" if account.is_none() => {
+                let Some(label) = words
+                    .next()
+                    .filter(|s| !s.is_empty() && !s.starts_with('-'))
+                else {
+                    return Ok(Invocation::Unsupported);
+                };
+                account = Some(label.to_owned());
                 continue;
             }
             "--model" => {
@@ -516,6 +645,8 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         _ => return Ok(Invocation::Unsupported),
     };
     Ok(Invocation::Print(PrintOptions {
+        limits: Box::new(limits),
+        account,
         prompt,
         model,
         output,
@@ -536,6 +667,13 @@ fn without_launch_options<'a>(args: &[&'a str]) -> Vec<&'a str> {
         match word {
             "--dangerously-skip-permissions" => {}
             "--permission-mode"
+            | "--account"
+            | "--model"
+            | "--effort"
+            | "--betas"
+            | "--max-turns"
+            | "--max-budget-usd"
+            | "--fallback-model"
             | "--system-prompt"
             | "--system-prompt-file"
             | "--append-system-prompt"
@@ -647,9 +785,12 @@ fn auth_logout(rest: &[&str]) -> Invocation {
 /// Provider with access (auth-status-text.json, without the proxy line: Ryuzi's client uses no
 /// proxy). Status 1 when no Provider has access. A key is never printed.
 pub fn auth_status(access: &[Access], config: Option<&Path>, text: bool) -> (String, u8) {
+    let store = crate::adapters::output::credentials::Protected::open();
+    let accounts = |id: &str| store.accounts(id).unwrap_or_default();
     let source = |access: &Access| match &access.source {
         Ok(Some(Source::Environment(variable))) => Some(variable.clone()),
         Ok(Some(Source::Saved)) => Some("/login managed key".to_owned()),
+        Ok(Some(Source::ChatGpt(_))) => Some("ChatGPT".into()),
         _ => None,
     };
     let logged_in = access.iter().any(|access| source(access).is_some());
@@ -658,11 +799,24 @@ pub fn auth_status(access: &[Access], config: Option<&Path>, text: bool) -> (Str
         let mut lines = String::new();
         for access in access {
             match (&access.source, source(access)) {
+                (Ok(Some(Source::ChatGpt(_))), _) => {
+                    lines.push_str("OpenAI: ChatGPT plan (OAuth)\n")
+                }
                 (_, Some(source)) => {
                     lines.push_str(&format!("{} API key: {source}\n", access.name))
                 }
                 (Err(error), None) => lines.push_str(&format!("{}: {error}\n", access.name)),
                 _ => {}
+            }
+            let rows = accounts(&access.id);
+            if rows.len() > 1 || rows.first().is_some_and(|r| !r.default) {
+                for row in rows {
+                    let selected = if row.default { "*" } else { " " };
+                    lines.push_str(&format!(
+                        "  {selected} {} {} ({})\n",
+                        access.name, row.label, row.method
+                    ));
+                }
             }
         }
         if !logged_in {
@@ -681,7 +835,17 @@ pub fn auth_status(access: &[Access], config: Option<&Path>, text: bool) -> (Str
             let method = if source.is_some() { "api_key" } else { "none" };
             entry.insert("authMethod".into(), json!(method));
             entry.insert("loginExpiresAt".into(), Value::Null);
-            if let Some(source) = source {
+            let rows = accounts(&access.id);
+            if rows.len() > 1 || rows.first().is_some_and(|r| !r.default) {
+                entry.insert("accounts".into(),Value::Array(rows.into_iter().map(|row|json!({
+                    "id":row.id,"label":row.label,"default":row.default,"authMethod":row.method,
+                    "source":"saved"
+                })).collect()));
+            }
+            if let Ok(Some(Source::ChatGpt(expiry))) = &access.source {
+                entry.insert("authMethod".into(), json!("oauth"));
+                entry.insert("loginExpiresAt".into(), json!(expiry));
+            } else if let Some(source) = source {
                 entry.insert("apiKeySource".into(), json!(source));
             }
             if let Err(error) = &access.source {

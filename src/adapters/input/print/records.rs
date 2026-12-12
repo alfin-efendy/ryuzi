@@ -11,13 +11,15 @@ use std::time::Instant;
 use serde_json::Value;
 
 use super::{
-    cli, connection_dropped, fail, failure, failure_usage, is_unanswered, json_line, model_usage,
-    ms, object, string, subagent_stats, uuid_v4, Failure, Turn, INTERRUPTED,
+    cli, connection_dropped, fail, failure, failure_usage, is_unanswered, json_line, model_counts,
+    model_usage, ms, object, string, subagent_stats, uuid_v4, Configured, End, Failure, Spending,
+    Turn, INTERRUPTED,
 };
 use crate::adapters::output::anthropic::tool_result_json;
 use crate::adapters::output::process;
+use crate::application::chat::Outgoing;
 use crate::application::retry::Retrying;
-use crate::application::tools::{self, run_turn, Actions, Answer, Cancel, Effects, Report, Step};
+use crate::application::tools::{self, Actions, Effects, Report, Step};
 use crate::domain::action::{ToolResult, ToolUse};
 use crate::domain::model::ModelRef;
 use crate::domain::permission::{Grant, Mode, Source};
@@ -29,11 +31,10 @@ use crate::domain::turn::{is_blank, is_whitespace, Block, Event, Part, TurnError
 pub struct Records {
     session: String,
     model: String,
-    provider: String,
     mode: Mode,
     cwd: String,
     results: usize,
-    total: Usage,
+    totals: Vec<(ModelRef, Usage)>,
 }
 
 impl Records {
@@ -42,13 +43,12 @@ impl Records {
         Records {
             session,
             model: model.id,
-            provider: model.provider,
             mode,
             cwd: env::current_dir()
                 .map(|cwd| cwd.display().to_string())
                 .unwrap_or_default(),
             results: 0,
-            total: Usage::default(),
+            totals: Vec::new(),
         }
     }
 
@@ -56,7 +56,7 @@ impl Records {
     /// Where the comparator reports its other built-in inventories, vendor features or paths
     /// Ryuzi has no equivalent of, Ryuzi reports empty lists, its own state and ADR 0020's zero
     /// values (.scratch/full-product/clearances/P08.json).
-    pub fn init<E: Effects>(&self, actions: &Actions<E>) {
+    pub fn init<E: Effects>(&self, actions: &Actions<E>, key_source: &str) {
         let empty = || "[]".to_owned();
         let (yes, no) = (|| "true".to_owned(), || "false".to_owned());
         let tools: Vec<String> = actions
@@ -75,7 +75,7 @@ impl Records {
             ("permissionMode", string(self.mode.name())),
             ("slash_commands", empty()),
             ("terminal_slash_commands", empty()),
-            ("apiKeySource", string("ANTHROPIC_API_KEY")),
+            ("apiKeySource", string(key_source)),
             ("claude_code_version", string(env!("CARGO_PKG_VERSION"))),
             ("output_style", string("default")),
             ("agents", empty()),
@@ -102,97 +102,125 @@ impl Records {
         ]));
     }
 
-    /// Runs a Turn from `messages` with `send` and `actions` and writes its records as its events
-    /// arrive: a retry notice before each wait, a thinking estimate as thinking streams, a block's
-    /// assistant record as it completes, a user record for each tool call's result, the
-    /// interruption after an interrupted call, then the Turn's result. A dropped connection writes
-    /// the comparator's synthetic assistant record and an error result; the run then fails, as it
-    /// does after any other failure. The Turn's messages go to `record`, the Session's journal, as
-    /// they come.
-    pub fn turn<E: Effects>(
+    /// Writes records as the Turn runs, then exactly one result. A dropped connection writes
+    /// the comparator's synthetic assistant record before the error result.
+    pub fn turn<P: FnOnce(), E: Effects>(
         &mut self,
-        send: &mut super::Send<'_>,
+        run: &mut Configured<P>,
+        outgoing: Outgoing,
+        spending: &mut Spending,
         actions: &mut Actions<E>,
-        messages: &[Message],
         started: Instant,
         record: &mut dyn FnMut(&Message) -> Result<(), String>,
-    ) -> Result<tools::Turn, ExitCode> {
+    ) -> Result<(), ExitCode> {
         let mut thinking = 0.0;
-        let outcome = run_turn(
+        let outcome = run.send(
+            outgoing,
+            spending,
             actions,
-            messages,
-            &mut |wire| {
-                send(wire, &mut |event| match event {
-                    Event::Block(part) => self.part(&part),
-                    Event::FollowUp(text) => self.follow_up(text),
-                    Event::Retry(retrying) => self.api_retry(&retrying),
-                    event => {
-                        let (estimate, count) = estimate(thinking, &event);
-                        thinking = estimate;
-                        if let Some(count) = count {
-                            self.thinking_tokens(count);
-                        }
+            record,
+            &mut |event| match event {
+                Event::Block(part) => self.part(&part, false),
+                Event::Aborted(part) => self.part(&part, true),
+                Event::FollowUp(text) => self.follow_up(text),
+                Event::Retry(retrying) => self.api_retry(&retrying),
+                event => {
+                    let (estimate, count) = estimate(thinking, &event);
+                    thinking = estimate;
+                    if let Some(count) = count {
+                        self.thinking_tokens(count);
                     }
-                })
+                }
             },
-            &mut |_, _| Answer::Unanswerable,
             &mut |step| {
                 if let Step::Answered(call, result, report) = step {
                     self.tool_result(call, result, report)
                 }
             },
-            &Cancel::default(),
-            record,
         );
-        let (usage, ended, denied, stopped) = match &outcome {
+        let (usage, ended, denied, end) = match &outcome {
             Ok(turn) => (
-                turn.reply.usage.clone(),
+                &turn.reply.usage,
                 Ok(&turn.reply),
                 turn.denials.as_slice(),
-                turn.stopped,
+                turn.end,
             ),
             Err(TurnError::Dropped { usage, gateway }) => (
-                (**usage).clone(),
+                usage.as_ref(),
                 Err(connection_dropped(gateway)),
                 &[][..],
-                false,
+                End::Completed,
             ),
             Err(error) if is_unanswered(error) => return Err(self.failed(error, started)),
             Err(TurnError::Interrupted) => return Err(self.interrupted(started)),
             Err(error) => return Err(fail(error)),
         };
-        self.total = std::mem::take(&mut self.total) + usage.clone();
         if let Err(error) = &outcome {
             self.synthetic(error);
         }
-        if stopped {
+        if matches!(end, End::Interrupted) {
             self.interruption(tools::INTERRUPTED);
         }
+        let model = &run.model;
         let turn = Turn {
+            model_usage: self.accumulate(model, usage, spending),
+            total: spending.total,
             session: &self.session,
-            model: &self.model,
-            provider: &self.provider,
-            usage: &usage,
-            total: &self.total,
+            usage,
             index: self.results,
             started,
             denials: denied,
         };
         let mut members = turn.result(
             ended.as_ref().map(|reply| *reply).map_err(String::as_str),
-            stopped,
+            end,
         );
         members.extend([
             (
                 "model_usage_since_last_result",
-                model_usage(&self.model, &self.provider, &usage),
+                model_usage(
+                    &model.id,
+                    &model.provider,
+                    usage,
+                    spending.cost(&model.provider, &model.id, usage),
+                ),
             ),
             ("written_at", string(&now())),
         ]);
         write(&object(&members));
         self.results += 1;
-        outcome.map_err(|_| ExitCode::FAILURE)
+        if outcome.is_err() || matches!(end, End::MaxTurns(_) | End::Budget(_)) {
+            Err(ExitCode::FAILURE)
+        } else {
+            Ok(())
+        }
     }
+
+    /// A queued prompt starts on the main Model even if the previous Turn fell back.
+    /// Keep each answering Model's counts in order of first use.
+    fn accumulate(&mut self, model: &ModelRef, usage: &Usage, spending: &Spending) -> String {
+        match self.totals.iter_mut().find(|(key, _)| key == model) {
+            Some((_, total)) => *total = std::mem::take(total) + usage.clone(),
+            None => self.totals.push((model.clone(), usage.clone())),
+        }
+        let entries: Vec<_> = self
+            .totals
+            .iter()
+            .map(|(model, total)| {
+                (
+                    model.id.as_str(),
+                    model_counts(
+                        &model.id,
+                        &model.provider,
+                        total,
+                        spending.cost(&model.provider, &model.id, total),
+                    ),
+                )
+            })
+            .collect();
+        object(&entries)
+    }
+
     /// Writes the user record of a tool call's result: the tool_result as the next request
     /// carries it, then what the tool reported and why it ran or did not
     /// (fixtures/print/stream-json-thinking-and-tool.json, variant tool-then-text;
@@ -296,7 +324,7 @@ impl Records {
     /// Writes the assistant record of a completed block; a text block with nothing but whitespace
     /// has none (fixtures/print/no-content-block-follow-up.json, whitespace-only-text-sj).
     /// request_id is there only when the response named its request, as on the comparator.
-    fn part(&self, part: &Part) {
+    fn part(&self, part: &Part, aborted: bool) {
         let (content, extra) = match &part.block {
             Block::Text(text) if is_blank(text) => return,
             Block::Text(text) => (
@@ -366,6 +394,9 @@ impl Records {
         ];
         if let Some(id) = &part.request_id {
             members.push(("request_id", string(id)));
+        }
+        if aborted {
+            members.push(("aborted", "true".into()));
         }
         members.extend(extra);
         write(&object(&members));

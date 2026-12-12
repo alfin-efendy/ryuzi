@@ -90,6 +90,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         composer: Composer::new(Catalog::new(Vec::new(), Vec::new(), false), None),
         conversation,
         housekeeping: None,
+        queue: Default::default(),
         transcript: Vec::new(),
         info: None,
         scroll: 0,
@@ -217,6 +218,104 @@ fn result(line: &str, result: &str) -> Entry {
 /// Header row 2 with the Active Model's label.
 fn model_row(label: &str) -> String {
     format!("  █▀█      {label}")
+}
+
+#[test]
+fn effort_without_model_or_capabilities_stays_local() {
+    let provider = anthropic().shared();
+    let mut boot = Boot::default();
+    let (conversation, settings) = talk(chat(std::slice::from_ref(&provider)));
+    let mut shell = shell(&mut boot, conversation);
+    shell.enter("/effort high");
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result(
+            "/effort high",
+            "Choose a model with /model before setting effort."
+        ))
+    );
+    shell.enter("/login anthropic");
+    shell.enter("/effort");
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result(
+            "/effort",
+            "Effort not supported for anthropic-default"
+        ))
+    );
+    assert!(saved(&settings).is_empty());
+    assert!(provider.requests().is_empty());
+}
+
+#[test]
+fn effort_picker_cancel_override_and_auto_are_session_only() {
+    let provider = anthropic().shared();
+    let mut boot = Boot::default();
+    let (conversation, settings) = talk(chat(std::slice::from_ref(&provider)));
+    let config = serde_json::json!({"modelSettings": {
+        "anthropic::anthropic-default": {"effortLevels":["low","high"],"defaultEffort":"low"}
+    }});
+    let effort = crate::adapters::output::catalog::Effort::from_settings(&config);
+    let mut shell = shell(&mut boot, conversation.with_effort(effort.clone()));
+    shell.enter("/login anthropic");
+    shell.enter("/effort");
+    assert!(shell
+        .screen()
+        .iter()
+        .any(|row| row.contains("Effort") && row.contains("low")));
+    shell.key(Key::Right);
+    shell.key(Key::Esc);
+    let level = || {
+        effort
+            .level("anthropic", "anthropic-default")
+            .unwrap()
+            .unwrap()
+    };
+    assert_eq!(level(), "low");
+    shell.enter("/effort");
+    shell.key(Key::Right);
+    shell.key(Key::Enter);
+    assert_eq!(level(), "high");
+    assert!(shell.screen()[2].contains("with high effort"));
+    shell.enter("/effort max");
+    assert_eq!(level(), "high");
+    assert!(shell.screen().iter().any(|row| row.contains("low, high")));
+    shell.enter("/effort auto");
+    assert_eq!(level(), "low");
+    shell.enter("/effort high");
+    assert_eq!(level(), "high");
+    assert!(saved(&settings).is_empty());
+    assert!(provider.requests().is_empty());
+    let fresh = crate::adapters::output::catalog::Effort::from_settings(&config);
+    assert_eq!(
+        fresh
+            .level("anthropic", "anthropic-default")
+            .unwrap()
+            .as_deref(),
+        Some("low")
+    );
+}
+
+#[test]
+fn effort_is_revalidated_on_model_switch_and_dropped_on_provider_switch() {
+    let mut boot = Boot::default();
+    let (conversation, _) = talk(chat(&[anthropic().shared(), openai().shared()]));
+    let config = serde_json::json!({"modelSettings": {
+        "anthropic::anthropic-default": {"effortLevels":["low","xhigh"],"defaultEffort":"low"},
+        "anthropic::anthropic-other": {"effortLevels":["high"],"effortCaps":{"xhigh":"high"}},
+        "openai::openai-default": {"effortLevels":["high"]}
+    }});
+    let effort = crate::adapters::output::catalog::Effort::from_settings(&config);
+    let mut shell = shell(&mut boot, conversation.with_effort(effort));
+    shell.enter("/login anthropic");
+    shell.enter("/login openai");
+    shell.enter("/effort xhigh");
+    shell.enter("/model anthropic::anthropic-other");
+    assert!(shell.screen()[2].contains("with high effort"));
+    shell.enter("/model openai::openai-default");
+    assert!(!shell.screen()[2].contains("effort"));
+    shell.enter("/model anthropic::anthropic-default");
+    assert!(!shell.screen()[2].contains("effort"));
 }
 
 #[test]
@@ -598,6 +697,12 @@ fn a_login_while_the_first_reply_streams_adopts_no_default_model() {
     shell.enter("First prompt.");
     shell.enter("/logout anthropic");
     shell.enter("/login openai");
+    assert_eq!(shell.queue.len(), 2);
+    for _ in 0..3 {
+        release.send(()).unwrap();
+    }
+    shell.wait(|shell| !shell.conversation.busy());
+    assert!(shell.queue.is_empty());
     assert_eq!(
         shell.transcript.last(),
         Some(&result(
@@ -606,10 +711,6 @@ fn a_login_while_the_first_reply_streams_adopts_no_default_model() {
         ))
     );
     assert_eq!(shell.screen()[2], "  █▀█");
-    for _ in 0..3 {
-        release.send(()).unwrap();
-    }
-    shell.wait(|shell| !shell.conversation.busy());
     shell.enter("Second prompt.");
     assert_eq!(
         shell.transcript.last(),
@@ -1070,8 +1171,10 @@ fn a_reply_streams_into_the_spinner_and_is_drawn_once_its_block_ends() {
     assert_eq!(screen[6], "❯ Say hello.");
     assert!(screen[34].ends_with(" Working…"), "{:?}", screen[34]);
     assert_eq!(screen[37], "❯\u{a0}");
-    // Enter keeps a prompt in the draft while the Turn runs.
-    shell.enter("Next.");
+    // An unsubmitted draft remains editable while the Turn runs.
+    for c in "Next.".chars() {
+        shell.key(Key::Char(c));
+    }
     assert_eq!(shell.screen()[37], "❯\u{a0}Next.");
     for _ in 0..5 {
         shell.key(Key::Backspace);
@@ -1532,10 +1635,9 @@ fn logout_removes_one_saved_key_and_keeps_the_other() {
     assert_eq!(shell.conversation.access_sources(), [false, true]);
     let reopened = Protected::at(Some(file), Scrambling);
     assert_eq!(reopened.load("anthropic"), Ok(None));
-    assert_eq!(
-        reopened.load("openai"),
-        Ok(Some(Credential::api_key(OPENAI_KEY)))
-    );
+    let credential = reopened.load("openai").unwrap().unwrap();
+    assert_eq!(credential.secret(), OPENAI_KEY);
+    assert!(credential.revision.is_some());
     assert_eq!(anthropic.keys(), [ANTHROPIC_KEY]);
 }
 
@@ -2236,7 +2338,17 @@ fn a_persistent_401_counts_down_each_wait_and_ends_with_the_invalid_key_row() {
     let mut boot = Boot::default();
     let (mut shell, release) = scripted(&mut boot, deltas, Some(key()));
     shell.enter("Say hello.");
-    deliver(&mut shell, &release);
+    let next_retry = |shell: &mut Shell, attempt: u8| {
+        let marker = format!("attempt {attempt}/10");
+        release.send(()).unwrap();
+        shell.wait(|shell| {
+            shell
+                .conversation
+                .spinner(Instant::now())
+                .is_some_and(|row| row.ends_with(&marker))
+        });
+    };
+    next_retry(&mut shell, 1);
     let row = |shell: &Shell, after: u64| {
         shell
             .conversation
@@ -2248,7 +2360,7 @@ fn a_persistent_401_counts_down_each_wait_and_ends_with_the_invalid_key_row() {
         "✻ API error · retrying in 1s · attempt 1/10"
     );
     assert_eq!(row(&shell, 700), "✻ API error · retrying… · attempt 1/10");
-    deliver(&mut shell, &release);
+    next_retry(&mut shell, 2);
     assert_eq!(
         row(&shell, 0),
         "✻ API error · retrying in 2s · attempt 2/10"
@@ -2257,12 +2369,12 @@ fn a_persistent_401_counts_down_each_wait_and_ends_with_the_invalid_key_row() {
         row(&shell, 300),
         "✻ API error · retrying in 1s · attempt 2/10"
     );
-    deliver(&mut shell, &release);
+    next_retry(&mut shell, 3);
     assert_eq!(
         row(&shell, 0),
         "✻ 401 invalid x-api-key · retrying in 3s · attempt 3/10"
     );
-    deliver(&mut shell, &release);
+    next_retry(&mut shell, 10);
     assert_eq!(
         row(&shell, 0),
         "✻ 401 invalid x-api-key · retrying in 36s · attempt 10/10"
@@ -2504,6 +2616,98 @@ fn esc_during_a_retry_wait_withdraws_the_turn_and_gives_back_the_prompt() {
 /// fixtures/terminal/esc-before-first-event-120x40.json (evidence
 /// 6a9f3d16-23ca-4746-9489-4c5397e71368): Esc before the reply's first event withdraws the Turn in
 /// the same way.
+#[test]
+fn provider_setup_can_back_out_before_opening_a_browser() {
+    let mut boot = Boot::default();
+    let mut shell = shell(
+        &mut boot,
+        talk(chat(&[anthropic().shared(), openai().shared()])).0,
+    );
+    shell.enter("/setup");
+    assert!(shell
+        .conversation
+        .panel(WIDTH)
+        .unwrap()
+        .iter()
+        .any(|line| line.contains("ChatGPT plan")));
+    shell.key(Key::Enter);
+    shell.key(Key::Char('a'));
+    shell.key(Key::Esc);
+    assert!(shell.conversation.modal());
+    shell.key(Key::Esc);
+    assert!(!shell.conversation.modal());
+    assert!(!shell.conversation.busy());
+}
+
+#[test]
+fn unavailable_subscription_login_never_opens_a_key_prompt() {
+    let mut boot = Boot::default();
+    let mut shell = shell(
+        &mut boot,
+        talk(chat(&[anthropic().shared(), openai().shared()])).0,
+    );
+    for provider in ["anthropic", "antigravity"] {
+        shell.enter(&format!("/login {provider} trial oauth"));
+        assert!(!shell.conversation.modal());
+        assert!(!shell.conversation.busy());
+        assert!(shell
+            .screen()
+            .iter()
+            .any(|line| line.contains("unavailable")));
+    }
+}
+
+#[test]
+fn cancelled_account_work_does_not_save_a_late_result() {
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[anthropic().shared()])).0);
+    shell.enter("/models unavailable --test-all");
+    assert!(shell.conversation.busy());
+    shell.key(Key::Esc);
+    assert!(!shell.conversation.busy());
+    shell.tick(Instant::now());
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result(
+            "/models unavailable --test-all",
+            "Operation cancelled."
+        ))
+    );
+}
+
+#[test]
+fn login_and_prompt_wait_for_the_first_turn() {
+    let mut boot = Boot::default();
+    let (mut shell, release) = scripted(&mut boot, vec![Delta::Text("first".into())], None);
+    shell.enter("One");
+    shell.enter("/login");
+    shell.enter("Two");
+    assert_eq!(shell.queue.len(), 2);
+    assert!(!shell.conversation.modal());
+    release.send(()).unwrap();
+    release.send(()).unwrap();
+    shell.wait(|s| s.conversation.modal());
+    assert_eq!(shell.queue.len(), 1);
+    assert!(!shell.conversation.busy());
+}
+
+#[test]
+fn esc_keeps_only_received_text_and_marks_interruption() {
+    let mut boot = Boot::default();
+    let (mut shell, release) = scripted(
+        &mut boot,
+        vec![Delta::Text("Alpha\n".into()), Delta::Text("late".into())],
+        None,
+    );
+    shell.enter("One");
+    deliver(&mut shell, &release);
+    shell.key(Key::Esc);
+    assert!(!shell.conversation.busy());
+    assert!(shell.transcript.contains(&Entry::Reply("Alpha\n".into())));
+    assert!(matches!(shell.transcript.last(),Some(Entry::Row(row)) if row.contains("Interrupted")));
+    drop(release);
+}
+
 #[test]
 fn esc_before_the_first_event_withdraws_the_turn() {
     let mut boot = Boot::default();
@@ -3019,7 +3223,7 @@ fn keys_before_the_prompt_is_drawn_do_not_answer_it() {
 /// menu, waits for it: the call's row shows it asking, the menu stays and takes the keys meant
 /// for it, and the prompt opens once the menu closes, taking keys once drawn.
 #[test]
-fn a_prompt_waits_for_a_panel_opened_during_the_turn() {
+fn queued_login_does_not_cover_a_tool_permission_prompt() {
     let mut boot = Boot::default();
     let (mut shell, record) = tool_shell(&mut boot, ping_turns("Done."), Policy::default(), None);
     shell.enter("Ping it.");
@@ -3028,15 +3232,11 @@ fn a_prompt_waits_for_a_panel_opened_during_the_turn() {
         let rows = shell.conversation.panel(WIDTH).unwrap_or_default();
         rows.iter().any(|shown| shown == row)
     };
-    assert!(
-        open(&shell, "  Select a provider:"),
-        "{:#?}",
-        shell.screen()
-    );
-    shell.wait(|shell| {
-        let rows = shell.conversation.group(Instant::now(), WIDTH);
-        rows.is_some_and(|rows| rows[0].ends_with("Pinging the loopback address once"))
-    });
+    assert!(!open(&shell, "  Select a provider:"));
+    shell.wait(|shell| open(shell, " Bash command"));
+    assert!(record.ran().is_empty() && record.rules().is_empty());
+    shell.key(Key::Char('1'));
+    shell.wait(|shell| !shell.conversation.busy());
     assert!(
         open(&shell, "  Select a provider:"),
         "{:#?}",
@@ -3050,11 +3250,6 @@ fn a_prompt_waits_for_a_panel_opened_during_the_turn() {
         shell.transcript.last(),
         Some(&result("/login", "Login interrupted"))
     );
-    assert!(record.ran().is_empty() && record.rules().is_empty());
-
-    shell.wait(|shell| open(shell, " Bash command"));
-    shell.key(Key::Char('1'));
-    shell.wait(|shell| !shell.conversation.busy());
     assert_eq!(record.ran(), ["ping -n 1 127.0.0.1"]);
     assert!(record.rules().is_empty());
 }

@@ -57,6 +57,593 @@ fn print_json_result_against_the_mock_provider() {
     run.assert_entries(expected);
 }
 
+/// P10's scripted cases run with the same isolated profile and loopback provider as Run::with.
+fn scripted_print(argv: &[String], stdin: &str, plans: &[&str], glob_replies: usize) -> Run {
+    scripted_with_settings(argv, stdin, plans, glob_replies, None)
+}
+
+fn scripted_with_settings(
+    argv: &[String],
+    stdin: &str,
+    plans: &[&str],
+    glob_replies: usize,
+    settings: Option<&str>,
+) -> Run {
+    let dirs = FreshDirs::new();
+    if let Some(settings) = settings {
+        std::fs::write(dirs.dir("config").join("settings.json"), settings).unwrap();
+    }
+    let scripts: Vec<_> = (1..=glob_replies)
+        .map(|n| {
+            let path = dirs.harness().join(format!("glob-{n}.sse"));
+            let events = common::mock::tool_use_script(
+                &format!("msg_c01_{n:06}"),
+                &format!("toolu_c01_{n:06}"),
+                "Glob",
+                r#"{"pattern":"*.txt"}"#,
+            );
+            std::fs::write(&path, events).unwrap();
+            path
+        })
+        .collect();
+    let mut args = Vec::new();
+    for script in &scripts {
+        args.extend(["--queue-events", script.to_str().unwrap()]);
+    }
+    for plan in plans {
+        args.extend(["--respond", plan]);
+    }
+    let mock = MockProvider::start_with(dirs.harness(), &args);
+    let mut command = dirs.command(argv);
+    command
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+        .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+        .env("ANTHROPIC_BASE_URL", mock.base_url());
+    Run {
+        output: feed(&mut command, stdin),
+        port: mock.port(),
+        requests: mock.finish(),
+        dirs,
+    }
+}
+
+#[test]
+fn print_limits_reject_invalid_numbers_and_unpriced_budgets_before_dispatch() {
+    for (name, index) in [("max-turns", 5), ("max-budget-usd", 4)] {
+        let fixture = common::fixture(&format!("print/{name}.json"));
+        let case = &fixture["cases"][index];
+        let run = Run::with(&case["argv"].strings(), "", Some("claude-opus-5-5"));
+        run.assert_streams(&case["expect"]);
+        assert_eq!(run.stdout(), "");
+        run.assert_no_request();
+        run.dirs.assert_untouched();
+    }
+    for value in ["-1", "NaN", "inf", "1e999"] {
+        let run = Run::with(
+            &strings(&["-p", "Hello", "--max-budget-usd", value]),
+            "",
+            Some("main"),
+        );
+        assert_eq!(run.output.status.code(), Some(1));
+        assert!(run
+            .stderr()
+            .contains("--max-budget-usd must be a number greater than 0"));
+        run.assert_no_request();
+    }
+    // ADR 0020's unknown cost cannot enforce even a positive budget.
+    let fixture = common::fixture("print/max-budget-usd.json");
+    for case in &fixture["cases"].array()[..4] {
+        let run = Run::with(&case["argv"].strings(), "", Some("claude-opus-5-5"));
+        assert_eq!(run.output.status.code(), Some(1));
+        assert!(run.stderr().contains("Cannot enforce --max-budget-usd"));
+        assert_eq!(run.stdout(), "");
+        run.assert_no_request();
+        run.dirs.assert_untouched();
+    }
+}
+
+const PRICED: &str = r#"{"modelPricing":{"anthropic::claude-opus-5-5":{"inputUsdPerMillion":4,"outputUsdPerMillion":20}}}"#;
+
+#[test]
+fn print_budget_reports_the_answering_models_cost_and_stops_at_equality() {
+    let fixture = common::fixture("print/max-budget-usd.json");
+    let case = &fixture["cases"][1];
+    let mut argv = case["argv"].strings();
+    // 12 input tokens at $4/M plus 5 output tokens at $20/M is exactly $0.000148.
+    argv[3] = "0.000148".into();
+    let run = scripted_with_settings(&argv, "", &[], 0, Some(PRICED));
+    assert_eq!(run.requests.len(), 1, "{}", run.stderr());
+    assert!(run.requests[0]["bodyUtf8"]
+        .str()
+        .contains("USD budget: $0/$0.000148; $0.000148 remaining"));
+    assert_eq!(run.output.status.code(), Some(1));
+    assert_eq!(run.stderr(), "");
+    let result: serde_json::Value = serde_json::from_str(run.stdout()).unwrap();
+    assert_eq!(
+        result
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>(),
+        case["expect"]["stdoutJson"]["keysInOrder"].strings()
+    );
+    assert_eq!(result["subtype"], "error_max_budget_usd");
+    assert_eq!(result["terminal_reason"], "budget_exhausted");
+    assert_eq!(result["errors"][0], "Reached maximum budget ($0.000148)");
+    assert_eq!(result["stop_reason"], "end_turn");
+    assert_eq!(result["num_turns"], 1);
+    assert_eq!(result["usage"]["input_tokens"], 0);
+    assert_eq!(result["usage"]["output_tokens"], 0);
+    assert_eq!(result["total_cost_usd"], 0.000148);
+    let model = &result["modelUsage"]["claude-opus-5-5"];
+    assert_eq!(model["inputTokens"], 12);
+    assert_eq!(model["outputTokens"], 5);
+    assert_eq!(model["costUSD"], 0.000148);
+    assert_eq!(model["costBasis"], "list");
+}
+
+#[test]
+fn print_budget_stops_before_tool_results_and_updates_the_remaining_amount() {
+    let fixture = common::fixture("print/max-budget-usd.json");
+    for case in &fixture["cases"].array()[2..4] {
+        let run = scripted_with_settings(&case["argv"].strings(), "", &[], 1, Some(PRICED));
+        run.assert_streams(&case["expect"]);
+        assert_eq!(run.requests.len(), 1);
+        let journal = run
+            .dirs
+            .entries("config")
+            .into_iter()
+            .find(|p| p.ends_with(".jsonl"))
+            .unwrap();
+        let text = std::fs::read_to_string(run.dirs.dir("config").join(journal)).unwrap();
+        assert!(
+            text.contains("tool_use") && !text.contains("tool_result"),
+            "{text}"
+        );
+        if let Some(text) = case["expect"].get("stdoutUtf8") {
+            assert_eq!(run.stdout(), text.str());
+        } else {
+            let result = Json::parse(run.stdout());
+            assert_eq!(result["stop_reason"].str(), "tool_use");
+            assert_eq!(result["subtype"].str(), "error_max_budget_usd");
+        }
+    }
+    let argv = strings(&[
+        "-p",
+        "List files.",
+        "--max-budget-usd",
+        "0.00025",
+        "--output-format",
+        "json",
+    ]);
+    let run = scripted_with_settings(&argv, "", &[], 2, Some(PRICED));
+    assert_eq!(run.requests.len(), 2);
+    assert!(run.requests[1]["bodyUtf8"]
+        .str()
+        .contains("USD budget: $0.000148/$0.00025; $0.000102 remaining"));
+    let result: serde_json::Value = serde_json::from_str(run.stdout()).unwrap();
+    assert_eq!(result["num_turns"], 2);
+    assert_eq!(result["total_cost_usd"], 0.000296);
+    assert_eq!(result["modelUsage"]["claude-opus-5-5"]["inputTokens"], 24);
+}
+
+#[test]
+fn print_budget_is_shared_across_queued_turns_and_prices_only_the_fallback_that_answered() {
+    let argv = strings(&[
+        "-p",
+        "--max-budget-usd",
+        "0.00017",
+        "--fallback-model",
+        "anthropic::backup",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+    ]);
+    let stdin = r#"{"type":"user","message":{"role":"user","content":"first"}}
+{"type":"user","message":{"role":"user","content":"second"}}
+"#;
+    let unpriced = scripted_with_settings(&argv, stdin, &[], 0, Some(PRICED));
+    unpriced.assert_no_request();
+    assert!(unpriced
+        .stderr()
+        .contains("Cannot enforce --max-budget-usd"));
+
+    let settings = r#"{"modelPricing":{
+        "anthropic::claude-opus-5-5":{"inputUsdPerMillion":4,"outputUsdPerMillion":20},
+        "anthropic::backup":{"inputUsdPerMillion":1,"outputUsdPerMillion":2}
+    }}"#;
+    let run = scripted_with_settings(&argv, stdin, &["status:529"; 3], 0, Some(settings));
+    assert_eq!(run.requests.len(), 5, "{}", run.stderr());
+    assert_eq!(run.output.status.code(), Some(1));
+    assert_eq!(run.stderr(), "");
+    let results: Vec<serde_json::Value> = run
+        .stdout()
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .filter(|r| r["type"] == "result")
+        .collect();
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[0]["subtype"], "success");
+    assert_eq!(results[0]["total_cost_usd"], 0.000022);
+    assert_eq!(results[0]["modelUsage"].as_object().unwrap().len(), 1);
+    assert_eq!(results[1]["subtype"], "error_max_budget_usd");
+    assert_eq!(results[1]["total_cost_usd"], 0.00017);
+    assert_eq!(results[1]["modelUsage"]["backup"]["costUSD"], 0.000022);
+    assert_eq!(
+        results[1]["model_usage_since_last_result"]["claude-opus-5-5"]["costUSD"],
+        0.000148
+    );
+}
+
+#[test]
+fn print_budget_prices_cached_tokens_and_server_tools_or_stops_before_another_request() {
+    let script = common::mock::tool_use_script("msg_1", "toolu_1", "Glob", r#"{"pattern":"*.txt"}"#)
+        .replace(r#""output_tokens":5"#, r#""output_tokens":5,"cache_read_input_tokens":10,"cache_creation_input_tokens":4,"cache_creation":{"ephemeral_5m_input_tokens":1,"ephemeral_1h_input_tokens":2},"server_tool_use":{"web_search_requests":1}"#);
+    let full = r#"{"modelPricing":{"anthropic::claude-opus-5-5":{
+        "inputUsdPerMillion":4,"outputUsdPerMillion":20,
+        "cacheReadUsdPerMillion":0.5,"cacheWriteUsdPerMillion":5,
+        "cacheWrite1hUsdPerMillion":8,"webSearchUsdPerRequest":0.01
+    }}}"#;
+    for settings in [PRICED, full] {
+        let dirs = FreshDirs::new();
+        std::fs::write(dirs.dir("config").join("settings.json"), settings).unwrap();
+        let path = dirs.harness().join("cached.sse");
+        std::fs::write(&path, &script).unwrap();
+        let mock =
+            MockProvider::start_with(dirs.harness(), &["--queue-events", path.to_str().unwrap()]);
+        let output = dirs
+            .command(&[
+                "-p",
+                "List files.",
+                "--max-budget-usd",
+                "0.01",
+                "--output-format",
+                "json",
+            ])
+            .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+            .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+            .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+            .env("ANTHROPIC_BASE_URL", mock.base_url())
+            .output()
+            .unwrap();
+        assert_eq!(mock.finish().len(), 1);
+        assert_eq!(output.status.code(), Some(1));
+        if settings == PRICED {
+            assert!(
+                String::from_utf8_lossy(&output.stderr).contains("Cannot enforce --max-budget-usd")
+            );
+        } else {
+            let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(result["subtype"], "error_max_budget_usd");
+            // 148 microdollars for input and output, 5 for reads, 26 for writes, plus a search.
+            assert_eq!(result["total_cost_usd"], 0.010179);
+        }
+    }
+}
+
+#[test]
+fn print_budget_refuses_an_automatic_follow_up_without_a_usage_checkpoint() {
+    let argv = strings(&["-p", "Hello", "--max-budget-usd", "0.000001"]);
+    let run = scripted_with_settings(&argv, "", &["reply:"], 0, Some(PRICED));
+    assert_eq!(run.requests.len(), 1);
+    assert_eq!(run.output.status.code(), Some(1));
+    assert!(run.stdout().contains("Cannot enforce --max-budget-usd"));
+}
+
+#[test]
+fn print_budget_uses_only_user_pricing_for_the_exact_openai_model() {
+    for (pricing, budget) in [(false, true), (true, true), (true, false)] {
+        let dirs = FreshDirs::new();
+        std::fs::create_dir(dirs.workspace.join(".ryuzi")).unwrap();
+        let settings = r#"{"modelPricing":{"openai::m":{"inputUsdPerMillion":0.25,"outputUsdPerMillion":1.5}}}"#;
+        std::fs::write(dirs.workspace.join(".ryuzi/settings.json"), settings).unwrap();
+        if pricing {
+            std::fs::write(dirs.dir("config").join("settings.json"), settings).unwrap();
+        }
+        let mock = MockProvider::start_with(dirs.harness(), &[]);
+        let mut command = dirs.command(&[
+            "-p",
+            "Hello",
+            "--model",
+            "openai::m",
+            "--output-format",
+            "json",
+        ]);
+        if budget {
+            command.args(["--max-budget-usd", "0.1"]);
+        }
+        let output = command
+            .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+            .env("OPENAI_API_KEY", "mock-openai")
+            .env("OPENAI_BASE_URL", mock.openai_base_url())
+            .output()
+            .unwrap();
+        assert_eq!(mock.finish().len(), usize::from(pricing), "{output:?}");
+        if pricing {
+            assert!(output.status.success(), "{output:?}");
+            let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(result["total_cost_usd"], 0.0000105);
+            assert_eq!(result["modelUsage"]["m"]["costUSD"], 0.0000105);
+        } else {
+            assert_eq!(output.status.code(), Some(1));
+            assert!(
+                String::from_utf8_lossy(&output.stderr).contains("Cannot enforce --max-budget-usd")
+            );
+        }
+    }
+}
+
+#[test]
+fn print_max_turns_stops_after_recording_the_tool_result() {
+    let fixture = common::fixture("print/max-turns.json");
+    let budget = common::fixture("print/max-budget-usd.json");
+    for case in &fixture["cases"].array()[..2] {
+        let run = scripted_print(&case["argv"].strings(), "", &[], 1);
+        let expected = &case["expect"];
+        run.assert_streams(expected);
+        assert_eq!(run.requests.len(), 1);
+        let journal = run
+            .dirs
+            .entries("config")
+            .into_iter()
+            .find(|p| p.ends_with(".jsonl"))
+            .unwrap();
+        let text = std::fs::read_to_string(run.dirs.dir("config").join(journal)).unwrap();
+        assert!(
+            text.contains("tool_result") && text.contains("No files found"),
+            "{text}"
+        );
+        if let Some(text) = expected.get("stdoutUtf8") {
+            assert_eq!(run.stdout(), text.str());
+            continue;
+        }
+        assert!(run.stdout().ends_with('\n'));
+        let result = Json::parse(run.stdout());
+        let Json::Object(fields) = &result else {
+            panic!("expected one result")
+        };
+        let keys: Vec<_> = fields.iter().map(|(name, _)| name.clone()).collect();
+        assert_eq!(
+            keys,
+            budget["cases"][1]["expect"]["stdoutJson"]["keysInOrder"].strings()
+        );
+        for key in [
+            "type",
+            "subtype",
+            "is_error",
+            "num_turns",
+            "stop_reason",
+            "terminal_reason",
+            "errors",
+        ] {
+            assert_eq!(result[key], expected["stdoutJson"][key], "{key}");
+        }
+        assert_eq!(result["usage"]["input_tokens"].integer(), 12);
+        assert_eq!(result["usage"]["output_tokens"].integer(), 5);
+        assert_eq!(
+            result["modelUsage"]["claude-opus-5-5"]["inputTokens"].integer(),
+            12
+        );
+        assert_eq!(result["total_cost_usd"].integer(), 0);
+    }
+}
+
+#[test]
+fn print_max_turns_allows_a_final_reply_at_the_limit_and_accepts_zero() {
+    let fixture = common::fixture("print/max-turns.json");
+    for (index, case) in fixture["cases"].array()[2..5].iter().enumerate() {
+        let run = scripted_print(&case["argv"].strings(), "", &[], usize::from(index == 0));
+        run.assert_streams(&case["expect"]);
+        let count = case["expect"]["providerRequests"].integer();
+        assert_eq!(run.requests.len() as i64, count);
+        if count == 2 {
+            let body = Json::parse(run.requests[1]["bodyUtf8"].str());
+            let result = &body["messages"].array().last().unwrap()["content"][0];
+            assert_eq!(result["tool_use_id"].str(), "toolu_c01_000001");
+            assert_eq!(result["content"].str(), "No files found");
+        }
+        if let Some(text) = case["expect"].get("stdoutUtf8") {
+            assert_eq!(run.stdout(), text.str());
+        } else {
+            let result = Json::parse(run.stdout());
+            assert_eq!(result["subtype"].str(), "success");
+            assert_eq!(result["num_turns"].integer(), count);
+            assert_eq!(result["usage"]["input_tokens"].integer(), 12 * count);
+            assert_eq!(result["usage"]["output_tokens"].integer(), 5 * count);
+        }
+    }
+}
+
+#[test]
+fn print_max_turns_ends_stream_json_with_one_error_result() {
+    let argv = strings(&[
+        "-p",
+        "List files.",
+        "--max-turns",
+        "1",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+    ]);
+    let run = scripted_print(&argv, "", &[], 1);
+    assert_eq!(run.output.status.code(), Some(1));
+    assert_eq!(run.stderr(), "");
+    assert_eq!(run.requests.len(), 1);
+    let records: Vec<_> = run.stdout().lines().map(Json::parse).collect();
+    let types: Vec<_> = records.iter().map(|r| r["type"].str()).collect();
+    assert_eq!(types, ["system", "assistant", "user", "result"]);
+    assert_eq!(records[3]["subtype"].str(), "error_max_turns");
+    assert_eq!(records[3]["num_turns"].integer(), 2);
+}
+
+#[test]
+fn print_fallback_switches_only_after_three_overloads_to_a_different_model() {
+    let fixture = common::fixture("print/fallback-model-after-529.json");
+    let template = common::fixture("print/json-result.json");
+    let main = fixture["comparatorEnvironment"]["ANTHROPIC_MODEL"].str();
+    for case in fixture["cases"].array() {
+        let argv = case["argv"].strings();
+        let fallback = &argv[3];
+        let count = case["mock529"].integer() as usize;
+        let switch = count == 3 && fallback != main;
+        let run = scripted_print(&argv, "", &vec!["status:529"; count], 0);
+        let expected = &case["expect"];
+        run.assert_streams(expected);
+        assert_eq!(run.requests.len(), if switch { 4 } else { 3 });
+        let first = &run.requests[0]["bodyUtf8"];
+        assert_eq!(Json::parse(first.str())["model"].str(), main);
+        for retry in &run.requests[1..3] {
+            assert_eq!(&retry["bodyUtf8"], first);
+        }
+        if switch {
+            let body = Json::parse(run.requests[3]["bodyUtf8"].str());
+            assert_eq!(body["model"].str(), fallback);
+            assert_eq!(last_user_text(&body), argv[1]);
+        }
+        if let Some(text) = expected.get("stdoutUtf8") {
+            assert_eq!(run.stdout(), text.str());
+        } else if let Some(text) = expected.get("stdoutUtf8Template") {
+            assert_eq!(
+                run.stdout(),
+                text.str().replace("{mockPort}", &run.port.to_string())
+            );
+        } else {
+            assert_json_result(
+                run.stdout(),
+                &template["expected"]["stdoutJsonTemplate"],
+                fallback,
+            );
+        }
+    }
+}
+
+#[test]
+fn print_fallback_keeps_usage_per_model_and_restarts_on_the_main_model() {
+    let argv = strings(&[
+        "-p",
+        "--max-turns",
+        "1",
+        "--fallback-model",
+        "anthropic::backup",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+    ]);
+    let stdin = r#"{"type":"user","message":{"role":"user","content":"first"}}
+{"type":"user","message":{"role":"user","content":"next"}}
+"#;
+    let run = scripted_print(&argv, stdin, &["status:529"; 3], 0);
+    assert_eq!(run.stderr(), "");
+    assert!(run.output.status.success());
+    assert_eq!(run.requests.len(), 5);
+    let main = "claude-opus-5-5";
+    assert_eq!(
+        Json::parse(run.requests[3]["bodyUtf8"].str())["model"].str(),
+        "backup"
+    );
+    assert_eq!(
+        Json::parse(run.requests[4]["bodyUtf8"].str())["model"].str(),
+        main
+    );
+    let results: Vec<_> = run
+        .stdout()
+        .lines()
+        .map(Json::parse)
+        .filter(|r| r["type"].str() == "result")
+        .collect();
+    assert_eq!(results.len(), 2);
+    assert!(results[0]["modelUsage"].get(main).is_none());
+    for (result, model) in results.iter().zip(["backup", main]) {
+        assert_eq!(result["num_turns"].integer(), 1);
+        assert_eq!(
+            result["model_usage_since_last_result"][model]["inputTokens"].integer(),
+            12
+        );
+        assert_eq!(results[1]["modelUsage"][model]["inputTokens"].integer(), 12);
+    }
+}
+
+#[test]
+fn print_max_turns_counts_tool_rounds_on_the_fallback_and_excludes_retries() {
+    let argv = strings(&[
+        "-p",
+        "List files.",
+        "--fallback-model",
+        "backup",
+        "--max-turns",
+        "2",
+        "--output-format",
+        "json",
+    ]);
+    let run = scripted_print(&argv, "", &["status:529"; 3], 2);
+    assert_eq!(run.output.status.code(), Some(1));
+    assert_eq!(run.stderr(), "");
+    assert_eq!(run.requests.len(), 5);
+    for request in &run.requests[3..] {
+        assert_eq!(
+            Json::parse(request["bodyUtf8"].str())["model"].str(),
+            "backup"
+        );
+    }
+    let result = Json::parse(run.stdout());
+    assert_eq!(result["subtype"].str(), "error_max_turns");
+    assert_eq!(result["num_turns"].integer(), 3);
+    assert_eq!(result["usage"]["input_tokens"].integer(), 24);
+    assert_eq!(result["modelUsage"]["backup"]["outputTokens"].integer(), 10);
+    assert!(result["modelUsage"].get("claude-opus-5-5").is_none());
+}
+
+#[test]
+fn print_fallback_does_not_reroute_tool_results_after_the_model_answered() {
+    let argv = strings(&["-p", "List files.", "--fallback-model", "backup"]);
+    let run = scripted_print(
+        &argv,
+        "",
+        &["reply", "status:529", "status:529", "status:529"],
+        1,
+    );
+    assert_eq!(run.requests.len(), 4);
+    assert_eq!(run.output.status.code(), Some(1));
+    assert!(run.stdout().contains("Repeated 529"));
+    assert_eq!(run.stderr(), "");
+}
+
+#[test]
+fn print_fallback_refuses_a_different_recipient_or_an_unsupported_list_before_dispatch() {
+    for selector in ["openai::backup", "backup,other"] {
+        let run = Run::with_env(
+            &strings(&[
+                "-p",
+                "Hello",
+                "--model",
+                "anthropic::main",
+                "--fallback-model",
+                selector,
+            ]),
+            "",
+            None,
+            &[
+                ("OPENAI_API_KEY", Some(DUMMY_KEY)),
+                ("OPENAI_BASE_URL", Some("http://127.0.0.1:{mockPort}/v1")),
+            ],
+        );
+        run.assert_no_request();
+        assert_eq!(run.output.status.code(), Some(1));
+        assert_eq!(run.stdout(), "");
+        assert!(run.stderr().contains(if selector.contains("::") {
+            "openai::backup"
+        } else {
+            "--fallback-model"
+        }));
+    }
+}
+
 /// ADR 0020: with no Model configured, print mode names the ways to configure one on stderr,
 /// sends nothing and leaves no entry, where the comparator answers with its built-in default (the
 /// control case of `prompt-argument-and-text-formats.json`, and the stdin-text and JSON-result
@@ -700,8 +1287,7 @@ fn print_invalid_formats_are_rejected_while_parsing() {
 /// the forms the fixtures leave out (`--print` repeated or with `-p`, the long name with JSON, two
 /// different output formats, a repeated input format, `--option=value`, the `--` separator, two
 /// prompt arguments, a prompt spelled like a command); a format value that starts with `-`; the
-/// `--model` forms this cycle leaves out; and, with a key, Provider settings this build cannot
-/// use (no base URL, which is https://api.anthropic.com, or one that is not `http://`). Each must
+/// `--model` forms this cycle leaves out, and unsupported or malformed base URLs. Each must
 /// fail with `ryuzi: unsupported invocation` and exit 1, with no request, nothing on stdout and no
 /// entry in any observed directory. None of them is a parity claim. A Model on a Provider print
 /// mode cannot reach and a missing key are reported since ADR 0036
@@ -757,9 +1343,9 @@ fn print_boundaries_stay_non_successful_without_a_request() {
         (&["-p", "--", prompt], ""),
     ];
     let settings: [(&str, Option<&str>); 3] = [
-        ("ANTHROPIC_BASE_URL", None),
+        ("ANTHROPIC_BASE_URL", Some("https://")),
         ("ANTHROPIC_BASE_URL", Some("ftp://127.0.0.1:{mockPort}")),
-        ("ANTHROPIC_BASE_URL", Some("https://127.0.0.1:{mockPort}")),
+        ("ANTHROPIC_BASE_URL", Some("https://127.0.0.1:invalid")),
     ];
     let cases = lists
         .iter()

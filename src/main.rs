@@ -7,16 +7,17 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::{env, process::ExitCode};
 
-use adapters::input::cli::{self, Invocation, OutputFormat, Reopen};
+use adapters::input::cli::{self, Invocation, Reopen};
 use adapters::input::session::{self, Opener};
 use adapters::input::{print, selection, tui};
 use adapters::output::anthropic::Anthropic;
 use adapters::output::credentials::{Memory, Protected};
 use adapters::output::openai::OpenAi;
+use adapters::output::opencode::OpenCode;
 use adapters::output::profile::{self, GlobalState};
 use adapters::output::tools::Local;
 use adapters::output::{files, git_ignore, instructions, process, repository, settings, temporary};
-use application::chat::{BareLogout, Chat, Credential, LogoutError, Provider};
+use application::chat::{BareLogout, Chat, Credential, CredentialStore, LogoutError, Provider};
 use application::model::ModelSources;
 use application::retry::Interrupt;
 use application::tools::Actions;
@@ -29,6 +30,14 @@ use domain::workspace::{ProjectValues, TrustRoot};
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match cli::parse(&args) {
+        Ok(Invocation::Combo(words)) => match adapters::input::combos::run(&words) {
+            Ok(message) => cli::answer(&message),
+            Err(message) => cli::refuse(&message, 1),
+        },
+        Ok(Invocation::Accounts(words)) => match adapters::input::accounts::run(&words) {
+            Ok(message) => cli::answer(&message),
+            Err(message) => cli::refuse(&message, 1),
+        },
         Ok(Invocation::Version { verbose }) => cli::answer(&cli::version(verbose)),
         Ok(Invocation::Help) => cli::answer(&cli::help()),
         Ok(Invocation::Interactive {
@@ -54,16 +63,28 @@ fn main() -> ExitCode {
                 // The shell has the build's Providers even without a key, as the comparator
                 // shows a configured model before any login. Saved credentials are read at
                 // launch; the environment's Anthropic key only once the user approves it.
-                let anthropic = Arc::new(Anthropic::new(|name| env::var(name).ok()));
-                let openai = Arc::new(OpenAi::new(|name| env::var(name).ok()));
-                let key = environment_key(
-                    Anthropic::PROVIDER,
-                    "ANTHROPIC_API_KEY",
-                    anthropic.credential(),
-                );
+                let effort = adapters::output::catalog::Effort::user();
+                let mut anthropic = Anthropic::new(|name| env::var(name).ok());
+                anthropic.effort = effort.clone();
+                let anthropic = Arc::new(anthropic);
+                let mut openai = OpenAi::new(|name| env::var(name).ok());
+                openai.effort = effort.clone();
+                let openai = Arc::new(openai);
+                let key = [
+                    environment_key(
+                        Anthropic::PROVIDER,
+                        "ANTHROPIC_API_KEY",
+                        anthropic.credential(),
+                    ),
+                    environment_key(OpenAi::PROVIDER, "OPENAI_API_KEY", openai.credential()),
+                ]
+                .into_iter()
+                .flatten()
+                .collect();
                 let providers: Vec<Arc<dyn Provider>> = vec![anthropic, openai];
                 let chat = Chat::new(providers, Box::new(Protected::open()));
                 let models = tui::Models {
+                    effort,
                     option: model,
                     environment: env::var("ANTHROPIC_MODEL").ok(),
                 };
@@ -105,11 +126,7 @@ fn main() -> ExitCode {
                     .map(|(_, value)| value.clone())
                     .or_else(|| env::var(name).ok())
             };
-            // ADR 0020: no built-in default. Print mode has the Anthropic adapter (ADR 0008) and
-            // the OpenAI adapter, each configured from the environment, and selects with the
-            // shell's resolver (ADR 0036), without consent (ADR 0010). A Model of the OpenAI
-            // Provider answers in text or JSON; the stream-json formats with it are not
-            // supported yet.
+            // Print mode uses the shell resolver without granting history consent.
             let sources = ModelSources {
                 option: options.model.take(),
                 environment: var("ANTHROPIC_MODEL"),
@@ -117,23 +134,25 @@ fn main() -> ExitCode {
                     .map(|workspace| settings::model_settings(&workspace))
                     .unwrap_or_default(),
             };
-            let anthropic = Arc::new(Anthropic::new(var));
-            let openai = Arc::new(OpenAi::new(var));
-            // With a key, a base URL this build cannot reach yet is not supported in print mode,
-            // nor are the stream-json formats with a Model of the OpenAI Provider.
-            let stream_json = options.records || options.output == OutputFormat::StreamJson;
+            let mut anthropic = Anthropic::new(var);
+            let effort = adapters::output::catalog::Effort::user();
+            anthropic.effort = effort.clone();
+            anthropic.betas = options.limits.betas.clone();
+            let anthropic = Arc::new(anthropic);
+            let mut openai = OpenAi::new(var);
+            openai.effort = effort.clone();
+            let openai = Arc::new(openai);
+            // An invalid configured endpoint cannot receive a request.
             let unsupported = {
                 let anthropic = anthropic.credential().is_some() && !anthropic.reachable();
                 let openai = openai.credential().is_some() && !openai.reachable();
                 move |provider: &str| match provider {
                     Anthropic::PROVIDER => anthropic,
-                    OpenAi::PROVIDER => openai || stream_json,
+                    OpenAi::PROVIDER => openai,
                     _ => false,
                 }
             };
-            // The Actions every prompt's request offers the tools of, and the Session's context,
-            // whose environment names the working directories the Actions judge against; the
-            // OpenAI adapter sends neither yet.
+            // Both adapters receive the Session context and the permitted tools.
             let mut actions = print_actions(&options.permissions);
             let additional = actions.places().working[1..].to_vec();
             let offered = actions.offered();
@@ -143,9 +162,61 @@ fn main() -> ExitCode {
             if let Some(attachments) = attachments {
                 actions.attach_with(Box::new(attachments));
             }
-            let mut chat = headless_chat(anthropic, openai);
+            let picked = sources.pick();
+            let requested = picked.as_ref().map(|(selector, _)| {
+                selector
+                    .split_once("::")
+                    .map_or(Anthropic::PROVIDER, |(provider, _)| provider)
+            });
+            let key_source = match requested {
+                Some("combo") => "combo",
+                Some(OpenCode::ID) => "none",
+                Some("openai") if options.account.is_none() && openai.credential().is_some() => {
+                    "OPENAI_API_KEY"
+                }
+                Some("anthropic")
+                    if options.account.is_none() && anthropic.credential().is_some() =>
+                {
+                    "ANTHROPIC_API_KEY"
+                }
+                _ => "saved",
+            };
+            let mut chat =
+                match headless_chat(anthropic, openai, requested, options.account.as_deref()) {
+                    Ok(chat) => chat,
+                    Err(message) => return cli::refuse(&message, 1),
+                };
+            if options.limits.betas.is_some() && requested != Some("anthropic") {
+                return cli::refuse("--betas requires an Anthropic model.", 1);
+            }
+            if matches!(requested, Some("combo" | "opencode-free"))
+                && (options.limits.fallback.is_some() || options.limits.effort.is_some())
+            {
+                return cli::refuse(
+                    "Cannot apply --fallback-model or --effort to this route.",
+                    1,
+                );
+            }
             chat.offer(offered);
-            let configured = match sources.pick() {
+            let picked = match picked {
+                Some((selector, origin)) if selector.starts_with("combo::") => {
+                    if options.account.is_some() {
+                        return cli::refuse("--account cannot override a Combo.", 1);
+                    }
+                    let (combo, keys) = match adapters::input::combos::resolve(&selector[7..]) {
+                        Ok(route) => route,
+                        Err(e) => return cli::refuse(&e, 1),
+                    };
+                    cli::report(format!("Using {selector}. Requests may incur API charges. Subscription quota is unknown for API keys."));
+                    options.limits.combo_targets.clone_from(&combo.targets);
+                    match chat.select_combo(combo, keys) {
+                        Ok(model) => Some((format!("{}::{}", model.provider, model.id), origin)),
+                        Err(e) => return cli::refuse(&e, 1),
+                    }
+                }
+                other => other,
+            };
+            let configured = match picked {
                 None => Err(print::Unconfigured::NoModel),
                 Some((selected, _)) => match chat.choose_headless(&selected) {
                     Err(refused) => Err(print::Unconfigured::Refused(selection::refused(&refused))),
@@ -156,6 +227,11 @@ fn main() -> ExitCode {
                             .active()
                             .map(|model| model.provider.clone())
                             .unwrap_or_default();
+                        if let Some(level) = &options.limits.effort {
+                            if let Err(message) = effort.select(&provider, &id, level) {
+                                return cli::refuse(&message, 1);
+                            }
+                        }
                         match unsupported(&provider) {
                             true => Err(print::Unconfigured::Unsupported),
                             false => {
@@ -174,6 +250,15 @@ fn main() -> ExitCode {
                                     process::interrupt_on_console_events(console);
                                 };
                                 Ok(print::Configured {
+                                    key_source,
+                                    max_turns: options.limits.max_turns.filter(|&n| n > 0),
+                                    fallback: match print::fallback(
+                                        &chat,
+                                        options.limits.fallback.as_deref(),
+                                    ) {
+                                        Ok(model) => model,
+                                        Err(message) => return cli::refuse(&message, 1),
+                                    },
                                     chat,
                                     model: ModelRef { provider, id },
                                     prepare: Some(prepare),
@@ -337,25 +422,52 @@ fn configured_model() -> Option<String> {
     sources.pick().map(|(selected, _)| selected)
 }
 
-/// Print mode's chat with the Anthropic adapter (ADR 0008) and the OpenAI adapter as the
-/// environment configures them, each with the environment's key, if any, kept in memory only
-/// (ADR 0010) and access added without a request (ADR 0021) when there is a key. The OpenAI
-/// Provider is there only with OPENAI_API_KEY (P09-openai-adapter.json), so without it a Model
-/// named openai::<id> is a Provider print mode does not have (P06-single-resolver.json). A saved
-/// key is not read in print mode yet.
-fn headless_chat(anthropic: Arc<Anthropic>, openai: Arc<OpenAi>) -> Chat {
+/// Resolve the selected account once, keeping credentials stable across a print Turn.
+fn headless_chat(
+    anthropic: Arc<Anthropic>,
+    openai: Arc<OpenAi>,
+    requested: Option<&str>,
+    account: Option<&str>,
+) -> Result<Chat, String> {
+    let saved = Protected::open();
+    let key = |provider: &str, env: Option<Credential>| -> Result<Option<Credential>, String> {
+        if requested != Some(provider) {
+            return Ok(env);
+        }
+        if let Some(label) = account {
+            return saved.named(provider, label).map(Some).map_err(|e| e.0);
+        }
+        if env.is_some() {
+            return Ok(env);
+        }
+        saved.load(provider).map_err(|e| e.0)
+    };
     let mut store = Memory::default();
-    if let Some(credential) = anthropic.credential() {
+    if let Some(credential) = key(Anthropic::PROVIDER, anthropic.credential())? {
         store = store.with(Anthropic::PROVIDER, credential);
     }
     let mut providers: Vec<Arc<dyn Provider>> = vec![anthropic];
-    if let Some(credential) = openai.credential() {
+    if let Some(credential) = key(OpenAi::PROVIDER, openai.credential())? {
         store = store.with(OpenAi::PROVIDER, credential);
         providers.push(openai);
+    } else if requested == Some("combo") {
+        providers.push(openai);
+    }
+    if matches!(requested, Some(OpenCode::ID | "combo")) {
+        if account.is_some() {
+            return Err("Public or Combo access does not accept --account.".into());
+        }
+        providers.push(Arc::new(OpenCode));
+        if requested == Some(OpenCode::ID) {
+            store = store.with(OpenCode::ID, Credential::api_key("public"));
+            cli::report(
+                "OpenCode Free uses public access. The service may refuse requests from Ryuzi.",
+            );
+        }
     }
     let mut chat = Chat::new(providers, Box::new(store));
     let _ = chat.login_all();
-    chat
+    Ok(chat)
 }
 
 /// Print mode's Actions in the current directory: the command line's permissions over the user,

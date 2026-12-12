@@ -62,6 +62,7 @@ struct Ending {
 
 /// The Models the launch names outside the settings files.
 pub struct Models {
+    pub effort: crate::adapters::output::catalog::Effort,
     /// `--model`.
     pub option: Option<String>,
     /// `ANTHROPIC_MODEL` in the process environment.
@@ -85,7 +86,7 @@ pub fn run<P: Profile>(
     slash_commands: bool,
     chat: Chat,
     models: Models,
-    key: Option<EnvironmentKey>,
+    key: Vec<EnvironmentKey>,
     permissions: permission::Launch,
     opened: Opened,
 ) -> ExitCode {
@@ -204,7 +205,7 @@ struct Launched {
     slash_commands: bool,
     chat: Chat,
     models: Models,
-    key: Option<EnvironmentKey>,
+    key: Vec<EnvironmentKey>,
     permissions: permission::Launch,
     opened: Opened,
 }
@@ -305,8 +306,10 @@ fn session<P: Profile>(
         // The environment's key is asked about once the Workspace is trusted and before the
         // settings dialog, as the comparator asks (evidence e589b20d-e9ad-4c97-970f-7129ef15f93b).
         if !matches!(decision, Some(Decision::Trust { .. })) {
-            if let Some(ending) = use_key(console, &mut chat, key.take())? {
-                return Ok(ending);
+            for offered in key.drain(..) {
+                if let Some(ending) = use_key(console, &mut chat, Some(offered))? {
+                    return Ok(ending);
+                }
             }
         }
         let Some(decision) = decision else {
@@ -411,6 +414,7 @@ fn session<P: Profile>(
         composer: Composer::new(catalog, Some(Box::new(paths))).with_agents(agents),
         conversation,
         housekeeping: Some(housekeeping(&workspace)),
+        queue: Default::default(),
         workspace,
         session: opened.id,
         transcript,
@@ -431,7 +435,7 @@ fn conversation(chat: Chat, models: Models, workspace: &Path, save: Save) -> Con
         environment: models.environment,
         settings,
     };
-    launched(chat, sources, pin, save)
+    launched(chat, sources, pin, save).with_effort(models.effort)
 }
 
 /// The conversation at launch: the Model `sources` name, selected in the empty Session by the one
@@ -442,10 +446,37 @@ fn conversation(chat: Chat, models: Models, workspace: &Path, save: Save) -> Con
 fn launched(mut chat: Chat, sources: ModelSources, pin: Option<Pin>, save: Save) -> Conversation {
     let (origin, error) = match sources.pick() {
         None => (None, None),
-        Some((selected, origin)) => match chat.choose_headless(&selected) {
-            Ok(_) => (Some(origin), None),
-            Err(refused) => (None, Some(selection::refused(&refused))),
-        },
+        Some((selected, origin)) if selected.starts_with("combo::") => {
+            let route = crate::adapters::input::combos::resolve(&selected[7..]).and_then(
+                |(combo, keys)| {
+                    if combo
+                        .targets
+                        .iter()
+                        .any(|target| target.provider == "opencode-free")
+                    {
+                        chat.register_public(std::sync::Arc::new(
+                            crate::adapters::output::opencode::OpenCode,
+                        ));
+                    }
+                    chat.select_combo(combo, keys)
+                },
+            );
+            match route {
+                Ok(_) => (Some(origin), None),
+                Err(message) => (None, Some(message)),
+            }
+        }
+        Some((selected, origin)) => {
+            if selected.starts_with("opencode-free::") {
+                chat.register_public(std::sync::Arc::new(
+                    crate::adapters::output::opencode::OpenCode,
+                ));
+            }
+            match chat.choose_headless(&selected) {
+                Ok(_) => (Some(origin), None),
+                Err(refused) => (None, Some(selection::refused(&refused))),
+            }
+        }
     };
     let conversation = Conversation::new(chat, pin, save).with_launch_error(error);
     match origin {
@@ -526,13 +557,22 @@ fn use_key(
 /// (fixtures/access/api-key-approval-relaunch-120x40.json, ADR 0010). Where no fingerprint can
 /// be made, the dialog asks at every launch. `Err` ends the shell.
 fn approved(console: &mut Console, key: &EnvironmentKey) -> io::Result<Result<bool, Ending>> {
-    let print = credentials::fingerprint(key.credential.secret());
+    let print = if key.provider == "openai" {
+        credentials::fingerprint(&format!("openai\0{}", key.credential.secret().trim()))
+    } else {
+        credentials::fingerprint(key.credential.secret())
+    };
     if let Some(answer) = print.as_deref().and_then(profile::key_response) {
         return Ok(Ok(answer));
     }
     let trimmed = key.credential.secret().trim();
-    let skip = trimmed.chars().count().saturating_sub(20);
-    let tail: String = trimmed.chars().skip(skip).collect();
+    let count = trimmed.chars().count();
+    let visible = if key.provider == "openai" { 4 } else { 20 };
+    let tail: String = if count <= visible {
+        "…".into()
+    } else {
+        trimmed.chars().skip(count - visible).collect()
+    };
     let dialog = Dialog::ApiKey {
         variable: key.variable,
         tail: &tail,
@@ -731,6 +771,7 @@ struct Shell<'a> {
     conversation: Conversation,
     /// Run at the first submitted prompt, then gone.
     housekeeping: Option<Housekeeping>,
+    queue: std::collections::VecDeque<Effect>,
     /// The notices and command results shown above the composer.
     transcript: Vec<Entry>,
     /// The information notice under the header: the folders the launch started without.
@@ -798,18 +839,44 @@ impl Shell<'_> {
             // composer.
             Input::Key(Key::Esc) if self.conversation.busy() => {
                 if let Some(prompt) = self.conversation.withdraw(&mut self.transcript) {
-                    self.composer.restore(&prompt);
-                    return Vec::new();
+                    if self.composer.draft().is_empty() {
+                        self.composer.restore(&prompt);
+                    }
                 }
+                self.drain_queue(now);
+                return Vec::new();
             }
             _ => {}
         }
-        self.composer.set_busy(self.conversation.busy());
         let mut effects = Vec::new();
-        let text_width = view::text_width(width);
-        for effect in self.composer.handle(input, now, text_width, height) {
+        for effect in self
+            .composer
+            .handle(input, now, view::text_width(width), height)
+        {
             match effect {
                 Effect::Transcript(entry) => self.transcript.push(entry),
+                Effect::Model { selector, line } if self.queue.is_empty() => self
+                    .conversation
+                    .model(&selector, line, &mut self.transcript),
+                Effect::Submit(_)
+                | Effect::Effort { .. }
+                | Effect::AccountCommand(_)
+                | Effect::Login { .. }
+                | Effect::Logout { .. }
+                | Effect::Model { .. } => self.queue.push_back(effect),
+                effect => effects.push(effect),
+            }
+        }
+        self.drain_queue(now);
+        effects
+    }
+
+    fn drain_queue(&mut self, now: Instant) {
+        while !self.conversation.busy() && !self.conversation.modal() {
+            let Some(effect) = self.queue.pop_front() else {
+                break;
+            };
+            match effect {
                 Effect::Submit(prompt) => {
                     self.scroll = 0;
                     if let Some(housekeeping) = self.housekeeping.take() {
@@ -817,6 +884,12 @@ impl Shell<'_> {
                     }
                     self.conversation.submit(prompt, now, &mut self.transcript)
                 }
+                Effect::Effort { level, line } => {
+                    self.conversation.effort(&level, line, &mut self.transcript)
+                }
+                Effect::AccountCommand(line) => self
+                    .conversation
+                    .account_command(line, &mut self.transcript),
                 Effect::Login { provider, line } => {
                     self.conversation
                         .login(&provider, line, &mut self.transcript)
@@ -829,10 +902,9 @@ impl Shell<'_> {
                     self.conversation
                         .model(&selector, line, &mut self.transcript)
                 }
-                effect => effects.push(effect),
+                _ => unreachable!("only conversation commands enter the queue"),
             }
         }
-        effects
     }
 
     /// PageUp and PageDown move the fullscreen transcript by half its rows, PageUp no further
@@ -853,6 +925,7 @@ impl Shell<'_> {
     /// Takes the running Turn's events at `now`.
     fn tick(&mut self, now: Instant) {
         self.conversation.poll(now, &mut self.transcript);
+        self.drain_queue(now);
     }
 
     /// Runs the composer until it exits.
@@ -899,6 +972,8 @@ impl Shell<'_> {
                             // The shell's own effects were taken in `input`.
                             Effect::Transcript(_)
                             | Effect::Submit(_)
+                            | Effect::Effort { .. }
+                            | Effect::AccountCommand(_)
                             | Effect::Login { .. }
                             | Effect::Logout { .. }
                             | Effect::Model { .. } => {}
@@ -1051,6 +1126,9 @@ impl Shell<'_> {
     /// the comparator leaves it out (fixtures/terminal/retry-before-stream-120x40.json,
     /// esc-with-draft-120x40.json and draft-during-retry-wait-120x40.json).
     fn interrupt_hint(&self) -> Option<&'static str> {
+        if !self.queue.is_empty() {
+            return Some("  queued · esc to interrupt current turn");
+        }
         (self.conversation.busy() && self.composer.draft().is_empty())
             .then_some("  esc to interrupt")
     }
