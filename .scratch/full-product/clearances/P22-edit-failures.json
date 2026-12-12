@@ -2,7 +2,7 @@
   "ticket": "P22",
   "entry": "The Edit failures and previews of write-over-and-edit-failures-print (default mode and acceptEdits) and of its 120x40 variant that P20.json leaves to P22: Edit's input checks before the permission check (old_string missing, old_string not unique without replace_all), replace_all and its result text, the Overwrite prompt and Yes on it, and the replace_all Edit's prompt and Yes. The Write over an unread file (the fixtures' first call, toolu_c08_080601) is P20's node this wave and is excluded: the acceptEdits print run leaves it out.",
   "seam": "S1, S3 (tools/mock-provider with queued tool_uses) and S4 (the shell's screen at 120x40, the requests and the files after each answer)",
-  "conditions": "As P22.json for the input checks and the result texts; as P22-interactive-previews.json for the prompts and rows. A Write that ran over an existing file draws '● Write({file})', '  ⎿ \\u00a0Added {n} line(s), removed {m} line(s)' (or 'Added …' or 'Removed …' alone) and its hunks five cells in, as an Edit that ran draws '● Update({file})' with the same summary; a new file that was written draws 'Wrote {n} line(s) to {file}' and its first ten lines. In the requests that follow an Edit, its tool_use carries replace_all first (P20's conform and echo, unchanged).",
+  "conditions": "As P22.json for the input checks and the result texts; as P22-interactive-previews.json for the prompts and rows. A Write that ran over an existing file draws '● Write({file})', '  ⎿ \\u00a0Added {n} line(s), removed {m} line(s)' (or 'Added …' or 'Removed …' alone) and its hunks five cells in, as an Edit that ran draws '● Update({file})' with the same summary; a new file that was written draws 'Wrote {n} line(s) to {file}' and its lines. In the requests that follow an Edit, its tool_use carries replace_all first (P20's conform and echo, unchanged).",
   "evidence": {
     "F08": [
       "fixtures/authorization/write-over-and-edit-failures-print.json",
@@ -44,7 +44,8 @@
   },
   "unverified": {
     "interactiveAcceptEdits": "the Edit failures in acceptEdits interactively, and Esc or No on the replace_all prompt (not covered by the fixture).",
-    "createRows": "'Wrote {n} line(s) to {file}' with its first ten lines and '… +{n} lines' after a new file is written interactively: the summary row is add-dir-120x40-and-print's, the content rows a static reading."
+    "createRows": "'Wrote {n} line(s) to {file}' and the content rows after a new file is written interactively: the summary row is add-dir-120x40-and-print's; Ryuzi draws every line of the file, and how the comparator shortens a long file is unmeasured."
   },
+  "differential": "evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2: print runs failures-default, failures-acceptedits and failures-bypass (the fixture's calls without the unread Write) at e76d852 matched as P22.json's; terminal case failures (ConPTY 120x40, run-2 of each binary, Ryuzi at e76d852 plus fca5329's change) matched every tool_result, the files and the screens but for the narrowed hints and footer, the blinking dot and the turn summary's verb and duration.",
   "bootstrap": false
 }

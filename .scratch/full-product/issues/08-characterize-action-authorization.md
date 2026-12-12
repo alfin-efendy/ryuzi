@@ -70,6 +70,25 @@ Raised by [P21](35-read-or-search-permitted-files.md) (wave 9), open:
 - [ ] Print, piped, JSON: a call whose path climbs out of the working directories through '..'. In one observation, a Read of '{ws}\sub\..\..\outside\notes.txt' (jx6, same evidence), the comparator listed permission_denials' tool_input with the path resolved ('{root}\h\outside\notes.txt'), while the tool_result and the echoed input match P21's. Measure Grep and Glob paths, '.' segments, forward slashes and a relative path. P21 lists the path as the model sent it.
 - [ ] Interactive 120x40 and 80x24, queued by [P20](34-approve-or-deny-a-particular-action.md) on 2026-12-12 (wave 9 fix round 2 on `w9/tip`, after lane TIP-tools, evidence `a6693316-76c5-4293-ba6b-86a1114ec59f`, case repeat-path): a permission prompt's choice wider than its column. The rule choice 'Yes, and don't ask again for: {rule}' with a rule wider than the row (how its input wraps, and where its cursor cell goes); a folder choice whose folder alone is wider than the label's 113-cell column (whether it starts on the row of the words before it); and the Bash prompt's choices at 80x24. P20 now wraps every other label at words within the width less one column, six cells in, as bg-worktree-permission.json's choice2Wrap measures at 120x40, and keeps the rule choice on one row ([P20-interactive-prompts.json](../clearances/P20-interactive-prompts.json), unverified.ruleInput).
 
+Raised by [P22](36-preview-and-apply-a-file-change.md) (wave 10), open:
+
+- [ ] Interactive 120x40: a file that changes on disk while its Write or Edit prompt is open, then Yes. P22 clears these on a comparator observation outside any fixture: evidence `ff0687ae-07e4-4d0a-95fc-ca48abef8fc2`, one run per side, cases stale-write, stale-edit, stale-edit-kept, stale-edit-read and stale-edit-read-kept.
+  - A Write fails with 'File content has changed since it was last read. …', an is_error result that is not a tool_use_error, drawn '  ⎿  Error: …'.
+  - An Edit is made again on the changed file. If its old_string is gone, it fails with that text when the file was read and with 'String not found in file. Failed to apply edit.' when it was not. If the old_string is there, the edit is made, with the ' (note: the file had been modified on disk since you last read it — …)' note when the file was read.
+  - Record these as a fixture with two runs. Also measure:
+    - an old_string the changed file holds more than once, with and without replace_all
+    - a file deleted while the prompt is open
+    - a new file created while its Create prompt is open
+- [ ] Print, piped, JSON, bypassPermissions: the calls of edit-write-remaining-print and write-over-and-edit-failures-print. P22 clears them on the same evidence's remaining-bypass and failures-bypass, one run per side: the outside Write creates its file, the unread Edit runs and the input checks fail as in the other modes. Record them as a fixture case of each.
+- [ ] Print and interactive: an Edit of a file outside the working directories, in each mode (its prompt, its denial text, choice 2).
+- [ ] Interactive 120x40: Yes on the outside Write's choice 2 ('…; Yes, and always allow access to {folder} for this session'): the mode after it, the next request's environment update and the decisions that follow.
+- [ ] Interactive 120x40, a preview or a result's diff that is not one short hunk:
+  - a preview taller than the screen
+  - a line wider than the row (P22 wraps at the width less the gutter, by static reading)
+  - two hunks (P22 parts them with a '...' row, by static reading)
+  - a written or rejected new file of more than ten lines (P22 draws every line)
+- [ ] Interactive 120x40: the turn summary after a permission prompt. Its duration leaves out the time the prompt was open in the comparator ('Cooked for 1s') and includes it in Ryuzi ('Worked for 14s'), in every terminal case of the same evidence. This is outside P22; it is for the owner of the turn summary.
+
 ### Probe conditions
 
 All entries share these conditions, unless an entry says otherwise:

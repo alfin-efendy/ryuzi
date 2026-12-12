@@ -2,7 +2,7 @@
   "ticket": "P22",
   "entry": "Delivery box 1: a stale preview or a denial leaves the file untouched, and an unknown outcome is not replayed (with P13's journal). A Write's or Edit's preview whose file changed on disk before Yes; Esc, No and print-mode denials of Write and Edit; and an Edit whose reply was recorded without its result, reopened. Compare at S3 and S4.",
   "seam": "S3 (the requests: the tool_result of the stale call, and the unknown outcome sent after the reopen) and S4 (the file's bytes after each)",
-  "conditions": "check() keeps the change it proposed for the call; run() reads the file again and, when its bytes differ from the bytes the preview was built from (or a file appeared or went), writes nothing and fails with '<tool_use_error>File content has changed since it was last read. This commonly happens when a linter or formatter run via Bash rewrites the file. Call Read on this file to refresh, then retry the edit.</tool_use_error>' (the comparator's text for a file changed since the Session read it, by static reading of chunk-znap43pv.js, used by its Write and Edit after the permission check in chunk-apeq4vjx.js). A denial in print, Esc and No leave the file's bytes as they were (P22.json, P22-edit-failures.json, P22-interactive-previews.json). A reopened Session gives an Edit whose result the journal never got the unknown outcome (P13) and never applies it again: the next prompt sends the outcome and the file keeps its bytes.",
+  "conditions": "check() keeps the change it proposed for the call; run() reads the file again and applies the change as the comparator does when its file changed while the prompt was open (measured: evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2, cases stale-*). A Write whose file no longer holds the bytes its change was proposed from writes nothing and fails with 'File content has changed since it was last read. This commonly happens when a linter or formatter run via Bash rewrites the file. Call Read on this file to refresh, then retry the edit.', an is_error tool_result that is not a tool_use_error, drawn '● Write({file})' and '  ⎿ \\u00a0Error: …' wrapped as a result row. An Edit whose file changed is made again on what the file holds now: with its old_string gone it writes nothing and fails with that text for a file the Session read, or 'String not found in file. Failed to apply edit.' for one it never read; with its old_string there once, the edit is made on the changed file, its result 'The file {path} has been updated successfully.', ending for a file the Session read with ' (note: the file had been modified on disk since you last read it — the edit applied cleanly, but the file contains other changes not in your context. Read it before edits that depend on surrounding content.)', and its rows the diff against the changed file. So a stale preview leaves the file untouched except where the comparator re-makes an Edit that still applies. A denial in print, Esc and No leave the file's bytes as they were (P22.json, P22-edit-failures.json, P22-interactive-previews.json). A reopened Session gives an Edit whose result the journal never got the unknown outcome (P13) and never applies it again: the next prompt sends the outcome and the file keeps its bytes.",
   "evidence": {
     "F06": [
       "fixtures/sessions/killed-action-continue-120x40.json (P13's unknown outcome)",
@@ -23,7 +23,7 @@
   ],
   "builtOn": "main at 83ec7f1, which holds P20, P21 and P13 integrated at 0337d40c77f0315127c6b93f08745a56d4a18186 (each ticket's Integrated line). ADR 0029 rules out the M2 gate's Status as a prerequisite, as for P21.",
   "clearedBy": "workflow under owner delegation (2026-12-12)",
-  "testName": "a_stale_preview_leaves_the_file_as_it_changed; a_reopened_edit_with_its_outcome_unknown_is_not_applied_again; print_edit_and_write_remaining_cases_decide_as_measured; print_edit_input_checks_come_before_the_permission_check",
+  "testName": "a_stale_preview_is_applied_only_where_it_still_applies; a_reopened_edit_with_its_outcome_unknown_is_not_applied_again; print_edit_and_write_remaining_cases_decide_as_measured; print_edit_input_checks_come_before_the_permission_check",
   "read": [
     "fixtures/sessions/killed-action-continue-120x40.json"
   ],
@@ -32,11 +32,19 @@
     "tests/tool_loop.rs"
   ],
   "source": [
-    "src/application/tools.rs"
+    "src/application/tools.rs",
+    "src/adapters/input/tui/conversation.rs",
+    "src/adapters/input/tui/view.rs"
   ],
   "narrowed": {},
-  "unverified": {
-    "staleText": "no fixture records a file changed on disk after its preview or its Read (write-over-and-edit-failures-print's coverage leaves it out). The text is a static reading; queued as a C08 measurement. By static reading the comparator's Edit may still apply when its old_string still matches the changed file; Ryuzi never applies a stale preview, as the ticket's Delivery box asks."
+  "outsideFixture": {
+    "stale": "no fixture records a file changed on disk while its prompt was open. The differential measured five cases on the comparator and on Ryuzi at 120x40, one run each (evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2: stale-write, stale-edit, stale-edit-kept, stale-edit-read, stale-edit-read-kept), and Ryuzi matched every tool_result (members in order), the files after exit and the transcript rows. Queued in C08 as a measurement to record as a fixture, with two runs."
   },
+  "unverified": {
+    "manyMatches": "an Edit whose old_string the changed file holds more than once without replace_all, and a replace_all Edit of a changed file (unmeasured): Ryuzi writes nothing in the first and makes the edit in the second, with the result texts above.",
+    "fileGoneOrNew": "a file deleted, or for a Write of a new file created, while the prompt was open (unmeasured): Ryuzi writes nothing and fails with the stale-file text.",
+    "printStale": "print mode cannot hold a prompt open; a file changed between check() and run() there is unmeasured."
+  },
+  "differential": "evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2 (the stale-* terminal cases, Ryuzi at fca5329): matched as above; the screens differ only in the narrowed hints and footer, the blinking dot and the turn summary's verb and duration.",
   "bootstrap": false
 }
