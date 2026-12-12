@@ -399,6 +399,20 @@ mod tests {
     }
 
     #[test]
+    fn a_space_u_fe0f_joins_is_written_without_it() {
+        // reply-line-end-spaces.json, joined-space-after-full-row and
+        // joined-space-before-long-word-80-b: the comparator's frame keeps U+FE0F with the space
+        // before it and its writer sends the space alone. Conhost gives the selector a cell of
+        // its own, so a full row that held it pushed its last cell onto the next row.
+        let mut backend = joined(8);
+        let written = draw(&mut backend, &[(0, "a"), (1, " \u{fe0f}"), (2, "b")]);
+        assert_eq!(written, cells_of(&[(0, "a"), (1, " "), (2, "b")]));
+        // An emoji keeps its selector.
+        let written = draw(&mut backend, &[(3, "\u{2764}\u{fe0f}")]);
+        assert_eq!(written, cells_of(&[(3, "\u{2764}\u{fe0f}")]));
+    }
+
+    #[test]
     fn a_tail_ends_at_the_right_edge_and_a_clear_forgets_the_screen() {
         let mut backend = joined(10);
         draw(&mut backend, &[(9, "z")]);
