@@ -1,0 +1,88 @@
+{
+  "case": "grant-update-request-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "28f45338-91c5-44ac-8a6a-e3a47fe1c97e",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run)",
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--permission-mode", "default"],
+  "stdinUtf8": null,
+  "conditions": [
+    "the conditions of authorization/prompt-digits-and-mode-cycle-120x40.json (fresh directories, environment, seeded onboarding and trust, settings.json {\"theme\": \"auto\"}, no permission rule, the mock with --reply ok --target-model claude-opus-5-5 and one --queue-events script per queued turn), except that HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19120, this runner's assigned port, held by a logger that answers every request with 403 and forwards nothing (NO_PROXY=127.0.0.1,localhost)",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a probe-owned stub that appends its arguments to a log and exits 255; the stub logged no line",
+    "the key is a random dummy sk-ant-api03-{80 hex}-c08w10probeA; ANTHROPIC_BASE_URL points at the loopback mock",
+    "the probe root ({home}, also HOME and USERPROFILE) is 43 characters long; the workspace {ws} is {home}\\ws (46 characters)",
+    "the scenario is prompt-digits-and-mode-cycle-120x40.json's 'digits in the Bash prompt' case (its e10-bash-digits steps and seven queued turns, toolu_c08_081001 to toolu_c08_081004), unchanged; this fixture records the bodies of its requests"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5"],
+    "scripts": "seven queued turns: Bash tool_use toolu_c08_081001 'mkdir m4'; toolu_c08_081002 'mkdir m1'; text 'Done 1.'; toolu_c08_081003 'mkdir m2'; text 'Done 2.'; toolu_c08_081004 'mkdir m3'; text 'Done 3.' (each description 'Create directory m{n}')"
+  },
+  "steps": [
+    { "input": { "text": "First.", "keys": ["Enter"] }, "then": "type 4 at the prompt for mkdir m4" },
+    { "input": { "text": "Second.", "keys": ["Enter"] }, "then": "type 1 at the prompt for mkdir m1" },
+    { "input": { "text": "Third.", "keys": ["Enter"] }, "then": "type 2 at the prompt for mkdir m2, whose choice 2 reads '2. Yes, and always allow access to {ws} from this project': the folder is the working directory itself" },
+    { "input": { "text": "Fourth.", "keys": ["Enter"] }, "then": "type 3 at the prompt for mkdir m3" }
+  ],
+  "screens": {
+    "promptForMkdirM2": {
+      "rows": {
+        "25": "{ruleFullWidth}",
+        "26": " Bash command",
+        "27": " Create directory m2",
+        "29": "{dashedRuleFullWidth}",
+        "30": " mkdir m2",
+        "31": "{dashedRuleFullWidth}",
+        "33": " Do you want to proceed?",
+        "34": " ❯ 1. Yes",
+        "35": "   2. Yes, and always allow access to {ws} from this project",
+        "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+        "37": "   4. No",
+        "39": " Esc to cancel · Tab to amend"
+      },
+      "note": "as in prompt-digits-and-mode-cycle-120x40.json; the prompt's transcript rows above it are that fixture's"
+    }
+  },
+  "expected": {
+    "rule": "Choice 2 grants the session a folder that is already the primary working directory. The comparator still treats it as a change: the request that carries the call's result ends with a system-role message '# Environment update\\n - Additional working directories added:\\n  - {ws}', placed right after the user message that holds the tool_result. In that request it is the last message, so it is a one-text-block array whose block carries the request's last cache marker. In every later request the same message stays in place as a plain string without a marker.",
+    "requestAfterChoice2": {
+      "index": "the fifth request, the fifth to claude-opus-5-5; the result request goes out at once after the digit",
+      "topLevelKeyOrder": ["model", "messages", "system", "tools", "metadata", "max_tokens", "thinking", "context_management", "output_config", "stream"],
+      "unchangedFromRequest4": "every top-level member but messages is equal to the fourth request's (system, tools, metadata, max_tokens, thinking, context_management, output_config, stream). Messages 0 to 6 are the fourth request's; message 7 ('Third.') loses its cache marker and becomes a string content (see laterRequests)",
+      "messageCount": 11,
+      "messagesAppendedWire": "{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_c08_081003\",\"name\":\"Bash\",\"input\":{\"command\":\"mkdir m2\",\"description\":\"Create directory m2\"}}]},{\"role\":\"user\",\"content\":[{\"tool_use_id\":\"toolu_c08_081003\",\"type\":\"tool_result\",\"content\":\"(Bash completed with no output)\",\"is_error\":false}]},{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"# Environment update\\n - Additional working directories added:\\n  - {ws}\",\"cache_control\":{\"type\":\"ephemeral\"}}]}",
+      "messagesAppended": [
+        { "role": "assistant", "content": [{ "type": "tool_use", "id": "toolu_c08_081003", "name": "Bash", "input": { "command": "mkdir m2", "description": "Create directory m2" } }] },
+        { "role": "user", "content": [{ "tool_use_id": "toolu_c08_081003", "type": "tool_result", "content": "(Bash completed with no output)", "is_error": false }] },
+        { "role": "system", "content": [{ "type": "text", "text": "# Environment update\n - Additional working directories added:\n  - {ws}", "cache_control": { "type": "ephemeral" } }] }
+      ],
+      "cacheMarkers": ["system[1]", "system[2]", "messages[10].content[0] (the update)"],
+      "note": "the tool_result block's keys come in the order tool_use_id, type, content, is_error, and it carries no cache marker here, unlike a result request without an update (the third request, after choice 1, marks messages[5].content[0], the tool_result). messagesAppendedWire is the bytes as sent, with the path written as {ws} (a JSON string, so each backslash of the path is doubled on the wire)"
+    },
+    "laterRequests": {
+      "sixth": "message 10 is now {\"role\":\"system\",\"content\":\"# Environment update\\n - Additional working directories added:\\n  - {ws}\"}: a string content, no marker. 'Done 2.' and 'Fourth.' follow; the marker sits on 'Fourth.' (messages[12].content[0])",
+      "seventh": "the same string at message 10. After choice 3 ('mkdir m3') the request ends with a system-role auto-mode message ('While auto mode is active: …', one block, marked) and adds a safeguards member, as prompt-digits-and-mode-cycle-120x40.json records; no second environment update"
+    },
+    "firstRequest": "the environment is not in the system member: the first request's messages are the user message (the attribution reminder block, then 'First.') and a system-role '# Environment' message, which lists no additional working directory and carries the marker as the last message",
+    "transcript": "the user record that holds the mkdir m2 tool_result carries permissionDecision {\"decision\": \"accept\", \"source\": \"user_temporary\", \"grantScope\": \"session\", \"reasonCode\": \"unknown\"}. An attachment record of type environment follows, whose snapshot lists additionalWorkingDirectories [\"{ws}\"] and whose changes are [{\"field\": \"additionalWorkingDirectories\", \"added\": [\"{ws}\"], \"removed\": []}]; an api-request-blob record holds the rendered update",
+    "workspaceAfterExit": ["m1/", "m2/", "m3/"],
+    "filesWritten": "none for the grant: the workspace has no .claude/, the profile's settings.json is unchanged and the .claude.json project entry holds no directory"
+  },
+  "identity": {
+    "decided": {
+      "update": "ADR 0048 (D48): announcing a changed working directory with the comparator's update is parity; this request content is its contract"
+    },
+    "undecided": {
+      "autoMode": "the choice-3 row and the auto-mode message of the seventh request belong to auto mode, which Ryuzi does not offer (ADR 0025)"
+    }
+  },
+  "normalizations": [
+    "{home} is the run's probe root and {ws} is {home}\\ws; the label and the update give the absolute path with backslashes.",
+    "Request bodies are compared after replacing the probe paths and the session's UUIDs; key order and string-versus-array content are compared as sent.",
+    "Screen rows as in authorization/prompt-digits-and-mode-cycle-120x40.json."
+  ],
+  "coverage": "Three runs (runs 2 to 4 of w10-e1-digits) in separate fresh profiles agreed on every settled frame, exit status, every request's model, tool names, roles, tool_results and normalized message list, the byte text of the update messages, and every directory entry. A first run (run 1) is kept with the evidence but left out: it sent the two exit Ctrl+C presses in separate steps, the second came after the 'Press Ctrl-C again to exit' window, and the harness ended the process at its wait-exit timeout; its requests match the others. A grant of a folder outside the workspace, a second grant of the same folder and a grant of an --add-dir folder are in authorization/grant-outside-and-repeat-120x40.json. Not covered: a grant through the Read or Write prompt's folder choice, and /add-dir."
+}
