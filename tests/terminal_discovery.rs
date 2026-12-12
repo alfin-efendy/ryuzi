@@ -8,7 +8,8 @@
 //! sorting and rendering, and has no agents yet (M6): its lists are the fixtures' without those
 //! rows, and its description column follows the fixtures' rule from its own commands (23 cells,
 //! from /auto-mode-setup and /team-onboarding). Rows that depend on an Active Model are blank
-//! (ADR 0018); submitting a prompt waits for M2 (ADR 0007).
+//! (ADR 0018). A submitted file or folder mention is checked against the mock Provider: its row
+//! under the prompt and what the request attaches (P16); the other submissions are not.
 //!
 //! The pseudo-console tests build the harness with Cargo and need the inbox Windows console
 //! host, so they run only when asked for: `cargo test -- --ignored`.
@@ -22,7 +23,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use common::json::Json;
+use common::json::{quote, Json};
+use common::mock::MockProvider;
 use common::shell::{
     assert_drawn_cursor, assert_rows, ending_at, forward, keys, keys_apart, row, sleep, text, tree,
     wait_exit, wait_for, Capture, Probe, Step, PRODUCT, TEMPORARY, VERSION,
@@ -999,7 +1001,8 @@ fn the_mention_list_outside_git() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn the_mention_list_for_a_folder_a_line_range_and_a_spaced_path() {
     // fixtures/discovery/mention-breadth-120x40.json, the list rows before each submission, in
-    // one launch: what a submitted mention sends needs a Provider (M2, ADR 0007).
+    // one launch: what each submission sends is checked by
+    // a_submitted_mention_of_a_folder_a_line_range_a_spaced_path_and_an_outside_file.
     let probe = Probe::new();
     let run = probe.dir("run");
     let workspace = probe.dir("run/ws");
@@ -1111,6 +1114,369 @@ fn the_mention_list_for_a_folder_a_line_range_and_a_spaced_path() {
     assert_drawn_cursor(capture.screen("outside"), 37, 32, "outside the workspace");
     assert_profile(&probe, &[], "mention breadth");
     probe.assert_no_provider_request();
+}
+
+/// How Ryuzi's reminders of a mention's call and result start (ADR 0025: its wording is Ryuzi's
+/// own), and its attribution and git context reminders.
+const READ_CALL: &str = "<system-reminder>\nThe Read tool was called with this input: ";
+const READ_RESULT: &str = "<system-reminder>\nThe Read tool returned:\n";
+const BASH_CALL: &str = "<system-reminder>\nThe Bash tool was called with this input: ";
+const BASH_RESULT: &str = "<system-reminder>\nThe Bash tool returned:\n";
+const ATTRIBUTION: &str = "<system-reminder>\nCommit and pull request attribution:";
+const GIT_CONTEXT: &str = "<system-reminder>\nThe repository as it was when this conversation \
+                           started";
+/// What the Read tool returns for an empty file, in Ryuzi's words.
+const EMPTY_FILE: &str =
+    "<system-reminder>Warning: the file exists but the contents are empty.</system-reminder>";
+
+/// What a submitted mention attaches: the call's reminder, the start of its result's reminder,
+/// the tool's input as compact JSON and its result.
+struct Attached {
+    call: &'static str,
+    result: &'static str,
+    input: String,
+    output: String,
+}
+
+impl Attached {
+    fn read(input: String, output: &str) -> Attached {
+        Attached {
+            call: READ_CALL,
+            result: READ_RESULT,
+            input,
+            output: output.to_owned(),
+        }
+    }
+}
+
+/// A prompt submitted in the shell, launched in `workspace` with the mock Provider answering 'ok'
+/// and `extra` in its environment: the screen rows once the reply is drawn, and the one request
+/// the prompt sent.
+fn submit(
+    probe: &Probe,
+    workspace: &Path,
+    prompt: &str,
+    mut extra: Vec<(&'static str, String)>,
+) -> (Vec<String>, Json) {
+    probe.write_settings("{\"model\": \"claude-opus-5-5\"}\n");
+    let mock = MockProvider::start(&probe.dir("mock"), "ok");
+    extra.push(("ANTHROPIC_BASE_URL", mock.base_url()));
+    let steps = [
+        composer(),
+        sleep("idle", 1000),
+        text("prompt", prompt),
+        keys("send", &["Enter"]),
+        wait_for("reply", "● ok"),
+        sleep("replied", 1500),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ];
+    let capture = probe.launch_with(&[], workspace, (120, 40), &steps, &extra);
+    let screen = capture.screen("replied");
+    let rows = (0..40).map(|index| row(screen, index)).collect();
+    let mut bodies: Vec<Json> = mock
+        .log()
+        .iter()
+        .filter(|record| record["type"].str() == "request")
+        .map(|record| Json::parse(record["bodyUtf8"].str()))
+        .collect();
+    assert_eq!(bodies.len(), 1, "{prompt}: one request");
+    probe.assert_no_provider_request();
+    (rows, bodies.remove(0))
+}
+
+/// What each block of a request's message is: `git`, `attribution`, `read result`, `bash
+/// result`, or the text itself.
+fn mention_kinds(message: &Json) -> Vec<String> {
+    message["content"]
+        .array()
+        .iter()
+        .map(|block| {
+            let text = block["text"].str();
+            let kind = [
+                (GIT_CONTEXT, "git"),
+                (ATTRIBUTION, "attribution"),
+                (READ_RESULT, "read result"),
+                (BASH_RESULT, "bash result"),
+            ]
+            .into_iter()
+            .find(|(start, _)| text.starts_with(start))
+            .map_or(text, |(_, kind)| kind);
+            kind.to_owned()
+        })
+        .collect()
+}
+
+/// Checks a submitted mention against the fixture's transcript rows and request: the prompt's
+/// echo on row 6, the attachment's `shown` row under it, if any, and the reply after a blank row;
+/// the call in a user message of its own, a string, then its result before the git context
+/// reminder, when `git` holds its status, the attribution reminder and the prompt, unchanged;
+/// and the environment message last, which says whether the workspace is a repository and opens
+/// with `notice`, when given.
+fn assert_submitted(
+    (rows, body): &(Vec<String>, Json),
+    prompt: &str,
+    shown: Option<&str>,
+    attached: Option<Attached>,
+    git: Option<&str>,
+    notice: Option<&[&str]>,
+) {
+    let mut wanted = vec![(6, format!("❯ {prompt}"))];
+    match shown {
+        Some(shown) => wanted.extend([
+            (7, format!("  ⎿ \u{a0}{shown}")),
+            (8, String::new()),
+            (9, "● ok".to_owned()),
+        ]),
+        None => wanted.extend([(7, String::new()), (8, "● ok".to_owned())]),
+    }
+    for (index, text) in &wanted {
+        assert_eq!(&rows[*index], text, "{prompt}: row {index}: {rows:#?}");
+    }
+    let messages = body["messages"].array();
+    let roles: Vec<&str> = messages
+        .iter()
+        .map(|message| message["role"].str())
+        .collect();
+    let mut kinds = Vec::new();
+    let opening = match &attached {
+        Some(attached) => {
+            assert_eq!(roles, ["user", "user", "system"], "{prompt}");
+            assert_eq!(
+                messages[0]["content"].str(),
+                format!("{}{}\n</system-reminder>", attached.call, attached.input),
+                "{prompt}"
+            );
+            let result = &messages[1]["content"].array()[0]["text"];
+            assert_eq!(
+                result.str(),
+                format!("{}{}\n</system-reminder>", attached.result, attached.output),
+                "{prompt}"
+            );
+            kinds.push(match attached.result {
+                READ_RESULT => "read result",
+                _ => "bash result",
+            });
+            &messages[1]
+        }
+        None => {
+            assert_eq!(roles, ["user", "system"], "{prompt}");
+            &messages[0]
+        }
+    };
+    if git.is_some() {
+        kinds.push("git");
+    }
+    kinds.extend(["attribution", prompt]);
+    assert_eq!(mention_kinds(opening), kinds, "{prompt}");
+    if let Some(status) = git {
+        let block = opening["content"]
+            .array()
+            .iter()
+            .find(|block| block["text"].str().starts_with(GIT_CONTEXT))
+            .unwrap();
+        let text = block["text"].str();
+        assert!(text.contains("Current branch: master\n"), "{text}");
+        assert!(text.contains(&format!("Status:\n{status}\n")), "{text}");
+    }
+    let environment = messages.last().unwrap()["content"].array()[0]["text"].str();
+    let repository = format!(" - Is a git repository: {}", git.is_some());
+    assert!(
+        environment.lines().any(|line| line == repository),
+        "{prompt}: {environment}"
+    );
+    match notice {
+        Some(parts) => {
+            let (first, rest) = environment.split_once("\n\n").unwrap();
+            for part in parts {
+                assert!(first.contains(part), "{prompt}: {first}");
+            }
+            assert!(rest.starts_with("# Environment"), "{prompt}: {rest}");
+        }
+        None => assert!(environment.starts_with("# Environment"), "{environment}"),
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_submitted_mention_attaches_the_file_outside_and_inside_git() {
+    // fixtures/discovery/mention-submit-120x40.json, the submission of each launch 2: the Read
+    // row under the prompt, and the Read call and result before the prompt.
+    let prompt = "look at @README.md please";
+    let readme = "1\t# Probe workspace\n2\t\n3\tMention probe readme line.\n4\t";
+    let status =
+        "A  .gitignore\nA  README.md\nA  docs/guide.md\nA  notes.txt\nA  src/app/main.rs\n\
+                  A  src/app/util.rs\nA  src/lib.rs";
+    for repository in [false, true] {
+        let probe = Probe::new();
+        let workspace = probe.dir("ws");
+        probe.seed_profile(&[&workspace]);
+        mention_workspace(&workspace);
+        let extra = match repository {
+            true => {
+                git(&probe, &workspace, &["init", "-q", "-b", "master"]);
+                git(&probe, &workspace, &["add", "-A"]);
+                with_git(&probe)
+            }
+            false => Vec::new(),
+        };
+        let submitted = submit(&probe, &workspace, prompt, extra);
+        let path = workspace.join("README.md").display().to_string();
+        assert_submitted(
+            &submitted,
+            prompt,
+            Some("Read README.md (3 lines)"),
+            Some(Attached::read(
+                format!("{{\"file_path\":{}}}", quote(&path)),
+                readme,
+            )),
+            repository.then_some(status),
+            None,
+        );
+        if repository {
+            assert_no_ssh(&probe);
+        }
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_submitted_mention_of_a_folder_a_line_range_a_spaced_path_and_an_outside_file() {
+    // fixtures/discovery/mention-breadth-120x40.json, launches 2 to 5, each in a fresh launch:
+    // a folder is listed through a Bash call, a line range is read from its first line for its
+    // count, a quoted path is read without its quotes, and a file outside the workspace is read
+    // and shown as typed.
+    let notes: String = (1..=6).map(|n| format!("note line {n}\n")).collect();
+    let workspace_of = |probe: &Probe| {
+        let run = probe.dir("run");
+        let workspace = probe.dir("run/ws");
+        probe.seed_profile(&[&workspace]);
+        mention_workspace(&workspace);
+        fs::write(workspace.join("notes.txt"), &notes).unwrap();
+        fs::write(
+            workspace.join("my notes.txt"),
+            "spaced line one\nspaced line two\n",
+        )
+        .unwrap();
+        fs::write(
+            run.join("outside.txt"),
+            "outside line one\noutside line two\n",
+        )
+        .unwrap();
+        (run, workspace)
+    };
+
+    let probe = Probe::new();
+    let (_, workspace) = workspace_of(&probe);
+    let prompt = "look at @src\\ please";
+    let src = workspace.join("src").display().to_string();
+    let input = format!(
+        "{{\"command\":{},\"description\":{}}}",
+        quote(&format!("ls '{src}'")),
+        quote(&format!("Lists files in {src}"))
+    );
+    let folder = Attached {
+        call: BASH_CALL,
+        result: BASH_RESULT,
+        input,
+        output: "app\nlib.rs".to_owned(),
+    };
+    let submitted = submit(&probe, &workspace, prompt, Vec::new());
+    let shown = Some("Listed directory src\\");
+    assert_submitted(&submitted, prompt, shown, Some(folder), None, None);
+
+    let probe = Probe::new();
+    let (_, workspace) = workspace_of(&probe);
+    let prompt = "look at @notes.txt#L2-4 please";
+    let path = quote(&workspace.join("notes.txt").display().to_string());
+    let range = Attached::read(
+        format!("{{\"file_path\":{path},\"offset\":2,\"limit\":3}}"),
+        "2\tnote line 2\n3\tnote line 3\n4\tnote line 4",
+    );
+    let submitted = submit(&probe, &workspace, prompt, Vec::new());
+    let shown = Some("Read notes.txt (3 lines)");
+    assert_submitted(&submitted, prompt, shown, Some(range), None, None);
+
+    let probe = Probe::new();
+    let (_, workspace) = workspace_of(&probe);
+    let prompt = "look at @\"my notes.txt\" please";
+    let path = quote(&workspace.join("my notes.txt").display().to_string());
+    let spaced = Attached::read(
+        format!("{{\"file_path\":{path}}}"),
+        "1\tspaced line one\n2\tspaced line two\n3\t",
+    );
+    let submitted = submit(&probe, &workspace, prompt, Vec::new());
+    let shown = Some("Read my notes.txt (2 lines)");
+    assert_submitted(&submitted, prompt, shown, Some(spaced), None, None);
+
+    let probe = Probe::new();
+    let (run, workspace) = workspace_of(&probe);
+    let prompt = "look at @..\\outside.txt please";
+    let path = quote(&run.join("outside.txt").display().to_string());
+    let outside = Attached::read(
+        format!("{{\"file_path\":{path}}}"),
+        "1\toutside line one\n2\toutside line two\n3\t",
+    );
+    let submitted = submit(&probe, &workspace, prompt, Vec::new());
+    let shown = Some("Read ..\\outside.txt (2 lines)");
+    assert_submitted(&submitted, prompt, shown, Some(outside), None, None);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_submitted_mention_of_a_binary_large_empty_or_missing_file() {
+    // fixtures/context/file-mentions-print.json's shapes in the shell, with the rows of
+    // fixtures/discovery/mention-file-kinds-120x40.json outside git: a binary or missing file
+    // attaches nothing and draws no row; a file over the Read limit is only referenced, with a
+    // notice opening the environment message; an empty file is read, and its result is the Read
+    // tool's empty-file warning.
+    let workspace_of = |probe: &Probe| {
+        let workspace = probe.dir("ws");
+        probe.seed_profile(&[&workspace]);
+        let mut blob = vec![0u8, 1, 2, 3];
+        blob.extend_from_slice(b"probe");
+        for _ in 0..8 {
+            blob.extend_from_slice(&[0x00, 0xff, 0xfe, 0x0a]);
+        }
+        fs::write(workspace.join("blob.bin"), blob).unwrap();
+        let big: String = (0..3000)
+            .map(|n| format!("big probe line {n:05} {}\n", "x".repeat(78)))
+            .collect();
+        assert_eq!(big.len(), 300_000);
+        fs::write(workspace.join("big.txt"), big).unwrap();
+        fs::write(workspace.join("empty.txt"), "").unwrap();
+        workspace
+    };
+
+    for prompt in ["look at @blob.bin please", "look at @nosuch.txt please"] {
+        let probe = Probe::new();
+        let workspace = workspace_of(&probe);
+        let submitted = submit(&probe, &workspace, prompt, Vec::new());
+        assert_submitted(&submitted, prompt, None, None, None, None);
+    }
+
+    let probe = Probe::new();
+    let workspace = workspace_of(&probe);
+    let prompt = "look at @big.txt please";
+    let submitted = submit(&probe, &workspace, prompt, Vec::new());
+    let big = workspace.join("big.txt").display().to_string();
+    assert_submitted(
+        &submitted,
+        prompt,
+        Some("Referenced big.txt (not read: too large, 293KB)"),
+        None,
+        None,
+        Some(&[&big, "(293KB)"]),
+    );
+
+    let probe = Probe::new();
+    let workspace = workspace_of(&probe);
+    let prompt = "look at @empty.txt please";
+    let path = quote(&workspace.join("empty.txt").display().to_string());
+    let empty = Attached::read(format!("{{\"file_path\":{path}}}"), EMPTY_FILE);
+    let submitted = submit(&probe, &workspace, prompt, Vec::new());
+    let shown = Some("Read empty.txt (1 line)");
+    assert_submitted(&submitted, prompt, shown, Some(empty), None, None);
 }
 
 /// The folder that holds git, from this process's PATH.
