@@ -1,0 +1,117 @@
+{
+  "case": "mcp-http-proxy-407-print",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "f09d9d75-d56a-43cc-bd3e-f6a2ea617019",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "as in mcp-https-connect-403-print: fresh directories under a probe root with no marker files in any ancestor, the environment built from scratch with a dummy key, NO_PROXY=localhost and ANTHROPIC_BASE_URL=http://localhost:{mockPort}, so only the MCP server on 127.0.0.1 goes through the proxy; telemetry, nonessential traffic and the autoupdater off, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19160 with no credentials in the URL, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, the git egress guard and a BROWSER logging stub; a trusted workspace; stdin closed at once",
+    "127.0.0.1:19160 is held by a logger that records each request line and its headers and answers every request, CONNECT included, 'HTTP/1.1 407 Proxy Authentication Required' with Proxy-Authenticate: Basic realm=\"c11-probe\", Content-Length: 0 and Connection: close; it opens no tunnel and forwards nothing",
+    "tools/mcp-peer --listen 127.0.0.1:0 --name peer-server is started by the driver so the port is real; it receives nothing in these cases",
+    "the mock answers the first request with entry 7's tool_use of mcp__peer__echo (id toolu_c11_000001, input {\"text\": \"hello 1\"}) and later requests with 'Mock reply.'; argv adds --allowedTools mcp__peer__echo"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--queue-events", "queue-1.sse"]
+  },
+  "argv": ["-p", "Use the peer.", "--mcp-config", "{root}\\mcp\\config.json", "--output-format", "stream-json", "--verbose", "--allowedTools", "mcp__peer__echo"],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "http URL, Streamable HTTP",
+      "config": { "mcpServers": { "peer": { "type": "http", "url": "http://127.0.0.1:{peerPort}/mcp" } } },
+      "toolUses": 1,
+      "expect": {
+        "proxy": [
+          "POST http://127.0.0.1:{peerPort}/mcp HTTP/1.1 with headers Proxy-Connection: Keep-Alive, Accept: application/json, text/event-stream, Accept-Encoding: identity, Content-Type: application/json, User-Agent: claude-code/2.1.337 (sdk-cli), mcp-method: server/discover, mcp-protocol-version: 2026-07-28, Connection: keep-alive, Host: 127.0.0.1:{peerPort}, Content-Length: 458; answered 407",
+          "POST http://127.0.0.1:{peerPort}/mcp HTTP/1.1, the initialize (Content-Length: 341, no MCP header); answered 407",
+          "GET http://127.0.0.1:{peerPort}/mcp HTTP/1.1 with headers Proxy-Connection: Keep-Alive, Accept: text/event-stream, Accept-Encoding: identity, User-Agent: claude-code/2.1.337 (sdk-cli), Connection: keep-alive, Host: 127.0.0.1:{peerPort}: the legacy HTTP+SSE fallback on the same URL; answered 407",
+          "the same three requests once more after the tool_use; six in all. No request carries Proxy-Authorization"
+        ],
+        "peer": "no connection reaches the peer",
+        "discovery": "none",
+        "init": { "mcp_servers": [{ "name": "peer", "status": "failed", "source": "dynamic" }], "mcpTools": "none listed" },
+        "firstRequest": "the system-role message after the deferred-tool list adds 'The following MCP servers are configured but failed to connect — their tools (typically named mcp__<server>__*) are unavailable for now; calling one of a server's tools by name (mcp__<server>__<tool>), or a ToolSearch query that contains the server's name, connects to it again, with waits between tries, so try that instead of reaching the server another way:\\npeer (407): \"Error POSTing to endpoint:\"' and the 'Treat this as a connection failure, …' paragraph of mcp-https-connect-403-print; the second request repeats it and adds nothing",
+        "toolResult": { "type": "tool_result", "content": "<tool_use_error>Error: No such tool available: mcp__peer__echo. Claude Code tried to connect to MCP server \"peer\" again and could not. It can be tried again in 10 s.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_c11_000001" },
+        "tool_use_result": "Error: No such tool available: mcp__peer__echo. Claude Code tried to connect to MCP server \"peer\" again and could not. It can be tried again in 10 s.",
+        "records": ["system/init", "assistant", "user", "assistant", "result/success"],
+        "result": { "subtype": "success", "is_error": false, "result": "Mock reply.", "num_turns": 2, "permission_denials": [] },
+        "profileFilesAdded": "neither .credentials.json nor mcp-needs-auth-cache.json",
+        "mcpLog": "per attempt: 'Initializing HTTP transport to http://127.0.0.1:{peerPort}/mcp', the environment line (NO_PROXY \"localhost\"), the options line (\"hasAuthProvider\" true in the first attempt, false in the second), 'No token data found' lines (three, in the first attempt only), 'initialize POST rejected (Error POSTing to endpoint: ); trying legacy HTTP+SSE', 'legacy HTTP+SSE not confirmed (SSE error: Non-200 status code (407)); surfacing the POST failure', 'HTTP Connection failed after {n}ms: Error POSTing to endpoint:  (code: CLIENT_HTTP_NOT_IMPLEMENTED, errno: none)', an error entry 'SdkHttpError: Error POSTing to endpoint: ' with its stack, 'Connection failed after {n}ms, {n}ms of it awake (407): Error POSTing to endpoint: ' and an error entry 'Connection failed (407): …'. No 'Authentication required' line",
+        "stderrUtf8": "",
+        "exitCode": 0
+      },
+      "observed": "the call's attempt began 13 and 14 ms after the tool_use record. Not compared"
+    },
+    {
+      "name": "https URL, Streamable HTTP (CONNECT)",
+      "config": { "mcpServers": { "peer": { "type": "http", "url": "https://127.0.0.1:{peerPort}/mcp" } } },
+      "toolUses": 1,
+      "expect": {
+        "proxy": [
+          "CONNECT 127.0.0.1:{peerPort} HTTP/1.1 with headers Host: 127.0.0.1:{peerPort} and Proxy-Connection: Keep-Alive and no body; answered 407",
+          "a second CONNECT in the same attempt, after 'version negotiation probe failed on the http transport; reconnecting pinned legacy'; answered 407",
+          "the same two CONNECTs once more after the tool_use; four in all. No request carries Proxy-Authorization"
+        ],
+        "peer": "no connection reaches the peer",
+        "discovery": "none",
+        "init": { "mcp_servers": [{ "name": "peer", "status": "failed", "source": "dynamic" }] },
+        "firstRequest": "the http URL case's message, with the server line 'peer (ERR_PROXY_TUNNEL): \"Proxy refused to open a tunnel: 407 Proxy Authentication Required\"'",
+        "toolResult": { "type": "tool_result", "content": "<tool_use_error>Error: No such tool available: mcp__peer__echo</tool_use_error>", "is_error": true, "tool_use_id": "toolu_c11_000001" },
+        "tool_use_result": "Error: No such tool available: mcp__peer__echo",
+        "records": ["system/init", "assistant", "user", "assistant", "result/success"],
+        "result": { "subtype": "success", "is_error": false, "result": "Mock reply.", "num_turns": 2 },
+        "profileFilesAdded": "neither .credentials.json nor mcp-needs-auth-cache.json",
+        "mcpLog": "per attempt: the transport lines with \"hasAuthProvider\":true, 'No token data found', 'version negotiation probe failed on the http transport; reconnecting pinned legacy', 'No token data found', 'HTTP Connection failed after {n}ms: Proxy refused to open a tunnel: 407 Proxy Authentication Required (code: ERR_PROXY_TUNNEL, errno: none)', an error entry with its stack, 'Connection failed after {n}ms, {n}ms of it awake (ERR_PROXY_TUNNEL): Proxy refused to open a tunnel: 407 Proxy Authentication Required' and an error entry 'Connection failed (ERR_PROXY_TUNNEL): …'. Two attempts, the same lines both times",
+        "stderrUtf8": "",
+        "exitCode": 0
+      },
+      "observed": "the second attempt began 503 and 530 ms after the first attempt failed (351 and 32 ms after the tool_use record); the runs took 1.42 and 3.60 s. Not compared"
+    },
+    {
+      "name": "http URL, legacy SSE",
+      "config": { "mcpServers": { "peer": { "type": "sse", "url": "http://127.0.0.1:{peerPort}/sse" } } },
+      "toolUses": 1,
+      "expect": {
+        "proxy": [
+          "GET http://127.0.0.1:{peerPort}/sse HTTP/1.1 with headers Proxy-Connection: Keep-Alive, Accept: text/event-stream, Accept-Encoding: identity, User-Agent: claude-code/2.1.337 (sdk-cli), Connection: keep-alive, Host: 127.0.0.1:{peerPort}; answered 407",
+          "one more after the tool_use; two in all. No request carries Proxy-Authorization"
+        ],
+        "peer": "no connection reaches the peer",
+        "discovery": "none",
+        "init": { "mcp_servers": [{ "name": "peer", "status": "failed", "source": "dynamic" }] },
+        "firstRequest": "the http URL case's message, with the server line 'peer (407): \"SSE error: Non-200 status code (407)\"'",
+        "toolResult": "the http URL case's ('… tried to connect to MCP server \"peer\" again and could not. It can be tried again in 10 s.')",
+        "records": ["system/init", "assistant", "user", "assistant", "result/success"],
+        "result": { "subtype": "success", "is_error": false, "result": "Mock reply.", "num_turns": 2 },
+        "profileFilesAdded": "neither .credentials.json nor mcp-needs-auth-cache.json",
+        "mcpLog": "per attempt: 'SSE transport initialized, awaiting connection', 'No token data found' twice (first attempt only), 'SSE Connection failed after {n}ms: {\"url\":\"http://127.0.0.1:{peerPort}/sse\",\"error\":\"SSE error: Non-200 status code (407)\",...}', an error entry 'Error: SSE error: Non-200 status code (407)', 'Connection failed after {n}ms, {n}ms of it awake (407): SSE error: Non-200 status code (407)' and an error entry 'Connection failed (407): …'. Two attempts",
+        "stderrUtf8": "",
+        "exitCode": 0
+      },
+      "observed": "the call's attempt began 133 and 14 ms after the tool_use record. Not compared"
+    }
+  ],
+  "expected": {
+    "rule": "A 407 from the proxy, to an absolute-form request or to CONNECT, marks the server failed with the status (407) or ERR_PROXY_TUNNEL, never needs-auth: no discovery request is made, no credentials or needs-auth state is written, and the comparator never answers the Proxy-Authenticate challenge (no request carries Proxy-Authorization). A rejected Streamable HTTP initialize falls back to a legacy HTTP+SSE GET on the same URL, which gets 407 too. A call to the server's tool makes one more attempt and fails; the run continues and exits 0.",
+    "credentialManager": "no target added or removed (41 target names before and after the batch)",
+    "network": "every socket of the comparator went to the proxy logger or the mock on loopback",
+    "stubs": "neither the BROWSER stub nor the GIT_SSH_COMMAND stub ran",
+    "entriesAfterExit": "as in mcp-http-client-lifecycle-print"
+  },
+  "identity": {
+    "settled": "as in mcp-http-client-lifecycle-print (ADR 0037 and its owner edit)",
+    "undecided": {
+      "messages": "the failed-to-connect message and the tool_use_error texts are the comparator's; 'Proxy refused to open a tunnel' and 'Non-200 status code' are runtime and SDK errors, passed through. Ryuzi's wording is not decided",
+      "proxyAs407": "treating a proxy's 407 as a connection failure, without answering the challenge, is the comparator's behavior; ADR 0050 part 4 rules only on a proxy's 403"
+    }
+  },
+  "normalizations": [
+    "As in mcp-http-client-lifecycle-print: {root}, {peerPort}, {dummyKey}, {mockPort}; usage, cost, timing, uuid and session_id fields are not compared.",
+    "Proxy entries are compared in order without the logger's connection counter, times and process IDs.",
+    "MCP log lines are compared between the runs with digits normalized: equal in order in every case."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout records (volatile fields removed), stderr, exit status, every provider request's model, tool names, roles, system text and tool_results, every proxy entry, every peer log record and every directory entry except the transient file-watch probe. Not covered: credentials in the proxy URL (whether the comparator then sends Proxy-Authorization), other Proxy-Authenticate schemes (NTLM, Negotiate), a proxy that accepts credentials and forwards, a 407 with a body, NO_PROXY unset (the provider request through the 407 proxy), type sse with an https URL, and the interactive client."
+}
