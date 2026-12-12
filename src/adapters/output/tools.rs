@@ -79,12 +79,93 @@ impl Drop for Local {
         }
         for task in self.tasks.drain(..) {
             let _ = task.thread.join();
+            background::forget_job(task.job.handle());
         }
-        for folder in &self.folders {
-            let _ = fs::remove_dir_all(folder);
-            if let Some(parent) = folder.parent() {
-                let _ = fs::remove_dir(parent);
-            }
+        let deadline = Instant::now() + REMOVAL_GRACE;
+        for folder in self.folders.drain(..) {
+            remove_folder(&folder, deadline);
+            background::forget_folder(&folder);
+        }
+    }
+}
+
+/// How long the removal of a background command's folder is retried while a file in it is still
+/// held: the output file's writer closes it only after the command's tree has ended.
+const REMOVAL_GRACE: Duration = Duration::from_secs(2);
+
+/// Removes `folder`, a Session's folder of background output, and its parent when that is left
+/// empty, retrying until `deadline` while something still holds a file in it.
+fn remove_folder(folder: &Path, deadline: Instant) {
+    while let Err(error) = fs::remove_dir_all(folder) {
+        if error.kind() == io::ErrorKind::NotFound || Instant::now() >= deadline {
+            break;
+        }
+        thread::sleep(POLL);
+    }
+    if let Some(parent) = folder.parent() {
+        let _ = fs::remove_dir(parent);
+    }
+}
+
+/// Ends the background commands this process started and removes their folders, for a console
+/// event that ends Ryuzi at once (Ctrl+Break in print mode), which no destructor survives: the
+/// launch still leaves at most an empty `ryuzi/` in the temporary directory (ADR 0019).
+pub fn end_background() {
+    background::end_all();
+}
+
+/// The background commands of this process, by their jobs' handles, and the folders their
+/// output goes to, which [`end_background`] ends and removes. A job is forgotten before its
+/// handle is closed, so the handles listed are open.
+mod background {
+    use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
+    use std::time::Instant;
+
+    use super::{job, remove_folder, REMOVAL_GRACE};
+
+    struct Started {
+        jobs: Vec<usize>,
+        folders: Vec<PathBuf>,
+    }
+
+    static STARTED: Mutex<Started> = Mutex::new(Started {
+        jobs: Vec::new(),
+        folders: Vec::new(),
+    });
+
+    fn started() -> std::sync::MutexGuard<'static, Started> {
+        STARTED
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub fn keep_job(job: usize) {
+        started().jobs.push(job);
+    }
+
+    pub fn forget_job(job: usize) {
+        started().jobs.retain(|kept| *kept != job);
+    }
+
+    pub fn keep_folder(folder: &Path) {
+        started().folders.push(folder.to_path_buf());
+    }
+
+    pub fn forget_folder(folder: &Path) {
+        started().folders.retain(|kept| kept != folder);
+    }
+
+    /// Ends every job kept, holding the list so that none is closed meanwhile, then removes
+    /// every folder kept.
+    pub fn end_all() {
+        let started = started();
+        for job in &started.jobs {
+            job::end(*job);
+        }
+        let deadline = Instant::now() + REMOVAL_GRACE;
+        for folder in &started.folders {
+            remove_folder(folder, deadline);
         }
     }
 }
@@ -265,6 +346,7 @@ impl Effects for Local {
         let folder = session_folder.join("tasks");
         fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
         if !self.folders.contains(&session_folder) {
+            background::keep_folder(&session_folder);
             self.folders.push(session_folder);
         }
         let id = random_id("b", 8);
@@ -272,6 +354,7 @@ impl Effects for Local {
         let mut out = fs::File::create(&file).map_err(|error| error.to_string())?;
         let job = Arc::new(job::Job::new());
         let (mut child, mut pipe) = spawn(&bash, shell.command, shell.cwd, &job)?;
+        background::keep_job(job.handle());
         let ended = self.ends.clone();
         let (task, waiting) = (id.clone(), job.clone());
         let thread = thread::spawn(move || {
@@ -296,13 +379,15 @@ impl Effects for Local {
     }
 
     /// The next background command that ended, from the channel its thread reports on.
-    fn ended_task(&mut self, wait: bool) -> Option<(String, i32)> {
-        let (id, code) = match wait && !self.tasks.is_empty() {
-            true => self.ended.recv().ok()?,
-            false => self.ended.try_recv().ok()?,
+    fn ended_task(&mut self, wait: Option<Duration>) -> Option<(String, i32)> {
+        let (id, code) = match wait.filter(|_| !self.tasks.is_empty()) {
+            Some(wait) => self.ended.recv_timeout(wait).ok()?,
+            None => self.ended.try_recv().ok()?,
         };
         if let Some(at) = self.tasks.iter().position(|task| task.id == id) {
-            let _ = self.tasks.remove(at).thread.join();
+            let task = self.tasks.remove(at);
+            let _ = task.thread.join();
+            background::forget_job(task.job.handle());
         }
         Some((id, code))
     }
@@ -611,6 +696,7 @@ mod interrupt {
             }
             CTRL_BREAK_EVENT => {
                 job::end(job);
+                super::end_background();
                 let _ = std::io::stdout().flush();
                 std::process::exit(0);
             }

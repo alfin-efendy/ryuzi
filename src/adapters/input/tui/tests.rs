@@ -2552,13 +2552,20 @@ fn a_draft_typed_during_a_retry_wait_stays_in_the_composer() {
 
 /// Effects in memory for the shell's tool loop: the commands run, each ending at once with no
 /// output, with exit code 3 when it ends with 'exit 3' and 0 otherwise, except a held one, which
-/// runs until it is cancelled or released.
+/// runs until it is cancelled or released. A background command is task [`TASK`], which ends
+/// when the test says so.
 struct MemoryEffects {
     ran: Arc<Mutex<Vec<String>>>,
     held: Option<(&'static str, Arc<std::sync::atomic::AtomicBool>)>,
     /// The files a Read finds.
     files: Vec<(PathBuf, Vec<u8>)>,
+    /// The background commands that ended, with their exit codes, not yet looked at.
+    ended: Arc<Mutex<Vec<(String, i32)>>>,
 }
+
+/// The ID of a background command the in-memory effects start, and its output file.
+const TASK: &str = "b1a2b3c4d";
+const TASK_FILE: &str = r"D:\t\ryuzi\0123456789abcdef\S1\tasks\b1a2b3c4d.output";
 
 impl Effects for MemoryEffects {
     fn has_shell(&self) -> bool {
@@ -2584,6 +2591,23 @@ impl Effects for MemoryEffects {
             interrupted: cancel.is_cancelled(),
             ..Default::default()
         })
+    }
+
+    fn start_task(
+        &mut self,
+        shell: &crate::application::tools::ShellCommand<'_>,
+        _session: &str,
+    ) -> Result<crate::application::tools::Task, String> {
+        self.ran.lock().unwrap().push(shell.command.to_owned());
+        Ok(crate::application::tools::Task {
+            id: TASK.to_owned(),
+            file: PathBuf::from(TASK_FILE),
+        })
+    }
+
+    fn ended_task(&mut self, _wait: Option<Duration>) -> Option<(String, i32)> {
+        let mut ended = self.ended.lock().unwrap();
+        (!ended.is_empty()).then(|| ended.remove(0))
     }
 
     fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {
@@ -2630,16 +2654,23 @@ impl Effects for MemoryEffects {
     }
 }
 
-/// What a tool shell recorded: the requests, the commands run and the rules saved.
+/// What a tool shell recorded: the requests, the commands run and the rules saved; and where
+/// the test ends its background commands.
 struct ToolRecord {
     provider: Arc<Recording>,
     ran: Arc<Mutex<Vec<String>>>,
     rules: Arc<Mutex<Vec<String>>>,
+    ended: Arc<Mutex<Vec<(String, i32)>>>,
 }
 
 impl ToolRecord {
     fn ran(&self) -> Vec<String> {
         self.ran.lock().unwrap().clone()
+    }
+
+    /// Ends background command `task` with exit code `code`.
+    fn end_task(&self, task: &str, code: i32) {
+        self.ended.lock().unwrap().push((task.to_owned(), code));
     }
 
     fn rules(&self) -> Vec<String> {
@@ -2675,10 +2706,12 @@ fn tool_shell_in<'a>(
     let provider = anthropic().turns(turns).shared();
     let (conversation, _) = talk(chat(std::slice::from_ref(&provider)));
     let ran = Arc::new(Mutex::new(Vec::new()));
+    let ended = Arc::new(Mutex::new(Vec::new()));
     let effects: Box<dyn Effects + Send> = Box::new(MemoryEffects {
         ran: ran.clone(),
         held,
         files,
+        ended: ended.clone(),
     });
     let actions = Arc::new(Mutex::new(Actions::new(policy, places, effects)));
     let rules = Arc::new(Mutex::new(Vec::new()));
@@ -2693,6 +2726,7 @@ fn tool_shell_in<'a>(
             provider,
             ran,
             rules,
+            ended,
         },
     )
 }
@@ -3571,6 +3605,129 @@ fn a_failed_shell_command_is_counted_in_its_collapsed_row() {
         screen[8..=10],
         ["  Ran 1 shell command · 1 failed", "", "● Step 1 done."]
     );
+}
+
+/// fixtures/authorization/bash-process-control-120x40.json, the checks prompt: four replies that
+/// are each one call. The comparator folds them into 'Read 1 file, ran 3 shell commands · 1
+/// failed', which Ryuzi does not build (P24.json, narrowed.foldedSummaryRow); each call that ran
+/// collapses to its own row when the next call starts, and the blocked sleep, which runs nothing,
+/// leaves its 'Did not run 1 call' rows, so that no call goes without a row.
+#[test]
+fn calls_in_replies_of_their_own_each_keep_a_row() {
+    let mut boot = Boot::default();
+    let launch = permission::Launch {
+        allow: vec![Rule::parse("Bash").unwrap()],
+        ..permission::Launch::default()
+    };
+    let head = "head -c 30001 /dev/zero | tr '\\0' x";
+    let turns = vec![
+        vec![bash_call(
+            "toolu_c08_090552",
+            "echo c08-max",
+            "Print a marker",
+        )],
+        vec![bash_call(
+            "toolu_c08_090553",
+            "echo c08-err-only >&2",
+            "Print to stderr",
+        )],
+        vec![bash_call("toolu_c08_090554", head, "Print many x")],
+        vec![bash_call("toolu_c08_090555", "sleep 25", "Wait")],
+        text("Checks done."),
+    ];
+    let policy = Policy::new(&launch, &[], true);
+    let (mut shell, record) = tool_shell(&mut boot, turns, policy, None);
+    shell.enter("Run the checks.");
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(
+        record.ran(),
+        ["echo c08-max", "echo c08-err-only >&2", head]
+    );
+    let screen = shell.screen();
+    assert_eq!(screen[6], "❯ Run the checks.");
+    assert_eq!(
+        screen[8..=16],
+        [
+            "  Ran 1 shell command",
+            "",
+            "  Ran 1 shell command",
+            "",
+            "  Ran 1 shell command",
+            "",
+            "  Did not run 1 call",
+            "  ⎿ \u{a0}$ sleep 25",
+            "",
+        ]
+    );
+    assert_eq!(screen[17], "● Checks done.");
+}
+
+/// fixtures/authorization/bash-failures-120x40.json and bash-process-control-120x40.json, the
+/// wait for a background command's end: with no key, the end draws '● Background command
+/// "{description}" completed (exit code 0)' and sends the task notification as the next prompt,
+/// whose reply and completion row follow; Esc does not withdraw it. A reopened Session shows
+/// the row in the prompt's place.
+#[test]
+fn a_background_commands_end_starts_a_turn_of_its_own() {
+    let scratch = Scratch::new("tui-notification-turn");
+    let path = scratch.0.join("S1.jsonl");
+    let input = serde_json::json!({
+        "command": "sleep 20; echo c08-bg-done",
+        "description": "Wait in the background",
+        "run_in_background": true,
+    });
+    let serde_json::Value::Object(input) = input else {
+        unreachable!()
+    };
+    let call = Content::ToolUse(ToolUse {
+        id: "toolu_c08_081504".into(),
+        name: "Bash".into(),
+        input,
+    });
+    let row = "● Background command \"Wait in the background\" completed (exit code 0)";
+    let live = {
+        let mut boot = Boot::default();
+        let turns = vec![vec![call], text("Step 5 done."), text("Notified.")];
+        let (mut shell, record) = journal_shell(&mut boot, turns, allow_bash(), None, &path);
+        shell.prompt("Run the background command.");
+        assert_eq!(record.ran(), ["sleep 20; echo c08-bg-done"]);
+        let screen = shell.screen();
+        assert_eq!(screen[6], "❯ Run the background command.");
+        assert_eq!(
+            screen[8..=10],
+            ["  Ran 1 shell command", "", "● Step 5 done."]
+        );
+        assert!(screen[12].starts_with("✻ Worked for "), "{:?}", screen[12]);
+        assert!(shell.conversation.deadline(Instant::now()).is_some());
+        assert_eq!(record.provider.requests().len(), 2);
+        record.end_task(TASK, 0);
+        shell.take_until(|shell| shell.conversation.busy());
+        shell.key(Key::Esc);
+        assert!(shell.conversation.busy());
+        shell.wait(|shell| !shell.conversation.busy());
+        let screen = shell.screen();
+        assert_eq!(screen[14], row);
+        assert_eq!(screen[16], "● Notified.");
+        assert!(screen[18].starts_with("✻ Worked for "), "{:?}", screen[18]);
+        assert_eq!(shell.conversation.deadline(Instant::now()), None);
+        let requests = record.provider.requests();
+        assert_eq!(requests.len(), 3);
+        let Some(Message::User(prompt)) = requests[2].messages.last() else {
+            panic!("{:?}", requests[2].messages.last());
+        };
+        assert!(prompt.starts_with("<system-reminder>\n"));
+        assert!(prompt.contains(&format!(
+            "<task-id>{TASK}</task-id>\n<tool-use-id>toolu_c08_081504</tool-use-id>\n\
+             <output-file>{TASK_FILE}</output-file>\n<status>completed</status>\n<summary>\
+             Background command \"Wait in the background\" completed (exit code 0)</summary>"
+        )));
+        screen
+    };
+    let mut boot = Boot::default();
+    let (shell, _) = journal_shell(&mut boot, Vec::new(), allow_bash(), None, &path);
+    let screen = shell.screen();
+    assert_eq!(screen[6..=10], live[6..=10]);
+    assert_eq!(screen[14..=16], live[14..=16]);
 }
 
 #[test]

@@ -211,8 +211,9 @@ impl Records {
                 let used = match shell {
                     Some(run) => object(&[
                         // Standard output and standard error are one stream, which the
-                        // comparator reports as stdout (probe batch b0 of the wave 10 P24
-                        // differential: they interleave in the order written).
+                        // comparator reports as stdout (evidence
+                        // c7818a7c-6b52-4d85-a8b2-22bb28389765, batch b0: they interleave in the
+                        // order written; no fixture records it yet).
                         ("stdout", string(run.output.trim_end_matches(['\n', '\r']))),
                         ("stderr", string("")),
                         ("interrupted", run.interrupted.to_string()),

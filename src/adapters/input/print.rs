@@ -202,15 +202,24 @@ pub fn run<P: FnOnce(), E: Effects>(
     );
     // Print mode waits for the background commands the Turns started: each one's end sends its
     // notification as the next prompt, and the run answers with the last Turn's result
-    // (fixtures/authorization/bash-failures-print.json, bash-process-control-print.json).
+    // (fixtures/authorization/bash-failures-print.json, bash-process-control-print.json). Ctrl+C
+    // during the wait ends it: the run answers with the last Turn's result, and the commands
+    // still running end with the run, their folders removed (ADR 0019; what the comparator does
+    // then is not measured).
     let mut earlier = Usage::default();
     let mut index = 0;
+    let interrupt = run.interrupt.clone();
+    let interrupted = || interrupt.is_set();
     while let Ok(turn) = &outcome {
         if turn.stopped || !actions.running() {
             break;
         }
         let usage = turn.reply.usage.clone();
-        let Some(notification) = actions.notification(true) else {
+        let Some(tools::Notification {
+            prompt: notification,
+            ..
+        }) = actions.notification(Some(&interrupted))
+        else {
             break;
         };
         let outgoing = match run.submit(&notification) {

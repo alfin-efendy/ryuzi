@@ -87,7 +87,8 @@ mod windows {
 
     /// Lets the console's control events end print mode's Turn as the comparator's do
     /// (fixtures/print/interrupt-held-stream.json): Ctrl+C interrupts `interrupt`, and Ctrl+Break
-    /// ends the process at once with exit status 0 and no more output.
+    /// ends the process at once with exit status 0 and no more output, after ending the
+    /// background commands it started and removing their folders (ADR 0019).
     pub fn interrupt_on_console_events(interrupt: Interrupt) {
         if INTERRUPTED.set(interrupt).is_ok() {
             // SAFETY: the handler is a plain function that lives as long as the process.
@@ -103,7 +104,10 @@ mod windows {
                 }
                 1
             }
-            CTRL_BREAK_EVENT => std::process::exit(0),
+            CTRL_BREAK_EVENT => {
+                crate::adapters::output::tools::end_background();
+                std::process::exit(0)
+            }
             _ => 0,
         }
     }

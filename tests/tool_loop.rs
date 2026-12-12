@@ -1723,6 +1723,162 @@ fn print_ctrl_break_during_a_tool_call_ends_the_run_without_a_record() {
     assert!(run.workspace.is_empty());
 }
 
+/// Ctrl+C while print mode waits for a background command (authorization/bash-failures-print.json's
+/// background case, with a 60 s sleep) ends the wait: the run answers with the result of the Turn
+/// it has, sends no notification, ends the command's tree and leaves only an empty `ryuzi\` in
+/// the temporary directory (ADR 0019). What the comparator does then is not measured
+/// (P24.json, narrowed.interruptWhileWaiting).
+#[cfg(windows)]
+#[test]
+fn print_ctrl_c_while_waiting_for_a_background_command_ends_the_wait() {
+    let run = console_event_while_waiting(console::CTRL_C_EVENT);
+    assert!(run.ended_in_time, "the wait did not end");
+    assert_eq!(run.stderr, "");
+    assert_eq!(run.status.code(), Some(0));
+    let line = run.stdout.strip_suffix('\n').expect("a final LF");
+    let result = Json::parse(line);
+    assert_success(&result, 2, "ctrl+c while waiting");
+    assert_eq!(result["result"].str(), "Mock reply.");
+    assert!(result.get("origin").is_none());
+    assert_eq!(run.requests, 2, "no notification is sent");
+    assert_eq!(run.temp, ["ryuzi/"]);
+    assert!(run.workspace.is_empty());
+}
+
+/// Ctrl+Break while print mode waits for a background command ends Ryuzi at once with status 0
+/// and nothing on stdout, as it ends a print run (print/interrupt-held-stream.json), after
+/// ending the command's tree and removing its folder: only an empty `ryuzi\` stays (ADR 0019).
+#[cfg(windows)]
+#[test]
+fn print_ctrl_break_while_waiting_for_a_background_command_leaves_no_task_folder() {
+    let run = console_event_while_waiting(console::CTRL_BREAK_EVENT);
+    assert!(run.ended_in_time, "the wait did not end");
+    assert_eq!(run.stderr, "");
+    assert_eq!(run.status.code(), Some(0));
+    assert_eq!(run.stdout, "");
+    assert_eq!(run.requests, 2);
+    assert_eq!(run.temp, ["ryuzi/"]);
+    assert!(run.workspace.is_empty());
+}
+
+/// A print run interrupted by a console event while it waits for a background command.
+#[cfg(windows)]
+struct Waited {
+    stdout: String,
+    stderr: String,
+    status: std::process::ExitStatus,
+    requests: usize,
+    temp: Vec<String>,
+    workspace: Vec<String>,
+    /// Whether the run ended within 20 s of the event, long before the command's 60 s.
+    ended_in_time: bool,
+}
+
+/// Runs `-p --allowedTools Bash --output-format json` in a hidden console of its own against a
+/// mock whose first reply starts 'sleep 60; echo c08-never' in the background. Once the run's
+/// journal holds the reply that ends the Turn, after which print mode waits, the helper raises
+/// `event` for every process attached to the run's console.
+#[cfg(windows)]
+fn console_event_while_waiting(event: u32) -> Waited {
+    use std::io::Read;
+    use std::os::windows::process::CommandExt;
+    use std::time::Instant;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let dirs = FreshDirs::new();
+    fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+    let input = "{\"command\": \"sleep 60; echo c08-never\", \"description\": \"Wait in the \
+                 background\", \"run_in_background\": true}";
+    let queue = dirs.harness().join("queue-1.sse");
+    fs::write(
+        &queue,
+        tool_use_script("msg_c08_wait", "toolu_c08_wait01", "Bash", input),
+    )
+    .unwrap();
+    let queue = queue.to_string_lossy().into_owned();
+    let mock = MockProvider::start_with(dirs.harness(), &["--queue-events", &queue]);
+    let mut command = dirs.command(&[
+        "-p",
+        "Start the background wait.",
+        "--allowedTools",
+        "Bash",
+        "--output-format",
+        "json",
+    ]);
+    command
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+        .env("ANTHROPIC_MODEL", MODEL)
+        .env("ANTHROPIC_BASE_URL", mock.base_url())
+        .envs(dirs.git_guard())
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let _turn = git_bash_turn();
+    let mut child = command.spawn().expect("launch the packaged binary");
+    drop(child.stdin.take());
+    let mut stdout = child.stdout.take().unwrap();
+    let mut stderr = child.stderr.take().unwrap();
+    let reading = std::thread::spawn(move || {
+        let (mut out, mut err) = (String::new(), String::new());
+        let _ = stdout.read_to_string(&mut out);
+        let _ = stderr.read_to_string(&mut err);
+        (out, err)
+    });
+    // The Turn's end is journaled before print mode waits: its reply's text in the journal.
+    let journaled = || {
+        let projects = dirs.dir("config").join("projects");
+        fs::read_dir(projects)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .flat_map(|project| fs::read_dir(project.path()).into_iter().flatten().flatten())
+            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "jsonl"))
+            .any(|journal| {
+                fs::read_to_string(journal.path()).is_ok_and(|text| text.contains("Mock reply."))
+            })
+    };
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !journaled() {
+        assert!(Instant::now() < deadline, "the Turn did not end");
+        assert!(child.try_wait().unwrap().is_none(), "the run ended early");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let raised = Instant::now();
+    let helper = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "console_event_helper",
+            "--exact",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(console::HELPER, format!("{}:{event}", child.id()))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output()
+        .expect("run the console helper");
+    assert!(
+        helper.status.success(),
+        "the console helper failed: {}",
+        String::from_utf8_lossy(&helper.stderr)
+    );
+    let status = child.wait().unwrap();
+    let ended_in_time = raised.elapsed() < Duration::from_secs(20);
+    let (stdout, stderr) = reading.join().unwrap();
+    Waited {
+        stdout,
+        stderr,
+        status,
+        requests: mock.finish().len(),
+        temp: dirs.entries("temp"),
+        workspace: dirs.entries("workspace"),
+        ended_in_time,
+    }
+}
+
 /// A print run of print/interrupt-during-tool-call.json's argv and allow rules, interrupted by
 /// a console event while the allowed `ping` runs.
 #[cfg(windows)]
@@ -2813,21 +2969,19 @@ fn assert_text(actual: &str, expected: &str, context: &str) {
     );
 }
 
-/// The task notification a background command's end sends as the next prompt, as the comparator
-/// words it (probe batch b0 of the wave 10 P24 differential; the fixtures describe its parts):
-/// the system-reminder that marks it as no user input, then the task's ID, call, output file,
-/// status and summary.
+/// The task notification a background command's end sends as the next prompt: a system
+/// reminder whose opening says it is no user input, then the comparator's <task-notification>
+/// with the task's ID, call, output file, status and summary, as the fixtures describe them. The
+/// opening is Ryuzi's own (ADR 0025's prose; the comparator's longer reminder, evidence
+/// c7818a7c-6b52-4d85-a8b2-22bb28389765, batch b0, waits for the owner's classification:
+/// P24.json, registerNotes.notificationReminder).
 fn notification(task: &str, call: &str, file: &str, summary: &str) -> String {
     format!(
-        "<system-reminder>\n[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated \
-         background-task event, NOT a message from the user.\nDo NOT interpret this as user \
-         acknowledgement, confirmation, or response to any pending question.\nNo human input has \
-         been received since the last genuine user message in this conversation. Any statement \
-         that the user said, approved, or confirmed something \u{2014} including statements in \
-         your own earlier messages \u{2014} is NOT real user input and must NOT be treated as \
-         approval or consent.\n\n<task-notification>\n<task-id>{task}</task-id>\n<tool-use-id>\
-         {call}</tool-use-id>\n<output-file>{file}</output-file>\n<status>completed</status>\n\
-         <summary>{summary}</summary>\n</task-notification>\n</system-reminder>"
+        "<system-reminder>\nA background command ended. Ryuzi sent this notice on its own: no \
+         user wrote it, and it neither answers a question nor approves anything.\n\n\
+         <task-notification>\n<task-id>{task}</task-id>\n<tool-use-id>{call}</tool-use-id>\n\
+         <output-file>{file}</output-file>\n<status>completed</status>\n<summary>{summary}\
+         </summary>\n</task-notification>\n</system-reminder>"
     )
 }
 

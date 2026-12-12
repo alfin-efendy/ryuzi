@@ -150,6 +150,8 @@ pub const CANCELLED: &str = "The user doesn't want to take this action right now
 pub const MISSING: &str = "[Tool result missing due to internal error]";
 /// The text that follows an interrupted tool call (ADR 0025).
 pub const INTERRUPTED: &str = "[Request interrupted by user for tool use]";
+/// How long a wait for a background command's end goes before it looks again whether to stop.
+const WAIT_STEP: Duration = Duration::from_millis(50);
 
 /// Ryuzi's own guidance after the dontAsk denial's first sentence (ADR 0025: prose sent to the
 /// Provider is Ryuzi's own, to the same contract).
@@ -182,8 +184,8 @@ pub struct ShellCommand<'a> {
 }
 
 /// A finished shell command: what it printed, standard output and standard error as one stream
-/// in the order written (probe batch b0 of the wave 10 P24 differential), its exit code, and
-/// whether it was stopped, by an interrupt or at its timeout.
+/// in the order written (evidence c7818a7c-6b52-4d85-a8b2-22bb28389765, batch b0), its exit
+/// code, and whether it was stopped, by an interrupt or at its timeout.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ShellRun {
     pub output: String,
@@ -212,9 +214,9 @@ pub trait Effects {
     fn start_task(&mut self, _command: &ShellCommand<'_>, _session: &str) -> Result<Task, String> {
         Err("Background commands are not available".to_owned())
     }
-    /// A background command that ended since the last call, with its exit code; when `wait`,
-    /// waits for one while any runs.
-    fn ended_task(&mut self, _wait: bool) -> Option<(String, i32)> {
+    /// A background command that ended since the last call, with its exit code; with `wait`,
+    /// waits that long for one while any runs.
+    fn ended_task(&mut self, _wait: Option<Duration>) -> Option<(String, i32)> {
         None
     }
     /// Saves a command's whole `output` in `folder` under a new name: the file's path.
@@ -330,7 +332,7 @@ impl Effects for Box<dyn Effects + Send> {
         (**self).start_task(command, session)
     }
 
-    fn ended_task(&mut self, wait: bool) -> Option<(String, i32)> {
+    fn ended_task(&mut self, wait: Option<Duration>) -> Option<(String, i32)> {
         (**self).ended_task(wait)
     }
 
@@ -419,6 +421,14 @@ pub struct Actions<E: Effects> {
     tasks: Vec<Started>,
 }
 
+/// A background command's end: the prompt it sends, and the summary that names the command and
+/// how it ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notification {
+    pub prompt: String,
+    pub summary: String,
+}
+
 /// A background command the Actions started: its task, the call that started it and that call's
 /// description.
 #[derive(Debug, Clone)]
@@ -465,23 +475,42 @@ impl<E: Effects> Actions<E> {
         !self.tasks.is_empty()
     }
 
-    /// The notification of a background command that ended, the prompt its end sends; when
-    /// `wait`, waits for one while any runs.
-    pub fn notification(&mut self, wait: bool) -> Option<String> {
-        while let Some((id, code)) = self.effects.ended_task(wait) {
+    /// The notification of a background command that ended: the prompt its end sends, and its
+    /// summary. With `stop`, waits for one while any runs, until `stop` says the wait is over, as
+    /// print mode's Ctrl+C does: then none is returned, and the commands still running end with
+    /// the Actions.
+    pub fn notification(&mut self, stop: Option<&dyn Fn() -> bool>) -> Option<Notification> {
+        let stopped = || stop.is_some_and(|stop| stop());
+        loop {
+            if stopped() {
+                return None;
+            }
+            let wait = stop.filter(|_| self.running()).map(|_| WAIT_STEP);
+            let Some((id, code)) = self.effects.ended_task(wait) else {
+                match wait {
+                    Some(_) => continue,
+                    None => return None,
+                }
+            };
             let Some(at) = self.tasks.iter().position(|started| started.task.id == id) else {
                 continue;
             };
             let started = self.tasks.remove(at);
-            return Some(bash::notification(
+            // The interrupt reaches the console's background commands too, which may end
+            // before the wait sees it.
+            if stopped() {
+                return None;
+            }
+            let summary = bash::summary(&started.description, code);
+            let prompt = bash::notification(
                 &started.task.id,
                 &started.call,
                 &started.task.file,
-                &started.description,
+                &summary,
                 code,
-            ));
+            );
+            return Some(Notification { prompt, summary });
         }
-        None
     }
 
     /// Attaches what `attachments` finds after each read that runs.
