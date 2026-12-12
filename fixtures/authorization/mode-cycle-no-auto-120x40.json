@@ -1,0 +1,84 @@
+{
+  "case": "mode-cycle-no-auto-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "81f3d67c-a5e3-4ae9-b135-2772a82f89fb",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run)",
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--permission-mode", "default"],
+  "stdinUtf8": null,
+  "conditions": [
+    "the conditions of authorization/grant-update-request-120x40.json (fresh directories, environment, git egress guard, refusing logger on 127.0.0.1:19120, seeded onboarding and trust, no permission rule, the mock with --reply ok --target-model claude-opus-5-5), except the user settings",
+    "auto mode is unavailable: the profile's settings.json is {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}; no --allow-dangerously-skip-permissions",
+    "no prompt is submitted, so no request reaches the mock",
+    "probe roots of 41 and 42 characters (no path is drawn)"
+  ],
+  "provider": { "tool": "tools/mock-provider", "args": ["--reply", "ok", "--target-model", "claude-opus-5-5"] },
+  "steps": [
+    {
+      "input": null,
+      "label": "composer",
+      "rows": {
+        "35": "{padTo100}◐ medium · /effort",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+      },
+      "note": "the snapshot 1.940–1.944 s after the step record that first saw the composer; row 35 and row 39's suffix are C08 entry 24's timed rows"
+    },
+    { "input": { "keys": ["Shift+Tab"] }, "rows": { "39": "  ⏵⏵ accept edits on (shift+tab to cycle){agentsSuffix}" } },
+    { "input": { "keys": ["Shift+Tab"] }, "rows": { "39": "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}" } },
+    {
+      "input": { "keys": ["Shift+Tab"] },
+      "rows": {
+        "35": "{padTo88}auto mode disabled by settings",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      },
+      "note": "back to the default mode: the cycle has three steps, with no auto step. The notice replaces the effort notice on row 35, right-aligned so that it ends in column 117"
+    },
+    { "input": { "keys": ["Shift+Tab"] }, "rows": { "35": "{padTo88}auto mode disabled by settings", "39": "  ⏵⏵ accept edits on (shift+tab to cycle){agentsSuffix}" } },
+    { "input": { "keys": ["Shift+Tab"] }, "rows": { "35": "{padTo88}auto mode disabled by settings", "39": "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}" } },
+    {
+      "input": { "keys": ["Shift+Tab"] },
+      "rows": { "35": "{padTo88}auto mode disabled by settings", "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}" },
+      "note": "a second return to the default mode does not add the notice again; the one shown since the third press is still drawn"
+    },
+    { "input": null, "label": "12 s later", "rows": { "35": "", "39": "  ⏸ manual mode on · ? for shortcuts" }, "note": "the notice is gone" }
+  ],
+  "cases": [
+    {
+      "name": "the cycle, presses 2.4 s apart (w10-e3-cycle)",
+      "keys": "Shift+Tab six times, each followed by a 1.5 s wait and a snapshot; then 12 s idle",
+      "expect": "the steps above. The suffix ' · ← for agents' was on row 39 in the snapshots after the first two presses and gone after the third, when row 35 changed from the effort notice to 'auto mode disabled by settings'. The notice was not drawn in the step record of the third press and was drawn in the snapshot 2.22–2.27 s after it; it was still drawn 9.45–9.49 s after that press and gone 21.45–21.50 s after it (observed, two runs, not compared)"
+    },
+    {
+      "name": "the same after 14 s idle (w10-e3-idle)",
+      "keys": "no key for 14 s, then Shift+Tab three times, 2.5 s apart",
+      "expect": "after the 14 s the composer shows neither timed row (row 35 blank, row 39 '  ⏸ manual mode on · ? for shortcuts'). The first two presses draw the accept-edits and plan footers with row 35 blank. The third draws '  ⏸ manual mode on · ? for shortcuts' and 'auto mode disabled by settings' on row 35: the notice comes from the return to the default mode, not from the time"
+    }
+  ],
+  "expected": {
+    "rule": "With auto mode unavailable and no bypassPermissions, Shift+Tab in the composer cycles default ('⏸ manual mode on · ? for shortcuts'), acceptEdits ('⏵⏵ accept edits on (shift+tab to cycle)') and plan ('⏸ plan mode on (shift+tab to cycle)'), then default again. The first time the cycle comes back to default from another mode, the comparator draws 'auto mode disabled by settings' on row 35 for a limited time; it is not drawn again in that session",
+    "staticReading": "chunk-7efwbsvy.js registers a notification 'auto-mode-unavailable' that fires once per session when the mode becomes default from a mode other than default or auto while auto mode is unavailable, with the text chunk-7n4mfxe1.js gives for the reason ('auto mode disabled by settings' for disableAutoMode; 'auto mode is unavailable for your plan', 'auto mode unavailable while fast mode is on · run /fast off' and 'auto mode unavailable for this model' for the others)",
+    "requests": "none",
+    "files": "the cycle writes nothing: the profile's settings.json and the workspace are unchanged"
+  },
+  "identity": {
+    "decided": {
+      "noAutoStep": "ADR 0025: Ryuzi offers no auto mode, so its cycle has no auto step; this fixture is the comparator's own cycle without it"
+    },
+    "undecided": {
+      "cycle": "ADR 0041's owner edit (D53) lists the composer's Shift+Tab cycle without auto mode as not ruled, waiting for this fixture",
+      "rowNotice": "ADR 0041's owner edit rules only the notice after 'Ready to code?' choice 2 (Ryuzi draws nothing there, a deliberate difference); the same notice when the composer's cycle returns to default is not ruled"
+    }
+  },
+  "normalizations": [
+    "{padToN} is the spaces that put the text's first character in column N (0-based). {ruleFullWidth} is 120 '─'.",
+    "{agentsSuffix} and the effort notice are C08 entry 24's timed rows: both go about 10 s after the composer's first frame, and the comparison sets them aside. Where a row says {agentsSuffix}, the suffix ' · ← for agents' is present inside that window and absent after it.",
+    "Rows not listed are blank or unchanged; the terminal cursor stays hidden."
+  ],
+  "coverage": "Two runs of each case (w10-e3-cycle runs 2 and 3 after a single pilot; w10-e3-idle runs 1 and 2) in separate fresh profiles agreed on every settled frame, the exit status (0), and every directory entry; no request was sent. Not covered: the cycle with --allow-dangerously-skip-permissions and auto mode disabled, a session started in plan or acceptEdits mode, and the other reasons' notices."
+}
