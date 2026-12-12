@@ -15,7 +15,9 @@ use adapters::output::credentials::{Memory, Protected};
 use adapters::output::openai::OpenAi;
 use adapters::output::profile::{self, GlobalState};
 use adapters::output::tools::Local;
-use adapters::output::{files, git_ignore, instructions, process, repository, settings, temporary};
+use adapters::output::{
+    files, git_ignore, instructions, plugins, process, repository, settings, temporary,
+};
 use application::chat::{BareLogout, Chat, Credential, LogoutError, Provider};
 use application::model::ModelSources;
 use application::retry::Interrupt;
@@ -36,6 +38,7 @@ fn main() -> ExitCode {
             model,
             permissions,
             reopen,
+            plugin_dirs,
         }) => match open_workspace() {
             Some(opening) => {
                 // A `--resume` value that is not a UUID is a title or a picker's search term,
@@ -67,15 +70,16 @@ fn main() -> ExitCode {
                     option: model,
                     environment: env::var("ANTHROPIC_MODEL").ok(),
                 };
-                tui::run(
-                    opening,
+                let launched = tui::Launched {
                     slash_commands,
                     chat,
                     models,
                     key,
                     permissions,
                     opened,
-                )
+                    plugin_dirs,
+                };
+                tui::run(opening, launched)
             }
             None => cli::unsupported(),
         },
@@ -93,7 +97,18 @@ fn main() -> ExitCode {
                 .iter()
                 .map(|dir| instructions::normalize(&workspace.join(dir)))
                 .collect();
-            let (project_env, notices) = print_settings();
+            let (project_env, mut notices) = print_settings();
+            // The plugins are read without running anything; an untrusted Workspace's own
+            // settings do not start the hooks and servers of a plugin only they enable (ADR 0052).
+            let plugins = plugins::load(&workspace, &options.plugin_dirs);
+            let (key, trusted) = print_trust(&workspace);
+            if !trusted {
+                notices.extend(print::withheld_plugin_notices(
+                    &plugins.plugins,
+                    &profile::project_key(&key),
+                    &state_file().display().to_string(),
+                ));
+            }
             let var = |name: &str| {
                 let same = |other: &String| match cfg!(windows) {
                     true => other.eq_ignore_ascii_case(name),
@@ -184,9 +199,24 @@ fn main() -> ExitCode {
                     }
                 },
             };
-            print::run(options, &notices, configured, actions, context, &|prompt| {
-                files::attachments(prompt, &workspace)
-            })
+            let attach = |prompt: &str| files::attachments(prompt, &workspace);
+            print::run(
+                options, &notices, configured, actions, context, &plugins, &attach,
+            )
+        }
+        Ok(Invocation::MarketplaceAdd { source }) => {
+            let workspace = env::current_dir().unwrap_or_default();
+            match plugins::add_marketplace(&workspace, &source) {
+                Some(name) => cli::answer(&cli::plugin::marketplace_added(&name, tick())),
+                None => cli::unsupported(),
+            }
+        }
+        Ok(Invocation::PluginInstall { plugin, scope }) => {
+            let workspace = env::current_dir().unwrap_or_default();
+            match plugins::install(&workspace, &plugin, scope) {
+                Some(()) => cli::answer(&cli::plugin::installed(&plugin, scope, tick())),
+                None => cli::unsupported(),
+            }
         }
         Ok(Invocation::AuthStatus { text }) => {
             let chat = access_chat();
@@ -420,13 +450,22 @@ fn print_settings() -> (Vec<(String, String)>, Vec<String>) {
     }
     let (key, trusted) = print_trust(&workspace);
     let values = values.in_print_mode(trusted);
-    let state_file = profile::state_file().unwrap_or_else(|| ".ryuzi.json".into());
     let notices = print::untrusted_notices(
         &values,
         &profile::project_key(&key),
-        &state_file.display().to_string(),
+        &state_file().display().to_string(),
     );
     (values.env, notices)
+}
+
+/// The global state file, as print mode's notices name it.
+fn state_file() -> PathBuf {
+    profile::state_file().unwrap_or_else(|| ".ryuzi.json".into())
+}
+
+/// The tick a `plugin` form prints, for the terminal the environment names.
+fn tick() -> &'static str {
+    cli::plugin::tick(|name| env::var(name).ok())
 }
 
 /// Whether print mode lists the local settings file in the global git ignore file before its

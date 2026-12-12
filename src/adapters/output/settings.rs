@@ -2,7 +2,8 @@
 //! opening the Workspace needs: whether it parses and whether it sets environment variables, and
 //! in print mode its environment values and the number of its allow rules. Also the user settings
 //! file, `settings.json` in the global data directory (ADR 0004), as far as its `tui` and `model`
-//! settings, and the `model` setting of the local, project and user settings files.
+//! settings, and the `model` setting of the local, project and user settings files. The plugin
+//! settings of all three: `enabledPlugins`, and the marketplaces the user declares.
 
 use std::fs;
 use std::io;
@@ -12,6 +13,7 @@ use serde_json::{Map, Value};
 
 use super::profile;
 use crate::domain::permission::{Mode, Rule, Source, SourceSettings};
+use crate::domain::plugin::Scope;
 use crate::domain::renderer::Renderer;
 use crate::domain::workspace::{ProjectSettings, ProjectValues, SettingsError};
 
@@ -93,6 +95,75 @@ pub fn add_local_allow_rule(workspace: &Path, rule: &str) -> io::Result<()> {
             return false;
         }
         allow.push(rule.into());
+        true
+    })
+}
+
+/// The settings file of `scope` for `workspace`: the user settings file, or its project or local
+/// settings file (ADR 0004, ADR 0005).
+pub fn scope_file(scope: Scope, workspace: &Path) -> Option<PathBuf> {
+    let project = workspace.join(".ryuzi");
+    match scope {
+        Scope::User => user_settings_file(),
+        Scope::Project => Some(project.join("settings.json")),
+        Scope::Local => Some(project.join("settings.local.json")),
+    }
+}
+
+/// The `enabledPlugins` entries of the user, project and local settings files of `workspace`,
+/// each with its file's scope. A missing, unreadable or invalid file, and a value that is not a
+/// boolean, set nothing.
+pub fn enabled_plugins(workspace: &Path) -> Vec<(Scope, Vec<(String, bool)>)> {
+    [Scope::User, Scope::Project, Scope::Local]
+        .into_iter()
+        .map(|scope| {
+            let entries = scope_file(scope, workspace)
+                .and_then(|file| fs::read(file).ok())
+                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                .and_then(|settings| {
+                    let enabled = settings.get("enabledPlugins")?.as_object()?;
+                    Some(
+                        enabled
+                            .iter()
+                            .filter_map(|(key, on)| Some((key.clone(), on.as_bool()?)))
+                            .collect(),
+                    )
+                })
+                .unwrap_or_default();
+            (scope, entries)
+        })
+        .collect()
+}
+
+/// Declares the directory marketplace `name` at `path` in the user settings file's
+/// `extraKnownMarketplaces`, keeping every other key in its place
+/// (fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json, afterPrep).
+pub fn add_marketplace(name: &str, path: &str) -> io::Result<()> {
+    let file = user_settings_file().ok_or_else(|| io::Error::other("no profile"))?;
+    change(&file, |settings| {
+        let known = settings
+            .entry("extraKnownMarketplaces")
+            .or_insert_with(|| Value::Object(Map::new()));
+        let Some(known) = known.as_object_mut() else {
+            return false;
+        };
+        let source = serde_json::json!({"source": {"source": "directory", "path": path}});
+        known.insert(name.to_owned(), source);
+        true
+    })
+}
+
+/// Sets `enabledPlugins.{key}` to true in the settings file `file`, keeping every other key in its
+/// place.
+pub fn enable_plugin(file: &Path, key: &str) -> io::Result<()> {
+    change(file, |settings| {
+        let enabled = settings
+            .entry("enabledPlugins")
+            .or_insert_with(|| Value::Object(Map::new()));
+        let Some(enabled) = enabled.as_object_mut() else {
+            return false;
+        };
+        enabled.insert(key.to_owned(), Value::Bool(true));
         true
     })
 }

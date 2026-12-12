@@ -27,6 +27,7 @@ use crate::application::tools::{self, run_turn, Actions, Answer, Cancel, Effects
 use crate::domain::action::ToolUse;
 use crate::domain::context::{Attachment, Context};
 use crate::domain::model::ModelRef;
+use crate::domain::plugin::{Inventory, Plugin, Scope};
 use crate::domain::session::{Denied, Message};
 pub(super) use crate::domain::turn::is_blank;
 use crate::domain::turn::{self, Event, Reply, TurnError, Usage};
@@ -115,7 +116,8 @@ type Send<'a> = dyn FnMut(&[Message], &mut dyn FnMut(Event)) -> Result<Reply, Tu
 
 /// Reads the prompt from the prompt argument and stdin and answers it on stdout through the
 /// chat's use cases with the `configured` Model and the Session's `context`, after writing
-/// `notices` to stderr, running the tool calls of its replies with `actions`. The files the
+/// `notices` to stderr, running the tool calls of its replies with `actions`; stream-json output
+/// reports the loaded `plugins` and those that failed in system/init. The files the
 /// prompt's mentions name are attached before it as `attach` reads them, and the notices for those
 /// too large open the environment message (fixtures/context/file-mentions-print.json). The input
 /// errors, then the stream-json output check, then a missing or refused Model, are reported before
@@ -132,11 +134,12 @@ pub fn run<P: FnOnce(), E: Effects>(
     configured: Result<Configured<P>, Unconfigured>,
     mut actions: Actions<E>,
     context: Context,
+    plugins: &Inventory,
     attach: &Attach<'_>,
 ) -> ExitCode {
     let started = Instant::now();
     if options.records {
-        return answer_records(notices, configured, actions, &context, started);
+        return answer_records(notices, configured, actions, &context, plugins, started);
     }
     let prompt = read_input(options.prompt.as_deref());
     if let Some(message) = input_error(&prompt) {
@@ -172,7 +175,12 @@ pub fn run<P: FnOnce(), E: Effects>(
     let recorder = &mut session.recorder;
     let record = &mut |message: &Message| recorder.message(message);
     if options.output == OutputFormat::StreamJson {
-        let mut records = Records::new(run.model.clone(), actions.mode(), session.id.clone());
+        let mut records = Records::new(
+            run.model.clone(),
+            actions.mode(),
+            session.id.clone(),
+            plugins,
+        );
         records.init(&actions);
         return match run.send(outgoing, attached, |messages, send| {
             records.turn(send, &mut actions, messages, started, record)
@@ -423,6 +431,7 @@ fn answer_records<P: FnOnce(), E: Effects>(
     configured: Result<Configured<P>, Unconfigured>,
     mut actions: Actions<E>,
     context: &Context,
+    plugins: &Inventory,
     started: Instant,
 ) -> ExitCode {
     let prompts = match records::read_prompts(&read_stdin()) {
@@ -448,7 +457,12 @@ fn answer_records<P: FnOnce(), E: Effects>(
         return ExitCode::FAILURE;
     };
     run.chat.set_context(context.clone());
-    let mut records = Records::new(run.model.clone(), actions.mode(), session.id.clone());
+    let mut records = Records::new(
+        run.model.clone(),
+        actions.mode(),
+        session.id.clone(),
+        plugins,
+    );
     for (index, prompt) in records::turns(prompts).into_iter().enumerate() {
         let started = if index == 0 { started } else { Instant::now() };
         let outgoing = match run.submit(&prompt) {
@@ -542,11 +556,7 @@ fn fail(error: &TurnError) -> ExitCode {
 /// then Ryuzi's own for env values withheld under ADR 0006. Both name `key`, the `projects` entry
 /// that would trust the Workspace, in `state_file`.
 pub fn untrusted_notices(values: &PrintValues, key: &str, state_file: &str) -> Vec<String> {
-    let remedy = format!(
-        "this workspace has not been trusted. Run Ryuzi interactively here once and accept the \
-         trust dialog, or set projects[{}].hasTrustDialogAccepted: true in {state_file}.",
-        Value::from(key)
-    );
+    let remedy = remedy(key, state_file);
     let entries = |count: usize| if count == 1 { "entry" } else { "entries" };
     let mut notices = Vec::new();
     let allow = values.ignored_allow_rules;
@@ -577,6 +587,47 @@ pub fn untrusted_notices(values: &PrintValues, key: &str, state_file: &str) -> V
     }
     notices
 }
+
+/// Why a notice's setting is ignored, and how to trust the Workspace: `key`'s `projects` entry in
+/// `state_file`.
+fn remedy(key: &str, state_file: &str) -> String {
+    format!(
+        "this workspace has not been trusted. Run Ryuzi interactively here once and accept the \
+         trust dialog, or set projects[{}].hasTrustDialogAccepted: true in {state_file}.",
+        Value::from(key)
+    )
+}
+
+/// The lines written before the request about the hooks and MCP servers print mode withholds from
+/// the `plugins` that only an untrusted Workspace's own settings file enables (ADR 0052), one for
+/// each kind a plugin has, in the form of ADR 0005's notices.
+pub fn withheld_plugin_notices(plugins: &[Plugin], key: &str, state_file: &str) -> Vec<String> {
+    let remedy = remedy(key, state_file);
+    let mut notices = Vec::new();
+    for plugin in plugins.iter().filter(|plugin| plugin.withheld(false)) {
+        let file = match plugin.enabled_by {
+            Some(Scope::Local) => LOCAL_FILE,
+            _ => PROJECT_FILE,
+        };
+        let kinds = [
+            (plugin.hooks, "hook", "hooks"),
+            (plugin.servers, "MCP server", "MCP servers"),
+        ];
+        for (count, one, many) in kinds {
+            if count > 0 {
+                let noun = if count == 1 { one } else { many };
+                notices.push(format!(
+                    "Ignoring {count} {noun} from plugin {}, which {file} enables: {remedy}",
+                    plugin.key()
+                ));
+            }
+        }
+    }
+    notices
+}
+
+/// The local settings file of a Workspace, relative to it (ADR 0005).
+const LOCAL_FILE: &str = ".ryuzi/settings.local.json";
 
 /// The message for a prompt without text, if it has none.
 fn input_error(prompt: &str) -> Option<&'static str> {
@@ -1137,6 +1188,46 @@ mod tests {
             ]
         );
         assert!(untrusted_notices(&PrintValues::default(), "D:/w", "f").is_empty());
+    }
+
+    #[test]
+    fn withheld_plugins_name_their_hooks_servers_and_the_file_that_enables_them() {
+        use crate::domain::plugin::Source;
+        let remedy = "this workspace has not been trusted. Run Ryuzi interactively here once and \
+                      accept the trust dialog, or set projects[\"D:/w\"].hasTrustDialogAccepted: \
+                      true in f.";
+        let plugin = |name: &str, hooks, servers, enabled_by| Plugin {
+            name: name.into(),
+            source: Source::Market("m".into()),
+            root: Default::default(),
+            version: None,
+            commands: Vec::new(),
+            agents: Vec::new(),
+            hooks,
+            servers,
+            enabled_by: Some(enabled_by),
+        };
+        let plugins = [
+            plugin("a", 1, 2, Scope::Project),
+            plugin("b", 3, 0, Scope::Local),
+            plugin("c", 1, 1, Scope::User),
+        ];
+        assert_eq!(
+            withheld_plugin_notices(&plugins, "D:/w", "f"),
+            [
+                format!(
+                    "Ignoring 1 hook from plugin a@m, which .ryuzi/settings.json enables: {remedy}"
+                ),
+                format!(
+                    "Ignoring 2 MCP servers from plugin a@m, which .ryuzi/settings.json enables: \
+                     {remedy}"
+                ),
+                format!(
+                    "Ignoring 3 hooks from plugin b@m, which .ryuzi/settings.local.json enables: \
+                     {remedy}"
+                ),
+            ]
+        );
     }
 
     #[test]

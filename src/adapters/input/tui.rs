@@ -30,8 +30,8 @@ use ratatui::{Terminal, TerminalOptions, Viewport};
 use super::session::Opened;
 use super::{cli, selection};
 use crate::adapters::output::{
-    agents, commands, credentials, files, git_ignore, history, instructions, process, profile,
-    settings, temporary, tools,
+    agents, commands, credentials, files, git_ignore, history, instructions, plugins, process,
+    profile, settings, temporary, tools,
 };
 use crate::application::chat::{Chat, Credential};
 use crate::application::model::{ModelSources, Origin};
@@ -76,30 +76,12 @@ pub struct EnvironmentKey {
     pub credential: Credential,
 }
 
-/// Runs the shell in the console that stdin and stdout are attached to, offering its commands
-/// unless `slash_commands` is false, with `chat`'s Providers and the Model `models` or the
-/// settings files name, if any, the environment's `key`, if the user approves it, and the
-/// Session `opened`, new or reopened from its journal.
-pub fn run<P: Profile>(
-    opening: Opening<P>,
-    slash_commands: bool,
-    chat: Chat,
-    models: Models,
-    key: Option<EnvironmentKey>,
-    permissions: permission::Launch,
-    opened: Opened,
-) -> ExitCode {
+/// Runs the shell in the console that stdin and stdout are attached to, as the command line
+/// `launch`es it.
+pub fn run<P: Profile>(opening: Opening<P>, launch: Launched) -> ExitCode {
     temporary::create_directory();
     let renderer = start_renderer();
     let mut boot = Boot::default();
-    let launch = Launched {
-        slash_commands,
-        chat,
-        models,
-        key,
-        permissions,
-        opened,
-    };
     let ended = Console::open().and_then(|mut console| {
         let ending = session(&mut console, opening, renderer, launch, &mut boot)?;
         console.close(&ending.message, ending.spare_row)?;
@@ -199,14 +181,18 @@ impl Boot {
     }
 }
 
-/// What the command line gave the shell.
-struct Launched {
-    slash_commands: bool,
-    chat: Chat,
-    models: Models,
-    key: Option<EnvironmentKey>,
-    permissions: permission::Launch,
-    opened: Opened,
+/// What the command line gives the shell: its commands unless `slash_commands` is false, `chat`'s
+/// Providers and the Model `models` or the settings files name, if any, the environment's `key`,
+/// if the user approves it, the permissions, the Session `opened`, new or reopened from its
+/// journal, and the `--plugin-dir` folders.
+pub struct Launched {
+    pub slash_commands: bool,
+    pub chat: Chat,
+    pub models: Models,
+    pub key: Option<EnvironmentKey>,
+    pub permissions: permission::Launch,
+    pub opened: Opened,
+    pub plugin_dirs: Vec<String>,
 }
 
 /// The shell's Actions in `workspace`: the rules of the user, project and local settings files of
@@ -354,17 +340,21 @@ fn session<P: Profile>(
     // A launch logs in to every Provider with a credential, sending no request (ADR 0021).
     let failures = chat.login_all();
     // The user's and the project's commands are read once the Workspace is open (ADR 0004,
-    // ADR 0005).
+    // ADR 0005), and so are the plugins' (ADR 0046).
+    let loaded = plugins::load(&workspace, &launch.plugin_dirs);
     let catalog = match launch.slash_commands {
         true => Catalog::new(
             commands::user(),
             commands::project(&workspace),
             renderer == Renderer::Classic,
-        ),
+        )
+        .with_plugins(loaded.commands()),
         false => Catalog::default(),
     };
-    // The user's and the project's agents are read once too, for the @ list.
-    let agents = agent::merged(agents::user(), agents::project(&workspace));
+    // The user's, the project's and the plugins' agents are read once too, for the @ list.
+    let mut user_agents = agents::user();
+    user_agents.extend(loaded.agents());
+    let agents = agent::merged(user_agents, agents::project(&workspace));
     let paths = WorkspaceFiles(workspace.clone());
     let shown = view::shown_workspace(&workspace, home.as_deref());
     let save: Save = Box::new(move |model: &str| {

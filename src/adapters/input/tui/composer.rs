@@ -888,7 +888,9 @@ impl Composer {
                         let description = match command.origin {
                             Origin::User => format!("{} (user)", command.description),
                             Origin::Project => format!("{} (project)", command.description),
-                            Origin::Local | Origin::Prompt => command.description.clone(),
+                            Origin::Local | Origin::Prompt | Origin::Plugin => {
+                                command.description.clone()
+                            }
                         };
                         Item { label, description }
                     })
