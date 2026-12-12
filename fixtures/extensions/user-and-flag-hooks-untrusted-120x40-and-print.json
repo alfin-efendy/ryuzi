@@ -140,7 +140,7 @@
       "userSettingsPath": "{profileDir}\\settings.json becomes Ryuzi's user settings file (ADR 0005)",
       "productName": "the dialogs name the comparator ('Claude Code didn't start because this folder isn't trusted.', 'Run claude again …'); Ryuzi's wording follows its identity rules"
     },
-    "note": "ADR 0052 withholds only an untrusted workspace's project hooks and .mcp.json servers in print mode; it does not name user-file or --settings hooks"
+    "note": "ADR 0052 withholds only the hooks of an untrusted workspace's project and local files (and its .mcp.json servers) in print mode; hooks from the user's own file, managed settings and the command line run as in a trusted workspace, which is what the print cases here record for the comparator"
   },
   "normalizations": [
     "{home} is the probe root (also HOME and USERPROFILE) and {homeFwd} the same with forward slashes; {ws} is {home}\\ws and {wsFwd} the same with forward slashes; {profileDir} is CLAUDE_CONFIG_DIR; {sessionId} and {uuid} are UUIDs; {projectKey} is the workspace path with ':' and '\\' replaced by '-'.",
