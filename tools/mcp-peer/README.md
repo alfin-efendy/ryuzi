@@ -68,6 +68,8 @@ The log has one JSON object per line, each with `type` and `tMs` (milliseconds s
 | `--auth` | Every MCP request needs `Authorization: Bearer mcp-peer-token`, else 401 with `WWW-Authenticate: Bearer error="invalid_token", resource_metadata="<base>/.well-known/oauth-protected-resource<path>"`. Discovery metadata is served (below); no endpoint ever issues the token. |
 | `--list-changed-at N` | When `tools/call` number N arrives, and before it is answered, send `notifications/tools/list_changed` as a `message` event on every open stream, `GET` and legacy alike. Logged as `notDelivered` when no stream is open. |
 | `--tools-after-change LIST` | The tools `tools/list` offers after that notification. |
+| `--method-status METHOD=CODE` | Repeatable. Every `POST` carrying the JSON-RPC method METHOD, such as `initialize`, gets the status CODE (100 to 599) with the text body `mcp-peer status CODE`, on the Streamable HTTP path and the legacy message URL alike. The peer never handles it: no session opens, and a refused `tools/call` does not count for `--fault`. |
+| `--status-header 'NAME: VALUE'` | Repeatable. Add this header to every status answer, from `--method-status` or a `status:CODE` fault, for example `WWW-Authenticate: Bearer error="insufficient_scope", scope="mcp:write"`. |
 
 Streamable HTTP, on the path:
 
