@@ -16,5 +16,6 @@
     "overwritePrompt": "interactively the prompt for an existing file is this base's own (' Create file', 'Do you want to make this edit to unread.txt?') without the 'Overwrite file' title and its line diff: P22 delivers them on its branch p22/w10-p22-edit-write-remainder (src/domain/patch.rs and the previews), which is not integrated here. Unverified until both are integrated."
   },
   "bootstrap": false,
-  "clearedBy": "workflow under owner delegation (2026-12-12)"
+  "clearedBy": "workflow under owner delegation (2026-12-12)",
+  "differential": "evidence 4b11ba33-bbce-49d0-b2f8-0e71b9078923 checked 8b800ae (print-unread-accept: write-over-and-edit-failures-print's seven calls with --permission-mode acceptEdits), one run per side under the same guards. The Write over unread.txt runs on both and gives the same result; the files after exit, the denials, the result and the exit code match, and so do six of the seven tool_results. The seventh, Edit with replace_all, reads 'The file {ws}\\multi.txt has been updated. All occurrences were successfully replaced. (file state …)' on the comparator and '… has been updated successfully. (file state …)' on Ryuzi: that wording is Edit's and P22's, not this entry's."
 }

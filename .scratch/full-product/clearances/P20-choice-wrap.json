@@ -15,10 +15,11 @@
   "narrowed": {
     "ruleWords": "the comparator's rule for '{w1} {w2} --probe' is '{w1} {w2} *' (the words before the first option); Ryuzi's rule is the first word's ('{w1} *'), so the layout is checked with the comparator's rule given to the prompt. Deriving the multi-word rule is not part of this record. Unverified.",
     "commandGutter": "a command wider than the prompt is drawn after ' │ ' on each of its rows (rule83 row 30, rule100-80 rows 12 and 13); Ryuzi draws the command on one row after a space. Not delivered.",
-    "shortScreen": "at 80x24 the comparator leaves out the blank rows between the description and the command's top rule and between its bottom rule and the question; whether the width or the height drives this was not measured, so Ryuzi keeps them. Not delivered.",
+    "shortScreen": "the comparator leaves out the blank rows between the description and the command's top rule, and between its bottom rule and the question, on a short screen. The height drives this, not the width: at 120x24 they are left out and at 80x40 they are kept (evidence 4b11ba33-bbce-49d0-b2f8-0e71b9078923, cases wrap-120x24 and wrap-80x40, comparator only). The row count where this changes, between 25 and 39, is not measured, so Ryuzi keeps them at every size. Not delivered.",
     "editing": "typing in the rule input, and a rule input that exactly fills two rows, are not measured (the fixture's coverage); Ryuzi's rule input takes no keys and a full last row ends in '…' whatever the row count.",
     "autoChoice": "the comparator's choice 3 (auto mode) is left out (ADR 0025)."
   },
   "bootstrap": false,
-  "clearedBy": "workflow under owner delegation (2026-12-12)"
+  "clearedBy": "workflow under owner delegation (2026-12-12)",
+  "differential": "evidence 4b11ba33-bbce-49d0-b2f8-0e71b9078923 checked ca756ae, one run per side, refusing logger on 127.0.0.1:19220 that recorded only the driver's liveness checks, git egress guard with no stub line, no Credential Manager target added, comparator hash checked before and after; the comparator's user settings disable auto mode, so its prompts have Ryuzi's three choices. wrap-folder114 (a folder choice of 114 characters at 120x40) matches unfocused and focused. wrap-rule85 (a one-word command whose rule, '{w1} *', is 85 characters on both sides) matches: the label wraps '*' six cells in, the focused input wraps it to column 36 and the cursor cell is column 37. Only the command row differs, as narrowed.commandGutter says. wrap-80 (mkdir marker at 80x24, Down, Down, Up, Esc) matches in the choices, their wrap, the focus, the hint and the rows after Esc. The prompt keeps its two blank rows on Ryuzi (narrowed.shortScreen), so the rows above it sit two rows higher."
 }

@@ -18,7 +18,7 @@ Clearance: recorded
 
 Integrated: 0337d40c77f0315127c6b93f08745a56d4a18186 for P20's five clearances (P20, P20-interactive-prompts, P20-settings-rules, P20-interrupt-during-tool-call, P20-tool-blocks): the print tool loop, the interactive Bash and Edit prompts with fix round 2's choice wrap, settings rules, an interrupt during a tool call and the tool blocks, each with the rows its clearance narrows. Pending: Tab to amend and interactive plan mode (not delivered; both Delivery boxes stay open; plan mode's dialog and file names are ruled by ADR 0041's owner edit of 2026-12-12, D53); the environment update for a granted folder that is already a working directory (D48, ruled parity by ADR 0048 on 2026-12-12; it waits for C08's record of `digit2`'s request, and `P20-interactive-prompts.json`'s `unverified.environmentUpdate` is restated); the items under the comments' Unverified lists; and every other entry. Wave 10's clearances (P20-amend, P20-grant-update, P20-unread-write, P20-choice-wrap, P20-default-mode-and-cycle): pending; interactive plan mode (P20-plan-dialog) not delivered.
 
-Blocked by: [Milestone entry](../../../plans/README.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md). Wave 9's clearances cover only the entries their files name, each with its narrowed and unverified parts: [P20.json](../clearances/P20.json) (the print tool loop), [P20-settings-rules.json](../clearances/P20-settings-rules.json) (settings rules at the decision, print mode), [P20-interrupt-during-tool-call.json](../clearances/P20-interrupt-during-tool-call.json) (the interrupt during a tool call), [P20-tool-blocks.json](../clearances/P20-tool-blocks.json) (tool blocks in stream-json) and [P20-interactive-prompts.json](../clearances/P20-interactive-prompts.json) (the Bash prompt, its session rule, Esc during a call and the tool rows; amend, the mode cycle, the Edit prompt's rows, the ask-rule prompt and plan mode unverified there). Wave 10's clearances also cover only the entries their files name: [P20-amend.json](../clearances/P20-amend.json) (Tab to amend), [P20-grant-update.json](../clearances/P20-grant-update.json) (D48's update for the primary folder), [P20-unread-write.json](../clearances/P20-unread-write.json) (a Write over an unread file) [P20-choice-wrap.json](../clearances/P20-choice-wrap.json) (the label wrap and the rule input) and [P20-default-mode-and-cycle.json](../clearances/P20-default-mode-and-cycle.json) (a settings defaultMode in the shell, its footers and the Shift+Tab cycle); [P20-plan-dialog.json](../clearances/P20-plan-dialog.json) records why interactive plan mode stays blocked. Every other P20 entry stays blocked on its own clearance.
+Blocked by: [Milestone entry](../../../plans/README.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md). Wave 9's clearances cover only the entries their files name, each with its narrowed and unverified parts: [P20.json](../clearances/P20.json) (the print tool loop), [P20-settings-rules.json](../clearances/P20-settings-rules.json) (settings rules at the decision, print mode), [P20-interrupt-during-tool-call.json](../clearances/P20-interrupt-during-tool-call.json) (the interrupt during a tool call), [P20-tool-blocks.json](../clearances/P20-tool-blocks.json) (tool blocks in stream-json) and [P20-interactive-prompts.json](../clearances/P20-interactive-prompts.json) (the Bash prompt, its session rule, Esc during a call and the tool rows; amend, the mode cycle, the Edit prompt's rows, the ask-rule prompt and plan mode unverified there). Wave 10's clearances also cover only the entries their files name: [P20-amend.json](../clearances/P20-amend.json) (Tab to amend), [P20-grant-update.json](../clearances/P20-grant-update.json) (D48's update for the primary folder), [P20-unread-write.json](../clearances/P20-unread-write.json) (a Write over an unread file), [P20-choice-wrap.json](../clearances/P20-choice-wrap.json) (the label wrap and the rule input) and [P20-default-mode-and-cycle.json](../clearances/P20-default-mode-and-cycle.json) (a settings defaultMode in the shell, its footers and the Shift+Tab cycle); [P20-plan-dialog.json](../clearances/P20-plan-dialog.json) records why interactive plan mode stays blocked. Every other P20 entry stays blocked on its own clearance.
 
 ## Delivery
 
@@ -103,3 +103,66 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - [ADR 0048](../../../docs/adr/0048-announce-a-changed-working-directory-with-the-comparators-update.md) settles D48: the environment update after a folder grant is parity, also for a folder that is already a working directory. [P20-interactive-prompts.json](../clearances/P20-interactive-prompts.json)'s `unverified.environmentUpdate` is restated: Ryuzi sends the message for a new folder, so it is not "a kind Ryuzi does not send" (wave 9 report, finding 3). The third Delivery item is restated.
   - [ADR 0041](../../../docs/adr/0041-ask-and-approve-plans-without-the-hosted-check-or-auto-mode.md)'s owner edit settles D53: "Ready to code?" is the comparator's dialog without auto mode (parity), without its row-35 auto-mode notice (a deliberate difference), and plan file names keep the measured shape with Ryuzi's own word lists. A Delivery item is added for it. The points the edit leaves to C08 are queued in [ticket 08](08-characterize-action-authorization.md).
   - No code changes.
+- 2026-12-13, wave 10 (workflow under owner delegation), on `p20/w10-p20-amend-plan-mode-grant-update`, built on C08's merge `8798e32`:
+  - Commits.
+    - Round 1:
+      - `41d67ad` adds the tests first.
+      - `87a57e9` implements them: Tab to amend; D48's update for the primary folder; a Write over an unread file; the label wrap and the rule input's wrap and cursor cell.
+    - Round 2:
+      - `c263018` adds the tests first.
+      - `8b800ae` implements them: the shell starts in its settings' defaultMode; the acceptEdits, plan and dontAsk footers; Shift+Tab's cycle without auto mode.
+    - `ca756ae` fixes the one difference the differential found: the live not-run row's no-break space.
+    - The commit that adds this comment holds the records.
+  - Each round's tests failed before its implementation for the expected reason: missing behavior, and for round 2 the missing `Key::BackTab`.
+  - Clearances. These cover only what each file names:
+    - [P20-amend.json](../clearances/P20-amend.json)
+    - [P20-grant-update.json](../clearances/P20-grant-update.json)
+    - [P20-unread-write.json](../clearances/P20-unread-write.json)
+    - [P20-choice-wrap.json](../clearances/P20-choice-wrap.json)
+    - [P20-default-mode-and-cycle.json](../clearances/P20-default-mode-and-cycle.json)
+    - [P20-plan-dialog.json](../clearances/P20-plan-dialog.json) records why interactive plan mode is not delivered.
+  - Restated records:
+    - In [P20-interactive-prompts.json](../clearances/P20-interactive-prompts.json):
+      - `differences.footer` now says the comparator's '⏸ manual mode on · ? for shortcuts' is its default mode's footer, not auto mode's.
+      - Moved from unverified to delivered: `amend`, `modeCycle` and `environmentUpdate`, and `notDelivered.acceptEditsFooter`.
+      - Narrowed again: `startModes`, `planMode`, `ruleInput` and `editShortcut`.
+    - [P20.json](../clearances/P20.json)'s `narrowed.writeOverExisting` is lifted.
+  - Differential: evidence `4b11ba33-bbce-49d0-b2f8-0e71b9078923`. It checked `8b800ae` (the print cases, cycle, the start cases, amend-yes and amend-no run-1) and `ca756ae` (amend-no run-2, grant and the wrap cases).
+    - Conditions:
+      - One run per side.
+      - The comparator's user settings disable auto mode, so its prompts have Ryuzi's three choices.
+      - A refusing logger on 127.0.0.1:19220 recorded only the driver's liveness checks.
+      - The git egress guard logged nothing.
+      - No Credential Manager target was added.
+      - No probe process outlived its run.
+      - The comparator's hash was checked before the first probe and after the last.
+    - Amend: amend-yes and amend-no match in screens, requests and effects, after `ca756ae`.
+    - Grant: the update and its marker match byte for byte, and so does the plain string in the next request.
+    - Unread Write: the Write over unread.txt matches. The replace_all Edit's wording differs; that wording is P22's.
+    - Modes:
+      - The cycle and the three settings starts match their footers.
+      - Print mode: the acceptEdits sources, the overrides and a project bypassPermissions match.
+      - Print dontAsk and plan differ only as ADR 0025 decides.
+    - Wrap: wrap-folder114 and wrap-rule85 at 120x40 match, apart from narrowed.commandGutter. wrap-80 at 80x24 matches in its choices.
+    - Two comparator-only runs show that the screen's height, not its width, drops the prompt's blank rows (narrowed.shortScreen).
+  - Checks at `ca756ae`:
+    - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` are clean.
+    - `cargo test --locked` gives 663 passed, 0 failed, 111 ignored, with `RYUZI_TEST_ROOT`, `TEMP` and `TMP` under the probe root.
+    - The first full run failed 3 of tool_loop's 24 tests while other lanes ran probes on this machine. Its output was not kept. tool_loop alone then passed 24 of 24, and the second full run passed everything.
+    - The pseudo-console lanes were not run under the serial lock in this cycle.
+  - Delivery:
+    - The amend-no case covers the first box: a harmless Action, a target changed while it is pending, the new call's own prompt and its denial. Effects and correlated results match.
+    - The D48 box is delivered for the folder grant.
+    - Every box stays open for the verify phase.
+  - Unverified, with reasons in the clearances:
+    - Interactive plan mode and its "Ready to code?" dialog. ExitPlanMode is a deferred tool behind ToolSearch, and plan mode's instructions and plan file are not built, so the plan Delivery box stays open.
+    - A start in bypassPermissions, and `--permission-mode` acceptEdits, dontAsk or plan on the shell's command line.
+    - Shift+Tab inside a prompt.
+    - The default footer's '? for shortcuts' and ' · ← for agents'.
+    - Typing into the rule input.
+    - The command gutter.
+    - The short-screen blank rows.
+    - The comparator's multi-word rule.
+    - A second grant beyond grant-outside-and-repeat-120x40.
+    - The 'Overwrite file' prompt, which is P22's.
+  - Integrated stays pending.

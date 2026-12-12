@@ -18,5 +18,6 @@
     "readAndAddDir": "a grant through the Read or Write prompt's folder choice, and /add-dir, are not measured (the fixture's coverage)."
   },
   "bootstrap": false,
-  "clearedBy": "workflow under owner delegation (2026-12-12)"
+  "clearedBy": "workflow under owner delegation (2026-12-12)",
+  "differential": "evidence 4b11ba33-bbce-49d0-b2f8-0e71b9078923 checked ca756ae (case grant: mkdir m2, digit 2, then a second prompt), one run per side, refusing logger on 127.0.0.1:19220 that recorded only the driver's liveness checks, git egress guard with no stub line, no Credential Manager target added, comparator hash checked before and after; the comparator's user settings disable auto mode, so its prompts have Ryuzi's three choices. The request after the digit ends with the tool_result message and the system-role '# Environment update\\n - Additional working directories added:\\n  - {ws}' carrying the marker, and the next request keeps it in place as a plain string with the marker on the new prompt: both match the comparator's byte for byte after the workspace path is written as {ws}."
 }
