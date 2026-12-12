@@ -52,7 +52,7 @@ Wave 8 assignments, measured as a rider to entry 6 and as entries 7 to 13:
 Raised by the owner rulings of 2026-12-12, open:
 
 - [ ] Print, piped, mock `tool_use`, an untrusted Workspace: whether a project PreToolUse hook's `permissionDecision: allow` runs a call that has no allow rule, and whether a hook's other outputs take effect. This records the comparator only: Ryuzi does not run such a hook ([ADR 0052](../../../docs/adr/0052-do-not-run-untrusted-hooks-or-project-servers-in-print-mode.md), D54).
-- [ ] Print, piped, mock `tool_use`, a trusted Workspace ([ADR 0046](../../../docs/adr/0046-keep-the-comparators-extension-vocabulary-under-ryuzis-names.md)'s owner edit, D58): a PreToolUse hook's `permissionDecision` (`allow`, `deny`, `ask`) against a deny rule and against an ask rule for the same call.
+- [x] Print, piped, mock `tool_use`, a trusted Workspace ([ADR 0046](../../../docs/adr/0046-keep-the-comparators-extension-vocabulary-under-ryuzis-names.md)'s owner edit, D58): a PreToolUse hook's `permissionDecision` (`allow`, `deny`, `ask`) against a deny rule and against an ask rule for the same call: entry 14, for ticket 44.
 - [ ] Blocked: the same decisions under managed settings, which stay blocked until the orchestrator's end-of-parity pass ([delivery map](../../../plans/README.md)).
 
 ### Probe conditions
@@ -79,6 +79,14 @@ Wave 8 (entries 7 to 13) used the conditions above, with these differences:
 - Timed runs: entry 9's runs held the shared serial lock of the probe directory, so no other runner's timed probe overlapped them. Entry 10's times are observed only and were not run under the lock.
 - Cleanup: no Credential Manager target was created or removed. In entry 10, the default-timeout and plain 2 s timeout runs left Git Bash's `sleep.exe` in the job at exit, which the job's close ended; the run whose hook ignores signals left nothing. No other run left a process.
 - Hygiene: entry 10's captures needed no redaction. In entries 11 to 13's captures, the only hits were the copies of the `mcp-peer.exe` binary placed in entry 11's plugins, which held the account name; it was replaced in those copies, and `REDACTIONS.md` lists them. In the interactive captures, the mid-run copies of `.claude.json` and `sessions/{pid}.*` held the host name, replaced by `<host>`. No capture held content of the real profile.
+
+Wave 10 (entries 14 to 16) used the conditions above, with these differences:
+
+- Comparator: the SHA-256 matched the pin before every case and after the wave's last probe.
+- Environment: the dummy key ends `-c10w10probA` (same length as before). The proxy variables point at `127.0.0.1:19140`, this runner's port, where a logger refused every request with 403. Print runs did not connect to it.
+- Git egress guard in every run, as in wave 8; git is never on `PATH`. The stub logged no line in any run.
+- Untrusted print runs (entries 15 and 16) start with no `.claude.json` in the profile. Entry 16's user and `--settings` hooks run an owned copy of the hook script under the home directory, outside the workspace, by absolute path.
+- Timed runs: none. No case compares a millisecond bound, so no run held the serial lock; times are observed only.
 
 ### Entries
 
@@ -174,6 +182,14 @@ Wave 8 (entries 7 to 13) used the conditions above, with these differences:
    - `enabledPlugins` false, in user or project settings, unloads a `--plugin-dir` plugin (key `c10-plugin@inline`) and a marketplace plugin, and a project false overrides a user true. A project true loads a plugin installed at user scope when the user entry is absent. With no entry, the installed plugin stays off. Where it loads, `CLAUDE_PLUGIN_ROOT` is the marketplace source directory.
    - CLI install: `Successfully added marketplace: c10-market (declared in user settings)` and `Successfully installed plugin: c10-plugin@c10-market (scope: user)`, both exit 0. The user settings gain the marketplace and `enabledPlugins` true; the profile gains the same `plugins/` files as entry 7, without `projectPath`.
    - Negative path: no variant prints a notice on stdout or stderr or sends one to the model. The exit status is 0.
+14. **A PreToolUse hook's `permissionDecision` against a deny rule and an ask rule, print, trusted.** [pretooluse-decision-vs-deny-and-ask-rules-print](../../../fixtures/extensions/pretooluse-decision-vs-deny-and-ask-rules-print.json), evidence `cfa38bd1-e441-45f1-9faa-40ac9fe8ad7f`. This is the rule half of D58 that ticket 44's Delivery waits on.
+   - Invocation: `-p "Create the marker directory." --output-format stream-json --verbose --include-hook-events`. Mode: print, piped, default permission mode, trusted workspace. Precondition: the mock's first response is a Bash `tool_use` of `mkdir marker`. The project `.claude/settings.json` holds `permissions.deny` or `permissions.ask` with the single rule `Bash(mkdir marker)`, a PreToolUse hook (matcher `Bash`) that prints entry 10's `allow`, `deny` or `ask` JSON or nothing, and a PostToolUse hook. One more case puts the deny rule in `--disallowedTools` instead.
+   - The hook runs first in every case, a matching deny rule included, with entry 2's stdin and `permission_mode` `default`.
+   - Against a deny rule: `allow` and `ask` are refused with the rule's own result, `Permission to use Bash with command mkdir marker has been denied.` (`refused_by` rule, `source` config, `reason_type` rule), exactly as with no decision, and the same with `--disallowedTools`. Unlike the no-decision baseline, they emit no `system/permission_denied` record.
+   - Against an ask rule: `allow` and `ask` fall through to the rule. Print mode refuses it with `Claude requested permissions to use Bash, but you haven't granted it yet.` (`non_execution_kind` user-rejected, `source` config) and a `system/permission_denied` record with `decision_reason_type` rule. The hook's ask reason is not used, unlike entry 10's ask with an allow rule.
+   - `deny` against either rule: `PreToolUse:Bash hook error: c10 JSON deny reason` (`refused_by` hook), and its `systemMessage` shows as the informational `PreToolUse:Bash says: …`, sent nowhere.
+   - Output: `permission_denials` lists the call, the result is `Mock reply.` after two requests, no PostToolUse runs, nothing is created, stderr is empty and the exit status is 0 in every case.
+   - Negative path: every case is a refusal. Static reading agrees: a hook's allow or ask is checked against the rules, a deny rule wins, and an ask from the rule check hands the call to the permission pipeline, which print mode refuses.
 
 ### Raised for the owner
 
