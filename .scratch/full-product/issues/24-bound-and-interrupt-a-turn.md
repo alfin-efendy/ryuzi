@@ -110,3 +110,7 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
     - Persistent cases with no pseudo-console test of their own (the 401, the 429 without unified headers, the connection error, the connection reset, Esc during a 401 wait and a draft during a retry wait): compared on TestBackend and, on the pseudo console, by the differentials `dd4be1f8` and `29ff2c87`.
     - The comparator's animated window title during a Turn and its tip row in a resubmitted Turn (set aside before P10); color, the classic renderer and Windows Terminal itself; and the parts each clearance names.
   - Integrated stays pending: integration into `main`, the Integrated line and the gate Status cells are left to the owner's Integrate phase.
+- 2026-12-12, wave 9 fix round 1 (workflow under owner delegation), on `w9/tip`, observations from lanes TIP-print (evidence `a414516b-8060-4bc5-b9b8-b655d987048f`) and TIP-tui (evidence `53d0d221-7ba3-49c4-8961-5c946d03d137`), outside this round:
+  - The retry engine wraps the Anthropic adapter only, so the OpenAI path sends one request on a 401 or 500 ([ticket 23](23-stream-an-openai-reply.md)).
+  - With SystemRoot unset, the engine retries the Winsock failure 10106 as a connection error until the lane's 120 s timeout, where the comparator exits in about 0.4 s ([ticket 20](20-read-and-emit-a-single-print-result.md)).
+  - In the first TIP-tui run, the comparator did not exit on the second Ctrl+C in err401, and the harness ended it. The rerun under the lock matched.
