@@ -19,7 +19,7 @@ use super::cli::{self, OutputFormat, PrintOptions, Reopen};
 use super::failure::{self, connection_dropped};
 use super::selection;
 use super::session::{self, Opened, Opener};
-use crate::adapters::output::settings::PROJECT_FILE;
+use crate::adapters::output::settings::{LOCAL_FILE, PROJECT_FILE};
 use crate::adapters::output::temporary;
 use crate::application::chat::{Chat, Outgoing};
 use crate::application::retry::{Interrupt, Retrying};
@@ -604,8 +604,8 @@ fn remedy(key: &str, state_file: &str) -> String {
 pub fn withheld_plugin_notices(plugins: &[Plugin], key: &str, state_file: &str) -> Vec<String> {
     let remedy = remedy(key, state_file);
     let mut notices = Vec::new();
-    for plugin in plugins.iter().filter(|plugin| plugin.withheld(false)) {
-        let file = match plugin.enabled_by {
+    for plugin in plugins.iter().filter(|plugin| plugin.withheld()) {
+        let file = match plugin.enabled.by {
             Some(Scope::Local) => LOCAL_FILE,
             _ => PROJECT_FILE,
         };
@@ -625,9 +625,6 @@ pub fn withheld_plugin_notices(plugins: &[Plugin], key: &str, state_file: &str) 
     }
     notices
 }
-
-/// The local settings file of a Workspace, relative to it (ADR 0005).
-const LOCAL_FILE: &str = ".ryuzi/settings.local.json";
 
 /// The message for a prompt without text, if it has none.
 fn input_error(prompt: &str) -> Option<&'static str> {
@@ -956,35 +953,10 @@ fn json_line(json: &str) -> String {
 }
 
 /// Whether the comparator's writer escapes `c`: U+007F to U+009F, U+2028 and U+2029, and the
-/// format characters of its runtime's Unicode tables (evidence
-/// f9391fa4-092d-4289-bc24-c02191e9f370, x-all-sj and x-all-json, which cover every code point of
-/// the BMP and of planes 1 and 14; Unicode places no format character in the other planes).
+/// format characters of its runtime's Unicode tables. The other control characters have JSON's
+/// own escapes.
 fn is_escaped(c: char) -> bool {
-    const RANGES: [(char, char); 22] = [
-        ('\u{7F}', '\u{9F}'),
-        ('\u{AD}', '\u{AD}'),
-        ('\u{600}', '\u{605}'),
-        ('\u{61C}', '\u{61C}'),
-        ('\u{6DD}', '\u{6DD}'),
-        ('\u{70F}', '\u{70F}'),
-        ('\u{890}', '\u{891}'),
-        ('\u{8E2}', '\u{8E2}'),
-        ('\u{180E}', '\u{180E}'),
-        ('\u{200B}', '\u{200F}'),
-        ('\u{2028}', '\u{202E}'),
-        ('\u{2060}', '\u{2064}'),
-        ('\u{2066}', '\u{206F}'),
-        ('\u{FEFF}', '\u{FEFF}'),
-        ('\u{FFF9}', '\u{FFFB}'),
-        ('\u{110BD}', '\u{110BD}'),
-        ('\u{110CD}', '\u{110CD}'),
-        ('\u{13430}', '\u{1343F}'),
-        ('\u{1BCA0}', '\u{1BCA3}'),
-        ('\u{1D173}', '\u{1D17A}'),
-        ('\u{E0001}', '\u{E0001}'),
-        ('\u{E0020}', '\u{E007F}'),
-    ];
-    RANGES.iter().any(|(low, high)| (*low..=*high).contains(&c))
+    c >= ' ' && turn::is_control_or_format(c)
 }
 
 /// Whole milliseconds from `from` to `to`.
@@ -1192,11 +1164,11 @@ mod tests {
 
     #[test]
     fn withheld_plugins_name_their_hooks_servers_and_the_file_that_enables_them() {
-        use crate::domain::plugin::Source;
+        use crate::domain::plugin::{Enabled, Source};
         let remedy = "this workspace has not been trusted. Run Ryuzi interactively here once and \
                       accept the trust dialog, or set projects[\"D:/w\"].hasTrustDialogAccepted: \
                       true in f.";
-        let plugin = |name: &str, hooks, servers, enabled_by| Plugin {
+        let plugin = |name: &str, hooks, servers, by, by_user| Plugin {
             name: name.into(),
             source: Source::Market("m".into()),
             root: Default::default(),
@@ -1205,12 +1177,16 @@ mod tests {
             agents: Vec::new(),
             hooks,
             servers,
-            enabled_by: Some(enabled_by),
+            enabled: Enabled {
+                by: Some(by),
+                by_user,
+            },
         };
         let plugins = [
-            plugin("a", 1, 2, Scope::Project),
-            plugin("b", 3, 0, Scope::Local),
-            plugin("c", 1, 1, Scope::User),
+            plugin("a", 1, 2, Scope::Project, false),
+            plugin("b", 3, 0, Scope::Local, false),
+            plugin("c", 1, 1, Scope::User, true),
+            plugin("d", 1, 1, Scope::Project, true),
         ];
         assert_eq!(
             withheld_plugin_notices(&plugins, "D:/w", "f"),

@@ -610,10 +610,13 @@ fn an_untrusted_workspace_withholds_the_hooks_and_servers_of_a_plugin_it_enables
         assert!(!state.exists(), "{file}: a trust record was written");
     }
 
-    // Trusted, or enabled by the user's own file, or given on the command line: no line.
+    // Trusted, or enabled by the user's own file (alone, or with the Workspace's file enabling it
+    // too), or given on the command line: no line.
     let quiet = [
         prepared(true, Some("settings.json"), false),
         prepared(false, None, true),
+        prepared(false, Some("settings.json"), true),
+        prepared(false, Some("settings.local.json"), true),
     ];
     for dirs in &quiet {
         let (text, _) = text_and_stream_json(dirs, &[]);
@@ -629,4 +632,411 @@ fn an_untrusted_workspace_withholds_the_hooks_and_servers_of_a_plugin_it_enables
         (text.stdout.as_str(), text.stderr.as_str()),
         ("Mock reply.\n", "")
     );
+}
+
+/// What a CLI form wrote: stdout, stderr and the exit status.
+fn cli_output(dirs: &FreshDirs, argv: &[&str]) -> (String, String, Option<i32>) {
+    let output = run(&mut command(dirs, argv));
+    (
+        String::from_utf8(output.stdout).unwrap(),
+        String::from_utf8(output.stderr).unwrap(),
+        output.status.code(),
+    )
+}
+
+const ADD: [&str; 4] = ["plugin", "marketplace", "add", "./c10-market"];
+const INSTALL: [&str; 3] = ["plugin", "install", "c10-plugin@c10-market"];
+
+/// Gives the marketplace's plugin a manifest with `version`, or without one.
+fn set_version(dirs: &FreshDirs, version: Option<&str>) {
+    let manifest = dirs
+        .workspace
+        .join(r"c10-market\plugins\c10-plugin\.ryuzi-plugin\plugin.json");
+    let version = version.map_or(String::new(), |version| {
+        format!(", \"version\": {}", quote(version))
+    });
+    fs::write(manifest, format!("{{\"name\": \"c10-plugin\"{version}}}")).unwrap();
+}
+
+/// Batch B of evidence 2d8470be-a9e6-41ba-8299-52f8784963d2 (cases b01 to b05 and b13): an
+/// install's copy is at `cache/{market}/{plugin}/{version}`, each part one plain folder name, so a
+/// version that names parent folders stays inside the cache. The record keeps the version as the
+/// manifest gives it, and a plugin without one is at `unknown`.
+#[test]
+fn an_install_copies_the_plugin_inside_the_cache() {
+    let cases = [
+        (Some("1.0.0+build"), "1.0.0-build", "1.0.0+build"),
+        (
+            Some(r"..\..\..\escaped"),
+            "..-..-..-escaped",
+            r"..\..\..\escaped",
+        ),
+        (Some(".."), "-", ".."),
+        (Some("../../x/y"), "..-..-x-y", "../../x/y"),
+        (None, "unknown", "unknown"),
+    ];
+    for (version, folder, recorded) in cases {
+        let dirs = FreshDirs::new();
+        write_market(&dirs.workspace);
+        set_version(&dirs, version);
+        cli(&dirs, &ADD, &[]);
+        let workspace_before = dirs.entries("workspace");
+        let installed = cli(&dirs, &INSTALL, &[]);
+        assert_eq!(
+            installed,
+            "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: \
+             c10-plugin@c10-market (scope: user)\n"
+        );
+        let profile = dirs.dir("config");
+        let cache = profile
+            .join(r"plugins\cache\c10-market\c10-plugin")
+            .join(folder);
+        let record =
+            &plugin_file(&dirs, "installed_plugins.json")["plugins"]["c10-plugin@c10-market"][0];
+        assert_eq!(
+            record["installPath"].str(),
+            cache.to_string_lossy(),
+            "{version:?}"
+        );
+        assert_eq!(record["version"].str(), recorded, "{version:?}");
+        assert!(
+            cache.join(r".ryuzi-plugin\plugin.json").is_file(),
+            "{version:?}"
+        );
+        // Nothing outside the cache gained an entry.
+        let outside: Vec<String> = dirs
+            .entries("config")
+            .into_iter()
+            .filter(|entry| !entry.starts_with("plugins/cache/"))
+            .collect();
+        assert_eq!(
+            outside,
+            [
+                "plugins/",
+                "plugins/installed_plugins.json",
+                "plugins/known_marketplaces.json",
+                "plugins/marketplaces/",
+                "settings.json"
+            ],
+            "{version:?}"
+        );
+        let cached: Vec<String> = dirs
+            .entries("config")
+            .into_iter()
+            .filter_map(|entry| Some(entry.strip_prefix("plugins/cache/")?.to_owned()))
+            .filter(|entry| entry.matches('/').count() <= 3 && entry.ends_with('/'))
+            .collect();
+        assert_eq!(
+            cached,
+            [
+                "c10-market/".to_owned(),
+                "c10-market/c10-plugin/".to_owned(),
+                format!("c10-market/c10-plugin/{folder}/"),
+            ],
+            "{version:?}"
+        );
+        assert_eq!(dirs.entries("workspace"), workspace_before, "{version:?}");
+    }
+
+    // Names with a dot: the marketplace's and the plugin's folders have '-' for it.
+    let dirs = FreshDirs::new();
+    write_market(&dirs.workspace);
+    let market = dirs
+        .workspace
+        .join(r"c10-market\.ryuzi-plugin\marketplace.json");
+    let text = fs::read_to_string(&market).unwrap();
+    let text = text.replace("\"c10-market\"", "\"my.market\"");
+    fs::write(
+        &market,
+        text.replace("\"name\": \"c10-plugin\"", "\"name\": \"c10.plugin\""),
+    )
+    .unwrap();
+    let manifest = dirs
+        .workspace
+        .join(r"c10-market\plugins\c10-plugin\.ryuzi-plugin\plugin.json");
+    fs::write(
+        manifest,
+        "{\"name\": \"c10.plugin\", \"version\": \"0.0.1\"}",
+    )
+    .unwrap();
+    cli(&dirs, &ADD, &[]);
+    cli(&dirs, &["plugin", "install", "c10.plugin@my.market"], &[]);
+    let cache = dirs
+        .dir("config")
+        .join(r"plugins\cache\my-market\c10-plugin\0.0.1");
+    assert!(cache.join(r".ryuzi-plugin\plugin.json").is_file());
+}
+
+/// Batch B, cases b06 and b07: an `installed_plugins.json` that is not JSON, or JSON but not an
+/// object, is kept byte for byte as `installed_plugins.unreadable.{date}.{first 12 hex digits of
+/// its SHA-256}.kept`, and the file is written anew with only the new install; the install
+/// succeeds. The digests are the comparator's names for the same bytes.
+#[test]
+fn an_unreadable_installed_plugins_file_is_kept_before_it_is_replaced() {
+    let cases = [
+        (
+            "{\n  \"version\": 2,\n  \"plugins\": {\n    \"other@m\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"x\",\n        \"version\": \"1\"\n      }\n    ],\n  }\n}",
+            "81d3455c55dd",
+        ),
+        ("[1, 2]", "3a316d6d3226"),
+    ];
+    for (bytes, digest) in cases {
+        let dirs = FreshDirs::new();
+        write_market(&dirs.workspace);
+        cli(&dirs, &ADD, &[]);
+        let plugins = dirs.dir("config").join("plugins");
+        fs::write(plugins.join("installed_plugins.json"), bytes).unwrap();
+        cli(&dirs, &INSTALL, &[]);
+
+        let installed = plugin_file(&dirs, "installed_plugins.json");
+        assert_eq!(
+            names(&installed["plugins"]),
+            ["c10-plugin@c10-market"],
+            "{bytes}"
+        );
+        let date = &installed["plugins"]["c10-plugin@c10-market"][0]["installedAt"].str()[..10];
+        let kept = plugins.join(format!("installed_plugins.unreadable.{date}.{digest}.kept"));
+        assert_eq!(fs::read_to_string(&kept).unwrap(), bytes);
+        let files: Vec<String> = common::entries_of(&plugins)
+            .into_iter()
+            .filter(|entry| !entry.contains('/'))
+            .collect();
+        assert_eq!(files.len(), 3, "{files:?}");
+    }
+}
+
+/// Batch B, cases b08 and b09: a `known_marketplaces.json` that is not JSON refuses the add and
+/// the install with the parser's words, exit status 1, and leaves every file as it was.
+#[test]
+fn an_unreadable_known_marketplaces_file_refuses_and_stays() {
+    let dirs = FreshDirs::new();
+    write_market(&dirs.workspace);
+    let plugins = dirs.dir("config").join("plugins");
+    fs::create_dir_all(&plugins).unwrap();
+    let known = "{\n  \"other\": {\"source\": {\"source\": \"directory\", \"path\": \"x\"}},\n}";
+    fs::write(plugins.join("known_marketplaces.json"), known).unwrap();
+    let before = dirs.entries("config");
+    assert_eq!(
+        cli_output(&dirs, &ADD),
+        (
+            "Adding marketplace…\n".to_owned(),
+            "× Failed to add marketplace: Failed to load marketplace configuration: JSON Parse \
+             error: Property name must be a string literal\n"
+                .to_owned(),
+            Some(1)
+        )
+    );
+    assert_eq!(dirs.entries("config"), before);
+    assert_eq!(
+        fs::read_to_string(plugins.join("known_marketplaces.json")).unwrap(),
+        known
+    );
+
+    let dirs = FreshDirs::new();
+    write_market(&dirs.workspace);
+    cli(&dirs, &ADD, &[]);
+    let plugins = dirs.dir("config").join("plugins");
+    fs::write(plugins.join("known_marketplaces.json"), "{,}").unwrap();
+    let before = dirs.entries("config");
+    assert_eq!(
+        cli_output(&dirs, &INSTALL),
+        (
+            "Installing plugin \"c10-plugin@c10-market\"...\n".to_owned(),
+            "× Failed to install plugin \"c10-plugin@c10-market\": Failed to load marketplace \
+             configuration: JSON Parse error: Expected '}'\n"
+                .to_owned(),
+            Some(1)
+        )
+    );
+    assert_eq!(dirs.entries("config"), before);
+    assert_eq!(
+        fs::read_to_string(plugins.join("known_marketplaces.json")).unwrap(),
+        "{,}"
+    );
+}
+
+/// Batch B, cases b10, b11, b12 and b14 to b17: what the forms say when they change nothing, or
+/// less than they would, with Ryuzi's names (ADR 0003, ADR 0046).
+#[test]
+fn the_plugin_forms_say_why_they_change_nothing() {
+    // b14: an unknown plugin; b15: no marketplace added, and no profile folder made.
+    let dirs = FreshDirs::new();
+    write_market(&dirs.workspace);
+    let refused = |key: &str, name: &str| {
+        (
+            format!("Installing plugin \"{key}\"...\n"),
+            format!(
+                "× Failed to install plugin \"{key}\": Plugin \"{name}\" not found in marketplace \
+                 \"c10-market\". Your local copy may be out of date — try `ryuzi plugin \
+                 marketplace update c10-market`.\n"
+            ),
+            Some(1),
+        )
+    };
+    assert_eq!(
+        cli_output(&dirs, &INSTALL),
+        refused("c10-plugin@c10-market", "c10-plugin")
+    );
+    assert!(plugin_entries(&dirs).is_empty());
+    cli(&dirs, &ADD, &[]);
+    let before = dirs.entries("config");
+    assert_eq!(
+        cli_output(&dirs, &["plugin", "install", "nope@c10-market"]),
+        refused("nope@c10-market", "nope")
+    );
+    assert_eq!(dirs.entries("config"), before);
+
+    // b17: the same marketplace again changes nothing.
+    let known = fs::read(dirs.dir("config").join(r"plugins\known_marketplaces.json")).unwrap();
+    assert_eq!(
+        cli(&dirs, &ADD, &[]),
+        "Adding marketplace…√ Marketplace 'c10-market' already on disk — declared in user \
+         settings\n"
+    );
+    assert_eq!(dirs.entries("config"), before);
+    let again = fs::read(dirs.dir("config").join(r"plugins\known_marketplaces.json")).unwrap();
+    assert_eq!(again, known);
+
+    // b16: a folder without a marketplace manifest, after the marketplaces folder is made.
+    let dirs = FreshDirs::new();
+    fs::create_dir(dirs.workspace.join("nothing")).unwrap();
+    let manifest = dirs
+        .workspace
+        .join(r"nothing\.ryuzi-plugin\marketplace.json");
+    assert_eq!(
+        cli_output(&dirs, &["plugin", "marketplace", "add", "./nothing"]),
+        (
+            "Adding marketplace…\n".to_owned(),
+            format!(
+                "× Failed to add marketplace: Marketplace file not found at {}\n",
+                manifest.display()
+            ),
+            Some(1)
+        )
+    );
+    assert_eq!(plugin_entries(&dirs), ["plugins/", "plugins/marketplaces/"]);
+
+    // b12: project settings that are not JSON refuse before anything is written.
+    let dirs = FreshDirs::new();
+    write_market(&dirs.workspace);
+    cli(&dirs, &ADD, &[]);
+    let project = dirs.workspace.join(r".ryuzi\settings.json");
+    fs::create_dir_all(project.parent().unwrap()).unwrap();
+    fs::write(&project, "{").unwrap();
+    let before = dirs.entries("config");
+    let mut argv = INSTALL.to_vec();
+    argv.extend(["--scope", "project"]);
+    assert_eq!(
+        cli_output(&dirs, &argv),
+        (
+            "Installing plugin \"c10-plugin@c10-market\"...\n".to_owned(),
+            format!(
+                "× Failed to install plugin \"c10-plugin@c10-market\": Failed to update settings: \
+                 Invalid JSON syntax in settings file at {}\n",
+                project.display()
+            ),
+            Some(1)
+        )
+    );
+    assert_eq!(dirs.entries("config"), before);
+    assert_eq!(fs::read_to_string(&project).unwrap(), "{");
+
+    // b11: user settings that are JSON but not an object: installed, the file written back with
+    // the value it holds, and a warning.
+    let dirs = FreshDirs::new();
+    write_market(&dirs.workspace);
+    cli(&dirs, &ADD, &[]);
+    let user = dirs.dir("config").join("settings.json");
+    fs::write(&user, "[]").unwrap();
+    assert_eq!(
+        cli(&dirs, &INSTALL, &[]),
+        format!(
+            "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: \
+             c10-plugin@c10-market (scope: user)\n‼ {} does not load (it is not a JSON object), \
+             so Ryuzi ignores the whole file, including anything this command wrote there. Fix \
+             the file, then run this command again if its change is missing. If a newer Ryuzi \
+             wrote the file, update Ryuzi instead.\n",
+            user.display()
+        )
+    );
+    assert_eq!(fs::read_to_string(&user).unwrap(), "[]\n");
+    assert!(dirs
+        .dir("config")
+        .join(r"plugins\cache\c10-market\c10-plugin\0.0.1")
+        .is_dir());
+
+    // b10: a second install at the same scope changes nothing, not even the copy.
+    let dirs = FreshDirs::new();
+    add_and_install(&dirs, "user");
+    let cache = dirs
+        .dir("config")
+        .join(r"plugins\cache\c10-market\c10-plugin\0.0.1");
+    fs::write(cache.join("stale.txt"), "stale\n").unwrap();
+    let source = dirs.workspace.join(r"c10-market\plugins\c10-plugin");
+    fs::write(
+        source.join(r"commands\hello.md"),
+        "---\ndescription: Changed\n---\nChanged.\n",
+    )
+    .unwrap();
+    let before = dirs.entries("config");
+    let installed = fs::read(dirs.dir("config").join(r"plugins\installed_plugins.json")).unwrap();
+    assert_eq!(
+        cli(&dirs, &INSTALL, &[]),
+        format!(
+            "Installing plugin \"c10-plugin@c10-market\"...√ Plugin \"c10-plugin@c10-market\" is \
+             already installed (scope: user) — it loads in place from {}, so edits there take \
+             effect at the next session start or /reload-plugins\n",
+            source.display()
+        )
+    );
+    assert_eq!(dirs.entries("config"), before);
+    let again = fs::read(dirs.dir("config").join(r"plugins\installed_plugins.json")).unwrap();
+    assert_eq!(again, installed);
+    assert_ne!(
+        fs::read_to_string(cache.join(r"commands\hello.md")).unwrap(),
+        "---\ndescription: Changed\n---\nChanged.\n"
+    );
+}
+
+/// A copy that a fresh install replaces loses the files the plugin no longer has, and a linked
+/// folder in the plugin is copied as a folder.
+#[test]
+fn an_install_replaces_a_stale_copy_whole() {
+    let dirs = FreshDirs::new();
+    write_market(&dirs.workspace);
+    cli(&dirs, &ADD, &[]);
+    let cache = dirs
+        .dir("config")
+        .join(r"plugins\cache\c10-market\c10-plugin\0.0.1");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join("stale.txt"), "stale\n").unwrap();
+    let source = dirs.workspace.join(r"c10-market\plugins\c10-plugin");
+    let linked = dirs.workspace.join("linked-agents");
+    fs::create_dir(&linked).unwrap();
+    fs::write(
+        linked.join("helper.md"),
+        "---\nname: helper\ndescription: Helps\n---\nHelp.\n",
+    )
+    .unwrap();
+    let link = source.join("extra");
+    #[cfg(windows)]
+    let symlinked = std::os::windows::fs::symlink_dir(&linked, &link).is_ok();
+    #[cfg(not(windows))]
+    let symlinked = std::os::unix::fs::symlink(&linked, &link).is_ok();
+    cli(&dirs, &INSTALL, &[]);
+
+    assert!(!cache.join("stale.txt").exists());
+    assert!(cache.join(r".ryuzi-plugin\plugin.json").is_file());
+    if symlinked {
+        assert!(cache.join(r"extra\helper.md").is_file());
+        assert!(!fs::symlink_metadata(cache.join("extra"))
+            .unwrap()
+            .is_symlink());
+    }
+    // No partial copy is left beside it.
+    let beside: Vec<String> = common::entries_of(cache.parent().unwrap())
+        .into_iter()
+        .filter(|entry| !entry.trim_end_matches('/').contains('/'))
+        .collect();
+    assert_eq!(beside, ["0.0.1/"]);
 }

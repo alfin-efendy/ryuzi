@@ -1,15 +1,20 @@
 //! Plugins (ADR 0046): a folder with a manifest, `.ryuzi-plugin/plugin.json`, whose commands,
 //! skills and agents a launch registers under the plugin's name, from a `--plugin-dir` option or
-//! from a marketplace it was installed from; which settings file enables it; why one fails to
-//! load; and which hooks and MCP servers an untrusted Workspace's own settings withhold in print
-//! mode (ADR 0052). Reading a plugin runs none of its code
+//! from a marketplace it was installed from; which settings files enable it; why one fails to
+//! load; where an install keeps its copy; and which hooks and MCP servers an untrusted Workspace's
+//! own settings withhold in print mode (ADR 0052). Reading a plugin runs none of its code
 //! (fixtures/extensions/plugin-dir-print.json, plugin-dir-120x40.json,
 //! enabled-plugins-and-disable-all-hooks-print.json).
 
+pub mod json;
+
 use std::path::PathBuf;
+
+use unicode_segmentation::UnicodeSegmentation;
 
 use super::agent::Agent;
 use super::command::{Command, Origin};
+use super::turn::{is_control_or_format, is_whitespace};
 
 /// Where a plugin comes from, which names its key: `{name}@inline` or `{name}@{market}`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,13 +53,22 @@ impl Scope {
     }
 }
 
+/// What the settings files say about a plugin a launch loads.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Enabled {
+    /// The file whose `enabledPlugins` value decides, if one has a value.
+    pub by: Option<Scope>,
+    /// Whether the user's own file has true for it.
+    pub by_user: bool,
+}
+
 /// A plugin a launch loads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plugin {
     pub name: String,
     pub source: Source,
-    /// The folder it is read from: the `--plugin-dir` folder, or the plugin's folder in a
-    /// directory marketplace.
+    /// The folder it is read from: the `--plugin-dir` folder, the plugin's folder in a directory
+    /// marketplace, or its install's copy.
     pub root: PathBuf,
     pub version: Option<String>,
     /// Its commands and skills, as the menu lists them.
@@ -63,8 +77,7 @@ pub struct Plugin {
     /// The hook commands and the MCP servers it declares.
     pub hooks: usize,
     pub servers: usize,
-    /// The settings file whose `enabledPlugins` value enables it, if one does.
-    pub enabled_by: Option<Scope>,
+    pub enabled: Enabled,
 }
 
 impl Plugin {
@@ -72,15 +85,46 @@ impl Plugin {
         format!("{}@{}", self.name, self.source.suffix())
     }
 
-    /// Whether print mode withholds its hooks and MCP servers (ADR 0052): the Workspace is not
-    /// trusted and only its own project or local settings file enables the plugin. A
-    /// `--plugin-dir` plugin comes from the command line, and a value in the user's file is the
-    /// user's own.
-    pub fn withheld(&self, trusted: bool) -> bool {
-        !trusted
-            && self.source != Source::Inline
-            && matches!(self.enabled_by, Some(Scope::Project | Scope::Local))
+    /// Whether print mode in an untrusted Workspace withholds its hooks and MCP servers
+    /// (ADR 0052): only the Workspace's own project or local settings file enables the plugin. A
+    /// `--plugin-dir` plugin comes from the command line, and a true in the user's file is the
+    /// user's own, whatever a Workspace file says as well.
+    pub fn withheld(&self) -> bool {
+        self.source != Source::Inline
+            && !self.enabled.by_user
+            && matches!(self.enabled.by, Some(Scope::Project | Scope::Local))
     }
+}
+
+/// Each settings file's `enabledPlugins` entries, with the file's scope.
+pub type EnabledPlugins = [(Scope, Vec<(String, bool)>)];
+
+/// The `enabledPlugins` value that decides `key`, with the file it comes from: the local file's,
+/// else the project file's, else the user file's.
+pub fn deciding(values: &EnabledPlugins, key: &str) -> Option<(Scope, bool)> {
+    [Scope::Local, Scope::Project, Scope::User]
+        .into_iter()
+        .find_map(|scope| Some((scope, value(values, scope, key)?)))
+}
+
+fn value(values: &EnabledPlugins, scope: Scope, key: &str) -> Option<bool> {
+    let (_, entries) = values.iter().find(|(file, _)| *file == scope)?;
+    let (_, value) = entries.iter().find(|(name, _)| name == key)?;
+    Some(*value)
+}
+
+/// Whether a launch loads the plugin `key` from `source`, and what enables it: a `--plugin-dir`
+/// plugin loads unless the deciding value is false, an installed one only when it is true.
+pub fn enabled(values: &EnabledPlugins, source: &Source, key: &str) -> Option<Enabled> {
+    let deciding = deciding(values, key);
+    let loads = match source {
+        Source::Inline => deciding.is_none_or(|(_, on)| on),
+        Source::Market(_) => deciding.is_some_and(|(_, on)| on),
+    };
+    loads.then(|| Enabled {
+        by: deciding.map(|(scope, _)| scope),
+        by_user: value(values, Scope::User, key) == Some(true),
+    })
 }
 
 /// A plugin that did not load, as system/init's plugin_errors reports it.
@@ -93,7 +137,9 @@ pub struct Failure {
 }
 
 impl Failure {
-    /// A manifest that is not valid JSON, named by its folder `name`, with the parser's `detail`.
+    /// A manifest that is not valid JSON, in the folder `name`, with the parser's `detail`
+    /// (json::parse's words), as the comparator shows it (evidence
+    /// 2d8470be-a9e6-41ba-8299-52f8784963d2, batch A).
     pub fn corrupt_manifest(
         plugin: String,
         name: &str,
@@ -101,15 +147,76 @@ impl Failure {
         detail: &str,
         root: PathBuf,
     ) -> Failure {
+        let text = format!(
+            "Plugin {name} has a corrupt manifest file at {manifest}.\n\n\
+             JSON parse error: JSON Parse error: {detail}"
+        );
         Failure {
             plugin,
-            message: format!(
-                "Failed to load plugin: Plugin {name} has a corrupt manifest file at {manifest}. \
-                 JSON parse error: JSON Parse error: {detail}"
-            ),
+            message: format!("Failed to load plugin: {}", shown(&text)),
             path: root,
         }
     }
+}
+
+/// The longest text a failure's message shows, in UTF-16 units, before it is cut and ends with
+/// '…'.
+const SHOWN: usize = 500;
+
+/// `text` as the comparator shows a plugin's failure, as measured (evidence
+/// 2d8470be-a9e6-41ba-8299-52f8784963d2, batch A): a '?' and what follows it up to whitespace or
+/// a quote are left out; an ANSI CSI sequence is left out; every control and format character,
+/// U+2028 and U+2029 is a space; a backtick is a quote; a combining mark on punctuation is left
+/// out (measured for U+0301 after a quote); runs of spaces are one; the ends are trimmed; and a
+/// text over 500 units is cut there and ends with '…'.
+fn shown(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '?' => {
+                while chars
+                    .next_if(|&c| !is_whitespace(c) && c != '"' && c != '\'')
+                    .is_some()
+                {}
+            }
+            '\u{1B}' if chars.peek() == Some(&'[') => {
+                chars.next();
+                while chars
+                    .next_if(|c| ('\u{20}'..='\u{3F}').contains(c))
+                    .is_some()
+                {}
+                chars.next_if(|c| ('\u{40}'..='\u{7E}').contains(c));
+            }
+            '`' => out.push('\''),
+            c if is_control_or_format(c) => out.push(' '),
+            c => out.push(c),
+        }
+    }
+    let mut kept = String::with_capacity(out.len());
+    for cluster in out.graphemes(true) {
+        match cluster.chars().next() {
+            Some(first) if first.is_ascii_punctuation() => kept.push(first),
+            _ => kept.push_str(cluster),
+        }
+    }
+    let mut collapsed = String::with_capacity(kept.len());
+    for c in kept.trim_matches(' ').chars() {
+        if !(c == ' ' && collapsed.ends_with(' ')) {
+            collapsed.push(c);
+        }
+    }
+    let mut units = 0;
+    let mut cut = String::with_capacity(collapsed.len());
+    for c in collapsed.chars() {
+        units += c.len_utf16();
+        if units > SHOWN {
+            cut.push('…');
+            return cut;
+        }
+        cut.push(c);
+    }
+    cut
 }
 
 /// What a launch loaded: its plugins, in the order of the options and then of the installed
@@ -137,16 +244,53 @@ impl Inventory {
     }
 }
 
-/// The `enabledPlugins` value that decides `key`, with the file it comes from: the local file's,
-/// else the project file's, else the user file's. `values` holds each file's entries.
-pub fn deciding(values: &[(Scope, Vec<(String, bool)>)], key: &str) -> Option<(Scope, bool)> {
-    [Scope::Local, Scope::Project, Scope::User]
-        .into_iter()
-        .find_map(|scope| {
-            let (_, entries) = values.iter().find(|(file, _)| *file == scope)?;
-            let (_, value) = entries.iter().find(|(name, _)| name == key)?;
-            Some((scope, *value))
-        })
+/// The folder, under the profile's `plugins/cache`, of an install of the plugin `name` from the
+/// marketplace `market` at `version`: `{market}/{name}/{version}`, each part one plain folder name
+/// (evidence 2d8470be-a9e6-41ba-8299-52f8784963d2, batch B). In the two names every character but
+/// an ASCII letter, digit, '-' and '_' is '-'; in the version '.' is kept too, and a version of
+/// dots only is '-'. A plugin without a version is at `unknown`.
+pub fn cache_folder(market: &str, name: &str, version: Option<&str>) -> PathBuf {
+    let plain = |text: &str, keep: &[char]| -> String {
+        text.chars()
+            .map(|c| match c.is_ascii_alphanumeric() || keep.contains(&c) {
+                true => c,
+                false => '-',
+            })
+            .collect()
+    };
+    let version = match version {
+        None => "unknown".to_owned(),
+        Some(version) => match plain(version, &['-', '_', '.']) {
+            dots if dots.chars().all(|c| c == '.') => "-".to_owned(),
+            version => version,
+        },
+    };
+    [
+        plain(market, &['-', '_']),
+        plain(name, &['-', '_']),
+        version,
+    ]
+    .iter()
+    .collect()
+}
+
+/// Why a `plugin` form changed nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refusal {
+    /// `known_marketplaces.json` is not JSON: the parser's words.
+    Marketplaces(String),
+    /// `known_marketplaces.json` is JSON but not an object.
+    MarketplacesShape,
+    /// The folder has no marketplace manifest at this path.
+    NoMarketplaceFile(PathBuf),
+    /// The marketplace manifest at this path is not a JSON object with a name.
+    MarketplaceFile(PathBuf),
+    /// The marketplace or the plugin is not known.
+    NotFound { plugin: String, market: String },
+    /// The settings file at this path is not JSON.
+    Settings(PathBuf),
+    /// A file could not be read or written: the system's words.
+    Io(String),
 }
 
 /// A plugin's command `name` (subfolders joined with ':'), named and described as the menu lists
@@ -180,88 +324,49 @@ pub fn agent(plugin: &str, agent: Agent) -> Agent {
     }
 }
 
-/// JavaScriptCore's words for why `text` is not JSON, from where a stricter reader stopped: byte
-/// `at`, `eof` when the text ended first. Where an object expects a property name the engine
-/// says so, whatever stands there (measured: `{ "name": "c10-plugin", ` and its end); at another
-/// end of the text and at another token, its other two messages (static knowledge, unmeasured).
-pub fn parse_error_detail(text: &str, at: usize, eof: bool) -> String {
-    let at = at.min(text.len());
-    let mut open = Vec::new();
-    let mut last = None;
-    let mut in_string = false;
-    let mut escaped = false;
-    for c in text[..at].chars() {
-        if in_string {
-            match (escaped, c) {
-                (true, _) => escaped = false,
-                (false, '\\') => escaped = true,
-                (false, '"') => in_string = false,
-                _ => {}
-            }
-            continue;
-        }
-        match c {
-            '"' => in_string = true,
-            '{' | '[' => open.push(c),
-            '}' | ']' => {
-                open.pop();
-            }
-            _ => {}
-        }
-        if !c.is_whitespace() {
-            last = Some(c);
-        }
-    }
-    let wants_name = open.last() == Some(&'{') && matches!(last, Some('{' | ','));
-    if wants_name && !in_string {
-        return "Property name must be a string literal".into();
-    }
-    if eof {
-        return "Unexpected EOF".into();
-    }
-    match text[at..].chars().next() {
-        Some(token) => format!("Unrecognized token '{token}'"),
-        None => "Unexpected EOF".into(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const KEY: &str = "c10-plugin@c10-market";
+
+    fn values(
+        user: Option<bool>,
+        project: Option<bool>,
+        local: Option<bool>,
+    ) -> Vec<(Scope, Vec<(String, bool)>)> {
+        [
+            (Scope::User, user),
+            (Scope::Project, project),
+            (Scope::Local, local),
+        ]
+        .into_iter()
+        .map(|(scope, value)| {
+            let entries = value.map(|on| (KEY.to_owned(), on)).into_iter().collect();
+            (scope, entries)
+        })
+        .collect()
+    }
+
     #[test]
     fn the_nearest_file_with_a_value_decides() {
-        let key = "c10-plugin@c10-market";
-        let values = |user: Option<bool>, project: Option<bool>, local: Option<bool>| {
-            [
-                (Scope::User, user),
-                (Scope::Project, project),
-                (Scope::Local, local),
-            ]
-            .into_iter()
-            .map(|(scope, value)| {
-                let entries = value.map(|on| (key.to_owned(), on)).into_iter().collect();
-                (scope, entries)
-            })
-            .collect::<Vec<_>>()
-        };
         assert_eq!(
-            deciding(&values(Some(true), None, None), key),
+            deciding(&values(Some(true), None, None), KEY),
             Some((Scope::User, true))
         );
         assert_eq!(
-            deciding(&values(Some(true), Some(false), None), key),
+            deciding(&values(Some(true), Some(false), None), KEY),
             Some((Scope::Project, false))
         );
         assert_eq!(
-            deciding(&values(None, Some(true), None), key),
+            deciding(&values(None, Some(true), None), KEY),
             Some((Scope::Project, true))
         );
         assert_eq!(
-            deciding(&values(Some(false), Some(false), Some(true)), key),
+            deciding(&values(Some(false), Some(false), Some(true)), KEY),
             Some((Scope::Local, true))
         );
-        assert_eq!(deciding(&values(None, None, None), key), None);
+        assert_eq!(deciding(&values(None, None, None), KEY), None);
         assert_eq!(
             deciding(&values(Some(true), None, None), "other@inline"),
             None
@@ -269,45 +374,216 @@ mod tests {
     }
 
     #[test]
-    fn a_property_name_where_an_object_expects_one() {
-        // plugin-dir-print.json's invalid manifest, which ends after the comma.
-        let text = "{ \"name\": \"c10-plugin\", \n";
+    fn an_installed_plugin_needs_a_true_and_an_inline_one_no_false() {
+        let market = Source::Market("c10-market".into());
+        assert_eq!(enabled(&values(None, None, None), &market, KEY), None);
         assert_eq!(
-            parse_error_detail(text, text.len(), true),
-            "Property name must be a string literal"
+            enabled(&values(Some(true), Some(false), None), &market, KEY),
+            None
         );
         assert_eq!(
-            parse_error_detail("{ 1: 2 }", 2, false),
-            "Property name must be a string literal"
+            enabled(&values(Some(true), Some(true), None), &market, KEY),
+            Some(Enabled {
+                by: Some(Scope::Project),
+                by_user: true
+            })
         );
-        assert_eq!(parse_error_detail("{\"a\": ", 6, true), "Unexpected EOF");
         assert_eq!(
-            parse_error_detail("[1, }", 4, false),
-            "Unrecognized token '}'"
+            enabled(&values(None, None, None), &Source::Inline, KEY),
+            Some(Enabled::default())
         );
-        assert_eq!(parse_error_detail("{\"a,{\": ", 8, true), "Unexpected EOF");
+        assert_eq!(
+            enabled(&values(None, None, Some(false)), &Source::Inline, KEY),
+            None
+        );
+    }
+
+    /// ADR 0052: withheld only when no true in the user's file enables the plugin.
+    #[test]
+    fn only_a_workspace_file_alone_withholds_a_marketplace_plugin() {
+        let withheld = |source: Source, user, project, local| {
+            let enabled = enabled(&values(user, project, local), &source, KEY)?;
+            let plugin = Plugin {
+                name: "c10-plugin".into(),
+                source,
+                root: PathBuf::new(),
+                version: None,
+                commands: Vec::new(),
+                agents: Vec::new(),
+                hooks: 1,
+                servers: 0,
+                enabled,
+            };
+            Some(plugin.withheld())
+        };
+        let market = || Source::Market("c10-market".into());
+        assert_eq!(withheld(market(), None, Some(true), None), Some(true));
+        assert_eq!(withheld(market(), None, None, Some(true)), Some(true));
+        assert_eq!(
+            withheld(market(), Some(false), Some(true), None),
+            Some(true)
+        );
+        assert_eq!(
+            withheld(market(), Some(true), Some(true), None),
+            Some(false)
+        );
+        assert_eq!(
+            withheld(market(), Some(true), None, Some(true)),
+            Some(false)
+        );
+        assert_eq!(withheld(market(), Some(true), None, None), Some(false));
+        assert_eq!(
+            withheld(Source::Inline, None, Some(true), None),
+            Some(false)
+        );
     }
 
     #[test]
-    fn only_a_workspace_file_withholds_a_marketplace_plugin() {
-        let plugin = |source: Source, enabled_by| Plugin {
+    fn keys_name_the_source() {
+        let plugin = |source| Plugin {
             name: "p".into(),
             source,
             root: PathBuf::new(),
             version: None,
             commands: Vec::new(),
             agents: Vec::new(),
-            hooks: 1,
+            hooks: 0,
             servers: 0,
-            enabled_by,
+            enabled: Enabled::default(),
         };
-        let market = || Source::Market("m".into());
-        assert!(plugin(market(), Some(Scope::Project)).withheld(false));
-        assert!(plugin(market(), Some(Scope::Local)).withheld(false));
-        assert!(!plugin(market(), Some(Scope::Project)).withheld(true));
-        assert!(!plugin(market(), Some(Scope::User)).withheld(false));
-        assert!(!plugin(Source::Inline, Some(Scope::Project)).withheld(false));
-        assert_eq!(plugin(market(), None).key(), "p@m");
-        assert_eq!(plugin(Source::Inline, None).key(), "p@inline");
+        assert_eq!(plugin(Source::Market("m".into())).key(), "p@m");
+        assert_eq!(plugin(Source::Inline).key(), "p@inline");
+    }
+
+    /// Batch A of evidence 2d8470be-a9e6-41ba-8299-52f8784963d2: the engine's words as the
+    /// comparator's plugin_errors show them.
+    #[test]
+    fn a_failure_shows_its_text_as_the_comparator_does() {
+        let message = |folder: &str, detail: &str| {
+            let failure = Failure::corrupt_manifest(
+                "inline[0]".into(),
+                folder,
+                &format!("D:\\w\\{folder}\\.ryuzi-plugin\\plugin.json"),
+                detail,
+                PathBuf::new(),
+            );
+            failure.message
+        };
+        let at = |folder: &str, detail: &str| {
+            format!(
+                "Failed to load plugin: Plugin {folder} has a corrupt manifest file at \
+                 D:\\w\\{folder}\\.ryuzi-plugin\\plugin.json. JSON parse error: JSON Parse error: \
+                 {detail}"
+            )
+        };
+        let cases = [
+            ("Expected '}'", "Expected '}'"),
+            ("Unrecognized token '`'", "Unrecognized token '''"),
+            ("Unrecognized token '?'", "Unrecognized token ''"),
+            ("Unrecognized token '\u{1B}'", "Unrecognized token ' '"),
+            ("Unrecognized token '\u{C}'", "Unrecognized token ' '"),
+            ("Unrecognized token '\u{FEFF}'", "Unrecognized token ' '"),
+            ("Unrecognized token '\u{200B}'", "Unrecognized token ' '"),
+            ("Unrecognized token '\u{2028}'", "Unrecognized token ' '"),
+            ("Unrecognized token '\u{A0}'", "Unrecognized token '\u{A0}'"),
+            ("Unrecognized token '\u{E9}'", "Unrecognized token '\u{E9}'"),
+            ("Unrecognized token '\u{301}'", "Unrecognized token ''"),
+            (
+                "\"\\u\u{1B}[0m\" is not a valid unicode escape",
+                "\"\\u\" is not a valid unicode escape",
+            ),
+            ("Invalid escape character  ", "Invalid escape character"),
+            ("Invalid escape character ", "Invalid escape character"),
+        ];
+        for (detail, shown) in cases {
+            assert_eq!(
+                message("c10-plugin", detail),
+                at("c10-plugin", shown),
+                "{detail:?}"
+            );
+        }
+        assert_eq!(
+            message("c10  plugin", "Expected '}'"),
+            at("c10 plugin", "Expected '}'")
+        );
+    }
+
+    #[test]
+    fn a_long_failure_is_cut_at_500_units() {
+        let folder = format!("c10-plugin-{}", "x".repeat(90));
+        let identifier = "a".repeat(200);
+        let detail = format!("Unexpected identifier \"{identifier}...\"");
+        let failure = Failure::corrupt_manifest(
+            "inline[0]".into(),
+            &folder,
+            &format!(
+                "D:\\{}\\{folder}\\.ryuzi-plugin\\plugin.json",
+                "w".repeat(40)
+            ),
+            &detail,
+            PathBuf::new(),
+        );
+        let shown = failure
+            .message
+            .strip_prefix("Failed to load plugin: ")
+            .unwrap();
+        assert_eq!(shown.encode_utf16().count(), 501);
+        assert!(shown.ends_with("aaaa…"), "{shown}");
+    }
+
+    #[test]
+    fn an_install_folder_is_three_plain_names() {
+        let folder = |market, name, version| cache_folder(market, name, version);
+        let path = |parts: [&str; 3]| parts.iter().collect::<PathBuf>();
+        let cases = [
+            (
+                "c10-market",
+                "c10-plugin",
+                Some("1.0.0+build"),
+                ["c10-market", "c10-plugin", "1.0.0-build"],
+            ),
+            (
+                "c10-market",
+                "c10-plugin",
+                Some("..\\..\\..\\escaped"),
+                ["c10-market", "c10-plugin", "..-..-..-escaped"],
+            ),
+            (
+                "c10-market",
+                "c10-plugin",
+                Some(".."),
+                ["c10-market", "c10-plugin", "-"],
+            ),
+            (
+                "c10-market",
+                "c10-plugin",
+                Some("../../x/y"),
+                ["c10-market", "c10-plugin", "..-..-x-y"],
+            ),
+            (
+                "my.market",
+                "c10.plugin",
+                Some("0.0.1"),
+                ["my-market", "c10-plugin", "0.0.1"],
+            ),
+            (
+                "c10-market",
+                "c10-plugin",
+                None,
+                ["c10-market", "c10-plugin", "unknown"],
+            ),
+            ("..", "..", Some("."), ["--", "--", "-"]),
+            ("c:", "a/b", Some("C:\\x"), ["c-", "a-b", "C--x"]),
+        ];
+        for (market, name, version, expected) in cases {
+            let found = folder(market, name, version);
+            assert_eq!(found, path(expected), "{market} {name} {version:?}");
+            assert!(
+                found
+                    .components()
+                    .all(|part| matches!(part, std::path::Component::Normal(_))),
+                "{found:?}"
+            );
+        }
     }
 }

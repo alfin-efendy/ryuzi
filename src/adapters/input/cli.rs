@@ -248,13 +248,15 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
             reopen: Reopen::New,
             plugin_dirs: Vec::new(),
         }),
-        Some(args) if plugin::dirs_only(args).is_some() => Ok(Invocation::Interactive {
-            slash_commands: true,
-            model: None,
-            permissions: Launch::default(),
-            reopen: Reopen::New,
-            plugin_dirs: plugin::dirs_only(args).unwrap_or_default(),
-        }),
+        Some(args) if let Some(plugin_dirs) = plugin::dirs_only(args) => {
+            Ok(Invocation::Interactive {
+                slash_commands: true,
+                model: None,
+                permissions: Launch::default(),
+                reopen: Reopen::New,
+                plugin_dirs,
+            })
+        }
         Some(["--continue" | "-c"]) => shell(Reopen::Continue),
         Some(["--resume" | "-r", id]) if !id.is_empty() && !id.starts_with('-') => {
             shell(Reopen::Resume(id.to_string()))

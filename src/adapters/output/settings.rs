@@ -168,6 +168,31 @@ pub fn enable_plugin(file: &Path, key: &str) -> io::Result<()> {
     })
 }
 
+/// Whether a change can be written to the settings file `file`: true when it is missing or a JSON
+/// object, false when it is JSON but not an object, and an error of the kind `InvalidData` when
+/// it is not JSON.
+pub fn changeable(file: &Path) -> io::Result<bool> {
+    match fs::read(file) {
+        Ok(bytes) => match serde_json::from_slice(&bytes) {
+            Ok(Value::Object(_)) => Ok(true),
+            Ok(_) => Ok(false),
+            Err(error) => Err(io::Error::new(io::ErrorKind::InvalidData, error)),
+        },
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(true),
+        Err(error) => Err(error),
+    }
+}
+
+/// Writes the settings file `file`, JSON but not an object, back with the value it holds, with
+/// two-space indents and a final line feed, as the comparator's install does when such a file
+/// should enable a plugin (evidence 2d8470be-a9e6-41ba-8299-52f8784963d2, batch B: b11, `[]`).
+pub fn write_back(file: &Path) -> io::Result<()> {
+    let value: Value = serde_json::from_slice(&fs::read(file)?)?;
+    let mut text = serde_json::to_string_pretty(&value)?;
+    text.push('\n');
+    fs::write(file, text)
+}
+
 /// Applies `edit` to the JSON object in the settings file `file`, or to an empty one when there
 /// is no file, and writes the result when `edit` returns true. A file that is not a JSON object
 /// is left as it is, and the error is of the kind `InvalidData`. A missing directory is made.
@@ -211,6 +236,9 @@ pub fn user_settings_file() -> Option<PathBuf> {
 
 /// The project settings file of `workspace`, relative to it.
 pub const PROJECT_FILE: &str = ".ryuzi/settings.json";
+
+/// The local settings file of `workspace`, relative to it (ADR 0005).
+pub const LOCAL_FILE: &str = ".ryuzi/settings.local.json";
 
 /// Reads the project settings file of `workspace`. A missing or unreadable file counts as absent.
 pub fn project_settings(workspace: &Path) -> ProjectSettings {

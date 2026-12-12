@@ -200,6 +200,11 @@ pub fn fingerprint(secret: &str) -> Option<String> {
     windows::hmac_sha256(FINGERPRINT_LABEL, secret.trim().as_bytes()).map(|digest| to_hex(&digest))
 }
 
+/// The hex SHA-256 of `bytes`. `None` where the platform's hash is not available.
+pub fn sha256_hex(bytes: &[u8]) -> Option<String> {
+    windows::sha256(bytes).map(|digest| to_hex(&digest))
+}
+
 #[cfg(windows)]
 mod windows {
     use std::ffi::c_void;
@@ -223,6 +228,8 @@ mod windows {
     const CRYPTPROTECT_UI_FORBIDDEN: u32 = 0x1;
     /// The pseudo-handle of CNG's HMAC-SHA256 provider (`BCRYPT_HMAC_SHA256_ALG_HANDLE`).
     const HMAC_SHA256: usize = 0xb1;
+    /// The pseudo-handle of CNG's SHA-256 provider (`BCRYPT_SHA256_ALG_HANDLE`).
+    const SHA256: usize = 0x41;
 
     #[link(name = "crypt32")]
     extern "system" {
@@ -338,13 +345,27 @@ mod windows {
     }
 
     pub fn hmac_sha256(key: &[u8], message: &[u8]) -> Option<[u8; 32]> {
+        hash(HMAC_SHA256, key, message)
+    }
+
+    pub fn sha256(message: &[u8]) -> Option<[u8; 32]> {
+        hash(SHA256, &[], message)
+    }
+
+    fn hash(algorithm: usize, key: &[u8], message: &[u8]) -> Option<[u8; 32]> {
         let mut digest = [0u8; 32];
+        let key_ptr = if key.is_empty() {
+            ptr::null()
+        } else {
+            key.as_ptr()
+        };
         // SAFETY: the pseudo-handle needs no opening; key and message are live slices CNG only
-        // reads, and the output buffer holds the 32 bytes of the digest.
+        // reads (a hash without a key takes a null one), and the output buffer holds the 32 bytes
+        // of the digest.
         let status = unsafe {
             BCryptHash(
-                HMAC_SHA256 as *mut c_void,
-                key.as_ptr(),
+                algorithm as *mut c_void,
+                key_ptr,
                 key.len() as u32,
                 message.as_ptr(),
                 message.len() as u32,
@@ -367,6 +388,10 @@ mod windows {
     }
 
     pub fn hmac_sha256(_key: &[u8], _message: &[u8]) -> Option<[u8; 32]> {
+        None
+    }
+
+    pub fn sha256(_message: &[u8]) -> Option<[u8; 32]> {
         None
     }
 }
@@ -567,5 +592,19 @@ pub(crate) mod tests {
         assert_eq!(print.len(), 64);
         assert!(holds_no_part_of(&print, KEY));
         assert_ne!(fingerprint(OTHER), Some(print));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn sha256_is_the_standard_digest() {
+        // FIPS 180-2's examples.
+        assert_eq!(
+            sha256_hex(b"abc").as_deref(),
+            Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        );
+        assert_eq!(
+            sha256_hex(b"").as_deref(),
+            Some("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+        );
     }
 }

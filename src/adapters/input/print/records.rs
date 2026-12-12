@@ -744,7 +744,7 @@ mod tests {
             agents: Vec::new(),
             hooks: 0,
             servers: 0,
-            enabled_by: None,
+            enabled: Default::default(),
         };
         let loaded = Inventory {
             plugins: vec![plugin],
